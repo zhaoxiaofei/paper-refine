@@ -1101,13 +1101,15 @@ def postcheck_revise(ctx: Ctx, rec: dict):
     _edit_ins, _edit_del = content_edit_policy_allowed(ctx, rec)
     _edit_prefer = prefer_rewrite_allowed(ctx, rec)
     _edit_removable = soft_deletions_allowed(ctx, rec)
+    _edit_accept = accept_in_place_rewrite_allowed(ctx, rec)
     errs.extend(content_edit_problems(ctx, sb / "base", rev, "revise",
                                       exempt_removed=pipeline_removed_sentences(
                                           rec, with_document=True),
                                       insertions_allowed=_edit_ins,
                                       deletions_allowed=_edit_del,
                                       prefer_rewrite=_edit_prefer,
-                                      soft_deletions=_edit_removable))
+                                      soft_deletions=_edit_removable,
+                                      accept_in_place_rewrite_flag=_edit_accept))
     if fact_survival_required(_edit_ins, _edit_del):
         # No mode that permits a deletion has a unit-level check on it, so this
         # is the gate that stops a deletion from taking a value or identifier
@@ -1454,13 +1456,15 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
     _edit_ins, _edit_del = content_edit_policy_allowed(ctx, rec)
     _edit_prefer = prefer_rewrite_allowed(ctx, rec)
     _edit_removable = soft_deletions_allowed(ctx, rec)
+    _edit_accept = accept_in_place_rewrite_allowed(ctx, rec)
     errs.extend(content_edit_problems(ctx, sb / "self", out, "integrate",
                                       exempt_removed=pipeline_removed_sentences(
                                           rec, with_document=True),
                                       insertions_allowed=_edit_ins,
                                       deletions_allowed=_edit_del,
                                       prefer_rewrite=_edit_prefer,
-                                      soft_deletions=_edit_removable))
+                                      soft_deletions=_edit_removable,
+                                      accept_in_place_rewrite_flag=_edit_accept))
     if fact_survival_required(_edit_ins, _edit_del):
         errs.extend(fact_preservation_problems(
             sb / "self", out, "integrate",
@@ -1649,13 +1653,15 @@ def postcheck_rewrite(ctx: Ctx, rec: dict):
     _edit_ins, _edit_del = content_edit_policy_allowed(ctx, rec)
     _edit_prefer = prefer_rewrite_allowed(ctx, rec)
     _edit_removable = soft_deletions_allowed(ctx, rec)
+    _edit_accept = accept_in_place_rewrite_allowed(ctx, rec)
     errs.extend(content_edit_problems(ctx, sb / "base", sb / REWRITTEN_DIR, "rewrite",
                                       exempt_removed=pipeline_removed_sentences(
                                           rec, with_document=True),
                                       insertions_allowed=_edit_ins,
                                       deletions_allowed=_edit_del,
                                       prefer_rewrite=_edit_prefer,
-                                      soft_deletions=_edit_removable))
+                                      soft_deletions=_edit_removable,
+                                      accept_in_place_rewrite_flag=_edit_accept))
     if fact_survival_required(_edit_ins, _edit_del):
         errs.extend(fact_preservation_problems(
             sb / "base", sb / REWRITTEN_DIR, "rewrite",
@@ -6607,10 +6613,87 @@ def pipeline_removed_sentences(rec: dict, with_document: bool = False) -> list:
     return out
 
 
+# Retained share of the base unit's CONTENT tokens required by
+# `--accept-in-place-rewrite`. The hard guard is the number set: EVERY
+# number the base prints must survive in the candidate, so the share only
+# has to stop a rewritten sentence that lost its subject or claim. 0.50
+# accepts a faithful rephrasing and still rejects a rewrite that dropped
+# most of the statement (the 2026-11-28 canopy rewrite retains 0.29 and
+# loses its `14`, so it fails on both tests).
+_IN_PLACE_RETENTION = 0.50
+
+
+def _content_unit_numbers(unit: dict) -> set:
+    """Every number the unit prints (a lost count is a lost fact)."""
+    return set(re.findall(r"\d+(?:\.\d+)?", str(unit.get("norm") or "")))
+
+
+def _retention_rewrite_pairs(missing: list, cand_units: list,
+                             taken: set) -> list:
+    """(base, candidate) pairs where a heavy rewrite kept the base's facts.
+
+    Used only under `--accept-in-place-rewrite`. A candidate counts as the
+    in-place rewrite of a base unit when it is in the SAME document, keeps
+    EVERY number of the base (a lost count, value, unit or year is a
+    deletion), and retains at least `_IN_PLACE_RETENTION` of the base's
+    content tokens. It is deliberately stricter about facts than the
+    similarity floor: the mode exists so a faithful paraphrase is not reported
+    as a deletion, not so a lossy rewrite can pass.
+
+    `taken` is a set of `id()`s of candidate units already paired by the
+    similarity matcher; one candidate may serve at most one base unit.
+    """
+    pairs = []
+    used = set(taken)
+    for base in missing:
+        base_tokens = _content_tokens(base)
+        base_numbers = _content_unit_numbers(base)
+        if not base_tokens:
+            continue
+        best = None
+        for cand in cand_units:
+            if id(cand) in used:
+                continue
+            if cand.get("document") != base.get("document"):
+                continue
+            # A table row is a STRUCTURAL unit: a row that gained or lost a
+            # cell is not the same statement, however much text it keeps
+            # (`_content_unit_similarity` makes the same call). Pairing it here
+            # would let a removed measurement column pass as a rewrite.
+            if (base.get("cells") is not None
+                    or cand.get("cells") is not None):
+                if (base.get("cells") is None
+                        or cand.get("cells") is None
+                        or len(base["cells"]) != len(cand["cells"])):
+                    continue
+            # A heavy rewrite stays where its unit was: the same paragraph is
+            # the claim. A document-wide match would let one surviving
+            # paragraph mask a deleted near-duplicate elsewhere (the 2026-11-28
+            # brief has repeated "The deposited ..." count sentences).
+            try:
+                drift = abs(int(cand.get("line") or 0) - int(base.get("line") or 0))
+            except (TypeError, ValueError):
+                drift = 0
+            if drift > 3:
+                continue
+            if base_numbers and not base_numbers <= _content_unit_numbers(cand):
+                continue
+            shared = base_tokens & _content_tokens(cand)
+            retention = len(shared) / len(base_tokens)
+            if retention >= _IN_PLACE_RETENTION and (
+                    best is None or retention > best[0]):
+                best = (retention, cand)
+        if best is not None:
+            used.add(id(best[1]))
+            pairs.append((base, best[1]))
+    return pairs
+
+
 def content_edit_problems(ctx, base_package: Path, candidate_package: Path,
                           stage: str = "", exempt_removed=None,
                           insertions_allowed=None, deletions_allowed=None,
-                          prefer_rewrite=None, soft_deletions=None) -> list:
+                          prefer_rewrite=None, soft_deletions=None,
+                          accept_in_place_rewrite_flag=None) -> list:
     """Fail a package that inserts/deletes content against the active policy.
 
     Returns [] immediately when both kinds are enabled and no deletion mode is
@@ -6717,7 +6800,8 @@ def content_edit_problems(ctx, base_package: Path, candidate_package: Path,
     remaining_exempt += [(doc, norm)
                          for (doc, norm), count in exempt_document.items()
                          for _ in range(count)]
-    missing, added = _match_content_units(base_units, cand_units)
+    missing, added, matched_pairs = _match_content_unit_pairs(base_units,
+                                                              cand_units)
     # A reference-entry correction the entry comparator accepted (ratio >=
     # 0.80) must not be re-reported as a missing+added prose unit: the two
     # comparators disagreed, so a legitimate author/year fix failed both strict
@@ -6749,6 +6833,21 @@ def content_edit_problems(ctx, base_package: Path, candidate_package: Path,
     if ref_pairs:
         missing = _drop_corrected_units(missing, [old for old, _new in ref_pairs])
         added = _drop_corrected_units(added, [new for _old, new in ref_pairs])
+    accept_in_place = (
+        accept_in_place_rewrite(ctx)
+        if accept_in_place_rewrite_flag is None
+        else bool(accept_in_place_rewrite_flag))
+    if accept_in_place and missing and scope != "none":
+        # A faithful heavy rewrite keeps the unit's facts even when its wording
+        # changed too much for the similarity floor. Pair it here so the
+        # postcheck reports a deletion only when a fact really went missing.
+        taken = {id(cand) for _base, cand in matched_pairs}
+        extra = _retention_rewrite_pairs(missing, cand_units, taken)
+        if extra:
+            paired_bases = {id(base) for base, _cand in extra}
+            paired_cands = {id(cand) for _base, cand in extra}
+            missing = [unit for unit in missing if id(unit) not in paired_bases]
+            added = [unit for unit in added if id(unit) not in paired_cands]
     problems = []
     # THE MIDDLE POLICY: a removal is allowed only for a documented removable
     # unit. The matcher consumes copies one-to-one, so a surviving duplicate is

@@ -23,9 +23,12 @@ USAGE_EXAMPLES = """usage:
           [--enable-insertions] [--disable-insertions]
           [--enable-deletions] [--disable-deletions]   (default: both enabled)
           [--prefer-rewrite-over-deletion] [--no-prefer-rewrite-over-deletion]
+          [--prefer-repair-over-manual] [--no-prefer-repair-over-manual]
+          [--accept-in-place-rewrite] [--no-accept-in-place-rewrite]
           [--enable-soft-deletions] [--disable-soft-deletions]
           [--tolerate-fail] [--no-tolerate-fail]
-          (default: prefer-rewrite off, strict failures) copy the pristine corpus read-only,
+          (default: prefer-rewrite off, prefer-repair-over-manual off,
+          accept-in-place-rewrite off, strict failures) copy the pristine corpus read-only,
           record its SHA-256 manifest, and
           create pipeline_config.json + state.json (no sandboxes are built yet).
           --venue selects the VENUE PROFILE whose submission rules every stage
@@ -118,6 +121,8 @@ USAGE_EXAMPLES = """usage:
           [--enable-insertions] [--disable-insertions]
           [--enable-deletions] [--disable-deletions]
           [--prefer-rewrite-over-deletion] [--no-prefer-rewrite-over-deletion]
+          [--prefer-repair-over-manual] [--no-prefer-repair-over-manual]
+          [--accept-in-place-rewrite] [--no-accept-in-place-rewrite]
           [--enable-soft-deletions] [--disable-soft-deletions]
           [--tolerate-fail] [--no-tolerate-fail]
           (default: the root's recorded policy; both enabled unless `setup` disabled one;
@@ -511,6 +516,39 @@ def add_content_edit_policy_opts(parser: argparse.ArgumentParser,
                         action=ContentEditPolicyAction, const=False, default=None,
                         help="use the historical deletion-only manual-required fallback "
                              "(the default)")
+    # A GRANULARITY policy, not a stage switch: the deferral decision is made in
+    # every stage that can record a finding `manual-required` (revise, rewrite,
+    # integrate, revision audit and bounded repair), so the rule is carried by
+    # the shared content-edit policy block those stages already get. The name
+    # deliberately does not mention `bounded repair`: that stage is only one of
+    # the places the rule applies.
+    parser.add_argument("--prefer-repair-over-manual",
+                        dest="prefer_repair_over_manual",
+                        action=ContentEditPolicyAction, const=True, default=None,
+                        help="when a defect's correct form is determinable from the "
+                             "package, common knowledge or a public source, repair it in "
+                             "place instead of recording it manual-required; identifiers, "
+                             "addresses, dates and new facts stay author-only "
+                             "(benchmark-only soft policy)")
+    parser.add_argument("--no-prefer-repair-over-manual",
+                        dest="prefer_repair_over_manual",
+                        action=ContentEditPolicyAction, const=False, default=None,
+                        help="record a determinable defect as manual-required when no "
+                             "in-place correction was made (the default)")
+    # A POSTCHECK policy: how a delivered sentence is paired with its base unit.
+    # It never permits a deletion -- a lost number or fact still fails.
+    parser.add_argument("--accept-in-place-rewrite",
+                        dest="accept_in_place_rewrite",
+                        action=ContentEditPolicyAction, const=True, default=None,
+                        help="accept a delivered sentence that keeps every number of the "
+                             "base unit and most of its content words as an in-place "
+                             "rewrite of it, even when the wording changed too much for "
+                             "the similarity matcher (benchmark-only soft policy)")
+    parser.add_argument("--no-accept-in-place-rewrite",
+                        dest="accept_in_place_rewrite",
+                        action=ContentEditPolicyAction, const=False, default=None,
+                        help="pair a base unit with a candidate only by the similarity "
+                             "matcher (the default)")
     # THE MIDDLE POLICY: between --disable-deletions (nothing may go) and the
     # permissive default (any unit may go). Both kinds stay enabled, so a
     # duplicate, a leaked prompt or a placeholder can still be removed; a unit

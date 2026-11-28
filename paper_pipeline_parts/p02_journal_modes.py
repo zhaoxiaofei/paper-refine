@@ -2486,6 +2486,15 @@ _CONTENT_EDIT_ON = ("on", "true", "yes", "1", "enabled")
 
 PREFER_REWRITE_OVER_DELETION = "prefer_rewrite_over_deletion"
 SOFT_DELETIONS = "soft_deletions"
+# The other two benchmark-only soft policies. Both are OFF by default and
+# change no default behaviour. `prefer_repair_over_manual` is a PROMPT policy
+# applied by every stage that can defer a finding (revise, rewrite, integrate,
+# revision audit, bounded repair); it is deliberately not tied to the bounded
+# repair stage, which is only one of them. `accept_in_place_rewrite` is a
+# POSTCHECK policy on how a delivered sentence is paired with its base unit.
+PREFER_REPAIR_OVER_MANUAL = "prefer_repair_over_manual"
+ACCEPT_IN_PLACE_REWRITE = "accept_in_place_rewrite"
+_PREFER_REPAIR_ACTIVE = False
 
 
 def content_edit_flag(value, default: bool = True) -> bool:
@@ -2538,6 +2547,67 @@ def prefer_rewrite_over_deletion(ctx=None) -> bool:
         # The setup file writes "on"/"off". Recognise only the explicit ON
         # spellings: a hand-edited or misspelled value must not turn the
         # benchmark-only mode on by accident (the historical default is off).
+        return raw.strip().lower() in _CONTENT_EDIT_ON
+    return bool(raw)
+
+
+def prefer_repair_over_manual(ctx=None) -> bool:
+    """Must a determinable defect be repaired instead of deferred?
+
+    OFF by default: the historical behaviour records a finding the session
+    could not resolve `manual-required` and leaves the unit in the package.
+    ON (`--prefer-repair-over-manual`): a defect whose correct form follows
+    from the package, common knowledge or a public source is corrected IN
+    PLACE in every stage that can defer it -- revise, rewrite, integrate,
+    revision audit and bounded repair -- and `manual-required` is reserved for
+    a value only the author can supply (an identifier, an e-mail address, a
+    date, a consent/funding statement, or a fact the package does not state).
+
+    It is a prompt policy, not a scoring rule: the postcheck still enforces the
+    content-edit policy, and a deleted claim still scores as no repair.
+    """
+    override = (getattr(ctx, "_prefer_repair_override", None)
+                if ctx is not None else None)
+    if override is not None:
+        return bool(override)
+    cfg = (getattr(ctx, "cfg", None) or {}) if ctx is not None else {}
+    raw = cfg.get(PREFER_REPAIR_OVER_MANUAL, False)
+    if isinstance(raw, str):
+        return raw.strip().lower() in _CONTENT_EDIT_ON
+    return bool(raw)
+
+
+def set_prefer_repair_active(flag: bool) -> None:
+    """Record the invocation's mode for prompt builders that have no `ctx`."""
+    global _PREFER_REPAIR_ACTIVE
+    _PREFER_REPAIR_ACTIVE = bool(flag)
+
+
+def prefer_repair_active() -> bool:
+    """The mode the current invocation activated (False when never set)."""
+    return _PREFER_REPAIR_ACTIVE
+
+
+def accept_in_place_rewrite(ctx=None) -> bool:
+    """May a delivered sentence count as an in-place rewrite of its base unit?
+
+    OFF by default: the postcheck pairs a base unit with a candidate only when
+    their similarity clears the matcher's floor, so a heavy but faithful
+    rewrite can read as a deletion.
+    ON (`--accept-in-place-rewrite`): a candidate in the SAME document that
+    keeps every number of the base unit and at least most of its content words
+    is an in-place rewrite even when the wording changed too much for the
+    floor. A lost number, unit or fact is still a deletion: the mode exists so
+    a faithful heavy rewrite is not reported as a deletion, not so a lossy
+    rewrite can pass.
+    """
+    override = (getattr(ctx, "_accept_in_place_override", None)
+                if ctx is not None else None)
+    if override is not None:
+        return bool(override)
+    cfg = (getattr(ctx, "cfg", None) or {}) if ctx is not None else {}
+    raw = cfg.get(ACCEPT_IN_PLACE_REWRITE, False)
+    if isinstance(raw, str):
         return raw.strip().lower() in _CONTENT_EDIT_ON
     return bool(raw)
 
@@ -2691,19 +2761,26 @@ def deletions_enabled(ctx=None) -> bool:
 def content_edit_policy_of(ctx=None):
     """The non-default effective policy as a run-record dict, else None.
 
-    Recorded only when a kind is disabled or the prefer-rewrite mode is on, so
-    a default root's run records stay byte-identical. `run --disable-…` and
-    `run --prefer-rewrite-over-deletion` override the root's policy for that
-    invocation and are captured here, making a later resume enforce the policy
-    the session's prompt actually stated.
+    Recorded only when a kind is disabled or one of the soft modes is on, so
+    a default root's run records stay byte-identical. `run --disable-…`,
+    `--prefer-rewrite-over-deletion`, `--prefer-repair-over-manual` and
+    `--accept-in-place-rewrite` override the root's policy for that invocation
+    and are captured here, making a later resume enforce the policy the
+    session's prompt actually stated.
     """
     ins, dele = insertions_enabled(ctx), deletions_enabled(ctx)
     prefer = prefer_rewrite_over_deletion(ctx)
-    if ins and dele and not prefer:
+    repair = prefer_repair_over_manual(ctx)
+    accept = accept_in_place_rewrite(ctx)
+    if ins and dele and not prefer and not repair and not accept:
         return None
     policy = {"insertions": ins, "deletions": dele}
     if prefer:
         policy[PREFER_REWRITE_OVER_DELETION] = True
+    if repair:
+        policy[PREFER_REPAIR_OVER_MANUAL] = True
+    if accept:
+        policy[ACCEPT_IN_PLACE_REWRITE] = True
     return policy
 
 
@@ -2739,6 +2816,23 @@ def prefer_rewrite_allowed(ctx=None, rec=None) -> bool:
         # config judged the stage under a policy its prompt never stated (F71).
         return False
     return prefer_rewrite_over_deletion(ctx)
+
+
+def accept_in_place_rewrite_allowed(ctx=None, rec=None) -> bool:
+    """May this stage pair a heavy rewrite with its base unit?
+
+    A stage record carrying `content_edit_policy` was prompted AND is judged
+    under that policy, including this flag; a legacy record without the key
+    falls back to the context. Same binding rule as
+    `prefer_rewrite_allowed` -- without it, a resumed stage's postcheck could
+    enforce the opposite of the prompt it was given.
+    """
+    policy = (rec or {}).get("content_edit_policy") if isinstance(rec, dict) else None
+    if isinstance(policy, dict):
+        if ACCEPT_IN_PLACE_REWRITE in policy:
+            return content_edit_prefer_flag(policy[ACCEPT_IN_PLACE_REWRITE])
+        return False
+    return accept_in_place_rewrite(ctx)
 
 
 def content_edit_policy_record(ctx, ins, dele, prefer, soft=False) -> dict | None:

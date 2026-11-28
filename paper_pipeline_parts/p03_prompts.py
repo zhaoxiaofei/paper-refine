@@ -1027,10 +1027,50 @@ def _soft_deletions_policy_lines() -> list:
     ]
 
 
+def _prefer_repair_policy_lines() -> list:
+    """The `--prefer-repair-over-manual` section of the content-edit block.
+
+    A GRANULARITY rule, not a licence to invent: it asks for the minimal
+    in-place substitution when the correct form is determinable, keeps the
+    rest of the sentence intact, and reserves the deferral for a value only
+    the author can supply. It names no defect kind and no stage: the block is
+    shared by every stage that can defer a finding.
+    """
+    return [
+        "REPAIR A DETERMINABLE DEFECT IN PLACE; DO NOT DEFER IT.",
+        "",
+        "A defect is DETERMINABLE when its correct form follows from the package",
+        "itself (the manuscript, `raw_data/`, the reference list, an author",
+        "metadata field), from common knowledge, or from a public source you can",
+        "cite. For a determinable defect, make the MINIMAL in-place correction,",
+        "and make it in whichever EDITING stage you are in: the revision, the",
+        "rewrite, the integration or the bounded repair. A revision-audit stage",
+        "does not edit: it reports a deferral it finds and states the correction",
+        "the repair session must apply.",
+        "",
+        "- Replace the wrong word, number, unit, name or reference. Keep the rest",
+        "  of the sentence (its numbers, units, citations and claims) intact: do",
+        "  not rewrite the paragraph around the defect and never delete the",
+        "  sentence that carries it.",
+        "- A one-word defect is a one-word edit. \"The procedure cannot be",
+        "  invented\" is not a reason to leave a word that common knowledge fixes.",
+        "- Record `manual-required` ONLY for a value the author must supply: an",
+        "  identifier or address that neither the package carries nor a public",
+        "  record verifies (a corpus-verbatim e-mail address is corrected to it,",
+        "  as the e-mail rule already says; a DOI the package states or Crossref",
+        "  verifies is corrected to it), a date, a consent/funding statement, or a",
+        "  fact the package does not state. Name the exact word or phrase and the",
+        "  check the author runs; a paragraph-level deferral is not a substitute",
+        "  for a word-level fix.",
+        "",
+    ]
+
+
 def content_edit_policy_block(insertions_allowed: bool = True,
                               deletions_allowed: bool = True,
                               prefer_rewrite: bool = False,
-                              soft_deletions: bool = False) -> str:
+                              soft_deletions: bool = False,
+                              prefer_repair=None) -> str:
     """The benchmark-only content-edit policy block.
 
     The OFF path is the verbatim pre-feature function (`_legacy_…`): when no
@@ -1044,13 +1084,22 @@ def content_edit_policy_block(insertions_allowed: bool = True,
         base = _prefer_rewrite_policy_block(insertions_allowed, deletions_allowed)
     else:
         base = _legacy_content_edit_policy_block(insertions_allowed, deletions_allowed)
-    if not soft_deletions or not deletions_allowed:
+    if prefer_repair is None:
+        # The block is assembled by prompt builders that carry no `ctx`; the
+        # invocation records the mode once, like `--tolerate-fail`.
+        prefer_repair = prefer_repair_active()
+    sections = []
+    if soft_deletions and deletions_allowed:
+        sections.append("\n".join(_soft_deletions_policy_lines()))
+    if prefer_repair:
+        sections.append("\n".join(_prefer_repair_policy_lines()))
+    if not sections:
         return base
-    section = "\n".join(_soft_deletions_policy_lines())
+    body = "\n\n".join(sections)
     if base:
-        return base.rstrip("\n") + "\n\n" + section
+        return base.rstrip("\n") + "\n\n" + body
     return ("=== CONTENT-EDIT POLICY (operator benchmark constraint) ===\n\n"
-            + section)
+            + body)
 
 
 def _legacy_content_edit_policy_block(insertions_allowed: bool = True,
@@ -1478,7 +1527,8 @@ def content_edit_policy_for_sandbox(ctx, rec, prompt: Path) -> tuple:
 def apply_content_edit_policy(text: str, insertions_allowed: bool = True,
                               deletions_allowed: bool = True,
                               prefer_rewrite: bool = False,
-                              soft_deletions: bool = False) -> str:
+                              soft_deletions: bool = False,
+                              prefer_repair=None) -> str:
     """Fill the policy placeholder WITHOUT perturbing a default prompt.
 
     The placeholder sits on its own line after the prior-attempt block. When
@@ -1488,7 +1538,8 @@ def apply_content_edit_policy(text: str, insertions_allowed: bool = True,
     output).
     """
     block = content_edit_policy_block(insertions_allowed, deletions_allowed,
-                                      prefer_rewrite, soft_deletions)
+                                      prefer_rewrite, soft_deletions,
+                                      prefer_repair)
     if block:
         return text.replace("@@CONTENT_EDIT_POLICY@@", block)
     return text.replace("@@CONTENT_EDIT_POLICY@@\n", "")
@@ -4841,8 +4892,11 @@ def revision_audit_prompt(sandbox: Path, run_id: str, r: int,
             .replace("@@ROUND@@", str(int(r)))
             .replace("@@PLACEHOLDER_RULE@@",
                      placeholder_rule_text(author_to_complete)))
+    # The audit does not edit: it states the policy the revision was judged
+    # under, not an instruction to rewrite the package itself.
     text = apply_content_edit_policy(text, insertions_allowed, deletions_allowed,
-                                     prefer_rewrite, soft_deletions)
+                                     prefer_rewrite, soft_deletions,
+                                     prefer_repair=False)
     # The audit is a full session: it gets the shared decision rules, the source
     # hierarchy and the context-budget rule -- but NOT the general review's
     # adopted-sweeps checklist. This role's object is the REVISION's own delta
