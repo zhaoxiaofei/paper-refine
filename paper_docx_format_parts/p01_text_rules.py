@@ -2691,16 +2691,31 @@ def _table_value_index(tables: list, rich: bool = False) -> dict:
     CONTEXT as well: an unrelated table's bare cell "1" must not prove an
     author superscript or a citation marker, so the rich form carries the
     column name, the file name and whether the match is a cell or an aggregate.
+
+    A rich CELL hit also carries the table's `rows` label tuple and its
+    `row_index` (context token -> the labels containing it). Both are ONE object
+    per table, shared by every hit of every column: the labels are identical
+    across a table's columns, and the row-identity check must read only the
+    labels a sentence could name rather than all of them per candidate value.
     """
     index = {}
 
-    def _add(cand, desc, kind, column, name, row="", rows=()):
+    def _add(cand, desc, kind, column, name, row="", rows=(), row_index=None):
         if not rich:
             index.setdefault(cand, desc)
             return
+        # `rows` is SHARED, never copied: the caller passes one immutable tuple
+        # per table (below). `list(rows or ())` here copied every data row's
+        # label into EVERY hit, which is O(rows^2) memory per column -- a
+        # deposited 268,516-row grid asked for terabytes of list objects and the
+        # OOM killer ended the run before its first session launched
+        # (2026-11-28: 112 GB anon-rss, kill at the WSL ceiling).
+        # `row_index` (token -> labels, also shared) is what lets
+        # `_number_proof_context_ok` find the rows a sentence NAMES instead of
+        # re-walking every label for every candidate value.
         hit = {"source": desc, "kind": kind,
                "column": str(column or ""), "file": str(name or ""),
-               "row": str(row or ""), "rows": list(rows or ())}
+               "row": str(row or ""), "rows": rows, "row_index": row_index}
         # Keep EVERY provenance for the value: the first cell hit used to hide
         # a later, context-compatible source (F02).
         index.setdefault(cand, []).append(hit)
@@ -2709,13 +2724,23 @@ def _table_value_index(tables: list, rich: bool = False) -> dict:
         header, body = _simple_table(text)
         if header is None:
             continue
+        # ONE label tuple + ONE token index per table, shared by every hit of
+        # every column: both are identical for all columns of a table, and
+        # building them inside the column loop only multiplied the copies. The
+        # non-rich index (the public `table_value_index`) carries neither: it
+        # never reads a row label, so building them there was pure cost.
+        row_labels, row_index = (), None
+        if rich:
+            row_labels = tuple(str(r[0]).strip() for r in body
+                               if r and str(r[0]).strip())
+            postings = {}
+            for lbl in row_labels:
+                for tok in _context_tokens_frozen(lbl):
+                    postings.setdefault(tok, []).append(lbl)
+            row_index = {tok: tuple(lbls) for tok, lbls in postings.items()}
         for c in range(min(len(header), max(len(r) for r in body))):
             vals = []
             col_has_unit = False
-            row_labels = []
-            for r in body:
-                if r and str(r[0]).strip():
-                    row_labels.append(str(r[0]).strip())
             for r in body:
                 if c >= len(r):
                     continue
@@ -2736,7 +2761,8 @@ def _table_value_index(tables: list, rich: bool = False) -> dict:
                     _add(cand,
                          f"value in column {header[c]!r}, row {label!r} in {name}"
                          if label else f"value in column {header[c]!r} in {name}",
-                         "cell", header[c], name, row=label, rows=row_labels)
+                         "cell", header[c], name, row=label, rows=row_labels,
+                         row_index=row_index)
             if col_has_unit or len(vals) < 3:
                 continue
             # The table's SHAPE is a reported statistic: G-041 requires the row
@@ -3462,6 +3488,20 @@ def _context_tokens(text) -> set:
     return out
 
 
+@functools.lru_cache(maxsize=262144)
+def _context_tokens_frozen(text) -> frozenset:
+    """`_context_tokens` memoized for the row-identity scan.
+
+    `_number_proof_context_ok` tokenizes every row label of a shipped table for
+    EVERY candidate proof. A deposited grid with 268k rows made that O(rows)
+    tokenizations per check (hours of CPU, and a fresh set per call); the labels
+    are the same strings across columns and tables, so one bounded cache removes
+    the repetition. The tokens are identical to `_context_tokens`, only frozen
+    so a cached value cannot be mutated by a caller.
+    """
+    return frozenset(_context_tokens(str(text or "")))
+
+
 def _citation_or_superscript_number(sentence: str, num: str) -> bool:
     """Is `num` written as a citation marker (`[2]`) or author superscript (`^1^`)?"""
     n = re.escape(str(num or "").strip())
@@ -3545,17 +3585,50 @@ def _number_proof_context_ok(row: dict, hit: dict) -> bool:
     if kind == "cell":
         hit_row = str(hit.get("row") or "").strip()
         if hit_row:
-            known_rows = [str(x).strip() for x in hit.get("rows") or () if str(x).strip()]
             # The row the sentence NAMES must be the row the value came from.
             # Any shared token used to count as a name, so "treated adult"
             # matched the "treated child" row (F-003); require the best-matching
             # row (the largest token overlap) to be the hit row.
-            scored = [(len(_context_tokens(x) & written), x) for x in known_rows]
-            best = max((score for score, _x in scored), default=0)
-            if best:
-                best_rows = {x for score, x in scored if score == best}
-                if hit_row not in best_rows:
+            #
+            # The rows to score come from the table's own token index, so a
+            # sentence is compared with the labels that share a word with it,
+            # not with all 268k labels of a deposited grid: the full walk cost
+            # ~79 s for ONE written number with 2,551 candidate hits. A label
+            # that shares no token scores 0, which can only matter when NO row
+            # matches -- and then the result is the column/file fallback below,
+            # exactly as before. The argmax is therefore unchanged.
+            row_index = hit.get("row_index")
+            if row_index is None:
+                # A hand-built hit (a caller that did not come through
+                # `_table_value_index`) keeps the linear walk over its labels.
+                candidates = [str(x).strip() for x in (hit.get("rows") or ())
+                              if str(x).strip()]
+            elif not (_context_tokens_frozen(hit_row) & written):
+                # The hit's own row shares no word with the sentence, so it can
+                # only be the argmax when NO row matches. One posting for any of
+                # the sentence's tokens disproves that in O(tokens) -- the
+                # difference between this and a full walk of a 268k-label grid.
+                if any(row_index.get(tok) for tok in written):
                     return False
+                candidates = []
+            else:
+                candidates, seen = [], set()
+                for tok in written:
+                    for x in row_index.get(tok, ()):
+                        if x not in seen:
+                            seen.add(x)
+                            candidates.append(x)
+            best, best_rows = 0, set()
+            for x in candidates:
+                if not x:
+                    continue
+                score = len(_context_tokens_frozen(x) & written)
+                if score > best:
+                    best, best_rows = score, {x}
+                elif score == best and score:
+                    best_rows.add(x)
+            if best and hit_row not in best_rows:
+                return False
     return bool(written & (_context_tokens(hit.get("column"))
                             | _context_tokens(hit.get("file"))))
 
