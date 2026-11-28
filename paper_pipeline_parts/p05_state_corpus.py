@@ -5200,7 +5200,8 @@ def materialize_rewrite(ctx: Ctx, r: int, k: int) -> dict:
                                                 soft_deletions=_rem_ok))
     rec = ctx.register(rid, "rewrite", r, f"runs/{rid}", upstream_run_id=rid_a1(r),
                        source_id=A1_ID, produces=vid)
-    _policy_rec = content_edit_policy_record(ctx, _ins_ok, _del_ok, _prefer_ok, _rem_ok)
+    _policy_rec = content_edit_policy_record(ctx, _ins_ok, _del_ok, _prefer_ok, _rem_ok,
+                                             accept_in_place_rewrite(ctx))
     if _policy_rec is None:
         rec.pop("content_edit_policy", None)
     else:
@@ -6753,7 +6754,8 @@ def materialize_revise(ctx: Ctx, r: int, vid: str) -> dict:
                        "the scoped revision consumed the generated ledger unaudited"),
         }
     rec["seeded_skeletons"] = skeleton_seed
-    _policy_rec = content_edit_policy_record(ctx, _ins_ok, _del_ok, _prefer_ok, _rem_ok)
+    _policy_rec = content_edit_policy_record(ctx, _ins_ok, _del_ok, _prefer_ok, _rem_ok,
+                                             accept_in_place_rewrite(ctx))
     if _policy_rec is None:
         rec.pop("content_edit_policy", None)
     else:
@@ -6876,7 +6878,8 @@ def materialize_integrate(ctx: Ctx, r: int, k: int) -> dict:
     rec = ctx.register(rid, "integrate", r, f"runs/{rid}", self_id=self_id,
                        other_ids=other_ids, pool_ids=pool, produces=vid,
                        field_ids=other_ids, discovery_ids=list(disc["ids"]))
-    _policy_rec = content_edit_policy_record(ctx, _ins_ok, _del_ok, _prefer_ok, _rem_ok)
+    _policy_rec = content_edit_policy_record(ctx, _ins_ok, _del_ok, _prefer_ok, _rem_ok,
+                                             accept_in_place_rewrite(ctx))
     if _policy_rec is None:
         rec.pop("content_edit_policy", None)
     else:

@@ -2700,6 +2700,41 @@ caption, table/figure-row and document list above is the policy a session follow
 each class is mechanically counted. The mode is for benchmarking only; ordinary editorial use should
 leave both kinds enabled.
 
+### Production defaults
+
+An ordinary editorial run uses the historical content-edit defaults
+(`--enable-insertions --enable-deletions`), the repair-in-place policy
+(`--prefer-repair-over-manual`, ON by default since 3.11.8) and the strict
+failure policy (`--no-tolerate-fail`; tolerate-fail is off by default, so an
+exhausted stage fails the round instead of promoting its best failed trial).
+The soft deletion policy (`--enable-soft-deletions`) and the rewrite-first
+preference (`--prefer-rewrite-over-deletion`) are per-run options: add them
+when a revision is losing content to the deletion postcheck. `--enable-
+soft-deletions` is what turns that postcheck from advisory into enforceable
+(it rejects a delivered package that dropped a claim-bearing unit), so a run
+on a real submission should normally pass it; `--accept-in-place-rewrite` is
+the exception, not the default, because it relaxes that postcheck.
+
+### Repair in place instead of deferring (`--prefer-repair-over-manual`)
+
+ON by default since 3.11.8. A defect whose correct form follows from the
+package (the manuscript, `raw_data/`, the reference list, an author metadata
+field), from common knowledge, or from a public source is corrected with the
+minimal in-place substitution, and the rest of the sentence -- its numbers,
+units, citations and claims -- is kept intact. `manual-required` is reserved
+for a value only the author can supply: an identifier or address the package
+does not carry and no public record verifies (a corpus-verbatim e-mail address
+is still corrected to it, as the e-mail rule says), a date, a consent/funding
+statement, or a fact the package does not state.
+
+The rule travels in the shared content-edit policy block, so every editing
+stage applies it: the revision, the rewrite, the integration and the bounded
+repair. The revision audit receives the block but not the editing rule -- an
+audit does not edit; it reports a deferral and states the correction the repair
+session must apply. `--no-prefer-repair-over-manual` restores the historical
+behaviour: a resolved finding the session could not repair is recorded
+`manual-required` and the unit is left unchanged.
+
 ### Prefer rewrite over deletion (`--prefer-rewrite-over-deletion`)
 
 The strict modes above leave a deletion-only finding in place and record it

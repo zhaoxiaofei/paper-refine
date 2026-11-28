@@ -2494,7 +2494,9 @@ SOFT_DELETIONS = "soft_deletions"
 # POSTCHECK policy on how a delivered sentence is paired with its base unit.
 PREFER_REPAIR_OVER_MANUAL = "prefer_repair_over_manual"
 ACCEPT_IN_PLACE_REWRITE = "accept_in_place_rewrite"
-_PREFER_REPAIR_ACTIVE = False
+# The production default, used until the invocation records its own mode for
+# the prompt builders that carry no `ctx` (see `set_prefer_repair_active`).
+_PREFER_REPAIR_ACTIVE = True
 
 
 def content_edit_flag(value, default: bool = True) -> bool:
@@ -2554,24 +2556,27 @@ def prefer_rewrite_over_deletion(ctx=None) -> bool:
 def prefer_repair_over_manual(ctx=None) -> bool:
     """Must a determinable defect be repaired instead of deferred?
 
-    OFF by default: the historical behaviour records a finding the session
-    could not resolve `manual-required` and leaves the unit in the package.
-    ON (`--prefer-repair-over-manual`): a defect whose correct form follows
-    from the package, common knowledge or a public source is corrected IN
-    PLACE in every stage that can defer it -- revise, rewrite, integrate,
-    revision audit and bounded repair -- and `manual-required` is reserved for
-    a value only the author can supply (an identifier, an e-mail address, a
-    date, a consent/funding statement, or a fact the package does not state).
+    ON by default since 3.11.8 (the production policy): a defect whose correct
+    form follows from the package, common knowledge or a public source is
+    corrected IN PLACE in every EDITING stage that can defer it -- revise,
+    rewrite, integrate and bounded repair; the revision audit reports a
+    deferral rather than editing. `manual-required` is reserved for a value
+    only the author can supply: an identifier or address the package does not
+    carry and no public record verifies, a date, a consent/funding statement,
+    or a fact the package does not state.
 
-    It is a prompt policy, not a scoring rule: the postcheck still enforces the
-    content-edit policy, and a deleted claim still scores as no repair.
+    `--no-prefer-repair-over-manual` restores the historical behaviour (a
+    resolved finding the session could not repair is recorded `manual-required`
+    and the unit is left in the package). It is a prompt policy, not a scoring
+    rule: the postcheck still enforces the content-edit policy, and a deleted
+    claim still scores as no repair.
     """
     override = (getattr(ctx, "_prefer_repair_override", None)
                 if ctx is not None else None)
     if override is not None:
         return bool(override)
     cfg = (getattr(ctx, "cfg", None) or {}) if ctx is not None else {}
-    raw = cfg.get(PREFER_REPAIR_OVER_MANUAL, False)
+    raw = cfg.get(PREFER_REPAIR_OVER_MANUAL, True)
     if isinstance(raw, str):
         return raw.strip().lower() in _CONTENT_EDIT_ON
     return bool(raw)
@@ -2761,26 +2766,21 @@ def deletions_enabled(ctx=None) -> bool:
 def content_edit_policy_of(ctx=None):
     """The non-default effective policy as a run-record dict, else None.
 
-    Recorded only when a kind is disabled or one of the soft modes is on, so
-    a default root's run records stay byte-identical. `run --disable-…`,
-    `--prefer-rewrite-over-deletion`, `--prefer-repair-over-manual` and
-    `--accept-in-place-rewrite` override the root's policy for that invocation
-    and are captured here, making a later resume enforce the policy the
-    session's prompt actually stated.
+    Recorded only when a kind is disabled or the prefer-rewrite mode is on, so
+    a default root's run records stay byte-identical. `run --disable-…` and
+    `run --prefer-rewrite-over-deletion` override the root's policy for that
+    invocation and are captured here, making a later resume enforce the policy
+    the session's prompt actually stated. (`--accept-in-place-rewrite` is a
+    postcheck policy captured by `content_edit_policy_record`; the
+    repair-over-manual mode is a prompt policy with no postcheck state.)
     """
     ins, dele = insertions_enabled(ctx), deletions_enabled(ctx)
     prefer = prefer_rewrite_over_deletion(ctx)
-    repair = prefer_repair_over_manual(ctx)
-    accept = accept_in_place_rewrite(ctx)
-    if ins and dele and not prefer and not repair and not accept:
+    if ins and dele and not prefer:
         return None
     policy = {"insertions": ins, "deletions": dele}
     if prefer:
         policy[PREFER_REWRITE_OVER_DELETION] = True
-    if repair:
-        policy[PREFER_REPAIR_OVER_MANUAL] = True
-    if accept:
-        policy[ACCEPT_IN_PLACE_REWRITE] = True
     return policy
 
 
@@ -2835,30 +2835,39 @@ def accept_in_place_rewrite_allowed(ctx=None, rec=None) -> bool:
     return accept_in_place_rewrite(ctx)
 
 
-def content_edit_policy_record(ctx, ins, dele, prefer, soft=False) -> dict | None:
+def content_edit_policy_record(ctx, ins, dele, prefer, soft=False,
+                               accept_in_place=False) -> dict | None:
     """The run-record dict a stage needs, or None for the default.
 
     A stage is bound to the policy its PROMPT stated, which can differ from the
     current invocation's (a resumed package keeps the policy it was produced
-    under). The default (both kinds allowed, prefer off, any-unit deletions)
-    needs no record; every other combination records `insertions`/`deletions`
-    and the prefer / soft-deletion flag when it is on OR when it differs from
-    the current invocation (a stage prompted with a mode OFF must not be judged
-    under a later run's mode ON). A strict record without the modes keeps its
-    old shape when the current modes are off.
+    under). The default (both kinds allowed, prefer off, any-unit deletions,
+    accept-in-place off) needs no record; every other combination records
+    `insertions`/`deletions` and each mode flag when it is on OR when it
+    differs from the current invocation (a stage prompted with a mode OFF must
+    not be judged under a later run's mode ON). `accept_in_place_rewrite` is
+    the one flag the POSTCHECK reads, so it must be in the record; the
+    repair-over-manual mode is prompt-only and has no postcheck state.
     """
     current_prefer = prefer_rewrite_over_deletion(ctx)
     current_soft = soft_deletions(ctx)
+    current_accept = accept_in_place_rewrite(ctx)
     current = (insertions_enabled(ctx), deletions_enabled(ctx),
-               current_prefer, current_soft)
-    bound = (bool(ins), bool(dele), bool(prefer), bool(soft))
-    if bound == current and ins and dele and not prefer and not soft:
+               current_prefer, current_soft, current_accept)
+    bound = (bool(ins), bool(dele), bool(prefer), bool(soft),
+             bool(accept_in_place))
+    if bound == current and ins and dele and not prefer and not soft \
+            and not accept_in_place:
         return None
     record = {"insertions": bool(ins), "deletions": bool(dele)}
     if prefer or prefer != current_prefer:
         record[PREFER_REWRITE_OVER_DELETION] = bool(prefer)
     if soft or soft != current_soft:
         record[SOFT_DELETIONS] = bool(soft)
+    # The postcheck reads this one, so a stage prompted under it must carry it
+    # even when the current invocation has it off (and vice versa).
+    if accept_in_place or accept_in_place != current_accept:
+        record[ACCEPT_IN_PLACE_REWRITE] = bool(accept_in_place)
     return record
 
 

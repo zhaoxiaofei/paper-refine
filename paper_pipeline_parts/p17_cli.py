@@ -27,8 +27,9 @@ USAGE_EXAMPLES = """usage:
           [--accept-in-place-rewrite] [--no-accept-in-place-rewrite]
           [--enable-soft-deletions] [--disable-soft-deletions]
           [--tolerate-fail] [--no-tolerate-fail]
-          (default: prefer-rewrite off, prefer-repair-over-manual off,
-          accept-in-place-rewrite off, strict failures) copy the pristine corpus read-only,
+          (default: insertions/deletions enabled, prefer-rewrite off,
+          prefer-repair-over-manual ON, accept-in-place-rewrite off,
+          strict failures) copy the pristine corpus read-only,
           record its SHA-256 manifest, and
           create pipeline_config.json + state.json (no sandboxes are built yet).
           --venue selects the VENUE PROFILE whose submission rules every stage
@@ -527,14 +528,15 @@ def add_content_edit_policy_opts(parser: argparse.ArgumentParser,
                         action=ContentEditPolicyAction, const=True, default=None,
                         help="when a defect's correct form is determinable from the "
                              "package, common knowledge or a public source, repair it in "
-                             "place instead of recording it manual-required; identifiers, "
-                             "addresses, dates and new facts stay author-only "
-                             "(benchmark-only soft policy)")
+                             "place instead of recording it manual-required; identifiers "
+                             "and addresses the package does not carry, dates, "
+                             "consent/funding and new facts stay author-only "
+                             "(the default production policy)")
     parser.add_argument("--no-prefer-repair-over-manual",
                         dest="prefer_repair_over_manual",
                         action=ContentEditPolicyAction, const=False, default=None,
-                        help="record a determinable defect as manual-required when no "
-                             "in-place correction was made (the default)")
+                        help="restore the historical behaviour: record a resolved "
+                             "finding manual-required and leave the unit unchanged")
     # A POSTCHECK policy: how a delivered sentence is paired with its base unit.
     # It never permits a deletion -- a lost number or fact still fails.
     parser.add_argument("--accept-in-place-rewrite",

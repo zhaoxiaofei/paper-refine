@@ -69,14 +69,17 @@ def unit(text: str, doc: str = "m.md", line: int = 1) -> dict:
 
 
 def test_defaults(mod) -> None:
-    print("\n== defaults: both modes off, default prompt bytes unchanged ==")
-    check("the default block is empty", mod.content_edit_policy_block() == "")
-    check("repair-over-manual defaults off", mod.prefer_repair_over_manual(Ctx()) is False)
-    check("accept-in-place defaults off", mod.accept_in_place_rewrite(Ctx()) is False)
-    check("no repair section in the default block",
-          "REPAIR A DETERMINABLE DEFECT" not in mod.content_edit_policy_block(soft_deletions=True))
-    check("the default config writes neither key",
+    print("\n== defaults: repair in place ON, accept-in-place OFF ==")
+    check("repair-over-manual is the default", mod.prefer_repair_over_manual(Ctx()) is True)
+    check("accept-in-place is not", mod.accept_in_place_rewrite(Ctx()) is False)
+    check("the default block carries the repair rule",
+          "REPAIR A DETERMINABLE DEFECT" in mod.content_edit_policy_block())
+    check("a flagless setup writes no config key",
           mod.content_edit_policy_of(Ctx()) is None)
+    check("the negation restores the historical deferral",
+          (mod.set_prefer_repair_active(False),
+           "REPAIR A DETERMINABLE" not in mod.content_edit_policy_block())[1])
+    mod.set_prefer_repair_active(True)
 
 
 def test_prompt(mod) -> None:
@@ -125,19 +128,21 @@ def test_config(mod) -> None:
     override = Ctx({"prefer_repair_over_manual": "on"})
     override._prefer_repair_override = False
     check("a run override wins over the root's config", mod.prefer_repair_over_manual(override) is False)
-    policy = mod.content_edit_policy_of(on)
-    check("the stage record carries both modes",
-          policy and policy.get("prefer_repair_over_manual") is True
-          and policy.get("accept_in_place_rewrite") is True)
     # The postcheck must judge a stage by the policy its PROMPT stated, not by
-    # a later invocation's config (the F71 binding rule).
-    legacy_rec = {"content_edit_policy": {"insertions": True, "deletions": True}}
-    check("a legacy record without the key reads OFF",
-          mod.accept_in_place_rewrite_allowed(on, legacy_rec) is False)
-    on_rec = {"content_edit_policy": {"insertions": True, "deletions": True,
-                                      "accept_in_place_rewrite": True}}
-    check("a record that carries the key binds the stage ON",
-          mod.accept_in_place_rewrite_allowed(Ctx(), on_rec) is True)
+    # a later invocation's config (the F71 binding rule). A soft-deletion
+    # record is a policy dict, so a missing accept key means OFF -- that is the
+    # benchmark's own setup, where getting this wrong disabled the flag.
+    soft_rec = mod.content_edit_policy_record(Ctx(), True, True, False, True)
+    check("a soft-deletion record does not imply accept-in-place",
+          soft_rec is not None and "accept_in_place_rewrite" not in soft_rec)
+    check("a soft-deletion record reads the flag OFF",
+          mod.accept_in_place_rewrite_allowed(on, {"content_edit_policy": soft_rec}) is False)
+    accept_rec = mod.content_edit_policy_record(
+        Ctx(), True, True, False, True, accept_in_place=True)
+    check("the stage record carries accept-in-place",
+          accept_rec is not None and accept_rec.get("accept_in_place_rewrite") is True)
+    check("the record binds the postcheck ON",
+          mod.accept_in_place_rewrite_allowed(Ctx(), {"content_edit_policy": accept_rec}) is True)
 
 
 def test_retention(mod) -> None:
