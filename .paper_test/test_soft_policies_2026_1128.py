@@ -7,10 +7,9 @@ Run:  python3 .paper_test/test_soft_policies_2026_1128.py
 defect whose correct form is determinable is repaired in place in EVERY stage
 that can defer it (revise, rewrite, integrate, revision audit, bounded
 repair), and `manual-required` is reserved for a value only the author can
-supply. `--accept-in-place-rewrite` is a POSTCHECK policy: a delivered
-sentence that keeps every number of its base unit and at least half of its
-content words is an in-place rewrite even when the wording changed too much
-for the similarity floor; a lost number or fact is still a deletion.
+supply. `--match-rewrites-by-content-retention` adds a postcheck fallback for
+heavily reworded sentences that retain every original number and at least half
+of the original content tokens.
 
 This suite pins the defaults (both OFF, the default prompt bytes unchanged),
 the prompt section, the config round-trip through `setup`, the run override,
@@ -180,6 +179,28 @@ def test_retention(mod) -> None:
           mod._retention_rewrite_pairs([base, base], [faithful], {id(faithful)}) == [])
 
 
+def test_cli_spellings(mod) -> None:
+    print("\n== canonical options and legacy aliases ==")
+    parser = mod.build_parser()
+    for command in ("setup", "run", "run-decide"):
+        argv = [command, "--root", "sample-root"]
+        if command == "setup":
+            argv += ["--source", "sample-source"]
+        default = parser.parse_args(argv)
+        check(f"{command} leaves the flag unset by default",
+              default.accept_in_place_rewrite is None
+              and not getattr(default, "_accept_in_place_rewrite_explicit", False))
+        for enabled, options in (
+            (True, ("--match-rewrites-by-content-retention", "--accept-in-place-rewrite")),
+            (False, ("--no-match-rewrites-by-content-retention", "--no-accept-in-place-rewrite")),
+        ):
+            for option in options:
+                args = parser.parse_args([*argv, option])
+                check(f"{command} accepts {option}",
+                      args.accept_in_place_rewrite is enabled
+                      and getattr(args, "_accept_in_place_rewrite_explicit", False))
+
+
 def test_setup_cli() -> None:
     print("\n== setup records the flags; a flagless setup writes neither key ==")
     tmp = scratch("soft-policies-")
@@ -196,7 +217,8 @@ def test_setup_cli() -> None:
 
     on_scaffold = tmp / "on"
     on = run(["setup", "--source", str(source), "--root", str(on_scaffold),
-              "--prefer-repair-over-manual", "--accept-in-place-rewrite"])
+              "--prefer-repair-over-manual",
+              "--match-rewrites-by-content-retention"])
     check("setup accepts both flags", on.returncode == 0, on.stderr[-300:])
     cfg = json.loads((on_scaffold / "pipeline_config.json").read_text(encoding="utf-8"))
     check("prefer_repair_over_manual is recorded", cfg.get("prefer_repair_over_manual") == "on")
@@ -217,6 +239,7 @@ def main() -> int:
     test_prompt(mod)
     test_config(mod)
     test_retention(mod)
+    test_cli_spellings(mod)
     test_setup_cli()
     for d in TMPDIRS:
         try:

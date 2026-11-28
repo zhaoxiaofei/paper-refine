@@ -2709,11 +2709,27 @@ failure policy (`--no-tolerate-fail`; tolerate-fail is off by default, so an
 exhausted stage fails the round instead of promoting its best failed trial).
 The soft deletion policy (`--enable-soft-deletions`) and the rewrite-first
 preference (`--prefer-rewrite-over-deletion`) are per-run options: add them
-when a revision is losing content to the deletion postcheck. `--enable-
-soft-deletions` is what turns that postcheck from advisory into enforceable
+when a revision is losing content to the deletion postcheck.
+`--enable-soft-deletions` is what turns that postcheck from advisory into enforceable
 (it rejects a delivered package that dropped a claim-bearing unit), so a run
-on a real submission should normally pass it; `--accept-in-place-rewrite` is
-the exception, not the default, because it relaxes that postcheck.
+on a real submission should normally pass it. The optional
+`--match-rewrites-by-content-retention` flag relaxes that postcheck.
+
+### Match rewrites by retained content (`--match-rewrites-by-content-retention`)
+
+Use this flag with `--enable-soft-deletions` when the content check mistakes a
+heavily reworded sentence for a deletion. If the usual similarity check misses
+the match, the fallback checks for a nearby unit in the same document with
+every original number and at least half of the original content tokens. Table
+rows must also keep the same number of cells. The flag is off by default.
+
+Pass it to `setup` to save the setting, or to `run` or `run-decide` to set it
+for one invocation. Use `--no-match-rewrites-by-content-retention` to turn it off.
+
+```bash
+python paper_pipeline.py run --root ./paper_rounds \
+  --enable-soft-deletions --match-rewrites-by-content-retention
+```
 
 ### Repair in place instead of deferring (`--prefer-repair-over-manual`)
 

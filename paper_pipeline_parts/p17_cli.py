@@ -24,11 +24,12 @@ USAGE_EXAMPLES = """usage:
           [--enable-deletions] [--disable-deletions]   (default: both enabled)
           [--prefer-rewrite-over-deletion] [--no-prefer-rewrite-over-deletion]
           [--prefer-repair-over-manual] [--no-prefer-repair-over-manual]
-          [--accept-in-place-rewrite] [--no-accept-in-place-rewrite]
+          [--match-rewrites-by-content-retention]
+          [--no-match-rewrites-by-content-retention]
           [--enable-soft-deletions] [--disable-soft-deletions]
           [--tolerate-fail] [--no-tolerate-fail]
           (default: insertions/deletions enabled, prefer-rewrite off,
-          prefer-repair-over-manual ON, accept-in-place-rewrite off,
+          prefer-repair-over-manual ON, matching rewrites by retained content off,
           strict failures) copy the pristine corpus read-only,
           record its SHA-256 manifest, and
           create pipeline_config.json + state.json (no sandboxes are built yet).
@@ -123,7 +124,8 @@ USAGE_EXAMPLES = """usage:
           [--enable-deletions] [--disable-deletions]
           [--prefer-rewrite-over-deletion] [--no-prefer-rewrite-over-deletion]
           [--prefer-repair-over-manual] [--no-prefer-repair-over-manual]
-          [--accept-in-place-rewrite] [--no-accept-in-place-rewrite]
+          [--match-rewrites-by-content-retention]
+          [--no-match-rewrites-by-content-retention]
           [--enable-soft-deletions] [--disable-soft-deletions]
           [--tolerate-fail] [--no-tolerate-fail]
           (default: the root's recorded policy; both enabled unless `setup` disabled one;
@@ -537,20 +539,23 @@ def add_content_edit_policy_opts(parser: argparse.ArgumentParser,
                         action=ContentEditPolicyAction, const=False, default=None,
                         help="restore the historical behaviour: record a resolved "
                              "finding manual-required and leave the unit unchanged")
-    # A POSTCHECK policy: how a delivered sentence is paired with its base unit.
-    # It never permits a deletion -- a lost number or fact still fails.
-    parser.add_argument("--accept-in-place-rewrite",
+    # Fallback matching in the content postcheck.
+    parser.add_argument("--match-rewrites-by-content-retention",
                         dest="accept_in_place_rewrite",
                         action=ContentEditPolicyAction, const=True, default=None,
-                        help="accept a delivered sentence that keeps every number of the "
-                             "base unit and most of its content words as an in-place "
-                             "rewrite of it, even when the wording changed too much for "
-                             "the similarity matcher (benchmark-only soft policy)")
-    parser.add_argument("--no-accept-in-place-rewrite",
+                        help="if similarity matching misses a rewrite, match it to a nearby "
+                             "unit in the same document when it retains every original "
+                             "number and at least half of the original content tokens "
+                             "(for use with --enable-soft-deletions)")
+    parser.add_argument("--no-match-rewrites-by-content-retention",
                         dest="accept_in_place_rewrite",
                         action=ContentEditPolicyAction, const=False, default=None,
-                        help="pair a base unit with a candidate only by the similarity "
-                             "matcher (the default)")
+                        help="turn off matching rewrites by retained content (the default)")
+    # Keep existing commands and scripts working without advertising the old names.
+    parser.add_argument("--accept-in-place-rewrite", dest="accept_in_place_rewrite",
+                        action=ContentEditPolicyAction, const=True, help=argparse.SUPPRESS)
+    parser.add_argument("--no-accept-in-place-rewrite", dest="accept_in_place_rewrite",
+                        action=ContentEditPolicyAction, const=False, help=argparse.SUPPRESS)
     # THE MIDDLE POLICY: between --disable-deletions (nothing may go) and the
     # permissive default (any unit may go). Both kinds stay enabled, so a
     # duplicate, a leaked prompt or a placeholder can still be removed; a unit
