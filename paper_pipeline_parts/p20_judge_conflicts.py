@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 20/27 of the pipeline -- judge-conflict audit, split from p12 to keep every part under 10,000 lines -- executed by the
+# Part 20/28 of the pipeline -- judge-conflict audit, split from p12 to keep every part under 10,000 lines -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -1827,7 +1827,8 @@ def _increment_final_clean_counters(dirp: Path) -> dict:
 
 def decide_certification(gate_problems, rounds_data, chain_ok, panel_gaps, final_regression,
                          provisional, require_complete, final_round, rounds_total,
-                         final_clean, clean_reason, auto_promoted=None) -> dict:
+                         final_clean, clean_reason, auto_promoted=None,
+                         named_gaps=None) -> dict:
     """The ONE certification verdict: decision.json, the report and the exit code.
 
     `certified` is true only when nothing blocks AND the answer is not
@@ -1842,6 +1843,7 @@ def decide_certification(gate_problems, rounds_data, chain_ok, panel_gaps, final
     a blocker), because the operator asked for exactly this outcome.
     """
     auto_promoted = [int(r) for r in (auto_promoted or [])]
+    gaps = [str(g) for g in (named_gaps or []) if str(g).strip()]
     # An auto-promoted champion is PROVISIONAL by construction: the machine
     # verdict must agree with `certification_label`, not merely add a note
     # (F021).
@@ -1864,6 +1866,11 @@ def decide_certification(gate_problems, rounds_data, chain_ok, panel_gaps, final
             f"round(s) {', '.join(str(r) for r in auto_promoted)} were auto-promoted without "
             f"a judge panel (--champion-select); an unjudged winner is PROVISIONAL and is "
             f"never a certified panel result")
+    if gaps:
+        # Named gaps are operator choices, not blockers -- but the verdict, the
+        # report and the status readme must carry them, and no output may call
+        # such a round clean (AGENTS.md rule 10).
+        notes.append("named gap(s) recorded with this decision: " + "; ".join(gaps))
     status = ("certified" if (not blockers and not provisional)
               else ("provisional" if (provisional and not blockers) else "not_certified"))
     _fc = final_clean or {}
@@ -1878,6 +1885,7 @@ def decide_certification(gate_problems, rounds_data, chain_ok, panel_gaps, final
             "auto_promoted": auto_promoted,
             "blockers": blockers,
             "notes": notes,
+            "named_gaps": gaps,
             # What THIS invocation exits with: 5 = a blocker, 4 = a provisional
             # answer under --require-complete, 0 = certified (or a deliberately
             # provisional answer without the flag).
@@ -1920,7 +1928,8 @@ def certification_label(certification) -> str:
 
 def final_clean_reason(final: dict, rounds_data: list, rounds_total: int, final_regression,
                        chain_ok: bool, provisional: bool, panel_gaps: dict,
-                       gate_problems: list, auto_promoted=None, skipped=None) -> str:
+                       gate_problems: list, auto_promoted=None, skipped=None,
+                       named_gaps=None) -> str:
     """The note the final_clean_version sibling readme carries ("" = none).
 
     Mirrors decide_certification's blockers: ANY round whose stored champion
@@ -1929,18 +1938,31 @@ def final_clean_reason(final: dict, rounds_data: list, rounds_total: int, final_
     `final_clean_version.certified: true` beside `certification.certified:
     false` when an earlier round mismatched.
     """
+    _gap_suffix = (("; named gap(s): " + "; ".join(str(g) for g in named_gaps))
+                   if named_gaps else "")
+
+    def _with_gaps(reason: str) -> str:
+        """Append the named gaps to a NON-clean reason.
+
+        A clean verdict stays "" (certified) and carries its gaps in
+        `certification.notes`/the status readme; this helper only makes sure a
+        NON-certified reason names them too, so the sibling readme cannot omit
+        the operator's opt-outs.
+        """
+        return (reason + _gap_suffix) if reason else reason
+
     if skipped:
-        return f"the final_clean_version package was not published: {skipped}"
+        return _with_gaps(f"the final_clean_version package was not published: {skipped}")
     if any(rd.get("mismatch") for rd in rounds_data):
-        return "a stored champion failed recomputation"
+        return _with_gaps("a stored champion failed recomputation")
     if final_regression:
-        return final_regression
+        return _with_gaps(final_regression)
     if not chain_ok:
-        return "the content-addressed chain is broken"
+        return _with_gaps("the content-addressed chain is broken")
     if auto_promoted:
-        return ("the champion was auto-promoted without a judge panel "
-                f"(round(s) {', '.join(str(r) for r in auto_promoted)}; "
-                f"--champion-select); it is PROVISIONAL, not a certified panel result")
+        return _with_gaps("the champion was auto-promoted without a judge panel "
+                          f"(round(s) {', '.join(str(r) for r in auto_promoted)}; "
+                          f"--champion-select); it is PROVISIONAL, not a certified panel result")
     # A NAMED gate blocker (the TOLERATED_FAIL note, an incomplete round, a
     # publication problem) is more informative than the generic provisional
     # sentence: a tolerated FINAL round was reported as "only round R of R is
@@ -1948,14 +1970,15 @@ def final_clean_reason(final: dict, rounds_data: list, rounds_total: int, final_
     # gap and named blockers exist, report both -- the early panel-gap return
     # used to hide the actionable blockers (F011).
     if gate_problems and panel_gaps:
-        return "; ".join(list(gate_problems) + ["the judge panel is incomplete"])
+        return _with_gaps("; ".join(list(gate_problems)
+                                    + ["the judge panel is incomplete"]))
     if panel_gaps:
-        return "the judge panel is incomplete"
+        return _with_gaps("the judge panel is incomplete")
     if gate_problems:
-        return "; ".join(gate_problems)
+        return _with_gaps("; ".join(gate_problems))
     if provisional:
-        return (f"only round {final['round']} of {rounds_total} is complete "
-                f"(the champion is provisional)")
+        return _with_gaps(f"only round {final['round']} of {rounds_total} is complete "
+                          f"(the champion is provisional)")
     return ""
 
 

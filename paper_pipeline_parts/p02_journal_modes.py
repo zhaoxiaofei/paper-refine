@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 02/27 of the pipeline -- executed by the
+# Part 02/28 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -965,7 +965,7 @@ DEFAULT_PUBLISH_FLATTEN_ZOTERO = False
 # `run --only`: run a subset of the round's stages. `merge` is an alias for the
 # integration stage (the pipeline's "merge from the other versions" step), and
 # `a`/`w`/`i` are the short spellings used in the round plan.
-ONLY_STAGES = ("rewrite", "guided_review", "cold_start_review", "audit", "revise",
+ONLY_STAGES = ("rewrite", "guided_review", "cold_start_review", "review_audit", "revise",
                "integrate",
                "judge", "feedback", "concerns", "concern_audit", "concern_repair",
                "response_draft", "response", "response_audit", "response_repair",
@@ -974,7 +974,11 @@ ONLY_STAGES = ("rewrite", "guided_review", "cold_start_review", "audit", "revise
 # the round plan). `review` is NOT here: it names the review STEP and lives in
 # ONLY_STAGE_GROUPS below.
 ONLY_ALIASES = {"w": "rewrite", "rewrites": "rewrite",
-                "aud": "audit", "audits": "audit", "auditor": "audit", "verify": "audit",
+                # The pre-rename spellings select the renamed stage; the plan
+                # entry and its run id are `review_audit`.
+                "aud": "review_audit", "audits": "review_audit",
+                "auditor": "review_audit", "verify": "review_audit",
+                "audit": "review_audit",
                 "a": "revise", "a2": "revise", "revises": "revise", "revision": "revise",
                 "i": "integrate", "integrations": "integrate", "integration": "integrate",
                 "merge": "integrate", "merges": "integrate",

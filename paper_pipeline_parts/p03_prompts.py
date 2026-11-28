@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 03/27 of the pipeline -- executed by the
+# Part 03/28 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -557,7 +557,8 @@ def _postcheck_contract(kind: str, author_to_complete: str = None,
 
 def selfcheck_block(kind: str, run_id: str, r: int, sb: Path | None = None,
                     prompt_text: str | None = None,
-                    author_to_complete: str = None) -> str:
+                    author_to_complete: str = None,
+                    marker: bool = True) -> str:
     """The pre-marker pre-flight command for one stage's prompt.
 
     The session can run the orchestrator's OWN paperwork detectors inside the
@@ -637,17 +638,7 @@ def selfcheck_block(kind: str, run_id: str, r: int, sb: Path | None = None,
         except Exception:                                       # noqa: BLE001
             state = ""
     _scope, _split, _part_b = review_prompt_scope(prompt_text, sb)
-    return (f"""
-SELF-CHECK BEFORE THE MARKER (run this BEFORE you write `{MARKER_FILE}`, from the sandbox root):
-{first}
-{how}It applies the postcheck's OWN detectors to this sandbox -- the marker and its location, every
-required deliverable, the seeded decision tables' dispositions, the audit sheet, the manual TODO
-inventory and source gates of a package-producing stage, the M30 ledger when the round carries an
-M30 finding, and the journal letter/ledger -- and prints what the postcheck would reject for every
-family a sandbox can decide on its own. The families that need the run ROOT's own state (the
-pristine copies, the input freshness, the content-edit/caption policy, the code-side evidence behind
-a judge's M20 and the journal ledger a response is checked against) still run at postcheck time only,
-so a PASS HERE IS A PREVIEW, NEVER A CERTIFICATION. Fix everything it reports, run it again until it
+    _verdict_tail = """so a PASS HERE IS A PREVIEW, NEVER A CERTIFICATION. Fix everything it reports, run it again until it
 says OK, and only THEN write the completion marker. An attempt that ends with its problems still in
 the files does not get repaired: it FAILS and the whole stage is re-run in a rebuilt sandbox.
 IF THE CLIENT OR THAT PATH DOES NOT RESOLVE in this session (a sandboxed or jailed harness may mount
@@ -662,7 +653,51 @@ THE POSTCHECK'S ERROR LIST IS YOUR INPUT; ITS IMPLEMENTATION IS NOT. Do not read
 contract you must satisfy is printed below and in the pre-flight's own output. Reading the
 implementation is not a step of this stage, it cannot change a verdict, and it spends the
 context the deliverables need.
-{_postcheck_contract(kind, author_to_complete, _scope, _split, _part_b)}{state}""")
+{contract}{state}"""
+    contract = _postcheck_contract(kind, author_to_complete, _scope, _split, _part_b)
+    if marker:
+        return (f"""
+SELF-CHECK BEFORE THE MARKER (run this BEFORE you write `{MARKER_FILE}`, from the sandbox root):
+{first}
+{how}It applies the postcheck's OWN detectors to this sandbox -- the marker and its location, every
+required deliverable, the seeded decision tables' dispositions, the audit sheet, the manual TODO
+inventory and source gates of a package-producing stage, the M30 ledger when the round carries an
+M30 finding, and the journal letter/ledger -- and prints what the postcheck would reject for every
+family a sandbox can decide on its own. The families that need the run ROOT's own state (the
+pristine copies, the input freshness, the content-edit/caption policy, the code-side evidence behind
+a judge's M20 and the journal ledger a response is checked against) still run at postcheck time only,
+""" + _verdict_tail.replace("{alternate}", alternate).replace("{contract}", contract).replace("{state}", state))
+    # A stage whose contract does NOT write a completion marker (the linear
+    # revision audit: the postcheck judges its plan, and a root marker would be
+    # another stage's signal) still gets the pre-flight, but its prompt must not
+    # claim a marker it is not asked to write (PR151-013).
+    return (f"""
+SELF-CHECK BEFORE YOU FINISH (run this from the sandbox root):
+{first}
+{how}It applies the postcheck's OWN detectors to this sandbox -- every
+required deliverable, the seeded decision tables' dispositions, the audit sheet, the manual TODO
+inventory and source gates of a package-producing stage, the M30 ledger when the round carries an
+M30 finding, and the journal letter/ledger -- and prints what the postcheck would reject for every
+family a sandbox can decide on its own. The families that need the run ROOT's own state (the
+pristine copies, the input freshness, the content-edit/caption policy, the code-side evidence behind
+a judge's M20 and the journal ledger a response is checked against) still run at postcheck time only,
+so a PASS HERE IS A PREVIEW, NEVER A CERTIFICATION. Fix everything it reports, run it again until it
+says OK, and only THEN finish the stage. An attempt that ends with its problems still in
+the files does not get repaired: it FAILS and the whole stage is re-run in a rebuilt sandbox.
+IF THE CLIENT OR THAT PATH DOES NOT RESOLVE in this session (a sandboxed or jailed harness may mount
+the run root elsewhere), run the SAME frozen driver from the exported ROOT copy, the harness's
+read-only mount, or the verified snapshot:
+{alternate}
+`PAPER_PIPELINE_SELF` is the ROOT's frozen driver; `PAPER_PIPELINE_MOUNT` is the
+harness's mount; `PAPER_PIPELINE_ORIGIN` (when listed above) is the snapshot this
+root was set up from. It is the same bytes; the verdict is the same.
+THE POSTCHECK'S ERROR LIST IS YOUR INPUT; ITS IMPLEMENTATION IS NOT. Do not read
+`paper_pipeline.py` or `paper_pipeline_parts/` in this sandbox or in the run root: the
+contract you must satisfy is printed below and in the pre-flight's own output. Reading the
+implementation is not a step of this stage, it cannot change a verdict, and it spends the
+context the deliverables need.
+{contract}{state}""")
+
 
 def judge_selfcheck_block(run_id: str) -> str:
     """The judge session's pre-flight (blinding-safe wording).
@@ -4867,6 +4902,8 @@ the bounded repair write a new error.
 
 Write only under `revision_audit/`. Never touch `base/`, `revised/`, `guided_review/`, `audit/`, `raw_data/`
 or `code/`.
+
+@@SELFCHECK@@
 @@PLACEHOLDER_RULE@@
 """
 
@@ -4907,6 +4944,9 @@ def revision_audit_prompt(sandbox: Path, run_id: str, r: int,
     text = apply_hierarchy_reconcile(text + shared, "revision_audit")
     text = with_context_budget(text)
     text = apply_author_to_complete_prompt(text, author_to_complete)
+    text = text.replace("@@SELFCHECK@@", selfcheck_block(
+        "revision_audit", run_id, r, sandbox, text,
+        author_to_complete=author_to_complete, marker=False))
     text = text.replace(_LITERAL_SANDBOX, str(sandbox.resolve()))
     if journal_block:
         text = text + "\n" + journal_block
@@ -4973,6 +5013,7 @@ orchestrator's package gate fails an unverified identifier change and regenerate
 Finish by writing the pipeline's completion marker at the sandbox root, exactly as the revise stage
 does, and keep your final message short: which rows were confirmed, which were rejected, and the
 files changed.
+@@SELFCHECK@@
 """
 
 
@@ -4997,6 +5038,9 @@ def revision_repair_prompt(sandbox: Path, run_id: str, r: int, rows: int,
     text = apply_hierarchy_reconcile(text + shared, "revision_repair")
     text = with_context_budget(text)
     text = apply_author_to_complete_prompt(text, author_to_complete)
+    text = text.replace("@@SELFCHECK@@", selfcheck_block(
+        "revision_repair", run_id, r, sandbox, text,
+        author_to_complete=author_to_complete))
     text = text.replace(_LITERAL_SANDBOX, str(sandbox.resolve()))
     return page_stage_prompt(
         sandbox, text,
@@ -5032,8 +5076,15 @@ def revision_verify_prompt(sandbox: Path, run_id: str, r: int, rows: int,
         "planned row is fixed and nothing regressed. Otherwise one row per unresolved plan "
         "row or regression, with the plan row id, the file, the location, the wrong text, "
         "the correct text, the basis and re-runnable evidence. Record anything you cannot "
-        "verify in `blocked` with its prerequisite."
+        "verify in `blocked` with its prerequisite.\n\n"
+        "=== COMPLETION MARKER — WRITE IT AS THE VERY LAST STEP ===\n\n"
+        "Write `_pipeline_done.json` in the sandbox ROOT (next to PROMPT.md) carrying\n"
+        "`{\"stage\": \"repair_verify\", \"status\": \"complete\", \"error\": null}`; a run that "
+        "cannot complete writes `\"status\": \"failed\"` with its error.\n"
+        "@@SELFCHECK@@"
     )
+    text = text.replace("@@SELFCHECK@@", selfcheck_block(
+        "repair_verify", run_id, r, sandbox, text))
     shared = shared_blocks()
     text = with_context_budget(text + "\n\n" + shared)
     return page_stage_prompt(sandbox, text, [("SHARED DECISION RULES", shared)],

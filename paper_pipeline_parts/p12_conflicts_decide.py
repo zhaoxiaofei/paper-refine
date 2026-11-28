@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 12/27 of the pipeline -- executed by the
+# Part 12/28 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -21,67 +21,10 @@ from __future__ import annotations
 # unfilled Adobe form is a "required document" that renders blank.
 # ---------------------------------------------------------------------
 
-INTERNAL_ARTIFACT_RES = (
-    ("an internal AI-review session URL",
-     re.compile(r"https?://(?:chat\.z\.ai|sorryios\.ai|chatgpt\.com/share|poe\.com|"
-                r"claude\.ai/chat|gemini\.google\.com|chat\.deepseek\.com|"
-                r"aistudio\.google\.com|chatglm\.[a-z]+)[^\s)\]}>\"']*", re.I)),
-    ("the pipeline's re-authoring ledger",
-     re.compile(r"(?i)\bREPLACEMENT\s+LEDGER\b|\bmachine[- ]readable\s+exceptions\b")),
-    # The pipeline's stage artifacts are named with UNDERSCORES (the published
-    # copy may carry a version token): matching the prose spellings ("revision
-    # report") would flag an author's own words, so the identifiers are
-    # required, while "machine-readable exceptions" above already catches the
-    # ledger's own vocabulary in running text.
-    ("the pipeline's own stage report",
-     re.compile(r"(?i)\b(?:REWRITE_REPORT|REWRITE-REPORT|DIFF_LEDGER|DIFF-LEDGER|"
-                r"REVISION_REPORT|REVISION-REPORT|VISUAL_CHECK|VISUAL-CHECK|"
-                r"MANUAL_STEPS|MANUAL-STEPS)\b|\bCHANGELOG\.md\b")),
-    ("an internal working note that names this pipeline's stages",
-     re.compile(r"(?i)\b(?:round\s*\d+\s*winner|a1\s*/\s*base|judge (?:sheet|wave)|"
-                r"stage postcheck)\b")),
-    # The 2026-10-15 neohet package shipped these two shapes in `code/README.md`
-    # -- the file the code stage writes beside the code -- and neither the
-    # identifier list above nor the stage-name pattern caught them:
-    #   * "No frozen finding asks for a code change." / "The 31 effective
-    #     findings of this round (17 F-*, 13 X-*, 1 AU-*)";
-    #   * "the pipeline's own ledger/report", "this run", "the decision".
-    # The SPELLINGS are quoted from that run's own hand-off records, so they
-    # identify the pipeline's vocabulary rather than an author's. `\bthis run\b`
-    # is deliberately NOT here: "in this run we used X" is ordinary Methods
-    # prose; the self-referential note always says which pass wrote it
-    # ("this run's ...", "in this run,"), and the phrases below are the ones the
-    # real notes use.
-    # "the 31 effective findings of this round" is the pipeline's own count of a
-    # review round; "the effective findings were summarized" is ordinary Methods
-    # prose, so the COUNT phrase requires the round, and the bare noun phrase is
-    # read as a finding id only in the pipeline's `F-012`/`X-907` shapes.
-    ("the pipeline's finding ledger (a review round's own item vocabulary)",
-     re.compile(r"(?i)\b\d[\d,\s]*\s+(?:effective|frozen|admitted)\s+"
-                r"(?:findings?|concerns?)\b"
-                r"|\b(?:the|its)\s+(?:effective|frozen|admitted)\s+"
-                r"(?:findings?|concerns?)\s+of\s+(?:this|the)\s+round\b"
-                r"|\bfindings? of this round\b"
-                r"|\b(?:F|X|AU)-\d{2,4}\b")),
-    ("a stage note that narrates HOW this package was produced",
-     re.compile(r"(?i)\bthe pipeline'?s own (?:ledger|report|bookkeeping|hand-?off)\b"
-                # A bare "this run's" / "a review session" is ordinary Methods
-                # prose ("this run's temperature was 37 C", "a review session was
-                # held"). Require the pipeline-specific collocation the real
-                # stage notes use (F037).
-                r"|\bthis run'?s (?:ledger|report|bookkeeping|hand-?off|findings?|"
-                r"round record|stage record|sessions?)\b"
-                r"|\b(?:review|judge|audit|integration|revise|rewrite) "
-                r"(?:session|pass|wave) (?:filed|recorded|wrote|written|produced|"
-                r"reported|generated|ran|run|found|created|closed|says|notes?|listed)\b"
-                r"|\bthe decision, with its evidence\b"
-                r"|\bwhat the author must do\b")),
-)
-PACKAGE_TEXT_EXTS = (".md", ".markdown", ".txt", ".tex", ".ltx", ".rst", ".json", ".csv",
-                     ".tsv", ".bib", ".html", ".htm", ".xml", ".yml", ".yaml", ".ini",
-                     ".cfg", ".log")
-PACKAGE_TEXT_BYTES_LIMIT = 2_000_000
-
+# PKG-1's pattern table, text-file extensions/budget and scanner live in
+# p27_late_checks.py (the source-layout split keeps every part under the
+# documented 10,000-line limit); they are read at CALL time from the shared
+# module globals, exactly as before the split.
 
 # PKG-2: a to-be-submitted file that points at what the submission does not carry
 # (the analysis code, the raw data, the review feedback, the author's README
@@ -1940,6 +1883,11 @@ def _pooled_units_by_method(path: Path, gaps: list = None) -> dict:
     mi, vi = header.index("method"), header.index(col)
     ni = header.index("n_units") if "n_units" in header else None
     groups, counted, unusable = {}, {}, set()
+    # The declared `n_units` must be consistent for a method. Two rows for one
+    # method with different counts cannot describe one pooled sample set: the
+    # old `counted[key] = n` silently kept the LAST count while averaging BOTH
+    # means, fabricating a pair that describes neither row.
+    declared_counts = {}
     for r in body:
         if len(r) <= max(mi, vi):
             if gaps is not None:
@@ -1984,6 +1932,18 @@ def _pooled_units_by_method(path: Path, gaps: list = None) -> dict:
                                 f"n_units cell {str(r[ni]).strip()!r} is not a "
                                 f"positive integer")
                 continue
+            if key in declared_counts and declared_counts[key] != n:
+                # Record the conflict and exclude the WHOLE method: either
+                # count (or the averaged mean) would be a fabricated value.
+                unusable.add(key)
+                groups.pop(key, None)
+                if gaps is not None:
+                    gaps.append(
+                        f"{path.name}: method {key!r} was NOT compared: its duplicate "
+                        f"rows declare different n_units values "
+                        f"({declared_counts[key]} and {n})")
+                continue
+            declared_counts[key] = n
             counted[key] = n
     return {m: (counted.get(m, len(v)), sum(v) / len(v))
             for m, v in groups.items() if m not in unusable}
@@ -4684,91 +4644,6 @@ def merge_reference_strips(*reports) -> dict:
     return out
 
 
-def internal_artifact_rows(root: Path, limit: int = 40) -> list:
-    """PKG-1: shipped files that carry the pipeline's/author's internal material.
-
-    Evidence areas (`raw_data/`, the feedback areas) are the author's own
-    provenance and are never read as prose, so they are skipped -- the rule is
-    about the SUBMISSION surface (and the case that prompted it sat at the
-    corpus top level as `raw_data.README.md`). Rows never delete anything: the
-    author decides whether a file is removed or rewritten.
-
-    The scan covers every text file the package calls manuscript-side content
-    (`code/` included: a revision session writes `code/README.md` there, and the
-    2026-10-15 neohet package shipped one naming its review round's own item
-    ids). It is NOT scoped to the declared submitted set -- a file the package
-    carries, that a READER can open, is part of what the package hands over,
-    whichever glob its name matches.
-    """
-    rows, seen = [], set()
-    root = Path(root)
-    if not root.is_dir():
-        return rows
-    for p in sorted(root.rglob("*")):
-        if not p.is_file() or p.is_symlink():
-            continue
-        rel = p.relative_to(root).as_posix()
-        if is_evidence_rel(rel):
-            continue
-        if is_author_to_complete_readme_name(p.name) \
-                or is_non_submitted_readme_name(p.name):
-            # Every author README*.md/.txt is never submitted, not only the
-            # pipeline's own checklist: the README reads as ordinary package
-            # documentation, and PKG-1 must not gate a file no reviewer gets
-            # (F237).
-            continue
-        if p.suffix.lower() not in PACKAGE_TEXT_EXTS:
-            continue
-        try:
-            if p.stat().st_size > PACKAGE_TEXT_BYTES_LIMIT:
-                # A file too large to scan is a COVERAGE GAP, never a clean
-                # result: the bare `continue` let a 2.4 MB notes file carry the
-                # pipeline's own ledger through the blocking PKG-1 gate unseen
-                # (F11). The PKG-2 scan records its own gap the same way.
-                rows.append({
-                    "rule": "PKG-1", "severity": "low", "fix": "none", "file": rel,
-                    "line": 0, "gap": True, "advisory": True,
-                    "detail": (f"{rel}: the file is too large to scan "
-                               f"({p.stat().st_size} bytes > {PACKAGE_TEXT_BYTES_LIMIT}), so "
-                               f"its internal working material was NOT checked; inspect it by "
-                               f"hand")})
-                continue
-            text = p.read_text("utf-8", "replace")
-        except OSError as e:
-            # An unreadable text file is the same coverage gap the size cap
-            # already records: the bare `continue` delivered an empty PKG-1 list
-            # for a file nobody read, which reads as "no internal material"
-            # (F092).
-            rows.append({
-                "rule": "PKG-1", "severity": "low", "fix": "none", "file": rel,
-                "line": 0, "gap": True, "advisory": True,
-                "detail": (f"{rel}: the file could not be read "
-                           f"({type(e).__name__}: {e}), so its internal working material "
-                           f"was NOT checked; inspect it by hand")})
-            continue
-        for i, line in enumerate(text.splitlines(), 1):
-            for label, pattern in INTERNAL_ARTIFACT_RES:
-                m = pattern.search(line)
-                if not m:
-                    continue
-                key = (rel, label)
-                if key in seen:
-                    continue
-                seen.add(key)
-                rows.append({
-                    "rule": "PKG-1", "severity": "high", "file": rel, "line": i,
-                    "evidence": f"{line.strip()[:160]!r}: {label}",
-                    "detail": "this file is part of the submission package but carries "
-                              "internal working material (an internal review session, the "
-                              "pipeline's own ledger/report, or a stage note); a reviewer "
-                              "reading it sees how the package was produced instead of the "
-                              "science -- remove the file or strip the internal text",
-                    "fix": "manual"})
-                if len(rows) >= limit:
-                    return rows
-    return rows
-
-
 def package_front_matter_glue_rows(root: Path, limit: int = 20,
                                    areas=None) -> list:
     """FMT-X2 rows that SURVIVED the published copy's own repair.
@@ -6781,11 +6656,20 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
             L.append("There is no champion directory to start the next run from; the decision "
                      "and its blockers above are the record of this run.")
     elif cert.get("certified"):
+        _named = list(cert.get("named_gaps") or [])
         if cert.get("submission_ready") is False:
             L.append("This directory is the champion corpus. The panel completed and signed "
                      "the comparison; the readiness findings above still block upload. "
                      f"`setup --source {ctx.root / final_clean_dirname(ctx.root)}` starts the "
                      "next run from these bytes.")
+        elif _named:
+            # A certified decision with an operator-chosen gap is NOT a clean
+            # round (AGENTS.md rule 10): name the gap here, beside the package.
+            L.append(f"This directory is the champion corpus. The decision is certified, "
+                     f"but it carries {len(_named)} named gap(s) -- "
+                     + "; ".join(_named)
+                     + f". `setup --source {ctx.root / final_clean_dirname(ctx.root)}` starts "
+                     f"the next run from it; this round is NOT reported clean.")
         else:
             L.append(f"This directory is the certified champion corpus: "
                      f"`setup --source {ctx.root / final_clean_dirname(ctx.root)}` starts the "
@@ -7746,7 +7630,7 @@ def collect_residuals(ctx: Ctx) -> dict:
             continue
         kind, rid = rec.get("kind"), rec.get("id")
         res = rec.get("residual") or {}
-        if kind in ("revise", "integrate", "rewrite"):
+        if kind in ("revise", "integrate", "rewrite", "revision_repair"):
             _atc = author_to_complete_mode_of(ctx)
             if res.get("handoff_marker_scan_error"):
                 # The marker COUNT is unknown; a gate that could not run must
@@ -7778,7 +7662,8 @@ def collect_residuals(ctx: Ctx) -> dict:
                     f"search date) into the document, run the lookups where the network is "
                     f"reachable (`--placeholder-lookup online`), or re-run `decide "
                     f"--non-residual-gate` to record them as advisory only", gate=True)
-        if kind in ("revise", "integrate") and res.get("unsourced_numbers_in_abstract_legends"):
+        if kind in ("revise", "integrate", "revision_repair") \
+                and res.get("unsourced_numbers_in_abstract_legends"):
             add(f"{rid}: {res['unsourced_numbers_in_abstract_legends']} number(s) in the "
                 f"abstract/legends are not proved by any shipped data table", gate=False)
         if kind == "integrate":
@@ -7873,15 +7758,61 @@ def revision_repair_record(ctx, rd) -> dict:
         pin = find_pin(ctx, stored.get("pin_id")) or {}
     rid = pin.get("produced_by_run") if isinstance(pin, dict) else None
     run = (ctx.state.get("runs") or {}).get(rid) if rid else None
-    return revision_repair_summary(run or {})
+    summary = revision_repair_summary(run or {})
+    if summary:
+        return summary
+    # The champion can be the UN-REPAIRED a{k} arm: the repair record then
+    # lives on the chain run (`r{k}_a{k}r_repair`), not on the revise run the
+    # pin names. Resolve the arm's chain so a confirmed-but-unapplied plan is
+    # recorded, and a skipped repair is visible to `revision_repair_failures()`.
+    m = re.fullmatch(r"r(\d+)_a(\d+)_revise", str(rid or ""))
+    if not m:
+        return {}
+    r, j = int(m.group(1)), int(m.group(2)) - 1
+    arec = ctx.run(rid_revision_audit(r, j))
+    rrec = ctx.run(rid_revision_repair(r, j))
+    vrec = ctx.run(rid_repair_verify(r, j))
+    audit = (arec or {}).get("revision_audit") or {}
+    repair = revision_repair_summary(rrec or {})
+    if not repair and rrec is not None and rrec.get("status") in ("failed", "skipped"):
+        # A skipped/failed repair never ran its postcheck, so it carries no
+        # `revision_repair` block; its run status IS the reportable outcome.
+        repair = {"status": str(rrec.get("status")),
+                  "error": str(rrec.get("last_error") or ""),
+                  "rows": int(audit.get("rows") or 0)}
+    if repair:
+        return repair
+    if audit.get("status") == "done" and int(audit.get("rows") or 0) > 0:
+        # The audit confirmed rows but no repair/verification record exists at
+        # all: that is the strongest form of the unrepaired-defect gap.
+        return {"status": "not_run", "rows": int(audit.get("rows") or 0),
+                "error": "the revision audit confirmed defect(s) but the bounded repair "
+                         "did not run; the un-repaired arm was judged"}
+    if vrec is not None and (vrec.get("repair_verify") or {}).get("warnings"):
+        return {"status": "unverified",
+                "error": "; ".join(str(w) for w in
+                                   (vrec.get("repair_verify") or {}).get("warnings")[:3])}
+    return {}
 
 
 def revision_repair_failures(rounds_data, ctx=None) -> list:
-    """[{round, status, ...}] for every decided round whose bounded repair failed."""
+    """[{round, status, ...}] for every decided round whose bounded repair failed.
+
+    A `skipped` repair is reportable when its skip is NOT the legitimate empty
+    plan: a chain step skipped because the audit failed or the plan was invalid
+    is a mandatory post-revise audit that produced no usable plan, and the
+    decision must name it (otherwise certification reports nothing).
+    """
     out = []
     for rd in rounds_data or ():
         summary = revision_repair_record(ctx, rd)
-        if summary.get("status") == "failed":
+        status = str(summary.get("status") or "")
+        reason = str(summary.get("error") or summary.get("skip_reason") or "")
+        if status == "failed":
+            out.append({"round": rd.get("round"), **summary})
+        elif status == "skipped" and "audit plan is empty" not in reason:
+            out.append({"round": rd.get("round"), **summary})
+        elif status in ("not_run", "unverified"):
             out.append({"round": rd.get("round"), **summary})
     return out
 
@@ -7898,8 +7829,11 @@ def named_gaps(ctx: Ctx) -> list:
         gaps.append("post-revise chain disabled at setup (--no-revision-audit): revision "
                     "arms were accepted without the independent audit/repair/verification")
     if (not journal_is_scoped(ctx)
-            and str((ctx.cfg or {}).get("guided_review", "on") or "on").lower() == "off"
-            and str((ctx.cfg or {}).get("cold_start_review", "on") or "on").lower() == "off"):
+            # The PLANNER's own predicates: a legacy root with no
+            # `cold_start_review` key plans NO probe, so reading `cfg.get(...,
+            # "on")` here recorded no gap exactly when both sources were off.
+            and not guided_review_enabled(ctx)
+            and cold_start_review_of(ctx) == "off"):
         gaps.append("no review source was staged (--no-guided-review --no-cold-start-review): "
                     "the round ran rewrite/integration candidates only, with no revision pipeline")
     return gaps
@@ -9564,10 +9498,16 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         _line = f"gate: {_gp}"
         if _line not in problems:
             problems.append(_line)
+    # Compute the operator-chosen gaps BEFORE the verdict: a decision that ran
+    # without its mandatory audit (or with no review source) must carry them in
+    # the certification, the report and the status readme, not only in a side
+    # file written afterwards (AGENTS.md rule 10: no output calls it clean).
+    _gaps = named_gaps(ctx)
     _clean_reason = final_clean_reason(final, rounds_data, R, final_regression, chain_ok,
                                        provisional, panel_gaps, gate_problems,
                                        auto_promoted=auto_rounds,
-                                       skipped=final_clean.get("skipped"))
+                                       skipped=final_clean.get("skipped"),
+                                       named_gaps=_gaps)
     final_clean["certified"] = not _clean_reason
     final_clean["certification_note"] = _clean_reason or None
     # `action` (created/unchanged) describes THIS invocation, not the decision:
@@ -9588,7 +9528,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     certification = decide_certification(
         gate_problems, rounds_data, chain_ok, panel_gaps, final_regression, provisional,
         bool(getattr(args, "require_complete", False)), final["round"], R,
-        final_clean, final_clean.get("skipped"), auto_promoted=auto_rounds)
+        final_clean, final_clean.get("skipped"), auto_promoted=auto_rounds,
+        named_gaps=_gaps)
     # `--skip-hash`: the verification passes did NOT run, so the verdict says so
     # -- a NOTE, never a blocker (skipping is the operator's explicit choice) and
     # never the word "verified". `certified` keeps its meaning: "nothing THIS
@@ -9746,7 +9687,6 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                                    format_problems=format_problems,
                                    certification=certification)
     write_text_atomic(ctx.reports_dir / "DECISION_REPORT.md", report)
-    _gaps = named_gaps(ctx)
     if _gaps:
         write_text_atomic(
             ctx.reports_dir / "NAMED_GAPS.md",
@@ -9755,6 +9695,11 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             + "\n".join(f"- {g}" for g in _gaps) + "\n")
         print(f"[decide] WARNING: {len(_gaps)} named gap(s) recorded (reports/NAMED_GAPS.md); "
               f"this decision is not reported clean")
+    else:
+        # A later decision with no gaps must not leave the PREVIOUS run's
+        # NAMED_GAPS.md beside the current decision.json: the human-readable
+        # evidence would contradict the verdict.
+        (ctx.reports_dir / "NAMED_GAPS.md").unlink(missing_ok=True)
     _verify_warns = revision_verify_warnings(ctx)
     if _verify_warns:
         # The author's copy: one line per unresolved verification reason, with
@@ -9768,6 +9713,10 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             + "\n".join(f"- {w}" for w in _verify_warns) + "\n")
         print(f"[decide] WARNING: {len(_verify_warns)} post-repair verification item(s) "
               f"need AUTHOR action -- see reports/REVISION_VERIFY_WARNINGS.md")
+    else:
+        # The same stale-evidence rule as NAMED_GAPS.md: an earlier decision's
+        # author-action list must not survive beside a decision with none.
+        (ctx.reports_dir / "REVISION_VERIFY_WARNINGS.md").unlink(missing_ok=True)
 
     # Warn about a provisional answer BEFORE anything can be packaged from it.
     if partial_run:

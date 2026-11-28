@@ -178,8 +178,11 @@ def test_end_to_end():
           str({"a2": st.get("r1_a2_revise"), "out": (p.stdout + p.stderr)[-200:]}))
     p = run_only(root, "audit")
     st = statuses(root)
-    check("--only audit runs the auditor", st.get("r1_audit") == ("done", "audit"),
-          str(st.get("r1_audit")))
+    # The stage was renamed to `review_audit` (run id `r1_review_audit`); the
+    # documented `--only audit` spelling is an ALIAS for it.
+    check("--only audit runs the renamed auditor",
+          st.get("r1_review_audit") == ("done", "review_audit"),
+          str(st.get("r1_review_audit")))
     p = run_only(root, "revise")
     st = statuses(root)
     check("--only revise runs the revise session", st.get("r1_a2_revise") == ("done", "revise"),
@@ -290,8 +293,8 @@ def test_retry_runs_selection():
     # ONE session, by the id `agents` prints.
     p = retry_runs(root, "--runs", "r1_audit")
     out = p.stdout + p.stderr
-    check("retry --runs r1_audit (a session id) selects exactly that run",
-          p.returncode == 0 and "[retry] runs (1): r1_audit" in out,
+    check("retry --runs r1_audit (the legacy session id) selects the renamed run",
+          p.returncode == 0 and "[retry] runs (1): r1_review_audit" in out,
           out[-200:])
     p = retry_runs(root, "--runs", "r1_w1")
     check("a session this round's plan does not have is refused (same message as --only)",

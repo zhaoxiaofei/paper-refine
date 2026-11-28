@@ -482,7 +482,7 @@ def test_end_to_end_round():
     rep = (root / "runs" / rev_runs[0] / "revised" / "revision_report.json").read_text(
         encoding="utf-8") if rev_runs else ""
     check("P5e the revision ledger named X-001", bool(rev_runs) and "X-001" in rep, rep[:200])
-    aud_runs = [r for r in runs if runs[r].get("kind") == "audit"]
+    aud_runs = [r for r in runs if nb.is_review_audit_kind(runs[r].get("kind"))]
     aud = (root / "runs" / aud_runs[0] / "audit" / "audit.json").read_text(
         encoding="utf-8") if aud_runs else ""
     check("P5f the auditor disposed X-001", bool(aud_runs) and "X-001" in aud, aud[:200])

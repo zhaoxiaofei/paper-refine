@@ -307,8 +307,12 @@ def test_failed_audit_is_skipped():
         f"sys.path.insert(0, {str(WS / '.paper_test')!r})\n"
         "import stub_agent\n"
         "prompt = sys.stdin.read()\n"
-        "rc = stub_agent.main(prompt)\n"
-        "sys.exit(1 if 'REVISION AUDITOR' in prompt else rc)\n", encoding="utf-8")
+        # A TRUE failure: exit BEFORE writing the plan. A process that wrote a
+        # complete plan is re-verified instead of failed (the recovery
+        # contract), so it would not exercise this path.
+        "if 'REVISION AUDITOR' in prompt:\n"
+        "    sys.exit(1)\n"
+        "sys.exit(stub_agent.main(prompt))\n", encoding="utf-8")
     r = run(["setup", "--source", str(src), "--root", str(root), "--rounds", "1",
              "--rewrites", "0", "--revises", "1", "--integrators", "0", "--judges", "1"])
     check("the root is created", r.returncode == 0, (r.stderr or r.stdout)[-300:])
@@ -333,8 +337,11 @@ def test_failed_repair_is_skipped_and_reported():
         f"sys.path.insert(0, {str(WS / '.paper_test')!r})\n"
         "import stub_agent\n"
         "prompt = sys.stdin.read()\n"
-        "rc = stub_agent.main(prompt)\n"
-        "sys.exit(1 if 'BOUNDED REPAIR' in prompt else rc)\n", encoding="utf-8")
+        # A TRUE failure: exit BEFORE writing the ledger/edits (a complete
+        # ledger is re-verified, not failed).
+        "if 'BOUNDED REPAIR' in prompt:\n"
+        "    sys.exit(1)\n"
+        "sys.exit(stub_agent.main(prompt))\n", encoding="utf-8")
     r = run(["setup", "--source", str(src), "--root", str(root), "--rounds", "1",
              "--rewrites", "0", "--revises", "1", "--integrators", "0", "--judges", "1"])
     check("the root is created", r.returncode == 0, (r.stderr or r.stdout)[-300:])

@@ -264,8 +264,10 @@ def test_docs():
           and "plans no `r<r>_guided_review`" in ptest_readme)
     cold = (WS / ".paper_test/test_cold_start_review_2026_1012.py").read_text(encoding="utf-8")
     prof = (WS / ".paper_test/test_execution_profile.py").read_text(encoding="utf-8")
+    import re as _re
     check("C44 test docstrings name the current run id",
-          "r<r>_probe" not in cold and "r1_review" not in prof)
+          "r<r>_probe" not in cold
+          and not _re.search(r"r1_review(?!_audit)", prof))
     check("C45 comments no longer call r1_review a run id",
           "r1_review._agent.log" not in (WS / "paper_pipeline_parts/p05_state_corpus.py").read_text(encoding="utf-8")
           and "r<r>_review_b" not in (WS / "paper_pipeline_parts/p07_stage_quality_journal.py").read_text(encoding="utf-8"))

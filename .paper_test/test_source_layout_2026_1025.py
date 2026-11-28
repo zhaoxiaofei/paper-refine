@@ -233,8 +233,8 @@ def test_operational_contract():
           and "file an observation on the shared scale" not in flat_agents)
     check("AGENTS.md conditions the judged bytes on whether bounded repair ran",
           "The panel runs after bounded repair when a bounded repair runs" in flat_agents
-          and "when no bounded repair runs, the arm’s revised version is its final candidate"
-              in flat_agents
+          and "When no bounded repair runs, or the plan is empty, the arm’s revised "
+              "version is its only candidate" in flat_agents
           and "The pre-repair package is not scored" not in flat_agents)
     check("AGENTS.md applies retention before the order key",
           "The champion decision applies retention before the order key" in flat_agents

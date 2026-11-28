@@ -291,8 +291,8 @@ def test_stub_round_sessions():
                    "M4_numbers.md", "M8_terms.md", "OUTLINE.md", "PLACEHOLDERS.md")))
     p = run_only(root, "audit")          # the auditor sits between review and revise
     check("--only audit seeds the auditor's pack and the frozen review",
-          (root / "runs" / "r1_audit" / "work" / "CODE_SCANS.json").is_file()
-          and (root / "runs" / "r1_audit" / "guided_review" / "findings.json").is_file(),
+          (root / "runs" / "r1_review_audit" / "work" / "CODE_SCANS.json").is_file()
+          and (root / "runs" / "r1_review_audit" / "guided_review" / "findings.json").is_file(),
           (p.stdout + p.stderr)[-160:])
     p = run_only(root, "revise")
     check("--only revise seeds the revise session's pack",

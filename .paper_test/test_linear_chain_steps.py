@@ -84,8 +84,8 @@ def main() -> int:
         rec = ctx.run("r1_a2_audit")
         check("the read-only snapshot is recorded on the run",
               rec.get("revision_audit_readonly") == {"base": "digest", "revised": "digest"})
-        check("the derived sandbox carries the parent completion marker",
-              (audit / "_pipeline_done.json").is_file())
+        check("the derived sandbox does NOT carry the parent completion marker",
+              not (audit / "_pipeline_done.json").exists())
         check("the arm's own package was NOT touched",
               (root / "runs" / "r1_a2_revise" / "revised" / "m.md").read_text()
               == "# A\n\nHello there.\n")

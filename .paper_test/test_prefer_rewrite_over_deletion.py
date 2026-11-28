@@ -35,8 +35,11 @@ class Ctx:
 
 def main() -> int:
     # OFF: the default and the strict block are the legacy text verbatim.
+    # `prefer_repair_over_manual` is ON by default (3.11.8): the OFF path here
+    # is the strict content-edit block, so the caller must disable that policy
+    # explicitly to compare against the pre-feature text.
     check("off default block is empty",
-          pp.content_edit_policy_block(True, True, False) == "")
+          pp.content_edit_policy_block(True, True, False, prefer_repair=False) == "")
     legacy = pp.content_edit_policy_block(False, False, False)
     check("off strict has the old duplicate sentence",
           "A true duplicate is" in legacy

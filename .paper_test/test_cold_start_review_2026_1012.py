@@ -356,7 +356,7 @@ def test_merge():
         ctx.sandbox_of(arec) / "guided_review" / "round2")]
     check("P4b the auditor's frozen copy carries the probe finding",
           "X-901" in ids, str(ids))
-    recs["r1_audit"]["status"] = "done"      # materialize_revise waits for the audit
+    recs["r1_review_audit"]["status"] = "done"      # materialize_revise waits for the audit
     rrec = nb.materialize_revise(ctx, 1, "a2")
     ids = [f.get("id") for f in nb.discovery_findings_of(
         ctx.sandbox_of(rrec) / "guided_review" / "round2")]

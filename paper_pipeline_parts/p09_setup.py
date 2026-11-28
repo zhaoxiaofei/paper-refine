@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 09/27 of the pipeline -- executed by the
+# Part 09/28 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -397,8 +397,21 @@ def cmd_setup(args) -> None:
             # check of the revised manuscript and the bounded repair applies its
             # plan without leaving the admitted concerns.
 
-            args.revision_audit = "on"
-            forced.append("revision audit on (mandatory concern-scoped post-write verification)")
+            # The scoped mode's audit is mandatory by policy, but an explicit
+            # `--no-revision-audit` is the operator's opt-out: the mode must not
+            # claim the chain is ON while `revision_chain_enabled` (which reads
+            # `revision_audit_chain` only) records OFF. Use ONE source of truth
+            # for both keys and report what is actually recorded.
+            _scoped_chain = ("off" if str(getattr(args, "revision_audit_chain", "on")
+                                          or "on").lower() == "off" else "on")
+            args.revision_audit = _scoped_chain
+            args.revision_audit_chain = _scoped_chain
+            if _scoped_chain == "on":
+                forced.append("revision audit on (mandatory concern-scoped post-write "
+                              "verification)")
+            else:
+                forced.append("revision audit OFF (operator --no-revision-audit; the scoped "
+                              "round is recorded as a named gap)")
             # The scoped review is formatting/writing only: a full discovery
             # probe would freeze X-9xx rows the reviser is asked to resolve,
             # although they are not traceable to a reviewer concern.
@@ -3765,8 +3778,16 @@ def cmd_set_revision_mode(args) -> None:
             # Keep the operator's revision-audit policy: the scoped variant
             # audits the revision's own delta against the repaired concerns.
 
-            ctx.cfg["revision_audit"] = "on"
-            forced.append("revision_audit=on (mandatory concern-scoped post-write audit)")
+            # Write the key `revision_chain_enabled()` actually reads. The
+            # legacy `revision_audit` key alone was ignored, so the mandatory
+            # audit stayed off for a scoped mode entered this way. An explicit
+            # setup opt-out (`revision_audit_chain: off`) stays recorded.
+            _chain_key = str(ctx.cfg.get("revision_audit_chain", "on") or "on").lower()
+            _mode_chain = "off" if _chain_key == "off" else "on"
+            ctx.cfg["revision_audit_chain"] = _mode_chain
+            ctx.cfg["revision_audit"] = _mode_chain
+            forced.append(f"revision_audit_chain={_mode_chain} (mandatory concern-scoped "
+                          f"post-write audit)")
             if str(ctx.cfg.get("cold_start_review", COLD_START_REVIEW_DEFAULT)).lower() != "off":
                 ctx.cfg["cold_start_review"] = "off"
                 forced.append("cold_start_review=off (scoped edits are driven by the concerns)")
@@ -3796,7 +3817,13 @@ def cmd_set_revision_mode(args) -> None:
             ctx.cfg["audit"] = str(saved.get("audit") or DEFAULT_AUDIT)
             forced.append(f"audit={ctx.cfg['audit']} (restored)")
             ctx.cfg["revision_audit"] = str(saved.get("revision_audit") or "on").lower()
-            forced.append(f"revision_audit={ctx.cfg['revision_audit']} (restored)")
+            # Restore the key the chain reader uses; a saved record from before
+            # the key pair carries only the legacy spelling.
+            ctx.cfg["revision_audit_chain"] = str(
+                saved.get("revision_audit_chain") or saved.get("revision_audit")
+                or "on").lower()
+            forced.append(f"revision_audit_chain={ctx.cfg['revision_audit_chain']} "
+                          f"(restored)")
             _saved_cold = saved.get("cold_start_review", COLD_START_REVIEW_DEFAULT)
             if _saved_cold is None:
                 ctx.cfg.pop("cold_start_review", None)
@@ -3880,8 +3907,11 @@ def validate_only_selectors(ctx: Ctx, only, flag: str = "--only") -> None:
     if only is None:
         return
     R = ctx.rounds_count()
-    planned = {r: [session_id_of_entry(e) for e in round_run_plan(ctx, r)]
+    plans = {r: round_run_plan(ctx, r) for r in range(1, R + 1)}
+    planned = {r: [session_id_of_entry(e) for e in plans[r]]
                for r in range(1, R + 1)}
+    planned_ids = {r: {str(e.get("id")) for e in plans[r]}
+                   for r in range(1, R + 1)}
     if only.sessions.get(None):
         missing = [tok for tok in only.sessions[None]
                    if not any(tok in planned[r] for r in planned)]
@@ -3895,6 +3925,16 @@ def validate_only_selectors(ctx: Ctx, only, flag: str = "--only") -> None:
                 die(f"{flag}: round {r} plans no session {tok!r}; it runs "
                     f"{', '.join(planned[r])} (the revise arms are numbered from a2, so "
                     f"`reviser1` is a2, `reviser2` a3, ...)", code=2)
+    # The exact chain run ids `agents` prints name ONE plan entry. A typo or an
+    # id from a root whose chain is off must die here, before anything starts,
+    # like every other selector in this grammar.
+    for r in sorted(k for k in only.run_ids if k is not None and k <= R):
+        for rid in sorted(only.run_ids[r]):
+            if rid not in planned_ids.get(r, set()):
+                die(f"{flag}: round {r} plans no run {rid!r}; this root's run ids are "
+                    f"{', '.join(sorted(planned_ids.get(r, set()))) or '(none)'} "
+                    f"(the linear post-revise chain's ids are the ones `agents` prints)",
+                    code=2)
     keys = {k for k in only.judge_selectors if k is not None}
     if only.judge_selectors.get(None):
         # a roundless selector applies to every round that has the version, so it

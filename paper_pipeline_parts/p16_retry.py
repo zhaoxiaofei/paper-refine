@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 16/27 of the pipeline -- executed by the
+# Part 16/28 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -246,7 +246,13 @@ def _order_retry_targets(ctx: Ctx, targets: list) -> list:
         visited.add(rid)
         ordered.append(rec)
 
-    for rid in sorted(by_id, key=lambda rid: (int(by_id[rid]["round"]), nat_key(rid))):
+    # Visit in the selection's own (round-plan) order, not an id sort: the
+    # selected targets already come base-first/plan-order and the judge wave
+    # last, so a stable visit keeps the documented dependency order while still
+    # pulling every dependency in before its dependent. Sorting by id put the
+    # optional post-revise chain runs (recorded after the judge wave by
+    # `retry_targets_for_selection`) at the end of a whole-round reset.
+    for rid in by_id:
         visit(rid)
     return ordered
 
@@ -384,8 +390,13 @@ def _cmd_retry_locked(ctx: Ctx, args) -> None:
         targets, notes = retry_targets_for_selection(ctx, only)
         print(f"[retry] selection: {only.label()} -- {only.describe()}")
         _ids = [str(rec["id"]) for rec in targets]
-        print(f"[retry] runs ({len(_ids)}): " + ", ".join(_ids[:12])
-              + (f" ... (+{len(_ids) - 12} more)" if len(_ids) > 12 else ""))
+        # A completed round now carries the three linear post-revise chain runs
+        # per revise arm, so a whole-round selection can exceed the old 12-id
+        # display cap and hide the judge tail (`retry --runs 1` must still show
+        # the base first and the judges last). Keep a cap, but one that fits a
+        # normal round.
+        print(f"[retry] runs ({len(_ids)}): " + ", ".join(_ids[:24])
+              + (f" ... (+{len(_ids) - 24} more)" if len(_ids) > 24 else ""))
         for note in notes:
             print(f"[retry] note: {note}")
         if not targets:

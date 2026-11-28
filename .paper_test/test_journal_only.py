@@ -106,8 +106,8 @@ def test_only_vocabulary():
           spec3 is not None and spec3.pairs.get(2) == {"concerns"}, str(spec3.pairs))
     spec4 = nb.parse_only_spec("resp")
     check("the response alias parses", spec4 is not None and spec4.stages == {"response"})
-    check("the audit session token maps to audit, not revise",
-          nb.OnlySpec._token_stage("audit") == "audit" and
+    check("the audit session token maps to the renamed review_audit, not revise",
+          nb.OnlySpec._token_stage("audit") == "review_audit" and
           nb.OnlySpec._token_stage("r1_audit") == "guided_review")  # only bare tokens are stages
     spec5 = nb.parse_only_spec("w,feedback")
     check("round-model and journal stages combine in one item",

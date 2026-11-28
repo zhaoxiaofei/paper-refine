@@ -591,14 +591,14 @@ def repaired(state: dict, rid: str) -> bool:
 
 # --- audit: the repair may only ADD `confirm` dispositions ------------------
 root_a, proc_a, state_a = run_stages(scratch("paper_rep_f_audit_"), "fix", stages="review,audit",
-                                     bad="r1_audit", revises="1", audit="on")
+                                     bad="r1_review_audit", revises="1", audit="on")
 check("F1 audit: a broken disposition sheet is repaired and the run is done",
-      repaired(state_a, "r1_audit"),
+      repaired(state_a, "r1_review_audit"),
       str([(r["id"], r["status"], len(r.get("repairs") or []))
            for r in state_a["runs"].values()]))
-audit_doc = json.loads((root_a / "runs" / "r1_audit" / "audit" / "audit.json")
+audit_doc = json.loads((root_a / "runs" / "r1_review_audit" / "audit" / "audit.json")
                        .read_text(encoding="utf-8"))
-frozen = json.loads((root_a / "runs" / "r1_audit" / "guided_review" / "findings.json")
+frozen = json.loads((root_a / "runs" / "r1_review_audit" / "guided_review" / "findings.json")
                     .read_text(encoding="utf-8"))["findings"]
 ids = {str(r.get("id")) for r in audit_doc["dispositions"]}
 check("F2 audit: every frozen id is disposed again, and no verdict was invented as a drop",

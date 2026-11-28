@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 05/27 of the pipeline -- executed by the
+# Part 05/28 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -417,6 +417,20 @@ def upstream_deps(rec: dict, ctx=None) -> list:
         if not pool and rec.get("self_id"):
             pool = [rec["self_id"]]
         return [rid_for_fresh(r, v) for v in pool if is_fresh_vid(v)]
+    if kind in ("revision_audit", "revision_repair", "repair_verify"):
+        # The linear chain consumes its PREDECESSOR's package
+        # (`_chain_sandbox` calls `_require_done`). Returning [] made
+        # `unmet_deps` empty, so a retry/rebuild renamed the live sandbox to
+        # `*_tryN_failed/` BEFORE the dependency gate could refuse it.
+        if rec.get("upstream_run_id"):
+            return [rec["upstream_run_id"]]
+        r = int(rec.get("round") or 0)
+        j = _chain_index(rec)
+        if kind == "revision_audit":
+            return [rid_for_fresh(r, revise_vid(j))]
+        if kind == "revision_repair":
+            return [rid_revision_audit(r, j)]
+        return [rid_revision_repair(r, j)]
     if kind == "judge":
         ids = [rec.get("target_id")] + list(rec.get("field_ids") or [])
         if ctx is not None:
@@ -5421,15 +5435,19 @@ def _frozen_review_copy_problem(dirp: Path) -> str:
     return "" if found else "it carries no findings.json/findings_extra.json"
 
 
-def materialize_audit(ctx: Ctx, r: int) -> dict:
+def materialize_audit(ctx: Ctx, r: int, rid: str = None) -> dict:
     """The AUDITOR sandbox: base/ + non_revised/ + the FROZEN guided_review/, read-only.
 
     The audit stage only exists when `setup --audit on` was given. It is a
     decision session, not an editing session: it writes `audit/` and nothing
     else, and every frozen finding it drops has to carry evidence the revisers
     and the human can re-check.
+
+    `rid` is the run id to (re)materialize. It defaults to the canonical
+    `r<r>_review_audit`; the legacy `r<r>_audit` builder passes its own id so a
+    retry rebuilds the run it was asked for instead of creating a second one.
     """
-    rid = rid_audit(r)
+    rid = str(rid or rid_audit(r))
     sb = ctx.runs_dir / rid
     a1 = ctx.run(rid_a1(r))
     if a1 is None:
@@ -7198,10 +7216,21 @@ def _chain_sandbox(ctx: Ctx, src_rid: str, dst_rid: str, why: str) -> Path:
     safe_mkdir(dst)
     copy_into(src, dst,
               # The evidence store is re-linked, never copied per step; the
-              # parent's bookkeeping is not this run's.
+              # parent's bookkeeping is not this run's. The completion marker is
+              # a ROOT file, not a top-level directory, so it is removed after
+              # the copy below.
               exclude_top=("write_quality", "previous_attempt", "revised_prerepair",
                            PRISTINE_DIR),
               root=ctx.root)
+    # A copied marker is the PARENT's completion claim. `_marker_checks` accepts
+    # a marker with no `stage`, and `_own_completion_signal` would then treat a
+    # fresh chain sandbox as this step's finished attempt -- the scheduler would
+    # postcheck it without launching an agent (and for the verifier, accept it
+    # with no AUDIT.json). Remove it; the step writes its own.
+    try:
+        (dst / MARKER_FILE).unlink(missing_ok=True)
+    except OSError:
+        pass
     ensure_pristine_input(ctx, dst / PRISTINE_DIR)
     # The parent's completion marker is deliberately NOT copied: a pending step
     # sandbox holding it would read as "this step is already finished" and the
@@ -7329,7 +7358,8 @@ def _rebuild_judge(ctx: Ctx, rec: dict) -> None:
 
 REBUILD_HANDLERS = {
     "a1": lambda ctx, rec: materialize_a1(ctx, int(rec["round"])),
-    "review_audit": lambda ctx, rec: materialize_audit(ctx, int(rec["round"])),
+    "review_audit": lambda ctx, rec: materialize_audit(ctx, int(rec["round"]),
+                                                       str(rec["id"])),
     "revision_audit": lambda ctx, rec: materialize_revision_audit(
         ctx, int(rec["round"]), _chain_index(rec)),
     "revision_repair": lambda ctx, rec: materialize_revision_repair(
@@ -7339,7 +7369,8 @@ REBUILD_HANDLERS = {
     "rewrite": lambda ctx, rec: materialize_rewrite(ctx, int(rec["round"]), _vid_index(rec)),
     "guided_review": _rebuild_review,
     "cold_start_review": lambda ctx, rec: materialize_cold_start_review(ctx, int(rec["round"])),
-    "audit": lambda ctx, rec: materialize_audit(ctx, int(rec["round"])),
+    "audit": lambda ctx, rec: materialize_audit(ctx, int(rec["round"]),
+                                                str(rec["id"])),
     "revise": lambda ctx, rec: materialize_revise(ctx, int(rec["round"]), _rec_vid(rec)),
     "integrate": lambda ctx, rec: materialize_integrate(ctx, int(rec["round"]), _vid_index(rec)),
     "judge": _rebuild_judge,
@@ -7709,8 +7740,10 @@ def _input_freshness_problems(ctx: Ctx, rec: dict) -> list:
         # implementing the superseded drops/adds while the round records the new
         # audit (F137).
         if (rec.get("inputs_manifest") or {}).get("audit") is not None:
-            aud_rec = ctx.run(rid_audit(r))
-            if aud_rec is None or aud_rec.get("status") != "done":
+            # A pre-rename root has only `r<r>_audit`; looking up the canonical
+            # id alone marked every legacy reviser stale on every re-entry.
+            aud_rec = review_audit_run(ctx, r)
+            if not aud_rec or aud_rec.get("status") != "done":
                 probs.append("upstream audit run is not done")
             else:
                 probs.append(mismatch("audit",
@@ -7842,8 +7875,17 @@ def revalidate_round_inputs(ctx: Ctx, r: int) -> list:
                  else ([rid_audit_legacy(r)] if ctx.run(rid_audit_legacy(r)) is not None else []))
     cold_start_ids = ([rid_cold_start_review(r)]
                        if ctx.run(rid_cold_start_review(r)) is not None else [])
+    # The linear chain's three runs per revise arm are ordinary runs with their
+    # own sandboxes; a stale arm must reset them too, or a rebuilt a{k} keeps a
+    # repaired candidate derived from superseded bytes.
+    chain_ids = []
+    for _j in range(1, n + 1):
+        for _crid in (rid_revision_audit(r, _j), rid_revision_repair(r, _j),
+                      rid_repair_verify(r, _j)):
+            if ctx.run(_crid) is not None:
+                chain_ids.append(_crid)
     order = ((rewrite_ids + ([rid_guided_review(r)] if n else []) + cold_start_ids + audit_ids
-              + revise_ids + integrate_ids)
+              + revise_ids + chain_ids + integrate_ids)
              + ([j_feedback] if j_feedback else []) + ([j_concerns] if j_concerns else [])
              + ([j_response] if j_response else []))
     if n and review_split_of(ctx) != "off":
@@ -7852,7 +7894,7 @@ def revalidate_round_inputs(ctx: Ctx, r: int) -> list:
         # journal mode never revalidated a stale feedback/concerns/response
         # sandbox: the drift survived and the response letter stayed "done".
         order = (rewrite_ids + [rid_guided_review(r), rid_guided_review_b(r)] + cold_start_ids + audit_ids
-                 + revise_ids + integrate_ids
+                 + revise_ids + chain_ids + integrate_ids
                  + ([j_feedback] if j_feedback else [])
                  + ([j_concerns] if j_concerns else [])
                  + ([j_response] if j_response else []))
@@ -7873,6 +7915,28 @@ def revalidate_round_inputs(ctx: Ctx, r: int) -> list:
         # The revisers' sandboxes carry the auditor's `audit/` copy, and an
         # auditor DROP changes the integration seed's `dropped` rows.
         dependents[_aid] = list(revise_ids) + list(integrate_ids)
+    # The post-revise chain is a dependency chain: a reset revise arm resets its
+    # audit, the audit resets the repair, and the repair resets the verification.
+    # A verified repaired candidate is itself a donor to every integration run
+    # and a field member of the judge panel, so a reset verification reaches
+    # those too.
+    for _j in range(1, n + 1):
+        _arec = ctx.run(rid_revision_audit(r, _j))
+        _rrec = ctx.run(rid_revision_repair(r, _j))
+        _vrec = ctx.run(rid_repair_verify(r, _j))
+        if _arec is None and _rrec is None and _vrec is None:
+            continue
+        _rev_rid = rid_for_fresh(r, revise_vid(_j))
+        if _arec is not None:
+            dependents.setdefault(_rev_rid, []).append(rid_revision_audit(r, _j))
+        if _rrec is not None:
+            dependents.setdefault(rid_revision_audit(r, _j), []).append(
+                rid_revision_repair(r, _j))
+        if _vrec is not None:
+            dependents.setdefault(rid_revision_repair(r, _j), []).append(
+                rid_repair_verify(r, _j))
+            dependents[rid_repair_verify(r, _j)] = (
+                list(integrate_ids) + list(judge_ids))
     if j_feedback:
         dependents.setdefault(rid_a1(r), []).append(j_feedback)
         dependents[j_feedback] = (list(rewrite_ids) + ([rid_guided_review(r)] if n else []))

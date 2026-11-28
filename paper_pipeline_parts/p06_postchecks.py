@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 06/27 of the pipeline -- executed by the
+# Part 06/28 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -71,6 +71,15 @@ def stray_signal_path(sb: Path, kind: str, name: str):
 _MARKER_STAGE_ALIASES = {
     "concern_repair": {"concern_repair", "concerns"},
     "response_repair": {"response_repair", "response"},
+    # The review-audit prompt writes the marker's historical stage name
+    # (`audit`), which the audit postcheck checks; the run kind is
+    # `review_audit`. The crash-recovery signal path must accept the same value
+    # the postcheck does, or a completed audit is never recognised.
+    "review_audit": {"review_audit", "audit"},
+    # The bounded-repair prompt says to write the revise stage's marker
+    # ("exactly as the revise stage does"); the repair run's kind is
+    # `revision_repair`.
+    "revision_repair": {"revision_repair", "revise"},
 }
 
 
@@ -249,6 +258,15 @@ def completion_signal_exists(ctx: Ctx, rec: dict) -> bool:
     if rec["kind"] == "judge":
         return (_own_completion_signal(sb, rec["kind"], SCORES_FILE, rec) is not None
                 or _own_completion_signal(sb, rec["kind"], MARKER_FILE, rec) is not None)
+    if rec["kind"] == "revision_audit":
+        # The revision audit's acceptance contract is `revision_audit/
+        # REPAIR_PLAN.json`, not a completion marker: its prompt never asks for
+        # one and `sandbox_selfcheck(..., marker=False)` says the marker is not
+        # owed. Manual mode and `sweep_artifacts()` must therefore accept the
+        # plan as the completion signal, or they wait for a file the agent was
+        # never told to write (R05).
+        return (_own_completion_signal(sb, rec["kind"], MARKER_FILE, rec) is not None
+                or (sb / "revision_audit" / "REPAIR_PLAN.json").is_file())
     return _own_completion_signal(sb, rec["kind"], MARKER_FILE, rec) is not None
 
 
@@ -285,6 +303,15 @@ def likely_complete_artifacts(ctx: Ctx, rec: dict) -> bool:
         # file; REPRODUCTION.md is written by the postcheck, so it is not a
         # completion signal of its own.
         return (sb / COLD_START_FINDINGS_REL).is_file()
+    if rec["kind"] == "revision_audit":
+        # The audit's whole product is the repair plan (the deletion audit is
+        # seeded): a process that died after writing a complete plan should be
+        # re-verified, not re-run.
+        return (sb / "revision_audit" / "REPAIR_PLAN.json").is_file()
+    if rec["kind"] == "revision_repair":
+        return (sb / REVISED_DIR / "REPAIR_LEDGER.json").is_file()
+    if rec["kind"] == "repair_verify":
+        return (sb / "AUDIT.json").is_file()
     return False
 
 
@@ -619,10 +646,17 @@ def leftovers_present(ctx: Ctx, rec: dict) -> bool:
         return False
     sb = ctx.sandbox_of(rec)
     if rec["kind"] == "revision_audit":
-        # The sandbox is materialized WITH the package it audits; only the plan
-        # files are the auditor's own work (DELETED_PARAGRAPHS.md is a seed).
-        return ((sb / "revision_audit" / "REPAIR_PLAN.json").is_file()
-                or (sb / "revision_audit" / "REPAIR_PLAN.md").is_file())
+        # The sandbox is materialized WITH the package it audits. Every file
+        # under revision_audit/ except the SEEDED DELETED_PARAGRAPHS.md is the
+        # auditor's own work -- including the plan files and the prompt's
+        # NEEDS_EVIDENCE.md escape for undecidable rows. Recognising only the
+        # plan let a crashed audit that had already written its evidence read as
+        # an untouched sandbox, so a second agent could be launched into it.
+        d = sb / "revision_audit"
+        if not d.is_dir():
+            return False
+        return any(p.is_file() and p.name != "DELETED_PARAGRAPHS.md"
+                   for p in d.rglob("*"))
     if rec["kind"] == "revision_repair":
         # `revised/` is seeded and the repair edits it: a difference from the
         # frozen pre-repair baseline (or the repair ledger) is agent work.
@@ -4877,6 +4911,12 @@ STRUCTURED_OUTPUT_JSON = {
     # "the output stopped changing" detector).
     "review_audit": ("_pipeline_done.json", "audit/audit.json"),
     "audit": ("_pipeline_done.json", "audit/audit.json"),
+    # The linear chain's products are machine-readable contracts too: a
+    # truncated plan/ledger/AUDIT must fail the attempt before a handler
+    # interprets it.
+    "revision_audit": ("revision_audit/REPAIR_PLAN.json",),
+    "revision_repair": ("revised/REPAIR_LEDGER.json",),
+    "repair_verify": ("AUDIT.json",),
     "rewrite": ("_pipeline_done.json",),
     "revise": ("_pipeline_done.json", "revised/revision_report.json"),
     "integrate": ("_pipeline_done.json", "integrated/revision_report.json"),

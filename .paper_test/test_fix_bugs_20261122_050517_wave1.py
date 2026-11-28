@@ -469,9 +469,10 @@ def test_remaining_gates() -> None:
     check("F065 the session id is read from a bounded transcript tail",
           "_open_regular_no_follow(log)" in
           src("paper_pipeline_parts/p22_resume_continuation.py"))
+    _preflight = (src("paper_pipeline_parts/p07_stage_quality_journal.py")
+                  + src("paper_pipeline_parts/p27_late_checks.py"))
     check("F075 numeric finding ids are coerced in the pre-flight",
-          "fid = str(f.get(\"id\") or \"\").strip()" in
-          src("paper_pipeline_parts/p07_stage_quality_journal.py"))
+          "fid = str(f.get(\"id\") or \"\").strip()" in _preflight)
     dep = src("install_dependencies.sh")
     check("F087 a failed git status is not a clean checkout",
           "_status_rc" in dep and "git status --porcelain 2>/dev/null || true" not in dep)

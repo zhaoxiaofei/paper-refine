@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 08/27 of the pipeline -- executed by the
+# Part 08/28 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -2532,8 +2532,11 @@ def manual_run_one(ctx: Ctx, rec: dict, poll: int, timeout: int) -> None:
               f"{rec['id']}`.")
     print("  expected: " + ("a parseable scores.json (the judge completion signal)"
                            if rec["kind"] == "judge"
-                           else f"{MARKER_FILE} written LAST (a non-empty output directory is "
-                                f"NOT treated as completion)"))
+                           else ("revision_audit/REPAIR_PLAN.json (the audit's acceptance "
+                                 "contract; no completion marker is owed)"
+                                 if rec["kind"] == "revision_audit"
+                                 else f"{MARKER_FILE} written LAST (a non-empty output directory is "
+                                      f"NOT treated as completion)")))
     print("=" * 72)
     t0 = time.time()
     last_note = 0.0
@@ -4301,12 +4304,20 @@ def revision_repair_result(rec: dict, sb: Path, rows: list, res: dict) -> dict:
     _expected_pre = rec.get("revision_prerepair_digest")
     _actual_pre = manifest_digest(
         hash_manifest(pre, on_error="<unreadable>", follow_dir_links=True))
-    if _expected_pre and _actual_pre and _expected_pre != _actual_pre:
+    if not _expected_pre or not _actual_pre or _expected_pre != _actual_pre:
+        # FAIL CLOSED: a missing recorded digest (a legacy or hand-edited
+        # record) is not evidence that the baseline is the audited one. The
+        # documented guarantee is "only the confirmed rows were applied", and a
+        # record without the baseline digest cannot prove it.
         repair_rec["status"] = "failed"
         repair_rec["error"] = (
-            "the pre-repair baseline revised_prerepair/ was modified during "
-            "the repair; the applied-change audit is untrustworthy, so the "
-            "rejected edits cannot be rolled back and must not be published")
+            ("the pre-repair baseline digest was not recorded, so the applied-change "
+             "audit cannot be trusted; the rejected edits cannot be rolled back and "
+             "must not be published")
+            if not _expected_pre else
+            ("the pre-repair baseline revised_prerepair/ was modified during "
+             "the repair; the applied-change audit is untrustworthy, so the "
+             "rejected edits cannot be rolled back and must not be published"))
         # Restoring from a tampered baseline would ship the tamper.
         repair_rec["rollback_unsafe"] = True
         return repair_rec
@@ -4715,6 +4726,11 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                  f"stays incomplete until they run" if skipped else ""))
     if not plan:
         return True, False
+    # The entries this invocation actually selected. `deps_settled` may name a
+    # chain step that this `--only` selection excluded; such a step has no run
+    # record and will not get one in this invocation, so it cannot be what the
+    # selected integration waits for (N02/R04).
+    plan_ids = {str(e.get("id")) for e in plan}
 
     def deps_ok(e) -> bool:
         if not all((ctx.run(d) or {}).get("status") == "done" for d in e["deps"]):
@@ -4726,8 +4742,13 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
         # `deps_settled` waits for a chain step to reach a terminal state
         # (done/skipped/failed) without requiring it to succeed: the integrator
         # runs on the pool even when the repaired candidate was never produced.
-        return all((ctx.run(d) or {}).get("status") in ("done", "skipped", "failed")
-                   for d in e.get("deps_settled") or [])
+        # A step outside this invocation's selection is settled by construction.
+        def settled(d) -> bool:
+            rec = ctx.run(d)
+            if rec is None:
+                return str(d) not in plan_ids
+            return rec.get("status") in ("done", "skipped", "failed")
+        return all(settled(d) for d in e.get("deps_settled") or [])
 
     def is_done(rid) -> bool:
         return (ctx.run(rid) or {}).get("status") == "done"

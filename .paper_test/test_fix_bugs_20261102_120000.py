@@ -189,13 +189,16 @@ def test_p3_judge_cover_letter() -> None:
           bool(problems) and "FMT-CL1" in problems[0], str(problems)[:200])
 
     # Static wiring: the pre-flight branch calls it.
-    src = (WS / "paper_pipeline_parts" / "p07_stage_quality_journal.py").read_text(encoding="utf-8")
-    tree = ast.parse(src)
+    # `sandbox_selfcheck` lives in p27 after the source-layout split (the p07
+    # wrapper only late-binds it), so both parts are searched.
     found = False
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "sandbox_selfcheck":
-            seg = ast.get_source_segment(src, node) or ""
-            found = "judge_cover_letter_artifact_problems" in seg
+    for rel in ("p07_stage_quality_journal.py", "p27_late_checks.py"):
+        src = (WS / "paper_pipeline_parts" / rel).read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "sandbox_selfcheck":
+                seg = ast.get_source_segment(src, node) or ""
+                found = "judge_cover_letter_artifact_problems" in seg
     check("P3 the judge pre-flight branch calls the cover-letter family", found)
 
 

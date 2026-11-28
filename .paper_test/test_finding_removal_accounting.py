@@ -231,8 +231,14 @@ def test_middle_policy_allows_a_merge_covered_unit():
 
 
 def test_default_policy_is_unchanged():
-    block = pp.content_edit_policy_block(True, True, False, False)
-    check("default policy block stays empty", block == "", repr(block))
+    # The historical OFF path (no mode at all) is still the verbatim legacy
+    # text; 3.11.8 made `prefer_repair_over_manual` ON by default, so the
+    # ctx-less default block now carries the REPAIR section.
+    block = pp.content_edit_policy_block(True, True, False, False, prefer_repair=False)
+    check("the OFF policy block stays empty", block == "", repr(block))
+    default_block = pp.content_edit_policy_block(True, True, False, False)
+    check("the documented default carries the repair rule",
+          "REPAIR A DETERMINABLE DEFECT" in default_block, repr(default_block[:80]))
     rec = pp.content_edit_policy_record(_ctx(), True, True, False, False)
     check("default policy needs no run record", rec is None, rec)
 

@@ -147,22 +147,22 @@ def test_kind_support_tables():
     ctx = nb.Ctx(root)
     ctx.load()
     kinds = {str(e.get("kind")) for e in nb.round_run_plan(ctx, 1)}
-    check("the round's plan really contains the audit stage", "audit" in kinds, str(sorted(kinds)))
+    check("the round's plan really contains the audit stage", "review_audit" in kinds, str(sorted(kinds)))
     check("the given root's plan is fully supported (no missing handler)",
           nb.run_kind_support_problems(ctx) == [], str(nb.run_kind_support_problems(ctx)))
     check("every postcheckable kind has a rebuilder",
           set(nb.REBUILD_HANDLERS) >= set(nb.POSTCHECK_HANDLERS),
           str(sorted(set(nb.POSTCHECK_HANDLERS) - set(nb.REBUILD_HANDLERS))))
     check("... including the audit stage that could not be rebuilt before",
-          "audit" in nb.REBUILD_HANDLERS)
+          "review_audit" in nb.REBUILD_HANDLERS)
     # the guard must REPORT a missing rebuilder instead of staying silent
-    saved = nb.REBUILD_HANDLERS.pop("audit")
+    saved = nb.REBUILD_HANDLERS.pop("review_audit")
     try:
         problems = nb.run_kind_support_problems(ctx)
         check("a missing rebuilder is reported before anything is launched",
-              any("audit" in p and "rebuild" in p for p in problems), str(problems))
+              any("review_audit" in p and "rebuild" in p for p in problems), str(problems))
     finally:
-        nb.REBUILD_HANDLERS["audit"] = saved
+        nb.REBUILD_HANDLERS["review_audit"] = saved
     check("the guard is quiet again once the kind is supported",
           nb.run_kind_support_problems(ctx) == [])
 
@@ -218,11 +218,11 @@ def test_audit_retry_completes_the_round():
     # run: with the default path a flag left by an earlier suite run (or by the
     # baseline leg of this one) would make the first audit attempt succeed.
     proc = run_root(root, agent=STUB_TIMED, retries="1",
-                    env={"PAPER_TIMING_FAIL_ONCE": "r1_audit",
+                    env={"PAPER_TIMING_FAIL_ONCE": "r1_review_audit",
                          "PAPER_TIMING_LOG": str(tmp / "timing.log")})
     out = proc.stdout + proc.stderr
     state = state_of(root)
-    rec = (state.get("runs") or {}).get("r1_audit") or {}
+    rec = (state.get("runs") or {}).get("r1_review_audit") or {}
     check("no 'unknown run kind' rebuild failure anywhere in the console",
           "unknown run kind" not in out and "sandbox rebuild failed" not in out, out[-300:])
     check("the audit run was retried and completed",
@@ -256,11 +256,11 @@ def test_relocation_semantics():
     root = make_root(tmp)
     ctx = nb.Ctx(root)
     ctx.load()
-    sb = root / "runs" / "r1_audit"
+    sb = root / "runs" / "r1_review_audit"
     (sb / "audit").mkdir(parents=True)
-    rec = ctx.register("r1_audit", "audit", 1, "runs/r1_audit")
+    rec = ctx.register("r1_review_audit", "review_audit", 1, "runs/r1_review_audit")
     stray = sb / "audit" / nb.MARKER_FILE
-    write(stray, {"stage": "audit", "run_id": "r1_audit", "round": 1, "status": "complete"})
+    write(stray, {"stage": "audit", "run_id": "r1_review_audit", "round": 1, "status": "complete"})
     notes = nb.relocate_stray_signal(ctx, rec)
     check("this run's own marker is adopted (moved to the root)",
           len(notes) == 1 and (sb / nb.MARKER_FILE).is_file() and not stray.is_file(),
@@ -276,7 +276,7 @@ def test_relocation_semantics():
     check("... and the failure message names it, with its stage",
           "audit/_pipeline_done.json" in nb.stray_signal_note(sb, rec, nb.MARKER_FILE)
           and "guided_review" in nb.stray_signal_note(sb, rec, nb.MARKER_FILE))
-    write(stray, {"stage": "audit", "run_id": "r1_audit_try9", "round": 1, "status": "complete"})
+    write(stray, {"stage": "audit", "run_id": "r1_review_audit_try9", "round": 1, "status": "complete"})
     check("another RUN's marker is never adopted",
           nb.relocate_stray_signal(ctx, rec) == [] and stray.is_file())
     write(stray, "this is not JSON at all")
@@ -285,7 +285,7 @@ def test_relocation_semantics():
     # the review stage's own directory is its alt dir; a revise sandbox is NOT
     # allowed to adopt the auditor's copied marker (its alt dir is revised/)
     check("the alt directories are per stage",
-          nb.SIGNAL_ALT_DIRS["audit"] == ("audit",)
+          nb.SIGNAL_ALT_DIRS["review_audit"] == ("audit",)
           and nb.SIGNAL_ALT_DIRS["revise"] == ("revised",)
           and nb.SIGNAL_ALT_DIRS["judge"] == ("judge_review",))
 
@@ -296,11 +296,11 @@ def test_misplaced_marker_is_adopted_end_to_end():
     tmp = scratch("paper_sig_b2_")
     root = make_root(tmp)
     proc = run_root(root, agent=STUB_STRAY, retries="0",
-                    env={"PAPER_STRAY_MARKER": "r1_audit"})
+                    env={"PAPER_STRAY_MARKER": "r1_review_audit"})
     out = proc.stdout + proc.stderr
     state = state_of(root)
-    rec = (state.get("runs") or {}).get("r1_audit") or {}
-    sb = leaf(root, "runs/r1_audit", "runs/r1_audit_try1_failed")
+    rec = (state.get("runs") or {}).get("r1_review_audit") or {}
+    sb = leaf(root, "runs/r1_review_audit", "runs/r1_review_audit_try1_failed")
     check("the audit run PASSED although the marker was written into audit/",
           rec.get("status") == "done" and int(rec.get("attempts") or 0) == 1,
           f"status={rec.get('status')} attempts={rec.get('attempts')}")
@@ -326,11 +326,11 @@ def test_foreign_stray_marker_fails_with_its_path():
     tmp = scratch("paper_sig_b3_")
     root = make_root(tmp)
     proc = run_root(root, agent=STUB_STRAY, retries="0",
-                    env={"PAPER_STRAY_STAGE": "r1_audit"})
+                    env={"PAPER_STRAY_STAGE": "r1_review_audit"})
     state = state_of(root)
-    rec = (state.get("runs") or {}).get("r1_audit") or {}
+    rec = (state.get("runs") or {}).get("r1_review_audit") or {}
     errs = " ".join((rec.get("postcheck") or {}).get("errors") or [])
-    sb = leaf(root, "runs/r1_audit", "runs/r1_audit_try1_failed")
+    sb = leaf(root, "runs/r1_review_audit", "runs/r1_review_audit_try1_failed")
     check("the attempt failed (nothing was silently adopted)", rec.get("status") == "failed",
           str(rec.get("status")))
     check("the error names the stray file and the stage it really names",
@@ -558,7 +558,7 @@ def test_prompts_state_the_marker_location():
         "revise": nb.revise_prompt(sb, "r1_a2_revise", 1, 1, 1),
         "rewrite": nb.rewrite_prompt(sb, "r1_w1", 1, 1, 1),
         "integrate": nb.integrate_prompt(sb, "r1_i1", 1, "a1", ["w1", "a2"]),
-        "audit": nb.audit_prompt(sb, "r1_audit", 1),
+        "audit": nb.audit_prompt(sb, "r1_review_audit", 1),
     }
     for kind, text in prompts.items():
         check(f"{kind}: the prompt says the marker goes in the SANDBOX ROOT",
@@ -621,7 +621,7 @@ def test_misplaced_deliverable_is_rescued():
     cases = (("r1_a2_revise", "revise", "revision_report.json", "revised/revision_report.json"),
              ("r1_w1", "rewrite", "REWRITE_REPORT.md", "rewritten/REWRITE_REPORT.md"),
              ("r1_guided_review", "guided_review", "findings.json", "guided_review/findings.json"),
-             ("r1_audit", "audit", "audit.json", "audit/audit.json"))
+             ("r1_review_audit", "review_audit", "audit.json", "audit/audit.json"))
     for rid, kind, name, rel in cases:
         sb = root / "runs" / rid
         sb.mkdir(parents=True, exist_ok=True)
@@ -782,7 +782,7 @@ def test_other_stages_recover_from_a_failed_attempt():
     # stages this loop does not drive end to end (see test_kind_support_tables).
     check("the rebuild table covers the revise/integrate/judge/rewrite kinds explicitly",
           hasattr(nb, "REBUILD_HANDLERS")
-          and {"revise", "integrate", "judge", "rewrite", "guided_review", "audit"}
+          and {"revise", "integrate", "judge", "rewrite", "guided_review", "review_audit"}
           <= set(nb.REBUILD_HANDLERS))
 
 
@@ -1069,9 +1069,9 @@ def test_process_died_after_the_audit_finished():
     root = make_root(tmp)
     ctx = nb.Ctx(root)
     ctx.load()
-    sb = root / "runs" / "r1_audit"
+    sb = root / "runs" / "r1_review_audit"
     (sb / "audit").mkdir(parents=True)
-    rec = ctx.register("r1_audit", "audit", 1, "runs/r1_audit")
+    rec = ctx.register("r1_review_audit", "review_audit", 1, "runs/r1_review_audit")
     check("an empty audit sandbox is NOT 'likely complete'",
           nb.likely_complete_artifacts(ctx, rec) is False)
     write(sb / "audit" / "audit.json", {"dispositions": []})

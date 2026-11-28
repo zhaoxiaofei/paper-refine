@@ -62,12 +62,12 @@ GOLDEN = {
     "review_scoped": "63a39dc607fdad4a",
     "cold_start_review": "78d750584ce325f0",
     "audit": "2fb99d3d6de3ee1b",
-    "revise": "608b6b61d8485c94",
-    "integrate": "225ec9d162a5acfc",
-    "rewrite": "9045b9e36f201c24",
+    "revise": "993aad35982d0ded",
+    "integrate": "0fdcb12261a803bd",
+    "rewrite": "30f2b8c9aeb046aa",
     "judge": "78a9b2dfd99d740e",
-    "revision_audit": "52e8d0e14b7118c9",
-    "revision_repair": "06c85fa4f3d48d92",
+    "revision_audit": "69af365db5039338",
+    "revision_repair": "14f8f80edff19855",
     # The five journal audit/repair/draft prompts joined the render set when
     # rule 12's equivalence check was extended to them (F042).
     "concern_audit": "644aeee5d1190418",
@@ -492,8 +492,9 @@ def test_plan_drops_the_guided_review() -> None:
     check("plan: no split review session is planned", "r1_guided_review_b" not in ids, str(ids))
     check("plan: the probe IS planned", "r1_cold_start_review" in ids, str(ids))
     deps = {e["id"]: e["deps"] for e in P.round_run_plan(ctx, 1)}
-    check("plan: the auditor consumes the probe", "r1_cold_start_review" in deps.get("r1_audit", []),
-          str(deps.get("r1_audit")))
+    check("plan: the auditor consumes the probe",
+          "r1_cold_start_review" in deps.get("r1_review_audit", []),
+          str(deps.get("r1_review_audit")))
     check("plan: the reviser consumes the probe, never a review",
           "r1_cold_start_review" in deps.get("r1_a2_revise", [])
           and "r1_guided_review" not in deps.get("r1_a2_revise", []),
@@ -550,11 +551,12 @@ def test_end_to_end_without_guided_review() -> None:
     check("e2e: no review run was recorded",
           not ({"guided_review", "guided_review_b", "review"} & set(kinds)),
           str(sorted(set(kinds))))
-    check("e2e: the cold-start review, audit and revise runs exist",
-          {"cold_start_review", "audit", "revise"} <= set(kinds), str(sorted(set(kinds))))
+    check("e2e: the cold-start review, review_audit and revise runs exist",
+          {"cold_start_review", "review_audit", "revise"} <= set(kinds),
+          str(sorted(set(kinds))))
     for sandbox in sorted(root.glob("runs/*")):
         rel = sandbox / "guided_review" / "findings.json"
-        if sandbox.name in ("r1_audit", "r1_a2_revise"):
+        if sandbox.name in ("r1_review_audit", "r1_a2_revise"):
             check(f"e2e: {sandbox.name} received the synthesized frozen review", rel.is_file())
             if rel.is_file():
                 doc = json.loads(rel.read_text(encoding="utf-8"))
@@ -569,7 +571,7 @@ def test_end_to_end_without_guided_review() -> None:
                       and json.loads(extra.read_text(encoding="utf-8")).get("source")
                       == "cold_start_review")
     check("e2e: the audit prompt states that no guided review ran",
-          "NO GUIDED REVIEW" in (root / "runs" / "r1_audit" / "PROMPT.md")
+          "NO GUIDED REVIEW" in (root / "runs" / "r1_review_audit" / "PROMPT.md")
           .read_text(encoding="utf-8"))
     check("e2e: the revise prompt states that no guided review ran",
           "NO GUIDED REVIEW" in (root / "runs" / "r1_a2_revise" / "PROMPT.md")

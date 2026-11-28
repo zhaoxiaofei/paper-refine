@@ -1,4 +1,4 @@
-# Part 00/27 of the pipeline -- the shared prelude, executed by the loader
+# Part 00/28 of the pipeline -- the shared prelude, executed by the loader
 # before every other part.
 from __future__ import annotations
 
@@ -512,6 +512,9 @@ PIPELINE_REQUIRED_PARTS = (
     "paper_pipeline_parts/p24_deliverable_audits.py",
     "paper_pipeline_parts/p25_write_quality.py",
     "paper_pipeline_parts/p26_recovery.py",
+    # The late-bound self-check implementation and PKG-1 scanner (the
+    # source-layout split): p07 and p12 call into it at runtime.
+    "paper_pipeline_parts/p27_late_checks.py",
     # The FORMATTER's ordered parts are a separate tree with the same
     # all-or-nothing requirement: `paper_docx_format.py` executes whatever
     # `p[0-9][0-9]_*.py` it finds and has no completeness check of its own, so a

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 18/27 of the pipeline -- executed by the loader AFTER the command
+# Part 18/28 of the pipeline -- executed by the loader AFTER the command
 # functions, in the loader's own module globals. These are pure helpers
 # (no module-level side effects): the lower-numbered parts call them at
 # runtime, so they may live after the CLI definitions. Split out of
@@ -1171,6 +1171,11 @@ class OnlySpec:
         # session runs (a whitelist; see entry_selected(), which run_round_runs
         # and drive_round read).
         self.sessions = {}
+        # round -> {exact RUN ID}. `agents` prints the linear chain's runs as
+        # `r1_a2_audit`, `r1_a2r_repair`, `r1_a2r_verify`; those are not session
+        # tokens (several arms share one stage name), so the id itself is kept
+        # and `entry_selected()` matches it verbatim.
+        self.run_ids = {}
         # round (or None = every round that has it) -> [judge-session selectors]
         # from `r1_judge_w2_j1`, `2:judge_i1_j1`, `w2_j1`, `judge1`: WHICH judge
         # sessions run (see judge_spec_for(), which expands them through
@@ -1203,13 +1208,14 @@ class OnlySpec:
         if self.all_stages or not self.rounds or int(r) in self.rounds:
             return True
         return bool(self.stages or self.sessions.get(None)
-                    or self.judge_selectors.get(None))
+                    or self.run_ids.get(int(r)) or self.judge_selectors.get(None))
 
     def is_everything(self) -> bool:
         """True when the selection restricts nothing (so `run` behaves as a
         plain `run` and prints no `--only` notes)."""
         return bool(self.all_stages) or (not self.rounds and not self.pairs
                                          and not self.stages and not self.sessions
+                                         and not self.run_ids
                                          and not self.judge_selectors
                                          and not self.judge_run_ids)
 
@@ -1319,12 +1325,22 @@ class OnlySpec:
         """
         if self.all_stages:
             return True
+        # A bare round (`--only 1`, `1-2`) is a UNION item that names the whole
+        # round, so it wins over a sibling stage/session/run-id item.
+        if int(r) in self.rounds_in_full \
+                or (int(r) in self.pairs and not self.pairs[int(r)]):
+            return True
         classes = self.classes_for(r)
         if stage in classes:
             return True
         tokens = self.session_tokens_for(r)
         if any(self._token_stage(tok) == stage for tok in tokens):
             return True
+        # An exact-run-id item is a WHITELIST of the chain steps it names: an
+        # unnamed stage (notably the judge wave) does not run merely because no
+        # class/session item restricted this round.
+        if self.run_ids.get(int(r)) or self.run_ids.get(None):
+            return False
         return not classes and not tokens
 
     def entry_selected(self, r: int, entry: dict) -> bool:
@@ -1337,14 +1353,39 @@ class OnlySpec:
         """
         if self.all_stages:
             return True
+        # Items are a UNION: a bare round in the same selection names the WHOLE
+        # round and must not be narrowed by a sibling run-id/session item.
+        if int(r) in self.rounds_in_full \
+                or (int(r) in self.pairs and not self.pairs[int(r)]):
+            return True
+        rid = str((entry or {}).get("id") or "")
+        if rid and (rid in (self.run_ids.get(None) or ())
+                    or rid in (self.run_ids.get(int(r)) or ())):
+            return True
         stage = plan_stage_of(entry)
+        if stage == "audit":
+            # A legacy round plan written before the rename carries the old
+            # stage label; the class it belongs to is the canonical one.
+            stage = "review_audit"
         tokens = self.session_tokens_for(r)
         if tokens:
-            if session_id_of_entry(entry) in tokens:
+            sid = session_id_of_entry(entry)
+            # `audit` and `review_audit` are the same session under the old and
+            # the current spelling; a pre-rename plan entry must stay selectable
+            # through the documented legacy token (F12/F13).
+            def _same_session(tok: str) -> bool:
+                return tok == sid or {tok, sid} == {"audit", "review_audit"}
+            if any(_same_session(tok) for tok in tokens):
                 return True
             return stage in self.classes_for(r)
         classes = self.classes_for(r)
-        return (stage in classes) if classes else True
+        if classes:
+            return stage in classes
+        # An exact-run-id item is a WHITELIST of the chain steps it names: with
+        # no class and no session token, an unnamed entry must not run in full.
+        if self.run_ids.get(int(r)) or self.run_ids.get(None):
+            return False
+        return True
 
     def selects_round(self, ctx: "Ctx", r: int) -> bool:
         """Does ANY session of round `r` run under this selection?
@@ -1382,7 +1423,7 @@ class OnlySpec:
         bits = []
         bare = sorted(r for r in self.rounds
                       if r not in self.pairs and not self.sessions.get(r)
-                      and not self.judge_selectors.get(r))
+                      and not self.run_ids.get(r) and not self.judge_selectors.get(r))
         if bare:
             bits.append("round(s) " + ",".join(str(r) for r in bare) + " in full")
         if self.stages:
@@ -1393,6 +1434,8 @@ class OnlySpec:
             bits.append(f"round {r}: {st}" + (f" (sessions: {','.join(sel)})" if sel else ""))
         for r in sorted(k for k in self.sessions if k is not None and k not in self.pairs):
             bits.append(f"round {r}: session(s) " + ",".join(self.sessions[r]))
+        for r in sorted(self.run_ids):
+            bits.append(f"round {r}: run(s) " + ",".join(sorted(self.run_ids[r])))
         for r in sorted(k for k in self.judge_selectors if k is not None):
             bits.append(f"round {r}: judge session(s) " + ",".join(self.judge_selectors[r]))
         if self.sessions.get(None):
@@ -1407,7 +1450,8 @@ class OnlySpec:
 
     def __bool__(self) -> bool:
         return bool(self.rounds or self.pairs or self.stages or self.all_stages
-                    or self.sessions or self.judge_selectors or self.judge_run_ids)
+                    or self.sessions or self.run_ids or self.judge_selectors
+                    or self.judge_run_ids)
 
 
 def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
@@ -1491,6 +1535,17 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
         # `r1_a2_revise`: the exact RUN ID `agents` prints for a revise arm (the
         # others -- `r1_w1`, `r1_i1`, `r1_guided_review`, `r1_audit` -- are already
         # session ids, so only the revise arm needs the suffix).
+        sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(a\d+r?)[_:/.-](audit|repair|verify)",
+                           token)
+        if sel:
+            # The linear chain's per-arm runs (`r1_a2_audit`,
+            # `r1_a2r_repair`, `r1_a2r_verify`): the printed id names ONE step,
+            # so it is matched verbatim rather than through the stage class
+            # (which would also select every other arm's step).
+            _add_run_id(spec, int(sel.group(1)),
+                        f"r{int(sel.group(1))}_{sel.group(2)}_{sel.group(3)}",
+                        part, flag)
+            continue
         sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(a\d+)[_:/.-]revise", token)
         if sel:
             _add_session_id(spec, int(sel.group(1)), sel.group(2), part, flag)
@@ -1664,6 +1719,18 @@ def _add_session_token(spec: "OnlySpec", r, session: str, part: str,
     spec.sessions.setdefault(None if r is None else int(r), []).append(session)
 
 
+def _add_run_id(spec: "OnlySpec", r, run_id: str, part: str,
+                flag: str = "--only") -> None:
+    """Record one exact RUN ID (`r1_a2_audit`, `r1_a2r_repair`, ...)."""
+    rid = str(run_id).strip().lower()
+    if not re.fullmatch(r"r\d+_a\d+r?_(?:audit|repair|verify)", rid):
+        die(f"{flag}: {part!r} is not a pipeline run id", code=2)
+    if int(r) < 1:
+        die(f"{flag}: {part!r} names round {r}; rounds are 1-based", code=2)
+    spec.rounds.add(int(r))
+    spec.run_ids.setdefault(int(r), set()).add(rid)
+
+
 def _add_session_id(spec: "OnlySpec", r, session_id: str, part: str,
                     flag: str = "--only") -> None:
     """Record one session by its EXACT pipeline id (`a2`, `w1`, `i3`, `review`...).
@@ -1677,9 +1744,9 @@ def _add_session_id(spec: "OnlySpec", r, session_id: str, part: str,
         die(f"{flag}: {part!r} names a1, the round base COPY -- it has no agent session "
             f"(use `reviser1` for the first reviser, which edits a1 into a2)", code=2)
     if not re.fullmatch(r"(?:w\d+|a\d+|i\d+|guided_review|guided_review_b|"
-                        r"cold_start_review|audit|feedback|concerns|concern_audit|"
-                        r"concern_repair|response_draft|response|response_audit|"
-                        r"response_repair)", sid):
+                        r"cold_start_review|review_audit|audit|feedback|concerns|"
+                        r"concern_audit|concern_repair|response_draft|response|"
+                        r"response_audit|response_repair)", sid):
         die(f"{flag}: {part!r} is not a session this pipeline knows (use a stage name, or a "
             f"session such as `rewriter1`, `reviser1`, `integrator1`, `review`, `audit`, `w2`, "
             f"`w2_j1`, `r1_w2`, `r1_judge_w2_j1`)", code=2)
@@ -1770,9 +1837,9 @@ def _session_token(raw: str, part: str, flag: str = "--only") -> str:
     if m:
         return "guided_review_b" if m.group(2) else "guided_review"
     if re.fullmatch(r"(?:a1|w\d+|a\d+|i\d+|orig|guided_review|guided_review_b|"
-                    r"cold_start_review|audit|feedback|concerns|concern_audit|"
-                    r"concern_repair|response_draft|response|response_audit|"
-                    r"response_repair)", tok):
+                    r"cold_start_review|review_audit|audit|feedback|concerns|"
+                    r"concern_audit|concern_repair|response_draft|response|"
+                    r"response_audit|response_repair)", tok):
         if tok == "a1":
             die(f"{flag}: {part!r} names a1, the round base COPY -- it has no agent session "
                 f"(use `reviser1` for the first reviser, which edits a1 into a2)", code=2)

@@ -492,12 +492,13 @@ def test_audit_plan_wiring():
     print("== `--audit on` inserts the stage between the review and the revisers ==")
     check("the mode vocabulary is off|on with ON as the default (2026-09-22)",
           nb.AUDIT_MODES == ("off", "on") and nb.DEFAULT_AUDIT == "on")
-    check("`--only audit` is an accepted stage",
-          "audit" in nb.ONLY_STAGES and nb.ONLY_ALIASES.get("auditor") == "audit")
+    check("`--only audit` is an accepted alias of the renamed stage",
+          "review_audit" in nb.ONLY_STAGES
+          and nb.ONLY_ALIASES.get("auditor") == "review_audit")
     off = type("C", (), {"cfg": {"audit": "off"}})()
     on = type("C", (), {"cfg": {"audit": "on"}})()
     check("audit_enabled follows the config", not nb.audit_enabled(off) and nb.audit_enabled(on))
-    check("the round id is r<r>_audit", nb.rid_audit(2) == "r2_audit")
+    check("the round id is r<r>_review_audit", nb.rid_audit(2) == "r2_review_audit")
     check("the placeholder-lookup default is online",
           nb.DEFAULT_PLACEHOLDER_LOOKUP == "online"
           and nb.placeholder_lookup_of(off) == "online")
@@ -569,21 +570,21 @@ def test_stub_round_with_audit():
     check("the review prompt carries the decision-artifact mandate",
           "DECISION-ARTIFACT MANDATE" in prompt and "tier" in prompt)
     check("the audit stage did not run before it was asked for",
-          not (root / "runs" / "r1_audit").exists())
+          not (root / "runs" / "r1_review_audit").exists())
     r = cli("run", "--root", str(root), "--only", "audit",
             "--agent-cmd", json.dumps([sys.executable, str(STUB)]), "--retries", "0")
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
     check("the auditor stage completes",
-          (state["runs"].get("r1_audit") or {}).get("status") == "done",
-          json.dumps(((state["runs"].get("r1_audit") or {}).get("postcheck") or {})
+          (state["runs"].get("r1_review_audit") or {}).get("status") == "done",
+          json.dumps(((state["runs"].get("r1_review_audit") or {}).get("postcheck") or {})
                      .get("errors") or [])[:300])
-    audit = root / "runs" / "r1_audit"
+    audit = root / "runs" / "r1_review_audit"
     check("the auditor wrote its artifact", (audit / "audit" / "audit.json").is_file())
     aprompt = (audit / "PROMPT.md").read_text(encoding="utf-8")
     check("the auditor sandbox has the frozen review and the evidence pack",
           (audit / "guided_review" / "findings.json").is_file()
           and (audit / "work" / "NUMBERS_LEDGER.md").is_file())
-    arec = state["runs"].get("r1_audit") or {}
+    arec = state["runs"].get("r1_review_audit") or {}
     check("the audit run is recorded as done with its effect",
           arec.get("status") == "done" and (arec.get("audit_effect") or {}).get("added") == 0,
           json.dumps(arec.get("audit_effect") or {})[:200])

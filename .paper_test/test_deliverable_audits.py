@@ -296,10 +296,13 @@ def test_e2e_drop_and_reject():
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
     _runs = state.get("runs") or {}
     _rev = _runs.get("r1_a2_revise") or {}
+    # The linear chain records the audit on its OWN run (`r1_a2_audit`), not on
+    # the revise run; the arm and its audit are distinct records by design.
+    _audit = _runs.get("r1_a2_audit") or {}
     _draft = _runs.get("r1_response_draft") or {}
     check("the scoped revised manuscript was revision-audited",
-          (_rev.get("revision_audit") or {}).get("status") == "done",
-          str(_rev.get("revision_audit")))
+          (_audit.get("revision_audit") or {}).get("status") == "done",
+          str(_audit.get("revision_audit")))
     check("the point-by-point response plan was written before the revision",
           bool(_draft.get("finished")) and bool(_rev.get("started"))
           and str(_draft["finished"]) <= str(_rev["started"]),
