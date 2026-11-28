@@ -4950,5 +4950,41 @@ def revision_repair_prompt(sandbox: Path, run_id: str, r: int, rows: int,
          ("PLACEHOLDER RULE", placeholder_rule_text(author_to_complete))],
         "revision_repair", execution_profile)
 
+def revision_verify_prompt(sandbox: Path, run_id: str, r: int, rows: int,
+                           execution_profile: str = EXECUTION_PROFILE_DEFAULT,
+                           artifact_rel: str = "revised") -> str:
+    """The INDEPENDENT REPAIR VERIFIER: plan-scoped, no new defects.
+
+    The object is exactly the planned rows: did the bounded repair fix each
+    confirmed defect, and did it regress anything in the edited location? A
+    defect outside the plan belongs to the NEXT round's review, not here --
+    that is what keeps the verification from becoming a second audit and the
+    repair from becoming a second authoring pass.
+    """
+    text = (
+        "INDEPENDENT REPAIR VERIFIER -- a NEW read-only session.\n\n"
+        f"Run: {run_id}   round: {int(r)}\n"
+        "The bounded repair derived from this arm has been applied. Verify EXACTLY the "
+        f"{int(rows)} confirmed row(s) of `revision_audit/REPAIR_PLAN.json` against "
+        f"`{artifact_rel}/` and `base/`:\n"
+        "  * for each planned row, re-open the cited location and decide whether the defect "
+        f"it describes is now FIXED in `{artifact_rel}/` (compare with the plan's evidence);\n"
+        "  * check that the repair introduced NO regression in the edited location or its "
+        "immediate context (a fact, number, citation or qualifier the base carried and the "
+        "repaired package no longer does);\n"
+        "  * do NOT review the rest of the package and do NOT file a new defect outside the "
+        "plan: a defect the original audit did not plan is OUT OF SCOPE here.\n\n"
+        "Write `AUDIT.json` in the sandbox root: {\"rows\": [], \"blocked\": []} when every "
+        "planned row is fixed and nothing regressed. Otherwise one row per unresolved plan "
+        "row or regression, with the plan row id, the file, the location, the wrong text, "
+        "the correct text, the basis and re-runnable evidence. Record anything you cannot "
+        "verify in `blocked` with its prerequisite."
+    )
+    shared = shared_blocks()
+    text = with_context_budget(text + "\n\n" + shared)
+    return page_stage_prompt(sandbox, text, [("SHARED DECISION RULES", shared)],
+                             "revision_verify", execution_profile)
+
+
 REVISION_AUDIT_PROMPT = revision_audit_prompt
 REVISION_REPAIR_PROMPT_FN = revision_repair_prompt

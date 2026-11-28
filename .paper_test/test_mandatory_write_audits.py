@@ -54,6 +54,21 @@ class WriteAuditTests(unittest.TestCase):
         with patch.object(pp, "_execute_attempt_raw", side_effect=fake or self.fake):
             return pp.audit_write_output(self.sb, self.rec, ["stub"], 10)
 
+    def test_read_only_artifact_subtree_does_not_block_the_next_audit(self):
+        # Regression (2026-11-28, r1_a2_revise): the audit copies the artifact's
+        # modes, so a read-only evidence subtree (raw_data/, 0555) lands inside
+        # write_quality/. A second pass used a bare shutil.rmtree, died with
+        # EACCES on it and left the tree half-deleted.
+        evidence = self.output / "raw_data"
+        evidence.mkdir()
+        (evidence / "table.tsv").write_text("x\n")
+        os.chmod(evidence / "table.tsv", 0o444)
+        os.chmod(evidence, 0o555)
+        self.addCleanup(lambda: pp.rmtree_force(Path(self.tmp.name), ignore_errors=True))
+        self.audit()
+        self.assertEqual(self.audit()["status"], "done")
+        self.assertEqual(pp.write_quality_problem(self.sb, "response", self.rec), "")
+
     def test_empty_plan_is_audited_without_repair(self):
         result = self.audit()
         self.assertEqual(result["status"], "done")
@@ -387,9 +402,18 @@ class ScopedWorkflowTests(unittest.TestCase):
                 state = json.loads((root / "state.json").read_text())
                 for rid in ("r1_a2_revise", "r1_response"):
                     rec = state["runs"][rid]
-                    self.assertEqual(rec["write_quality"]["status"], "done")
+                    if rid == "r1_a2_revise":
+                        # The linear chain's independent checks are separate runs;
+                        # the arm itself carries no generic write-quality record.
+                        self.assertEqual(
+                            state["runs"]["r1_a2_audit"]["revision_audit"]["status"], "done")
+                        # This fixture's audit plan is empty, so the repair and
+                        # its verification are skipped, not failed.
+                        self.assertEqual(state["runs"]["r1_a2r_repair"]["status"], "skipped")
+                        self.assertEqual(state["runs"]["r1_a2r_verify"]["status"], "skipped")
+                    else:
+                        self.assertEqual(rec["write_quality"]["status"], "done")
                     self.assertEqual(rec["status"], "done")
-                self.assertEqual(state["runs"]["r1_a2_revise"]["revision_audit"]["status"], "done")
                 self.assertTrue((root / "journal_submission").is_dir())
 
 

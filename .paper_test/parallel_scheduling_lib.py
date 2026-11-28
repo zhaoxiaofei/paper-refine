@@ -190,7 +190,7 @@ def test_dag_scheduling():
     check("the round completes", proc.returncode == 0, out[-300:])
     names = sorted(spans)
     check("every expected session was instrumented",
-          set(names) >= {"r1_w1", "r1_w2", "r1_guided_review", "r1_audit", "r1_a2_revise",
+          set(names) >= {"r1_w1", "r1_w2", "r1_guided_review", "r1_review_audit", "r1_a2_revise",
                          "r1_i1", "r1_i2", "r1_i3", "r1_i4"}
           and sum(1 for n in names if ("_judge_" in n or n.startswith("judge_"))) == 16,
           str(names[:6]) + f" ... {len(names)} total")
@@ -220,7 +220,7 @@ def test_dag_scheduling():
     # `--audit on`), so the revise starts after the AUDIT -- still without waiting
     # for the slow rewrites, which is what this case is about. The auditor's own
     # session is part of the wave and is asserted to run in parallel.
-    aud = spans.get("r1_audit")
+    aud = spans.get("r1_review_audit")
     check("the auditor runs between the review and the revise",
           aud is not None and aud["start"] >= rev["end"] - 0.05
           and a2["start"] >= aud["end"] - 0.05,

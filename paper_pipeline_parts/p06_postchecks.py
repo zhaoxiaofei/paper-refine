@@ -29,6 +29,7 @@ from __future__ import annotations
 #   4. the failure message names the stray file, so an operator reading
 #      `[FAIL]` sees where the signal actually is.
 SIGNAL_ALT_DIRS = {
+    "review_audit": ("audit",),
     "audit": ("audit",),
     "judge": ("judge_review",),
     "guided_review": (GUIDED_REVIEW_DIR,),
@@ -271,7 +272,7 @@ def likely_complete_artifacts(ctx: Ctx, rec: dict) -> bool:
         # A partial sheet from a crashed attempt must not be adopted silently:
         # require the full comparison set for this session's labels.
         return judge_sheet_complete(scores_json_of(sb, rec["kind"]), rec)
-    if rec["kind"] == "audit":
+    if is_review_audit_kind(rec["kind"]):
         # The auditor's whole product is `audit/audit.json` (its dispositions are
         # what the revisers consume). Without this branch the "process died after
         # the agent finished" path never fired for the audit stage, so a session
@@ -617,6 +618,29 @@ def leftovers_present(ctx: Ctx, rec: dict) -> bool:
     if rec["kind"] == "a1":
         return False
     sb = ctx.sandbox_of(rec)
+    if rec["kind"] == "revision_audit":
+        # The sandbox is materialized WITH the package it audits; only the plan
+        # files are the auditor's own work (DELETED_PARAGRAPHS.md is a seed).
+        return ((sb / "revision_audit" / "REPAIR_PLAN.json").is_file()
+                or (sb / "revision_audit" / "REPAIR_PLAN.md").is_file())
+    if rec["kind"] == "revision_repair":
+        # `revised/` is seeded and the repair edits it: a difference from the
+        # frozen pre-repair baseline (or the repair ledger) is agent work.
+        if (sb / REVISED_DIR / "REPAIR_LEDGER.json").is_file():
+            return True
+        pre = sb / "revised_prerepair"
+        if not pre.is_dir():
+            return False
+        try:
+            return (manifest_digest(hash_manifest(pre, on_error="<unreadable>",
+                                                  follow_dir_links=True))
+                    != manifest_digest(hash_manifest(sb / REVISED_DIR,
+                                                     on_error="<unreadable>",
+                                                     follow_dir_links=True)))
+        except OSError:
+            return True
+    if rec["kind"] == "repair_verify":
+        return (sb / "AUDIT.json").is_file()
     if rec["kind"] == "judge":
         # BLINDING: nothing is seeded into a judge sandbox, so any judge_review/
         # content is the agent's own work (scores.json alone is also accepted as
@@ -631,7 +655,7 @@ def leftovers_present(ctx: Ctx, rec: dict) -> bool:
         # review sandbox holding only them is still clean/unstarted.
         seeded = seeded_evidence_paths(sb)
         return any(p.is_file() and p not in seeded for p in d.rglob("*"))
-    if rec["kind"] == "audit":
+    if is_review_audit_kind(rec["kind"]):
         # The auditor's deliverable IS `audit/` (materialization creates it
         # empty; the seeded evidence pack goes to `work/`), so anything in it is
         # the agent's own work. Without this branch the guard fell through to
@@ -820,7 +844,7 @@ def audit_record_of(ctx: Ctx, r) -> dict:
         return {}
     if not audit_enabled(ctx):
         return {}
-    arec = ctx.run(rid_audit(r))
+    arec = review_audit_run(ctx, r)
     if not arec or arec.get("status") != "done":
         return {}
     data = read_json(ctx.sandbox_of(arec) / "audit" / "audit.json",
@@ -4851,6 +4875,7 @@ STRUCTURED_OUTPUT_JSON = {
     # PARSE gate belongs here too: a truncated audit.json must be caught by the
     # same structured-output scan as every other stage's (and by manual mode's
     # "the output stopped changing" detector).
+    "review_audit": ("_pipeline_done.json", "audit/audit.json"),
     "audit": ("_pipeline_done.json", "audit/audit.json"),
     "rewrite": ("_pipeline_done.json",),
     "revise": ("_pipeline_done.json", "revised/revision_report.json"),
@@ -7914,6 +7939,13 @@ REPAIR_TIMEOUT_MAX = 3600
 # RESUME_ATTEMPT_LIMIT times per session id.
 RESUME_PROMPT_FILE = "RESUME_PROMPT.md"
 RESUME_ATTEMPT_LIMIT = 2
+# A failure produced by the PIPELINE's own session -- its write-quality audit, or
+# the revision audit/repair/verification chain -- is not an unfinished AGENT
+# session: the agent process already exited, so a continuation would re-ask an
+# agent that finished (and a process re-verify has no process failure to check).
+# The failing step records the kind; `resume_unfinished_reason` and the driver's
+# re-verify branch read it so neither offers the wrong recovery.
+NOT_AN_UNFINISHED_SESSION = frozenset({"verification", "revision-chain", "write_quality"})
 # A provider request that already exceeded its payload/context limit keeps
 # exceeding it when resumed: `codex exec resume` resends the whole session.
 # Recognise that failure so the retry policy goes straight to a FRESH context
@@ -8218,6 +8250,16 @@ REPAIR_PROFILES = {
     },
     # The auditor's deliverable is a disposition sheet, not a manuscript: the
     # repair may complete it with the CONSERVATIVE verdict (confirm) only.
+    "review_audit": {
+        "errors": (REPAIR_MARKER_PATTERNS + REPAIR_STRUCTURED_PATTERNS
+                   + (r"^audit/audit\.json ",
+                      r"^\d+ frozen finding id\(s\) are neither confirmed nor dropped ",
+                      r"^\S+ appears twice in dispositions$",
+                      r"^dispositions\[\d+\] ",
+                      r"^dispositions name \d+ id\(s\) that are not in the frozen review: ")),
+        "scope": "audit/audit.json and audit/AUDIT.md",
+        "guard": "every disposition already in the sheet, and the `adds` rows",
+    },
     "audit": {
         "errors": (REPAIR_MARKER_PATTERNS + REPAIR_STRUCTURED_PATTERNS
                    + (r"^audit/audit\.json ",
@@ -8425,7 +8467,7 @@ def _repair_path_writable(rel: Path, kind: str) -> bool:
         if rel.as_posix() == VISUAL_ARTIFACT_REVIEW:
             return True
         return rel.as_posix() in {f"{GUIDED_REVIEW_DIR}/{r}" for r in REVIEW_REPAIR_TABLES}
-    if kind == "audit":
+    if is_review_audit_kind(kind):
         return parts[0] == "audit"
     if kind == "judge":
         return parts[0] == "judge_review" or rel.as_posix() == SCORES_FILE
@@ -8448,7 +8490,7 @@ def _repair_path_creatable(rel: Path, kind: str) -> bool:
     parts = tuple(p for p in rel.parts if p)
     if kind == "guided_review":
         return parts[:2] in ((GUIDED_REVIEW_DIR, "artifacts"), (GUIDED_REVIEW_DIR, "work"))
-    if kind == "audit":
+    if is_review_audit_kind(kind):
         return parts[0] == "audit"
     if kind == "judge":
         return parts[0] == "judge_review"
@@ -8938,7 +8980,7 @@ def repair_guard_problems(sb: Path, guard: dict, rec: dict = None) -> list:
                 break
     if len(problems) < 6 and kind == "guided_review":
         problems.extend(_repair_row_identity_problems(sb, guard))
-    if len(problems) < 6 and kind == "audit":
+    if len(problems) < 6 and is_review_audit_kind(kind):
         problems.extend(_repair_audit_problems(sb, guard))
     if len(problems) < 6 and kind == "judge":
         problems.extend(_repair_judge_problems(sb, guard))
@@ -9040,7 +9082,7 @@ Everything else must stay BYTE-IDENTICAL, above all:
     above name). A marker the stage never wrote means the run never finished -- that attempt
     fails and the orchestrator re-runs the stage.
 """ + REPAIR_TAIL
-    if kind == "audit":
+    if is_review_audit_kind(kind):
         return common_head + """
 --- WHAT TO FILL (and the one direction you may not move) ---
   * audit/audit.json: every frozen finding id gets exactly one disposition. You may ONLY add a `confirm` row

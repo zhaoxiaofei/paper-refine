@@ -90,8 +90,21 @@ def rid_response_repair(r: int) -> str:
     return f"r{r}_response_repair"
 
 
+def rid_audit_legacy(r: int) -> str:
+    """The pre-rename review-audit run id (kept for roots already on disk)."""
+    return f"r{r}_audit"
+
+
+def review_audit_run(ctx, r: int) -> dict:
+    """The review-audit run record, preferring the canonical id."""
+    rec = ctx.run(rid_audit(r))
+    if rec is None:
+        rec = ctx.run(rid_audit_legacy(r))
+    return rec or {}
+
+
 def rid_audit(r: int) -> str:
-    """The round's AUDITOR run (review -> audit -> revise), when enabled.
+    """The round's REVIEW-AUDIT run (review-audit -> revise), when enabled.
 
     The auditor is an independent session that never edits the corpus: it
     disposes the frozen review's findings (confirm / drop-with-evidence), turns
@@ -101,7 +114,7 @@ def rid_audit(r: int) -> str:
     leftovers: a row the reviewer closed as "no journal rule" never reached any
     revision arm.
     """
-    return f"r{r}_audit"
+    return f"r{r}_review_audit"
 
 
 def rid_cold_start_review(r: int) -> str:
@@ -250,6 +263,21 @@ def rid_revise(r: int, vid: str) -> str:
     return f"r{r}_{vid}_revise"
 
 
+def rid_revision_audit(r: int, j: int) -> str:
+    """The linear chain's audit run for revise arm a{j+1}."""
+    return f"r{r}_{revise_vid(j)}_audit"
+
+
+def rid_revision_repair(r: int, j: int) -> str:
+    """The linear chain's repair run; it produces the repaired candidate."""
+    return f"r{r}_{repaired_vid(j)}_repair"
+
+
+def rid_repair_verify(r: int, j: int) -> str:
+    """The linear chain's independent verification run for the repaired candidate."""
+    return f"r{r}_{repaired_vid(j)}_verify"
+
+
 def rid_integrate(r: int, k: int) -> str:
     return f"r{r}_{integrate_vid(k)}"
 
@@ -274,6 +302,9 @@ def rid_for_fresh(r: int, vid: str) -> str:
     """The run that produces round-local version `vid` ("a1"/"w*"/"a>=2"/"i*")."""
     if vid == A1_ID:
         return rid_a1(r)
+    _rep = REPAIRED_VID_RE.match(str(vid))
+    if _rep:
+        return rid_revision_repair(r, int(_rep.group(1)) - 1)
     m = FRESH_VID_RE.match(str(vid))
     if not m:
         raise KeyError(f"{vid!r} is not a round-local version id")
@@ -332,7 +363,7 @@ def upstream_deps(rec: dict, ctx=None) -> list:
         # whose base was still pending bypassed the DepsNotMet defer path and
         # died inside materialize_cold_start_review's RuntimeError instead.
         return [rid_a1(r)]
-    if kind == "audit":
+    if is_review_audit_kind(kind):
         return [rec.get("upstream_run_id") or rid_guided_review(r)]
     if kind == "revise":
         # With the auditor enabled the reviser consumes the AUDITED list, so the
@@ -693,7 +724,10 @@ def biggest_run_fields(st: dict, limit: int = 5) -> list:
 
 # Run-record statuses the driver understands (plus the setup-owned "running"
 # intermediate used by template-rewrite/add-venue records).
-RUN_STATUSES = ("pending", "done", "failed", "stale", "running")
+RUN_STATUSES = ("pending", "done", "failed", "stale", "running", "skipped")
+# `skipped` is the terminal state of an OPTIONAL chain step (audit/repair/
+# verify) that was not produced: the round still decides on the un-repaired
+# arm, and the step's error stays recorded for the author.
 
 
 class Ctx:
@@ -5191,7 +5225,7 @@ def prior_audit_observations(ctx: Ctx, r_prior: int):
     a failed/pending audit that had already written UNRESOLVED.md could never
     match -- every invocation reset the completed review and its dependents.
     """
-    audit_rec = ctx.run(rid_audit(r_prior))
+    audit_rec = review_audit_run(ctx, r_prior)
     if audit_rec is None or audit_rec.get("status") != "done":
         return None
     audit_obs = ctx.sandbox_of(audit_rec) / "audit" / "UNRESOLVED.md"
@@ -5448,7 +5482,7 @@ def materialize_audit(ctx: Ctx, r: int) -> dict:
                                               venue_norm=venue_norm_for(ctx),
                                               execution_profile=execution_profile_of(ctx),
                                               guided_review_off=not guided_review_enabled(ctx)))
-    rec = ctx.register(rid, "audit", r, f"runs/{rid}",
+    rec = ctx.register(rid, "review_audit", r, f"runs/{rid}",
                        upstream_run_id=merge_rid, source_id=a1.get("source_id"))
     rec["cold_start_merge"] = cold_start_merge
     rec["inputs_manifest"] = {"base": hash_manifest(sb / "base"),
@@ -6652,8 +6686,9 @@ def materialize_revise(ctx: Ctx, r: int, vid: str) -> dict:
     if audit_enabled(ctx) and not journal_is_scoped(ctx):
         # The reviser acts on the AUDITED list: the auditor's drops (with their
         # evidence) and its `AU-` additions travel beside the frozen guided_review/.
-        aud_rec = _require_done(ctx, rid_audit(r),
-                                "the reviser consumes the AUDITED finding list (--audit on)")
+        aud_rec = _require_done(
+            ctx, rid_audit(r) if ctx.run(rid_audit(r)) is not None else rid_audit_legacy(r),
+            "the reviser consumes the AUDITED finding list (--review-audit on)")
         ensure_copy(ctx.sandbox_of(aud_rec) / "audit", sb / "audit")
         aud_manifest = hash_manifest(sb / "audit")
     safe_mkdir(sb / REVISED_DIR)
@@ -6676,7 +6711,7 @@ def materialize_revise(ctx: Ctx, r: int, vid: str) -> dict:
             # inside the next, growing without bound.
             nested = sb / "previous_attempt" / REVISED_DIR / "previous_attempt"
             if nested.exists():
-                shutil.rmtree(nested, ignore_errors=True)
+                rmtree_force(nested, ignore_errors=True)
     except OSError:
         pass
     stage_venue_template(ctx, sb)
@@ -6761,10 +6796,17 @@ def materialize_integrate(ctx: Ctx, r: int, k: int) -> dict:
         raise RuntimeError(f"round {r} has {len(pool)} pool member(s); integration "
                            f"invocation {k} is out of range")
     self_id = pool[int(k) - 1]
-    other_ids = [v for v in pool if v != self_id]
+    # A repaired candidate is a donor even though it owns no integration arm:
+    # the integrator may merge the repaired and the un-repaired version of the
+    # same arm (each ported item is re-validated under Rule 1A/1B).
+    donors = list(pool)
+    for v in round_repaired_ids_run(ctx, r):
+        if v not in donors:
+            donors.append(v)
+    other_ids = [v for v in donors if v != self_id]
     rid = rid_for_fresh(r, vid)
     sb = ctx.runs_dir / rid
-    for v in pool:
+    for v in donors:
         _require_done(ctx, rid_for_fresh(r, v),
                       f"an integration run consumes the WHOLE pool (member {v!r} is not done)")
     # The sandbox is reused across attempts and is agent-writable, so a previous
@@ -7121,6 +7163,145 @@ def build_field(ctx: Ctx, r: int) -> tuple:
 # A dict keyed by kind removes the silent-drift failure mode: a kind that is in
 # the plan but in neither table is refused BEFORE any agent is launched
 # (see `run_kind_support_problems`).
+# --- the LINEAR revision chain's step sandboxes ----------------------------
+# Each step is an ordinary run: its own sandbox (a copy of its predecessor's
+# package), its own prompt, its own postcheck and its own retry. The arm's
+# `revised/` is never edited by a later step, so the un-repaired package stays
+# a candidate. `nested` keeps the old in-place chain as a diagnostic escape.
+def _chain_index(rec: dict) -> int:
+    """The revise-arm index j a chain run serves (from its run id)."""
+    m = re.search(r"_a(\d+)(?:r)?_(?:audit|repair|verify)$", str(rec.get("id") or ""))
+    return max(1, int(m.group(1)) - 1) if m else 1
+
+
+def _chain_parent_rec(ctx: Ctx, r: int, j: int) -> dict:
+    return ctx.run(rid_for_fresh(r, revise_vid(j))) or {}
+
+
+def _chain_sandbox(ctx: Ctx, src_rid: str, dst_rid: str, why: str) -> Path:
+    """Build one chain step's sandbox from its predecessor's package."""
+    _require_done(ctx, src_rid, why)
+    src = ctx.sandbox_of(ctx.run(src_rid))
+    dst = ctx.runs_dir / dst_rid
+    safe_mkdir(dst)
+    copy_into(src, dst,
+              # The evidence store is re-linked, never copied per step; the
+              # parent's bookkeeping is not this run's.
+              exclude_top=("write_quality", "previous_attempt", "revised_prerepair",
+                           PRISTINE_DIR),
+              root=ctx.root)
+    ensure_pristine_input(ctx, dst / PRISTINE_DIR)
+    # The parent's completion marker is deliberately NOT copied: a pending step
+    # sandbox holding it would read as "this step is already finished" and the
+    # scheduler would postcheck it without launching the agent. The repaired
+    # package's own marker is written when the repair's postcheck judges it.
+    return dst
+
+
+def materialize_revision_audit(ctx: Ctx, r: int, j: int) -> dict:
+    """The audit step: a copy of the arm's package plus the seeded plan inputs."""
+    rid = rid_revision_audit(r, j)
+    ctx.register(rid, "revision_audit", r, f"runs/{rid}")
+    ctx.save_state()
+    parent = _chain_parent_rec(ctx, r, j)
+    sb = _chain_sandbox(ctx, rid_for_fresh(r, revise_vid(j)), rid,
+                        "the revision audit consumes the reviewed-and-revised package")
+    (sb / "revision_audit").mkdir(parents=True, exist_ok=True)
+    for rel in ("revision_audit/REPAIR_PLAN.json", "revision_audit/REPAIR_PLAN.md",
+                "revision_audit/DELETED_PARAGRAPHS.md",
+                "revised/REPAIR_LEDGER.json", "revised/REPAIR_LEDGER.md"):
+        (sb / rel).unlink(missing_ok=True)
+    rmtree_force(sb / "revised_prerepair")
+    skipped = []
+    rows = deletion_audit_rows(
+        sb / "base", sb / REVISED_DIR,
+        exempt_removed=pipeline_removed_sentences(parent, with_document=True),
+        skipped=skipped)
+    if skipped:
+        raise ValueError("the deletion audit could not read submitted file(s): "
+                         + ", ".join(sorted(set(skipped))[:6]))
+    write_text_atomic(sb / "revision_audit" / "DELETED_PARAGRAPHS.md",
+                      deletion_audit_markdown(rows))
+    _ins, _del = content_edit_policy_allowed(ctx, parent)
+    write_text_atomic(sb / PROMPT_FILE,
+                      revision_audit_prompt(sb, rid, r,
+                                            execution_profile=execution_profile_of(ctx),
+                                            insertions_allowed=_ins,
+                                            deletions_allowed=_del,
+                                            prefer_rewrite=prefer_rewrite_allowed(ctx, parent),
+                                            soft_deletions=soft_deletions_allowed(ctx, parent),
+                                            author_to_complete=author_to_complete_mode_of(ctx),
+                                            journal_block=(journal_revision_audit_block(ctx)
+                                                           if journal_is_scoped(ctx) else "")))
+    if journal_is_scoped(ctx):
+        prompt_path = sb / PROMPT_FILE
+        scope = ("\nMANDATORY CONCERN-SCOPED AUDIT: this is a major/minor revision. "
+                 "Read concerns/JF_concerns.json and the JF findings. Verify every admitted "
+                 "concern's resolution, authorized edit scope, factual preservation and "
+                 "regressions introduced by those edits. Do not re-review unrelated content, "
+                 "expand the admitted concerns or plan an unrelated repair.\n")
+        write_text_atomic(prompt_path, scope + prompt_path.read_text(encoding="utf-8"))
+    rec = ctx.run(rid)
+    if rec is not None:
+        rec["revision_audit_readonly"] = revision_audit_readonly_snapshot(sb)
+        rec["revision_deleted_rows"] = rows
+        ctx.save_state()
+    return {"id": rid, "sandbox": str(sb)}
+
+
+def materialize_revision_repair(ctx: Ctx, r: int, j: int) -> dict:
+    """The repair step: the audited package, the plan, and a frozen baseline."""
+    rid = rid_revision_repair(r, j)
+    ctx.register(rid, "revision_repair", r, f"runs/{rid}",
+                 produces=repaired_vid(j), upstream_run_id=rid_revision_audit(r, j))
+    ctx.save_state()
+    parent = _chain_parent_rec(ctx, r, j)
+    sb = _chain_sandbox(ctx, rid_revision_audit(r, j), rid,
+                        "the bounded repair consumes the revision audit's plan")
+    pre = sb / "revised_prerepair"
+    rmtree_force(pre)
+    shutil.copytree(sb / REVISED_DIR, pre, symlinks=True)
+    rows = _revision_plan_rows(sb) or []
+    rec = ctx.run(rid)
+    if rec is not None:
+        rec["revision_prerepair_digest"] = manifest_digest(
+            hash_manifest(pre, on_error="<unreadable>", follow_dir_links=True))
+        ctx.save_state()
+    _ins, _del = content_edit_policy_allowed(ctx, parent)
+    write_text_atomic(sb / PROMPT_FILE,
+                      revision_repair_prompt(sb, rid, r, len(rows),
+                                             execution_profile=execution_profile_of(ctx),
+                                             insertions_allowed=_ins,
+                                             deletions_allowed=_del,
+                                             prefer_rewrite=prefer_rewrite_allowed(ctx, parent),
+                                             soft_deletions=soft_deletions_allowed(ctx, parent),
+                                             author_to_complete=author_to_complete_mode_of(ctx)))
+    if journal_is_scoped(ctx):
+        prompt_path = sb / PROMPT_FILE
+        write_text_atomic(prompt_path,
+                          "MANDATORY SCOPE: repair only admitted JF concern resolutions and "
+                          "regressions introduced by their edits; never expand the concern "
+                          "ledger or edit unrelated content.\n" +
+                          prompt_path.read_text(encoding="utf-8"))
+    return {"id": rid, "sandbox": str(sb)}
+
+
+def materialize_repair_verify(ctx: Ctx, r: int, j: int) -> dict:
+    """The independent verification step: a copy of the repaired package."""
+    rid = rid_repair_verify(r, j)
+    ctx.register(rid, "repair_verify", r, f"runs/{rid}",
+                 upstream_run_id=rid_revision_repair(r, j))
+    ctx.save_state()
+    sb = _chain_sandbox(ctx, rid_revision_repair(r, j), rid,
+                        "the independent verification consumes the repaired package")
+    rows = _revision_plan_rows(sb) or []
+    write_text_atomic(sb / PROMPT_FILE,
+                      revision_verify_prompt(sb, rid, r, len(rows),
+                                             execution_profile=execution_profile_of(ctx),
+                                             artifact_rel=REVISED_DIR))
+    return {"id": rid, "sandbox": str(sb)}
+
+
 def _rebuild_review(ctx: Ctx, rec: dict) -> None:
     """Rebuild session A or B of a split review (the run id names the part)."""
     r = int(rec["round"])
@@ -7136,6 +7317,13 @@ def _rebuild_judge(ctx: Ctx, rec: dict) -> None:
 
 REBUILD_HANDLERS = {
     "a1": lambda ctx, rec: materialize_a1(ctx, int(rec["round"])),
+    "review_audit": lambda ctx, rec: materialize_audit(ctx, int(rec["round"])),
+    "revision_audit": lambda ctx, rec: materialize_revision_audit(
+        ctx, int(rec["round"]), _chain_index(rec)),
+    "revision_repair": lambda ctx, rec: materialize_revision_repair(
+        ctx, int(rec["round"]), _chain_index(rec)),
+    "repair_verify": lambda ctx, rec: materialize_repair_verify(
+        ctx, int(rec["round"]), _chain_index(rec)),
     "rewrite": lambda ctx, rec: materialize_rewrite(ctx, int(rec["round"]), _vid_index(rec)),
     "guided_review": _rebuild_review,
     "cold_start_review": lambda ctx, rec: materialize_cold_start_review(ctx, int(rec["round"])),
@@ -7549,7 +7737,7 @@ def _input_freshness_problems(ctx: Ctx, rec: dict) -> list:
                 and (sb / "concerns").is_dir():
             probs.append(mismatch("concerns",
                                   hash_manifest(ctx.sandbox_of(src_rec) / "concerns")))
-    elif kind == "audit":
+    elif is_review_audit_kind(kind):
         # The auditor consumes the round's base AND the frozen review, and its
         # whole product is a disposition OF that review. If the review (or the
         # base) is retried while an audit sandbox already exists, the sandbox
@@ -7638,7 +7826,8 @@ def revalidate_round_inputs(ctx: Ctx, r: int) -> list:
     # every reviser consumes the auditor's disposition, so a reset upstream must
     # reach the audit sandbox too (it is not an arm of the pool, so nothing else
     # in this function would ever look at it).
-    audit_ids = [rid_audit(r)] if ctx.run(rid_audit(r)) is not None else []
+    audit_ids = ([rid_audit(r)] if ctx.run(rid_audit(r)) is not None
+                 else ([rid_audit_legacy(r)] if ctx.run(rid_audit_legacy(r)) is not None else []))
     cold_start_ids = ([rid_cold_start_review(r)]
                        if ctx.run(rid_cold_start_review(r)) is not None else [])
     order = ((rewrite_ids + ([rid_guided_review(r)] if n else []) + cold_start_ids + audit_ids

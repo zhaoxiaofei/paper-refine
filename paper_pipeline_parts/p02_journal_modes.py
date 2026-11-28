@@ -1447,6 +1447,10 @@ ORIGINAL_ID = "orig"
 # into) and is not itself a candidate to crown; everything else, the integrated
 # candidates included, competes on the published ranking key.
 FRESH_VID_RE = re.compile(r"^(?:w(\d+)|a(\d+)|i(\d+))$")
+# The repaired candidate derived from revise arm a{k}: `a2r`, `a3r`, ... It is a
+# CANDIDATE (judged, integratable) but not a pool member: it is produced by the
+# linear chain's repair run from a{k}, never by a new authoring session.
+REPAIRED_VID_RE = re.compile(r"^a(\d+)r$")
 
 
 def rewrite_vid(k) -> str:
@@ -1479,14 +1483,24 @@ def revise_vid(j) -> str:
     return f"a{int(j) + 1}"
 
 
+def repaired_vid(j) -> str:
+    """Version id of the repaired candidate derived from revise arm a{j+1}."""
+    return f"a{int(j) + 1}r"
+
+
+def is_repaired_vid(vid) -> bool:
+    return bool(isinstance(vid, str) and REPAIRED_VID_RE.match(vid))
+
+
 def integrate_vid(k) -> str:
     """Version id of the k-th integrated candidate ("i1", "i2", ...)."""
     return f"i{int(k)}"
 
 
 def is_fresh_vid(vid) -> bool:
-    """True for a round-local version id (a1/w*/a>=2/i*), False for pins/orig."""
-    return bool(isinstance(vid, str) and FRESH_VID_RE.match(vid))
+    """True for a round-local version id (a1/w*/a>=2/a>=2r/i*), False for pins/orig."""
+    return bool(isinstance(vid, str)
+                and (FRESH_VID_RE.match(vid) or REPAIRED_VID_RE.match(vid)))
 
 
 def is_integrated_vid(vid) -> bool:
@@ -1498,6 +1512,10 @@ def arm_of_vid(vid) -> str:
     """"rewrite" | "revise" | "integrate" | "base" for a round-local version id."""
     if vid == A1_ID:
         return "base"
+    if REPAIRED_VID_RE.match(str(vid)):
+        # The repaired package is the revise arm's own lineage: same corpus
+        # rules, same output directory, its own run.
+        return "revise"
     m = FRESH_VID_RE.match(str(vid))
     if not m:
         return "pinned"
@@ -2136,9 +2154,24 @@ def round_pool_ids(m: int, n: int) -> list:
             + [revise_vid(j) for j in range(1, int(n) + 1)])
 
 
+def round_repaired_ids(m: int, n: int) -> list:
+    """The repaired candidates derived from the revise arms ("a2r", ...).
+
+    One per revise arm. They are candidates, not pool members: the pool keeps
+    its M+N members so the integrator mask and the integration-arm count do not
+    change shape when the linear chain is on.
+    """
+    return [repaired_vid(j) for j in range(1, int(n) + 1)]
+
+
 def round_candidate_ids(m: int, n: int) -> list:
     """Every fresh arm that is eligible to win: the pool minus the base A1,
-    plus the integrated candidates."""
+    plus the integrated candidates.
+
+    The repaired candidates are NOT listed here: this helper is static (no ctx)
+    and a repaired candidate exists only when its repair and verification runs
+    really produced it -- `round_candidate_ids_run()` adds the produced ones.
+    """
     return round_pool_ids(m, n)[1:] + round_integrated_ids(m, n)
 
 
@@ -2184,16 +2217,38 @@ def round_integrated_run_ids(ctx, r: int, m: int = None, n: int = None) -> list:
 
 
 def round_produced_ids(ctx, r: int) -> list:
-    """Every round-local version round `r` produces: pool + selected integrations."""
+    """Every round-local version round `r` produces."""
     m, n = round_counts(ctx, r)
-    return round_pool_ids(m, n) + round_integrated_run_ids(ctx, r, m, n)
+    return (round_pool_ids(m, n) + round_repaired_ids_run(ctx, r)
+            + round_integrated_run_ids(ctx, r, m, n))
+
+
+def round_repaired_ids_run(ctx, r: int) -> list:
+    """The repaired candidates round `r` really produced AND verified.
+
+    A repaired run exists only when the repair session finished; it is a
+    candidate only when the independent verification finished. Until both are
+    `done` it is absent, so the judge field and the corpus never see a
+    half-built package.
+    """
+    m, n = round_counts(ctx, r)
+    out = []
+    for j in range(1, int(n) + 1):
+        vid = repaired_vid(j)
+        repair = ctx.run(rid_for_fresh(r, vid))
+        verify = ctx.run(rid_repair_verify(r, j))
+        if (repair is not None and repair.get("status") == "done"
+                and verify is not None and verify.get("status") == "done"):
+            out.append(vid)
+    return out
 
 
 def round_candidate_ids_run(ctx, r: int) -> list:
     """Every fresh arm of round `r` that can WIN: the pool minus the base, plus
-    the integrated candidates the round actually ran."""
+    the repaired and integrated candidates the round actually produced."""
     m, n = round_counts(ctx, r)
-    return round_pool_ids(m, n)[1:] + round_integrated_run_ids(ctx, r, m, n)
+    return (round_pool_ids(m, n)[1:] + round_repaired_ids_run(ctx, r)
+            + round_integrated_run_ids(ctx, r, m, n))
 
 
 def round_fresh_ids(m: int, n: int) -> list:
@@ -2740,9 +2795,50 @@ def placeholder_lookup_of(ctx) -> str:
     return v if v in PLACEHOLDER_LOOKUP_MODES else DEFAULT_PLACEHOLDER_LOOKUP
 
 
+# The review-disposition audit's canonical name is `review_audit` (CLI
+# `review-audit`); `audit` is accepted for roots/records created before the
+# rename, and the old on-disk `audit/` artifact keeps its name.
+REVIEW_AUDIT_KINDS = ("review_audit", "audit")
+
+
+def is_review_audit_kind(kind) -> bool:
+    return str(kind) in REVIEW_AUDIT_KINDS
+
+
+REVISION_CHAIN_MODES = ("linear", "nested")
+DEFAULT_REVISION_CHAIN = "linear"
+
+
+def revision_chain_enabled(ctx) -> bool:
+    """Is the mandatory post-revise chain planned?
+
+    ON unless the operator explicitly disabled it at setup
+    (`--no-revision-audit`). The legacy `revision_audit: off` key is NOT read
+    here: it is the old opt-out that the pipeline deliberately ignores.
+    """
+    v = str((getattr(ctx, "cfg", None) or {}).get("revision_audit_chain", "on")
+            or "").strip().lower()
+    return v != "off"
+
+
+def revision_chain_of(ctx) -> str:
+    """Where the post-revise chain runs.
+
+    `linear` (the default): `revision_audit`, `revision_repair` and
+    `repair_verify` are RUNS of their own, each with a sandbox and its own
+    retry, and the repaired package is a second candidate (`a{k}r`).
+    `nested` keeps the previous behaviour (the chain runs inside the revise
+    attempt and replaces `revised/`) as a diagnostic escape.
+    """
+    v = str((getattr(ctx, "cfg", None) or {}).get("revision_chain",
+                                                   DEFAULT_REVISION_CHAIN) or "").strip().lower()
+    return v if v in REVISION_CHAIN_MODES else DEFAULT_REVISION_CHAIN
+
+
 def audit_enabled(ctx) -> bool:
     """Is the round's auditor stage part of the plan?"""
-    v = str((getattr(ctx, "cfg", None) or {}).get("audit", DEFAULT_AUDIT)
+    _cfg = getattr(ctx, "cfg", None) or {}
+    v = str(_cfg.get("review_audit", _cfg.get("audit", DEFAULT_AUDIT))
             or "").strip().lower()
     return (v if v in AUDIT_MODES else DEFAULT_AUDIT) == "on"
 

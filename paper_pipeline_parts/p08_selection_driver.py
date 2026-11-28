@@ -2948,8 +2948,9 @@ def round_run_plan(ctx: Ctx, r: int) -> list:
             # before any reviser sees it, so a boilerplate closure or a
             # mis-located finding is caught while it is still one finding, not
             # after N revisers have acted on it.
-            entries.append({"id": rid_audit(r), "kind": "audit", "vid": None,
-                            "deps": [rid_a1(r)] + list(review_deps), "stage": "audit",
+            entries.append({"id": rid_audit(r), "kind": "review_audit", "vid": None,
+                            "deps": [rid_a1(r)] + list(review_deps),
+                            "stage": "review_audit",
                             "materialize": (lambda c: materialize_audit(c, r))})
             review_deps.append(rid_audit(r))
         if (not scoped and n and journal_has_feedback(ctx) and journal_needs_response(ctx)):
@@ -2968,6 +2969,39 @@ def round_run_plan(ctx: Ctx, r: int) -> list:
                             "deps": [rid_a1(r)] + review_deps,
                             "stage": f"revise {j}/{n}",
                             "materialize": (lambda c, v=vid: materialize_revise(c, r, v))})
+            if revision_chain_of(ctx) == "linear" and revision_chain_enabled(ctx):
+                # The post-revise chain as three RUNS: each has its own sandbox,
+                # its own retry and its own postcheck, so a failure at
+                # verification never re-runs the author and never edits the
+                # arm's accepted bytes (a{k} stays a candidate).
+                audit_rid = rid_revision_audit(r, j)
+                repair_rid = rid_revision_repair(r, j)
+                verify_rid = rid_repair_verify(r, j)
+                entries.append({"id": audit_rid, "kind": "revision_audit", "vid": None,
+                                "optional": True,
+                                "deps": [rid_for_fresh(r, vid)],
+                                "stage": f"revision_audit {j}/{n}",
+                                "materialize": (lambda c, j=j: materialize_revision_audit(c, r, j))})
+                entries.append({"id": repair_rid, "kind": "revision_repair",
+                                "vid": repaired_vid(j), "optional": True,
+                                "deps": [audit_rid],
+                                "skip_if": (lambda j=j: not (
+                                    _revision_plan_rows(
+                                        ctx.runs_dir / rid_revision_audit(r, j)) or [])),
+                                "skip_reason": ("the audit plan is empty; there is nothing "
+                                                "to repair"),
+                                "stage": f"revision_repair {j}/{n}",
+                                "materialize": (lambda c, j=j: materialize_revision_repair(c, r, j))})
+                entries.append({"id": verify_rid, "kind": "repair_verify", "vid": None,
+                                "optional": True,
+                                "deps": [repair_rid],
+                                "skip_if": (lambda j=j: not (
+                                    _revision_plan_rows(
+                                        ctx.runs_dir / rid_revision_audit(r, j)) or [])),
+                                "skip_reason": ("the audit plan is empty; the repaired "
+                                                "candidate would be identical to the arm"),
+                                "stage": f"repair_verify {j}/{n}",
+                                "materialize": (lambda c, j=j: materialize_repair_verify(c, r, j))})
     if scoped and journal_needs_response(ctx):
         entries.append({"id": rid_response(r), "kind": "response", "vid": None,
                         "deps": [rid_for_fresh(r, revise_vid(1)), rid_response_draft(r)],
@@ -2984,11 +3018,15 @@ def round_run_plan(ctx: Ctx, r: int) -> list:
                             "stage": "response_repair",
                             "materialize": (lambda c: materialize_response_repair(c, r))})
     mask = 0 if scoped else round_integrators(ctx, r)
+    chain_deps = ([rid_repair_verify(r, j) for j in range(1, n + 1)]
+                  if n and revision_chain_of(ctx) == "linear"
+                  and revision_chain_enabled(ctx) else [])
     arms = integrator_arms(m, n, mask)
     for k in arms:
         vid = integrate_vid(k)
         entries.append({"id": rid_for_fresh(r, vid), "kind": "integrate", "vid": vid,
                         "deps": [rid_for_fresh(r, v) for v in pool],
+                        "deps_settled": list(chain_deps),
                         "stage": f"integrate {k}/{len(pool)}",
                         "materialize": (lambda c, k=k: materialize_integrate(c, r, k))})
     return entries
@@ -4178,6 +4216,114 @@ def _run_aux_session(sb: Path, rec: dict, cmd: list, timeout: int,
             result["error"] = (prior + "; " if prior else "") + restore_error
 
 
+REVISION_AUDIT_GUARDED_DIRS = ("base", GUIDED_REVIEW_DIR, "audit", "raw_data", "code",
+                              "concerns", "feedback", REVISED_DIR)
+
+
+def revision_audit_readonly_snapshot(sb: Path) -> dict:
+    """Digest every area the revision audit is documented to leave untouched."""
+    return {name: (manifest_digest(hash_manifest(sb / name, follow_dir_links=True))
+                   if (sb / name).exists() else None)
+            for name in REVISION_AUDIT_GUARDED_DIRS}
+
+
+def revision_audit_result(rec: dict, sb: Path, res: dict, readonly_before: dict,
+                          deleted_rows: list) -> dict:
+    """Validate one revision-audit session's plan; the shared audit disposition.
+
+    Used by the nested chain and by the linear `revision_audit` run's postcheck,
+    so both paths apply the SAME plan/literal/deletion/read-only checks.
+    """
+    rows = _revision_plan_rows(sb)
+    _plan_literal = repair_plan_literal_problems(sb, rows or [])
+    _plan_ids = [str(r.get("id") or "") for r in (rows or []) if isinstance(r, dict)]
+    deletion_problems = deletion_audit_problems(
+        sb, expected_rows=len(deleted_rows),
+        expected_paragraphs=[r.get("paragraph") for r in deleted_rows],
+        plan_ids=_plan_ids, expected_occurrences=deleted_rows)
+    audit_rec = {"status": "failed", "rows": 0,
+                 "duration": round(res.get("dur") or 0.0, 1),
+                 "deleted_paragraphs": len(deleted_rows),
+                 "error": str(res.get("error") or "")}
+    if res.get("error") or res.get("rc") not in (0,):
+        audit_rec["error"] = audit_rec["error"] or f"audit session exited rc={res.get('rc')}"
+    elif rows is None:
+        audit_rec["error"] = ("no valid revision_audit/REPAIR_PLAN.json (every row needs a "
+                              "unique id and a package-relative file)")
+    elif _plan_literal:
+        audit_rec["error"] = ("the repair plan quotes text the file does not carry: "
+                              + _plan_literal[0][:400])
+    elif deletion_problems:
+        audit_rec["error"] = ("the deletion audit is incomplete: "
+                              + deletion_problems[0][:400])
+    else:
+        audit_rec["status"] = "done"
+        audit_rec["rows"] = len(rows)
+    readonly_after = revision_audit_readonly_snapshot(sb) if audit_rec["status"] == "done" else {}
+    changed = ([name for name in REVISION_AUDIT_GUARDED_DIRS
+                if readonly_after.get(name) != readonly_before.get(name)]
+               if audit_rec["status"] == "done" else [])
+    if changed:
+        audit_rec["status"] = "failed"
+        audit_rec["error"] = ("the revision audit modified read-only area(s) "
+                              + ", ".join(changed)
+                              + "/ although it may write only revision_audit/REPAIR_PLAN.json")
+    return audit_rec
+
+
+def revision_repair_result(rec: dict, sb: Path, rows: list, res: dict) -> dict:
+    """Validate one bounded repair session against its audited plan.
+
+    Shared by the nested chain and the linear `revision_repair` run's postcheck:
+    the ledger, the confirmed-row scope and the pre-repair baseline are checked
+    the same way in both paths, so a linear run cannot publish bytes the nested
+    chain would have rejected.
+    """
+    repair_rec = {"status": "failed", "rows": len(rows),
+                  "duration": round(res.get("dur") or 0.0, 1),
+                  "error": str(res.get("error") or "")}
+    if res.get("error") or res.get("rc") not in (0,):
+        repair_rec["error"] = repair_rec["error"] or f"repair session exited rc={res.get('rc')}"
+        return repair_rec
+    repair_rec["status"] = "done"
+    problem, counts, confirmed_ids = _revision_repair_ledger(sb, rows, with_ids=True)
+    if problem:
+        repair_rec["status"] = "failed"
+        repair_rec["error"] = problem
+        return repair_rec
+    # The documented guarantee is "applies only the confirmed rows".
+    pre = sb / "revised_prerepair"
+    if not pre.is_dir():
+        repair_rec["status"] = "failed"
+        repair_rec["error"] = ("the pre-repair snapshot revised_prerepair/ is missing; "
+                               "the repair cannot be proven to touch only its plan")
+        return repair_rec
+    _expected_pre = rec.get("revision_prerepair_digest")
+    _actual_pre = manifest_digest(
+        hash_manifest(pre, on_error="<unreadable>", follow_dir_links=True))
+    if _expected_pre and _actual_pre and _expected_pre != _actual_pre:
+        repair_rec["status"] = "failed"
+        repair_rec["error"] = (
+            "the pre-repair baseline revised_prerepair/ was modified during "
+            "the repair; the applied-change audit is untrustworthy, so the "
+            "rejected edits cannot be rolled back and must not be published")
+        # Restoring from a tampered baseline would ship the tamper.
+        repair_rec["rollback_unsafe"] = True
+        return repair_rec
+    unplanned = _revised_repair_violations(pre, sb / REVISED_DIR, rows,
+                                           confirmed_ids, with_reasons=True)
+    if unplanned:
+        repair_rec["status"] = "failed"
+        repair_rec["error"] = (
+            "the bounded repair changed file(s) outside what its CONFIRMED "
+            "plan rows cover: "
+            + "; ".join(f"{_rel} ({_why})" if _why else _rel
+                        for _rel, _why in list(unplanned.items())[:6]))
+    elif repair_rec["status"] == "done":
+        repair_rec["ledger"] = counts
+    return repair_rec
+
+
 def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
     """Revision audit -> (non-empty plan) -> one bounded repair pass.
 
@@ -4229,10 +4375,12 @@ def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
                 # digest no longer matches (it may have been tampered with).
                 if _repair_rec.get("rollback_unsafe"):
                     rec["status"] = "failed"
+                    rec["last_failure_kind"] = "revision-chain"
                     rec["last_error"] = (
                         "the failed bounded repair's baseline is untrusted; refusing to "
                         "postcheck the rejected edits")
                     ctx.save_state()
+                    print(f"  [revision-audit] {rec['id']}: FAILED — {rec['last_error']}")
                     return
                 _sb = ctx.sandbox_of(rec)
                 _pre = _sb / "revised_prerepair"
@@ -4242,20 +4390,24 @@ def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
                     if _pre.is_dir() and not _pre.is_symlink() else "")
                 if not _expected_pre or _actual_pre != _expected_pre:
                     rec["status"] = "failed"
+                    rec["last_failure_kind"] = "revision-chain"
                     rec["last_error"] = (
                         "the failed bounded repair's baseline revised_prerepair/ cannot be "
                         "trusted (digest missing or changed); refusing to postcheck the "
                         "rejected edits")
                     ctx.save_state()
+                    print(f"  [revision-audit] {rec['id']}: FAILED — {rec['last_error']}")
                     return
                 _rollback_error = _restore_revised_from_prerepair(_sb)
                 _repair_rec["rolled_back"] = not _rollback_error
                 if _rollback_error:
                     _repair_rec["rollback_error"] = _rollback_error
                     rec["status"] = "failed"
+                    rec["last_failure_kind"] = "revision-chain"
                     rec["last_error"] = (f"the rejected repair's edits could not be rolled "
                                          f"back ({_rollback_error}); refusing to postcheck them")
                     ctx.save_state()
+                    print(f"  [revision-audit] {rec['id']}: FAILED — {rec['last_error']}")
                     return
             postcheck(ctx, rec, source="revision-audit")
             if rec.get("status") == "done" and (rec.get("revision_repair") or {}).get("status") == "done":
@@ -4287,6 +4439,7 @@ def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
             shutil.copytree(_pre, _sb / REVISED_DIR, symlinks=True)
         elif rec.get("revision_prerepair_digest"):
             rec["status"] = "failed"
+            rec["last_failure_kind"] = "revision-chain"
             rec["last_error"] = ("the interrupted repair's baseline revised_prerepair/ is "
                                  "missing; refusing to re-audit a partially edited package")
             ctx.save_state()
@@ -4295,7 +4448,7 @@ def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
         for _rel in ("revision_audit/REPAIR_PLAN.json", "revision_audit/REPAIR_PLAN.md",
                      "revised/REPAIR_LEDGER.json", "revised/REPAIR_LEDGER.md"):
             (_sb / _rel).unlink(missing_ok=True)
-        shutil.rmtree(_pre, ignore_errors=True)
+        rmtree_force(_pre, ignore_errors=True)
         rec.pop("revision_audit", None)
         rec.pop("revision_repair", None)
         rec.pop("revision_chain", None)
@@ -4400,53 +4553,13 @@ def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
     # The renamed area, by CONSTANT: a hard-coded "review" silently stopped
     # matching the sandbox's guided_review/ directory, so an audit could edit
     # the frozen review and still pass.
-    _guarded_dirs = ("base", GUIDED_REVIEW_DIR, "audit", "raw_data", "code",
-                     "concerns", "feedback", REVISED_DIR)
-
-    def _readonly_snapshot() -> dict:
-        return {name: (manifest_digest(hash_manifest(sb / name, follow_dir_links=True))
-                       if (sb / name).exists() else None)
-                for name in _guarded_dirs}
-
-    readonly_before = _readonly_snapshot()
+    readonly_before = revision_audit_readonly_snapshot(sb)
     print(f"  [revision-audit] {rec['id']}: auditing the revised package")
     res = _run_aux_session(sb, rec, cmd, timeout, REVISION_AUDIT_PROMPT_FILE,
                            "_revision_audit.log")
     (sb / REVISION_AUDIT_PROMPT_FILE).unlink(missing_ok=True)
+    audit_rec = revision_audit_result(rec, sb, res, readonly_before, _deleted_rows)
     rows = _revision_plan_rows(sb)
-    _plan_literal = repair_plan_literal_problems(sb, rows or [])
-    _plan_ids = [str(r.get("id") or "") for r in (rows or []) if isinstance(r, dict)]
-    deletion_problems = deletion_audit_problems(
-        sb, expected_rows=len(_deleted_rows),
-        expected_paragraphs=[r.get("paragraph") for r in _deleted_rows],
-        plan_ids=_plan_ids, expected_occurrences=_deleted_rows)
-    audit_rec = {"status": "failed", "rows": 0,
-                 "duration": round(res.get("dur") or 0.0, 1),
-                 "deleted_paragraphs": len(_deleted_rows),
-                 "error": str(res.get("error") or "")}
-    if res.get("error") or res.get("rc") not in (0,):
-        audit_rec["error"] = audit_rec["error"] or f"audit session exited rc={res.get('rc')}"
-    elif rows is None:
-        audit_rec["error"] = ("no valid revision_audit/REPAIR_PLAN.json (every row needs a "
-                              "unique id and a package-relative file)")
-    elif _plan_literal:
-        audit_rec["error"] = ("the repair plan quotes text the file does not carry: "
-                              + _plan_literal[0][:400])
-    elif deletion_problems:
-        audit_rec["error"] = ("the deletion audit is incomplete: "
-                              + deletion_problems[0][:400])
-    else:
-        audit_rec["status"] = "done"
-        audit_rec["rows"] = len(rows)
-    readonly_after = _readonly_snapshot() if audit_rec["status"] == "done" else {}
-    _changed_areas = ([name for name in _guarded_dirs
-                       if readonly_after.get(name) != readonly_before.get(name)]
-                      if audit_rec["status"] == "done" else [])
-    if _changed_areas:
-        audit_rec["status"] = "failed"
-        audit_rec["error"] = ("the revision audit modified read-only area(s) "
-                             + ", ".join(_changed_areas)
-                             + "/ although it may write only revision_audit/REPAIR_PLAN.json")
     rec["revision_audit"] = audit_rec
     ctx.save_state()
     if audit_rec["status"] != "done":
@@ -4455,6 +4568,7 @@ def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
         # `decide` to certify. The retry rebuilds the revise sandbox and re-runs
         # the whole chain.
         rec["status"] = "failed"
+        rec["last_failure_kind"] = "revision-chain"
         rec["last_error"] = (f"revision audit failed: {audit_rec['error']}")[:600]
         ctx.save_state()
         print(f"  [revision-audit] {rec['id']}: FAILED — {audit_rec['error'][:240]}")
@@ -4467,6 +4581,7 @@ def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
     _snapshot_error = _snapshot_revised_prerepair(sb)
     if _snapshot_error:
         rec["status"] = "failed"
+        rec["last_failure_kind"] = "revision-chain"
         rec["last_error"] = (f"the pre-repair snapshot could not be taken: "
                              f"{_snapshot_error}")[:600]
         ctx.save_state()
@@ -4501,55 +4616,7 @@ def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
     res2 = _run_aux_session(sb, rec, cmd, timeout, REVISION_REPAIR_PROMPT_FILE,
                             "_revision_repair.log")
     (sb / REVISION_REPAIR_PROMPT_FILE).unlink(missing_ok=True)
-    repair_rec = {"status": "failed", "rows": len(rows),
-                  "duration": round(res2.get("dur") or 0.0, 1),
-                  "error": str(res2.get("error") or "")}
-    if res2.get("error") or res2.get("rc") not in (0,):
-        repair_rec["error"] = repair_rec["error"] or f"repair session exited rc={res2.get('rc')}"
-    else:
-        repair_rec["status"] = "done"
-        problem, counts, confirmed_ids = _revision_repair_ledger(sb, rows, with_ids=True)
-        if problem:
-            repair_rec["status"] = "failed"
-            repair_rec["error"] = problem
-        else:
-            # The documented guarantee is "applies only the confirmed rows".
-            # The ledger only says what the session CLAIMED; compare the audited
-            # snapshot with the repaired package so an unplanned edit (or a
-            # rejected row that was applied anyway) fails the repair instead of
-            # being re-hashed and accepted by the postcheck.
-            pre = sb / "revised_prerepair"
-            if not pre.is_dir():
-                repair_rec["status"] = "failed"
-                repair_rec["error"] = ("the pre-repair snapshot revised_prerepair/ is missing; "
-                                       "the repair cannot be proven to touch only its plan")
-            else:
-                _expected_pre = rec.get("revision_prerepair_digest")
-                _actual_pre = manifest_digest(
-                    hash_manifest(pre, on_error="<unreadable>", follow_dir_links=True))
-                if _expected_pre and _actual_pre and _expected_pre != _actual_pre:
-                    repair_rec["status"] = "failed"
-                    repair_rec["error"] = (
-                        "the pre-repair baseline revised_prerepair/ was modified during "
-                        "the repair; the applied-change audit is untrustworthy, so the "
-                        "rejected edits cannot be rolled back and must not be published")
-                    # Restoring from a tampered baseline would ship the tamper.
-                    repair_rec["rollback_unsafe"] = True
-                    rec["revision_repair"] = repair_rec
-                    ctx.save_state()
-                    unplanned = None
-                else:
-                    unplanned = _revised_repair_violations(pre, sb / REVISED_DIR, rows,
-                                                           confirmed_ids, with_reasons=True)
-                if unplanned:
-                    repair_rec["status"] = "failed"
-                    repair_rec["error"] = (
-                        "the bounded repair changed file(s) outside what its CONFIRMED "
-                        "plan rows cover: "
-                        + "; ".join(f"{_rel} ({_why})" if _why else _rel
-                                    for _rel, _why in list(unplanned.items())[:6]))
-                elif repair_rec["status"] == "done":
-                    repair_rec["ledger"] = counts
+    repair_rec = revision_repair_result(rec, sb, rows, res2)
     rec["revision_repair"] = repair_rec
     ctx.save_state()
     if repair_rec["status"] != "done":
@@ -4590,6 +4657,14 @@ def finish_revision_verification(ctx, rec: dict, cmd: list, timeout: int) -> Non
         rec["status"] = "failed"
         rec["revision_chain"] = "failed"
         rec["last_error"] = str(exc)[:600]
+        # The pipeline's own read-only verification failed; no agent process
+        # died. Name the failure and record the attempt so the console shows it
+        # and the recovery is a retry, not a "process failed" re-verify or a
+        # continuation of the author (2026-11-28, r1_a2_revise).
+        rec["last_failure_kind"] = "verification"
+        record_attempt(ctx, rec, False, [rec["last_error"]], [], source="verification")
+        print_failure(rec["id"], [rec["last_error"]],
+                      note="the independent revision verification failed", ctx=ctx)
     ctx.save_state()
 
 
@@ -4642,10 +4717,23 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
         return True, False
 
     def deps_ok(e) -> bool:
-        return all((ctx.run(d) or {}).get("status") == "done" for d in e["deps"])
+        if not all((ctx.run(d) or {}).get("status") == "done" for d in e["deps"]):
+            # An OPTIONAL step whose upstream chain step failed/skipped never
+            # runs; prepare() settles it as skipped instead of blocked.
+            return bool(e.get("optional")) and all(
+                (ctx.run(d) or {}).get("status") in ("done", "skipped", "failed")
+                for d in e["deps"])
+        # `deps_settled` waits for a chain step to reach a terminal state
+        # (done/skipped/failed) without requiring it to succeed: the integrator
+        # runs on the pool even when the repaired candidate was never produced.
+        return all((ctx.run(d) or {}).get("status") in ("done", "skipped", "failed")
+                   for d in e.get("deps_settled") or [])
 
     def is_done(rid) -> bool:
         return (ctx.run(rid) or {}).get("status") == "done"
+
+    def finished(rid) -> bool:
+        return (ctx.run(rid) or {}).get("status") in ("done", "skipped")
 
     dirty_seen = set()
 
@@ -4658,10 +4746,32 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
         'blocked' -> dependencies are not done yet
         """
         rid = e["id"]
-        if is_done(rid):
+        if finished(rid):
             return "done"
         if not deps_ok(e):
             return "blocked"
+        if e.get("skip_if") and e["skip_if"]():
+            rec = ctx.run(rid) or ctx.register(rid, e["kind"], r, f"runs/{rid}",
+                                               produces=e.get("vid"))
+            rec["status"] = "skipped"
+            rec["optional"] = True
+            rec["last_error"] = str(e.get("skip_reason") or "the step is not needed")
+            ctx.save_state()
+            print(f"  [skip] {rid}: {rec['last_error']}")
+            return "skipped"
+        if e.get("optional") and not all(
+                (ctx.run(d) or {}).get("status") == "done" for d in e["deps"]):
+            # An upstream chain step ended without a product: this step is
+            # skipped, not failed, and the round proceeds on the un-repaired arm.
+            rec = ctx.run(rid) or ctx.register(rid, e["kind"], r, f"runs/{rid}",
+                                               produces=e.get("vid"))
+            rec["status"] = "skipped"
+            rec["optional"] = True
+            rec["last_error"] = ("an upstream revision-chain step did not finish; "
+                                 "the repaired candidate was not produced")
+            ctx.save_state()
+            print(f"  [skip] {rid}: skipped (an upstream chain step did not finish)")
+            return "skipped"
         rec = ctx.run(rid)
         if rid in dirty_seen:
             # A dirty run is never re-prepared: the materializer runs a full
@@ -4744,7 +4854,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                               "automated; re-run that round with an agent command")
         if nowait and any(not is_done(e["id"]) for e in plan):
             return False, True
-        remaining = [e["id"] for e in plan if not is_done(e["id"])]
+        remaining = [e["id"] for e in plan if not finished(e["id"])]
         if remaining:
             print(f"  [{label}] manual round incomplete: {', '.join(remaining[:6])}")
             return False, False
@@ -4772,6 +4882,16 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
         failures[rid] += 1
         attempts_left[rid] -= 1
         spent = max_attempts - attempts_left[rid]
+        if attempts_left[rid] <= 0 and rid in {e["id"] for e in plan if e.get("optional")}:
+            # An optional chain step is not a candidate: exhausting its budget
+            # records the failure and settles the step as skipped, so the round
+            # can still decide on the un-repaired arm.
+            rec["status"] = "skipped"
+            rec["optional"] = True
+            ctx.save_state()
+            print(f"  [skip] {rid}: optional revision-chain step failed; the repaired "
+                  f"candidate was not produced (the revised arm remains a candidate)")
+            return
         if attempts_left[rid] <= 0:
             # All retries are spent. With --tolerate-fail the best failed
             # trial (most required output files, then fewest FAIL messages)
@@ -4832,7 +4952,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     # the only place that can finish it.
                     if e.get("kind") == "revise":
                         rec = ctx.run(rid)
-                        if rec and revision_chain_pending(rec):
+                        if rec and (revision_chain_of(ctx) == "nested" and revision_chain_enabled(ctx) and revision_chain_pending(rec)):
                             run_revision_chain(ctx, rec, cmd, timeout)
                             rec = ctx.run(rid)
                             if rec["status"] != "done":
@@ -4851,7 +4971,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 if len(running) >= max(1, int(jobs)):
                     break
                 state = prepare(e)
-                if state == "done":
+                if state in ("done", "skipped"):
                     continue
                 if state == "signal":
                     rec = ctx.run(rid)
@@ -4859,7 +4979,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     bump_stage_attempt(rec)
                     postcheck(ctx, rec, source="recheck (marker already on disk)")
                     ctx.save_state()
-                    if rec["status"] == "done" and revision_chain_pending(rec):
+                    if rec["status"] == "done" and (revision_chain_of(ctx) == "nested" and revision_chain_enabled(ctx) and revision_chain_pending(rec)):
                         run_revision_chain(ctx, rec, cmd, timeout)
                         rec = ctx.run(rid)
                     if rec["status"] != "done":
@@ -4893,12 +5013,12 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 running[fut] = rid
             # 2. wait for a completion (or a short tick to re-check backoff timers)
             if not running:
-                if any(not is_done(e["id"]) and e["id"] not in failed_hard
+                if any(not finished(e["id"]) and e["id"] not in failed_hard
                        and e["id"] not in blocked_dirty for e in plan):
                     # nothing runnable and nothing running: either a run is waiting
                     # for its backoff, or its dependencies failed.
                     waits = [not_before[e["id"]] - time.time() for e in plan
-                             if not is_done(e["id"]) and e["id"] not in failed_hard
+                             if not finished(e["id"]) and e["id"] not in failed_hard
                              and e["id"] not in blocked_dirty
                              and not_before[e["id"]] > time.time()]
                     if waits and max(waits) > 0:
@@ -4922,7 +5042,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     # attempt, exactly like one the agent produced itself.
                     finish_repair_session(ctx, ctx.run(rid), repair, res)
                     rec = ctx.run(rid)
-                    if rec["status"] == "done" and revision_chain_pending(rec):
+                    if rec["status"] == "done" and (revision_chain_of(ctx) == "nested" and revision_chain_enabled(ctx) and revision_chain_pending(rec)):
                         run_revision_chain(ctx, rec, cmd, timeout)
                         rec = ctx.run(rid)
                     if rec["status"] != "done":
@@ -4934,7 +5054,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     # attempt like any other, and the retry policy decides next.
                     finish_resume_session(ctx, ctx.run(rid), resume, res)
                     rec = ctx.run(rid)
-                    if rec["status"] == "done" and revision_chain_pending(rec):
+                    if rec["status"] == "done" and (revision_chain_of(ctx) == "nested" and revision_chain_enabled(ctx) and revision_chain_pending(rec)):
                         run_revision_chain(ctx, rec, cmd, timeout)
                         rec = ctx.run(rid)
                     if rec["status"] != "done":
@@ -4942,7 +5062,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     continue
                 apply_results(ctx, {rid: res})
                 rec = ctx.run(rid)
-                if rec["status"] == "done" and revision_chain_pending(rec):
+                if rec["status"] == "done" and (revision_chain_of(ctx) == "nested" and revision_chain_enabled(ctx) and revision_chain_pending(rec)):
                     # The chain records its own skip when the audit is off (or
                     # the round is already decided), so the decision is visible
                     # in the run record.
@@ -4952,6 +5072,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     continue
                 # a process-level failure with VALID artifacts is re-verified first
                 if rec["status"] == "failed" and not (rec.get("postcheck") or {}).get("errors") \
+                        and str(rec.get("last_failure_kind") or "") not in NOT_AN_UNFINISHED_SESSION \
                         and likely_complete_artifacts(ctx, rec):
                     bump_attempt(rec)
                     bump_reverification(rec)
@@ -4973,7 +5094,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                             print(f"  [{TOLERATED_FAIL_STATUS}] {rid}: re-verified after a "
                                   f"process-level failure; the trial is used "
                                   f"(PROVISIONAL, never certified)")
-                        if revision_chain_pending(rec):
+                        if (revision_chain_of(ctx) == "nested" and revision_chain_enabled(ctx) and revision_chain_pending(rec)):
                             run_revision_chain(ctx, rec, cmd, timeout)
                             rec = ctx.run(rid)
                         if rec["status"] == "done":
@@ -4991,7 +5112,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                                                  cmd, timeout):
                     continue
                 register_failure(rid, rec)
-    remaining = [e["id"] for e in plan if not is_done(e["id"])]
+    remaining = [e["id"] for e in plan if not finished(e["id"])]
     if remaining:
         paused = [rid for rid in remaining if rid in blocked_dirty]
         hard = [rid for rid in remaining if rid not in paused]
@@ -5294,7 +5415,7 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
         # (and concerns run).
         a2 = revise_vid(1)
         plan_missing = [e["id"] for e in round_run_plan(ctx, r)
-                        if (ctx.run(e["id"]) or {}).get("status") != "done"]
+                        if (ctx.run(e["id"]) or {}).get("status") not in ("done", "skipped")]
         if plan_missing:
             print(f"[run] r{r}: {len(plan_missing)} planned run(s) are not done "
                   f"({', '.join(plan_missing[:4])}{' ...' if len(plan_missing) > 4 else ''}); "

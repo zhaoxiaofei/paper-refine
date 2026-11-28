@@ -7886,6 +7886,40 @@ def revision_repair_failures(rounds_data, ctx=None) -> list:
     return out
 
 
+def named_gaps(ctx: Ctx) -> list:
+    """Operator-chosen gaps that must travel with the decision (Rule 10).
+
+    `--no-revision-audit` and the both-review-off plan are explicit opt-outs,
+    not silent zeroes: the decision records them and never claims the round is
+    clean.
+    """
+    gaps = []
+    if not revision_chain_enabled(ctx):
+        gaps.append("post-revise chain disabled at setup (--no-revision-audit): revision "
+                    "arms were accepted without the independent audit/repair/verification")
+    if (not journal_is_scoped(ctx)
+            and str((ctx.cfg or {}).get("guided_review", "on") or "on").lower() == "off"
+            and str((ctx.cfg or {}).get("cold_start_review", "on") or "on").lower() == "off"):
+        gaps.append("no review source was staged (--no-guided-review --no-cold-start-review): "
+                    "the round ran rewrite/integration candidates only, with no revision pipeline")
+    return gaps
+
+
+def revision_verify_warnings(ctx: Ctx) -> list:
+    """Unresolved post-repair verification reasons, for the AUTHOR to fix.
+
+    The linear chain never loops back: these are warnings, not a failed
+    attempt, and they must reach the person who can act on them.
+    """
+    out = []
+    for rec in ctx.runs():
+        if rec.get("kind") != "repair_verify":
+            continue
+        for w in (rec.get("repair_verify") or {}).get("warnings") or []:
+            out.append(f"{rec.get('id')}: {w}")
+    return out
+
+
 def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                           problems: list, final: dict, win_lengths=None,
                           final_clean=None, revision_token=None, win_format=None,
@@ -9699,6 +9733,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                   "final_clean_version": final_clean_json,
                   "revision_token": win_token,
                   "revision_repair": revision_repair_record(ctx, final) or None,
+                  "revision_verify_warnings": revision_verify_warnings(ctx),
+                  "named_gaps": named_gaps(ctx),
                   "final_round_complete": final["round"] == R},
     }
     write_json_atomic(ctx.reports_dir / "decision.json", decision)
@@ -9710,6 +9746,28 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                                    format_problems=format_problems,
                                    certification=certification)
     write_text_atomic(ctx.reports_dir / "DECISION_REPORT.md", report)
+    _gaps = named_gaps(ctx)
+    if _gaps:
+        write_text_atomic(
+            ctx.reports_dir / "NAMED_GAPS.md",
+            "# Named gaps recorded with this decision\n\n"
+            "These are explicit operator choices, not silently missing checks.\n\n"
+            + "\n".join(f"- {g}" for g in _gaps) + "\n")
+        print(f"[decide] WARNING: {len(_gaps)} named gap(s) recorded (reports/NAMED_GAPS.md); "
+              f"this decision is not reported clean")
+    _verify_warns = revision_verify_warnings(ctx)
+    if _verify_warns:
+        # The author's copy: one line per unresolved verification reason, with
+        # the run that found it. Never a gate, never a loopback.
+        write_text_atomic(
+            ctx.reports_dir / "REVISION_VERIFY_WARNINGS.md",
+            "# Post-repair verification warnings (author action)\n\n"
+            "The independent verification of a repaired candidate reported the items\n"
+            "below. The candidate was still judged; fix these by hand in the next\n"
+            "revision. No automatic repair is attempted again.\n\n"
+            + "\n".join(f"- {w}" for w in _verify_warns) + "\n")
+        print(f"[decide] WARNING: {len(_verify_warns)} post-repair verification item(s) "
+              f"need AUTHOR action -- see reports/REVISION_VERIFY_WARNINGS.md")
 
     # Warn about a provisional answer BEFORE anything can be packaged from it.
     if partial_run:

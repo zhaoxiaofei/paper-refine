@@ -211,29 +211,38 @@ def test_chain_guards():
     check("F07 a completed chain is not re-entered", not pp.revision_chain_pending(rec))
 
 
+def _run_rec(root: Path, rid: str) -> dict:
+    return (json.loads((root / "state.json").read_text(encoding="utf-8"))
+            ["runs"].get(rid) or {})
+
+
 def test_skip():
     print("\n== legacy opt-outs do not skip the mandatory revision audit ==")
     _, root, r = setup_and_run("rev_audit_skip_", env={"PAPER_REVISION_AUDIT": "off"})
     check("the round completes", r.returncode == 0, (r.stdout or r.stderr)[-300:])
-    run_rec = revive(root / "runs" / "r1_a2_revise")
-    check("the mandatory audit ran", (run_rec.get("revision_audit") or {}).get("status") == "done")
-    sb = root / "runs" / "r1_a2_revise"
+    audit = _run_rec(root, "r1_a2_audit")
+    check("the mandatory audit ran in its own run",
+          (audit.get("revision_audit") or {}).get("status") == "done")
+    sb = root / "runs" / "r1_a2_audit"
     check("an audit plan is written", (sb / "revision_audit" / "REPAIR_PLAN.json").exists())
-    check("no pre-repair copy is made", not (sb / "revised_prerepair").exists())
+    check("the arm's sandbox is untouched by the audit",
+          not (root / "runs" / "r1_a2_revise" / "revised_prerepair").exists())
 
 
 def test_empty_plan():
     print("\n== an empty plan ends at the revised version ==")
     _, root, r = setup_and_run("rev_audit_empty_")
     check("the round completes", r.returncode == 0, (r.stdout or r.stderr)[-300:])
-    sb = root / "runs" / "r1_a2_revise"
-    run_rec = revive(sb)
-    audit = run_rec.get("revision_audit") or {}
+    audit = _run_rec(root, "r1_a2_audit").get("revision_audit") or {}
     check("the audit ran", audit.get("status") == "done", str(audit))
     check("the plan is empty", audit.get("rows") == 0, str(audit))
-    check("no repair session is recorded", not run_rec.get("revision_repair"))
+    check("the repair step is skipped",
+          _run_rec(root, "r1_a2r_repair").get("status") == "skipped")
+    check("the verification step is skipped",
+          _run_rec(root, "r1_a2r_verify").get("status") == "skipped")
     check("the plan file is present and empty",
-          json.loads((sb / "revision_audit" / "REPAIR_PLAN.json").read_text())["rows"] == [])
+          json.loads((root / "runs" / "r1_a2_audit" / "revision_audit" /
+                      "REPAIR_PLAN.json").read_text())["rows"] == [])
 
 
 def test_one_row_repair():
@@ -241,74 +250,80 @@ def test_one_row_repair():
     _, root, r = setup_and_run("rev_audit_rows_",
                                env={"PAPER_STUB_REVISION_AUDIT_ROWS": "1"})
     check("the round completes", r.returncode == 0, (r.stdout or r.stderr)[-400:])
-    sb = root / "runs" / "r1_a2_revise"
-    run_rec = revive(sb)
-    audit = run_rec.get("revision_audit") or {}
-    repair = run_rec.get("revision_repair") or {}
+    audit = (_run_rec(root, "r1_a2_audit").get("revision_audit") or {})
+    repair = (_run_rec(root, "r1_a2r_repair").get("revision_repair") or {})
+    verify = (_run_rec(root, "r1_a2r_verify").get("repair_verify") or {})
     check("the audit found one row", audit.get("rows") == 1, str(audit))
     check("the repair ran", repair.get("status") == "done", str(repair))
-    check("the audited bytes are preserved", (sb / "revised_prerepair").is_dir())
-    ledger = sb / "revised" / "REPAIR_LEDGER.json"
+    check("the repaired candidate was verified", verify.get("status") == "done", str(verify))
+    rsb = root / "runs" / "r1_a2r_repair"
+    check("the audited bytes are preserved", (rsb / "revised_prerepair").is_dir())
+    ledger = rsb / "revised" / "REPAIR_LEDGER.json"
     check("the repair recorded its re-validation", ledger.is_file())
     if ledger.is_file():
         rows = json.loads(ledger.read_text(encoding="utf-8")).get("rows") or []
-        check("the row was confirmed", rows and rows[0].get("verdict") == "confirmed", str(rows[:1]))
-    check("the run stayed done after the re-postcheck", run_rec.get("status") == "done",
-          str(run_rec.get("status")))
+        check("the row was confirmed", rows and rows[0].get("verdict") == "confirmed",
+              str(rows[:1]))
+    check("the arm stayed done", _run_rec(root, "r1_a2_revise").get("status") == "done")
 
 
-def test_crash_after_audit_resumes():
-    print("\n== a crash after the audit record resumes the repair (F07) ==")
-    tmp = scratch("rev_audit_resume_")
+def test_verify_warns_without_looping():
+    print("\n== a failed verification WARNS for the author and never loops back ==")
+    warn_row = json.dumps([{"id": "RP-001", "file": "manuscript.md",
+                            "location": "stub", "evidence": "still broken"}])
+    _, root, r = setup_and_run(
+        "rev_audit_warn_",
+        env={"PAPER_STUB_REVISION_AUDIT_ROWS": "1",
+             "PAPER_STUB_VERIFY_ROWS": warn_row})
+    check("the round completes (no loopback)", r.returncode == 0,
+          (r.stdout or r.stderr)[-400:])
+    verify = _run_rec(root, "r1_a2r_verify")
+    vr = verify.get("repair_verify") or {}
+    check("verification stays done", vr.get("status") == "done", str(vr))
+    check("the reasons are recorded as warnings", bool(vr.get("warnings")), str(vr))
+    check("verification was not retried as a failure",
+          [a.get("source") for a in (verify.get("attempts_log") or [])] == ["postcheck"],
+          str([a.get("source") for a in (verify.get("attempts_log") or [])]))
+    check("the repair ran exactly once",
+          _run_rec(root, "r1_a2r_repair").get("status") == "done")
+    d = run(["decide", "--root", str(root)])
+    report = root / "reports" / "REVISION_VERIFY_WARNINGS.md"
+    check("decide writes the author warning report", report.is_file(),
+          (d.stdout or d.stderr)[-300:])
+    if report.is_file():
+        text = report.read_text(encoding="utf-8")
+        check("the warning names the run and the reason",
+              "r1_a2r_verify" in text and "RP-001" in text)
+
+
+def test_failed_audit_is_skipped():
+    print("\n== a failed audit skips the repair instead of re-running the author ==")
+    tmp = scratch("rev_audit_fail_")
     src = make_source(tmp)
     root = tmp / "root"
+    wrapper = tmp / "stub_fail_audit.py"
+    wrapper.write_text(
+        "import sys\n"
+        f"sys.path.insert(0, {str(WS / '.paper_test')!r})\n"
+        "import stub_agent\n"
+        "prompt = sys.stdin.read()\n"
+        "rc = stub_agent.main(prompt)\n"
+        "sys.exit(1 if 'REVISION AUDITOR' in prompt else rc)\n", encoding="utf-8")
     r = run(["setup", "--source", str(src), "--root", str(root), "--rounds", "1",
              "--rewrites", "0", "--revises", "1", "--integrators", "0", "--judges", "1"])
-    check("the resume root is created", r.returncode == 0, (r.stderr or r.stdout)[-300:])
-    only = ["run", "--root", str(root), "--only", "review,audit,revise", "--retries", "0",
-            "--agent-cmd", json.dumps([sys.executable, str(STUB)])]
-    r = run(only)
-    check("the first invocation stops before the judge wave", r.returncode == 3,
-          (r.stdout or r.stderr)[-300:])
-    run_rec = revive(root / "runs" / "r1_a2_revise")
-    check("the first chain used the empty plan",
-          (run_rec.get("revision_audit") or {}).get("rows") == 0, str(run_rec.get("revision_audit")))
-    # Simulate the crash: the audit stored a ONE-ROW plan, then the process died
-    # before the repair ran. This is exactly the state the old call-site guard
-    # (`not rec.get("revision_audit")`) refused to resume.
-    state_path = root / "state.json"
-    state = json.loads(state_path.read_text(encoding="utf-8"))
-    rec = state["runs"]["r1_a2_revise"]
-    rec["revision_audit"] = {"status": "done", "rows": 1, "duration": 0.1, "error": ""}
-    rec.pop("revision_repair", None)
-    rec.pop("revision_chain", None)
-    sb = root / rec["sandbox"]
-    for rel in ("revised/REPAIR_LEDGER.json", "revised/REPAIR_LEDGER.md",
-                "revision_audit/REPAIR_PLAN.json", "revision_audit/REPAIR_PLAN.md"):
-        (sb / rel).unlink(missing_ok=True)
-    shutil.rmtree(sb / "revised_prerepair", ignore_errors=True)
-    state_path.write_text(json.dumps(state), encoding="utf-8")
-
-    r = run(only, env={"PAPER_STUB_REVISION_AUDIT_ROWS": "1"})
-    check("the resumed invocation reaches the chain again", r.returncode == 3,
-          (r.stdout or r.stderr)[-300:])
-    run_rec = revive(sb)
-    check("the resumed audit found the one-row plan",
-          (run_rec.get("revision_audit") or {}).get("rows") == 1,
-          str(run_rec.get("revision_audit")))
-    check("the bounded repair ran on the resume",
-          (run_rec.get("revision_repair") or {}).get("status") == "done",
-          str(run_rec.get("revision_repair")))
-    check("the chain recorded its post-repair postcheck as complete",
-          run_rec.get("revision_chain") == "complete", str(run_rec.get("revision_chain")))
-    check("the revise stayed done after the resumed postcheck",
-          run_rec.get("status") == "done", str(run_rec.get("status")))
+    check("the root is created", r.returncode == 0, (r.stderr or r.stdout)[-300:])
+    r = run(["run", "--root", str(root), "--retries", "0",
+             "--agent-cmd", json.dumps([sys.executable, str(wrapper)])])
+    check("the round completes on the un-repaired arm", r.returncode == 0,
+          (r.stdout or r.stderr)[-400:])
+    check("the audit step is skipped", _run_rec(root, "r1_a2_audit").get("status") == "skipped")
+    check("the repair is skipped", _run_rec(root, "r1_a2r_repair").get("status") == "skipped")
+    check("the verification is skipped", _run_rec(root, "r1_a2r_verify").get("status") == "skipped")
+    check("the revise arm was never re-run", _run_rec(root, "r1_a2_revise").get("status") == "done")
 
 
-def test_failed_repair_blocks_acceptance():
-    print("\n== a failed mandatory bounded repair blocks acceptance ==")
-    # The mandatory quality contract supersedes the previous permissive policy:
-    # even valid-looking output cannot mask a failed repair process.
+def test_failed_repair_is_skipped_and_reported():
+    print("\n== a failed repair is recorded, skipped, and never re-runs the author ==")
     tmp = scratch("rev_audit_repair_fail_")
     src = make_source(tmp)
     root = tmp / "root"
@@ -322,20 +337,19 @@ def test_failed_repair_blocks_acceptance():
         "sys.exit(1 if 'BOUNDED REPAIR' in prompt else rc)\n", encoding="utf-8")
     r = run(["setup", "--source", str(src), "--root", str(root), "--rounds", "1",
              "--rewrites", "0", "--revises", "1", "--integrators", "0", "--judges", "1"])
-    check("the failed-repair root is created", r.returncode == 0, (r.stderr or r.stdout)[-300:])
+    check("the root is created", r.returncode == 0, (r.stderr or r.stdout)[-300:])
     r = run(["run", "--root", str(root), "--retries", "0",
              "--agent-cmd", json.dumps([sys.executable, str(wrapper)])],
             env={"PAPER_STUB_REVISION_AUDIT_ROWS": "1"})
-    check("the round is blocked after the failed repair", r.returncode != 0,
+    check("the round completes on the un-repaired arm", r.returncode == 0,
           (r.stdout or r.stderr)[-400:])
-    run_rec = revive(root / "runs" / "r1_a2_revise")
-    check("the repair failure is recorded",
-          (run_rec.get("revision_repair") or {}).get("status") == "failed",
-          str(run_rec.get("revision_repair")))
-    check("the failed repair fails the revision",
-          run_rec.get("status") == "failed", str(run_rec.get("status")))
-    check("the failed chain cannot be marked complete",
-          run_rec.get("revision_chain") == "failed", str(run_rec.get("revision_chain")))
+    repair = _run_rec(root, "r1_a2r_repair")
+    check("the repair failure is recorded", repair.get("status") == "skipped",
+          str(repair.get("status")))
+    check("the repair's error is kept", bool(repair.get("last_error")),
+          str(repair.get("last_error")))
+    check("the verification is skipped", _run_rec(root, "r1_a2r_verify").get("status") == "skipped")
+    check("the revise arm was never re-run", _run_rec(root, "r1_a2_revise").get("status") == "done")
 
 
 def cleanup():
@@ -350,8 +364,9 @@ def main() -> int:
         test_skip()
         test_empty_plan()
         test_one_row_repair()
-        test_crash_after_audit_resumes()
-        test_failed_repair_blocks_acceptance()
+        test_verify_warns_without_looping()
+        test_failed_audit_is_skipped()
+        test_failed_repair_is_skipped_and_reported()
     finally:
         cleanup()
     print()

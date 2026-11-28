@@ -1329,6 +1329,10 @@ def main(prompt_text: str = None) -> int:
     if (prompt_text or "").startswith("INDEPENDENT WRITE AUDITOR"):
         write_json(sb / "AUDIT.json", {"rows": [], "blocked": []})
         return 0
+    if "INDEPENDENT REPAIR VERIFIER" in (prompt_text or ""):
+        rows = json.loads(os.environ.get("PAPER_STUB_VERIFY_ROWS") or "[]")
+        write_json(sb / "AUDIT.json", {"rows": rows, "blocked": []})
+        return 0
     if (prompt_text or "").startswith("BOUNDED WRITE REPAIR"):
         raise RuntimeError("the default stub writes an empty write-audit plan")
     aux = revision_aux_session(prompt_text)

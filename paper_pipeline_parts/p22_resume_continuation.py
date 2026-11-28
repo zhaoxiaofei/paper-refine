@@ -128,11 +128,20 @@ def resume_unfinished_reason(ctx: Ctx, rec: dict) -> str:
     """
     if rec.get("status") != "failed":
         return ""
+    if str(rec.get("kind") or "") in ("revision_audit", "revision_repair", "repair_verify"):
+        # A chain STEP is retried by the scheduler as a step; it is never a
+        # stopped authoring session, so a continuation (which re-asks an agent
+        # to "finish the job") is the wrong recovery.
+        return ""
+    # The pipeline's OWN audit/verification step failed after the agent exited:
+    # the session is not unfinished, so it is not a continuation candidate.
+    if str(rec.get("last_failure_kind") or "") in NOT_AN_UNFINISHED_SESSION:
+        return ""
     errors = [str(e) for e in ((rec.get("postcheck") or {}).get("errors") or [])]
     if not errors:
         if rec.get("last_error"):
             return ("the agent process failed before the attempt could be judged: "
-                    + str(rec["last_error"])[:120])
+                    + str(rec["last_error"])[:600])
         return ""
     missing = repair_missing_deliverable(ctx, rec, errors)
     if missing:

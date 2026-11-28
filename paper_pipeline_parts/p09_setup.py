@@ -381,7 +381,9 @@ def cmd_setup(args) -> None:
                 forced.append("integrators=0 (nothing to integrate without rewrite arms)")
             scoped_mode_restore = {
                 "audit": str(getattr(args, "audit", DEFAULT_AUDIT) or DEFAULT_AUDIT),
-                "revision_audit": str(getattr(args, "revision_audit", "on") or "on").lower(),
+                "revision_audit": str(getattr(args, "revision_audit_chain", "on") or "on").lower(),
+                "revision_audit_chain": str(getattr(args, "revision_audit_chain", "on")
+                                            or "on").lower(),
                 "cold_start_review": str(getattr(args, "cold_start_review", COLD_START_REVIEW_DEFAULT)
                                     or COLD_START_REVIEW_DEFAULT).lower(),
                 **_saved_plan,
@@ -455,28 +457,39 @@ def cmd_setup(args) -> None:
             die("--no-guided-review cannot be combined with --review-split: the split runs "
                 "two guided-review sessions and this round runs none", code=2)
         if str(getattr(args, "cold_start_review", COLD_START_REVIEW_DEFAULT)).lower() == "off":
-            die("--no-guided-review leaves the cold-start review as the round's only finding "
-                "source, but --cold-start-review off disables it too: the round would have no "
-                "findings at all (keep the cold-start review on, or drop "
-                "--no-guided-review)", code=2)
-        if any(s in REVIEW_SCOPE_VALUES and s != "full" for s in review_scope):
-            die("--no-guided-review needs a full-scope round: --review-scope selects WHICH "
-                f"guided checks run, and no guided review runs here (got {review_scope})",
-                code=2)
+            # BOTH review sources are off. There is no finding source, so the
+            # round stages NO review, NO review-audit and NO revision arm; only
+            # rewrite and integration candidates compete. The missing revision
+            # pipeline is a recorded named gap and the round is never "clean".
+            if not any(int(w) > 0 for w in rewrites):
+                die("--no-guided-review with --no-cold-start-review stages no revision arm, "
+                    "so at least one rewrite arm must compete: raise --rewrites (or keep one "
+                    "review source on)", code=2)
+            revises = [0] * len(revises)
+            print("[setup] both review sources are OFF (--no-guided-review "
+                  "--no-cold-start-review): NO revision pipeline is planned; rewrite and "
+                  "integration candidates compete without a review. The round is a recorded "
+                  "NAMED GAP and is never reported clean.")
+        else:
+            if any(s in REVIEW_SCOPE_VALUES and s != "full" for s in review_scope):
+                die("--no-guided-review needs a full-scope round: --review-scope selects WHICH "
+                    f"guided checks run, and no guided review runs here (got {review_scope})",
+                    code=2)
+            if any(int(n) == 0 for n in revises):
+                # All review/cold-start entries live inside `if n:` in
+                # `round_run_plan`: a round with no revision arm plans no review
+                # at all, so the flag's promise ("the cold-start review runs
+                # alone") would be false and the round would carry no finding
+                # source (F06).
+                die("--no-guided-review needs at least one revision arm in every round: with "
+                    f"--revises {','.join(str(n) for n in revises)} no review session is "
+                    "planned, so the cold-start review would not run either. Raise "
+                    "--revises, or drop --no-guided-review", code=2)
         if bool(JOURNAL_MODES.get(revision_mode, {}).get("feedback")):
             die("--no-guided-review cannot be combined with a revision mode that consumes an "
                 "editors'/reviewers' decision letter: the guided review is the session that "
                 "reconciles every concern, so skipping it would leave the letter unanswered",
                 code=2)
-        if any(int(n) == 0 for n in revises):
-            # All review/cold-start entries live inside `if n:` in
-            # `round_run_plan`: a round with no revision arm plans no review at
-            # all, so the flag's promise ("the cold-start review runs alone")
-            # would be false and the round would carry no finding source (F06).
-            die("--no-guided-review needs at least one revision arm in every round: with "
-                f"--revises {','.join(str(n) for n in revises)} no review session is planned, "
-                "so the cold-start review would not run either. Raise --revises, or drop "
-                "--no-guided-review", code=2)
     bad_scope = [x for x in review_scope if x not in REVIEW_SCOPE_VALUES]
     if bad_scope:
         die(f"--review-scope entries must be one of {'|'.join(REVIEW_SCOPE_VALUES)}, "
@@ -902,9 +915,12 @@ def cmd_setup(args) -> None:
                "audit": str(getattr(args, "audit", DEFAULT_AUDIT) or DEFAULT_AUDIT),
                # The REVISION AUDIT's recorded policy: "on" (default) audits the
                # revised package and runs one bounded repair when the plan is
-               # non-empty; "off" leaves the revised version final. The env
-               # override PAPER_REVISION_AUDIT works on an existing root.
-               "revision_audit": str(getattr(args, "revision_audit", "on") or "on").lower(),
+               # non-empty; "off" (--no-revision-audit) disables the audit and
+               # every run after it. The legacy `revision_audit` key and the
+               # environment opt-outs are deliberately ignored.
+               "revision_audit": str(getattr(args, "revision_audit_chain", "on") or "on").lower(),
+               "revision_audit_chain": str(getattr(args, "revision_audit_chain", "on")
+                                           or "on").lower(),
                # The concern ledger and the response-to-reviewers letter are
                # LLM-written deliverables: each gets an independent audit and a
                # one-pass repair. ON by default; `off` records the skip and the
@@ -1318,6 +1334,11 @@ def cmd_setup(args) -> None:
             print(f"[setup] content edits: {_edit_note}; the revise/rewrite/integrate prompts "
                   f"forbid the disabled change and the postcheck rejects a package that "
                   f"inserts/deletes a content unit")
+    if str(getattr(args, "revision_audit_chain", "on") or "on").lower() == "off":
+        print("[setup] WARNING: --no-revision-audit: the post-revise chain (audit -> bounded "
+              "repair -> verification) is DISABLED. Every revision arm is accepted unaudited "
+              "and only the revised candidate competes; the round is recorded as a NAMED GAP "
+              "and is never reported clean.")
     print(f"[setup] next: python {root / script.name} run --root {root}")
     print(f"[setup] manual mode: add --manual (staging is respected; each round's revise "
           f"prompt appears only after its review marker)")

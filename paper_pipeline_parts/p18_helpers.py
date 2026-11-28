@@ -1284,7 +1284,9 @@ class OnlySpec:
     @staticmethod
     def _token_stage(tok: str) -> str:
         """The stage a session token belongs to (`w2` -> rewrite, `a2` -> revise...)."""
-        vid = str(tok)
+        # Both CLI spellings name the same stage; the plan's own label is the
+        # underscore form.
+        vid = str(tok).replace("-", "_")
         if vid in ("guided_review", "guided_review_b", "review", "review_b"):
             return "guided_review"
         # Exact stage names win over the single-letter prefixes below: "audit"
@@ -1292,7 +1294,10 @@ class OnlySpec:
         # their own classes.
         if vid == "cold_start_review":
             return "cold_start_review"
-        if vid in ("audit", "feedback", "concerns", "concern_audit",
+        if vid == "audit":
+            # The pre-rename spelling selects the renamed stage.
+            return "review_audit"
+        if vid in ("review_audit", "feedback", "concerns", "concern_audit",
                    "concern_repair", "response_draft", "response",
                    "response_audit", "response_repair"):
             return vid
@@ -1462,7 +1467,8 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
         # `r1_w2` / `r1_guided_review` / `r1_audit`: ONE session of one round (a
         # `_j<k>` tail makes it a judge session); the old spellings still work.
         sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(w\d+|a\d+|i\d+|guided_review|"
-                           r"cold_start_review|audit|feedback|concerns|concern_audit|"
+                           r"cold_start_review|review_audit|audit|feedback|concerns|"
+                           r"concern_audit|"
                            r"concern_repair|response_draft|response|response_audit|"
                            r"response_repair|"
                            r"rewriter\d+|reviser\d+|integrator\d+|reviewer|reviewer_b|"
@@ -1470,6 +1476,9 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
                            token)
         if sel:
             session = sel.group(2) + sel.group(3)
+            if session == "audit":
+                # The pre-rename run id selects the renamed session.
+                session = "review_audit"
             if re.fullmatch(r"[_:/.-]j\d+", sel.group(3)):
                 _add_judge_selector(spec, int(sel.group(1)), session, part, flag)
             elif re.fullmatch(r"a\d+", session):

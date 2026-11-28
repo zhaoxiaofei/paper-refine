@@ -1147,7 +1147,7 @@ def postcheck_revise(ctx: Ctx, rec: dict):
                      f"work/NUMBERS_LEDGER.md and fill the `source` column, or record why the "
                      f"number cannot be sourced; `decide --residual-gate` lists them")
     if audit_enabled(ctx):
-        effect = (ctx.run(rid_audit(int(rec["round"]))) or {}).get("audit_effect") or {}
+        effect = (review_audit_run(ctx, int(rec["round"])) or {}).get("audit_effect") or {}
         if effect:
             rec["audit_effect"] = effect
             if effect.get("dropped"):
@@ -3081,15 +3081,110 @@ def postcheck_judge(ctx: Ctx, rec: dict):
     return (not errs), errs, warns, None
 
 
+# --- the LINEAR revision chain's postchecks --------------------------------
+# These run only when the agent process exited cleanly (a process failure is
+# recorded before the postcheck); each validates the step's OWN product, never
+# the parent's, and a failure fails that step alone.
+def postcheck_revision_audit(ctx: Ctx, rec: dict):
+    sb = ctx.sandbox_of(rec)
+    errs, warns = [], []
+    r = int(rec.get("round") or 0)
+    parent = ctx.run(rid_for_fresh(r, revise_vid(_chain_index(rec)))) or {}
+    rows = rec.get("revision_deleted_rows")
+    if rows is None:
+        rows = deletion_audit_rows(
+            sb / "base", sb / REVISED_DIR,
+            exempt_removed=pipeline_removed_sentences(parent, with_document=True),
+            skipped=[])
+    before = rec.get("revision_audit_readonly")
+    if before is None:
+        # The snapshot must be taken BEFORE the session. A rebuilt run always
+        # stores one; if a legacy record has none, record the fact instead of
+        # pretending the read-only areas were checked.
+        warns.append("no pre-session read-only snapshot was recorded; the audit's "
+                     "read-only areas could not be compared")
+        before = revision_audit_readonly_snapshot(sb)
+    res = {"rc": 0, "dur": float(rec.get("last_duration") or 0.0), "error": ""}
+    audit_rec = revision_audit_result(rec, sb, res, before, rows)
+    rec["revision_audit"] = audit_rec
+    if audit_rec["status"] != "done":
+        errs.append(audit_rec["error"])
+    return (not errs), errs, warns, None
+
+
+def postcheck_revision_repair(ctx: Ctx, rec: dict):
+    sb = ctx.sandbox_of(rec)
+    errs, warns = [], []
+    r = int(rec.get("round") or 0)
+    rows = _revision_plan_rows(sb) or []
+    res = {"rc": 0, "dur": float(rec.get("last_duration") or 0.0), "error": ""}
+    repair_rec = revision_repair_result(rec, sb, rows, res)
+    rec["revision_repair"] = repair_rec
+    if repair_rec["status"] != "done":
+        errs.append(repair_rec["error"])
+        return False, errs, warns, None
+    # The repaired bytes must still be a valid revise package: run the SAME
+    # package postcheck the nested chain runs after its repair.
+    # The repair session is not an authoring stage and is not asked to write a
+    # completion marker; the repaired package IS complete by construction (it is
+    # the accepted arm plus the plan). Write the marker this postcheck reads, so
+    # the package check judges the bytes and the bookkeeping it actually owes.
+    marker = sb / MARKER_FILE
+    if not marker.is_file() or marker.is_symlink():
+        write_bytes_atomic(marker, b'{"status": "complete", "stage": "revise", '
+                                  b'"summary": {}, '
+                                  b'"generated_by": "linear-chain-repair"}\n')
+    parent = ctx.run(rid_for_fresh(r, revise_vid(_chain_index(rec)))) or {}
+    check = dict(parent)
+    check["sandbox"] = str(sb.relative_to(ctx.root))
+    check["revision_repair"] = repair_rec
+    ok, perrs, pwarns, _ = postcheck_revise(ctx, check)
+    errs.extend(perrs)
+    warns.extend(pwarns)
+    return (not errs), errs, warns, None
+
+
+def postcheck_repair_verify(ctx: Ctx, rec: dict):
+    sb = ctx.sandbox_of(rec)
+    errs, warns = [], []
+    data = read_json(sb / "AUDIT.json", revive=False, lenient=True)
+    rows = data.get("rows") if isinstance(data, dict) else None
+    blocked = data.get("blocked") if isinstance(data, dict) else None
+    if not isinstance(rows, list) or not isinstance(blocked, list):
+        errs.append("AUDIT.json is missing or malformed (the verifier must write "
+                    "{\"rows\": [], \"blocked\": []} in the sandbox root)")
+        rows, blocked = [], []
+    reasons = []
+    if rows:
+        reasons.append(f"the repaired package still has {len(rows)} unresolved defect(s) "
+                       f"against the plan: "
+                       + "; ".join(str(x.get("id") or x.get("location") or "?")[:80]
+                                   for x in rows[:6] if isinstance(x, dict)))
+    if blocked:
+        reasons.append("verification requires manual work: " + str(blocked)[:400])
+    # NO LOOPBACK: a verification verdict never re-enters the repair. The
+    # repaired candidate stays a candidate; the unresolved reasons are WARNINGS
+    # recorded for the author (decision.json + REVISION_VERIFY_WARNINGS.md), who
+    # fixes them by hand in a later revision, not by another automatic pass.
+    warns.extend(reasons)
+    rec["repair_verify"] = {"status": "done", "rows": len(rows),
+                            "blocked": len(blocked), "warnings": list(reasons)}
+    return True, [], warns, None
+
+
 # One handler per run kind. `check_run_kind_support`/`run_kind_support_problems`
 # compare this table with REBUILD_HANDLERS and with the round's own plan, so a
 # stage that is planned but cannot be judged (or cannot be rebuilt after a
 # failed attempt) is reported before its agents are launched.
 POSTCHECK_HANDLERS = {
     "a1": postcheck_a1,
+    "revision_audit": postcheck_revision_audit,
+    "revision_repair": postcheck_revision_repair,
+    "repair_verify": postcheck_repair_verify,
     "rewrite": postcheck_rewrite,
     "guided_review": postcheck_review,
     "cold_start_review": postcheck_cold_start_review,
+    "review_audit": postcheck_audit,
     "audit": postcheck_audit,
     "revise": postcheck_revise,
     "integrate": postcheck_integrate,
@@ -9269,7 +9364,7 @@ def postcheck(ctx: Ctx, rec: dict, source: str = "postcheck") -> bool:
 # self-check says so. Everything it prints comes from the same function the
 # postcheck calls, so the two can never disagree.
 # =====================================================================
-SELFCHECK_STAGES = ("rewrite", "guided_review", "cold_start_review", "audit", "revise",
+SELFCHECK_STAGES = ("rewrite", "guided_review", "cold_start_review", "review_audit", "audit", "revise",
                     "integrate", "judge",
                     # The journal-mode sessions are agent runs too: they had no
                     # pre-flight at all, so a missing marker, an empty letter or an
@@ -9297,6 +9392,11 @@ STAGE_DELIVERABLES = {
     "audit": {"required": ("audit/audit.json",),
               "expected": ("audit/AUDIT.md", "audit/DISPOSITION_AUDIT.md",
                            "audit/PROBE_AUDIT.md")},
+    # The renamed stage shares the auditor's on-disk deliverables (`audit/`
+    # keeps its name for existing roots and for the revision audit's inputs).
+    "review_audit": {"required": ("audit/audit.json",),
+                     "expected": ("audit/AUDIT.md", "audit/DISPOSITION_AUDIT.md",
+                                  "audit/PROBE_AUDIT.md")},
     "feedback": {"required": (JOURNAL_CONCERNS_JSON_REL,),
                  "expected": (JOURNAL_CONCERNS_MD_REL,)},
     "concerns": {"required": (JOURNAL_CONCERNS_JSON_REL,),
@@ -9530,7 +9630,13 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
     # that demanded "concern_repair"/"response_repair" would reject a compliant
     # attempt.
     _marker_stage = {"concern_repair": "concerns",
-                     "response_repair": "response"}.get(kind, kind)
+                     "response_repair": "response",
+                     # The review-audit prompt writes the marker's historical
+                     # stage name (`audit`), which `postcheck_audit` checks; the
+                     # run kind is `review_audit`. The selfcheck must expect the
+                     # SAME value the postcheck does, or a compliant attempt is
+                     # told to write a marker the postcheck then rejects.
+                     "review_audit": "audit"}.get(kind, kind)
     if kind == "judge" and not isinstance(marker, dict):
         # `postcheck_judge` treats scores.json as the judge's completion signal
         # and only WARNS about a missing marker; the pre-flight must not fail a
@@ -9681,7 +9787,7 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                                 "exhausted -- an unexecuted declared computation is not a verified "
                                 "one; declare fewer or faster verifiers, or drop the verifier and "
                                 "file the row as evidence")
-    elif kind == "audit":
+    elif is_review_audit_kind(kind):
         aj = sb / "audit" / "audit.json"
         if not aj.is_file():
             errs.append("audit/audit.json is missing: the auditor's dispositions are the "

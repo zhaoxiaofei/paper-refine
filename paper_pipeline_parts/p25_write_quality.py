@@ -324,7 +324,12 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
         # A regular file at the bookkeeping path is not a directory (F014).
         quality.unlink()
     if quality.exists():
-        shutil.rmtree(quality)
+        # The audit copies the artifact's OWN modes (`_write_copy` preserves them), so a
+        # read-only evidence subtree such as `raw_data/` (0555/0444) is present in the
+        # previous tree. A bare `shutil.rmtree` cannot unlink inside it: it dies with
+        # EACCES on `.../audit/artifact/raw_data` and leaves the tree half-deleted
+        # (2026-11-28, r1_a2_revise). `rmtree_force` restores the write bits and retries.
+        rmtree_force(quality)
     quality.mkdir()
     result = {"status": "failed", "role": rec["kind"], "sessions": [], "repairs": 0}
     rec["write_quality"] = result
@@ -392,7 +397,8 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 shutil.copytree(repair / "artifact", artifact)
             except BaseException:
                 if artifact.exists():
-                    shutil.rmtree(artifact)
+                    # Same read-only subtree as above: the rollback must not fail on it.
+                    rmtree_force(artifact)
                 backup.rename(artifact)
                 raise
             result["repairs"] = len(rows)
@@ -437,6 +443,15 @@ def required_writer_problem(ctx, rec: dict) -> str:
         return ""
     sb = ctx.sandbox_of(rec)
     if rec.get("kind") == "revise":
+        if revision_chain_of(ctx) == "linear" or not revision_chain_enabled(ctx):
+            # The chain is three separate runs now: the arm itself is accepted
+            # by its own postcheck, and the repaired candidate carries its own
+            # verification. Neither is this run's bookkeeping.
+            if sb.exists():
+                return ""
+            # A pruned arm replays its archived record (see `prune`).
+            return ("" if (ctx.reports_dir / "write_quality" / f"{rec['id']}.json").is_file()
+                    else "missing revised artifact")
         if (rec.get("revision_audit") or {}).get("status") != "done":
             return "mandatory independent revision audit is incomplete"
         if rec.get("revision_chain") != "complete":
@@ -509,7 +524,8 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
             # crash the retry (F014). A non-directory is stale junk; unlink it.
             previous.unlink()
         elif previous.exists():
-            shutil.rmtree(previous)
+            # A response/conform artifact may carry a read-only evidence area too.
+            rmtree_force(previous)
     result = _execute_attempt_raw(sb, rec, cmd, timeout, prompt_name, log_name, archive_marker)
     if author and result.get("rc") == 0 and not result.get("error"):
         try:

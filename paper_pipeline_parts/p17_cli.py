@@ -877,15 +877,27 @@ def build_parser() -> argparse.ArgumentParser:
                          "filing new findings (a newly noticed defect goes to "
                          "audit/UNRESOLVED.md for the next review), and hands the audited list "
                          "to the revision arms. ON by default (`--no-audit` restores the "
-                         "review -> revise plan shape); it adds `r<r>_audit` between them, and "
+                         "review -> revise plan shape); it adds `r<r>_review_audit` between "
+                         "them, and "
                          "the revisers wait for it")
     ps.add_argument("--no-audit", dest="audit", action="store_const", const="off",
                     help="turn the auditor off (same as --audit off)")
-    ps.add_argument("--revision-audit", choices=("on",), default="on",
-                    help="mandatory independent post-revise audit in every mode, including "
-                         "major/minor; a non-empty repair plan runs one bounded repair pass. "
-                         "This audit cannot be disabled. --no-audit controls only the earlier "
-                         "review-disposition audit")
+    ps.add_argument("--review-audit", dest="audit", choices=list(AUDIT_MODES),
+                    default=argparse.SUPPRESS,
+                    help="alias for --audit (the review-disposition audit)")
+    ps.add_argument("--no-review-audit", dest="audit", action="store_const", const="off",
+                    default=argparse.SUPPRESS, help="alias for --no-audit")
+    ps.add_argument("--revision-audit", dest="revision_audit_chain",
+                    choices=("on", "off"), default="on",
+                    help="the independent post-revise chain (audit -> one bounded repair -> "
+                         "verification) in every mode, including major/minor. ON by default; "
+                         "--no-revision-audit disables the audit AND every run after it, so "
+                         "only the revised candidate competes (the skip is recorded and the "
+                         "round is never reported clean). --no-audit/--no-review-audit control "
+                         "only the earlier review-disposition audit")
+    ps.add_argument("--no-revision-audit", dest="revision_audit_chain",
+                    action="store_const", const="off",
+                    help="disable the post-revise audit and all subsequent runs")
     ps.add_argument("--concern-audit", choices=("on", "off"), default="on",
                     help="audit the GENERATED concern ledger (and its JF finding list) with an "
                          "independent session, then apply its dispositions in ONE repair pass. "

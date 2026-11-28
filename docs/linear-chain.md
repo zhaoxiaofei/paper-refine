@@ -1,0 +1,68 @@
+# Linear revision chain with dual candidates
+
+Status: implemented (2026-11-28). Default: `linear`. Escape: `revision_chain:
+nested` in `pipeline_config.json` keeps the previous in-place chain.
+
+## What changed
+
+The post-revise chain used to run *inside* the revise attempt: a failure at
+verification failed the attempt, `register_failure()` rebuilt the sandbox and
+re-ran the author, and the repair overwrote `revised/` so the un-repaired bytes
+never reached the panel. The chain is now three runs:
+
+```
+a{k}  revise          produces a{k}      a candidate as soon as its postcheck passes
+ └─ a{k}_audit        revision_audit     own sandbox; writes REPAIR_PLAN.json
+     └─ a{k}r_repair  revision_repair    own sandbox; produces a{k}r
+         └─ a{k}r_verify repair_verify   own sandbox; writes AUDIT.json
+```
+
+* The arm's `revised/` is never edited by the chain: `a{k}` and `a{k}r` are
+  two candidates with two digests.
+* Each step is a normal run: its own sandbox (a copy of its predecessor's
+  package), its own `attempts/run` retry, its own archive and postcheck.
+* The steps are **optional**: a step that ends without a product is `skipped`
+  (recorded, with its error), never a `failed_hard` round blocker. The round
+  still decides on the candidates it has.
+* `deps_settled` lets integration wait for the chain to *settle* (done/failed/
+  skipped) without requiring it to succeed; the produced repaired candidate is
+  an extra donor.
+* No loopback: verification never re-enters the repair, the repair never
+  re-enters the revise, and a chain step is never "continued" as an author
+  session.
+
+## Verification is a warning
+
+`repair_verify` reports unresolved planned rows or regressions as **warnings**:
+the verification run stays `done`, the repaired candidate stays on the panel,
+and the reasons reach the author through
+
+* the run's postcheck warnings (console + state),
+* `reports/decision.json` → `final.revision_verify_warnings`,
+* `reports/REVISION_VERIFY_WARNINGS.md`.
+
+An empty audit plan skips the repair and the verification: the repaired
+candidate would be identical to the arm and deduplicates away.
+
+## Pool and ids
+
+`a{k}r` is a **candidate but not a pool member**: the pool keeps its `1 + M + N`
+shape, so `--integrators` bit positions and the `i1..iK` count do not change.
+The repaired candidate is added to the candidate field (judged) and to the
+integration donor set (integratable). Run ids: `r<r>_a{k}_audit`,
+`r<r>_a{k}r_repair`, `r<r>_a{k}r_verify`; corpus of `a{k}r` is the repair run's
+`revised/`.
+
+## Gates
+
+* `a{k}`: its own postcheck only (the chain is about the other candidate).
+* `a{k}r`: repair done, verification done (with or without warnings), and the
+  repaired package passes the revise package postcheck.
+* Pruning archives the chain verdict so a later `decide` can replay it.
+
+## Tests
+
+`test_linear_chain_ids.py`, `test_linear_chain_steps.py`,
+`test_revision_audit_2026_1026.py` (rewritten for the linear plan: empty-plan
+skip, one-row repair, verification warnings, failed-audit/repair skip, no
+loopback), plus the journal-mode and write-audit suites.

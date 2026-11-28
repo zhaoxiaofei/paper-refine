@@ -167,6 +167,22 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
             archived = ctx.reports_dir / "write_quality" / f"{rid}.json"
             write_json_atomic(archived, quality)
             rec["write_quality_pruned"] = quality.get("artifact_digest")
+        elif (rec and rec.get("kind") == "revise"
+              and (revision_chain_of(ctx) == "linear"
+                   or not revision_chain_enabled(ctx))):
+            # The linear arm has no generic write_quality record: its independent
+            # check is the chain's verification run. Archive that verdict so a
+            # later decide can replay the pruning without a missing artifact.
+            if not required_writer_problem(ctx, rec):
+                rnd = int(rec.get("round") or 0)
+                _m, _n = round_counts(ctx, rnd)
+                chain = {v: (ctx.run(rid_for_fresh(rnd, v)) or {}).get("repair_verify")
+                         for v in round_repaired_ids(_m, _n)}
+                archived = ctx.reports_dir / "write_quality" / f"{rid}.json"
+                write_json_atomic(archived, {
+                    "status": "done", "role": "revise", "linear_chain": chain,
+                    "artifact_digest": rec.get("corpus_digest")})
+                rec["write_quality_pruned"] = rec.get("corpus_digest")
         if rmtree_force(sb, ignore_errors=True):
             freed += size
             removed_sandboxes += 1

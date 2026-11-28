@@ -163,6 +163,13 @@ def test_gate():
                 last_error="TIMEOUT after 14400s")
     check("a process-level failure (timeout/kill) is continued",
           nb.resume_unfinished_reason(ctx, rec3).startswith("the agent process failed"))
+    for kind in sorted(nb.NOT_AN_UNFINISHED_SESSION):
+        rec4 = {"id": "r1_a2_revise", "kind": "revise", "round": 1,
+                "status": "failed", "last_failure_kind": kind,
+                "postcheck": {"ok": True, "errors": [], "warnings": []},
+                "last_error": "permission denied"}
+        check("a pipeline-side failure (%s) is not a continuation candidate" % kind,
+              nb.resume_unfinished_reason(ctx, rec4) == "")
     p = nb.resume_prompt(rec, [MARK, LED], "the stage stopped before writing x", used=0)
     check("the continuation prompt says what stopped, what failed and what to do",
           "CONTINUATION" in p and "Do NOT start over" in p
