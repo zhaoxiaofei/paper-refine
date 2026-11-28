@@ -2486,14 +2486,14 @@ _CONTENT_EDIT_ON = ("on", "true", "yes", "1", "enabled")
 
 PREFER_REWRITE_OVER_DELETION = "prefer_rewrite_over_deletion"
 SOFT_DELETIONS = "soft_deletions"
-# The other two benchmark-only soft policies. Both are OFF by default and
-# change no default behaviour. `prefer_repair_over_manual` is a PROMPT policy
-# applied by every stage that can defer a finding (revise, rewrite, integrate,
-# revision audit, bounded repair); it is deliberately not tied to the bounded
-# repair stage, which is only one of them. `accept_in_place_rewrite` is a
-# POSTCHECK policy on how a delivered sentence is paired with its base unit.
+# The two later soft policies. `prefer_repair_over_manual` is ON by default
+# (3.11.8): a PROMPT policy applied by every editing stage that can defer a
+# finding -- revise, rewrite, integrate and bounded repair -- deliberately not
+# tied to the bounded repair stage, which is only one of them.
+# `match_rewrites_by_content_retention` is OFF by default: a POSTCHECK policy
+# on how a delivered sentence is paired with its base sentence.
 PREFER_REPAIR_OVER_MANUAL = "prefer_repair_over_manual"
-ACCEPT_IN_PLACE_REWRITE = "accept_in_place_rewrite"
+MATCH_REWRITES_BY_CONTENT_RETENTION = "match_rewrites_by_content_retention"
 # The production default, used until the invocation records its own mode for
 # the prompt builders that carry no `ctx` (see `set_prefer_repair_active`).
 _PREFER_REPAIR_ACTIVE = True
@@ -2593,25 +2593,30 @@ def prefer_repair_active() -> bool:
     return _PREFER_REPAIR_ACTIVE
 
 
-def accept_in_place_rewrite(ctx=None) -> bool:
+def match_rewrites_by_content_retention(ctx=None) -> bool:
     """May a delivered sentence count as an in-place rewrite of its base unit?
 
-    OFF by default: the postcheck pairs a base unit with a candidate only when
-    their similarity clears the matcher's floor, so a heavy but faithful
-    rewrite can read as a deletion.
-    ON (`--accept-in-place-rewrite`): a candidate in the SAME document that
-    keeps every number of the base unit and at least most of its content words
-    is an in-place rewrite even when the wording changed too much for the
-    floor. A lost number, unit or fact is still a deletion: the mode exists so
-    a faithful heavy rewrite is not reported as a deletion, not so a lossy
-    rewrite can pass.
+    OFF by default: the postcheck pairs a base sentence with a candidate only
+    when their similarity clears the matcher's floor, so a heavy but faithful
+    rewrite can read as a deletion. The flag feeds the content-edit postcheck,
+    which runs when the deletion policy is restricted (soft deletions or no
+    deletions), or when insertions are disabled; under the fully permissive
+    default it is skipped and the flag has no effect.
+    ON (`--match-rewrites-by-content-retention`): a candidate in the SAME
+    document, within three lines of the base sentence, counts as its in-place
+    rewrite when it keeps EVERY number of the base sentence and at least half
+    of its content tokens. A lost number is still a deletion, and a table row
+    that changed its cell count is never paired: the mode exists so a faithful
+    heavy rewrite is not reported as a deletion, not so a lossy rewrite can
+    pass. Units and identifiers are not separately matched; the number set and
+    the content-token share are the guard.
     """
-    override = (getattr(ctx, "_accept_in_place_override", None)
+    override = (getattr(ctx, "_match_retention_override", None)
                 if ctx is not None else None)
     if override is not None:
         return bool(override)
     cfg = (getattr(ctx, "cfg", None) or {}) if ctx is not None else {}
-    raw = cfg.get(ACCEPT_IN_PLACE_REWRITE, False)
+    raw = cfg.get(MATCH_REWRITES_BY_CONTENT_RETENTION, False)
     if isinstance(raw, str):
         return raw.strip().lower() in _CONTENT_EDIT_ON
     return bool(raw)
@@ -2770,7 +2775,7 @@ def content_edit_policy_of(ctx=None):
     a default root's run records stay byte-identical. `run --disable-…` and
     `run --prefer-rewrite-over-deletion` override the root's policy for that
     invocation and are captured here, making a later resume enforce the policy
-    the session's prompt actually stated. (`--accept-in-place-rewrite` is a
+    the session's prompt actually stated. (`--match-rewrites-by-content-retention` is a
     postcheck policy captured by `content_edit_policy_record`; the
     repair-over-manual mode is a prompt policy with no postcheck state.)
     """
@@ -2818,7 +2823,7 @@ def prefer_rewrite_allowed(ctx=None, rec=None) -> bool:
     return prefer_rewrite_over_deletion(ctx)
 
 
-def accept_in_place_rewrite_allowed(ctx=None, rec=None) -> bool:
+def match_rewrites_by_content_retention_allowed(ctx=None, rec=None) -> bool:
     """May this stage pair a heavy rewrite with its base unit?
 
     A stage record carrying `content_edit_policy` was judged under that policy,
@@ -2830,35 +2835,35 @@ def accept_in_place_rewrite_allowed(ctx=None, rec=None) -> bool:
     """
     policy = (rec or {}).get("content_edit_policy") if isinstance(rec, dict) else None
     if isinstance(policy, dict):
-        if ACCEPT_IN_PLACE_REWRITE in policy:
-            return content_edit_prefer_flag(policy[ACCEPT_IN_PLACE_REWRITE])
+        if MATCH_REWRITES_BY_CONTENT_RETENTION in policy:
+            return content_edit_prefer_flag(policy[MATCH_REWRITES_BY_CONTENT_RETENTION])
         return False
-    return accept_in_place_rewrite(ctx)
+    return match_rewrites_by_content_retention(ctx)
 
 
 def content_edit_policy_record(ctx, ins, dele, prefer, soft=False,
-                               accept_in_place=False) -> dict | None:
+                               retention_matching=False) -> dict | None:
     """The run-record dict a stage needs, or None for the default.
 
     A stage is bound to the policy its PROMPT stated, which can differ from the
     current invocation's (a resumed package keeps the policy it was produced
     under). The default (both kinds allowed, prefer off, any-unit deletions,
-    accept-in-place off) needs no record; every other combination records
+    content-retention matching off) needs no record; every other combination records
     `insertions`/`deletions` and each mode flag when it is on OR when it
     differs from the current invocation (a stage prompted with a mode OFF must
-    not be judged under a later run's mode ON). `accept_in_place_rewrite` is
+    not be judged under a later run's mode ON). `match-rewrites-by-content-retention` is
     the one flag the POSTCHECK reads, so it must be in the record; the
     repair-over-manual mode is prompt-only and has no postcheck state.
     """
     current_prefer = prefer_rewrite_over_deletion(ctx)
     current_soft = soft_deletions(ctx)
-    current_accept = accept_in_place_rewrite(ctx)
+    current_retention = match_rewrites_by_content_retention(ctx)
     current = (insertions_enabled(ctx), deletions_enabled(ctx),
-               current_prefer, current_soft, current_accept)
+               current_prefer, current_soft, current_retention)
     bound = (bool(ins), bool(dele), bool(prefer), bool(soft),
-             bool(accept_in_place))
+             bool(retention_matching))
     if bound == current and ins and dele and not prefer and not soft \
-            and not accept_in_place:
+            and not retention_matching:
         return None
     record = {"insertions": bool(ins), "deletions": bool(dele)}
     if prefer or prefer != current_prefer:
@@ -2867,8 +2872,8 @@ def content_edit_policy_record(ctx, ins, dele, prefer, soft=False,
         record[SOFT_DELETIONS] = bool(soft)
     # The postcheck reads this one, so a stage prompted under it must carry it
     # even when the current invocation has it off (and vice versa).
-    if accept_in_place or accept_in_place != current_accept:
-        record[ACCEPT_IN_PLACE_REWRITE] = bool(accept_in_place)
+    if retention_matching or retention_matching != current_retention:
+        record[MATCH_REWRITES_BY_CONTENT_RETENTION] = bool(retention_matching)
     return record
 
 

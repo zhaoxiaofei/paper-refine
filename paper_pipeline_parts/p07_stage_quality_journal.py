@@ -1101,7 +1101,7 @@ def postcheck_revise(ctx: Ctx, rec: dict):
     _edit_ins, _edit_del = content_edit_policy_allowed(ctx, rec)
     _edit_prefer = prefer_rewrite_allowed(ctx, rec)
     _edit_removable = soft_deletions_allowed(ctx, rec)
-    _edit_accept = accept_in_place_rewrite_allowed(ctx, rec)
+    _edit_retention = match_rewrites_by_content_retention_allowed(ctx, rec)
     errs.extend(content_edit_problems(ctx, sb / "base", rev, "revise",
                                       exempt_removed=pipeline_removed_sentences(
                                           rec, with_document=True),
@@ -1109,7 +1109,7 @@ def postcheck_revise(ctx: Ctx, rec: dict):
                                       deletions_allowed=_edit_del,
                                       prefer_rewrite=_edit_prefer,
                                       soft_deletions=_edit_removable,
-                                      accept_in_place_rewrite_flag=_edit_accept))
+                                      content_retention_flag=_edit_retention))
     if fact_survival_required(_edit_ins, _edit_del):
         # No mode that permits a deletion has a unit-level check on it, so this
         # is the gate that stops a deletion from taking a value or identifier
@@ -1456,7 +1456,7 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
     _edit_ins, _edit_del = content_edit_policy_allowed(ctx, rec)
     _edit_prefer = prefer_rewrite_allowed(ctx, rec)
     _edit_removable = soft_deletions_allowed(ctx, rec)
-    _edit_accept = accept_in_place_rewrite_allowed(ctx, rec)
+    _edit_retention = match_rewrites_by_content_retention_allowed(ctx, rec)
     errs.extend(content_edit_problems(ctx, sb / "self", out, "integrate",
                                       exempt_removed=pipeline_removed_sentences(
                                           rec, with_document=True),
@@ -1464,7 +1464,7 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
                                       deletions_allowed=_edit_del,
                                       prefer_rewrite=_edit_prefer,
                                       soft_deletions=_edit_removable,
-                                      accept_in_place_rewrite_flag=_edit_accept))
+                                      content_retention_flag=_edit_retention))
     if fact_survival_required(_edit_ins, _edit_del):
         errs.extend(fact_preservation_problems(
             sb / "self", out, "integrate",
@@ -1653,7 +1653,7 @@ def postcheck_rewrite(ctx: Ctx, rec: dict):
     _edit_ins, _edit_del = content_edit_policy_allowed(ctx, rec)
     _edit_prefer = prefer_rewrite_allowed(ctx, rec)
     _edit_removable = soft_deletions_allowed(ctx, rec)
-    _edit_accept = accept_in_place_rewrite_allowed(ctx, rec)
+    _edit_retention = match_rewrites_by_content_retention_allowed(ctx, rec)
     errs.extend(content_edit_problems(ctx, sb / "base", sb / REWRITTEN_DIR, "rewrite",
                                       exempt_removed=pipeline_removed_sentences(
                                           rec, with_document=True),
@@ -1661,7 +1661,7 @@ def postcheck_rewrite(ctx: Ctx, rec: dict):
                                       deletions_allowed=_edit_del,
                                       prefer_rewrite=_edit_prefer,
                                       soft_deletions=_edit_removable,
-                                      accept_in_place_rewrite_flag=_edit_accept))
+                                      content_retention_flag=_edit_retention))
     if fact_survival_required(_edit_ins, _edit_del):
         errs.extend(fact_preservation_problems(
             sb / "base", sb / REWRITTEN_DIR, "rewrite",
@@ -6614,7 +6614,7 @@ def pipeline_removed_sentences(rec: dict, with_document: bool = False) -> list:
 
 
 # Retained share of the base unit's CONTENT tokens required by
-# `--accept-in-place-rewrite`. The hard guard is the number set: EVERY
+# `--match-rewrites-by-content-retention`. The hard guard is the number set: EVERY
 # number the base prints must survive in the candidate, so the share only
 # has to stop a rewritten sentence that lost its subject or claim. 0.50
 # accepts a faithful rephrasing and still rejects a rewrite that dropped
@@ -6632,7 +6632,7 @@ def _retention_rewrite_pairs(missing: list, cand_units: list,
                              taken: set) -> list:
     """(base, candidate) pairs where a heavy rewrite kept the base's facts.
 
-    Used only under `--accept-in-place-rewrite`. A candidate counts as the
+    Used only under `--match-rewrites-by-content-retention`. A candidate counts as the
     in-place rewrite of a base unit when it is in the SAME document, keeps
     EVERY number of the base (a lost count, value, unit or year is a
     deletion), and retains at least `_IN_PLACE_RETENTION` of the base's
@@ -6693,7 +6693,7 @@ def content_edit_problems(ctx, base_package: Path, candidate_package: Path,
                           stage: str = "", exempt_removed=None,
                           insertions_allowed=None, deletions_allowed=None,
                           prefer_rewrite=None, soft_deletions=None,
-                          accept_in_place_rewrite_flag=None) -> list:
+                          content_retention_flag=None) -> list:
     """Fail a package that inserts/deletes content against the active policy.
 
     Returns [] immediately when both kinds are enabled and no deletion mode is
@@ -6833,11 +6833,11 @@ def content_edit_problems(ctx, base_package: Path, candidate_package: Path,
     if ref_pairs:
         missing = _drop_corrected_units(missing, [old for old, _new in ref_pairs])
         added = _drop_corrected_units(added, [new for _old, new in ref_pairs])
-    accept_in_place = (
-        accept_in_place_rewrite(ctx)
-        if accept_in_place_rewrite_flag is None
-        else bool(accept_in_place_rewrite_flag))
-    if accept_in_place and missing and scope != "none":
+    match_retention = (
+        match_rewrites_by_content_retention(ctx)
+        if content_retention_flag is None
+        else bool(content_retention_flag))
+    if match_retention and missing and scope != "none":
         # A faithful heavy rewrite keeps the unit's facts even when its wording
         # changed too much for the similarity floor. Pair it here so the
         # postcheck reports a deletion only when a fact really went missing.

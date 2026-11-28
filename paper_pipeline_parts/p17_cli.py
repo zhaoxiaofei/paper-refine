@@ -24,11 +24,12 @@ USAGE_EXAMPLES = """usage:
           [--enable-deletions] [--disable-deletions]   (default: both enabled)
           [--prefer-rewrite-over-deletion] [--no-prefer-rewrite-over-deletion]
           [--prefer-repair-over-manual] [--no-prefer-repair-over-manual]
-          [--accept-in-place-rewrite] [--no-accept-in-place-rewrite]
+          [--match-rewrites-by-content-retention]
+          [--no-match-rewrites-by-content-retention]
           [--enable-soft-deletions] [--disable-soft-deletions]
           [--tolerate-fail] [--no-tolerate-fail]
           (default: insertions/deletions enabled, prefer-rewrite off,
-          prefer-repair-over-manual ON, accept-in-place-rewrite off,
+          prefer-repair-over-manual ON, content-retention matching off,
           strict failures) copy the pristine corpus read-only,
           record its SHA-256 manifest, and
           create pipeline_config.json + state.json (no sandboxes are built yet).
@@ -123,7 +124,8 @@ USAGE_EXAMPLES = """usage:
           [--enable-deletions] [--disable-deletions]
           [--prefer-rewrite-over-deletion] [--no-prefer-rewrite-over-deletion]
           [--prefer-repair-over-manual] [--no-prefer-repair-over-manual]
-          [--accept-in-place-rewrite] [--no-accept-in-place-rewrite]
+          [--match-rewrites-by-content-retention]
+          [--no-match-rewrites-by-content-retention]
           [--enable-soft-deletions] [--disable-soft-deletions]
           [--tolerate-fail] [--no-tolerate-fail]
           (default: the root's recorded policy; both enabled unless `setup` disabled one;
@@ -537,20 +539,32 @@ def add_content_edit_policy_opts(parser: argparse.ArgumentParser,
                         action=ContentEditPolicyAction, const=False, default=None,
                         help="restore the historical behaviour: record a resolved "
                              "finding manual-required and leave the unit unchanged")
-    # A POSTCHECK policy: how a delivered sentence is paired with its base unit.
-    # It never permits a deletion -- a lost number or fact still fails.
-    parser.add_argument("--accept-in-place-rewrite",
-                        dest="accept_in_place_rewrite",
+    # A POSTCHECK policy: how a delivered sentence is paired with its base
+    # unit. It never permits a deletion -- a lost number or fact still fails.
+    parser.add_argument("--match-rewrites-by-content-retention",
+                        dest="match_rewrites_by_content_retention",
                         action=ContentEditPolicyAction, const=True, default=None,
-                        help="accept a delivered sentence that keeps every number of the "
-                             "base unit and most of its content words as an in-place "
-                             "rewrite of it, even when the wording changed too much for "
-                             "the similarity matcher (benchmark-only soft policy)")
-    parser.add_argument("--no-accept-in-place-rewrite",
-                        dest="accept_in_place_rewrite",
+                        help="POSTCHECK sentence pairing: count a delivered sentence as "
+                             "the in-place rewrite of a base sentence when it keeps ALL "
+                             "of that sentence's numbers and at least half of its content "
+                             "words, even if the wording changed too much for the "
+                             "similarity floor. Without it a faithful heavy rewrite is "
+                             "reported as a deletion and fails the attempt. It does NOT "
+                             "permit a deletion (a lost number, a table row that changed "
+                             "its cell count, or a sentence far from the base still "
+                             "fails). SCOPE: this flag feeds the content-edit postcheck, "
+                             "which runs when the deletion policy is restricted "
+                             "(--enable-soft-deletions or --disable-deletions), or when "
+                             "insertions are disabled. Under the fully permissive default "
+                             "(both kinds enabled, soft deletions off) that check is "
+                             "skipped, so the flag has no effect there -- in practice it "
+                             "is a soft-deletion option. It never changes a prompt. Off by "
+                             "default")
+    parser.add_argument("--no-match-rewrites-by-content-retention",
+                        dest="match_rewrites_by_content_retention",
                         action=ContentEditPolicyAction, const=False, default=None,
-                        help="pair a base unit with a candidate only by the similarity "
-                             "matcher (the default)")
+                        help="pair a delivered sentence with a base sentence only by the "
+                             "similarity matcher (the default)")
     # THE MIDDLE POLICY: between --disable-deletions (nothing may go) and the
     # permissive default (any unit may go). Both kinds stay enabled, so a
     # duplicate, a leaked prompt or a placeholder can still be removed; a unit

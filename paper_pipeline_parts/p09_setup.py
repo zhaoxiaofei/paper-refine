@@ -996,9 +996,9 @@ def cmd_setup(args) -> None:
     _prefer_repair = getattr(args, "prefer_repair_over_manual", None)
     if _prefer_repair is not None:
         ctx.cfg["prefer_repair_over_manual"] = "on" if _prefer_repair else "off"
-    _accept_rewrite = getattr(args, "accept_in_place_rewrite", None)
-    if _accept_rewrite is not None:
-        ctx.cfg["accept_in_place_rewrite"] = "on" if _accept_rewrite else "off"
+    _retention = getattr(args, "match_rewrites_by_content_retention", None)
+    if _retention is not None:
+        ctx.cfg["match_rewrites_by_content_retention"] = "on" if _retention else "off"
     # The middle deletion policy: both kinds stay enabled, only the documented
     # removable units may be deleted. Only an explicit flag writes a key, so a
     # setup that does not use the mode keeps the historical config bytes.
@@ -4122,9 +4122,10 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
     ctx._prefer_repair_override = (
         getattr(args, "prefer_repair_over_manual")
         if getattr(args, "_prefer_repair_over_manual_explicit", False) else None)
-    ctx._accept_in_place_override = (
-        getattr(args, "accept_in_place_rewrite")
-        if getattr(args, "_accept_in_place_rewrite_explicit", False) else None)
+    ctx._match_retention_override = (
+        getattr(args, "match_rewrites_by_content_retention")
+        if getattr(args, "_match_rewrites_by_content_retention_explicit", False)
+        else None)
     # The prompt builders that assemble the shared content-edit policy block
     # have no `ctx`; record the invocation's repair-over-manual mode for them.
     set_prefer_repair_active(prefer_repair_over_manual(ctx))

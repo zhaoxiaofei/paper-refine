@@ -2712,8 +2712,8 @@ preference (`--prefer-rewrite-over-deletion`) are per-run options: add them
 when a revision is losing content to the deletion postcheck. `--enable-
 soft-deletions` is what turns that postcheck from advisory into enforceable
 (it rejects a delivered package that dropped a claim-bearing unit), so a run
-on a real submission should normally pass it; `--accept-in-place-rewrite` is
-the exception, not the default, because it relaxes that postcheck.
+on a real submission should normally pass it; the content-retention pairing
+below is the exception, not the default, because it relaxes that postcheck.
 
 ### Repair in place instead of deferring (`--prefer-repair-over-manual`)
 
@@ -2734,6 +2734,36 @@ audit does not edit; it reports a deferral and states the correction the repair
 session must apply. `--no-prefer-repair-over-manual` restores the historical
 behaviour: a resolved finding the session could not repair is recorded
 `manual-required` and the unit is left unchanged.
+
+### Match rewrites by content retention (`--match-rewrites-by-content-retention`)
+
+OFF by default. This is a POSTCHECK pairing policy, not a prompt rule: it
+changes how the content-edit check decides that a delivered sentence is the
+in-place rewrite of a base sentence rather than a deletion of it.
+
+The matcher normally pairs a base sentence with a delivered one by text
+similarity. A faithful rewrite that rephrases heavily can fall below that
+floor and be reported as a deletion, which fails the attempt. With this flag
+on, a delivered sentence in the same document and within three lines of the
+base sentence also counts as its rewrite when it keeps **every number** of the
+base sentence and at least **half of its content tokens**. It never permits a
+deletion: a lost number, a table row that changed its cell count, or a
+sentence from another part of the document still fails the check. Units and
+identifiers are not separately compared — the number set and the content-token
+share are the guard — so treat a paired sentence as "same facts, different
+words", not as a verified correction.
+
+SCOPE. The flag feeds the content-edit postcheck, which runs when the
+deletion policy is restricted — with `--enable-soft-deletions` (the soft
+protocol, where a claim-bearing unit may not disappear) or with
+`--disable-deletions` — and also when insertions are disabled. Under the fully
+permissive default (both kinds enabled, soft deletions off) that check is
+skipped, so the flag has no effect there; it is meant for the soft-deletion
+protocol, and on a permissive run it is inert.
+
+`--no-match-rewrites-by-content-retention` is the default. The flag is a pair
+(`setup`/`run`), and `setup` records it in `pipeline_config.json` only when it
+was passed.
 
 ### Prefer rewrite over deletion (`--prefer-rewrite-over-deletion`)
 
