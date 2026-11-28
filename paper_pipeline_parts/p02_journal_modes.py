@@ -2821,11 +2821,12 @@ def prefer_rewrite_allowed(ctx=None, rec=None) -> bool:
 def accept_in_place_rewrite_allowed(ctx=None, rec=None) -> bool:
     """May this stage pair a heavy rewrite with its base unit?
 
-    A stage record carrying `content_edit_policy` was prompted AND is judged
-    under that policy, including this flag; a legacy record without the key
-    falls back to the context. Same binding rule as
+    A stage record carrying `content_edit_policy` was judged under that policy,
+    including this flag. A record without the key was written with the mode off
+    (the record omits the historical default), so it reads OFF; only a record
+    with no policy dict at all falls back to the context. Same binding rule as
     `prefer_rewrite_allowed` -- without it, a resumed stage's postcheck could
-    enforce the opposite of the prompt it was given.
+    enforce the opposite of the policy it was set up under.
     """
     policy = (rec or {}).get("content_edit_policy") if isinstance(rec, dict) else None
     if isinstance(policy, dict):

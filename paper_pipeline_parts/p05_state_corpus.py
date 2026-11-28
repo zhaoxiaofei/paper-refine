@@ -5175,6 +5175,9 @@ def materialize_rewrite(ctx: Ctx, r: int, k: int) -> dict:
     _ins_ok, _del_ok = content_edit_policy_for_sandbox(ctx, ctx.run(rid), prompt)
     _prefer_ok = prefer_rewrite_for_sandbox(ctx, ctx.run(rid), prompt)
     _rem_ok = soft_deletions_for_sandbox(ctx, ctx.run(rid), prompt)
+    # The postcheck flag has no prompt text of its own: a resumed stage keeps
+    # the value its record carries, and a fresh stage takes the invocation's.
+    _accept_ok = accept_in_place_rewrite_allowed(ctx, ctx.run(rid))
     if (not prompt.is_file()
             or not prompt_content_edit_policy_matches(prompt, _ins_ok, _del_ok,
                                                       _prefer_ok, _rem_ok)):
@@ -5201,7 +5204,7 @@ def materialize_rewrite(ctx: Ctx, r: int, k: int) -> dict:
     rec = ctx.register(rid, "rewrite", r, f"runs/{rid}", upstream_run_id=rid_a1(r),
                        source_id=A1_ID, produces=vid)
     _policy_rec = content_edit_policy_record(ctx, _ins_ok, _del_ok, _prefer_ok, _rem_ok,
-                                             accept_in_place_rewrite(ctx))
+                                             _accept_ok)
     if _policy_rec is None:
         rec.pop("content_edit_policy", None)
     else:
@@ -6723,6 +6726,9 @@ def materialize_revise(ctx: Ctx, r: int, vid: str) -> dict:
     _ins_ok, _del_ok = content_edit_policy_for_sandbox(ctx, ctx.run(rid), prompt)
     _prefer_ok = prefer_rewrite_for_sandbox(ctx, ctx.run(rid), prompt)
     _rem_ok = soft_deletions_for_sandbox(ctx, ctx.run(rid), prompt)
+    # The postcheck flag has no prompt text of its own: a resumed stage keeps
+    # the value its record carries, and a fresh stage takes the invocation's.
+    _accept_ok = accept_in_place_rewrite_allowed(ctx, ctx.run(rid))
     if (not prompt.is_file()
             or not prompt_content_edit_policy_matches(prompt, _ins_ok, _del_ok,
                                                       _prefer_ok, _rem_ok)):
@@ -6755,7 +6761,7 @@ def materialize_revise(ctx: Ctx, r: int, vid: str) -> dict:
         }
     rec["seeded_skeletons"] = skeleton_seed
     _policy_rec = content_edit_policy_record(ctx, _ins_ok, _del_ok, _prefer_ok, _rem_ok,
-                                             accept_in_place_rewrite(ctx))
+                                             _accept_ok)
     if _policy_rec is None:
         rec.pop("content_edit_policy", None)
     else:
@@ -6857,6 +6863,9 @@ def materialize_integrate(ctx: Ctx, r: int, k: int) -> dict:
     _ins_ok, _del_ok = content_edit_policy_for_sandbox(ctx, ctx.run(rid), prompt)
     _prefer_ok = prefer_rewrite_for_sandbox(ctx, ctx.run(rid), prompt)
     _rem_ok = soft_deletions_for_sandbox(ctx, ctx.run(rid), prompt)
+    # The postcheck flag has no prompt text of its own: a resumed stage keeps
+    # the value its record carries, and a fresh stage takes the invocation's.
+    _accept_ok = accept_in_place_rewrite_allowed(ctx, ctx.run(rid))
     if (not prompt.is_file()
             or not prompt_content_edit_policy_matches(prompt, _ins_ok, _del_ok,
                                                       _prefer_ok, _rem_ok)):
@@ -6879,7 +6888,7 @@ def materialize_integrate(ctx: Ctx, r: int, k: int) -> dict:
                        other_ids=other_ids, pool_ids=pool, produces=vid,
                        field_ids=other_ids, discovery_ids=list(disc["ids"]))
     _policy_rec = content_edit_policy_record(ctx, _ins_ok, _del_ok, _prefer_ok, _rem_ok,
-                                             accept_in_place_rewrite(ctx))
+                                             _accept_ok)
     if _policy_rec is None:
         rec.pop("content_edit_policy", None)
     else:
