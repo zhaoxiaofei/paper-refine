@@ -518,7 +518,8 @@ def _reason_denies_movement(reason: str) -> bool:
         r"record(?:s|ed)?|match(?:es|ed)?|name(?:s|d)?|list(?:s|ed)?|"
         r"suppl(?:y|ies|ied)|repeat(?:s|ed)?|remains?|reads?|stays?|"
         r"restat\w*|report\w*|unchanged|intact|verbatim)\b")
-    _negation = re.compile(r"(?i)\b" + negations + r"\b|\bnot\s+(?:only|just)\b")
+    _negation = re.compile(
+        r"(?i)(?<![\w-])" + negations + r"(?![\w-])|\bnot\s+(?:only|just)\b")
     if any(_survival.search(c) and not _negation.search(c) for c in clauses):
         return False
     for clause in clauses:
@@ -527,7 +528,7 @@ def _reason_denies_movement(reason: str) -> bool:
             continue
         if postposed.search(clause):
             return True
-        neg = re.search(r"(?i)\b" + negations + r"\b", clause)
+        neg = re.search(r"(?i)(?<![\w-])" + negations + r"(?![\w-])", clause)
         verb = re.search(r"(?i)\b" + verbs + r"\b", clause)
         if neg and verb and neg.start() < verb.start():
             return True

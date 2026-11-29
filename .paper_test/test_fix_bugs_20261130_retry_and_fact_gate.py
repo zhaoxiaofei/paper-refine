@@ -123,6 +123,9 @@ def test_abbreviated_labels_are_not_facts() -> None:
               pp._fact_number_is_display_marker(label, match))
     check("a bare measurement is still a fact",
           not pp._fact_number_is_display_marker("we used 3 mice", re.search(r"\d", "we used 3 mice")))
+    check("a label with a hyphenated suffix is still a label",
+          pp._fact_pair_values("Fig. 3-mer") == ([], []),
+          str(pp._fact_pair_values("Fig. 3-mer")))
     note = "(Supplementary Note 1)"
     check("Supplementary Note 1 is a display marker",
           pp._fact_number_is_display_marker(note, re.search(r"\d", note)))

@@ -4838,7 +4838,9 @@ file/line/table/identifier that decides it, re-runnable by another session), the
 repair to apply) and the EVIDENCE (what you re-read or re-ran to prove the row). `wrong` and
 `correct` are LITERAL text, not a description: `wrong` quotes the shortest verbatim fragment of the
 named file that contains the change, with its own characters and spacing; `correct` is the exact
-replacement text to write there (it need not already appear in the file). Put the location in
+replacement text to write there (it need not already appear in the file). `correct` must also be
+FORMAT-CLEAN in its sentence: do not insert a parenthetical inside one that is already open
+(FMT-T8b); use a comma appositive or a separate sentence. Put the location in
 `location` and the reasoning in `basis`/`edit`. A `wrong` that carries a line number, a parenthetical,
 several separated quotes or an ellipsis is not the text the bounded repair can find or apply, so the
 repair fails on it. A PURE
@@ -4961,7 +4963,10 @@ Then: update `revised/CHANGELOG.md`, `revised/REVISION_REPORT.md`, the stage's h
 (`revised/MANUAL_STEPS.md`, or `revised/README-AUTHOR-TO-COMPLETE.md` under the readme policy) and
 keep `revised/revision_report.json` valid (it must still name every frozen finding id), so the
 change, the replaced value and the manual item (if any) are recorded consistently. This is ONE pass:
-do not repair anything the plan does not name, and do not add new findings. If a confirmed repair
+do not repair anything the plan does not name, and do not add new findings. If the literal `correct`
+fragment would introduce a new finding-tier format defect (for example nested parentheses, FMT-T8b),
+apply a format-clean paraphrase of the plan's `correct` that preserves every word of the correction,
+and quote the APPLIED text in the ledger exactly: the plan's values, not its punctuation, bind. If a confirmed repair
 cannot be made honestly, record that row as `rejected` with reason `unable — <what the author must
 check>` and leave the text as it is.
 TOKEN RENAMES ARE BOOKKEEPING, NOT A REPAIR. If your edits change the content-derived 7-hex
@@ -4970,6 +4975,11 @@ document filename (and to its `.tracking-*`/`.logging-*` auxiliaries) after the 
 document: the applied-change audit pairs the old and new names by the token-less document
 identity, but a stale duplicate, a renamed non-token file, or a rename that carries a different
 document still fails. Never use a rename to add, remove or substitute a document.
+Applying the token is FILENAME-ONLY. Do not rewrite a document's content to follow the new names:
+`\\input{}`/`\\addbibresource{}`/`\\includegraphics{}` cross-references, a tracking auxiliary's body and
+any other in-file reference are CONTENT, and a content change outside a confirmed row fails the
+applied-change audit. If applying the token would require such a rewrite, leave the token unchanged;
+the mismatch is a warning, not a failure.
 E-MAIL ADDRESSES AND OTHER EXTERNALLY-ASSIGNED IDENTIFIERS ARE FACTS (D9/D10): a plan row that
 changes an e-mail, DOI, accession, ORCID, UUID/UID, git commit, funding/grant number,
 registry/protocol/version ID or domain-specific identifier is applicable only when the exact

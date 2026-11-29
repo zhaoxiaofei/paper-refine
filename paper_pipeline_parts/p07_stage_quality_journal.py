@@ -8004,6 +8004,12 @@ def _fact_pair_values(text):
             # The `10.9999` prefix of a DOI is part of the identifier, not a
             # second fact: reporting it twice inflated the message (F004).
             continue
+        if _fact_number_is_display_marker(text, match):
+            # A display label (`Figure 12`, `Table 2`, `Fig. 3-mer`) or a
+            # bracketed citation/list marker (`[1]`, `[^12]`) is never a fact.
+            # This precedes the compound branch so a label's hyphenated suffix
+            # (`Fig. 3-mer`) is not read as an entity.
+            continue
         compound = re.match(r"-([A-Za-z][A-Za-z0-9]*)", text[match.end():])
         if compound and not _fact_survival_canonical_unit(compound.group(1)):
             # A hyphenated UNIT is the spaced measurement ("5-mg" == "5 mg"):
@@ -8013,10 +8019,6 @@ def _fact_pair_values(text):
             # compound is still reported.
             token = raw + compound.group(0)
             idents.append((_fact_survival_key(token), token))
-            continue
-        if _fact_number_is_display_marker(text, match):
-            # A display label (`Figure 12`, `Table 2`) or a bracketed
-            # citation/list marker (`[1]`, `[^12]`) is never a fact.
             continue
         if ndig < _FACT_SURVIVAL_MIN_DIGITS and _fact_single_digit_is_marker(
                 text, match):

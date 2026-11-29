@@ -7705,6 +7705,13 @@ def materialize_revision_repair(ctx: Ctx, r: int, j: int) -> dict:
     parent = _chain_parent_rec(ctx, r, j)
     sb = _chain_sandbox(ctx, rid_revision_audit(r, j), rid,
                         "the bounded repair consumes the revision audit's plan")
+    # `_chain_sandbox` copies the predecessor's TREE; the M30 identity pin is a
+    # sibling file. The repair inherits the ledger but not its reference, and
+    # its postcheck fails closed on the missing pin once the applied-change
+    # audit passes. Clone the revise stage's pin to this sandbox's own name.
+    _parent_sb = ctx.sandbox_of(parent) if parent else None
+    if _parent_sb is not None:
+        clone_m30_seed_pin(_parent_sb, sb)
     pre = sb / "revised_prerepair"
     rmtree_force(pre)
     shutil.copytree(sb / REVISED_DIR, pre, symlinks=True)
@@ -7744,6 +7751,13 @@ def materialize_repair_verify(ctx: Ctx, r: int, j: int) -> dict:
     ctx.save_state()
     sb = _chain_sandbox(ctx, rid_revision_repair(r, j), rid,
                         "the independent verification consumes the repaired package")
+    # The verify step inherits the repaired M30 ledger too; give it its own
+    # identity pin so its postcheck does not fail closed on a sibling file a
+    # tree copy cannot carry.
+    _repair_rec = ctx.run(rid_revision_repair(r, j))
+    _repair_sb = ctx.sandbox_of(_repair_rec) if _repair_rec else None
+    if _repair_sb is not None:
+        clone_m30_seed_pin(_repair_sb, sb)
     rows = _revision_plan_rows(sb, package_dir=REPAIR_POST_DIR) or []
     write_text_atomic(sb / PROMPT_FILE,
                       revision_verify_prompt(sb, rid, r, len(rows),

@@ -3490,6 +3490,99 @@ def _repair_occurrences(hay: str, needle: str) -> list:
         start = i + 1
 
 
+def _repair_plan_core(wrong: str, correct: str) -> tuple:
+    """The MINIMAL changed parts of a plan's `wrong`/`correct` pair.
+
+    A plan row quotes enough context to locate the edit; the contract binds the
+    CHANGE, not the common sentence around it. A ledger quote that covers the
+    edited fragment (the shortest verbatim span, as the repair prompt asks)
+    must not be rejected because it omits the plan's surrounding words. Returns
+    the common-prefix/suffix-trimmed middles; either may be empty (a pure
+    insertion or deletion).
+    """
+    w = str(wrong or "")
+    c = str(correct or "")
+    if w == c:
+        return "", ""
+    lo = 0
+    n = min(len(w), len(c))
+    while lo < n and w[lo] == c[lo]:
+        lo += 1
+    # Do not cut a word in half: the cores are matched as whole words. An
+    # insertion/deletion has consumed one side, so its boundary is already the
+    # insertion point and must not back up over the anchor.
+    if lo < len(w) and lo < len(c):
+        while lo > 0 and (w[lo - 1].isalnum() or c[lo - 1].isalnum()):
+            lo -= 1
+    hi = 0
+    max_hi = n - lo
+    while hi < max_hi and w[len(w) - 1 - hi] == c[len(c) - 1 - hi]:
+        hi += 1
+    if hi and hi < len(w) and hi < len(c):
+        while hi > 0 and (w[len(w) - hi].isalnum()
+                          or c[len(c) - hi].isalnum()):
+            hi -= 1
+    return w[lo:len(w) - hi], c[lo:len(c) - hi]
+
+
+def _repair_word_key(text: str) -> list:
+    return re.findall(r"[a-z0-9]+", str(text or "").lower())
+
+
+def _repair_words_contain(haystack: str, needle: str) -> bool:
+    """Is `needle`'s word sequence present in `haystack`, punctuation-blind?
+
+    A format-clean paraphrase of a plan's correction changes commas and
+    parentheses, not the payload words: the plan's `(not one of ...)` becomes
+    `, a metric that is not one of ...` when applying it literally would nest
+    parentheses (FMT-T8b). Binding the words keeps every value the plan names
+    while allowing the repair to satisfy the format ruler.
+    """
+    hw = _repair_word_key(haystack)
+    nw = _repair_word_key(needle)
+    if not nw:
+        return True
+    if not hw:
+        return False
+    for i in range(len(hw) - len(nw) + 1):
+        if hw[i:i + len(nw)] == nw:
+            return True
+    return False
+
+
+def _repair_word_span_index(text: str, needle: str, start: int, end: int):
+    """Index in `text[start:end]` of `needle`'s word sequence, or None."""
+    words = _repair_word_key(needle)
+    if not words:
+        return start
+    pat = re.compile(r"(?<![A-Za-z0-9])" + r"[^A-Za-z0-9]+".join(
+        re.escape(word) for word in words) + r"(?![A-Za-z0-9])", re.I)
+    match = pat.search(text, max(0, start), min(len(text), end))
+    return match.start() if match else None
+
+
+def _repair_plan_quote_problem(before_q: str, after_q: str, wrong: str,
+                               correct: str):
+    """Which side of the ledger fails to cover the plan's CHANGE, or None.
+
+    `before_q`/`after_q` are the ledger's quotes (normalized); `wrong`/
+    `correct` are the plan's values. Only the changed middle is required: the
+    ledger is documented to quote the applied text, which is normally shorter
+    than the plan's locating sentence. Punctuation is ignored so a format-clean
+    paraphrase still records the plan's words.
+    """
+    w_core, c_core = _repair_plan_core(wrong, correct)
+    # The literal test keeps case/punctuation-only corrections (a value is a
+    # value), and the word test accepts the format-clean paraphrase.
+    if w_core and w_core not in before_q \
+            and not _repair_words_contain(before_q, w_core):
+        return "before"
+    if c_core and c_core not in after_q \
+            and not _repair_words_contain(after_q, c_core):
+        return "after"
+    return None
+
+
 def _repair_binary_parts(path: Path) -> dict:
     """Digest of a DOCX package's non-text parts (media/embedded/opaque).
 
@@ -3662,6 +3755,7 @@ def _repair_plan_pair_spans(pre_n: str, cur_n: str, opcodes, wrong: str,
     the window runs from the first changed position to the mapped END of the
     occurrence (`10`'s trailing `0` can sit in the following equal run).
     """
+    _w_core, c_core = _repair_plan_core(wrong, correct)
     pre_occs = _repair_occurrences(pre_n, wrong)
     spans = []
     for p, p_end in pre_occs:
@@ -3688,14 +3782,35 @@ def _repair_plan_pair_spans(pre_n: str, cur_n: str, opcodes, wrong: str,
             if q_end is None or q_end < q:
                 continue
             idx = cur_n.find(correct, q, q_end)
-            if idx < 0:
+            if idx < 0 and c_core:
+                # The plan's correction may be realized as a punctuation-only
+                # paraphrase (the literal form would introduce FMT-T8b). Bind
+                # the changed words, not the parentheses around them.
+                idx = cur_n.find(c_core, q, q_end)
+            if idx < 0 and c_core:
+                idx = _repair_word_span_index(cur_n, c_core, q, q_end)
+            if idx is None or idx < 0:
                 if changed[0] == "insert" and cur_n.startswith(correct, q):
                     idx = q
-                else:
+                elif c_core:
+                    idx = _repair_word_span_index(
+                        cur_n, c_core, q, min(len(cur_n), q_end + 400))
+                if idx is None or idx < 0:
                     continue
             spans.append((p, p_end, idx))
             continue
         if not cur_n.startswith(correct, q):
+            # A pure insertion whose extension was paraphrased to satisfy the
+            # format ruler: the plan's inserted words must occur right after
+            # the anchor, in the same sentence, not somewhere else in the file.
+            ins = correct[len(wrong):] if correct.startswith(wrong) else ""
+            if ins and c_core:
+                w_start = q + len(wrong)
+                w_end = min(len(cur_n), w_start + 400)
+                if _repair_word_span_index(cur_n, c_core, w_start, w_end) is None:
+                    continue
+                spans.append((p, p_end, q))
+                continue
             continue
         unchanged = cur_n[q:q + len(wrong)] == wrong
         if unchanged and not (correct.startswith(wrong) and len(correct) > len(wrong)):
@@ -3854,6 +3969,13 @@ def _repair_plan_pairs_cover(pre: Path, cur: Path, rel: str, rows: list,
         return None
     opcodes = difflib.SequenceMatcher(None, pre_n, cur_n, autojunk=False).get_opcodes()
     for wrong, correct, location in rows:
+        if not wrong or wrong == correct:
+            # A formatting-only row (italic/bold) has no text pair to bind.
+            # A pure insertion with an empty `wrong` has no anchor either; the
+            # ledger insertion check owns it. A pure DELETION (`correct == ""`)
+            # still has a `wrong` occurrence to anchor, so it stays checked:
+            # skipping it would drop the repeated-occurrence location guard.
+            continue
         spans = _repair_plan_pair_spans(pre_n, cur_n, opcodes, wrong, correct)
         if not spans:
             return True
@@ -3949,6 +4071,46 @@ def repair_plan_literal_problems(sb: Path, rows: list) -> list:
             f"Quote the shortest VERBATIM fragment of the file (the location and the "
             f"reasoning belong in `location`/`basis`/`edit`); a description cannot be found "
             f"or applied by the bounded repair.")
+    return problems
+
+
+def repair_plan_nesting_problems(sb: Path, rows: list) -> list:
+    """Plan rows whose correction introduces nested parentheses (FMT-T8b).
+
+    A correction that wraps a new parenthetical inside an existing one is
+    textually valid but introduces the finding-tier defect, so the repair
+    postcheck rejects the whole package AFTER the edit (and a paraphrase around
+    the check then fails the ledger binding). A document that ALREADY contains
+    a nested pair is not made worse by editing inside it: the postcheck fails a
+    NEW family, not another occurrence. Catch the new family in the plan, where
+    the auditor can re-plan a comma appositive or a separate sentence.
+    """
+    problems = []
+    for row in rows or ():
+        rel = strip_leading_dot_slash(str(row.get("file") or ""))
+        wrong = _repair_norm(row.get("wrong") or "")
+        correct = _repair_norm(row.get("correct") or "")
+        if not rel or not wrong or wrong == correct or _repair_bookkeeping_rel(rel):
+            continue
+        text = _repair_file_text(Path(sb) / REVISED_DIR / rel)
+        if text is None:
+            continue
+        norm = _repair_text_norm(rel, text)
+        start = norm.find(wrong)
+        if start < 0:
+            continue
+        # The postcheck fails a NEW finding-tier FAMILY, and FMT-T8b is
+        # "nested parentheses" (an opening parenthesis inside another pair).
+        # Compare the file-wide pattern, not a local depth: a document that
+        # already contains a nested pair may be edited inside it (the family is
+        # already reported), while a new top-level pair is not nested at all.
+        post_norm = norm[:start] + correct + norm[start + len(wrong):]
+        nested = re.compile(r"\([^()]*\(")
+        if not nested.search(norm) and nested.search(post_norm):
+            problems.append(
+                f"{row.get('id') or '?'} would introduce nested parentheses in {rel} "
+                f"(FMT-T8b); rewrite the correction without nesting "
+                f"(a comma appositive or a separate sentence)")
     return problems
 
 
@@ -4151,13 +4313,23 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
         _after_q = _repair_norm(entry.get("after") or row.get("correct") or "")
         _plan_wrong = _repair_norm(row.get("wrong") or "")
         _plan_correct = _repair_norm(row.get("correct") or "")
-        if _plan_wrong and _plan_wrong not in _before_q:
+        _quote_problem = _repair_plan_quote_problem(
+            _before_q, _after_q, _plan_wrong, _plan_correct)
+        if _quote_problem == "before":
             bad.setdefault(rel, "the confirmed row's `before` quote does not contain the "
-                                "plan's `wrong` text/value")
+                                "plan's `wrong` change")
             continue
-        if _plan_correct and _plan_correct not in _after_q:
+        if _quote_problem == "after":
             bad.setdefault(rel, "the confirmed row's `after` quote does not contain the "
-                                "plan's `correct` value")
+                                "plan's `correct` change")
+            continue
+        if (_plan_wrong and _plan_wrong == _plan_correct
+                and before_view.get(rel) == after.get(rel)):
+            # A formatting-only row has no text pair; require at least the byte
+            # change the formatting edit must produce. Otherwise a repair can
+            # mark an italic/bold row `confirmed` and never touch the file.
+            bad.setdefault(rel, "the formatting-only row is a no-op: the file is "
+                                "byte-identical to the pre-repair copy")
             continue
         if before_view.get(rel) != after.get(rel):
             continue
@@ -4512,6 +4684,7 @@ def revision_audit_result(rec: dict, sb: Path, res: dict, readonly_before: dict,
     """
     rows = _revision_plan_rows(sb)
     _plan_literal = repair_plan_literal_problems(sb, rows or [])
+    _plan_nesting = repair_plan_nesting_problems(sb, rows or [])
     _plan_ids = [str(r.get("id") or "") for r in (rows or []) if isinstance(r, dict)]
     deletion_problems = deletion_audit_problems(
         sb, expected_rows=len(deleted_rows),
@@ -4529,6 +4702,9 @@ def revision_audit_result(rec: dict, sb: Path, res: dict, readonly_before: dict,
     elif _plan_literal:
         audit_rec["error"] = ("the repair plan quotes text the file does not carry: "
                               + _plan_literal[0][:400])
+    elif _plan_nesting:
+        audit_rec["error"] = ("the repair plan's correction would nest parentheses: "
+                              + _plan_nesting[0][:400])
     elif deletion_problems:
         audit_rec["error"] = ("the deletion audit is incomplete: "
                               + deletion_problems[0][:400])
