@@ -242,7 +242,7 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
                         "retry this role on fresh copies of the same inputs"),
                 effect="the parent artifact stays frozen until the independent check passes",
                 attempt=attempt, max_attempts=max_attempts,
-                outcome="exhausted" if exhausted else "retrying",
+                outcome="exhausted" if exhausted else "retried",
             )
             if exhausted:
                 role = "read-only auditor" if stage != "write-repair" else stage

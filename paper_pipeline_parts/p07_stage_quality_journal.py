@@ -7202,7 +7202,7 @@ _FACT_SURVIVAL_IDENT_RE = re.compile(
 # and a `2500 kcal` -> `2500 kJ` rewrite passed with no message (F019) -- while
 # still refusing to read an ordinary word as a unit.
 _FACT_SURVIVAL_UNIT_RE = re.compile(
-    r"^[ \t]*(?P<unit>%|\u2030|\u00b0C|\u00b0F|[A-Za-z\u00b5\u03bc][A-Za-z0-9\u00b5\u03bc]*"
+    r"^[ \t]*-?(?P<unit>%|\u2030|\u00b0C|\u00b0F|[A-Za-z\u00b5\u03bc][A-Za-z0-9\u00b5\u03bc]*"
     r"(?:/[A-Za-z0-9\u00b5\u03bc]+)?)")
 _FACT_SURVIVAL_UNITS = frozenset("""
 % \u2030 \u00b0C \u00b0F
@@ -7214,7 +7214,7 @@ s ms us \u00b5s ns min h hr hrs d day days wk week weeks mo month months yr year
 Pa kPa MPa GPa Hz kHz MHz GHz V mV kV W kW MW A mA uA \u00b5A J kJ MJ
 kcal cal Torr torr mmHg cmH2O bar atm psi
 IU U ppm ppb ppt eq mEq Osm mOsm dB Gy mGy Sv mSv Bq Ci
-Da kDa bp kb Mb Gb nt rpm
+Da kDa bp kb Mb Gb nt rpm fold
 """.split())
 # Equivalent spellings/case of the SAME unit are one measurement (F07/R01):
 # `55 ml` and `55 mL`, `55 hr` and `55 h`, `55 mg` and `55 milligrams` are the
@@ -7453,13 +7453,19 @@ def _fact_survival_value_key(raw, unit: str = "") -> str:
 def _fact_number_is_display_marker(text, match) -> bool:
     """A display/citation LABEL or bracketed number, never a fact.
 
-    `Figure 12`, `Table 2`, `[1]` and `[^12]` number something else; their
-    digits are not measurements, whatever their width.
+    `Figure 12`, `Fig. 3`, `Eq. 5`, `refs. 7,8`, `Note 1`, `[1]` and `[^12]`
+    number something else. The printed abbreviation period is optional: with
+    only the spelled-out form recognised, "Fig. 3" and "refs. 7,8" were read
+    as fact insertions.
     """
     text = str(text or "")
-    before = text[:match.start()].rstrip().lower()
-    if re.search(r"\b(?:fig(?:ure)?|tables?|sections?|eq(?:uation)?s?|"
-                 r"ref(?:erence)?s?|appendix|step|line|panel)\s*$", before):
+    raw_before = text[:match.start()].rstrip()
+    before = raw_before.lower()
+    if re.search(r"\b(?:fig(?:ure)?s?|tables?|sections?|eq(?:uation)?s?|"
+                 r"ref(?:erence)?s?|appendix|step|line|panel)\.?\s*$", before):
+        return True
+    # Capitalised "Note 1" is a label; the verb "we note 3" stays a fact.
+    if re.search(r"\bNotes?\.?\s*$", raw_before):
         return True
     return text[max(0, match.start() - 2):match.start()].endswith(("[", "^"))
 
@@ -7518,6 +7524,10 @@ def _fact_survival_keys(units) -> set:
         text = str(unit.get("text") or "")
         for match in _FACT_SURVIVAL_NUMBER_RE.finditer(text):
             raw = match.group(0)
+            if _fact_number_is_display_marker(text, match):
+                # `Fig. 12` / `Note 1` numbers are labels, not facts: deleting
+                # such a sentence must not report a lost value.
+                continue
             if len(re.sub(r"\D", "", raw)) < _FACT_SURVIVAL_MIN_DIGITS \
                     and not _fact_single_digit_is_fact(text, match):
                 continue
@@ -7541,6 +7551,8 @@ def _fact_survival_lost_tokens(text, surviving_keys, handoff_keys=()) -> list:
     handoff_keys = set(handoff_keys or ())
     for match in _FACT_SURVIVAL_NUMBER_RE.finditer(text):
         raw = match.group(0)
+        if _fact_number_is_display_marker(text, match):
+            continue
         if len(re.sub(r"\D", "", raw)) < _FACT_SURVIVAL_MIN_DIGITS \
                 and not _fact_single_digit_is_fact(text, match):
             continue
@@ -7992,10 +8004,19 @@ def _fact_pair_values(text):
             # The `10.9999` prefix of a DOI is part of the identifier, not a
             # second fact: reporting it twice inflated the message (F004).
             continue
+        compound = re.match(r"-([A-Za-z][A-Za-z0-9]*)", text[match.end():])
+        if compound and not _fact_survival_canonical_unit(compound.group(1)):
+            # A hyphenated UNIT is the spaced measurement ("5-mg" == "5 mg"):
+            # compounding it would report a style edit as a lost value plus an
+            # added identifier. Any other suffix ("9-mer") is one entity token,
+            # so the base-corpus "already stated" rule applies; a genuinely new
+            # compound is still reported.
+            token = raw + compound.group(0)
+            idents.append((_fact_survival_key(token), token))
+            continue
         if _fact_number_is_display_marker(text, match):
-            # A display/citation LABEL number is not a fact, whatever its
-            # width (`Figure 12`, `Table 2`), and neither is a bracketed
-            # citation/list/footnote marker (`[1]`, `[^12]`).
+            # A display label (`Figure 12`, `Table 2`) or a bracketed
+            # citation/list marker (`[1]`, `[^12]`) is never a fact.
             continue
         if ndig < _FACT_SURVIVAL_MIN_DIGITS and _fact_single_digit_is_marker(
                 text, match):
@@ -8009,7 +8030,8 @@ def _fact_pair_values(text):
     return nums, idents
 
 
-def _fact_pair_delta_examples(pairs, handoff_keys=()) -> tuple:
+def _fact_pair_delta_examples(pairs, handoff_keys=(), stated_identifiers=(),
+                              surviving_identifiers=()) -> tuple:
     """(lost, added) values inside MATCHED pairs, corrections excluded.
 
     A value that disappears from a surviving sentence while a DIFFERENT value
@@ -8017,8 +8039,16 @@ def _fact_pair_delta_examples(pairs, handoff_keys=()) -> tuple:
     value that disappears with no replacement is a lost fact (F003), and a value
     that appears with no removal is an insertion (F004). Identifiers follow the
     same rule.
+
+    `stated_identifiers`/`surviving_identifiers` are the identifier keys the
+    base/candidate states SOMEWHERE, not only in this pair: citing an existing
+    URL in one more sentence is not an insertion, and moving one is not a loss
+    (the messages promise exactly that). Bare numbers stay sentence-local --
+    the reference numbers alone would exempt the integers 1-46.
     """
     handoff = set(handoff_keys or ())
+    stated = set(stated_identifiers or ())
+    surviving = set(surviving_identifiers or ())
     lost, added = [], []
     for base, cand in pairs or ():
         bnums, bids = _fact_pair_values(base.get("text"))
@@ -8034,12 +8064,18 @@ def _fact_pair_delta_examples(pairs, handoff_keys=()) -> tuple:
             pair_n = min(len(gone), len(new))
             for key in gone[pair_n:]:
                 printed = bmap[key]
-                if key not in handoff:
-                    lost.append((base, [printed]))
+                if key in handoff:
+                    continue
+                if kind == "ident" and key in surviving:
+                    continue
+                lost.append((base, [printed]))
             for key in new[pair_n:]:
                 printed = cmap[key]
-                if key not in handoff:
-                    added.append((cand, [printed]))
+                if key in handoff:
+                    continue
+                if kind == "ident" and key in stated:
+                    continue
+                added.append((cand, [printed]))
     return lost, added
 
 
@@ -8137,7 +8173,15 @@ def fact_preservation_problems(base_package: Path, candidate_package: Path,
     missing_ids = {id(u) for u in missing}
     pairs = [(b, c) for b, c in _match_content_unit_pairs(base_units, cand_units)[2]
              if id(b) not in missing_ids]
-    pair_lost, pair_added = _fact_pair_delta_examples(pairs, handoff)
+    # Identifier keys each side states ANYWHERE, not just in the paired
+    # sentence (the messages promise "the base did not state" / "no surviving
+    # sentence states").
+    stated_identifiers = {key for u in base_units
+                          for key, _ in _fact_pair_values(u.get("text"))[1]}
+    surviving_identifiers = {key for u in cand_units
+                             for key, _ in _fact_pair_values(u.get("text"))[1]}
+    pair_lost, pair_added = _fact_pair_delta_examples(
+        pairs, handoff, stated_identifiers, surviving_identifiers)
     lost = lost + pair_lost
     # A unit-only change can live in a SURVIVING sentence (the fuzzy matcher
     # pairs "55 mg" with "55 ml"), so check matched units too. Units already in

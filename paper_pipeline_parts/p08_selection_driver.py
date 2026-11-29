@@ -2843,7 +2843,7 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                         "RETRY_ATTEMPT", rid, rec.get("last_error") or "stage attempt failed",
                         action="archive this attempt and retry the phase",
                         effect="the stage must pass a fresh attempt before it is complete",
-                        attempt=spent, max_attempts=max_rounds, outcome="retrying",
+                        attempt=spent, max_attempts=max_rounds, outcome="retried",
                     )
     if not manual:
         for rid in ids:
@@ -5248,7 +5248,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
             "RETRY_ATTEMPT", rid, rec.get("last_error") or "stage attempt failed",
             action="archive the failed attempt and retry after the recorded backoff",
             effect="the stage remains pending until a fresh attempt passes",
-            attempt=spent, max_attempts=max_attempts, outcome="retrying",
+            attempt=spent, max_attempts=max_attempts, outcome="retried",
         )
         print(f"  [retry] {rid}: attempt failed; "
               + (f"waiting {delay:.0f}s before the next one" if delay else

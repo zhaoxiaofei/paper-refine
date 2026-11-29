@@ -2530,7 +2530,7 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
                 "RETRY_ATTEMPT", stage, rec["last_error"],
                 action="retry the template stage against its recorded inputs",
                 effect="the previous attempt is archived and the new output must pass its checks",
-                attempt=n, max_attempts=max_attempts, outcome="retrying",
+                attempt=n, max_attempts=max_attempts, outcome="retried",
             )
             wait_backoff(backoff_delay(base, n, cap), cap, stage, [rid], ctx)
     die(f"{stage}: the template-first stage failed after {max_attempts} attempt(s) -- "
@@ -3100,7 +3100,7 @@ def cmd_add_venue(args) -> None:
                 "RETRY_ATTEMPT", f"{vid} venue author", rec["last_error"],
                 action="preserve the failed staging directory and launch a fresh author",
                 effect="no venue profile has been published from this attempt",
-                attempt=attempt, max_attempts=max_attempts, outcome="retrying",
+                attempt=attempt, max_attempts=max_attempts, outcome="retried",
             )
             wait_backoff(backoff_delay(base, attempt, cap), cap, "add-venue", [rec["id"]])
 
