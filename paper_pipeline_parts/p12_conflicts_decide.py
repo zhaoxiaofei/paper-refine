@@ -7845,6 +7845,12 @@ def revision_repair_failures(rounds_data, ctx=None) -> list:
         summary = revision_repair_record(ctx, rd)
         status = str(summary.get("status") or "")
         reason = str(summary.get("error") or summary.get("skip_reason") or "")
+        if status in ("", "done"):
+            # A successful repair is not a failure. Including it here made a
+            # repaired champion report "the bounded repair FAILED" in the
+            # decision and certification even though its ledger applied every
+            # confirmed row.
+            continue
         if status == "skipped" and "audit plan is empty" in reason \
                 and str(summary.get("audit_status") or "") == "done":
             # The ONE legitimate skip: the audit ran and confirmed nothing to

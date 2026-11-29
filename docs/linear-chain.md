@@ -23,7 +23,13 @@ a{k}  revise          produces a{k}      a candidate as soon as its postcheck pa
   package), its own `attempts/run` retry, its own archive and postcheck.
 * The steps are **optional**: a step that ends without a product is `skipped`
   (recorded, with its error), never a `failed_hard` round blocker. The round
-  still decides on the candidates it has.
+  still decides on the candidates it has. A **failed** step is different from
+  a skipped one: a failed mandatory repair already leaves the round
+  incomplete, so its dependent verification stays **blocked**, not skipped.
+  A later retry that succeeds can therefore still produce and verify `a{k}r`;
+  only a skipped repair closes the post-repair path. Settling the verification
+  as skipped on the first repair failure made the repaired candidate
+  permanently invisible to the judge field (fixed 2026-11-30).
 * `deps_settled` lets integration wait for the chain to *settle* (done/failed/
   skipped) without requiring it to succeed; the produced repaired candidate is
   an extra donor.
@@ -57,7 +63,8 @@ integration donor set (integratable). Run ids: `r<r>_a{k}_audit`,
 
 * `a{k}`: its own postcheck only (the chain is about the other candidate).
 * `a{k}r`: repair done, verification done (with or without warnings), and the
-  repaired package passes the revise package postcheck.
+  repaired package passes the revise package postcheck. A failed repair leaves
+  the verification blocked and the round incomplete; it never admits `a{k}r`.
 * Pruning archives the chain verdict so a later `decide` can replay it.
 
 ## Tests

@@ -249,7 +249,10 @@ certified — that gate is hard; the separate independent verification is adviso
 an AUTHOR WARNING with its reasons, is never a failed attempt (rule 1) and never withholds the
 candidate, and no step loops back into an earlier one. A missing or invalid required audit or repair blocks acceptance of the output that depends on it.
 An optional linear-chain step that exhausts its attempts is recorded as skipped. The round can
-continue with the original revision and other eligible candidates. For audited outputs, an audit report is bound to the digests of the artifact, mandate and
+continue with the original revision and other eligible candidates. A failed **required** repair is
+different: it leaves the round incomplete and keeps its dependent verification blocked, not
+skipped, so a later successful retry can still produce and verify `a{k}r`; only a skipped repair
+closes the post-repair path. For audited outputs, an audit report is bound to the digests of the artifact, mandate and
 evidence it checked. Conformance acceptance also binds the source package and the destination
 journal rules, so changing either requires a new conformance stage. A valid registered early stop
 still owes journal finalization and its audited response where the mode requires one. Bounded repair

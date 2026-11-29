@@ -90,7 +90,9 @@ still has its own sandbox, attempts and postcheck.
 * **One retry contract for every stage.** Default `--retries 2` = at most three attempts per stage
   per invocation (two retries), exponential backoff, budget per invocation (`stage_attempts` keeps
   the lifetime history). Preserve failed trials in `runs/<id>_try<N>_failed/` on rebuild.
-  An exhausted optional chain step settles as skipped. An exhausted required stage leaves the
+  An exhausted optional chain step settles as skipped. An optional step whose required upstream
+  FAILED stays blocked, not skipped: the upstream is still retryable, and only a skipped upstream
+  forecloses its product. An exhausted required stage leaves the
   round incomplete (exit 3) unless an automatic run with `--tolerate-fail` can adopt a usable
   trial. Adoption yields a provisional result. A completed linear verification can report author
   warnings without spending a retry.

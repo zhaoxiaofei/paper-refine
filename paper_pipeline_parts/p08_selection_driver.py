@@ -5224,8 +5224,10 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
 
     def deps_ok(e) -> bool:
         if not all((ctx.run(d) or {}).get("status") == "done" for d in e["deps"]):
-            # An OPTIONAL step whose upstream chain step failed/skipped never
-            # runs; prepare() settles it as skipped instead of blocked.
+            # An OPTIONAL step whose upstream chain step was SKIPPED never runs;
+            # prepare() settles it as skipped instead of blocked. A FAILED
+            # upstream is different: it is retryable, so prepare() leaves the
+            # dependent blocked and the post-repair path open (see below).
             return bool(e.get("optional")) and all(
                 (ctx.run(d) or {}).get("status") in ("done", "skipped", "failed")
                 for d in e["deps"])
@@ -5272,8 +5274,19 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
             return "skipped"
         if e.get("optional") and not all(
                 (ctx.run(d) or {}).get("status") == "done" for d in e["deps"]):
-            # An upstream chain step ended without a product: this step is
-            # skipped, not failed, and the round proceeds on the un-repaired arm.
+            if any((ctx.run(d) or {}).get("status") == "failed" for d in e["deps"]):
+                # A failed upstream is retryable, not a final "no product".
+                # Keep the optional step OPEN: the mandatory upstream failure
+                # already leaves the round incomplete, and a later retry that
+                # succeeds must still be able to produce and verify the
+                # candidate. Settling this step as skipped here permanently
+                # hides the post-repair candidate (2026-11-30: a repair that
+                # failed on attempt 3 and succeeded on the next invocation's
+                # attempt 4 left its a{k}r out of the judge field).
+                return "blocked"
+            # An upstream chain step was SKIPPED: no product can appear, so
+            # this step is skipped too and the round proceeds on the
+            # un-repaired arm.
             rec = ctx.run(rid) or ctx.register(rid, e["kind"], r, f"runs/{rid}",
                                                produces=e.get("vid"))
             rec["status"] = "skipped"

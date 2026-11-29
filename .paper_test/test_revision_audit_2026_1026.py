@@ -289,6 +289,9 @@ def test_verify_warns_without_looping():
     check("the repair ran exactly once",
           _run_rec(root, "r1_a2r_repair").get("status") == "done")
     d = run(["decide", "--root", str(root)])
+    check("a successful repair is not reported as FAILED",
+          "the bounded repair FAILED" not in ((d.stdout or "") + (d.stderr or "")),
+          (d.stdout or d.stderr)[-400:])
     report = root / "reports" / "REVISION_VERIFY_WARNINGS.md"
     check("decide writes the author warning report", report.is_file(),
           (d.stdout or d.stderr)[-300:])
@@ -335,20 +338,24 @@ def test_failed_audit_is_skipped():
     check("the revise arm was never re-run", _run_rec(root, "r1_a2_revise").get("status") == "done")
 
 
-def test_failed_repair_is_skipped_and_reported():
-    print("\n== a failed repair FAILS the round and is recorded (rule 13) ==")
+def test_failed_repair_keeps_verification_open():
+    print("\n== a failed repair keeps the post-repair path open (rule 13) ==")
     tmp = scratch("rev_audit_repair_fail_")
     src = make_source(tmp)
     root = tmp / "root"
-    wrapper = tmp / "stub_fail_repair.py"
+    sentinel = tmp / "repair_failed_once"
+    wrapper = tmp / "stub_fail_repair_once.py"
     wrapper.write_text(
-        "import sys\n"
+        "import sys, pathlib\n"
         f"sys.path.insert(0, {str(WS / '.paper_test')!r})\n"
         "import stub_agent\n"
         "prompt = sys.stdin.read()\n"
+        f"sentinel = pathlib.Path({str(sentinel)!r})\n"
         # A TRUE failure: exit BEFORE writing the ledger/edits (a complete
-        # ledger is re-verified, not failed).
-        "if 'BOUNDED REPAIR' in prompt:\n"
+        # ledger is re-verified, not failed). Fail only ONCE, so the next
+        # invocation's retry can produce the repaired candidate.
+        "if 'BOUNDED REPAIR' in prompt and not sentinel.exists():\n"
+        "    sentinel.write_text('1')\n"
         "    sys.exit(1)\n"
         "sys.exit(stub_agent.main(prompt))\n", encoding="utf-8")
     r = run(["setup", "--source", str(src), "--root", str(root), "--rounds", "1",
@@ -364,8 +371,25 @@ def test_failed_repair_is_skipped_and_reported():
           str(repair.get("status")))
     check("the repair's error is kept", bool(repair.get("last_error")),
           str(repair.get("last_error")))
-    check("the verification is skipped", _run_rec(root, "r1_a2r_verify").get("status") == "skipped")
+    verify = _run_rec(root, "r1_a2r_verify")
+    check("the verification is NOT settled as skipped",
+          verify.get("status") not in ("skipped", "done"), str(verify.get("status")))
+    check("the verification was not started", not verify.get("attempts"))
     check("the revise arm was never re-run", _run_rec(root, "r1_a2_revise").get("status") == "done")
+
+    # The next invocation retries the failed repair (the wrapper now succeeds),
+    # and the still-open verification must run and put a2r on the panel.
+    r = run(["run", "--root", str(root), "--retries", "0",
+             "--agent-cmd", json.dumps([sys.executable, str(wrapper)])],
+            env={"PAPER_STUB_REVISION_AUDIT_ROWS": "1"})
+    check("the retry finishes the round", r.returncode == 0,
+          (r.stdout or r.stderr)[-400:])
+    verify = _run_rec(root, "r1_a2r_verify")
+    check("the verification ran after the repair succeeded",
+          verify.get("status") == "done", str(verify.get("status")))
+    field = (json.loads((root / "state.json").read_text(encoding="utf-8"))
+             ["rounds"]["1"].get("field") or [])
+    check("the repaired candidate entered the judge field", "a2r" in field, str(field))
 
 
 def cleanup():
@@ -382,7 +406,7 @@ def main() -> int:
         test_one_row_repair()
         test_verify_warns_without_looping()
         test_failed_audit_is_skipped()
-        test_failed_repair_is_skipped_and_reported()
+        test_failed_repair_keeps_verification_open()
     finally:
         cleanup()
     print()
