@@ -14,6 +14,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -172,10 +173,25 @@ def test_operational_contract():
           "is binding" in flat_readme and "must be respected" in flat_readme
           and "violation of any such rule is a" in flat_readme
           and "bug" in flat_readme)
-    agents = (WS / "AGENTS.md").read_text(encoding="utf-8")
-    flat_agents = " ".join(agents.split())
+    guide = (WS / "AGENTS.md").read_text(encoding="utf-8")
     check("AGENTS.md says a rule violation is a bug",
-          "violation of any rule is a bug" in flat_agents)
+          "violation of any rule is a bug" in " ".join(guide.split()))
+    check("AGENTS.md fits within the default Codex project instruction budget",
+          len(guide.encode("utf-8")) <= 32_768)
+    policy_paths = re.findall(r"\]\((docs/agent-policy/[^)\s]+\.md)\)", guide)
+    check("AGENTS.md links the policy files in precedence order",
+          policy_paths == [
+              "docs/agent-policy/roles-and-audits.md",
+              "docs/agent-policy/evidence-and-selection.md",
+              "docs/agent-policy/coverage-and-delivery.md",
+              "docs/agent-policy/runtime-and-profiles.md",
+              "docs/agent-policy/diagnostics-and-recovery.md",
+          ])
+    agents = "\n".join((WS / path).read_text(encoding="utf-8") for path in policy_paths)
+    flat_agents = " ".join(agents.split())
+    check("every numbered policy rule appears once, in precedence order",
+          re.findall(r"^Rule (\d+[A-C]?)\.", agents, re.MULTILINE)
+          == ["1", "1A", "1B", "1C", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"])
     check("AGENTS.md requires setup to freeze every runtime file into --root",
           "A root runs a frozen copy" in flat_agents
           and "must copy every maintained-checkout runtime asset the running project "

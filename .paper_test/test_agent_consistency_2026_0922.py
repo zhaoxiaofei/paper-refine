@@ -474,10 +474,10 @@ def test_residual_gating_split():
 def test_detection_repair_separation():
     print()
     print("== detection and repair are separate; consumers re-verify before editing ==")
-    agents = (WS / "AGENTS.md").read_text(encoding="utf-8")
+    roles = (WS / "docs/agent-policy/roles-and-audits.md").read_text(encoding="utf-8")
     for phrase in ("Rule 1A", "Rule 1B", "finding-generating", "finding-consuming",
                    "caller-supplied candidate source", "independently re-verifies"):
-        check(f"AGENTS.md carries {phrase!r}", phrase in agents)
+        check(f"the session role policy carries {phrase!r}", phrase in roles)
     P = prompts()
     probe = nb.cold_start_review_prompt(Path("/tmp/x"), "r1_cold_start_review", 1)
     repair = nb.revision_repair_prompt(Path("/tmp/x"), "r1_repair", 1, 1)

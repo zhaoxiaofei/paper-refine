@@ -623,7 +623,9 @@ def test_docs_name_the_published_directory():
     # exist. The sibling status file (`final_clean_version.readme.md`) and the
     # suffixed name itself are not matches -- the token needs the trailing `/`.
     stale = []
-    for rel in ("README.md", "AGENTS.md", ".paper_test/README.md"):
+    docs = ["README.md", "AGENTS.md", ".paper_test/README.md"]
+    docs.extend(p.relative_to(WS) for p in sorted((WS / "docs/agent-policy").glob("*.md")))
+    for rel in docs:
         for i, line in enumerate((WS / rel).read_text(encoding="utf-8").splitlines(), 1):
             if "final_clean_version/" in line:
                 stale.append(f"{rel}:{i}: {line.strip()[:100]}")

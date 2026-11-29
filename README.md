@@ -47,9 +47,9 @@ profile. Running it needs Python 3.9+ and no third-party packages.
 | understand the review / audit / ranking internals | *The auditor*, *The GUIDED review*, *One defect vocabulary* |
 | change the code | *Repository layout*, *Tests*, and **[AGENTS.md](AGENTS.md)** |
 
-**Contributors: [`AGENTS.md`](AGENTS.md) is binding.** Every rule in it applies to the code,
-prompts, tests, documentation and operator-facing behaviour, and a violation is a bug, not an
-acceptable trade-off. The two invariants most often missed — the frozen root, and the
+**Contributors: [`AGENTS.md`](AGENTS.md) and the policies it links are binding.** Every rule
+applies to the code, prompts, tests, documentation and operator-facing behaviour. A violation
+is a bug. The two invariants most often missed — the frozen root, and the
 separation of finding generation from repair — are summarized under
 *How this repository is governed* at the end.
 
@@ -3783,7 +3783,8 @@ its four integration runs never started.
 | `paper_docx_format_parts/` | the formatter's implementation (core XML/field primitives, text rules, layout/edit rules, report + CLI) — every file is under 10,000 lines |
 | `paper_redlines_adapter.py` | tracked-changes bridge (`python-redlines[docxodus]`) |
 | `paper_qwen_agent.py` / `paper_dots_agent.py` / `paper_model_agent.py` | provider adapters behind `--agent-model` (`qwen38-27b` / `dots3-note-preview`); all are frozen into a root by `setup` and carried by `sync-code` |
-| `AGENTS.md` | the agent-facing contract (rules the sessions and reviewers are held to) |
+| `AGENTS.md` | the agent guide, with binding invariants, policy links, and verification commands |
+| `docs/agent-policy/` | the detailed rules for roles, evidence, selection, delivery, runtime assets, and recovery |
 | `revision_history/` | the dated working records — audit findings, revision plans, validation ledgers and the history log; repository bookkeeping, never submitted |
 | `revision_history/REMAINING_ISSUES_TRIAGE_2026-1009.md` | the 2026-10-09 human triage of the two audited final packages |
 | `revision_history/ZOTERO_REFRESH_FORENSICS_2026-1009.md` | the 2026-10-09 Zotero live-field forensics that M36/FMT-Z grew from |
@@ -3968,9 +3969,9 @@ can hit:
 
 ## How this repository is governed
 
-**`AGENTS.md` is binding.** Every rule in [AGENTS.md](AGENTS.md) must be respected by
-the code, prompts, tests, documentation and operator-facing behavior. Any violation of any
-such rule is a **bug**, not an acceptable trade-off. In particular, `setup` freezes the
+**`AGENTS.md` is binding.** Every rule in the [agent guide](AGENTS.md) and its linked
+policies must be respected by the code, prompts, tests, documentation and operator-facing
+behavior. Any violation of any such rule is a **bug**. In particular, `setup` freezes the
 pipeline, its parts, companion modules, venue profiles and every other relevant runtime asset
 into the `--root` tree; after that, changing the maintained checkout must not change what the
 root executes or reads.
@@ -3982,10 +3983,8 @@ edit the target; the reviser, bounded repair and integrator consume findings (an
 integration, the caller-supplied read-only donor candidate source) and must re-verify every
 input item, record a `confirmed`/`rejected` verdict with its evidence, and edit only the
 confirmed items. An integration's `DIFF_LEDGER.md` carries a `revalidated` column; a
-`port`/`synthesize` row without `revalidated: confirmed` fails the stage. See AGENTS.md
-Rules 1A and 1B.
-
-The full rule set is [AGENTS.md](AGENTS.md); it binds every code, prompt, test and
-documentation change in this tree.
+`port`/`synthesize` row without `revalidated: confirmed` fails the stage. See
+[Rule 1A](docs/agent-policy/roles-and-audits.md#rule-1a) and
+[Rule 1B](docs/agent-policy/roles-and-audits.md#rule-1b).
 
 Workflow diagrams for all seven modes, with editable sources and vector PDF/SVG exports, are in [figures/workflows](figures/workflows/README.md). Implementation findings and validation are recorded in [the workflow audit change report](revision_history/2026-11-25-mandatory-write-audits.md).

@@ -29,7 +29,7 @@ def load(name: str, rel: str):
 
 
 pp = load("fixbugs1105w2_pp", "paper_pipeline.py")
-AGENTS = WS / "AGENTS.md"
+EVIDENCE_POLICY = WS / "docs/agent-policy/evidence-and-selection.md"
 RULES = WS / "paper-skills/paper-revise/references/edit_rules.md"
 ADDRESS = WS / "paper-skills/prompts/adress_issues.prompt.md"
 
@@ -149,7 +149,7 @@ def test_pr151_012_prior_audit_dispositions():
 # ---------------------------------------------------------------- PR151-024
 def test_pr151_024_provisional_champion():
     print("\n== PR151-024: the auto-promotion exception is written down ==")
-    rule5 = AGENTS.read_text(encoding="utf-8").split("Rule 5.")[1].split("Rule 6.")[0]
+    rule5 = EVIDENCE_POLICY.read_text(encoding="utf-8").split("Rule 5.")[1].split("Rule 6.")[0]
     check("PR151-024 AGENTS rule 5 names the operator override",
           "--champion-select" in rule5 and "provisional" in rule5, rule5[:200])
     check("PR151-024 the exception is labelled, not certified",

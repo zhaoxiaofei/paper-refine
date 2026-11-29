@@ -272,9 +272,9 @@ def test_docs():
     check("C46 the repository-layout table names env/ and the test-env scripts",
           "| `env/` |" in readme and "create-test-env.sh" in readme
           and "export-test-env.sh" in readme)
-    agents = (WS / "AGENTS.md").read_text(encoding="utf-8")
+    roles = (WS / "docs/agent-policy/roles-and-audits.md").read_text(encoding="utf-8")
     check("C48 both refusal lists name the review-feedback revision modes",
-          "transfer`, `resubmit`, `llm" in readme and "transfer`, `resubmit`, `llm" in agents)
+          "transfer`, `resubmit`, `llm" in readme and "transfer`, `resubmit`, `llm" in roles)
     check("C51 the cold-start table states the N=0 rule",
           "--revises 0` plans no review" in readme)
 
