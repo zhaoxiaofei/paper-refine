@@ -5834,31 +5834,13 @@ def _safe_restore_copy(src: Path, dest: Path, root: Path) -> None:
 
     # A random O_EXCL|O_NOFOLLOW sibling: the old fixed
     # `.{name}.restore-{pid}-{time_ns}` name could be predicted and a symlink
-    # planted there, which copy2 then followed outside the sandbox.
-    #
-    # The atomic replace needs the write bit on the PARENT, not on `dest` (the
-    # replace swaps the inode in), so a destination inside a READ-ONLY evidence
-    # area (raw_data/, *_review_feedback/) works once the parent is writable.
-    # The recovery layer used to chmod `dest` to 0o644 instead: that neither
-    # enables the replace nor is undone when the replace fails, so it could
-    # leave an EVIDENCE file writable. Grant the parent's write bit for the
-    # replace only; `_atomic_write_bytes(mode=...)` re-applies the base copy's
-    # own mode, and the parent's mode goes back in the `finally`.
-    parent_mode = None
-    try:
-        pmode = stat.S_IMODE(os.lstat(dest.parent).st_mode)
-        if not pmode & 0o200:
-            os.chmod(dest.parent, pmode | 0o700)
-            parent_mode = pmode
-    except OSError:
-        parent_mode = None
-    try:
+    # planted there, which copy2 then followed outside the sandbox. The replace
+    # needs the PARENT's write bit, never a chmod of `dest` (which does not
+    # enable it and could leave an evidence file writable): see
+    # `writable_parent_for_replace`, and `mode=` re-applies the base copy's mode.
+    with writable_parent_for_replace(dest):
         _atomic_write_bytes(tmp_path_for(dest), dest, _copy, binary=True,
                             mode=src_mode)
-    finally:
-        if parent_mode is not None:
-            with contextlib.suppress(OSError):
-                os.chmod(dest.parent, parent_mode)
 
 
 def enforce_readonly_raw_data(ctx: Ctx, cand_dir: Path, warns: list) -> dict:

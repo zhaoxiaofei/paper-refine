@@ -2304,6 +2304,33 @@ def _copy2_over_readonly(srcp, dstp, *, follow_symlinks=True):
     return shutil.copy2(srcp, dstp, follow_symlinks=follow_symlinks)
 
 
+@contextlib.contextmanager
+def writable_parent_for_replace(dest: Path):
+    """Give `dest`'s parent the write bit an ATOMIC REPLACE needs, then restore it.
+
+    `os.replace(tmp, dest)` needs the write bit on the PARENT, not on `dest`
+    (the replace swaps the inode in). A destination inside a READ-ONLY evidence
+    area (`raw_data/`, `*_review_feedback/`) is exactly that case; chmodding
+    `dest` to 0o644 instead neither enables the replace nor is undone when it
+    fails, so it could leave an evidence file writable (2026-11-29).
+    """
+    parent = Path(dest).parent
+    mode = None
+    try:
+        pmode = stat.S_IMODE(os.lstat(parent).st_mode)
+        if not pmode & 0o200:
+            os.chmod(parent, pmode | 0o700)
+            mode = pmode
+    except OSError:
+        mode = None
+    try:
+        yield
+    finally:
+        if mode is not None:
+            with contextlib.suppress(OSError):
+                os.chmod(parent, mode)
+
+
 def copy_into(src: Path, dst: Path, exclude_top=(), skip_aux: bool = False,
               strip_bookkeeping: bool = False, normalize_mtime: bool = False,
               root: Path = None, exclude_top_only=()) -> None:
