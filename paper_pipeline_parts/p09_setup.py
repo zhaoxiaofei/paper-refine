@@ -2437,6 +2437,76 @@ def _record_template_stage(ctx: Ctx, sb: Path, agent: str) -> dict:
     return ctx.state["template_stage"]
 
 
+def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, accept):
+    """Run one template-first session under rule 13's ONE retry contract.
+
+    `build(prior_failure) -> Path` must stage a FRESH sandbox whose prompt carries
+    the previous attempt's failure (rule 13: every retry is handed the failure;
+    this stage used to get a single attempt). `accept(sb, res, rec)` returns
+    `(ok, errors)` from the code-side acceptance. A failed attempt is archived to
+    `runs/<id>_try<N>_failed/` BEFORE the rebuild reuses the path, and nothing
+    inside it is deleted; the run is a registered stage, so `retry --run` resets
+    it and every attempt lands in `stage_attempts` / `attempts_log`.
+
+    On exhaustion the stage FAILS (the same rule the round scheduler applies): a
+    template-first session that produced nothing usable is never reported as a
+    skipped or passing stage.
+    """
+    rid = TEMPLATE_REWRITE_DIRNAME
+    rec = ctx.register(rid, "template-rewrite", 0, rid, stage="template-rewrite")
+    max_attempts = max(1, int(getattr(args, "retries", DEFAULTS["retries"])) + 1)
+    timeout = _timeout_seconds(args, DEFAULTS.get("timeout", 14400))
+    for n in range(1, max_attempts + 1):
+        rec["status"] = "running"
+        # The SAME identity counters every other stage uses: `attempts` numbers the
+        # recorded session since the last reset, `attempts_done` never goes back
+        # (it names the failed-attempt archive, `_try<N>_failed`), and
+        # `stage_attempts` is the cumulative full-launch history.
+        bump_attempt(rec)
+        bump_stage_attempt(rec)
+        if not rec.get("started"):
+            rec["started"] = utcnow()
+        ctx.save_state()
+        prior = prior_failure_block(rec, None) if n > 1 else PRIOR_FAILURE_NONE
+        sb = build(prior)
+        print(f"[{stage}] template-first stage: attempt {n}/{max_attempts}")
+        res = _execute_attempt_in(sb, rec, cmd, timeout)
+        ok, errs = accept(sb, res, rec)
+        if ok:
+            rec["status"] = "done"
+            rec["finished"] = utcnow()
+            rec["last_error"] = None
+            ctx.save_state()
+            return sb, res
+        rec["status"] = "failed"
+        rec["last_error"] = "; ".join(str(e) for e in (errs or []))[:600] \
+            or f"agent rc={res.get('rc')}"
+        ctx.save_state()
+        print(f"[{stage}] attempt {n}/{max_attempts} FAILED: {rec['last_error'][:240]}")
+        if n < max_attempts:
+            try:
+                kept = move_failed_sandbox(ctx, rec)
+            except Exception as exc:                                  # noqa: BLE001
+                # Refuse to rebuild over an attempt we could not archive: the
+                # rebuild would delete the only copy of it (rule 13: nothing
+                # inside a sandbox is removed). Same contract as
+                # `revalidate_round_inputs` / `rebuild_sandbox`.
+                die(f"{stage}: cannot archive the failed attempt ({exc}); it was left "
+                    f"INTACT at {ctx.root / rid} (nothing was deleted) -- repair the "
+                    f"archive failure and retry", code=3)
+            try:
+                shown = Path(kept).relative_to(ctx.root.resolve()).as_posix()
+            except ValueError:                                        # pragma: no cover
+                shown = str(kept)
+            print(f"[{stage}] attempt {n} kept in {shown} "
+                  f"(record session(s) in record.json; its transcript is under "
+                  f"{LOGS_DIRNAME}/)")
+    die(f"{stage}: the template-first stage failed after {max_attempts} attempt(s) -- "
+        + (str(rec.get("last_error") or "no error recorded"))[:400]
+        + f"; earlier attempts are archived under runs/{rid}_try<N>_failed/, and the "
+        f"last one is left intact at {ctx.root / rid}", code=3)
+
+
 def _ensure_template_stage_for_run(ctx: Ctx, args, *, agent_command=None,
                                    agent_label=None) -> bool:
     """TRANSFER/INIT MODES: conform the submission to the journal's rules FIRST.
@@ -2539,25 +2609,39 @@ def _ensure_template_stage_for_run(ctx: Ctx, args, *, agent_command=None,
         cmd = resolve_agent_model_cmd(
             _t_h, _t_m, getattr(args, "agent_cmd", None),
             api_key_env="PAPER_AGENT_MODEL_API_KEY")
-    rec = {"id": TEMPLATE_REWRITE_DIRNAME, "kind": "template-rewrite", "status": "running",
-           "sandbox": str(sb), "round": 0}
-    timeout = _timeout_seconds(args, DEFAULTS.get("timeout", 14400))
-    res = _execute_attempt_in(sb, rec, cmd, timeout)
-    print(f"[run] template-first stage: agent {agent} rc={res.get('rc')} in "
-          f"{res.get('dur', 0):.0f}s (log: {res.get('log')})")
-    if res.get("error") or res.get("rc") != 0:
-        die("conform writer/audit failed: " + str(res.get("error") or res.get("rc")))
-    quality_problem = write_quality_problem(sb, "template-rewrite", rec)
-    if quality_problem:
-        die("conform acceptance blocked: " + quality_problem)
-    report = template_rewrite_postcheck(sb, ctx.pristine, templates,
-                                        policy=format_policy_of(ctx))
-    report.update({"venue": venue_id_of(ctx), "source": str(ctx.pristine), "sandbox": str(sb),
-                   "agent": agent, "agent_rc": res.get("rc")})
-    write_json_atomic(ctx.reports_dir / "template_rewrite.json", report)
-    if not report.get("ok"):
-        die("the template-first stage did not pass its postcheck: "
-            + "; ".join(report["errors"])[:400])
+    def _build(prior: str) -> Path:
+        fresh = _stage_template_rewrite_sandbox(ctx, ctx.pristine, templates, force=True)
+        if prior and prior != PRIOR_FAILURE_NONE:
+            # Rule 13: the retry is handed the previous attempt's failure. The
+            # block goes ABOVE the contract so the session reads it first, in
+            # exactly the shape every other retried stage uses.
+            prompt_path = fresh / PROMPT_FILE
+            prompt_path.write_text(prior + "\n\n" + prompt_path.read_text(encoding="utf-8"),
+                                   encoding="utf-8")
+        return fresh
+
+    def _accept(sb: Path, res: dict, rec: dict):
+        print(f"[run] template-first stage: agent {agent} rc={res.get('rc')} in "
+              f"{res.get('dur', 0):.0f}s (log: {res.get('log')})")
+        if res.get("error") or res.get("rc") != 0:
+            return False, ["conform writer/audit failed: "
+                           + str(res.get("error") or res.get("rc"))]
+        quality_problem = write_quality_problem(sb, "template-rewrite", rec)
+        if quality_problem:
+            return False, ["conform acceptance blocked: " + quality_problem]
+        report = template_rewrite_postcheck(sb, ctx.pristine, templates,
+                                            policy=format_policy_of(ctx))
+        report.update({"venue": venue_id_of(ctx), "source": str(ctx.pristine), "sandbox": str(sb),
+                       "agent": agent, "agent_rc": res.get("rc")})
+        write_json_atomic(ctx.reports_dir / "template_rewrite.json", report)
+        if not report.get("ok"):
+            return False, ["the template-first stage did not pass its postcheck: "
+                           + "; ".join(report["errors"])[:400]]
+        return True, []
+
+    sb, res = _template_stage_attempts(ctx, args, stage="run", cmd=cmd,
+                                       build=_build, accept=_accept)
+    report = read_json(ctx.reports_dir / "template_rewrite.json", lenient=True) or {}
     ensure_conform_quality(sb, args, verify_only=True, command=agent_command)
     rec_stage = _record_template_stage(ctx, sb, agent)
     print(f"[run] template-first stage: PASSED -- coverage "
@@ -2652,65 +2736,82 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
                       f"its postcheck against the root reports: "
                       + "; ".join(run_report.get("errors") or [])[:300])
         return
-    if sb.exists() and any(sb.iterdir()):
-        if not bool(getattr(args, "force", False)):
-            die(f"{sb} exists and is not empty: pass --force to rebuild the session sandbox")
-        if is_within(Path(src), sb):
-            # `conform` defaults `--source` to the session's own read-only
-            # `source/` copy when the root has no final_clean_version/winner
-            # (that is what makes the run banner's check command work). The
-            # rebuild deletes the sandbox BEFORE re-staging, so staging from a
-            # path inside it would silently produce an EMPTY session (and wipe
-            # the operator's filled out/ for nothing). Re-stage from the root's
-            # own input instead, and say so: the operator sees which package
-            # the rebuilt session carries.
-            print(f"[conform] note: --force rebuilds {sb} and the source {src} lives inside it; "
-                  f"re-staging from the root's input {ctx.pristine} instead")
-            src = ctx.pristine
-        rmtree_force(sb)
-    sb.mkdir(parents=True, exist_ok=True)
-    stage_venue_template(ctx, sb)
-    write_json_atomic(sb / "CONFORM_CONTEXT.json", conform_context(ctx, src))
-    srcdir = sb / "source"
-    srcdir.mkdir(exist_ok=True)
-    _stage_source_package(srcdir, src)
-    (sb / "out").mkdir(exist_ok=True)
-    text = apply_template_prompt(ctx, sb, srcdir, templates)
-    (sb / PROMPT_FILE).write_text(text, encoding="utf-8")
-    try:
-        # Best-effort: the rendered template pages let the agent compare visually.
-        # A renderer that is missing or slow must never block the session setup --
-        # the prompt says to fall back to the venue_template/ file itself.
-        seed_template_visuals(ctx, sb)
-    except Exception as e:                                        # noqa: BLE001
-        print(f"[conform] note: the venue template render could not be seeded "
-              f"({type(e).__name__}: {e}); the prompt tells the agent to compare against "
-              f"venue_template/ instead")
-    print(f"[conform] template-first session sandbox: {sb}")
-    print(f"[conform] prompt: {sb / PROMPT_FILE}  (copy the journal templates, then "
-          f"replace every placeholder with the source content)")
-    print(f"[conform] templates staged read-only: "
-          + ", ".join(Path(v).name for v in sorted(templates.values())))
-    print(f"[conform] source package (read-only): {src}")
+    def _stage_session(prior: str) -> Path:
+        """Stage a FRESH session sandbox; a retry's prompt carries the failure."""
+        nonlocal sb, src
+        if sb.exists() and any(sb.iterdir()):
+            if not bool(getattr(args, "force", False)):
+                die(f"{sb} exists and is not empty: pass --force to rebuild the session sandbox")
+            if is_within(Path(src), sb):
+                # `conform` defaults `--source` to the session's own read-only
+                # `source/` copy when the root has no final_clean_version_<root>/winner
+                # (that is what makes the run banner's check command work). The
+                # rebuild deletes the sandbox BEFORE re-staging, so staging from a
+                # path inside it would silently produce an EMPTY session (and wipe
+                # the operator's filled out/ for nothing). Re-stage from the root's
+                # own input instead, and say so: the operator sees which package
+                # the rebuilt session carries.
+                print(f"[conform] note: --force rebuilds {sb} and the source {src} lives inside "
+                      f"it; re-staging from the root's input {ctx.pristine} instead")
+                src = ctx.pristine
+            rmtree_force(sb)
+        sb.mkdir(parents=True, exist_ok=True)
+        stage_venue_template(ctx, sb)
+        write_json_atomic(sb / "CONFORM_CONTEXT.json", conform_context(ctx, src))
+        srcdir = sb / "source"
+        srcdir.mkdir(exist_ok=True)
+        _stage_source_package(srcdir, src)
+        (sb / "out").mkdir(exist_ok=True)
+        text = apply_template_prompt(ctx, sb, srcdir, templates)
+        if prior and prior != PRIOR_FAILURE_NONE:
+            # Rule 13: the retry is handed the previous attempt's failure.
+            text = prior + "\n\n" + text
+        (sb / PROMPT_FILE).write_text(text, encoding="utf-8")
+        try:
+            # Best-effort: the rendered template pages let the agent compare
+            # visually. A missing or slow renderer must never block the session
+            # setup -- the prompt falls back to the venue_template/ file itself.
+            seed_template_visuals(ctx, sb)
+        except Exception as e:                                    # noqa: BLE001
+            print(f"[conform] note: the venue template render could not be seeded "
+                  f"({type(e).__name__}: {e}); the prompt tells the agent to compare against "
+                  f"venue_template/ instead")
+        print(f"[conform] template-first session sandbox: {sb}")
+        print(f"[conform] prompt: {sb / PROMPT_FILE}  (copy the journal templates, then "
+              f"replace every placeholder with the source content)")
+        print(f"[conform] templates staged read-only: "
+              + ", ".join(Path(v).name for v in sorted(templates.values())))
+        print(f"[conform] source package (read-only): {src}")
+        return sb
+
+    _stage_session(PRIOR_FAILURE_NONE)
     if agent == "manual":
         print(f"[conform] manual mode: run the prompt yourself and fill {sb / 'out'}, "
               f"then re-run `conform --root {ctx.root} --agent manual` to CHECK it "
               f"(the postcheck reads {sb / 'out'})")
         return
     cmd = resolve_agent_cmd(agent, getattr(args, "agent_cmd", None))
-    rec = {"id": TEMPLATE_REWRITE_DIRNAME, "kind": "template-rewrite", "status": "running",
-           "sandbox": str(sb), "round": 0}
-    res = _execute_attempt_in(sb, rec, cmd,
-                              _timeout_seconds(args, DEFAULTS.get("timeout", 14400)))
-    print(f"[conform] agent: {agent} rc={res.get('rc')} in {res.get('dur', 0):.0f}s "
-          f"(log: {res.get('log')})")
-    if res.get("error"):
-        print(f"[conform] WARNING: {res['error']}")
-    if res.get("error") or res.get("rc") != 0:
-        die("conform writer/audit failed: " + str(res.get("error") or res.get("rc")))
-    quality_problem = write_quality_problem(sb, "template-rewrite", rec)
-    if quality_problem:
-        die("conform acceptance blocked: " + quality_problem)
+
+    def _accept(session: Path, res: dict, rec: dict):
+        print(f"[conform] agent: {agent} rc={res.get('rc')} in {res.get('dur', 0):.0f}s "
+              f"(log: {res.get('log')})")
+        if res.get("error"):
+            print(f"[conform] WARNING: {res['error']}")
+        if res.get("error") or res.get("rc") != 0:
+            return False, ["conform writer/audit failed: "
+                           + str(res.get("error") or res.get("rc"))]
+        quality_problem = write_quality_problem(session, "template-rewrite", rec)
+        if quality_problem:
+            return False, ["conform acceptance blocked: " + quality_problem]
+        post = template_rewrite_postcheck(session, src, templates,
+                                          policy=format_policy_of(ctx))
+        if not post.get("ok"):
+            return False, ["the template-first rewrite did not pass its postcheck: "
+                           + "; ".join(post.get("errors") or [])[:400]]
+        return True, []
+
+    sb, res = _template_stage_attempts(ctx, args, stage="conform", cmd=cmd,
+                                       build=_stage_session, accept=_accept)
     report = template_rewrite_postcheck(sb, src, templates,
                                         policy=format_policy_of(ctx))
     report.update({"venue": venue_id_of(ctx), "source": str(src), "sandbox": str(sb),
@@ -3954,28 +4055,17 @@ def validate_only_selectors(ctx: Ctx, only, flag: str = "--only") -> None:
 def no_progress_measure(row: dict):
     """The ordered progress key for `--stop-after-no-progress`.
 
-    The SAME lexicographic census `champion_sort_key()` ranks by (then
-    median/mean/IQR), never the census SUM: a version that removed a fatal
-    defect (census (0,5)) is progress over one that has one (1,0), although
-    its total is larger. The digest tie-break is deliberately absent: an
-    identity choice is not evidence of progress.
+    ONE ranking implementation (rule 6): the key is `champion_sort_key()`'s
+    census/median/mean/IQR tuple, imported, never re-derived. Only the DIGEST
+    term is dropped -- an identity choice is not evidence of progress -- and the
+    docstring records that as the single deliberate difference. A missing
+    ordered census stays MISSING EVIDENCE (the shared key's sentinel), never a
+    total or a zero: substituting one made an unmeasured row the cleanest
+    possible key and silently disabled the flag (F009).
     """
     if not row:
         return None
-    med, mean, iqr = row.get("median"), row.get("mean"), row.get("iqr")
-    census = row.get("defect_prefix_census")
-    if census is None:
-        # A missing ordered census is MISSING EVIDENCE, never zero: substituting
-        # `defect_prefix_total` (or 0) made an unmeasured row the cleanest
-        # possible key and silently disabled `--stop-after-no-progress` (F009).
-        # Use the SAME sentinel `champion_sort_key()` uses.
-        census = (10 ** 9,)
-    return (
-        tuple(int(x) for x in census),
-        -(med if med is not None else -99.0),
-        -(mean if mean is not None else -99.0),
-        iqr if iqr is not None else 99.0,
-    )
+    return champion_sort_key(row)[:-1]
 
 
 def _agent_pair_from_options(harness: str, model: str,
@@ -4998,7 +5088,7 @@ def cmd_run_decide(args) -> bool:
 
     `run` holds the root lock for its whole phase and releases it when it
     returns; `decide` then takes the lock for its own writes (reports,
-    decision.json, final_clean_version/). The digest cache stays OFF for that
+    decision.json, final_clean_version_<root>/). The digest cache stays OFF for that
     phase: it rewrites files it hashed, and a same-size rewrite inside one
     timestamp tick would otherwise reuse the stale digest (main() left the cache
     off because `run-decide` is not a read-only command). A hard error inside

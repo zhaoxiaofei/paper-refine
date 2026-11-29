@@ -1777,6 +1777,11 @@ def build_parser() -> argparse.ArgumentParser:
                           "--agent the command does the deterministic code-side rebuild instead")
     pat.add_argument("--agent-cmd", default=None,
                      help="JSON argv for the agent command, e.g. '[\"codex\",\"exec\"]'")
+    # The template-first stage now runs under rule 13's ONE retry contract, so
+    # its budget is the same operator knob every other stage has.
+    pat.add_argument("--retries", type=int, default=DEFAULTS["retries"],
+                     help=f"automatic retries for a failed conform session (default: "
+                          f"{DEFAULTS['retries']} -> three attempts)")
     pat.add_argument("--timeout", type=int, default=None,
                      help="agent session timeout in seconds (default: the run's timeout)")
     pat.set_defaults(func=cmd_apply_template)

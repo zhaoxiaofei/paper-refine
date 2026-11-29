@@ -238,8 +238,15 @@ def test_c04_pkg9_stdlib_docx():
 def test_c07_note_and_boundary():
     print()
     print("== C07: the note names the span, and an excluded boundary ends the count ==")
+    # Rule 3: a counter with NO recorded convention counts every section, so the
+    # venue's rule is stated explicitly here -- exactly what a real profile does.
+    # (The historical test relied on the pipeline borrowing Nature
+    # Biotechnology's section list when the profile stated none.)
+    counting = {"main_text": {"excludes": ["abstract", "methods", "references",
+                                            "figure-legends"],
+                              "source": "test fixture: the venue states its own excludes"}}
     lines = "Introduction\nMethods\nmethod words\nReferences\nref\n".splitlines()
-    row = nb._length_rows_for_lines(lines, "ms.md")[-1]
+    row = nb._length_rows_for_lines(lines, "ms.md", counting=counting)[-1]
     check("C07 an excluded Methods body is not counted",
           row["words"] == 0, str(row))
     check("C07 the note says the count starts after the main-text heading",
@@ -248,13 +255,16 @@ def test_c07_note_and_boundary():
 
     lines2 = ("Abstract\nabs words here\nMethods\nmethod words\n"
               "References\nref\n").splitlines()
-    row2 = nb._length_rows_for_lines(lines2, "ms.md")[-1]
+    row2 = nb._length_rows_for_lines(lines2, "ms.md", counting=counting)[-1]
     check("C07 an excluded heading directly after the abstract is not skipped",
           row2["words"] == 0, str(row2))
 
     folder = scratch("c07_note_")
     write(folder / "ms.md", "Introduction\nMethods\nmethod words\nReferences\nref\n")
-    payload, err = counter(folder / "ms.md")
+    prof = folder / "c07-profile.json"
+    prof.write_text(json.dumps({"id": "c07", "label": "C07 fixture",
+                                "counting": counting}), encoding="utf-8")
+    payload, err = counter(folder / "ms.md", "--venue-profile", str(prof))
     srow = main_row(payload)
     check("C07 count_words.py agrees on the span and the note",
           srow is not None and srow["words"] == 0

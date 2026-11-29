@@ -394,7 +394,8 @@ def test_text_consistency_rules():
     print("== text consistency: citations, parentheses, repetition, variants ==")
     tmp = scratch("paper_fmt_text_")
     docx = make_package(tmp / "text.docx", doc_xml_text_rules())
-    policy = fmt.load_policy(None)
+    # The journal-name convention is opt-in (rule 3): this test states it.
+    policy = stated_rule_policy()
     info = fmt.scan_paths([tmp], policy)
     got = rules(info["rows"])
     for rule, label in (("FMT-T8a", "mixed citation formats"),
@@ -577,12 +578,29 @@ def test_deliverable_validation():
           json.dumps(rep["results"])[:200])
 
 
+def stated_rule_policy(overrides=None):
+    """The fixture's policy: it STATES the caption/citation rules it exercises.
+
+    Rule 3 makes them opt-in -- the pipeline asserts no caption spacing and no
+    journal-name convention unless a venue profile or the operator records one
+    -- so a test that checks the DETECTOR and the FIXER must state the rule, the
+    way a real venue/operator policy does. `load_policy` takes a JSON PATH, so
+    the fixture writes one and loads it back.
+    """
+    base = {"citation_journal_names": "drop", "caption_line": 240, "caption_space": 200}
+    base.update(overrides or {})
+    holder = scratch("paper_fmt_policy_")
+    path = holder / "format_policy.json"
+    path.write_text(json.dumps(base), encoding="utf-8")
+    return fmt.load_policy(str(path))
+
+
 def test_scan():
     print()
     print("== scan: every defect class is detected ==")
     tmp = scratch("paper_fmt_scan_")
     docx = make_package(tmp / "manuscript.docx")
-    policy = fmt.load_policy(None)
+    policy = stated_rule_policy()
     info = fmt.scan_paths([tmp], policy)
     got = rules(info["rows"])
     for rule, label in (
@@ -636,10 +654,10 @@ def test_scan():
 
 def test_fix_default(docx: Path):
     print()
-    print("== fix: the default policy repairs every mechanical finding ==")
+    print("== fix: a policy that states its rules repairs every mechanical finding ==")
     tmp = scratch("paper_fmt_fix_")
     out = tmp / "manuscript.fixed.docx"
-    policy = fmt.load_policy(None)
+    policy = stated_rule_policy()
     rep = fmt.fix_package(docx, out, policy)
     v = rep["verified"]
     check("fix reports no remaining mechanical findings",
@@ -736,7 +754,7 @@ def test_ppr_splice_keeps_xml_wellformed():
     real_validate = fmt.validate_package
     fmt.validate_package = lambda path: (None, "docx CLI not on PATH: schema check skipped")
     try:
-        rep = fmt.fix_package(src, out, fmt.load_policy(None))
+        rep = fmt.fix_package(src, out, stated_rule_policy())
     finally:
         fmt.validate_package = real_validate
     with zipfile.ZipFile(out) as z:
@@ -830,7 +848,7 @@ def test_tracked_deletion_survives_text_edits():
            "(Smith, 2020, Nature) closely.</w:t></w:r></w:p>"
            '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body></w:document>')
     src = make_package(tmp / "in.docx", doc)
-    rep = fmt.fix_package(src, tmp / "out.docx", fmt.load_policy(None))
+    rep = fmt.fix_package(src, tmp / "out.docx", stated_rule_policy())
     with zipfile.ZipFile(tmp / "out.docx") as z:
         fixed = z.read("word/document.xml").decode("utf-8")
     check("the citation edit still happens and the tracked deletion survives",
@@ -1304,7 +1322,13 @@ def test_pipeline_wiring():
           pol["url_style"] == "keep-links" and pol["max_em_dashes_per_1000"] == 7.5,
           str({k: pol.get(k) for k in ("url_style", "max_em_dashes_per_1000")}))
     check("defaults are kept for keys the operator did not override",
-          pol["journal_italics"] == "refs-only" and pol["caption_line"] == 240)
+          pol["journal_italics"] == "refs-only" and pol["caption_line"] == 0)
+    # Rule 3: an unstated caption/citation rule is NOT imposed on the paper.
+    check("no caption-spacing or journal-name rule is asserted by default",
+          pol["caption_line"] == 0 and pol["caption_space"] == 0
+          and pol["citation_journal_names"] == "keep",
+          str({k: pol.get(k) for k in ("caption_line", "caption_space",
+                                       "citation_journal_names")}))
     # a legacy (non-UTF-8) byte inside word/document.xml must not blow past the
     # unreadable-package guard and abort the whole corpus scan
     tmp_bad = scratch("paper_fmt_badenc_")
@@ -1696,7 +1720,8 @@ def test_caption_blocks():
     print()
     print("== caption/legend blocks (FMT-T2a..FMT-T2d) ==")
     tmp = scratch("paper_fmt_captions_")
-    policy = fmt.load_policy(None)
+    # The caption-spacing rule is opt-in (rule 3): this part states it.
+    policy = stated_rule_policy()
     bad = make_package(tmp / "mainText.docx", doc_xml_caption_blocks(), CAPTION_STYLES)
     rows = fmt.scan_paths([bad], policy)["rows"]
     by_rule = {}

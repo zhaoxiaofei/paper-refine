@@ -368,12 +368,17 @@ def test_ranking_representative() -> None:
              "a2": stat(digest="d2b")}
     sel = pp.derive_ranking(stats, ["w1"], "r2_pin", {}, 0, 2,
                             representatives={"w1": "r1_pin"})
-    check("F005 a candidate deduplicated into a pin stays eligible",
-          "w1" in sel["eligible"], str(sel["eligible"]))
-    check("F005 the representative's row carries the candidate",
-          any(r["id"] == "w1" and r["rep"] == "r1_pin" for r in sel["ranking"]),
-          str([(r["id"], r["rep"]) for r in sel["ranking"]]))
-    check("F005 that content can win", sel["champion"] == "w1", sel["champion"])
+    # Rule 5: identity is the content digest, and a version that was not judged
+    # cannot win. `w1` has no panel row of its own (its bytes differ from the
+    # pin's by file name), so its content competes as `r1_pin` -- the bytes the
+    # panel actually scored -- and `w1` itself is not eligible.
+    check("F005 a candidate deduplicated into a pin is NOT eligible itself",
+          "w1" not in sel["eligible"], str(sel["eligible"]))
+    check("F005 the trace names the judged member that carries the content",
+          any("r1_pin" in str(t) and "not eligible" in str(t) for t in sel["trace"]),
+          str(sel["trace"])[-300:])
+    check("F005 the deduplicated candidate is never crowned",
+          sel["champion"] != "w1", sel["champion"])
 
 
 def test_defect_audit_off() -> None:

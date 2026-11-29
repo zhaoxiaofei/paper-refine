@@ -1834,7 +1834,7 @@ def decide_certification(gate_problems, rounds_data, chain_ok, panel_gaps, final
     `certified` is true only when nothing blocks AND the answer is not
     provisional; `exit_code` is 5 for a blocker, 4 for a provisional answer
     under --require-complete, and 0 otherwise. `clean_version` records whether
-    THIS invocation published final_clean_version/ (and why not), so a reader
+    THIS invocation published final_clean_version_<root>/ (and why not), so a reader
     can tell a fresh package from one left by an earlier decision.
 
     `auto_promoted` lists rounds whose champion was chosen without a judge panel

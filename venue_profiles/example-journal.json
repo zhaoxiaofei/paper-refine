@@ -124,5 +124,15 @@
     "requirements": "the Example Journal author guidelines and submission requirements",
     "requirement_authority": "the Example Journal guidelines",
     "guidelines_source": "the Example Journal author guidelines (illustrative placeholder -- replace with your venue's own)"
+  },
+  "counting": {
+    "main_text": {
+      "excludes": [
+        "abstract",
+        "references",
+        "figure-legends"
+      ]
+    },
+    "source": "Example Journal guidelines for Research Articles: main text excluding abstract, references and figure legends"
   }
 }

@@ -327,69 +327,23 @@ def pipeline_self_path() -> str:
 
 
 def pipeline_fallback_paths() -> list:
-    """Other paths the SAME frozen driver may be reachable at in a session.
+    """Always empty: a root never reaches the maintained checkout (rule 11).
 
-    `pipeline_self_path()` is the ROOT's copy and is authoritative (AGENTS.md
-    rule 11), but a jailed harness can mount the run root read-only somewhere
-    else. The 2026-11-01 audit ran `ls` on the absolute path, got "No such file
-    or directory", and had no second way to reach the driver: it wrote
-    "selfcheck command could not run; all requirements verified manually" and
-    shipped a coverage table the postcheck rejected 14 times.
+    The setup-time origin used to be offered as a third self-check fallback. It
+    is a maintained-checkout path, so the prompt's content (and, while the
+    digests happened to match, what a session executed) depended on a tree the
+    root does not own -- exactly what rule 11 forbids: "after `setup`,
+    modifying, updating, moving or deleting files in the maintained checkout
+    must not change what that root executes, reads, validates, prompts with or
+    scores with."
 
-    The root's `state.json` records the snapshot the copy was made from
-    (`pipeline.path` plus the bundle manifest `pipeline.modules`), and a jailed
-    session sees exactly that snapshot read-only -- so it is the fallback and
-    needs no filesystem search. Returns `[]` when nothing is recorded.
-
-    RULE 11 GUARD. The recorded path is where `setup` was RUN FROM, which for a
-    normal root is the maintained checkout, not a frozen copy. Handing a session
-    the live checkout would run code that may have drifted from the root's
-    frozen bundle, and the whole point of this pre-flight is that its verdict is
-    the postcheck's. The candidate is therefore offered ONLY while its bundle
-    still matches the manifest the root recorded (`module_manifest` over the
-    driver, the parts and the asset dirs). A drifted tree is silently withheld:
-    the prompt then tells the session to report that the pre-flight could not
-    run, which is honest, instead of running unfrozen code.
+    The two remaining fallbacks are frozen: the sandbox's staged copy
+    (`SELFCHECK_DRIVER_REL`), the ROOT's copy (`PAPER_PIPELINE_SELF`) and the
+    harness's read-only mount of the same bundle (`PAPER_PIPELINE_MOUNT`). When
+    none of them is reachable the session says the pre-flight could not run,
+    which is honest and depends on nothing outside the root.
     """
-    try:
-        module_path = Path(__file__).resolve()
-    except (NameError, OSError):                                 # pragma: no cover
-        return []
-    try:
-        # The pipeline's OWN file: read with the default revive (its Infinity/NaN
-        # sentinels must survive), never leniently -- a state file that does not
-        # parse exactly is not guessed at.
-        # State is the pipeline's OWN registry: read it with the state cap
-        # (256 MiB), not the 64 MiB agent-output cap, or a valid large registry
-        # looked like "no usable state" and the fallback vanished (F69).
-        state, _state_problem = load_state_file(module_path.parent / "state.json")
-    except Exception:                                           # noqa: BLE001
-        # A prompt must never fail to render because a state file is unreadable.
-        return []
-    if not isinstance(state, dict):
-        return []
-    # The VALUE is agent/legacy-written too: a string, list or number where the
-    # mapping belongs made `.get` raise AttributeError out of a function whose
-    # docstring (and caller) promise that a prompt never fails to render
-    # because a state file is corrupt (F14).
-    recorded = state.get("pipeline")
-    if not isinstance(recorded, dict):
-        return []
-    origin = recorded.get("path")
-    if not (isinstance(origin, str) and origin.strip()):
-        return []
-    origin = origin.strip()
-    if origin == str(module_path):
-        return []                       # the root was set up in place: no second copy
-    manifest = recorded.get("modules")
-    if not isinstance(manifest, dict) or not manifest:
-        return []                       # no bundle recorded, so no byte-identity proof
-    try:
-        if module_manifest(Path(origin).parent) != manifest:
-            return []                   # drifted: not this root's frozen bundle
-    except OSError:
-        return []
-    return [origin]
+    return []
 
 
 def marker_root_rule(out_dir: str = "") -> str:
@@ -580,7 +534,7 @@ def selfcheck_block(kind: str, run_id: str, r: int, sb: Path | None = None,
     because nothing would answer the client.
 
     The ROOT's frozen copy stays authoritative (rule 11); the exported
-    `PAPER_PIPELINE_SELF`/`PAPER_PIPELINE_MOUNT`/`PAPER_PIPELINE_ORIGIN` paths
+    `PAPER_PIPELINE_SELF`/`PAPER_PIPELINE_MOUNT` paths
     remain the fallbacks when the client is absent or unanswered.
     """
     driver_rel = SELFCHECK_DRIVER_REL
@@ -597,13 +551,6 @@ def selfcheck_block(kind: str, run_id: str, r: int, sb: Path | None = None,
         f'    python "$PAPER_PIPELINE_MOUNT/{SELFCHECK_DRIVER}" selfcheck --sandbox . '
         f'--stage {kind} --run-id {run_id} --round {int(r)}',
     ]
-    try:
-        if pipeline_fallback_paths():
-            alt_lines.append(
-                f'    python "$PAPER_PIPELINE_ORIGIN" selfcheck --sandbox . --stage {kind} '
-                f'--run-id {run_id} --round {int(r)}')
-    except Exception:                                           # noqa: BLE001
-        pass
     alternate = "\n".join(alt_lines)
     first = staged_cmd if driver_staged else (client_cmd if client_staged else alt_lines[0])
     if driver_staged:
@@ -642,12 +589,13 @@ def selfcheck_block(kind: str, run_id: str, r: int, sb: Path | None = None,
 says OK, and only THEN write the completion marker. An attempt that ends with its problems still in
 the files does not get repaired: it FAILS and the whole stage is re-run in a rebuilt sandbox.
 IF THE CLIENT OR THAT PATH DOES NOT RESOLVE in this session (a sandboxed or jailed harness may mount
-the run root elsewhere), run the SAME frozen driver from the exported ROOT copy, the harness's
-read-only mount, or the verified snapshot:
+the run root elsewhere), run the SAME frozen driver from the exported ROOT copy or the
+harness's read-only mount of the ROOT's bundle:
 {alternate}
 `PAPER_PIPELINE_SELF` is the ROOT's frozen driver; `PAPER_PIPELINE_MOUNT` is the
-harness's mount; `PAPER_PIPELINE_ORIGIN` (when listed above) is the snapshot this
-root was set up from. It is the same bytes; the verdict is the same.
+harness's read-only mount of the ROOT's own frozen bundle. Nothing outside the root
+(the maintained checkout `setup` ran from) is ever offered: rule 11 makes the
+root's copy authoritative.
 THE POSTCHECK'S ERROR LIST IS YOUR INPUT; ITS IMPLEMENTATION IS NOT. Do not read
 `paper_pipeline.py` or `paper_pipeline_parts/` in this sandbox or in the run root: the
 contract you must satisfy is printed below and in the pre-flight's own output. Reading the
@@ -685,12 +633,13 @@ so a PASS HERE IS A PREVIEW, NEVER A CERTIFICATION. Fix everything it reports, r
 says OK, and only THEN finish the stage. An attempt that ends with its problems still in
 the files does not get repaired: it FAILS and the whole stage is re-run in a rebuilt sandbox.
 IF THE CLIENT OR THAT PATH DOES NOT RESOLVE in this session (a sandboxed or jailed harness may mount
-the run root elsewhere), run the SAME frozen driver from the exported ROOT copy, the harness's
-read-only mount, or the verified snapshot:
+the run root elsewhere), run the SAME frozen driver from the exported ROOT copy or the
+harness's read-only mount of the ROOT's bundle:
 {alternate}
 `PAPER_PIPELINE_SELF` is the ROOT's frozen driver; `PAPER_PIPELINE_MOUNT` is the
-harness's mount; `PAPER_PIPELINE_ORIGIN` (when listed above) is the snapshot this
-root was set up from. It is the same bytes; the verdict is the same.
+harness's read-only mount of the ROOT's own frozen bundle. Nothing outside the root
+(the maintained checkout `setup` ran from) is ever offered: rule 11 makes the
+root's copy authoritative.
 THE POSTCHECK'S ERROR LIST IS YOUR INPUT; ITS IMPLEMENTATION IS NOT. Do not read
 `paper_pipeline.py` or `paper_pipeline_parts/` in this sandbox or in the run root: the
 contract you must satisfy is printed below and in the pre-flight's own output. Reading the
@@ -724,26 +673,19 @@ def judge_selfcheck_block(run_id: str) -> str:
         f'    python "$PAPER_PIPELINE_MOUNT/{SELFCHECK_DRIVER}" selfcheck --sandbox . '
         f'--stage judge',
     ]
-    try:
-        if pipeline_fallback_paths():
-            alt_lines.append(
-                '    python "$PAPER_PIPELINE_ORIGIN" selfcheck --sandbox . --stage judge')
-    except Exception:                                           # noqa: BLE001
-        pass
     alternate = (
         "\nIf the path above cannot be read in this session, the SAME frozen checker is "
         "reachable at:\n"
         + "\n".join(alt_lines)
         + "\n`PAPER_PIPELINE_SELF` is the ROOT's frozen driver; `PAPER_PIPELINE_MOUNT` is the "
-          "harness's mount; `PAPER_PIPELINE_ORIGIN` (when listed above) is the verified "
-          "snapshot.\n")
+          "harness's read-only mount of the ROOT's own frozen bundle.\n")
     return (f"""
 === PRE-FLIGHT CHECK — RUN IT BEFORE THE MARKER ===
 
 From the sandbox root, before you write `{MARKER_FILE}`:
     python "$PAPER_PIPELINE_SELF" selfcheck --sandbox . --stage judge
 (In a manual run, set `PAPER_PIPELINE_SELF` to the ROOT's `paper_pipeline.py`; set
-`PAPER_PIPELINE_MOUNT` or `PAPER_PIPELINE_ORIGIN` only when you use those lines.)
+`PAPER_PIPELINE_MOUNT` only when you use that line.)
 It applies the orchestrator's OWN detectors to this sandbox -- scores.json, its schema, the integer
 against the rows that back it, your `checks` map and your coverage of every issued opponent label --
 and prints what the post-check would reject for every family a sandbox can decide on its own (the
@@ -4714,7 +4656,9 @@ def judge_prompt(sandbox: Path, run_id: str, r: int, target_id: str, judge_index
     text = (JUDGE_DIRECTIVES
             .replace("@@RUN_ID@@", run_id)
             .replace("@@SANDBOX@@", _LITERAL_SANDBOX)
-            .replace("@@ROUND@@", str(int(r)))
+            # NO round substitution: the judge's directives must carry no round
+            # token (rule 4). Substituting one "just in case" meant that a future
+            # directive line using `@@ROUND@@` would hand the panel the round.
             .replace("@@TARGET_ID@@", target_id)
             .replace("@@JUDGE_INDEX@@", str(int(judge_index)))
             .replace("@@JUDGE_TOTAL@@", str(int(judge_total)))

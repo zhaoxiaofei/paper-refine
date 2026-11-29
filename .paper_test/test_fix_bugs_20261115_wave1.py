@@ -489,7 +489,8 @@ def test_report_and_gate_small() -> None:
     dr = load("fb1115_dr", "paper_pipeline_parts/decision_report.py")
     lines = dr.header_lines(
         generated="x", root="/r", version="1", config_line="- c", venue_lines=[],
-        certification={}, verdict="X", clean_readme_name="r.md", pin_count=1,
+        certification={}, verdict="X", clean_readme_name="r.md",
+        clean_dirname="final_clean_version_r", pin_count=1,
         integrity={"hash_checks": "skipped", "pristine_ok": True,
                    "pristine_detail": "not verified (--skip-hash)", "pinned_errors": []},
         problems=[])

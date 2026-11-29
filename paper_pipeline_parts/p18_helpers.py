@@ -3258,7 +3258,7 @@ def m30_hierarchy_problems(sb: Path, frozen_all, pkg: str = "") -> tuple:
             f"row(s) recorded in {reference_label} that name a candidate producer: "
             f"{len(dropped)} seeded row(s) were DROPPED instead of disposed. Copy every "
             f"seeded row into the answer and dispose it in place (`OK -- ...` / "
-            f"`contradiction -- ...` / `unable -- ...`).")
+            f"`contradiction -- ...` / `unable — ...`).")
     if actionable and empty == actionable:
         # None of the rows that actually need a comparison was disposed: the
         # check was not run at all, not merely left one row short. Fail the
@@ -3269,7 +3269,7 @@ def m30_hierarchy_problems(sb: Path, frozen_all, pkg: str = "") -> tuple:
             f"producer whose disposition cell is EMPTY: an M30 finding's fix must record the "
             f"producer it reconciled against (rule E12). Dispose every such row in place -- "
             f"`OK -- <the reconciling reason>`, `contradiction -- <finding id>` or "
-            f"`unable -- <what is missing>` -- in the ledger you were given.")
+            f"`unable — <what is missing>` -- in the ledger you were given.")
     else:
         # EVERY block problem is now an ERROR, not a warning: an empty or
         # boilerplate disposition recorded no comparison, and the gate exists to
@@ -3282,14 +3282,14 @@ def m30_hierarchy_problems(sb: Path, frozen_all, pkg: str = "") -> tuple:
                 f"{judged}: {len(judged_state['block_problems'])} disposition problem(s) -- "
                 f"{detail}" + (f" (and {more} more)" if more > 0 else "")
                 + ". Every seeded row needs its own disposition: `OK -- <the reconciling "
-                  "reason>`, `contradiction -- <finding id>` or `unable -- <what is missing>`.")
+                  "reason>`, `contradiction -- <finding id>` or `unable — <what is missing>`.")
         if judged_state["bad_dispositions"]:
             quotes = "; ".join(repr(x[:80]) for x in judged_state["bad_dispositions"][:3])
             errs.append(
                 f"{judged}: {len(judged_state['bad_dispositions'])} non-empty disposition "
                 f"cell(s) do not use the documented shape ({quotes}): an arbitrary value is "
                 f"not a recorded comparison. Use `OK -- ...`, `contradiction -- ...` or "
-                f"`unable -- ...`.")
+                f"`unable — ...`.")
     return errs, warns
 
 

@@ -56,17 +56,20 @@ REPAIR_ACTIONS = ("kept", "corrected", "merged", "dropped", "no-change")
 
 
 def _deliverable_audit_policy(ctx, key: str) -> str:
-    """`on` unless the root, the operator or the environment turned it off.
+    """`on` unless the ROOT'S CONFIG turned it off.
 
-    An EMPTY environment value is unset, not `off`: it falls back to the
-    configured value. An absent or JSON-null config value means the default
-    `on`; only an explicit off/0/no/false/none spelling disables the gate
-    (F091).
+    The gate is mandatory (rule 1C): the operator's recorded setup choice is the
+    only switch -- `--concern-audit off` / `--response-audit off`, which setup
+    writes into `pipeline_config.json` (rule 1 requires the skip to be
+    recorded). The environment used to override it here, which let
+    `PAPER_CONCERN_AUDIT=off` disable a mandatory audit while the recorded
+    config still said `on`: a silent zero for a class the rules require to be
+    covered, and exactly the kind of opt-out rule 1 says the pipeline ignores.
+
+    An absent or JSON-null config value means the default `on`; only an explicit
+    off/0/no/false/none spelling disables the gate (F091).
     """
     off = {"off", "0", "no", "false", "none"}
-    env = os.environ.get("PAPER_" + key.upper())
-    if env is not None and str(env).strip() != "":
-        return "off" if str(env).strip().lower() in off else "on"
     cfg = getattr(ctx, "cfg", None) or {}
     if key not in cfg:
         return "on"
@@ -89,6 +92,24 @@ def concern_audit_of(ctx) -> str:
 def response_audit_of(ctx) -> str:
     """The response-audit/repair chain policy (every mode with a response)."""
     return _deliverable_audit_policy(ctx, "response_audit")
+
+
+def deliverable_audit_gaps(ctx) -> list:
+    """Named gaps for each deliverable audit the operator switched OFF (rule 1).
+
+    `--concern-audit off` / `--response-audit off` are recorded setup choices,
+    but a decision derived from that root may not look audited when it is not:
+    the skip travels with the decision as a named gap, exactly like the
+    revision-audit opt-out (rule 10: a verdict may not claim more than it has).
+    """
+    gaps = []
+    if journal_is_scoped(ctx) and concern_audit_of(ctx) != "on":
+        gaps.append("the concern ledger was not independently audited "
+                    "(--concern-audit off): the scoped revision consumed an unaudited ledger")
+    if journal_needs_response(ctx) and response_audit_of(ctx) != "on":
+        gaps.append("the response letter was not independently audited "
+                    "(--response-audit off or its recorded policy)")
+    return gaps
 
 
 def _audit_reason_ok(text, min_words: int = 4) -> bool:

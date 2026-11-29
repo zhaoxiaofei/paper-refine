@@ -322,13 +322,14 @@ def analyse_document(xml: str, styles: dict, policy: dict, doc: str,
             what = f"legend {text_of(para).strip()[:40]!r}"
         sp = child_elem(ppr_of(para), "spacing")
         line, before, after = attr(sp, "line"), attr(sp, "before"), attr(sp, "after")
-        if line != str(policy["caption_line"]):
+        if int(policy.get("caption_line") or 0) and line != str(policy["caption_line"]):
             row("FMT-T2a", "medium", f"p{i}",
                 f"{what} line spacing {line or 'inherit'} != {policy['caption_line']} "
                 f"(single)",
                 "a caption is single-spaced: a continuation left at the body's own "
                 "spacing renders one caption at two line spacings")
-        if before != str(policy["caption_space"]) or after != str(policy["caption_space"]):
+        if int(policy.get("caption_space") or 0) and (
+                before != str(policy["caption_space"]) or after != str(policy["caption_space"])):
             row("FMT-T2b", "low", f"p{i}",
                 f"{what} spacing before={before} after={after} != "
                 f"{policy['caption_space']}",
@@ -1723,9 +1724,14 @@ def fix_document(xml: str, styles: dict, policy: dict,
                                        f"inside)" if refused else ""))
 
     # 3c. the caption's line spacing (FMT-T2a/T2b) ------------------------------
-    want_sp = (f'<w:spacing w:before="{policy["caption_space"]}" '
-               f'w:after="{policy["caption_space"]}" w:line="{policy["caption_line"]}" '
-               f'w:lineRule="auto"/>')
+    # Rule 3: a caption-spacing rule is applied only when one is RECORDED
+    # (0 = none). The pipeline used to impose single spacing on every legend by
+    # default, which no venue stated.
+    want_sp = None
+    if int(policy.get("caption_line") or 0) and int(policy.get("caption_space") or 0):
+        want_sp = (f'<w:spacing w:before="{policy["caption_space"]}" '
+                   f'w:after="{policy["caption_space"]}" w:line="{policy["caption_line"]}" '
+                   f'w:lineRule="auto"/>')
     plist = paragraphs(xml)
     areas = display_area_kinds(plist)
     blocks = caption_block_ranges(plist, areas, container_spans(xml), xml=xml)
@@ -1738,7 +1744,7 @@ def fix_document(xml: str, styles: dict, policy: dict,
         if LEGEND_RE.match(text_of(para)):
             targets.add(i)
     edits, n = [], 0
-    for i in sorted(targets):
+    for i in (sorted(targets) if want_sp else ()):
         p0, p1, para = plist[i]
         ppr = ppr_of(para)
         if ppr and child_elem(ppr, "spacing"):

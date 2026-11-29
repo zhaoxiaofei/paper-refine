@@ -71,5 +71,11 @@
     "requirements": "the target journal's author guidelines and submission requirements",
     "requirement_authority": "the target journal",
     "guidelines_source": "the target journal's author guidelines (prefer a local copy in the corpus)"
+  },
+  "counting": {
+    "main_text": {
+      "excludes": []
+    },
+    "source": "the generic profile states no venue convention: every section is counted"
   }
 }

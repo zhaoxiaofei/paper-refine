@@ -429,11 +429,12 @@ def test_d5_clip() -> None:
 
 
 def test_d6_fallback_rule11() -> None:
-    print("\n== D6: the fallback path never hands a session unfrozen code ==")
-    # `state.json -> pipeline.path` is where setup was RUN FROM; for a normal root
-    # that is the maintained checkout. Offering it to a session would run code
-    # that may have drifted from the root's frozen bundle (AGENTS.md rule 11), so
-    # the candidate is gated on the recorded bundle manifest.
+    print("\n== D6: no fallback ever hands a session the maintained checkout ==")
+    # AGENTS.md rule 11 forbids a root reaching the maintained checkout at run
+    # time, so the setup-time origin (`state.json -> pipeline.path`, i.e. where
+    # `setup` was RUN FROM) is NEVER offered, whatever its digests say. The check
+    # that used to gate it on the bundle manifest is gone with the fallback: a
+    # byte-identical tree is still another tree the root does not own.
     import json
     root = scratch("d6_")
     root.joinpath("paper_pipeline.py").write_text("# loader stub\n", encoding="utf-8")
@@ -443,8 +444,8 @@ def test_d6_fallback_rule11() -> None:
         pp.__file__ = str(root / "paper_pipeline.py")
         state = {"pipeline": {"path": str(WS / "paper_pipeline.py"), "modules": manifest}}
         (root / "state.json").write_text(json.dumps(state), encoding="utf-8")
-        check("D6 a byte-identical origin is offered",
-              pp.pipeline_fallback_paths() == [str(WS / "paper_pipeline.py")],
+        check("D6 a byte-identical origin is STILL not offered",
+              pp.pipeline_fallback_paths() == [],
               str(pp.pipeline_fallback_paths()))
         drifted = dict(manifest)
         drifted["paper_pipeline.py"] = "0" * 64

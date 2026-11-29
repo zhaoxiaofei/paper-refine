@@ -3219,7 +3219,10 @@ def _length_rows_for_lines(lines: list, doc: str, caption_spans=None,
     skipped as unshaped.
     """
     limits = limits or length_limits()
-    counting = counting or {"main_text": {"excludes": list(DEFAULT_MAIN_TEXT_EXCLUDES)}}
+    # A caller with no profile at all resolves the BUILT-IN default profile (a
+    # shipped profile that STATES its own convention), never a hard-coded list:
+    # rule 3 forbids inventing the rule, and the default profile is data.
+    counting = counting or default_venue_profile().counting
     excludes = set((counting.get("main_text") or {}).get("excludes") or [])
     include_abstract = "abstract" not in excludes
     subtract_captions = ("figure-legends" in excludes
@@ -3284,12 +3287,12 @@ def _length_rows_for_lines(lines: list, doc: str, caption_spans=None,
             notes.append("no Abstract heading found; the count starts after the main-text "
                          "heading (title/author block excluded)")
     if not end_found:
-        if set(excludes) != set(DEFAULT_MAIN_TEXT_EXCLUDES):
+        if excludes:
             notes.append("counted through the sections the venue includes; no excluded "
                          "section heading found")
         else:
-            notes.append("no Methods/References/legends heading found; the count runs to the end "
-                         "of the document")
+            notes.append("no counting convention is recorded for this venue, so every section "
+                         "is counted and the count runs to the end of the document")
     if caption_words:
         notes.append(f"{int(caption_words)} caption word(s) subtracted")
     counting_inside = [kind for kind in ("abstract", "methods", "references", "figure-legends")
@@ -8731,7 +8734,7 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
                       "operator, or detected as identical bytes under another sample/dataset "
                       "name). They are NOT evidence and NOT a producer: never cite one to "
                       "support, strengthen or contradict a claim, and do not score a claim by "
-                      "them. A claim that rests only on one of them is `unable -- placeholder "
+                      "them. A claim that rests only on one of them is `unable — placeholder "
                       "input; the real data is not in the corpus`, and the author is the one "
                       "who supplies or removes the file.", "",
                       "| file | why it is a placeholder |", "|---|---|"]

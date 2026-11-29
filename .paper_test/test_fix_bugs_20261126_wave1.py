@@ -317,13 +317,17 @@ def test_write_repair_and_policy():
     check("F091 a boolean false turns the audit off",
           pp._deliverable_audit_policy(SimpleNamespace(cfg={"response_audit": False}),
                                        "response_audit") == "off")
-    # R08: an empty environment value is UNSET, not off; a JSON null config
-    # value means the default on.
-    with mock.patch.dict(os.environ, {"PAPER_RESPONSE_AUDIT": ""}):
-        check("R08 an empty env value falls back to the configured on",
-              pp._deliverable_audit_policy(
-                  SimpleNamespace(cfg={"response_audit": "on"}),
-                  "response_audit") == "on")
+    # R08: the RECORDED config is the only switch. The environment used to
+    # override it, which let `PAPER_RESPONSE_AUDIT=off` disable a mandatory
+    # audit while pipeline_config.json still said `on` (rule 1C: the only
+    # exception is the recorded setup opt-out; rule 1: environment opt-outs are
+    # ignored). An env value -- empty or `off` -- changes nothing.
+    for env_value in ("", "off", "1"):
+        with mock.patch.dict(os.environ, {"PAPER_RESPONSE_AUDIT": env_value}):
+            check(f"R08 the environment ({env_value!r}) never disables the gate",
+                  pp._deliverable_audit_policy(
+                      SimpleNamespace(cfg={"response_audit": "on"}),
+                      "response_audit") == "on")
     check("R08 a null config value means the default on",
           pp._deliverable_audit_policy(
               SimpleNamespace(cfg={"response_audit": None}), "response_audit") == "on")

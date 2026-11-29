@@ -233,35 +233,29 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
     # (id to crown, id of the row that carries its stats, is_base)
     contenders = [(c, c, False) for c in candidates if c in stats]
     # A candidate that deduplicated away is still represented in the field by
-    # the member it merged into. That representative's row can be used as the
-    # candidate's row, so the content is not silently lost from the ranking
-    # (F005). The base representative is excluded here: the base already
-    # competes through `base_rep` below, and adding it twice would double its
-    # weight.
-    used_rows = {row_id for _cid, row_id, _is_base in contenders}
+    # the member it merged into. Under rule 5 that representative -- not the
+    # dropped candidate -- is what competes (its bytes are the judged bytes), so
+    # the block below only RECORDS why the candidate itself is ineligible.
     for cid in candidates:
         if cid in stats:
             continue
         rep = representatives.get(cid)
         if rep is None:
             continue
+        # Rule 5: a candidate's identity is its CONTENT DIGEST, and a version that
+        # was not judged cannot win. A deduplicated candidate has no panel row of
+        # its own, so its bytes were never scored; the judged bytes are the
+        # REPRESENTATIVE's, and those compete under the representative's own id.
+        # Crowning the dropped id and then pinning its own corpus published
+        # never-judged bytes under a judged row.
         if rep not in stats:
-            trace.append(f"candidate {cid!r} is content-identical to field member {rep!r}, but "
-                         f"that member has NO stats row in this field -> not eligible to win")
+            trace.append(f"candidate {cid!r} is content-identical to field member {rep!r}, which "
+                         f"has NO stats row in this field -> not eligible to win")
             continue
-        if rep == base_rep:
-            trace.append(f"candidate {cid!r} is content-identical to the round's base "
-                         f"{base_rep!r}; the base row already competes")
-            continue
-        if rep in used_rows:
-            trace.append(f"candidate {cid!r} is content-identical to field member {rep!r}, "
-                         f"which already competes -> the content is represented once")
-            continue
-        contenders.append((cid, rep, False))
-        used_rows.add(rep)
-        trace.append(f"candidate {cid!r} is content-identical to field member {rep!r}; that "
-                     f"member's row is {cid}'s row and competes, so the content is not silently "
-                     f"lost")
+        trace.append(f"candidate {cid!r} is content-identical to judged field member {rep!r} "
+                     f"(same content, different file names), so only {rep!r}'s bytes were "
+                     f"scored: {cid!r} is not eligible to win, and that content competes "
+                     f"under {rep!r}")
     if base_rep and base_rep not in stats:
         # The round's base member has no panel row (a trimmed/legacy state): it
         # cannot compete, and subscripting it would abort the whole decision.

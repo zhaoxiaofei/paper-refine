@@ -297,7 +297,7 @@ def test_verify_warns_without_looping():
 
 
 def test_failed_audit_is_skipped():
-    print("\n== a failed audit skips the repair instead of re-running the author ==")
+    print("\n== a failed mandatory audit FAILS the round (rule 13) ==")
     tmp = scratch("rev_audit_fail_")
     src = make_source(tmp)
     root = tmp / "root"
@@ -318,16 +318,23 @@ def test_failed_audit_is_skipped():
     check("the root is created", r.returncode == 0, (r.stderr or r.stdout)[-300:])
     r = run(["run", "--root", str(root), "--retries", "0",
              "--agent-cmd", json.dumps([sys.executable, str(wrapper)])])
-    check("the round completes on the un-repaired arm", r.returncode == 0,
-          (r.stdout or r.stderr)[-400:])
-    check("the audit step is skipped", _run_rec(root, "r1_a2_audit").get("status") == "skipped")
-    check("the repair is skipped", _run_rec(root, "r1_a2r_repair").get("status") == "skipped")
-    check("the verification is skipped", _run_rec(root, "r1_a2r_verify").get("status") == "skipped")
+    # Rule 13 names exactly ONE stage that may settle as skipped on exhaustion:
+    # the independent verification. The audit is mandatory, so an exhausted audit
+    # fails the round (exit 3) instead of publishing an unaudited arm.
+    check("the round stays incomplete when the mandatory audit failed",
+          r.returncode == 3, (r.stdout or r.stderr)[-400:])
+    check("the audit step is recorded as failed",
+          _run_rec(root, "r1_a2_audit").get("status") == "failed")
+    check("the failed attempt is archived, not deleted",
+          (root / "runs" / "r1_a2_audit_try1_failed").is_dir())
+    _rep = _run_rec(root, "r1_a2r_repair") or {}
+    check("the repair never ran", _rep.get("status") != "done" and not _rep.get("attempts"),
+          str({k: _rep.get(k) for k in ("status", "attempts", "stage_attempts")}))
     check("the revise arm was never re-run", _run_rec(root, "r1_a2_revise").get("status") == "done")
 
 
 def test_failed_repair_is_skipped_and_reported():
-    print("\n== a failed repair is recorded, skipped, and never re-runs the author ==")
+    print("\n== a failed repair FAILS the round and is recorded (rule 13) ==")
     tmp = scratch("rev_audit_repair_fail_")
     src = make_source(tmp)
     root = tmp / "root"
@@ -348,10 +355,10 @@ def test_failed_repair_is_skipped_and_reported():
     r = run(["run", "--root", str(root), "--retries", "0",
              "--agent-cmd", json.dumps([sys.executable, str(wrapper)])],
             env={"PAPER_STUB_REVISION_AUDIT_ROWS": "1"})
-    check("the round completes on the un-repaired arm", r.returncode == 0,
-          (r.stdout or r.stderr)[-400:])
+    check("the round stays incomplete when the mandatory repair failed",
+          r.returncode == 3, (r.stdout or r.stderr)[-400:])
     repair = _run_rec(root, "r1_a2r_repair")
-    check("the repair failure is recorded", repair.get("status") == "skipped",
+    check("the repair failure is recorded", repair.get("status") == "failed",
           str(repair.get("status")))
     check("the repair's error is kept", bool(repair.get("last_error")),
           str(repair.get("last_error")))

@@ -1302,9 +1302,15 @@ def main(argv=None) -> int:
         out.extend(keep)
     if args.json:
         print(json.dumps({"caps": caps,
-                          "counting": {"main_text": {"excludes": list(
-                              DEFAULT_MAIN_TEXT_EXCLUDES if counting_excludes is None
-                              else counting_excludes)}},
+                          "counting": {"main_text": {
+                              "excludes": list(DEFAULT_MAIN_TEXT_EXCLUDES if counting_excludes
+                                               is None else counting_excludes),
+                              # Only when NO profile was given: name the default
+                              # as the TOOL's, not a venue rule (AGENTS rule 3).
+                              "source": ("" if counting_excludes is not None else
+                                         "the counter's own default (no --venue-profile "
+                                         "given); the pipeline always passes the resolved "
+                                         "profile")}},
                           "rows": out}, indent=2))
     else:
         _cap_bits = []

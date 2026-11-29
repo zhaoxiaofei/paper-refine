@@ -675,8 +675,12 @@ def t_f68():
 
 
 def t_f69():
+    # Rule 11: the self-check fallback that read the setup-time snapshot (the
+    # maintained checkout) is GONE, so no source reads `state.json`'s pipeline
+    # path to reach outside the root. The frozen paths remain.
     src = (WS / "paper_pipeline_parts/p03_prompts.py").read_text()
-    truthy("load_state_file(module_path.parent / \"state.json\")" in src)
+    falsy("load_state_file(module_path.parent / \"state.json\")" in src)
+    truthy("PAPER_PIPELINE_SELF" in src and "PAPER_PIPELINE_MOUNT" in src)
 
 
 def t_f70():

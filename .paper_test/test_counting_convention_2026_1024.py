@@ -138,22 +138,38 @@ def test_default():
           in nb.main_text_counting_text(default))
     check("CT1 the default review mandate names the four excluded sections",
           "Methods, references and figure legends EXCLUDED" in nb.m19_blocks()["review"])
+    # Rule 3: a profile that states NO convention gets NONE -- every section is
+    # counted and the block says so. The shipped `generic` profile now records
+    # its own (empty) convention in its JSON rather than borrowing NBT's.
     generic = load("generic")
-    check("CT1 a profile that states no convention gets the default",
-          set(generic.main_text_excludes()) == set(default.main_text_excludes()))
+    check("CT1 a profile that states its own convention is honoured",
+          generic.main_text_excludes() == [], str(generic.main_text_excludes()))
+    unstated = nb.VenueProfile({"id": "no-convention", "label": "No convention",
+                                "article_types": [{"id": "article", "label": "Article"}]})
+    check("CT1 a profile with no counting block borrows no venue's rule",
+          unstated.main_text_excludes() == []
+          and "no counting convention" in (unstated.counting.get("main_text") or {}).get(
+              "note", ""),
+          str(unstated.counting))
 
     tmp = scratch("c27_default_")
     ms = write(tmp / "ms.md", MANUSCRIPT)
+    # With NO profile the standalone tool applies its own documented default (the
+    # counter is then not claiming any venue's rule); the PIPELINE always passes
+    # the resolved profile, and an unstated profile counts every section (above).
     payload, err = counter(ms)
     row = main_row(payload)
-    check("CT1 the counter excludes Methods and counts the later Results section",
+    check("CT1 the standalone counter keeps its documented default",
           row is not None and row["words"] == 6, f"{row} {err}")
     check("CT1 the counter's JSON reports the convention it applied",
           (payload or {}).get("counting", {}).get("main_text", {}).get("excludes")
           == list(nb.DEFAULT_MAIN_TEXT_EXCLUDES), str((payload or {}).get("counting")))
     info = nb.scan_lengths_in_sources([(tmp, "", ())])
     scan = {(r["document"], r["section"]): r["words"] for r in info["rows"]}
-    check("CT1 the code-side scan applies the same default (parity)",
+    # The scan resolves a profile through the root; with none it uses the BUILT-IN
+    # default profile, which STATES its own convention (it is a shipped profile,
+    # not a borrowed fallback), so its count is unchanged.
+    check("CT1 the code-side scan applies the resolved profile's own stated rule",
           scan.get(("ms.md", "main text")) == 6, str(scan))
 
 

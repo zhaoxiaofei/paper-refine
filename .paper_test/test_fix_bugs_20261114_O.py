@@ -365,6 +365,7 @@ def test_decision_report():
     dr = pp._load_pipeline_module("paper_pipeline_parts/decision_report.py")
     common = dict(generated="now", root="/r", version="9", config_line="cfg",
                   venue_lines=[], clean_readme_name="final_clean_version.readme.md",
+                  clean_dirname="final_clean_version_r",
                   integrity={"pristine_ok": True, "pristine_detail": "ok",
                              "pinned_errors": []},
                   pin_count=0, problems=[])

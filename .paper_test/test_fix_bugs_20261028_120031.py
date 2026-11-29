@@ -308,6 +308,21 @@ def test_f26_f29_f31() -> None:
           not any("M37" in e for e in errs), [e for e in errs if "M37" in e])
 
 
+def _stated_convention():
+    """The generic profile WITH a stated counting convention (rule 3).
+
+    These checks exercise the LaTeX span logic (an \\input child counted in its
+    master, a commented-out one not), not the venue's counting rule: an unstated
+    convention counts every section, so the fixture states the one its expected
+    numbers assume.
+    """
+    prof = pp.load_venue_profile("generic")
+    prof.data["counting"] = {
+        "main_text": {"excludes": ["abstract", "methods", "references", "figure-legends"]},
+        "source": "test fixture: the venue states its own excludes"}
+    return prof
+
+
 def test_f34_f38() -> None:
     print("\n== F34-F38: M19 length scan ==")
     rows = pp._length_rows_for_lines(
@@ -342,8 +357,7 @@ def test_f34_f38() -> None:
         encoding="utf-8")
     (root / "intro.tex").write_text(
         "This is the body text with ten words in it total.\n", encoding="utf-8")
-    info = pp.scan_lengths_in_sources([(root, "", ())],
-                                      pp.load_venue_profile("generic"))
+    info = pp.scan_lengths_in_sources([(root, "", ())], _stated_convention())
     main = [r for r in info["rows"] if r["document"] == "main.tex"
             and r["section"] == "main text"]
     check("F36 an \\input child is counted in its master and not twice",
@@ -357,8 +371,7 @@ def test_f34_f38() -> None:
         "% \\input{old}\n\\end{document}\n", encoding="utf-8")
     (root_c / "old.tex").write_text(
         "\\section{Introduction}\nOld body words here.\n", encoding="utf-8")
-    info = pp.scan_lengths_in_sources([(root_c, "", ())],
-                                      pp.load_venue_profile("generic"))
+    info = pp.scan_lengths_in_sources([(root_c, "", ())], _stated_convention())
     main = [r for r in info["rows"] if r["document"] == "main.tex"
             and r["section"] == "main text"]
     old = [r for r in info["rows"] if r["document"] == "old.tex"

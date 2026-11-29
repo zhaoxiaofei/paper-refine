@@ -3220,6 +3220,11 @@ def main_text_counting_text(profile=None) -> str:
     the NBT Article way under another venue's or profile's own convention.
     """
     prof = _as_profile(profile)
+    if not getattr(prof, "records_counting_convention", True):
+        # Rule 3: the absence is COUNTED AND NAMED, never filled with another
+        # venue's section list.
+        return ("the venue profile records no counting convention: the whole document is "
+                "counted and NO section is excluded (a recorded gap, not a borrowed rule)")
     excludes = set(prof.main_text_excludes())
     left_out = [label for kind, label in
                 (_NAMED_COUNTING_KINDS + _OPTIONAL_COUNTING_KINDS) if kind in excludes]
@@ -3243,6 +3248,8 @@ def _main_text_counting_short(profile=None) -> str:
     references and figure legends excluded, and Methods counted inside").
     """
     prof = _as_profile(profile)
+    if not getattr(prof, "records_counting_convention", True):
+        return "every section inside the count (the profile records no convention)"
     excludes = set(prof.main_text_excludes())
     left_out = [label for kind, label in
                 (_NAMED_COUNTING_KINDS + _OPTIONAL_COUNTING_KINDS) if kind in excludes]

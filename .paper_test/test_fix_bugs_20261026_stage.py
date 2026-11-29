@@ -421,7 +421,11 @@ def test_f079_spacing_direct_child():
     body = ('<w:p><w:pPr><w:rPr><w:spacing w:val="20"/></w:rPr></w:pPr>'
             '<w:r><w:t>Figure 1. A caption here.</w:t></w:r></w:p>')
     pkg = mini_docx(d / "cap.docx", body)
-    res = fmt.fix_package(pkg, d / "cap.out.docx", fmt.load_policy(None))
+    # The caption-spacing rule is opt-in (rule 3): the fixer applies it only when
+    # a policy STATES it, so this test records one.
+    _pol = d / "format_policy.json"
+    _pol.write_text(json.dumps({"caption_line": 240, "caption_space": 200}), encoding="utf-8")
+    res = fmt.fix_package(pkg, d / "cap.out.docx", fmt.load_policy(str(_pol)))
     check("the fixer succeeds", res.get("ok") is True, str(res.get("error")))
     with zipfile.ZipFile(d / "cap.out.docx") as z:
         xml = z.read("word/document.xml").decode()

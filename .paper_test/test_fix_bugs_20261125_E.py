@@ -129,9 +129,12 @@ def test_f009_missing_census():
          "median": 1, "mean": 1, "iqr": 0})
     sentinel = pp.champion_sort_key(
         {"defect_prefix_census": None, "median": 1, "mean": 1, "iqr": 0})
+    # ONE implementation now: `no_progress_measure` IS `champion_sort_key` minus
+    # the digest term, so the two keys have the same shape and the same
+    # missing-evidence sentinel (an int at position 0, not a 1-tuple).
     check("F009 no census sorts as the worst key, like champion_sort_key",
-          missing is not None and missing[0] == (10 ** 9,)
-          and sentinel[0] == 10 ** 9 and missing > clean,
+          missing is not None and missing[0] == sentinel[0] == 10 ** 9
+          and missing > clean,
           f"{missing} vs clean {clean}, champion census {sentinel[0]}")
 
 

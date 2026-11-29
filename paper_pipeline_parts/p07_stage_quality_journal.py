@@ -9246,7 +9246,11 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
         reference_strip = strip_dangling_references_in_dir(
             stage, missing_areas, "journal submission", warns=None,
             artifacts_dir=ctx.reports_dir,
-            artifact_name="PKG2_journal_submission.json")
+            artifact_name="PKG2_journal_submission.json",
+            # THIS is the shipped surface: a tex include into a stripped area is
+            # unresolvable for the reader and must be reported (rule 9), even
+            # though a corpus scan would resolve it.
+            shipped_surface=True)
         dangling = reference_strip.get("remaining") or []
     except Exception as e:                                            # noqa: BLE001
         reference_strip = {"error": f"{type(e).__name__}: {e}"}

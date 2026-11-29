@@ -1169,7 +1169,7 @@ class Ctx:
         deliverable -- and both save their own state.json copy, so the second
         save silently drops the first one's run records. `run`, `decide`, `retry`,
         `prune` and `redline` therefore take this lock for the whole command
-        (`decide` writes decision.json, the round reports and final_clean_version/).
+        (`decide` writes decision.json, the round reports and final_clean_version_<root>/).
 
         The lock is a plain file holding the owner's pid. A lock whose pid is
         gone (crashed/killed pipeline) is reclaimed with a warning instead of
@@ -7427,6 +7427,18 @@ def _rebuild_judge(ctx: Ctx, rec: dict) -> None:
     materialize_judges(ctx, r, field)
 
 
+def _rebuild_template_stage(ctx: Ctx, rec: dict) -> None:
+    """Reset the template-first (CONFORM) stage so the next invocation re-stages it.
+
+    The stage needs the venue templates and the submission source, which only
+    `run`/`conform` hold; a retry therefore clears the record and leaves an EMPTY
+    sandbox that the next invocation stages afresh. An empty directory is not a
+    session (no PROMPT.md, no out/), so nothing downstream mistakes it for work.
+    """
+    sb = ctx.root / TEMPLATE_REWRITE_DIRNAME
+    sb.mkdir(parents=True, exist_ok=True)
+
+
 REBUILD_HANDLERS = {
     "a1": lambda ctx, rec: materialize_a1(ctx, int(rec["round"])),
     "review_audit": lambda ctx, rec: materialize_audit(ctx, int(rec["round"]),
@@ -7437,6 +7449,9 @@ REBUILD_HANDLERS = {
         ctx, int(rec["round"]), _chain_index(rec)),
     "repair_verify": lambda ctx, rec: materialize_repair_verify(
         ctx, int(rec["round"]), _chain_index(rec)),
+    # The CONFORM stage is a registered run (rule 13's retry contract); without a
+    # rebuilder `retry --run template_rewrite` raised "PIPELINE BUG".
+    "template-rewrite": _rebuild_template_stage,
     "rewrite": lambda ctx, rec: materialize_rewrite(ctx, int(rec["round"]), _vid_index(rec)),
     "guided_review": _rebuild_review,
     "cold_start_review": lambda ctx, rec: materialize_cold_start_review(ctx, int(rec["round"])),

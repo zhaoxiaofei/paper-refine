@@ -251,26 +251,43 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
     # (the pristine original in round 1, the previous round's pin later on) and is
     # therefore deduplicated out of the field. That member's row IS the base's
     # row: it is what lets the selection compare a candidate with the version the
-    # round started from. Match on the DOCUMENT fingerprint, exactly like
-    # build_field, so a base whose bookkeeping files were regenerated still finds
-    # its representative.
-    base_fp = effective_content_fingerprint(ctx, r, A1_ID)
+    # round started from.
+    #
+    # IDENTITY IS THE DIGEST (rules 5/6): the incumbent is the member whose
+    # recorded corpus digest equals the base's. The document FINGERPRINT (which
+    # ignores file names) is deliberately NOT consulted here -- matching on it
+    # decided "which digest is the incumbent base" with something that is not a
+    # digest, so retention could protect a member that is not the base's bytes.
+    # A root with no recorded digest for either side keeps no base row (the
+    # selection then competes the fresh arms only, with the trace below saying
+    # why), exactly as `derive_ranking` documents.
     base_rep = None
-    if base_fp:
+    base_digest = recorded_version_digest(ctx, r, A1_ID)
+    if base_digest:
         for vid in field_ids:
-            if effective_content_fingerprint(ctx, r, vid) == base_fp:
+            if recorded_version_digest(ctx, r, vid) == base_digest:
                 base_rep = vid
                 break
-    if base_rep is None:
-        # No fingerprint available (a root created before the fingerprint existed,
-        # or a pruned sandbox): fall back to the recorded integrity digest, which
-        # is the pre-fingerprint behaviour.
-        base_digest = recorded_version_digest(ctx, r, A1_ID)
-        if base_digest:
+    if base_rep is None and base_digest is None:
+        # No digest recorded AT ALL (a legacy/pruned root): fall back to the
+        # fingerprint to keep such a root decidable, and say so in the console so
+        # the substitution is never silent.
+        base_fp = effective_content_fingerprint(ctx, r, A1_ID)
+        if base_fp:
             for vid in field_ids:
-                if recorded_version_digest(ctx, r, vid) == base_digest:
+                if effective_content_fingerprint(ctx, r, vid) == base_fp:
                     base_rep = vid
+                    print(f"[run] r{r}: no recorded corpus digest for the base; its "
+                          f"field member {vid!r} was matched by document fingerprint "
+                          f"(legacy root: identity is the digest where one is recorded)")
                     break
+    elif base_rep is None and base_digest:
+        # The base's digest IS recorded but no field member carries it. The base
+        # then cannot compete, so the round can crown a version that regresses
+        # against the version it started from -- say so on the console, not only
+        # in the ranking trace.
+        print(f"[run] r{r}: WARNING: the base's corpus digest {str(base_digest)[:12]} matches "
+              f"no field member; the round's base cannot compete in the ranking")
     stats = {}
     for vid in field_ids:
         st = per[vid]
@@ -895,7 +912,7 @@ def round_member_table_rows(ctx: Ctx, r: int, field: list, agg: dict, sel: dict,
     return rows
 
 
-def pin_champion(ctx: Ctx, r: int, champ_id: str, agg: dict) -> dict:
+def pin_champion(ctx: Ctx, r: int, champ_id: str, agg: dict, sel: dict = None) -> dict:
     """Copy the round's champion into pinned/<r>_<champion_id>/ and register it.
 
     The pinned set grows monotonically with ONE pin record per round -- the id
@@ -934,6 +951,18 @@ def pin_champion(ctx: Ctx, r: int, champ_id: str, agg: dict) -> dict:
     if digest != recorded:
         die(f"internal inconsistency: the pinned copy of '{champ_id}' hashes to {digest[:12]} "
             f"but its run recorded {str(recorded)[:12]}")
+    # Rule 5, belt and braces: the bytes pinned MUST be the bytes the panel
+    # scored. `derive_ranking` refuses to crown a candidate with no panel row of
+    # its own, so this normally cannot fire; if a future path ever hands this
+    # function a champion whose judged row carries a different digest, refuse to
+    # publish it rather than pinning a never-judged corpus.
+    _judged = (((agg or {}).get("stats") or {}).get(
+        ((sel or {}).get("champion_rep") or champ_id)))
+    _judged_digest = str((_judged or {}).get("digest") or "")
+    if _judged_digest and _judged_digest != digest:
+        die(f"refusing to pin '{champ_id}': its pinned corpus hashes to {digest[:12]} but the "
+            f"panel scored {_judged_digest[:12]}; a version that was not judged cannot win "
+            f"(rule 5)")
     if docs.is_dir() and manifest_digest(corpus_dir_manifest(docs)) == digest:
         rmtree_force(tmp)          # idempotent resume: identical already
     else:
@@ -2068,16 +2097,13 @@ def agent_session_env(sb: Path) -> dict:
         roots.append(sandbox)
     env["DOCX_MCP_ALLOWED_ROOTS"] = os.pathsep.join(roots)
     # The prompt's self-check fallbacks name environment variables, never a
-    # machine path: the ROOT's frozen driver, the harness's read-only mount and
-    # the verified setup-time snapshot are resolved here, per session.
+    # machine path, and every one of them is INSIDE the root (rule 11): the
+    # ROOT's frozen driver and the harness's read-only mount of the same bundle.
+    # The setup-time origin used to be exported here; it is a maintained-checkout
+    # path, so offering it made a session's behaviour depend on a tree the root
+    # does not own.
     env["PAPER_PIPELINE_SELF"] = str(pipeline_self_path())
     env["PAPER_PIPELINE_MOUNT"] = HARNESS_PIPELINE_MOUNT
-    try:
-        fallbacks = pipeline_fallback_paths()
-    except Exception:                                           # noqa: BLE001
-        fallbacks = []
-    if fallbacks:
-        env["PAPER_PIPELINE_ORIGIN"] = str(fallbacks[0])
     return env
 
 
@@ -2981,12 +3007,20 @@ def round_run_plan(ctx: Ctx, r: int) -> list:
                 repair_rid = rid_revision_repair(r, j)
                 verify_rid = rid_repair_verify(r, j)
                 entries.append({"id": audit_rid, "kind": "revision_audit", "vid": None,
-                                "optional": True,
+                                # NOT optional: rule 13 names exactly ONE stage
+                                # that may settle as skipped on exhaustion -- the
+                                # independent verification. A mandatory audit that
+                                # never ran must fail the round, never leave a
+                                # decision that looks audited (rule 1/1C/10).
                                 "deps": [rid_for_fresh(r, vid)],
                                 "stage": f"revision_audit {j}/{n}",
                                 "materialize": (lambda c, j=j: materialize_revision_audit(c, r, j))})
                 entries.append({"id": repair_rid, "kind": "revision_repair",
-                                "vid": repaired_vid(j), "optional": True,
+                                "vid": repaired_vid(j),
+                                # NOT optional either: an exhausted repair is a
+                                # failure (rule 13). The legitimate skip is
+                                # `skip_if` below (a completed audit whose plan is
+                                # empty), which is a different thing.
                                 "deps": [audit_rid],
                                 "skip_if": (lambda j=j: not (
                                     _revision_plan_rows(
@@ -5767,7 +5801,7 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
           f"severity_tier_category cell(s)"
           + (f" (last: {_tb.get('cell_order', [])[-1]})"
              if _tb.get("cell_order") else ""))
-    pin = pin_champion(ctx, r, sel["champion"], agg)
+    pin = pin_champion(ctx, r, sel["champion"], agg, sel)
     winner = publish_winner(ctx, r, sel["champion"], pin, agg)
     finalize_round(ctx, r, field, dropped, agg, sel, pin)
     ctx.save_state()

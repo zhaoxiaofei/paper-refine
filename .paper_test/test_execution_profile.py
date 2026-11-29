@@ -56,33 +56,36 @@ FAILS = []
 # IDENTIFIERS, GENE_LEDGER) joined the review's acceptance contract (F083): the
 # prompt's embedded pre-flight verdict block names each seeded table the
 # postcheck requires, so its text moved with the contract.
+# Regenerated again when the self-check fallbacks stopped offering the
+# maintained checkout (rule 11): the four review prompts' fallback prose now
+# names only the ROOT's frozen copy and the harness's mount of it.
 GOLDEN = {
-    "review": "451dc30679b3fdfb",
-    "review_split_a": "a6c778022a50e502",
-    "review_scoped": "63a39dc607fdad4a",
-    "cold_start_review": "78d750584ce325f0",
-    "audit": "2fb99d3d6de3ee1b",
-    "revise": "993aad35982d0ded",
-    "integrate": "0fdcb12261a803bd",
-    "rewrite": "30f2b8c9aeb046aa",
+    "review": "b96fef3c4799af9a",
+    "review_split_a": "264069a799161110",
+    "review_scoped": "0f161af3a10fd01a",
+    "cold_start_review": "25b1452f8f10b07c",
+    "audit": "1545fe6d1814d831",
+    "revise": "1567cac7ba3f5834",
+    "integrate": "0d022eba981f6469",
+    "rewrite": "75b7187c6152451a",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
-    "judge": "78a9b2dfd99d740e",
+    "judge": "837b4263798b696d",
     # Regenerated for the deliberate prompt change that gives the two chain
     # stages the same PREVIOUS-ATTEMPT-FAILED block every other retried stage
     # already carries (they were re-running blind after a rejected attempt).
     # Regenerated again with the deletion audit's TRUE scope: the seed compares
     # a paragraph against ITS OWN document, matched by rename identity, not by
     # the exact path the revision always changes.
-    "revision_audit": "48b88d46a37355f9",
-    "revision_repair": "e311de92376a116c",
+    "revision_audit": "d44b38b916a97071",
+    "revision_repair": "1753500ab1bf8b25",
     # The five journal audit/repair/draft prompts joined the render set when
     # rule 12's equivalence check was extended to them (F042).
-    "concern_audit": "644aeee5d1190418",
-    "concern_repair": "1c89e80bc471b92f",
-    "response_draft": "99e4eab3f12a983f",
-    "response_audit": "a54d5728d364a2ae",
-    "response_repair": "ea007d198595c1e7",
+    "concern_audit": "c17cc5fedb1f2146",
+    "concern_repair": "d3cdeff1319fe2a7",
+    "response_draft": "c05d2c5bd1e0e248",
+    "response_audit": "2c49746886753871",
+    "response_repair": "07408d43c764a249",
 }
 
 

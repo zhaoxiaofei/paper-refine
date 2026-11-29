@@ -2050,8 +2050,10 @@ continue it, inside the venue's own figures/tables area):
 * `FMT-T2a`/`FMT-T2b` check every paragraph of the block, not only the label:
   a continuation left without direct spacing inherits the document default and
   renders one caption at two line spacings — exactly the 2026-10-14 CNB Fig. 3
-  defect (its first paragraph single-spaced, its second at 1.5). The fixer
-  unifies the spacing across the block.
+  defect (its first paragraph single-spaced, its second at 1.5). When the policy
+  RECORDS a caption spacing (`caption_line`/`caption_space`), the fixer unifies
+  it across the block; with no recorded rule the scan reports nothing and the
+  fixer changes nothing (the rule is opt-in — AGENTS rule 3).
 * `FMT-T2c` reports a caption split across several paragraphs and the fixer
   MERGES them into the label paragraph: every run travels verbatim (rPr kept,
   moved runs pinned roman/italic/size only where the label's style would
@@ -2246,7 +2248,7 @@ found in the cover letter, the main text and the supplementary alike:
 | `FMT-T9j` | two term families competing for one concept (CN/CNV/CNA, simulate/emulate) | finding: fix one term per concept in `GLOSSARY.md` |
 | `FMT-T9k` | a narrative paragraph built from ONE sentence (the paragraph-level "lone division"; 5–45 words, body/abstract) | finding: merge the sentence into the paragraph it belongs to when the surrounding text already carries its support; if the support would have to be NEW content, do not invent it — record the gap for the finding-generating role. Captions/legends, end-matter sections (funding, ethics, availability, acronym lists), statement shapes, keywords and table cells are exempt by construction |
 | `FMT-T10f` | a heading whose section holds exactly ONE subsection (the same "lone division" one level up) | finding: promote the lone subsection into its parent; adding a sibling subsection is a structural addition, so apply it only when a frozen finding authorises that exact change — otherwise record the gap and do not add content |
-| `FMT-T8a` | a document mixes citation formats (`(Author et al., 2015, Nature Methods)` vs `(Author et al., Nature Methods, 2015)` vs `(Author et al., 2015)`) | report; with `citation_journal_names="drop"` (default) the redundant journal segment is deleted, leaving one author-year format. Reported only when an odd form cannot be matched safely |
+| `FMT-T8a` | a document mixes citation formats (`(Author et al., 2015, Nature Methods)` vs `(Author et al., Nature Methods, 2015)` vs `(Author et al., 2015)`) | report; with `citation_journal_names="drop"` recorded in the policy the redundant journal segment is deleted, leaving one author-year format. The rule is OPT-IN (the default is `keep`): no venue stated it, so the pipeline never asserts it (AGENTS rule 3). Reported only when an odd form cannot be matched safely |
 | `FMT-T8b` | nested parentheses (`(… (BAF))`) | finding-tier — moving the inner item out is a wording decision the revision stage makes; mathematical calls like `T(·,·)` are excluded |
 | `FMT-T8c` | a distinctive term repeated in one short passage (`Nature Biotechnology` four times in one cover letter) | finding-tier redundancy: a proper name ≥3× in one paragraph *and* ≥4× in the document, or a long content word ≥5× in one paragraph, must be varied or dropped — a writing-quality defect does not need a journal rule to exist. Deliberately narrow: proper names (2–3 capitalized words, no document-structure word) and single long content words |
 | `FMT-T8d` | US/UK spelling variants in body text (`tumour` … `tumor`) | report; `term_spelling="dominant"` (default) normalizes the minority form outside the reference list |

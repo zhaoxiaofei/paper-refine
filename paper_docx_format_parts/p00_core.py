@@ -119,12 +119,17 @@ POLICY_DEFAULTS = {
     # only (reference titles and noun uses are never touched). All three record the
     # exact text edits they made; the fixer's verification checks that NOTHING else
     # in the document text changed.
-    "citation_journal_names": "drop",   # drop | keep
+    # Rule 3: neither of the next three asserts a rule NO venue stated. The
+    # caption spacing and the journal-name convention are opt-in (an operator
+    # sets them in pipeline_config.json `format_policy`, or a venue profile
+    # states them); 0/`keep` mean "no rule recorded" and nothing is reported or
+    # rewritten for them.
+    "citation_journal_names": "keep",   # keep | drop
     "term_spelling": "dominant",        # dominant | keep
     "term_hyphenation": "dominant",     # dominant | keep
     "quote_style": "keep",              # keep | straight | curly
-    "caption_line": 240,                # twentieths of a point (240 = single)
-    "caption_space": 200,               # before/after on every legend
+    "caption_line": 0,                  # 0 = no rule; 240 = single-spaced legends
+    "caption_space": 0,                 # 0 = no rule; e.g. 200 before/after
     "heading_keep_with_next": True,
     "align_heading_sizes": False,       # drop direct sz overrides on headings
     "title_page_header": "suppress",    # suppress | keep

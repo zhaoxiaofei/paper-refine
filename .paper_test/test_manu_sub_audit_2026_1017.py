@@ -571,8 +571,12 @@ def test_raw_area_reference_rule():
     refs = [r.get("reference") for r in rows]
     check("a reference into raw_data outside the exception is reported", 
           any("stale_extra.tsv" in str(x) for x in refs), str(refs))
-    check("the reference into the inputted display item is not reported",
-          not any("fig1.tsv" in str(x) for x in refs), str(refs))
+    # Rule 9: the .tex inputs it, but the SUBMISSION does not carry raw_data/,
+    # so the reader of the submitted document cannot resolve the path. It is a
+    # defect the report must name (the strip still leaves the sentence alone:
+    # the author decides whether to ship the file).
+    check("the reference into an inputted display item the submission omits is reported",
+          any("fig1.tsv" in str(x) for x in refs), str(refs))
     check("the row carries the PKG-10 marker",
           all(r.get("area_rule") == "PKG-10" for r in rows
               if "stale_extra" in str(r.get("reference"))))

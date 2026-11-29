@@ -271,6 +271,14 @@ def _shipped_default_venue_profile() -> dict:
     return copy.deepcopy(_DEFAULT_VENUE_PROFILE)
 
 
+# The generic profile STATES its own counting convention (rule 3: a profile that
+# states none is never filled with another venue's section list), so the built-in
+# copy carries the same block as `venue_profiles/generic.json`.
+_GENERIC_VENUE_PROFILE["counting"] = {
+    "main_text": {"excludes": []},
+    "source": "the generic profile states no venue convention: every section is counted",
+}
+
 BUILTIN_VENUE_PROFILES = {
     DEFAULT_VENUE: _shipped_default_venue_profile(),
     _GENERIC_VENUE_PROFILE["id"]: _GENERIC_VENUE_PROFILE,
@@ -326,9 +334,11 @@ def _slugify_article_type(label: str) -> str:
 # type where the types differ), which section kinds its main-text count EXCLUDES;
 # unlisted kinds are inside the count.
 #
-# `DEFAULT_MAIN_TEXT_EXCLUDES` is the pipeline's historical behaviour (the NBT
-# Article convention), kept as the default so a profile written before this
-# field, or one that states no convention, counts exactly as it always did.
+# `DEFAULT_MAIN_TEXT_EXCLUDES` is NO LONGER a fallback (rule 3): a profile that
+# states no convention counts EVERY section, because substituting a named
+# journal's section list is "borrowing another type's numbers". The tuple is
+# kept only so the legacy-shape comparisons below can recognise the historical
+# default when a recorded count used it.
 MAIN_TEXT_SECTION_KINDS = ("abstract", "methods", "references", "figure-legends",
                           "acknowledgements", "author-contributions",
                           "data-availability", "competing-interests", "funding",
@@ -1198,20 +1208,35 @@ class VenueProfile:
     def counting(self) -> dict:
         """The M19 main-text counting convention for the SELECTED article type.
 
-        A type entry that states no convention inherits the profile-level block;
-        a profile that states none gets the pipeline's default, which is the
-        convention the counter always applied (the abstract, Methods, references
-        and figure legends are outside the main-text count). `excludes` lists
-        the section kinds left OUT of the count; every other kind is inside it.
+        A type entry that states no convention inherits the profile-level block.
+        A profile that states none gets NO convention at all: the whole document
+        is counted and the block says so, with `source` empty and an explicit
+        `note`. Substituting a named journal's section list here was a rule 3
+        violation ("never hard-codes a journal, borrows another type's numbers";
+        an absent rule is COUNTED AND NAMED as a gap) -- and it was invisible,
+        because the count still looked authoritative. `excludes` lists the
+        section kinds left OUT of the count; every other kind is inside it.
         """
         entry = self._type_entry()
         block = entry.get("counting")
         if block is None:
             block = self.data.get("counting")
         if block is None:
-            return {"main_text": {"excludes": list(DEFAULT_MAIN_TEXT_EXCLUDES),
-                                  "source": "", "note": ""}}
+            return {"main_text": {"excludes": [],
+                                  "source": "",
+                                  "note": "no counting convention is recorded for this "
+                                          "venue/article type: every section is counted "
+                                          "(the pipeline does not borrow another venue's "
+                                          "rule)"}}
         return copy.deepcopy(block)
+
+    @property
+    def records_counting_convention(self) -> bool:
+        """Does this profile/article type state which sections its count leaves out?"""
+        entry = self._type_entry()
+        if entry.get("counting") is not None:
+            return True
+        return self.data.get("counting") is not None
 
     def main_text_excludes(self) -> list:
         """The section kinds this venue/article type leaves OUT of its count."""

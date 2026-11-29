@@ -2,7 +2,7 @@
 
 
 def header_lines(*, generated, root, version, config_line, venue_lines, certification,
-                 verdict, clean_readme_name, integrity, pin_count, problems):
+                 verdict, clean_readme_name, clean_dirname, integrity, pin_count, problems):
     """Render the report heading and integrity section from prepared data."""
     L = []
     L.append("# Round Pipeline — Decision Report")
@@ -33,17 +33,17 @@ def header_lines(*, generated, root, version, config_line, venue_lines, certific
         L.append(f"**Certification: {_verdict}.** " + "; ".join(str(x) for x in _why))
         _cv = _cert.get("clean_version") or {}
         if _cv.get("published"):
-            L.append(f"- final_clean_version/: published by this decision "
+            L.append(f"- `{clean_dirname}/`: published by this decision "
                      f"({_cv.get('status') or _verdict.lower()}); status in "
                      f"`{_cv.get('readme') or clean_readme_name}`")
         elif _cv.get("action") == "unchanged":
             # The copy was already there and byte-identical: this invocation
             # built nothing, so the line must not claim it did (F44).
-            L.append(f"- final_clean_version/: left unchanged from an earlier decision "
+            L.append(f"- `{clean_dirname}/`: left unchanged from an earlier decision "
                      f"({_cv.get('status') or _verdict.lower()}); status in "
                      f"`{_cv.get('readme') or clean_readme_name}`")
         else:
-            L.append(f"- final_clean_version/: NOT (re)built by this decision"
+            L.append(f"- `{clean_dirname}/`: NOT (re)built by this decision"
                      + (f" -- {_cv['skipped_reason']}" if _cv.get("skipped_reason") else "")
                      + f" (status still recorded in `{clean_readme_name}`)")
     L.append("")

@@ -191,11 +191,19 @@ def test_prompts_and_policy():
     tmp = Path(tempfile.mkdtemp(prefix="paper_v3_pol_"))
     TMPDIRS.append(tmp)
     ctx = np.Ctx(tmp)
+    # Rule 3: the text-level rules are OPT-IN, so "configured" means the operator
+    # (or a venue profile) recorded them -- an empty policy asserts none.
     ctx.cfg = {"format_policy": {}}
     pre = np.pre_judge_format_policy(ctx)
     pub = np.format_policy_of(ctx)
     check("the pre-judge policy leaves the text-level consistency rules unfixed",
           all(pre.get(k) == "keep" for k in np.TEXT_CONSISTENCY_KEYS), str(pre))
+    check("with no recorded rule the publication policy asserts none either",
+          pub.get("citation_journal_names") == "keep",
+          str({k: pub.get(k) for k in np.TEXT_CONSISTENCY_KEYS}))
+    ctx.cfg = {"format_policy": {"term_spelling": "dominant",
+                                 "citation_journal_names": "drop"}}
+    pub = np.format_policy_of(ctx)
     check("the publication policy keeps the configured text-level rules",
           pub.get("term_spelling") == "dominant" and pub.get("citation_journal_names") == "drop",
           str({k: pub.get(k) for k in np.TEXT_CONSISTENCY_KEYS}))

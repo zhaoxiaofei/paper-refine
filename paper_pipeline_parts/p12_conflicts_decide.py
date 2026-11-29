@@ -1334,10 +1334,21 @@ def area_reference_exceptions(root: Path, areas, submitted_files,
             "media_truncated": list(getattr(media, "truncated", []))}
 
 
-def pkg10_reference_exempt(root: Path, target: str, exc: dict) -> tuple:
-    """(exempt?, reason) for a written reference that resolves inside an area."""
+def pkg10_reference_exempt(root: Path, target: str, exc: dict,
+                           absent_areas=()) -> tuple:
+    """(exempt?, reason) for a written reference that resolves inside an area.
+
+    `absent_areas` names what the SHIPPED tree does not carry: a tex target inside
+    one is NOT exempt (rule 9 -- the closure proves the corpus can reach it, never
+    that the submission can).
+    """
     cands = [k for k in _tex_target_candidates(target) if k]
+    _absent = {str(a).strip("/\\").lower() for a in (absent_areas or ()) if str(a).strip()}
     if any(k.lower() in (exc or {}).get("closure", ()) for k in cands):
+        _head = str(target or "").replace("\\", "/").strip("/").split("/", 1)[0].lower()
+        if _head and _head in _absent:
+            return False, (f"a .tex file inputs it, but '{_head}' is not part of what "
+                           f"ships: the reader cannot resolve the target")
         return True, "a .tex file in the area's parent directory inputs it"
     _trunc = (exc or {}).get("media_truncated") or []
     if _trunc:
@@ -3495,7 +3506,7 @@ def _pdf_text(path: Path) -> str:
 
 
 def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
-                                extra_roots=None) -> list:
+                                extra_roots=None, shipped_surface: bool = True) -> list:
     """PKG-2: shipped text files that refer at what the submission does not carry.
 
     `areas` names the areas THIS package does not carry (the caller derives it
@@ -3703,7 +3714,11 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
                 # reference into the area when the target is a parent-directory
                 # file, a file the parent's .tex sources input (recursively), or
                 # a figure/table whose bytes the submission itself carries.
-                _exempt, _why = pkg10_reference_exempt(root, ref, pkg10_exc)
+                # A tex-include target inside an ABSENT area is a defect only on
+                # the shipped surface (rule 9). On a corpus scan the area is
+                # carried (rule 5), so the closure really does resolve it.
+                _exempt, _why = pkg10_reference_exempt(
+                    root, ref, pkg10_exc, areas if shipped_surface else ())
                 if _exempt:
                     continue
                 out = row(rel, i, ref, _pkg2_hint(ref, area_set, declared_patterns))
@@ -4312,7 +4327,8 @@ def _drop_reference_sentences_text(text: str, spans: list) -> tuple:
 def strip_dangling_references_in_dir(dirp: Path, areas, label: str,
                                      warns: list = None,
                                      artifacts_dir: Path = None,
-                                     artifact_name: str = None) -> dict:
+                                     artifact_name: str = None,
+                                     shipped_surface: bool = False) -> dict:
     """Remove every dangling reference the PKG-2 scan finds in `dirp`'s documents.
 
     Returns {"label", "areas", "files": [{"file", "removed": [sentence, ...],
@@ -4386,7 +4402,13 @@ def strip_dangling_references_in_dir(dirp: Path, areas, label: str,
         pkg10_exc = {"closure": set(), "tex_sources": [], "media": {}}
 
     def _exempt_ref(ref: str) -> bool:
-        return pkg10_reference_exempt(dirp, ref, pkg10_exc)[0]
+        # On a CORPUS strip the base's own .tex inputs resolve the target (the
+        # corpus carries the area under rule 5), so nothing is deleted and the
+        # rescan is clean. On the SHIPPED surface the mechanical layer still
+        # leaves the sentence alone -- the author decides whether to ship the
+        # file -- but the rescan reports it as an author action (rule 9).
+        return pkg10_reference_exempt(
+            dirp, ref, pkg10_exc, areas if shipped_surface else ())[0]
 
     for p in sorted(dirp.rglob("*")):
         if not p.is_file():
@@ -4550,7 +4572,8 @@ def strip_dangling_references_in_dir(dirp: Path, areas, label: str,
     # travel in their own key, and the publish-time package scan + readiness
     # report them as advisory rows.
     _scan = non_submitted_reference_rows(dirp, report["areas"],
-                                         extra_roots=_extra_roots)
+                                         extra_roots=_extra_roots,
+                                         shipped_surface=shipped_surface)
     report["remaining"] = [r for r in _scan if (r.get("rule") or "PKG-2") == "PKG-2"]
     report["advisory"] = [r for r in _scan if (r.get("rule") or "PKG-2") != "PKG-2"]
     # A submitted file that could not be READ for repair (too large, a
@@ -6002,7 +6025,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         pin_digest = None
     # The delivered tree is the judged tree. Everything below SCANS that tree;
     # none of the scans is allowed to rewrite it. A delivery cleanup here would
-    # make final_clean_version/ (and the next round's --source) a cousin of the
+    # make final_clean_version_<root>/ (and the next round's --source) a cousin of the
     # bytes the panel scored, contradicting AGENTS.md rule 5.
     hygiene = {"removed": [], "kept_bbl": [], "raw_data_untouched": 0,
                "removed_word_owner_files": [], "removed_platform_junk": [],
@@ -6306,7 +6329,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
 
 def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
                             final_clean: dict) -> str:
-    """The SIBLING status document that always accompanies final_clean_version/.
+    """The SIBLING status document that always accompanies final_clean_version_<root>/.
 
     The verdict, the blockers, the champion identity and the package digests --
     written next to the directory, never inside it (anything inside would become
@@ -6317,7 +6340,8 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
     verdict = certification_label(cert)
     pin = final.get("pin") or {}
     stored = final.get("stored") or {}
-    L = ["# final_clean_version — status", ""]
+    _pub = final_clean_dirname(ctx.root)
+    L = [f"# {_pub} — status", ""]
     L.append(f"Generated: {utcnow()}  |  pipeline root: `{ctx.root}`  |  "
              f"orchestrator v{VERSION}")
     L.append("")
@@ -6347,9 +6371,9 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         L.extend(f"  - {n}" for n in cert["notes"])
     L.append(f"- this decision's exit code: {cert.get('exit_code')}")
     if fc.get("skipped"):
-        L.append(f"- final_clean_version/: NOT (re)built by this decision -- {fc['skipped']}")
+        L.append(f"- `{_pub}/`: NOT (re)built by this decision -- {fc['skipped']}")
     else:
-        L.append(f"- final_clean_version/: {fc.get('action', 'published')}; "
+        L.append(f"- `{_pub}/`: {fc.get('action', 'published')}; "
                  f"{fc.get('files', '?')} file(s), digest `{str(fc.get('digest'))[:12]}`"
                  + f", {fc.get('raw_data_untouched', 0)} raw-data file(s) untouched")
         _zip = fc.get("zip") or {}
@@ -6639,7 +6663,7 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
             L.append(f"  - … and {len(_advisory) - 10} more")
     L.append("")
     if not (final_clean or {}).get("files"):
-        L.append("> **final_clean_version/ was NOT published.** "
+        L.append(f"> **`{_pub}/` was NOT published.** "
                  + (f"The reason: {final_clean.get('skipped')}. " if final_clean and
                     final_clean.get("skipped") else ""))
         _stale = str((final_clean or {}).get("stale_dir") or "")
@@ -7718,7 +7742,7 @@ def scores_per_version_label(agg: dict) -> str:
 
 
 _REVISION_REPAIR_FIELDS = ("status", "rows", "rolled_back", "rollback_unsafe",
-                           "rollback_error", "error", "ledger")
+                           "rollback_error", "error", "ledger", "audit_status")
 
 
 def revision_repair_summary(stored) -> dict:
@@ -7773,6 +7797,17 @@ def revision_repair_record(ctx, rd) -> dict:
     rrec = ctx.run(rid_revision_repair(r, j))
     vrec = ctx.run(rid_repair_verify(r, j))
     audit = (arec or {}).get("revision_audit") or {}
+    _audit_status = str((arec or {}).get("status") or "")
+    if arec is not None and _audit_status != "done":
+        # The MANDATORY audit never completed (non-optional, rule 13): a decision
+        # re-derived from that state must say so, not read the repair's "audit
+        # plan is empty" skip as "nothing to repair" (rule 1/1C/10).
+        return {"status": "audit_failed",
+                "audit_status": _audit_status or "missing",
+                "error": (str((arec or {}).get("last_error") or "")
+                          or f"the revision audit did not finish (status "
+                             f"{_audit_status or 'missing'})"),
+                "rows": int(audit.get("rows") or 0)}
     repair = revision_repair_summary(rrec or {})
     if not repair and rrec is not None and rrec.get("status") in ("failed", "skipped"):
         # A skipped/failed repair never ran its postcheck, so it carries no
@@ -7781,6 +7816,8 @@ def revision_repair_record(ctx, rd) -> dict:
                   "error": str(rrec.get("last_error") or ""),
                   "rows": int(audit.get("rows") or 0)}
     if repair:
+        repair = dict(repair)
+        repair.setdefault("audit_status", _audit_status)
         return repair
     if audit.get("status") == "done" and int(audit.get("rows") or 0) > 0:
         # The audit confirmed rows but no repair/verification record exists at
@@ -7808,11 +7845,13 @@ def revision_repair_failures(rounds_data, ctx=None) -> list:
         summary = revision_repair_record(ctx, rd)
         status = str(summary.get("status") or "")
         reason = str(summary.get("error") or summary.get("skip_reason") or "")
-        if status == "failed":
-            out.append({"round": rd.get("round"), **summary})
-        elif status == "skipped" and "audit plan is empty" not in reason:
-            out.append({"round": rd.get("round"), **summary})
-        elif status in ("not_run", "unverified"):
+        if status == "skipped" and "audit plan is empty" in reason \
+                and str(summary.get("audit_status") or "") == "done":
+            # The ONE legitimate skip: the audit ran and confirmed nothing to
+            # repair. Anything else (an audit that never finished, a plan that
+            # was invalid) is reported below.
+            continue
+        if status:
             out.append({"round": rd.get("round"), **summary})
     return out
 
@@ -7829,12 +7868,10 @@ def named_gaps(ctx: Ctx) -> list:
         gaps.append("post-revise chain disabled at setup (--no-revision-audit): revision "
                     "arms were accepted without the independent audit/repair/verification")
     elif revision_chain_of(ctx) == "nested":
-        # A hand-set `revision_chain: nested` is the diagnostic escape: the
-        # audit, the bounded repair and the verification run INSIDE the revise
-        # attempt (one sandbox, one attempt budget) and the repaired bytes
-        # replace `revised/`, so there is no second `a{k}r` candidate. That is a
-        # deliberate deviation from rule 1/1C/13, so it is a named gap, never a
-        # silent one.
+        # A hand-set `revision_chain: nested` is the diagnostic escape: the audit,
+        # repair and verification run inside the revise attempt (one sandbox, one
+        # budget) and the repaired bytes replace `revised/`, so there is no second
+        # `a{k}r` candidate -- a deliberate deviation from rule 1/1C/13.
         gaps.append("revision_chain: nested (hand-configured diagnostic escape): the revision "
                     "audit, bounded repair and verification ran inside the revise attempt, "
                     "sharing its sandbox and attempt budget, and the repaired bytes replaced "
@@ -7860,6 +7897,7 @@ def named_gaps(ctx: Ctx) -> list:
             and cold_start_review_of(ctx) == "off"):
         gaps.append("no review source was staged (--no-guided-review --no-cold-start-review): "
                     "the round ran rewrite/integration candidates only, with no revision pipeline")
+    gaps.extend(deliverable_audit_gaps(ctx))
     return gaps
 
 
@@ -7895,7 +7933,8 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         generated=utcnow(), root=ctx.root, version=VERSION, config_line=config_line,
         venue_lines=venue_status_lines(ctx), certification=certification,
         verdict=certification_label(certification) if certification else "",
-        clean_readme_name=FINAL_CLEAN_README_NAME, integrity=integrity,
+        clean_readme_name=FINAL_CLEAN_README_NAME,
+        clean_dirname=final_clean_dirname(ctx.root), integrity=integrity,
         pin_count=len(ctx.state.get("pinned") or []), problems=problems)
     L.append("## 1. Final answer")
     L.append("")
@@ -8962,14 +9001,14 @@ def cmd_decide(args) -> None:
 
 def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # `decide` is NOT the read-only audit the comment in cmd_run_decide claims:
-    # it writes decision.json, the round reports and final_clean_version/, so it
+    # it writes decision.json, the round reports and final_clean_version_<root>/, so it
     # must hold the same root lock as run/retry/prune/redline.
     ctx._champion_select_override = str(getattr(args, "champion_select", None) or "")
     ensure_decision_write_quality(ctx)
     venue_profile_of(ctx)          # the report names the venue and quotes its limits
     if getattr(args, "unlink_zotero_fields", False):
         die("decide cannot unlink Zotero fields after the round has been judged: "
-            "final_clean_version/ must be the champion pin's bytes, and a post-pin "
+            f"{final_clean_dirname(ctx.root)}/ must be the champion pin's bytes, and a post-pin "
             "flatten would publish a different artifact. Set "
             "`format_policy.unlink_zotero_fields` (or "
             "`format_policy.unlink_zotero_fields_at_publish`) in pipeline_config.json "

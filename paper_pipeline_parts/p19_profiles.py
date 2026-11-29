@@ -499,7 +499,7 @@ def _frozen_review_doc(r: int) -> dict:
     # drifting apart (F02).
     for cid in AUDIT_COVERAGE_CHECKS:
         coverage.append({"check": cid,
-                         "disposition": f"unable -- {GUIDED_REVIEW_GAP}",
+                         "disposition": f"unable — {GUIDED_REVIEW_GAP}",
                          "detail": "no guided-review session ran this round"})
     return {
         "round": int(r),

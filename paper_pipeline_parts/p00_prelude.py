@@ -96,7 +96,7 @@ def _style_id_is_heading(style) -> bool:
 # 3.4.0 -- naming, judging and speed:
 #   * the file rename is `paper_pipeline.py` (was paper_round_pipeline.py), with a
 #     new `run-decide` command (run, then decide, in series);
-#   * `decide` publishes <root>/final_clean_version/: the champion corpus with
+#   * `decide` publishes <root>/final_clean_version_<root name>/: the champion corpus with
 #     no scratch/auxiliaries/reports, byte-identical to the judged tree and
 #     ready as the next run's --source (AGENTS.md rule 5: the file names are
 #     PRESERVED; the early 3.4.0 generation-counter increment was removed);
