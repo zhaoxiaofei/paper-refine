@@ -474,7 +474,7 @@ def revision_ledger_final_status(package: Path, wanted=()) -> dict:
 
 
 def _reason_denies_movement(reason: str) -> bool:
-    """Does a clause of `reason` deny the movement/merge it is used to claim?
+    """Does a clause of `reason` deny the movement/presence it claims?
 
     F043: `OK — not moved to Methods` / `failed to merge into Results` must be
     refused because the reason says the content did NOT survive. R03: the
@@ -482,12 +482,20 @@ def _reason_denies_movement(reason: str) -> bool:
     24-character window also refused a different negated predicate
     (`was not lost and was moved to Methods`) and the additive
     `not only moved but also merged`, both of which are real reasons.
+
+    The same test covers the retention/presence verbs the deletion audit
+    accepts (`retained`, `kept`, `reprints`, `listed`, `reads`, ...): a new
+    synonym in `_deletion_disposition_ok` without its negated form here would
+    let `no values were listed in Methods` close a row.
     """
     verbs = (r"(?:moved?|moving|merged?|merging|folded?|folding|relocated?|relocating|"
-             r"integrated?|integrating|reported|reporting|restated?|restating|"
-             r"included?|including|placed?|placing|put|putting|found|finding|"
-             r"survives?|surviving)")
-    negations = (r"(?:not|never|no|failed|unable|didn['\u2019]t|did\s+not|"
+             r"integrated?|integrating|included?|including|placed?|placing|put|putting|"
+             r"found|finding|surviv\w*|retain\w*|keep(?:s|t|ing)?|preserv\w*|"
+             r"remain\w*|reprint\w*|reproduc\w*|carr(?:y|ies|ied)|"
+             r"record(?:s|ed)?|match(?:es|ed)?|name(?:s|d)?|list(?:s|ed)?|"
+             r"suppl(?:y|ies|ied)|repeat(?:s|ed)?|sets?\s+out|reads?|stays?|"
+             r"restat\w*|report\w*|unchanged|intact|verbatim)")
+    negations = (r"(?:not|never|no|none|nothing|failed|unable|didn['\u2019]t|did\s+not|"
                  r"wasn['\u2019]t|isn['\u2019]t|aren['\u2019]t|weren['\u2019]t|"
                  r"could\s+not|cannot|can['\u2019]t|without)")
     # A denial can be POST-POSED after the movement word: "moving to Methods
@@ -505,7 +513,11 @@ def _reason_denies_movement(reason: str) -> bool:
     # states the content survived (F33).
     _survival = re.compile(
         r"(?i)\b(?:moved|merged|relocated|incorporated|transferred|folded|"
-        r"integrated|included|absorbed|retained|kept)\b")
+        r"integrated|included|absorbed|retained|kept|surviv\w*|"
+        r"preserv\w*|reprint\w*|reproduc\w*|carr(?:y|ies|ied)|"
+        r"record(?:s|ed)?|match(?:es|ed)?|name(?:s|d)?|list(?:s|ed)?|"
+        r"suppl(?:y|ies|ied)|repeat(?:s|ed)?|remains?|reads?|stays?|"
+        r"restat\w*|report\w*|unchanged|intact|verbatim)\b")
     _negation = re.compile(r"(?i)\b" + negations + r"\b|\bnot\s+(?:only|just)\b")
     if any(_survival.search(c) and not _negation.search(c) for c in clauses):
         return False
@@ -529,6 +541,14 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
     lost>`, `manual-required`, and `fact removed — RP-xxx`. The shared
     `disposition_artifact_problems` only rejects empty/boilerplate cells, so a
     single `x` used to pass the deletion-fact gate without disposing anything.
+
+    The `OK` shape is prose, not a spell: the seed and the audit prompt name
+    `duplicate`/`artifact`/`obsolete` as bases and say a paragraph may also
+    close when "every fact ... survives at a NAMED location". The accepted
+    vocabulary therefore covers the normal retention/presence verbs and the
+    location forms actually used in a manuscript package (section and
+    back-matter names, `Table 1`/`Figure S3`/`P32`), not only `surviv*` and
+    numbered table/figure/paragraph tokens.
 
     `allow_nothing_removed` is true ONLY for the seed's own empty-table row
     (`expected_rows == 0`, id `-`). On a real deleted row the phrase says the
@@ -585,29 +605,63 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
         # Four arbitrary words are not a reason. The closure must name a
         # checkable basis: a location/artifact (section, table, figure, line,
         # paragraph, a named document) with a retention claim, or an
-        # identity/duplication claim ("duplicate", "identical", "the same
-        # fact", "no fact", "already stated").
+        # identity/duplication/obsolescence claim ("duplicate", "identical",
+        # "the same fact", "artifact", "obsolete", "no fact", "already stated").
+        #
+        # The seed and the audit prompt describe these shapes in PROSE, not as
+        # a fixed three-word spell: "a duplicate, artifact or obsolete paragraph,
+        # or ... every fact ... survives at a NAMED location". An auditor that
+        # followed that instruction verbatim ("revised Methods P32 reprints ...",
+        # "cover letter paragraph 10 retains ...", "obsolete venue line ... (P5)")
+        # was rejected because only `surviv*`/`duplicate` and numbered
+        # `Table`/`Figure`/`paragraph` were recognised. That made a correct
+        # audit fail every attempt on a different first row (2026-11-29 run).
+        # Accept the documented synonyms and the location forms the prompt names.
         named = re.search(
             r"(?i)(?:\b(?:sec(?:tion)?|table|figure|paragraph|line|row|appendix|"
-            r"supplement)\b\.?\s*\d|\u00a7\s*\d|"
+            r"supplement|page|panel)\b\.?\s*[A-Za-z]?\d+|\u00a7\s*\d+|"
+            # `P5`/`P32`/`P171` is how the audit prompt's own example and the
+            # sessions refer to a numbered paragraph of a named document. The
+            # pointer is UPPERCASE: a case-insensitive `p` also matches the
+            # start of a statistical `p 0.05`, which is not a location.
+            r"\b(?-i:P)\.?\s*\d{1,4}\b|"
             r"\b[\w./-]+\.(?:md|txt|tex|docx|doc|rtf|pdf|csv)\b)", reason)
         # A section NAME with no number is a checkable location too: the seeded
         # instruction asks for `OK — <why no fact is lost>`, and the documented
         # closure of that shape names where the content went ("OK — content
         # survives in Results"). Requiring a NUMBER after the word rejected
         # that shape while accepting `OK — survives, line 3`, so the shipped
-        # e2e seeds failed the audit.
+        # e2e seeds failed the audit. The back-matter/document names below are
+        # the same kind of location in a manuscript package (the 2026-11-29
+        # audit disposed a cover-letter row as "revised cover P9").
         section = re.search(
             r"(?i)\b(?:abstract|introduction|background|related\s+work|"
             r"materials?\s+and\s+methods|methods?|results?|discussion|"
             r"conclusions?|limitations|acknowledg(?:e)?ments?|"
             r"supplementary(?:\s+(?:information|material|text|table|figure))?|"
-            r"appendix|main\s+text)\b", reason)
+            r"appendix|main\s+text|front\s+matter|back\s+matter|cover\s+letter|"
+            r"response\s+(?:to\s+)?(?:the\s+)?reviewers?|rebuttal|title\s+page|"
+            r"author\s+contributions?|funding(?:\s+statement)?|"
+            r"ethics\s+statement|data\s+availability|"
+            r"competing\s+interests?|conflict\s+of\s+interest|"
+            r"references|reference\s+list|bibliography)\b", reason)
+        # Retention/presence claims are the same statement in different words:
+        # a fact "survives" at a location iff the revision "keeps", "retains",
+        # "preserves", "reprints", "reproduces", "carries", "records",
+        # "reports", "lists", "names", "matches" or "supplies" it there. The
+        # seed's `artifact`/`obsolete` bases are claims too. The narrow old list
+        # rejected the first three synonym families outright.
         claim = re.search(
-            r"(?i)\b(?:duplicate|redundant|identical|surviv\w*|"
+            r"(?i)\b(?:duplicate|redundant|identical|surviv\w*|retain\w*|preserv\w*|"
+            r"keep(?:s|t|ing)?|remain\w*|unchanged|intact|verbatim|"
+            r"reprint\w*|reproduc\w*|carr(?:y|ies|ied)|record(?:s|ed)?|"
+            r"match(?:es|ed)?|name(?:s|d)?|list(?:s|ed)?|"
+            r"suppl(?:y|ies|ied)|repeat(?:s|ed)?|restat\w*|report(?:s|ed)?|"
+            r"reads?|sets?\s+out|stays?|"
             r"same\s+(?:fact|statement|sentence|value|content)|"
             r"no\s+(?:fact|value|information)|nothing\s+(?:new|additional)|"
-            r"already\s+(?:stated|present|reported|covered))\b", reason)
+            r"already\s+(?:stated|present|reported|covered)|"
+            r"not\s+(?:changed|removed|lost|altered|affected))\b", reason)
         # An identity/duplication claim is self-sufficient (the original is
         # the surviving copy even when the row does not name it); every other
         # claim must name a checkable location (a numbered one or a section
@@ -616,7 +670,26 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
         identity = re.search(
             r"(?i)\b(?:duplicate|redundant|identical|"
             r"same\s+(?:fact|statement|sentence|value|content))\b", reason)
-        return bool(identity) or (bool(claim) and (bool(named) or bool(section)))
+        # The seed names `artifact`/`obsolete` as a basis in their own right,
+        # so no location is required -- but a bare adjective is the same
+        # non-reason as `OK — survives`: require it to say WHAT is obsolete or
+        # an artifact (>= 2 tokens). A NEGATED occurrence is not the basis
+        # (`OK — not obsolete`), but another, un-negated basis in the same
+        # reason still is (`OK — not obsolete, but an artifact`), so test each
+        # occurrence instead of nullifying the whole branch.
+        _intrinsic_re = re.compile(
+            r"(?i)\b(?:artifact|obsolete|superseded|outdated|out\s+of\s+date|"
+            r"no\s+longer\s+(?:applies|relevant|accurate|current|valid|used))\b")
+        _negated_basis = re.compile(
+            r"(?i)\b(?:not|never|no|none|nothing|isn['\u2019]t|aren['\u2019]t|"
+            r"wasn['\u2019]t|weren['\u2019]t|no\s+longer)\b"
+            r"(?:\s+\w+){0,3}\s+(?:an?\s+)?$")
+        intrinsic = next(
+            (m for m in _intrinsic_re.finditer(reason)
+             if not _negated_basis.search(reason[:m.start()])), None)
+        return (bool(identity)
+                or (bool(intrinsic) and len(words) >= 2)
+                or (bool(claim) and (bool(named) or bool(section))))
     if re.match(r"(?i)^manual-required\b", text):
         return True
     if re.match(r"(?i)^fact\s+removed\s*[\u2014\u2013:-]\s*RP-\d+\b", text):
