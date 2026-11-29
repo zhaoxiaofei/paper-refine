@@ -4964,6 +4964,12 @@ change, the replaced value and the manual item (if any) are recorded consistentl
 do not repair anything the plan does not name, and do not add new findings. If a confirmed repair
 cannot be made honestly, record that row as `rejected` with reason `unable — <what the author must
 check>` and leave the text as it is.
+TOKEN RENAMES ARE BOOKKEEPING, NOT A REPAIR. If your edits change the content-derived 7-hex
+version token (or replace a legacy `-a`/`-vN` token), you may apply the new token to every editable
+document filename (and to its `.tracking-*`/`.logging-*` auxiliaries) after the text edits. Keep exactly one copy of each
+document: the applied-change audit pairs the old and new names by the token-less document
+identity, but a stale duplicate, a renamed non-token file, or a rename that carries a different
+document still fails. Never use a rename to add, remove or substitute a document.
 E-MAIL ADDRESSES AND OTHER EXTERNALLY-ASSIGNED IDENTIFIERS ARE FACTS (D9/D10): a plan row that
 changes an e-mail, DOI, accession, ORCID, UUID/UID, git commit, funding/grant number,
 registry/protocol/version ID or domain-specific identifier is applicable only when the exact
@@ -4977,9 +4983,17 @@ location/current value/check, and the matching author action in the classified T
 orchestrator's package gate fails an unverified identifier change and regenerates
 `MANUAL_TODO.csv` from that table.
 
-Finish by writing the pipeline's completion marker at the sandbox root, exactly as the revise stage
-does, and keep your final message short: which rows were confirmed, which were rejected, and the
-files changed.
+=== COMPLETION MARKER — WRITE IT AS THE VERY LAST STEP ===
+
+Write `_pipeline_done.json` in the sandbox ROOT (next to PROMPT.md) with:
+  {"stage": "revise", "run_id": "@@RUN_ID@@", "round": @@ROUND@@,
+   "status": "complete", "error": null,
+   "summary": {"rows_total": @@ROWS@@, "confirmed": <int>, "rejected": <int>}}
+`run_id` is THIS repair run's id (`@@RUN_ID@@`), never the parent revise run's (an older retry
+record that names the parent revise run is stale). The summary is the
+repair's own (its rows); do not copy the parent revise stage's `critical_remaining`,
+`writing_remaining` or `manual_items` counts into it.
+Keep your final message short: which rows were confirmed, which were rejected, and the files changed.
 @@SELFCHECK@@
 """
 

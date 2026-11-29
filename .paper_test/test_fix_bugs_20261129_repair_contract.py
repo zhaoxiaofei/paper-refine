@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""The 2026-11-29 bounded-repair contract fixes.
+
+Run:  python3 .paper_test/test_fix_bugs_20261129_repair_contract.py
+
+1. A TOKEN-ONLY RENAME IS PACKAGE BOOKKEEPING. `neohet-to18` applied both
+   confirmed repairs, recomputed the content token `8b75803` -> `34f7a5d`,
+   and renamed the payload and its `.tracking-*` auxiliaries. The
+   applied-change audit compared literal paths, so every old name looked
+   deleted and every new name looked unplanned; the repair failed even though
+   the only byte changes were inside its two confirmed rows. The audit now
+   pairs the pre/post names by the token-less document identity and still
+   binds every byte change to a confirmed row.
+
+2. THE REPAIR'S MARKER NAMES THE REPAIR RUN. The package postcheck reuses the
+   parent revise record, so it validated the marker against
+   `r1_a2_revise` while the pre-flight expected `r1_a2r_repair`; no single
+   marker could satisfy both. The package check now takes the marker from the
+   repair record and skips the parent's already-checked self-report counts.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
+spec = importlib.util.spec_from_file_location("paper_repair_contract",
+                                              str(WS / "paper_pipeline.py"))
+nb = importlib.util.module_from_spec(spec)
+sys.modules["paper_repair_contract"] = nb
+spec.loader.exec_module(nb)
+
+FAILS = []
+TMPDIRS = []
+
+
+def check(name, cond, detail=""):
+    print(f"[{'ok ' if cond else 'FAIL'}] {name}" + (f"  -- {detail}" if detail else ""))
+    if not cond:
+        FAILS.append(name)
+
+
+def scratch(prefix: str) -> Path:
+    tmp = Path(tempfile.mkdtemp(prefix=prefix))
+    TMPDIRS.append(tmp)
+    return tmp
+
+
+def cleanup():
+    for tmp in TMPDIRS:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _row(rel: str, wrong: str = "alpha", correct: str = "gamma") -> dict:
+    return {
+        "id": "RP-001", "finding": "F-1", "file": rel,
+        "location": "paragraph 1", "wrong": wrong, "correct": correct,
+        "basis": "fixture", "edit": "replace the value", "evidence": "fixture",
+    }
+
+
+def _ledger(cur: Path, before: str = "alpha beta", after: str = "gamma beta") -> None:
+    (cur / "REPAIR_LEDGER.json").write_text(json.dumps({"rows": [{
+        "id": "RP-001", "verdict": "confirmed", "reason": "fixture",
+        "before": before, "after": after,
+    }]}), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# 1. token-only renames are bookkeeping; content changes are still bounded
+# ---------------------------------------------------------------------------
+def test_token_rename_scope() -> None:
+    print()
+    print("== a token-only rename is the same document for the applied-change audit ==")
+    for raw, want in (
+        ("main-8b75803.docx", "main.docx"),
+        ("main-8b75803.tracking-a1.docx", "main.tracking-a1.docx"),
+        ("main.v2-8b75803.tracking-a1.docx", "main.v2.tracking-a1.docx"),
+        ("main-8b75803.logging-original.docx", "main.logging-original.docx"),
+        ("main-FrontiersTemplate-zotero-8b75803.docx",
+         "main-FrontiersTemplate-zotero.docx"),
+        ("main-a.docx", "main.docx"),
+        ("main_v2.docx", "main.docx"),
+        ("Figure-A.docx", "Figure-A.docx"),
+        ("data-2024-abc.docx", "data-2024-abc.docx"),
+        # A data table is not a version-token document: its 7-hex suffix is
+        # part of the table's identity, not the package id.
+        ("measurements-1234abc.csv", "measurements-1234abc.csv"),
+    ):
+        check(f"{raw!r} -> {want!r}", nb._repair_identity_rel(raw) == want,
+              nb._repair_identity_rel(raw))
+
+    tmp = scratch("repair_contract_")
+    pre, cur = tmp / "pre", tmp / "cur"
+    pre.mkdir()
+    cur.mkdir()
+    (pre / "main-8b75803.md").write_text("preamble alpha beta postamble\n", encoding="utf-8")
+    (cur / "main-34f7a5d.md").write_text("preamble gamma beta postamble\n", encoding="utf-8")
+    (pre / "cover-8b75803.md").write_text("same cover\n", encoding="utf-8")
+    (cur / "cover-34f7a5d.md").write_text("same cover\n", encoding="utf-8")
+    _ledger(cur)
+    rows = [_row("main-8b75803.md")]
+    check("the confirmed edit passes after the token rename",
+          nb._revised_repair_violations(pre, cur, rows, {"RP-001"}) == [],
+          nb._revised_repair_violations(pre, cur, rows, {"RP-001"}))
+    check("a pure token rename of an unmodified document is not an edit",
+          "cover-34f7a5d.md" not in nb._revised_repair_violations(
+              pre, cur, rows, {"RP-001"}),
+          nb._revised_repair_violations(pre, cur, rows, {"RP-001"}))
+
+    # A content change under a new token is not made legitimate by the rename.
+    (pre / "other-8b75803.md").write_text("old\n", encoding="utf-8")
+    (cur / "other-34f7a5d.md").write_text("new\n", encoding="utf-8")
+    bad = nb._revised_repair_violations(pre, cur, rows, {"RP-001"}, with_reasons=True)
+    check("an unplanned content change under a new token is still reported",
+          "other-34f7a5d.md" in bad
+          and "renamed from other-8b75803.md" in bad.get("other-34f7a5d.md", ""),
+          bad)
+
+    # Two copies of one document identity are ambiguous: fail closed.
+    (pre / "dup-8b75803.md").write_text("one\n", encoding="utf-8")
+    (cur / "dup-8b75803.md").write_text("one\n", encoding="utf-8")
+    (cur / "dup-34f7a5d.md").write_text("one\n", encoding="utf-8")
+    bad = nb._revised_repair_violations(pre, cur, rows, {"RP-001"}, with_reasons=True)
+    check("a stale duplicate token copy is rejected, not paired",
+          "dup-34f7a5d.md" in bad
+          and "more than one file" in bad.get("dup-34f7a5d.md", ""),
+          bad)
+
+
+def test_token_move_guard() -> None:
+    print()
+    print("== only the content-token replacement is a token rename ==")
+    for src, dst, want in (
+        ("main-8b75803.md", "main-34f7a5d.md", True),
+        ("main-a.md", "main-34f7a5d.md", True),
+        ("main-a.md", "main-b.md", False),
+        ("main_v2.md", "main_v3.md", False),
+        ("main-8b75803.md", "main.md", False),
+    ):
+        check(f"{src!r} -> {dst!r} is token move={want}",
+              nb._repair_token_move_ok(src, dst) is want,
+              nb._repair_token_move_ok(src, dst))
+
+    tmp = scratch("repair_token_move_")
+    pre, cur = tmp / "pre", tmp / "cur"
+    pre.mkdir()
+    cur.mkdir()
+    (pre / "legacy-a.md").write_text("same\n", encoding="utf-8")
+    (cur / "legacy-b.md").write_text("same\n", encoding="utf-8")
+    bad = nb._revised_repair_violations(pre, cur, [], set(), with_reasons=True)
+    check("a legacy a->b increment is not a token rename",
+          "legacy-b.md" in bad and "legacy-a.md" in bad, bad)
+
+    # A legacy name replaced by the new 7-hex content token is legitimate.
+    (cur / "legacy-b.md").unlink()
+    (cur / "legacy-34f7a5d.md").write_text("same\n", encoding="utf-8")
+    bad = nb._revised_repair_violations(pre, cur, [], set(), with_reasons=True)
+    check("a legacy name replaced by the 7-hex content token is bookkeeping",
+          bad == {}, bad)
+
+    # Two unchanged legacy copies are not silently paired, but they are also
+    # not a new failure: the token cross-check reports the multi-token package.
+    pre2, cur2 = tmp / "pre2", tmp / "cur2"
+    pre2.mkdir()
+    cur2.mkdir()
+    for name in ("copy-a.md", "copy-b.md"):
+        (pre2 / name).write_text("same\n", encoding="utf-8")
+        (cur2 / name).write_text("same\n", encoding="utf-8")
+    bad = nb._revised_repair_violations(pre2, cur2, [], set(), with_reasons=True)
+    check("two unchanged legacy copies are not an audit failure", bad == {}, bad)
+
+
+def test_bookkeeping_identity_ignored() -> None:
+    print()
+    print("== scratch/bookkeeping copies do not collide with a payload identity ==")
+    tmp = scratch("repair_bookkeeping_identity_")
+    pre, cur = tmp / "pre", tmp / "cur"
+    (pre / "work").mkdir(parents=True)
+    (cur / "work").mkdir(parents=True)
+    (pre / "main-8b75803.md").write_text("preamble alpha beta postamble\n", encoding="utf-8")
+    (cur / "main-34f7a5d.md").write_text("preamble gamma beta postamble\n", encoding="utf-8")
+    # A derived scratch copy of the same document must not create an ambiguity
+    # with the payload document.
+    (pre / "work" / "main-8b75803.md").write_text(
+        "preamble alpha beta postamble\n", encoding="utf-8")
+    (cur / "work" / "main-34f7a5d.md").write_text(
+        "preamble gamma beta postamble\n", encoding="utf-8")
+    _ledger(cur)
+    bad = nb._revised_repair_violations(pre, cur, [_row("main-8b75803.md")],
+                                        {"RP-001"}, with_reasons=True)
+    check("the scratch copy is ignored by the identity audit", bad == {}, bad)
+
+
+# ---------------------------------------------------------------------------
+# 2. the repair's marker is validated against the repair run
+# ---------------------------------------------------------------------------
+def test_marker_identity() -> None:
+    print()
+    print("== the repair marker names the repair run (rule 13) ==")
+    rec = {"id": "r1_a2r_repair", "kind": "revision_repair", "round": 1}
+    marker = {"stage": "revision_repair", "run_id": "r1_a2r_repair", "round": 1,
+              "status": "complete", "summary": {}}
+    errs, warns = [], []
+    nb._marker_checks(rec, marker, "revise", errs, warns)
+    check("the run-kind stage alias is accepted for a repair marker",
+          not errs, errs)
+    marker_revise = dict(marker, stage="revise")
+    errs, warns = [], []
+    nb._marker_checks(rec, marker_revise, "revise", errs, warns)
+    check("the deliverable stage spelling is still accepted", not errs, errs)
+    errs, warns = [], []
+    nb._marker_checks(rec, dict(marker, stage="audit"), "revise", errs, warns)
+    check("a genuinely wrong stage is still rejected", bool(errs), errs)
+    errs, warns = [], []
+    nb._marker_checks({"id": "r1_a2_revise", "kind": "revise", "round": 1},
+                      marker, "revise", errs, warns)
+    check("a normal revise run does not inherit the repair alias",
+          bool(errs), errs)
+
+    tmp = scratch("repair_marker_")
+    sb = tmp / "runs" / "r1_a2r_repair"
+    (sb / "revised").mkdir(parents=True)
+    (tmp / "runs" / "r1_a2_revise").mkdir(parents=True)
+    (sb / nb.MARKER_FILE).write_text(json.dumps(marker), encoding="utf-8")
+    ctx = nb.Ctx(tmp)
+    parent = {"id": "r1_a2_revise", "kind": "revise", "round": 1,
+              "sandbox": "runs/r1_a2_revise"}
+    rep = {"id": "r1_a2r_repair", "kind": "revision_repair", "round": 1,
+           "sandbox": "runs/r1_a2r_repair", "revision_prerepair_digest": "d"}
+    ctx.state["runs"] = {parent["id"]: parent, rep["id"]: rep}
+    captured = {}
+    old_result, old_post = nb.revision_repair_result, nb.postcheck_revise
+    nb.revision_repair_result = lambda rec, sb, rows, res: {"status": "done"}
+
+    def fake_post(c, check, **kwargs):
+        captured.update(kwargs)
+        captured["check_id"] = check.get("id")
+        return True, [], [], None
+
+    nb.postcheck_revise = fake_post
+    try:
+        ok, errs, _warns, _ = nb.postcheck_revision_repair(ctx, rep)
+    finally:
+        nb.revision_repair_result, nb.postcheck_revise = old_result, old_post
+    check("the repair postcheck passes the repair record as the marker owner",
+          ok and captured.get("marker_rec") is rep
+          and captured.get("check_id") == "r1_a2_revise",
+          (ok, captured.get("marker_rec"), captured.get("check_id")))
+    check("the nested package check skips the parent's self-report counts",
+          captured.get("check_selfreport") is False, captured)
+
+
+# ---------------------------------------------------------------------------
+# 3. the prompt states the exact marker ownership and the rename rule
+# ---------------------------------------------------------------------------
+def test_prompt_contract() -> None:
+    print()
+    print("== the repair prompt states the exact marker and rename contract ==")
+    prompt = nb.revision_repair_prompt(Path("/tmp/x"), "r1_a2r_repair", 1, 2)
+    check("the prompt names the repair run id",
+          '"run_id": "r1_a2r_repair"' in prompt, "marker block")
+    check("the prompt names the deliverable stage",
+          '"stage": "revise"' in prompt, "marker block")
+    check("the prompt explains token renames are bookkeeping",
+          "TOKEN RENAMES ARE BOOKKEEPING" in prompt, "rename block")
+    check("the old ambiguous marker sentence is gone",
+          "exactly as the revise stage does" not in prompt, "marker block")
+
+
+def main() -> int:
+    try:
+        test_token_rename_scope()
+        test_token_move_guard()
+        test_bookkeeping_identity_ignored()
+        test_marker_identity()
+        test_prompt_contract()
+    finally:
+        cleanup()
+    print()
+    if FAILS:
+        print(f"{len(FAILS)} FIX CHECK(S) FAILED")
+        for f in FAILS:
+            print(f"  - {f}")
+        return 1
+    print("ALL FIX CHECKS PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

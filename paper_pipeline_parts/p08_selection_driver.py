@@ -3194,6 +3194,72 @@ def _package_rel_under_revised(value: str) -> str:
     return text
 
 
+_REPAIR_VERSION_TOKEN_RE = re.compile(
+    r"(?:[-_][0-9a-fA-F]{7}|[-_][vV]\d+|[-_][a-z])$")
+_REPAIR_HEX_TOKEN_RE = re.compile(r"[-_][0-9a-fA-F]{7}(?=\.|$)")
+# The token naming rule is about manuscript DOCUMENTS, not data files. A CSV
+# row id or a hash-suffixed measurement table may legitimately carry a 7-hex
+# token too; folding those names would invent a document-identity collision.
+_REPAIR_TOKEN_NAME_EXTS = {".docx", ".doc", ".pdf", ".tex", ".ltx", ".md",
+                           ".txt", ".rtf", ".odt", ".bib", ".xlsx"}
+_REPAIR_TRACKING_AUX_RE = re.compile(
+    r"^(?P<stem>.*?)(?P<aux>\.(?:tracking|logging)-[A-Za-z0-9]+)(?P<ext>\.[^.]+)$",
+    re.IGNORECASE)
+
+
+def _repair_identity_stem(rel: str) -> str:
+    """`rel` with a trailing documented version token removed from the stem."""
+    p = Path(str(rel or ""))
+    if p.suffix and p.suffix.lower() not in _REPAIR_TOKEN_NAME_EXTS:
+        return str(rel or "")
+    stem = _REPAIR_VERSION_TOKEN_RE.sub("", p.stem)
+    parent = p.parent.as_posix()
+    prefix = "" if parent in (".", "") else parent + "/"
+    return prefix + stem + p.suffix
+
+
+def _repair_identity_rel(rel: str) -> str:
+    """The DOCUMENT a package-relative path names, with its token removed.
+
+    The revision token is a content-derived package id: applying it renames
+    every payload document (`main-8b75803.docx` -> `main-34f7a5d.docx`, and the
+    same token before a `.tracking-*`/`.logging-*` auxiliary suffix). The
+    applied-change audit must compare document identity, not literal spelling,
+    or a legitimate token application is reported as an unplanned
+    delete+add of every document (the `neohet-to18` 2026-11-29 failure).
+
+    Only the documented version token is removed: a trailing `-<7hex>`, a
+    legacy `-<vN>` or a lowercase arm letter `-a` (the grammar the revision
+    token tool replaces). A provenance suffix (`-FrontiersTemplate-zotero`),
+    a numbered identity (`Figure-3`) and every other character stay
+    significant, so `main-a.docx` and `main-b.docx` are the same document
+    under the legacy token grammar but `other-34f7a5d.docx` never matches a
+    plan row for `main-8b75803.docx`.
+    """
+    text = str(rel or "")
+    m = _REPAIR_TRACKING_AUX_RE.match(text)
+    if m and m.group("ext").lower() in _REPAIR_TOKEN_NAME_EXTS:
+        # The auxiliary's stem may itself contain dots (`main.v2-<token>`); the
+        # token is still the trailing name component before `.tracking-*`.
+        return (_REPAIR_VERSION_TOKEN_RE.sub("", m.group("stem"))
+                + m.group("aux") + m.group("ext"))
+    return _repair_identity_stem(text)
+
+
+def _repair_token_move_ok(src: str, dst: str) -> bool:
+    """May a bounded repair move `src` to `dst` as a token-only rename?
+
+    The naming rule writes the content-derived 7-hex token. Replacing a legacy
+    `-a`/`-v2` with that token is legitimate; incrementing `-a` to `-b` or
+    `-v2` to `-v3` is explicitly forbidden. A move whose destination has no
+    7-hex token is therefore not a token rename, even when the token-less
+    document identity matches.
+    """
+    if str(src or "") == str(dst or ""):
+        return True
+    return bool(_REPAIR_HEX_TOKEN_RE.search(str(dst or "")))
+
+
 def _revision_repair_ledger(sb: Path, rows: list, with_ids: bool = False):
     """(problem, counts[, confirmed_ids]) for the bounded repair's ledger.
 
@@ -3385,8 +3451,13 @@ def _repair_binary_parts(path: Path) -> dict:
         return {}
 
 
-def _repair_spans_cover(pre: Path, cur: Path, rel: str, quotes: list):
+def _repair_spans_cover(pre: Path, cur: Path, rel: str, quotes: list,
+                        pre_rel: str = None):
     """Why `rel`'s actual text change is outside the confirmed rows' spans, or None.
+
+    `rel` is the POST-repair path. `pre_rel` is its pre-repair twin when the
+    package's version token was re-applied (the audit pairs them by document
+    identity); it defaults to `rel`, so the exact-path case is unchanged.
 
     The plan describes a span, and the ledger must quote the text it applied.
     Comparing the quoted text with the real pre/post content is what keeps a
@@ -3403,10 +3474,11 @@ def _repair_spans_cover(pre: Path, cur: Path, rel: str, quotes: list):
     F03 guard. A row may cover several diff runs inside its one occurrence (a
     rewritten sentence is several opcodes, one edit).
     """
+    pre_rel = pre_rel or rel
     # A CREATED file has no preimage: compare its full text against the empty
     # preimage so the confirmed `after` quote must cover all of it (F015).
-    pre_text = ("" if not (pre / rel).exists() and (cur / rel).is_file()
-                else _repair_file_text(pre / rel))
+    pre_text = ("" if not (pre / pre_rel).exists() and (cur / rel).is_file()
+                else _repair_file_text(pre / pre_rel))
     cur_text = _repair_file_text(cur / rel)
     if pre_text is None or cur_text is None:
         # A binary/opaque file (DOCX media, an embedded object, a scanned PDF)
@@ -3414,14 +3486,14 @@ def _repair_spans_cover(pre: Path, cur: Path, rel: str, quotes: list):
         return ("the changed file is binary/opaque, so its change is not covered by a "
                 "confirmed textual quote")
     if str(rel).lower().endswith(".docx") \
-            and _repair_binary_parts(pre / rel) != _repair_binary_parts(cur / rel):
+            and _repair_binary_parts(pre / pre_rel) != _repair_binary_parts(cur / rel):
         # A text change does NOT authorize swapping an image/embedded part in
         # the same DOCX: compare the non-text inventory independently (F020).
         return ("the DOCX binary/embedded part inventory changed, so the change is not "
                 "covered by a confirmed textual quote")
     if pre_text == cur_text:
         try:
-            raw_changed = sha256_file(pre / rel) != sha256_file(cur / rel)
+            raw_changed = sha256_file(pre / pre_rel) != sha256_file(cur / rel)
         except OSError:
             raw_changed = True
         if raw_changed:
@@ -3698,18 +3770,22 @@ def _repair_location_regions(text: str, location, norm_text: str = None):
     return regions
 
 
-def _repair_plan_pairs_cover(pre: Path, cur: Path, rel: str, rows: list):
+def _repair_plan_pairs_cover(pre: Path, cur: Path, rel: str, rows: list,
+                             pre_rel: str = None):
     """Why a plan's `wrong`/`correct` pair is not realized by the real diff, or None.
 
-    `rows` are `(wrong, correct, location)` triples. Each literal pair must be
-    realized by a diff replacement at one of its occurrences. When `wrong`
-    occurs more than once, the plan's `location` must name the region of the
-    occurrence that was actually replaced, so a plan at location B is not
-    discharged by editing the same value at A. An explicit `line N` or
-    `paragraph N` qualifier that cannot be resolved fails closed; an
-    unqualified/unresolvable prose anchor keeps the diff-anchored binding.
+    `rel` is the POST-repair path; `pre_rel` is its pre-repair twin when a
+    document was renamed by the version-token pass (default: `rel`). `rows` are
+    `(wrong, correct, location)` triples. Each literal pair must be realized by
+    a diff replacement at one of its occurrences. When `wrong` occurs more than
+    once, the plan's `location` must name the region of the occurrence that was
+    actually replaced, so a plan at location B is not discharged by editing the
+    same value at A. An explicit `line N` or `paragraph N` qualifier that cannot
+    be resolved fails closed; an unqualified/unresolvable prose anchor keeps the
+    diff-anchored binding.
     """
-    pre_text = _repair_file_text(pre / rel)
+    pre_rel = pre_rel or rel
+    pre_text = _repair_file_text(pre / pre_rel)
     cur_text = _repair_file_text(cur / rel)
     if pre_text is None or cur_text is None or pre_text == cur_text:
         return None
@@ -3919,17 +3995,81 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
     row covers it" sent the operator looking for a missing plan row that was
     there all along.
     """
-    allowed = set()
-    for row in rows:
-        if row["id"] in confirmed_ids:
-            rel = strip_leading_dot_slash(str(row.get("file") or ""))
-            if rel:
-                allowed.add(rel)
     before = (hash_manifest(pre, on_error="<unreadable>") or {}).get("files") or {}
     after = (hash_manifest(cur, on_error="<unreadable>") or {}).get("files") or {}
     ledger = _repair_ledger_entries(cur)
     plan_by_id = {row["id"]: row for row in rows}
     bad = {}
+    # A token-only rename is package bookkeeping, not a manuscript edit. The
+    # revision token is a CONTENT-DERIVED package id: applying it renames every
+    # payload document. The audit pairs a post-repair path with its pre-repair
+    # twin by the token-less identity (`main-8b75803.docx` ==
+    # `main-34f7a5d.docx`), so a legitimate re-tokenize is not reported as an
+    # unplanned delete+add of every document. Every BYTE change is still bound
+    # to a confirmed row below. An identity that gained or lost a path while
+    # carrying more than one path is ambiguous (a stale token copy survived)
+    # and fails closed; two unchanged legacy copies are not a repair failure.
+    before_by_identity, after_by_identity = {}, {}
+    for rel in before:
+        if _repair_bookkeeping_rel(rel):
+            continue
+        before_by_identity.setdefault(_repair_identity_rel(rel), []).append(rel)
+    for rel in after:
+        if _repair_bookkeeping_rel(rel):
+            continue
+        after_by_identity.setdefault(_repair_identity_rel(rel), []).append(rel)
+    ambiguous = set()
+    for key in set(before_by_identity) | set(after_by_identity):
+        olds = set(before_by_identity.get(key) or [])
+        news = set(after_by_identity.get(key) or [])
+        # Only a package whose identity gained or lost a path can be a stale
+        # token copy. Two unchanged legacy copies (`main-a`/`main-b`) are not
+        # turned into a failure by this audit; the token cross-check reports
+        # the multi-token package separately.
+        if olds != news and (len(olds) > 1 or len(news) > 1):
+            ambiguous.add(key)
+    for rel in sorted(after):
+        if _repair_bookkeeping_rel(rel):
+            continue
+        if _repair_identity_rel(rel) in ambiguous:
+            bad.setdefault(rel, "more than one file in the package names the same "
+                                "document after the revision token is removed; "
+                                "keep exactly one copy")
+    pre_for_post = {}
+    for rel in after:
+        key = _repair_identity_rel(rel)
+        olds = before_by_identity.get(key) or []
+        news = after_by_identity.get(key) or []
+        if (len(olds) == 1 and len(news) == 1
+                and _repair_token_move_ok(olds[0], rel)):
+            pre_for_post[rel] = olds[0]
+    used_pre = set(pre_for_post.values())
+    # The pre-repair side keyed by the POST-repair path, so a renamed plan file
+    # is compared with its own preimage rather than looking newly created.
+    before_view = {}
+    for rel in after:
+        pre_rel = pre_for_post.get(rel)
+        before_view[rel] = before.get(pre_rel) if pre_rel else before.get(rel)
+    for rel, digest in before.items():
+        if rel not in used_pre and rel not in before_view:
+            before_view[rel] = digest
+
+    def _post_rel(plan_rel: str) -> str:
+        """The post-repair path of a plan row's document, when unambiguous."""
+        if plan_rel in after:
+            return plan_rel
+        candidates = after_by_identity.get(_repair_identity_rel(plan_rel)) or []
+        if (len(candidates) == 1
+                and _repair_token_move_ok(plan_rel, candidates[0])):
+            return candidates[0]
+        return plan_rel
+
+    allowed = set()
+    for row in rows:
+        if row["id"] in confirmed_ids:
+            rel = strip_leading_dot_slash(str(row.get("file") or ""))
+            if rel:
+                allowed.add(_post_rel(rel))
     # The ledger quotes must describe THIS plan row: a plan for `n = 10 -> 20`
     # cannot be discharged by quoting an unrelated `7 -> 9` edit in the same
     # document (F-069/F-16). The binding applies to a CHANGED file too; it used
@@ -3941,8 +4081,11 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
     # `before` is still present, the file is a no-op, not a repair.
     for rid in sorted(confirmed_ids):
         row = plan_by_id.get(rid) or {}
-        rel = strip_leading_dot_slash(str(row.get("file") or ""))
-        if not rel or _repair_bookkeeping_rel(rel):
+        plan_rel = strip_leading_dot_slash(str(row.get("file") or ""))
+        if not plan_rel:
+            continue
+        rel = _post_rel(plan_rel)
+        if _repair_bookkeeping_rel(rel):
             continue
         entry = ledger.get(rid) or {}
         _before_q = _repair_norm(entry.get("before") or row.get("wrong") or "")
@@ -3957,7 +4100,7 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
             bad.setdefault(rel, "the confirmed row's `after` quote does not contain the "
                                 "plan's `correct` value")
             continue
-        if before.get(rel) != after.get(rel):
+        if before_view.get(rel) != after.get(rel):
             continue
         _text = _repair_file_text(cur / rel)
         if _text is None:
@@ -3988,8 +4131,8 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
         if _before_q in _tn and _after_q not in _tn:
             bad.setdefault(rel, "the confirmed row is a no-op: its promised `after` "
                                 "text is absent and its `before` text is still present")
-    for rel in sorted(set(before) | set(after)):
-        if before.get(rel) == after.get(rel):
+    for rel in sorted(set(before_view) | set(after)):
+        if before_view.get(rel) == after.get(rel):
             continue
         if _repair_bookkeeping_rel(rel):
             continue
@@ -3997,17 +4140,27 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
         # `_repair_spans_cover` treats a missing postimage as opaque, and the
         # file-level check used to accept it because the path was in `allowed`;
         # a whole document could therefore disappear inside a described plan.
-        if (rel in allowed and before.get(rel) is not None
+        if (rel in allowed and before_view.get(rel) is not None
                 and after.get(rel) is None):
             bad.setdefault(rel, "the confirmed row's file was deleted; a replacement "
                                 "row does not authorize removing the file")
             continue
-        # EXACT file match: a confirmed row names a file, never a directory.
+        # EXACT document match after removing the 7-hex token: a confirmed row
+        # names a document, never a directory, and the token may be re-applied.
         # The old prefix match let one row ("figures") legitimize arbitrary
         # edits across the whole subtree.
         if rel in allowed:
             continue
-        bad.setdefault(rel, "changed without a confirmed plan row naming it")
+        src = pre_for_post.get(rel)
+        if src and src != rel:
+            bad.setdefault(rel, f"renamed from {src} without a confirmed plan row "
+                                "naming the new path")
+        elif before_view.get(rel) is None:
+            bad.setdefault(rel, "a new file without a confirmed plan row naming it")
+        elif after.get(rel) is None:
+            bad.setdefault(rel, "removed without a confirmed plan row naming it")
+        else:
+            bad.setdefault(rel, "changed without a confirmed plan row naming it")
     # A confirmed row whose path is now a symlink is a write-through, not an
     # edit: hash_manifest skips symlinks, so the pre/post manifests cannot see
     # it. A plan row that was absent at audit time can be turned into a link
@@ -4057,15 +4210,17 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
         row = plan_by_id.get(rid) or {}
         if not all(key in row for key in _REPAIR_DESCRIBED_KEYS):
             continue
-        rel = strip_leading_dot_slash(str(row.get("file") or ""))
-        if not rel or rel in bad or _repair_bookkeeping_rel(rel):
+        plan_rel = strip_leading_dot_slash(str(row.get("file") or ""))
+        rel = _post_rel(plan_rel)
+        if not plan_rel or rel in bad or _repair_bookkeeping_rel(rel):
             continue
         entry = ledger.get(rid) or {}
         quotes_by_file.setdefault(rel, []).append(
             (_repair_text_norm(rel, entry.get("before", "")),
              _repair_text_norm(rel, entry.get("after", ""))))
     for rel, quotes in sorted(quotes_by_file.items()):
-        if _repair_spans_cover(pre, cur, rel, quotes):
+        pre_rel = pre_for_post.get(rel, rel)
+        if _repair_spans_cover(pre, cur, rel, quotes, pre_rel=pre_rel):
             bad.setdefault(rel, "the applied text is outside the confirmed row's "
                                 "quoted `before`/`after`")
             continue
@@ -4073,14 +4228,15 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
         # are the whole pre- and post-file authorize any change in the file (the
         # diff is trivially "inside" them); bind a non-empty plan change to
         # something narrower than the entire document.
-        pre_text = _repair_file_text(pre / rel)
+        pre_text = _repair_file_text(pre / pre_rel)
         cur_text = _repair_file_text(cur / rel)
         if pre_text is None or cur_text is None:
             continue
         pre_n = _repair_text_norm(rel, pre_text)
         cur_n = _repair_text_norm(rel, cur_text)
         described = [plan_by_id[rid] for rid in sorted(confirmed_ids)
-                     if strip_leading_dot_slash(str((plan_by_id.get(rid) or {}).get("file") or "")) == rel
+                     if _repair_identity_rel(strip_leading_dot_slash(
+                         str((plan_by_id.get(rid) or {}).get("file") or ""))) == _repair_identity_rel(rel)
                      and all(key in (plan_by_id.get(rid) or {}) for key in _REPAIR_DESCRIBED_KEYS)]
         if any(_repair_text_norm(rel, row.get("wrong") or "")
                and len(_repair_text_norm(rel, row.get("wrong") or "")) < len(pre_n)
@@ -4100,12 +4256,14 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
     plan_pairs_by_file = {}
     for rid in sorted(confirmed_ids):
         row = plan_by_id.get(rid) or {}
-        rel = strip_leading_dot_slash(str(row.get("file") or ""))
-        if not rel or rel in bad or _repair_bookkeeping_rel(rel):
+        plan_rel = strip_leading_dot_slash(str(row.get("file") or ""))
+        rel = _post_rel(plan_rel)
+        if not plan_rel or rel in bad or _repair_bookkeeping_rel(rel):
             continue
         if not all(key in row for key in _REPAIR_DESCRIBED_KEYS):
             continue
-        pre_text = _repair_file_text(pre / rel)
+        pre_rel = pre_for_post.get(rel, rel)
+        pre_text = _repair_file_text(pre / pre_rel)
         cur_text = _repair_file_text(cur / rel)
         if pre_text is None or cur_text is None:
             continue
@@ -4124,7 +4282,8 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
             plan_pairs_by_file.setdefault(rel, []).append(
                 (_w, _c, str(row.get("location") or "")))
     for rel, pairs in sorted(plan_pairs_by_file.items()):
-        if _repair_plan_pairs_cover(pre, cur, rel, pairs):
+        if _repair_plan_pairs_cover(pre, cur, rel, pairs,
+                                    pre_rel=pre_for_post.get(rel, rel)):
             bad.setdefault(rel, "the applied text is outside the plan's described "
                                 "`wrong`/`correct` change")
     if with_reasons:
@@ -4380,11 +4539,15 @@ def revision_repair_result(rec: dict, sb: Path, rows: list, res: dict) -> dict:
                                            confirmed_ids, with_reasons=True)
     if unplanned:
         repair_rec["status"] = "failed"
+        _items = list(unplanned.items())
+        _shown = _items[:12]
+        _more = len(_items) - len(_shown)
         repair_rec["error"] = (
             "the bounded repair changed file(s) outside what its CONFIRMED "
             "plan rows cover: "
             + "; ".join(f"{_rel} ({_why})" if _why else _rel
-                        for _rel, _why in list(unplanned.items())[:6]))
+                        for _rel, _why in _shown)
+            + (f"; and {_more} more path(s)" if _more > 0 else ""))
     elif repair_rec["status"] == "done":
         repair_rec["ledger"] = counts
     return repair_rec

@@ -930,11 +930,17 @@ def _m30_seed_reference_state(sb: Path) -> tuple:
 
 
 
-def postcheck_revise(ctx: Ctx, rec: dict):
+def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
+                     check_selfreport: bool = True):
     sb = ctx.sandbox_of(rec)
     errs, warns = [], []
+    # `marker_rec` identifies the run that WROTE the marker. The bounded repair
+    # reuses this package postcheck for the parent revise record, but rule 13
+    # gives the repair its own completion marker: validating it against the
+    # parent's id rejected a compliant repair ("expected 'r1_a2_revise', got
+    # 'r1_a2r_repair'"). The package checks below still use `rec`.
     marker = marker_json(sb, rec["kind"])
-    _marker_checks(rec, marker, "revise", errs, warns, sb=sb)
+    _marker_checks(marker_rec or rec, marker, "revise", errs, warns, sb=sb)
     errs.extend(structured_output_problems(ctx, rec))
     warns.extend(inherited_structured_output_notes(ctx, rec))
     rev = sb / REVISED_DIR
@@ -1087,7 +1093,14 @@ def postcheck_revise(ctx: Ctx, rec: dict):
         elif int(summ[key]) < 0:
             warns.append(f"marker summary.{key}={summ[key]} is NEGATIVE; it is ignored for the "
                          f"tie-break and must be corrected in the final report")
-    tiebreak_selfreport_warnings(ctx, rec, summ, warns)
+    # The nested bounded-repair package check reuses the PARENT's revision
+    # record, whose self-reported counts were already cross-checked when that
+    # stage passed. Re-checking them here flagged the repair with the parent's
+    # "critical_remaining=0 vs 1 frozen Critical" warning even though the
+    # repair has no review of its own to report. `check_selfreport=False` keeps
+    # that inherited number out of the repair's verdict.
+    if check_selfreport:
+        tiebreak_selfreport_warnings(ctx, rec, summ, warns)
     # Recovery BEFORE the document-set comparison: restore every base file the
     # agent dropped (any type) so the invariant holds by construction, and the
     # drop is reported instead of costing another agent session.
@@ -3136,10 +3149,10 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
         return False, errs, warns, None
     # The repaired bytes must still be a valid revise package: run the SAME
     # package postcheck the nested chain runs after its repair.
-    # The repair session is not an authoring stage and is not asked to write a
-    # completion marker; the repaired package IS complete by construction (it is
-    # the accepted arm plus the plan). Write the marker this postcheck reads, so
-    # the package check judges the bytes and the bookkeeping it actually owes.
+    # The repair's own completion marker is checked by the package postcheck
+    # below against THIS repair run (rule 13: every stage has its own marker),
+    # not against the parent revise run. A missing marker still gets the neutral
+    # fallback, so a legacy/partial sandbox is judged on its bytes.
     marker = sb / MARKER_FILE
     if not marker.is_file() or marker.is_symlink():
         write_bytes_atomic(marker, b'{"status": "complete", "stage": "revise", '
@@ -3149,7 +3162,8 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
     check = dict(parent)
     check["sandbox"] = str(sb.relative_to(ctx.root))
     check["revision_repair"] = repair_rec
-    ok, perrs, pwarns, _ = postcheck_revise(ctx, check)
+    ok, perrs, pwarns, _ = postcheck_revise(
+        ctx, check, marker_rec=rec, check_selfreport=False)
     # `postcheck_revise` writes its evidence onto the record it is given. The
     # repair's record is the CANDIDATE's record (a{k}r is judged and gated on
     # it), but the pass above ran on a throwaway copy of the parent, so every

@@ -76,9 +76,11 @@ _MARKER_STAGE_ALIASES = {
     # `review_audit`. The crash-recovery signal path must accept the same value
     # the postcheck does, or a completed audit is never recognised.
     "review_audit": {"review_audit", "audit"},
-    # The bounded-repair prompt says to write the revise stage's marker
-    # ("exactly as the revise stage does"); the repair run's kind is
-    # `revision_repair`.
+    # The bounded-repair prompt writes the deliverable stage's marker
+    # (`revise`); a session that names its own run kind (`revision_repair`) is
+    # describing the same stage. The alias map is the one place that decides,
+    # so the pre-flight and the postcheck cannot disagree about a compliant
+    # repair marker (2026-11-29 `r1_a2r_repair`).
     "revision_repair": {"revision_repair", "revise"},
 }
 
@@ -783,7 +785,13 @@ def _marker_checks(rec: dict, marker, stage: str, errs: list, warns: list,
         # marker in an alternate directory still needs the field to be adopted.
         warns.append(f"completion marker has no 'stage' field; accepted at the sandbox root "
                      f"as stage {stage!r}")
-    elif marker_stage != stage:
+    elif not (marker_stage == stage
+              or _marker_stage_ok(rec.get("kind"), marker_stage)):
+        # The bounded-repair prompt writes the deliverable stage's marker
+        # (`revise`), while some sessions/Harness instructions name the run kind
+        # (`revision_repair`). Both spell the same stage; the alias map above is
+        # the one place that decides, so the pre-flight and the postcheck cannot
+        # disagree about a compliant marker (2026-11-29 `r1_a2r_repair`).
         errs.append(f"marker stage mismatch: expected {stage!r}, got {marker_stage!r}")
     if marker.get("run_id") not in (None, rec["id"]):
         errs.append(f"marker run_id mismatch: expected {rec['id']!r}, "

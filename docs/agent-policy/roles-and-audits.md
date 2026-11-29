@@ -65,7 +65,14 @@ role that owns it.
   its `revised/REPAIR_LEDGER.json`, changelog and manual report; for conform and profile writers it edits only the conformed output or staged store and writes
   its `write_quality/repair/LEDGER.json`. It never edits the manuscript for a response writer, the
   source or template for a conformer, or the published venue store. ONE pass only, against the same
-  confirmed rows, never re-planned or re-audited by the repairer.
+  confirmed rows, never re-planned or re-audited by the repairer. Applying the package's
+  content-derived 7-hex token (including replacing a legacy `-a`/`-vN` spelling with it) is bookkeeping,
+  not a repair: the applied-change audit pairs
+  the pre- and post-repair paths by the token-less document identity, so a consistent re-tokenize
+  does not read as an unconfirmed delete+add, while a duplicate the repair introduces, a non-token
+  rename, a legacy `-a`→`-b`/`-v2`→`-v3` increment or a content change outside a confirmed row still fails. The repair is a stage of its own and writes
+  its OWN completion marker, naming the repair run; its postcheck validates that marker against the
+  repair run (the revise-stage alias is the same stage), never against the parent revise run.
 * CONCERN AUDIT — the independent check of the GENERATED concern ledger in a major/minor round. It reads the
   ledger, its `JF` finding list, the HUMAN feedback and the base read-only, and writes one
   disposition per concern id (`confirmed`, `defective` with the exact current value, the exact

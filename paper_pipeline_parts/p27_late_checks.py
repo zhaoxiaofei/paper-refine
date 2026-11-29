@@ -59,8 +59,9 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
     # attempt.
     _marker_stage = {"concern_repair": "concerns",
                      "response_repair": "response",
-                     # The bounded-repair prompt writes the revise stage's
-                     # marker, exactly as the postcheck's alias map accepts.
+                     # The bounded-repair prompt writes the deliverable stage's
+                     # marker; the shared alias map accepts the run-kind
+                     # spelling too, so this pre-flight and the postcheck agree.
                      "revision_repair": "revise",
                      # The review-audit prompt writes the marker's historical
                      # stage name (`audit`), which `postcheck_audit` checks; the

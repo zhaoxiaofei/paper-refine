@@ -158,7 +158,7 @@ def test_repair_evidence():
     ctx.state["runs"] = {parent["id"]: parent, rep["id"]: rep}
     old_result, old_post = pp.revision_repair_result, pp.postcheck_revise
     pp.revision_repair_result = lambda rec, sb, rows, res: {"status": "done"}
-    pp.postcheck_revise = lambda c, check: (
+    pp.postcheck_revise = lambda c, check, **kwargs: (
         check.update({"residual": {"handoff_markers": 2},
                       "document_set": {"missing": []}}), (True, [], [], None))[1]
     try:

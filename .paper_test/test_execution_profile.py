@@ -78,7 +78,10 @@ GOLDEN = {
     # a paragraph against ITS OWN document, matched by rename identity, not by
     # the exact path the revision always changes.
     "revision_audit": "d44b38b916a97071",
-    "revision_repair": "1753500ab1bf8b25",
+    # Regenerated for the bounded-repair marker/token contract (2026-11-29):
+    # the marker names the repair run explicitly and a token rename is
+    # documented as bookkeeping, not an unplanned edit.
+    "revision_repair": "fb1a2757f3174102",
     "repair_verify": "2c33a2500b2542f4",
     "feedback": "b1f68ec1000aeef6",
     "concerns": "351bfb14ad0ab594",
