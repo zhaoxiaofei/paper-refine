@@ -5835,8 +5835,30 @@ def _safe_restore_copy(src: Path, dest: Path, root: Path) -> None:
     # A random O_EXCL|O_NOFOLLOW sibling: the old fixed
     # `.{name}.restore-{pid}-{time_ns}` name could be predicted and a symlink
     # planted there, which copy2 then followed outside the sandbox.
-    _atomic_write_bytes(tmp_path_for(dest), dest, _copy, binary=True,
-                        mode=src_mode)
+    #
+    # The atomic replace needs the write bit on the PARENT, not on `dest` (the
+    # replace swaps the inode in), so a destination inside a READ-ONLY evidence
+    # area (raw_data/, *_review_feedback/) works once the parent is writable.
+    # The recovery layer used to chmod `dest` to 0o644 instead: that neither
+    # enables the replace nor is undone when the replace fails, so it could
+    # leave an EVIDENCE file writable. Grant the parent's write bit for the
+    # replace only; `_atomic_write_bytes(mode=...)` re-applies the base copy's
+    # own mode, and the parent's mode goes back in the `finally`.
+    parent_mode = None
+    try:
+        pmode = stat.S_IMODE(os.lstat(dest.parent).st_mode)
+        if not pmode & 0o200:
+            os.chmod(dest.parent, pmode | 0o700)
+            parent_mode = pmode
+    except OSError:
+        parent_mode = None
+    try:
+        _atomic_write_bytes(tmp_path_for(dest), dest, _copy, binary=True,
+                            mode=src_mode)
+    finally:
+        if parent_mode is not None:
+            with contextlib.suppress(OSError):
+                os.chmod(dest.parent, parent_mode)
 
 
 def enforce_readonly_raw_data(ctx: Ctx, cand_dir: Path, warns: list) -> dict:
@@ -6619,10 +6641,10 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
                 try:
                     if dest.is_file() and dest.stat().st_size == 0 \
                             and p.stat().st_size > 0:
-                        try:
-                            dest.chmod(0o644)     # a read-only 0-byte file blocks copy2
-                        except OSError:
-                            pass
+                        # No chmod of `dest`: the restore replaces its inode and
+                        # re-applies the base copy's mode (see _safe_restore_copy);
+                        # a fixed 0o644 here widened an evidence file and was
+                        # never restored if the copy failed.
                         _safe_restore_copy(p, dest, sb)
                         restored.append(rel)
                         warns.append(f"RECOVERY: {rel} existed in the candidate as an EMPTY "
@@ -6637,10 +6659,9 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
                             with open(dest, "rb"):
                                 pass
                         except OSError:
-                            try:
-                                dest.chmod(0o644)     # clear a mode that blocks the rewrite
-                            except OSError:
-                                pass
+                            # A read-only/unreadable candidate file is replaced by
+                            # the base copy; the restore handles the parent's mode
+                            # itself (a fixed 0o644 here was never restored).
                             _safe_restore_copy(p, dest, sb)
                             restored.append(rel)
                             warns.append(f"RECOVERY: {rel} was NOT READABLE in the candidate "

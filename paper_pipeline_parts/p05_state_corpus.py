@@ -7208,20 +7208,64 @@ def _chain_parent_rec(ctx: Ctx, r: int, j: int) -> dict:
     return ctx.run(rid_for_fresh(r, revise_vid(j))) or {}
 
 
+# What a chain step inherits from its predecessor. The parent's OWN prompt and
+# completion marker are not payload: the materializer writes this step's prompt
+# itself, and inheriting the parent's marker made a fresh sandbox read as an
+# already-finished attempt. Keeping them out of the copy ALSO keeps them out of
+# the idempotence comparison below, which they would otherwise fail forever.
+CHAIN_COPY_EXCLUDE = ("write_quality", "previous_attempt", "revised_prerepair",
+                      PRISTINE_DIR, PROMPT_FILE, MARKER_FILE)
+
+
+def _chain_tree_is_built(src: Path, dst: Path, exclude_top) -> bool:
+    """Does `dst` already carry every file of `src`'s chain payload?
+
+    Extra entries in `dst` (the materializer's own `revision_audit/`, its
+    prompt) are ignored: only the predecessor's payload has to be present and
+    byte-identical. A partial copy, a modified file or an empty destination
+    returns False, so the caller re-copies and `copy_into` self-heals it.
+    """
+    try:
+        if not dst.is_dir() or not any(dst.iterdir()):
+            return False
+    except OSError:
+        return False
+    manifest = hash_manifest(src, exclude_top=exclude_top)
+    # A source whose walk had gaps cannot define "already built": the missing
+    # subtree is absent from the manifest, so a destination that lacks it would
+    # compare as complete and the chain step would work from a truncated
+    # package. Refuse instead (see unreadable_source_problem).
+    _gap = unreadable_source_problem(manifest, src)
+    if _gap:
+        raise RuntimeError(_gap)
+    want = manifest.get("files") or {}
+    if not want:
+        return False
+    have = hash_manifest(dst).get("files") or {}
+    return all(have.get(rel) == dig for rel, dig in want.items())
+
+
 def _chain_sandbox(ctx: Ctx, src_rid: str, dst_rid: str, why: str) -> Path:
-    """Build one chain step's sandbox from its predecessor's package."""
+    """Build one chain step's sandbox from its predecessor's package.
+
+    IDEMPOTENT: a retry rebuilds the sandbox, and the scheduler's next
+    `prepare()` runs the materializer once more over the tree it just built.
+    `copy_into` overwrites by name, and the predecessor's `base/` carries the
+    read-only evidence modes (0444 files in 0555 directories), so that second
+    pass failed with `EACCES` on every evidence file and `prepare()` turned the
+    collected `shutil.Error` into a `die()` -- it aborted the whole
+    `run-decide` at `cannot materialize r1_a2_audit` (2026-11-29). The copy now
+    runs only when the destination does not already carry the payload; a
+    damaged or partial destination still takes the copy path.
+    """
     _require_done(ctx, src_rid, why)
     src = ctx.sandbox_of(ctx.run(src_rid))
     dst = ctx.runs_dir / dst_rid
     safe_mkdir(dst)
-    copy_into(src, dst,
-              # The evidence store is re-linked, never copied per step; the
-              # parent's bookkeeping is not this run's. The completion marker is
-              # a ROOT file, not a top-level directory, so it is removed after
-              # the copy below.
-              exclude_top=("write_quality", "previous_attempt", "revised_prerepair",
-                           PRISTINE_DIR),
-              root=ctx.root)
+    if not _chain_tree_is_built(src, dst, CHAIN_COPY_EXCLUDE):
+        copy_into(src, dst,
+                  exclude_top=CHAIN_COPY_EXCLUDE,
+                  root=ctx.root)
     # A copied marker is the PARENT's completion claim. `_marker_checks` accepts
     # a marker with no `stage`, and `_own_completion_signal` would then treat a
     # fresh chain sandbox as this step's finished attempt -- the scheduler would

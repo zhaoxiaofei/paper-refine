@@ -129,6 +129,14 @@ def _copy_evidence_no_follow(src_dir: Path, dst_dir: Path) -> list:
                 out.append(name)
         return out
 
+    # An evidence area is READ-ONLY by contract, and a reused build tree can
+    # still carry the previous copy's modes: `copytree(dirs_exist_ok=True)`
+    # would raise EACCES on the first 0444 file (and could not create a missing
+    # subdirectory under a 0555 parent). Clear the write bits on the tree the
+    # PIPELINE owns; `copytree` re-applies the SOURCE's modes via `copystat` as
+    # it goes, so the copied evidence ends read-only again.
+    if Path(dst_dir).is_dir():
+        make_tree_writable(dst_dir)
     shutil.copytree(src_dir, dst_dir, dirs_exist_ok=True, symlinks=True,
                     ignore=_ignore)
     return skipped

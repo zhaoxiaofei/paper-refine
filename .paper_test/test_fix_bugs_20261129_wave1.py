@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -26,6 +28,7 @@ spec.loader.exec_module(pp)
 
 FAILS = []
 TMPDIRS = []
+IS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
 
 
 def check(name, cond, detail=""):
@@ -606,11 +609,200 @@ def test_repair_round_findings():
           pp.likely_complete_artifacts(ctx, rec))
 
 
+def test_chain_sandbox_reentry():
+    """F53 -- a retry must not re-copy into the read-only tree it just built.
+
+    The scheduler's `prepare()` re-runs the materializer on the sandbox
+    `rebuild_sandbox()` has just created. `_chain_sandbox` copied with
+    `copy_into`, and the predecessor's `base/raw_data` is 0444/0555, so the
+    second pass raised a collected `shutil.Error` (`cannot materialize
+    r1_a2_audit`, 2026-11-29) and `die()` aborted the run.
+    """
+    print("\n== F53 the chain sandbox survives a second materialization ==")
+    root = scratch("w1_chain_reentry_")
+    src = root / "runs" / "r1_a2_revise"
+    (src / "base" / "raw_data").mkdir(parents=True)
+    (src / "base" / "raw_data" / "x.tsv").write_text("1\t2\n", encoding="utf-8")
+    (src / "base" / "ms.md").write_text("# A\n\nHello.\n", encoding="utf-8")
+    if not IS_ROOT:
+        os.chmod(src / "base" / "raw_data" / "x.tsv", 0o444)
+        os.chmod(src / "base" / "raw_data", 0o555)
+    ctx = pp.Ctx(root)
+    ctx.register("r1_a2_revise", "revise", 1, "runs/r1_a2_revise",
+                 status="done", produces="a2")
+    calls = {"n": 0}
+    real_copy, real_pristine = pp.copy_into, pp.ensure_pristine_input
+
+    def counting(*a, **kw):
+        calls["n"] += 1
+        return real_copy(*a, **kw)
+
+    pp.copy_into = counting
+    pp.ensure_pristine_input = lambda c, d: d.mkdir(parents=True, exist_ok=True)
+    try:
+        pp._chain_sandbox(ctx, "r1_a2_revise", "r1_a2_audit", "test")
+        first = calls["n"]
+        try:
+            pp._chain_sandbox(ctx, "r1_a2_revise", "r1_a2_audit", "test")
+            second_ok, err = True, ""
+        except Exception as exc:                                    # noqa: BLE001
+            second_ok, err = False, f"{type(exc).__name__}: {exc}"
+        second = calls["n"]
+        victim = root / "runs" / "r1_a2_audit" / "base" / "raw_data" / "x.tsv"
+        if not IS_ROOT:
+            os.chmod(victim.parent, 0o755)
+        victim.unlink()
+        try:
+            pp._chain_sandbox(ctx, "r1_a2_revise", "r1_a2_audit", "test")
+            healed = victim.is_file()
+        except Exception as exc:                                    # noqa: BLE001
+            healed, err = False, f"{type(exc).__name__}: {exc}"
+    finally:
+        pp.copy_into, pp.ensure_pristine_input = real_copy, real_pristine
+    dst = root / "runs" / "r1_a2_audit"
+    check("F53 the first materialization copies", first == 1, str(first))
+    check("F53 the second materialization does not raise", second_ok, err)
+    check("F53 the second materialization does not re-copy", second == first,
+          f"{first} -> {second}")
+    check("F53 the parent marker is still not inherited",
+          not (dst / pp.MARKER_FILE).exists())
+    check("F53 a damaged chain sandbox is self-healed", healed, err)
+    if not IS_ROOT:
+        check("F53 the evidence modes survive the rebuild",
+              not stat.S_IMODE(os.lstat(dst / "base" / "raw_data").st_mode) & 0o200)
+    else:
+        print("[skip] F53 the evidence-mode assertion needs a non-root user")
+
+
+def test_copy_into_readonly_destination():
+    """F54 -- `copy_into` overwrites a read-only destination without EACCES."""
+    print("\n== F54 copy_into overwrites a read-only destination ==")
+    root = scratch("w1_copy_ro_")
+    srcp, dst = root / "src", root / "dst"
+    (srcp / "sub").mkdir(parents=True)
+    (srcp / "sub" / "a.txt").write_text("new\n", encoding="utf-8")
+    (srcp / "b.txt").write_text("top\n", encoding="utf-8")
+    (dst / "sub").mkdir(parents=True)
+    (dst / "sub" / "a.txt").write_text("old\n", encoding="utf-8")
+    (dst / "b.txt").write_text("old\n", encoding="utf-8")
+    if not IS_ROOT:
+        for f in (srcp / "sub" / "a.txt", srcp / "b.txt"):
+            os.chmod(f, 0o444)
+        os.chmod(srcp / "sub", 0o555)
+        for f in (dst / "sub" / "a.txt", dst / "b.txt"):
+            os.chmod(f, 0o444)
+        os.chmod(dst / "sub", 0o555)
+    try:
+        pp.copy_into(srcp, dst)
+        ok, err = True, ""
+    except Exception as exc:                                        # noqa: BLE001
+        ok, err = False, f"{type(exc).__name__}: {str(exc)[:160]}"
+    check("F54 the copy into a read-only tree succeeds", ok, err)
+    check("F54 the payload is overwritten",
+          (dst / "sub" / "a.txt").read_text(encoding="utf-8") == "new\n"
+          and (dst / "b.txt").read_text(encoding="utf-8") == "top\n")
+    if not IS_ROOT:
+        check("F54 the destination keeps the read-only evidence modes",
+              not stat.S_IMODE(os.lstat(dst / "sub" / "a.txt").st_mode) & 0o200
+              and not stat.S_IMODE(os.lstat(dst / "b.txt").st_mode) & 0o200
+              and not stat.S_IMODE(os.lstat(dst / "sub").st_mode) & 0o200)
+    else:
+        print("[skip] F54 the mode assertion needs a non-root user")
+
+
+def test_unchanged_is_not_a_no_work_closure():
+    """F55 -- `unchanged` inside a per-row reason is not a bare closure."""
+    print("\n== F55 `unchanged` only closes a row when it IS the reason ==")
+    good = ("OK — running header, not prose; 'CopyNumBench' is unchanged in the "
+            "revised document header and no fact is carried by it.")
+    check("F55 a row-specific reason containing `unchanged` is accepted",
+          not pp._disposition_filler_closure(good))
+    check("F55 a padded no-work closure is still filler",
+          pp._disposition_filler_closure("OK — unchanged, as expected"))
+    for terse in ("OK — present", "OK — same"):
+        check(f"F55 the terse reason {terse!r} without a no-work token stays accepted",
+              not pp._disposition_filler_closure(terse))
+    for bare in ("OK — unchanged", "unchanged", "OK — no change", "pending",
+                 "OK — not attempted", "OK — unable to check",
+                 "OK — unchanged, as expected", "OK — unchanged as before"):
+        check(f"F55 the bare closure {bare!r} is still filler",
+              pp._disposition_filler_closure(bare))
+    rows = [{"#": f"D{i}", "document": "d.docx", "line": str(i),
+             "paragraph": f"para {i}",
+             "disposition": (f"ok — paragraph unchanged at revised main-text "
+                             f"paragraph {i} ('{i}'); every fact survives.")}
+            for i in range(30)]
+    check("F55 a templated group is still boilerplate",
+          any("TEMPLATE" in p for p in pp.disposition_artifact_problems(rows)))
+
+
+def test_stamp_tree_skips_evidence_links():
+    """F56 -- stamping a sandbox must not rewrite the store's mtime."""
+    print("\n== F56 stamp_tree never follows an evidence link ==")
+    root = scratch("w1_stamp_")
+    store = root / "store" / "raw_data"
+    store.mkdir(parents=True)
+    (store / "x.tsv").write_text("x\n", encoding="utf-8")
+    sb = root / "sb"
+    sb.mkdir()
+    (sb / "a.md").write_text("a\n", encoding="utf-8")
+    os.symlink(os.path.relpath(store, sb), sb / "raw_data", target_is_directory=True)
+    before = os.lstat(store).st_mtime_ns
+    pp.stamp_tree(sb, 1000000000.0)
+    check("F56 the linked store keeps its mtime", os.lstat(store).st_mtime_ns == before)
+    check("F56 the sandbox's own entries are stamped",
+          int(os.lstat(sb / "a.md").st_mtime) == 1000000000)
+    stamp = root / "link_to_store"
+    os.symlink(store, stamp, target_is_directory=True)
+    pp.stamp_tree(stamp, 1000000000.0)
+    check("F56 a symlinked root is not stamped through",
+          os.lstat(store).st_mtime_ns == before)
+
+
+def test_unreadable_copy_source_is_refused():
+    """F57 -- a gapped source walk must not certify a truncated copy."""
+    print("\n== F57 an unreadable source subtree is refused, not skipped ==")
+    if IS_ROOT:
+        print("[skip] the mode-based gap needs a non-root user")
+        return
+    root = scratch("w1_gap_")
+    src, dst = root / "src", root / "dst"
+    (src / "visible").mkdir(parents=True)
+    (src / "visible" / "a.txt").write_text("a\n", encoding="utf-8")
+    (src / "hidden").mkdir()
+    (src / "hidden" / "b.txt").write_text("b\n", encoding="utf-8")
+    (dst / "visible").mkdir(parents=True)
+    (dst / "visible" / "a.txt").write_text("a\n", encoding="utf-8")
+    os.chmod(src / "hidden", 0o000)
+    try:
+        try:
+            pp.ensure_copy(src, dst)
+            refused = False
+        except RuntimeError:
+            refused = True
+        try:
+            pp._chain_tree_is_built(src, dst, ())
+            built = True
+        except RuntimeError:
+            built = False
+    finally:
+        os.chmod(src / "hidden", 0o755)
+    check("F57 ensure_copy refuses the gapped source", refused)
+    check("F57 the chain guard refuses the gapped source", not built)
+    check("F57 no truncated copy was certified",
+          sorted(p.name for p in dst.rglob("*.txt")) == ["a.txt"])
+
+
 def main() -> int:
     try:
         test_only_selection()
         test_marker_aliases()
         test_chain_sandbox_marker()
+        test_chain_sandbox_reentry()
+        test_copy_into_readonly_destination()
+        test_unchanged_is_not_a_no_work_closure()
+        test_stamp_tree_skips_evidence_links()
+        test_unreadable_copy_source_is_refused()
         test_repair_verify_gate()
         test_repair_evidence()
         test_revalidate_chain()
@@ -627,7 +819,7 @@ def main() -> int:
     finally:
         import shutil
         for d in TMPDIRS:
-            shutil.rmtree(d, ignore_errors=True)
+            pp.rmtree_force(d, ignore_errors=True)
     print()
     if FAILS:
         print(f"{len(FAILS)} FAILURE(S): " + "; ".join(FAILS))

@@ -3291,25 +3291,32 @@ def _stage_original_submission(ctx: Ctx, sb: Path) -> dict:
     # would fail on the permission bits.
     if root.exists():
         rmtree_force(root, ignore_errors=True)
-        if root.exists():
-            make_tree_writable(root)
-    root.mkdir(parents=True, exist_ok=True)
-    for path, _dir_label in dirs:
-        for p in sorted(_iter_tree_files(path, follow_dir_links=True)):
-            rel = p.relative_to(path).as_posix()
-            dest = root / rel
-            if dest.is_dir():
-                rmtree_force(dest, ignore_errors=True)
-            elif dest.exists():
-                with contextlib.suppress(OSError):
-                    dest.unlink()
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(p, dest)
-            info["files"].append(f"{ORIGINAL_SUBMISSION_DIRNAME}/{rel}")
-    # Harden the staged copy: the evidence contract is read-only, and a write
-    # through the sandbox copy must fail exactly like a write through the
-    # canonical `non_revised/human_review_feedback/` link.
-    make_tree_readonly(root)
+    if root.exists():
+        # The staging tree survived the delete (immutable attribute, busy
+        # mount): clear its write bits so the restage can overwrite it. It is
+        # re-hardened in the `finally` below either way -- a restage that dies
+        # halfway must never leave a WRITABLE evidence copy behind.
+        make_tree_writable(root)
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        for path, _dir_label in dirs:
+            for p in sorted(_iter_tree_files(path, follow_dir_links=True)):
+                rel = p.relative_to(path).as_posix()
+                dest = root / rel
+                if dest.is_dir():
+                    rmtree_force(dest, ignore_errors=True)
+                elif dest.exists():
+                    with contextlib.suppress(OSError):
+                        dest.unlink()
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(p, dest)
+                info["files"].append(f"{ORIGINAL_SUBMISSION_DIRNAME}/{rel}")
+    finally:
+        # Harden the staged copy: the evidence contract is read-only, and a
+        # write through the sandbox copy must fail exactly like a write through
+        # the canonical `non_revised/human_review_feedback/` link. This runs on
+        # the SUCCESS path and the failure path alike.
+        make_tree_readonly(root)
     info["present"] = True
     # The feedback/ tree is agent-writable and this materializer runs again on a
     # retry: an atomic replace never writes through a planted symlink (F28).

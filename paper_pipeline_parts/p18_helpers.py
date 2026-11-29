@@ -2273,6 +2273,37 @@ def _corpus_ignore(skip_aux: bool, strip_bookkeeping: bool):
     return _ignore
 
 
+def _copy2_over_readonly(srcp, dstp, *, follow_symlinks=True):
+    """`shutil.copy2` that can OVERWRITE a read-only destination entry.
+
+    `copy_into` overwrites by name, but every sandbox `base/` carries the
+    evidence areas' read-only modes (0444 files inside 0555 directories). A
+    materializer re-entry -- a retry rebuilds the sandbox and the scheduler's
+    next `prepare()` runs the materializer once more over the tree it just
+    built -- then failed on the first such file with `EACCES`, and
+    `shutil.copytree` raised its collected `shutil.Error` ("cannot materialize
+    r1_a2_audit", 2026-11-29).
+
+    Only the DESTINATION's write bit is added, and only for the duration of the
+    copy: `copy2`/`copytree` re-apply the source's mode right afterwards, so the
+    author's read-only protection is unchanged. A destination link is never
+    chmodded through (`copy_into` refuses one before this point).
+    """
+    dst = os.fspath(dstp)
+    parent = os.path.dirname(dst)
+    for target, bits in ((parent, 0o700), (dst, 0o200)):
+        try:
+            if not target or os.path.islink(target) or not os.path.exists(target):
+                continue
+            mode = stat.S_IMODE(os.lstat(target).st_mode)
+            if mode & 0o200:
+                continue
+            os.chmod(target, mode | bits)
+        except OSError:
+            continue
+    return shutil.copy2(srcp, dstp, follow_symlinks=follow_symlinks)
+
+
 def copy_into(src: Path, dst: Path, exclude_top=(), skip_aux: bool = False,
               strip_bookkeeping: bool = False, normalize_mtime: bool = False,
               root: Path = None, exclude_top_only=()) -> None:
@@ -2418,9 +2449,10 @@ def copy_into(src: Path, dst: Path, exclude_top=(), skip_aux: bool = False,
         if target.is_symlink():
             raise OSError(f"refusing to copy onto a symlinked destination entry {target}")
         if entry.is_dir():
-            shutil.copytree(entry, target, dirs_exist_ok=True, ignore=_ignore)
+            shutil.copytree(entry, target, dirs_exist_ok=True, ignore=_ignore,
+                            copy_function=_copy2_over_readonly)
         elif entry.is_file():
-            shutil.copy2(entry, target)
+            _copy2_over_readonly(entry, target)
         else:
             # A top-level non-regular entry cannot be copied; name it rather
             # than silently dropping it from the corpus (F135).
@@ -2438,12 +2470,10 @@ def copy_into(src: Path, dst: Path, exclude_top=(), skip_aux: bool = False,
     if normalize_mtime:
         # One timestamp for the whole view (the copy just completed, so any
         # moment is honest); an mtime a judge can read is a provenance leak.
-        stamp = time.time()
-        for p in [dst, *sorted(dst.rglob("*"))]:
-            try:
-                os.utime(p, (stamp, stamp))
-            except OSError:
-                continue
+        # `stamp_tree` shares the one rule every stamper needs: never `utime`
+        # through a symlink (an evidence area linked into the tree must keep
+        # the SHARED store's timestamps).
+        stamp_tree(dst, time.time())
 
 
 def dir_matches(dst: Path, expected_files: dict) -> bool:
@@ -2452,6 +2482,29 @@ def dir_matches(dst: Path, expected_files: dict) -> bool:
         return False
     return dict(hash_manifest(dst, follow_dir_links=True).get("files") or {}) \
         == dict(expected_files or {})
+
+
+def unreadable_source_problem(manifest: dict, src: Path) -> str:
+    """Why a copy source whose walk HAD GAPS is not a usable identity (or "").
+
+    `hash_manifest` keeps the readable part of a tree and records the rest in
+    `unreadable_dirs`. A caller that then compares only `files` treats a
+    destination missing everything under that subtree as a MATCH: the copy is
+    silently truncated and every later stage, and the judge, works from a
+    package that lost files with no error anywhere (2026-11-29). The pipeline
+    owns its sandboxes, but the honest answer is still to refuse: those files
+    can be neither copied nor verified, and quietly widening the source's
+    permissions would copy content it was deliberately hidden from.
+    """
+    gaps = sorted(str(g).strip("/") for g in ((manifest or {}).get("unreadable_dirs") or [])
+                  if str(g).strip())
+    if not gaps:
+        return ""
+    shown = ", ".join(gaps[:3]) + (f" (+{len(gaps) - 3} more)" if len(gaps) > 3 else "")
+    return (f"the copy source {src} is not fully readable: {len(gaps)} directory(ies) "
+            f"cannot be listed ({shown}), so its files stay out of the manifest and a "
+            f"partial copy would be silently incomplete -- repair the permissions on "
+            f"the source and re-run")
 
 
 def ensure_copy(src: Path, dst: Path, **kw) -> bool:
@@ -2470,9 +2523,15 @@ def ensure_copy(src: Path, dst: Path, **kw) -> bool:
     # copy that deliberately left `work/` (or an auxiliary/bookkeeping file)
     # out made the mismatch permanent and rebuilt the whole directory on every
     # re-entry.
-    want = hash_manifest(
+    want_manifest = hash_manifest(
         src, exclude_top=tuple(kw.get("exclude_top") or ()),
-        exclude_top_only=tuple(kw.get("exclude_top_only") or ())).get("files") or {}
+        exclude_top_only=tuple(kw.get("exclude_top_only") or ()))
+    _gap = unreadable_source_problem(want_manifest, src)
+    if _gap:
+        # Refuse BEFORE the copy: a destination compared against a gapped
+        # manifest "matches" while missing the unreadable subtree's files.
+        raise RuntimeError(_gap)
+    want = want_manifest.get("files") or {}
     # An inert `<area>.disabled/` is never copied (copy_into skips it
     # unconditionally), so it must not make the expected manifest mismatch.
     want = {rel: dig for rel, dig in want.items()
@@ -2510,9 +2569,22 @@ def ensure_corpus_dir(ctx: "Ctx", r: int, vid: str, dst: Path) -> bool:
 
 
 def stamp_tree(root: Path, stamp: float) -> None:
-    """Give every entry under (and including) `root` one and the same mtime."""
+    """Give every entry under (and including) `root` one and the same mtime.
+
+    A symlink is NEVER stamped: `os.utime` follows it, so an evidence area
+    linked into the tree (`<sandbox>/non_revised/raw_data` -> the root's
+    canonical store) had the SHARED, read-only store's mtime rewritten on
+    every call. The store is an input: no byte, mode or timestamp inside it may
+    change (2026-11-29). A symlinked root is not the pipeline's own tree
+    either, so it is not stamped at all.
+    """
+    root = Path(root)
+    if root.is_symlink():
+        return
     for p in [root, *sorted(root.rglob("*"))]:
         try:
+            if p.is_symlink():
+                continue
             os.utime(p, (stamp, stamp))
         except OSError:
             continue
@@ -4055,18 +4127,46 @@ _NOWORK_REASON_LOCATION_RE = re.compile(
     r"|\bsec(?:tion)?\.?\s*\d+)")
 
 
+# The SAME token vocabulary, applied to the reason TAIL: a tail that is nothing
+# but these tokens (a bare `unchanged`, `no change`, `pending`) is a closure,
+# while a longer per-row reason that merely contains one is not (2026-11-29).
+_NOWORK_CLOSURE_TOKEN_RE = re.compile(
+    r"(?i)\b(?:pending|not\s+attempted|not\s+done|no\s+work\s+(?:was\s+)?done|"
+    r"no\s+analysis\s+(?:was\s+)?performed|nothing\s+(?:was\s+)?(?:done|checked)|"
+    r"nothing\s+(?:to|was)\s+report(?:ed)?|no\s+change|unchanged|"
+    r"checked\s+nothing|did\s+nothing|unable\s+to\s+(?:check|verify|review))\b")
+
+
 def _nowork_token_is_reason(text: str) -> bool:
     """True when a no-work token IS the reason, not a clause naming evidence.
 
     `pending`, `not attempted` and `unable to check` record that no work
     happened and must be refused; `the data are pending release by the
     consortium; see base/main.md:4` names a location and is a real reason (R06).
+
+    A token EMBEDDED in a longer per-row reason is not a closure either:
+    `OK — running header, not prose; 'CopyNumBench' is unchanged in the revised
+    document header and no fact is carried by it` states the row's own basis,
+    and reading it as "no work was done" because it contains `unchanged` failed
+    a real revision-audit row (2026-11-29). Only a BARE token closes the row.
     """
-    text = str(text or "")
+    text = re.sub(r"\s+", " ", str(text or "")).strip()
     if not (_COVERAGE_NOWORK_TOKEN_RE.search(text)
             or _DISPOSITION_NOWORK_RE.search(text)):
         return False
-    return not _NOWORK_REASON_LOCATION_RE.search(text)
+    if _NOWORK_REASON_LOCATION_RE.search(text):
+        return False
+    m = _DISPOSITION_VERDICT_PREFIX_RE.match(text)
+    tail = text[m.end():] if m else text
+    # Strip every no-work token: what remains decides. A no-work closure may be
+    # PADDED with approval words (`OK — unchanged, as expected` names no
+    # object), so two substantive words are required before the cell counts as
+    # a reason. The row-specific case (`… is unchanged in the revised document
+    # header and no fact is carried by it`) has many and stays accepted.
+    rest = _NOWORK_CLOSURE_TOKEN_RE.sub(" ", tail)
+    substantive = [w for w in _REASON_GENERIC_WORD_RE.findall(rest.lower())
+                   if w not in _REASON_GENERIC_WORDS]
+    return len(substantive) < 2
 
 
 def _disposition_is_filler_only(cell: str) -> bool:
