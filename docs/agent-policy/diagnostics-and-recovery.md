@@ -60,6 +60,7 @@ timestamps, command, configuration, status, a summary, affected outputs, review 
 detailed events; a run with no recovery says so and never implies every check ran. Read-only
 commands (`status`, `trend`, `agents`, `selfcheck`) write nothing into the root they inspect;
 they create no recovery session. Commands without a root argument also have no session.
+The command boundary can emit a threshold-checked console diagnostic without a journal.
 The reporter attempts fallback on write failure and can report that no report file was writable.
 
 ### Future changes

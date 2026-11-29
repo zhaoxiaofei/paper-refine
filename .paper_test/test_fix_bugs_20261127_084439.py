@@ -226,12 +226,16 @@ def test_response_chain_rebinds():
             rec["response_corpus_digest"] = digest
         return f
 
-    def fake_wave(c, ids, cmd, timeout, jobs):
+    def fake_wave(c, ids, cmd, timeout, jobs, write_retry_policy=None):
         waves.append(list(ids))
         for rid in ids:
             c.run(rid)["status"] = "done"
+            if rid == audit_rid:
+                c.run(rid)["response_audit"] = {"defective": 1}
         return {}
 
+    old_source = pp._journal_concern_source
+    pp._journal_concern_source = lambda c, rr: d
     old_deps = pp.unmet_deps
     old_wave = pp.execute_wave
     old_mat_a = pp.materialize_response_audit
@@ -258,6 +262,7 @@ def test_response_chain_rebinds():
         check("F085 an unchanged response reuses the bound audit and repair",
               waves == [], str(waves))
     finally:
+        pp._journal_concern_source = old_source
         pp.unmet_deps = old_deps
         pp.execute_wave = old_wave
         pp.materialize_response_audit = old_mat_a

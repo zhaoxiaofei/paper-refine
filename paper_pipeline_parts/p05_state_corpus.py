@@ -2217,9 +2217,7 @@ VIEW_TEXT_EXTS = (".tex", ".ltx", ".bib", ".md", ".txt", ".rst", ".sh", ".py",
 VIEW_TEXT_NAMES = ("makefile", "gnumakefile", "cmakelists.txt", "latexmkrc")
 VIEW_OOXML_EXTS = (".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm")
 VIEW_PDF_EXTS = (".pdf",)
-# Raster/vector images are copied byte-for-byte: their embedded metadata
-# (EXIF/IPTC/XMP, authoring paths) is not sanitized. That is a recorded
-# anonymity gap, never a silent clean file (F-002).
+# Some raster/vector formats need a separate anonymous export.
 VIEW_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".gif",
                    ".webp", ".emf", ".wmf", ".heic", ".avif")
 # RTF is a recognised editable manuscript source (VIEW_DERIVED_SOURCE_EXTS), so
@@ -3754,7 +3752,9 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
     xm = re.search(rb"/Metadata\s+(\d+)\s+0\s+R", data)
     if xm:
         om = re.search(rb"(?m)^\s*" + xm.group(1) + rb"\s+0\s+obj.*?endobj", data, re.S)
-        if om and b"/Filter" not in om.group(0):
+        if not om or b"/Filter" in om.group(0):
+            notes.append("PDF XMP object is compressed/unparsable; its metadata was left as is")
+        else:
             block = om.group(0)
             sm = re.search(rb"(stream\r?\n)(.*?)(endstream)", block, re.S)
             if sm and _blank_xmp_fields(sm.group(2)) != sm.group(2):
@@ -3894,6 +3894,44 @@ def _sanitize_svg_bytes(raw: bytes) -> tuple:
     return out, notes
 
 
+def _judge_image_bytes(raw: bytes, ext: str):
+    """Remove identifying PNG text and reject image metadata we cannot safely strip."""
+    if ext == ".png" and raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        pos, chunks = 8, [raw[:8]]
+        while pos + 12 <= len(raw):
+            end = pos + 12 + int.from_bytes(raw[pos:pos + 4], "big")
+            if end > len(raw):
+                break
+            kind = raw[pos + 4:pos + 8]
+            if kind == b"eXIf":
+                break  # EXIF may include display orientation.
+            if kind not in (b"tEXt", b"zTXt", b"iTXt", b"tIME"):
+                chunks.append(raw[pos:end])
+            if kind == b"IEND":
+                return b"".join(chunks), []
+            pos = end
+    if ext in (".jpg", ".jpeg") and raw.startswith(b"\xff\xd8"):
+        pos = 2
+        while pos + 4 <= len(raw) and raw[pos] == 255:
+            marker = raw[pos + 1]
+            if marker == 0xDA:
+                return raw, []
+            # EXIF/XMP, IPTC and comments can identify the candidate.
+            if marker in (0xE1, 0xED, 0xFE):
+                break
+            size = int.from_bytes(raw[pos + 2:pos + 4], "big")
+            if size < 2:
+                break
+            pos += 2 + size
+    return None, [f"{ext} image metadata could not be safely anonymized; "
+                  "provide a metadata-free PNG or JPEG export"]
+
+
+def _judge_view_omission(notes) -> bool:
+    return any("unreadable source" in note or "provide a metadata-free" in note
+               for note in notes)
+
+
 def _transform_view_file(old_rel: str, src: Path, file_map: dict):
     """(transformed bytes | None, notes) for one view file (None = copy as is)."""
     ext = src.suffix.lower()
@@ -3918,6 +3956,12 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict):
             # (F105): the caller omits it and records a named gap.
             return None, [f"unreadable source ({e}); the file is omitted from the view"]
 
+    if ext in VIEW_IMAGE_EXTS:
+        raw, notes = _read()
+        return (None, notes) if raw is None else _judge_image_bytes(raw, ext)
+    if ext in VIEW_LEGACY_DOC_EXTS:
+        return None, ["legacy .doc metadata is unsupported; provide a metadata-free "
+                      "DOCX or PDF export"]
     if ext == ".svg":
         raw, _bad = _read()
         if raw is None:
@@ -3966,6 +4010,11 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict):
             return hit[0], hit[1]
         data, notes = (_sanitize_ooxml_bytes(raw, file_map=file_map, old_rel=old_rel)
                        if kind == "ooxml" else _sanitize_pdf_bytes(raw))
+        if kind == "pdf" and any("compressed/unparsable" in note
+                                 or "could not be resolved" in note
+                                 or "not a delimited" in note for note in notes):
+            return None, [*notes, "PDF metadata could not be safely anonymized; "
+                          "provide a metadata-free PDF export"]
         if (len(raw) <= _VIEW_SANITIZE_MAX_FILE
                 and len(_VIEW_SANITIZE_CACHE) < _VIEW_SANITIZE_MAX_ENTRIES
                 and _VIEW_SANITIZE_TOTAL["bytes"] + len(data) <= _VIEW_SANITIZE_MAX_TOTAL):
@@ -4002,8 +4051,7 @@ def expected_view_digest(ctx: Ctx, r: int, vid: str, view_seed: str) -> list:
     digs = []
     for old_rel, src in files:
         data, _notes = _transform_view_file(old_rel, src, file_map)
-        if data is None and any("unreadable source" in str(n).lower()
-                                for n in (_notes or [])):
+        if data is None and _judge_view_omission(_notes):
             # build_judge_view omits the same file and records the gap, so it
             # must not be part of the expected identity either.
             continue
@@ -4084,10 +4132,9 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
                                          "compressed/unparsable", "not stripped",
                                          "could not be blanked", "budget")):
                 _transform_warnings.append(f"{file_map[rel]}: {_note}"[:400])
-        if data is None and any("unreadable source" in str(n).lower()
-                                for n in (_notes or [])):
+        if data is None and _judge_view_omission(_notes):
             _transform_warnings.append(
-                f"{file_map[rel]}: unreadable source; omitted from the judge view"[:400])
+                f"{rel}: {_notes[-1]}; omitted from the judge view"[:400])
             continue
         if data is None:
             try:
@@ -4101,17 +4148,7 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
                     f"omitted from the judge view"[:400])
                 continue
             _suffix = Path(rel).suffix.lower()
-            if _suffix in VIEW_IMAGE_EXTS:
-                _transform_warnings.append(
-                    f"{file_map[rel]}: image copied byte-for-byte; embedded "
-                    f"metadata (EXIF/IPTC/XMP) was not stripped"[:400])
-            elif _suffix in VIEW_LEGACY_DOC_EXTS:
-                # A legacy binary .doc cannot be sanitized here; it is a NAMED
-                # anonymity gap, not a silently clean file (F135).
-                _transform_warnings.append(
-                    f"{file_map[rel]}: legacy .doc copied byte-for-byte; "
-                    f"author/company metadata was not stripped"[:400])
-            elif not _notes:
+            if not _notes:
                 # Any OTHER extension is copied with no sanitizer at all. ODF
                 # (.odt/.ods/.odp), EPUB and legacy .xls/.ppt containers carry
                 # author/creation metadata, and a silent copy let the view and
@@ -4126,22 +4163,24 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
             os.chmod(out, 0o644)
         except OSError:
             pass
+    # Persist outside the judge view so the decision can identify each gap.
+    key = "%d:%s:%s" % (int(r), vid,
+                        hashlib.sha256(str(view_seed).encode("utf-8")).hexdigest()[:12])
+    state = getattr(ctx, "state", None)
+    if isinstance(state, dict):
+        gaps = state.get("view_transform_warnings") or {}
+        changed = key in gaps or bool(_transform_warnings)
+        if _transform_warnings:
+            gaps[key] = _transform_warnings
+            state["view_transform_warnings"] = gaps
+        else:
+            gaps.pop(key, None)
+        if changed and hasattr(ctx, "save_state"):
+            ctx.save_state()
     if _transform_warnings:
-        # Persist OUTSIDE the judge view: the gap is a pipeline record, never a
-        # hint the judge can read.
-        _key = "%d:%s:%s" % (int(r), vid,
-                             hashlib.sha256(str(view_seed).encode("utf-8")).hexdigest()[:12])
-        _state = getattr(ctx, "state", None)
-        if isinstance(_state, dict):
-            _state.setdefault("view_transform_warnings", {})[_key] = _transform_warnings[:50]
-            if hasattr(ctx, "save_state"):
-                try:
-                    ctx.save_state()
-                except Exception:                                # noqa: BLE001
-                    pass
         print("  [judge-view] WARNING: %d file(s) could not be fully sanitized in %s/%s "
               "(recorded in state.json view_transform_warnings)"
-              % (len(_transform_warnings), vid, _key))
+              % (len(_transform_warnings), vid, key))
     for sub in [dst, *sorted(dst.rglob("*"))]:
         if sub.is_dir():
             try:
@@ -4965,6 +5004,11 @@ def keep_failed_sandboxes(ctx: Ctx, manual: bool = False) -> list:
         except (OSError, ValueError) as e:                          # noqa: BLE001
             print(f"  [warn] {rec['id']}: could not keep the failed sandbox ({e}); its "
                   f"diagnostics stay in state.json's attempts_log")
+            recover_stage_incident(
+                "ARTIFACT_INCOMPLETE", f"{rec['id']} failed sandbox archive", e,
+                action="retain the failed sandbox and its recorded attempt messages",
+                effect="the failed attempt is unavailable at the archive path",
+            )
     if kept:
         ctx.save_state()
     return kept
@@ -5260,7 +5304,11 @@ def prior_audit_observations(ctx: Ctx, r_prior: int):
     # `is_file()` follows a symlink, and copy2 then imports the target's bytes
     # into the next review as if the accepted audit had written them. Only a
     # regular observation file is a prior-audit artifact.
-    return audit_obs if (audit_obs.is_file() and not audit_obs.is_symlink()) else None
+    archived = ctx.reports_dir / f"round{int(r_prior)}_review" / "audit_observations.md"
+    for candidate in (audit_obs, archived):
+        if candidate.is_file() and not candidate.is_symlink():
+            return candidate
+    return None
 
 
 def materialize_review(ctx: Ctx, r: int, part: str = "a") -> dict:
@@ -6354,6 +6402,11 @@ def cold_start_findings_rows(ctx: Ctx, r: int) -> list:
             # SAY SO, instead of silently dropping every X-9xx row (F142).
             print(f"[warn] {live} is unreadable; reading the archived cold-start "
                   f"findings for round {r}", file=sys.stderr)
+            recover_stage_incident(
+                "INPUT_UNREADABLE", f"round {r} live cold-start findings", live,
+                action="read the archived findings for the same round",
+                effect="the live file was unusable and the archive is needed for reconciliation",
+            )
         # The sandbox was pruned: a DONE record must read the archive, not
         # silently return an empty discovery list.
     # The ARCHIVED round keeps the probe findings MERGED into its
@@ -8136,7 +8189,7 @@ def record_anonymity_gaps(ctx: Ctx, certification: dict) -> None:
     if not isinstance(gaps, dict) or not gaps:
         return
     certification["anonymity_gaps"] = {
-        str(k): list(v or [])[:10] for k, v in list(gaps.items())[:50]}
+        str(k): list(v or []) for k, v in gaps.items()}
     certification["notes"] = list(certification.get("notes") or []) + [
         f"anonymity: {len(gaps)} judge view(s) carry file(s) the sanitizer "
         f"could not fully anonymize (see `anonymity_gaps`); the panel is blinded by "

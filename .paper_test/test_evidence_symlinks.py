@@ -141,13 +141,13 @@ def test_tamper_detection_and_enforcement(tmp: Path, root: Path, ctx):
     print("== tampering is still detectable; enforcement never writes through a link ==")
     # A COPY-mode sandbox: the manifest follows links, and a modified copy is
     # reported by input_mismatches exactly as before.
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "tampered_fixture"
     (sb / "non_revised" / "raw_data").mkdir(parents=True)
     shutil.copy2(ctx.pristine / "raw_data" / "table.csv", sb / "non_revised" / "raw_data")
     (sb / "non_revised" / "human_review_feedback").mkdir()
     shutil.copy2(ctx.pristine / "human_review_feedback" / "reviewer1.txt",
                  sb / "non_revised" / "human_review_feedback")
-    rec = {"id": "r1_w1", "sandbox": "runs/r1_w1",
+    rec = {"id": sb.name, "sandbox": f"runs/{sb.name}",
            "inputs_manifest": {"non_revised": nb.hash_manifest(sb / "non_revised",
                                                                follow_dir_links=True)}}
     check("an intact input reports no mismatch", nb.input_mismatches(ctx, rec) == [],
@@ -156,6 +156,13 @@ def test_tamper_detection_and_enforcement(tmp: Path, root: Path, ctx):
     p.chmod(0o600)
     p.write_text("changed\n", encoding="utf-8")
     check("a modified input is reported", bool(nb.input_mismatches(ctx, rec)))
+    try:
+        nb.ensure_pristine_input(ctx, sb / "non_revised")
+    except OSError:
+        preserved = p.read_text(encoding="utf-8") == "changed\n"
+    else:
+        preserved = False
+    check("a damaged fallback is refused without deleting its protected copy", preserved)
     # A package that carries the canonical link onward: enforcement must verify
     # it and never write through it.
     pkg = tmp / "pkg"

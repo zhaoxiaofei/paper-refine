@@ -3286,37 +3286,28 @@ def _stage_original_submission(ctx: Ctx, sb: Path) -> dict:
     if not dirs:
         return info
     root = sb / "feedback" / ORIGINAL_SUBMISSION_DIRNAME
-    # Re-materialization (a retry) must start from a clean tree: the previous
-    # attempt's copy is READ-ONLY (files and directories), so writing over it
-    # would fail on the permission bits.
+    sources = {}
+    for path, _dir_label in dirs:
+        for source in sorted(_iter_tree_files(path, follow_dir_links=True)):
+            sources[source.relative_to(path).as_posix()] = source
+    if root.is_symlink() or (root.exists() and not root.is_dir()):
+        raise OSError(f"staged original submission is not a real directory: {root}")
     if root.exists():
-        rmtree_force(root, ignore_errors=True)
-    if root.exists():
-        # The staging tree survived the delete (immutable attribute, busy
-        # mount): clear its write bits so the restage can overwrite it. It is
-        # re-hardened in the `finally` below either way -- a restage that dies
-        # halfway must never leave a WRITABLE evidence copy behind.
-        make_tree_writable(root)
-    try:
-        root.mkdir(parents=True, exist_ok=True)
-        for path, _dir_label in dirs:
-            for p in sorted(_iter_tree_files(path, follow_dir_links=True)):
-                rel = p.relative_to(path).as_posix()
-                dest = root / rel
-                if dest.is_dir():
-                    rmtree_force(dest, ignore_errors=True)
-                elif dest.exists():
-                    with contextlib.suppress(OSError):
-                        dest.unlink()
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(p, dest)
-                info["files"].append(f"{ORIGINAL_SUBMISSION_DIRNAME}/{rel}")
-    finally:
-        # Harden the staged copy: the evidence contract is read-only, and a
-        # write through the sandbox copy must fail exactly like a write through
-        # the canonical `non_revised/human_review_feedback/` link. This runs on
-        # the SUCCESS path and the failure path alike.
+        expected = {rel: sha256_file(source) for rel, source in sources.items()}
+        if not dir_matches(root, expected):
+            raise OSError(f"staged original submission differs from its source: {root}. "
+                          "Preserve this sandbox and retry in a fresh one.")
         make_tree_readonly(root)
+    else:
+        safe_mkdir(root)
+        try:
+            for rel, source in sources.items():
+                dest = root / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, dest)
+        finally:
+            make_tree_readonly(root)
+    info["files"] = [f"{ORIGINAL_SUBMISSION_DIRNAME}/{rel}" for rel in sources]
     info["present"] = True
     # The feedback/ tree is agent-writable and this materializer runs again on a
     # retry: an atomic replace never writes through a planted symlink (F28).
@@ -9239,7 +9230,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     # refer into. The pointers are REMOVED from the shipped documents (the
     # sentence that carries one), and whatever the mechanical layer may not
     # touch -- a structural file, a sentence carrying a live citation field --
-    # is reported as an author action; the assembly never fails on it.
+    # blocks publication with the author action recorded.
     missing_areas = [name for name in EVIDENCE_DIRNAMES + (CODE_DIR,)
                      if not (stage / name).exists()]
     try:
@@ -9299,8 +9290,8 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
                              if isinstance(reference_strip, dict) else "")
     if reference_strip_error:
         print(f"[journal] WARNING: the PKG-2 dangling-reference scan could NOT run "
-              f"({reference_strip_error}); the shipped copy is reported, not repaired "
-              f"(recorded in journal_submission.json -> reference_strip_error)")
+              f"({reference_strip_error}); the proposed submission will be blocked "
+              f"(see reports/journal_submission_blocked.json)")
     manifest = hash_manifest(stage)
     if not (manifest.get("files") or {}):
         # An "assembled" submission with no file is not a submission: the
@@ -9379,7 +9370,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
         for r in dangling[:6]:
             print(f"  - {r['file']} line {r['line']}: `{r['reference']}`")
         if len(dangling) > 6:
-            print(f"  - … and {len(dangling) - 6} more (see journal_submission.json)")
+            print(f"  - … and {len(dangling) - 6} more (see reports/journal_submission_blocked.json)")
     _removed_refs = reference_strip.get("removed") or 0
     if _removed_refs:
         print(f"[journal] {_removed_refs} dangling reference(s) were REMOVED from the "
@@ -9402,9 +9393,16 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     if _advisory:
         print(f"[journal] {len(_advisory)} reference(s) name a file the package carries NOWHERE "
               f"(PKG-3) -- reported for the author, never removed (recorded in "
-              f"journal_submission.json -> unresolvable_references):")
+              f"reports/journal_submission_blocked.json -> unresolvable_references):")
         for r in _advisory[:4]:
             print(f"  - {r.get('file')} line {r.get('line')}: `{r.get('reference')}`")
+    if reference_strip_error or dangling or _advisory or reference_strip.get("ok") is False:
+        blocked = ctx.reports_dir / "journal_submission_blocked.json"
+        write_json_atomic(blocked, {**record, "status": "blocked"})
+        rmtree_force(stage)
+        die("journal submission publication blocked by unresolved paths or an incomplete "
+            f"reference check. Review {blocked} and rerun finalization after correcting the "
+            "reported items. Any previous submission was preserved.", code=3)
     # The new package is complete: archive the previous one by an atomic
     # rename, swap the staged tree in, and drop the archive only after the swap
     # succeeded. Any failure restores the previous package.
@@ -9423,9 +9421,23 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     # Publish the record only once the new package is in place; a failed swap
     # above leaves the previous record describing the previous package (R03).
     write_json_atomic(ctx.root / "journal_submission.json", record)
+    (ctx.reports_dir / "journal_submission_blocked.json").unlink(missing_ok=True)
     if backup is not None:
         rmtree_force(backup)
     return final_dst
+def stale_response_inputs(ctx: Ctx, rec: dict, target: Path, r: int) -> bool:
+    sb = ctx.sandbox_of(rec)
+    if not (sb / "target").is_dir():
+        return True
+    if not dir_matches(sb / "target", expected_copy_files(target, exclude_top=("work",),
+                                                           skip_aux=True)):
+        return True
+    evidence = _journal_concern_source(ctx, r)
+    return any((evidence / area).is_dir()
+               and not dir_matches(sb / area, expected_copy_files(evidence / area))
+               for area in ("concerns", "feedback"))
+
+
 def drive_journal_finalize(ctx: Ctx, *, cmd, timeout: int, jobs: int, retries: int,
                            manual: bool, nowait: bool, poll: int,
                            retry_backoff: int = 0, retry_backoff_max: int = 0) -> tuple:
@@ -9446,6 +9458,14 @@ def drive_journal_finalize(ctx: Ctx, *, cmd, timeout: int, jobs: int, retries: i
         rec = ctx.run(rid)
         done = bool(rec and rec.get("status") == "done"
                     and (ctx.sandbox_of(rec) / JOURNAL_RESPONSE_MD_REL).is_file())
+        stale = rec and stale_response_inputs(ctx, rec, target, r)
+        if stale and done:
+            move_failed_sandbox(ctx, rec)
+            rec["status"] = "pending"
+            done = False
+        if rec and not stale:
+            if _resume_writer_quality(ctx, rec, cmd, timeout):
+                done = postcheck(ctx, rec) if not done else True
         if not done:
             materialize_response(ctx, r, target=target, target_label=label)
             ok, paused = run_phase(ctx, [rid], label="journal response", **ph)
@@ -9475,7 +9495,10 @@ def drive_journal_finalize(ctx: Ctx, *, cmd, timeout: int, jobs: int, retries: i
                 _changed = True
             if _changed:
                 _final_rec = {"id": f"{rid_response_repair(r)}_final",
-                              "kind": "response", "round": int(r), "status": "running"}
+                              "kind": "response", "round": int(r), "status": "running",
+                              "write_retry_policy": {"retries": retries,
+                                  "retry_backoff": retry_backoff,
+                                  "retry_backoff_max": retry_backoff_max}}
                 try:
                     # p24 already owns the response's ONE bounded repair; this
                     # is the independent verification of those final bytes, not

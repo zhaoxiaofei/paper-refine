@@ -1642,8 +1642,10 @@ VERBATIM in the run record (`runs/<id>/PKG2_<id>.json`), in
 `journal_submission.json` (`removed_dangling_references`), in
 `reports/decision.json` and in `final_clean_version.readme.md`, and whatever the
 mechanical layer may not touch stays a `PKG-2` row under
-`non_submitted_references` — printed as an author action, never a silent
-deletion and never a failure.
+`non_submitted_references`. Journal assembly publishes only after the
+reference check succeeds and the submitted paths resolve. On failure,
+`reports/journal_submission_blocked.json` records the unresolved paths or
+the scan error, and the previous submission is preserved.
 
 The same scan reads a document's PARTS, not only its text: a `.rels`
 relationship whose target is an absolute local path (`file:///C:\Users\<someone>
@@ -2014,9 +2016,10 @@ formatting used to be invisible to every stage. The pipeline now handles it:
 
 * `setup` scans the source (`state.original_format`, printed as
   `[setup] OOXML formatting scan:`), copies `paper_docx_format.py` into the root,
-  and — unless `--format-fix off` is given — **normalizes the pristine copy**
-  before anything is fingerprinted (text identity verified by the fixer; the
-  operator's `--source` directory is never modified).
+  and applies automatic formatting to a separate working copy. If formatting
+  changes the corpus, round 1 uses the resulting `working_original/` as its
+  base. The source and `non_revised/` retain their original bytes. Use
+  `--format-fix off` to skip setup normalization.
 * every package-producing stage (`rewrite`/`revise`/`integrate`) normalizes its
   candidate in the postcheck, i.e. **before** the corpus digest, the pins, the
   judge views and the next round's base are built. The repair is reported as a
@@ -2454,6 +2457,11 @@ audit and any applicable repair and verification sessions under `write_quality/`
 The acceptance record is bound to the exact artifact digest; later changes
 invalidate it. Manual/external output and `add-venue --publish-only` cannot
 bypass the mandatory audit. Supply an agent command to perform it.
+
+`status` lists the recorded quality run IDs. In a pipeline root, reset a check
+with `retry --run <id>` and rerun it with `run --only <id>` using the normal
+agent options. The check reuses its verified upstream data. Resume the owning
+workflow to accept the output after all required checks pass.
 
 Setup accepts `--revision-audit off` or `--no-revision-audit` and records the gap.
 Legacy settings and environment opt-outs do not select this mode. `--audit off`
@@ -3169,6 +3177,11 @@ removed from every sandbox. Every other channel is closed by construction:
 | derived outputs | a judge is handed the SOURCES, never what can be compiled from them: the build by-products of an editable source (`.aux`, `.log`, `.toc`, `.synctex.gz`, …) are dropped -- a build log names the machine, its absolute paths and the exact build date, and a package an agent went over loses them while the untouched original keeps them, so their mere PRESENCE would say which package was worked on -- and so is any other derived file whose editable source ships beside it: a compiled `.bbl` next to its `.bib`, a rendered PDF next to its `.docx`/`.doc`/`.tex`/`.ltx` (same stem, version tokens ignored). The judge can compile or render the source itself. A derived file with NO source in the package stays, because it is then the only copy of the content: with no `.bib` shipped, a `.bbl` is the reference list |
 | Word/PDF metadata | OOXML views are canonicalized (sorted entries, one fixed zip timestamp, core/app/custom properties blanked, `rsid`/`paraId`/`textId`/proofing/last-rendered-page markers and tracked-change author+date attributes stripped, tracked changes accepted, `docProps/thumbnail*` dropped, Word's cached Pages/Words/Characters zeroed); a PDF's `/Info`, `/ID` and uncompressed XMP identifying values are blanked in place |
 | prompt / session | the judge prompt carries no round, arm, stage or provenance vocabulary (`round`, `arm`, `revise`, `integration`, `champion`, … all absent -- asserted by `test_judge_blinding.py`), no bookkeeping file name, and no hand-off marker token; the placeholder rule is stated in provenance-neutral wording |
+
+Judge views strip PNG text metadata and omit legacy Word files, images with
+unsupported metadata and PDFs with unparseable identifying metadata. The
+anonymity gap record names each omitted file and the anonymous export needed
+to judge it. The source corpus retains the original artifact.
 
 Known limit: there is no OS-level jail, so a judge that ignores its prompt could
 walk up out of its sandbox into the pipeline root. The prompt states the

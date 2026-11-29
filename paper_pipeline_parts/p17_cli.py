@@ -1427,7 +1427,7 @@ def build_parser() -> argparse.ArgumentParser:
     psc.add_argument("--round", type=int, default=0,
                      help="the round the marker must name (0 = do not check the round)")
     psc.add_argument("--fail-tier", type=recovery_fail_tier_arg,
-                     default=_shared.DEFAULT_FAIL_TIER, metavar="TIER",
+                     default=argparse.SUPPRESS, metavar="TIER",
                      help=_shared.fail_tier_help())
     psc.set_defaults(func=cmd_selfcheck)
 
@@ -1444,7 +1444,7 @@ def build_parser() -> argparse.ArgumentParser:
     psw2.add_argument("--yes", action="store_true",
                       help="append the validated proposal(s); without it this is a dry run")
     psw2.add_argument("--fail-tier", type=recovery_fail_tier_arg,
-                      default=_shared.DEFAULT_FAIL_TIER, metavar="TIER",
+                      default=argparse.SUPPRESS, metavar="TIER",
                       help=_shared.fail_tier_help())
     psw2.set_defaults(func=cmd_adopt_sweep, root=None)
 
@@ -1683,6 +1683,12 @@ def build_parser() -> argparse.ArgumentParser:
     pav.add_argument("--profiles-dir", default=None, metavar="DIR",
                      help="the venue store to write (default: the venue_profiles/ directory "
                           "next to this script)")
+    pav.add_argument("--retries", type=int, default=DEFAULTS["retries"],
+                     help="automatic retries for failed authoring attempts")
+    pav.add_argument("--retry-backoff", type=int, default=DEFAULTS["retry_backoff"],
+                     help="initial delay in seconds between automatic attempts (0 disables waiting)")
+    pav.add_argument("--retry-backoff-max", type=int, default=DEFAULTS["retry_backoff_max"],
+                     help="maximum delay in seconds between automatic attempts")
     pav.add_argument("--timeout", type=int, default=3600, metavar="S",
                      help="the agent session's timeout in seconds (default 3600)")
     pav.add_argument("--no-download", action="store_true",
@@ -1782,6 +1788,10 @@ def build_parser() -> argparse.ArgumentParser:
     pat.add_argument("--retries", type=int, default=DEFAULTS["retries"],
                      help=f"automatic retries for a failed conform session (default: "
                           f"{DEFAULTS['retries']} -> three attempts)")
+    pat.add_argument("--retry-backoff", type=int, default=DEFAULTS["retry_backoff"],
+                     help="initial delay in seconds between automatic attempts (0 disables waiting)")
+    pat.add_argument("--retry-backoff-max", type=int, default=DEFAULTS["retry_backoff_max"],
+                     help="maximum delay in seconds between automatic attempts")
     pat.add_argument("--timeout", type=int, default=None,
                      help="agent session timeout in seconds (default: the run's timeout)")
     pat.set_defaults(func=cmd_apply_template)
@@ -1824,51 +1834,13 @@ def main() -> None:
             or not ((_log_root / "pipeline_config.json").is_file()
                     or (_log_root / "state.json").is_file())):
         _log_root = None
-    # A root freezes the pipeline script that produced it. Refuse EVERY mutator
-    # driven by a different copy before even opening its run log; otherwise the
-    # same stale driver that corrupted a root through `run` can still change it
-    # through `retry`, `conform`, `prune`, or a `set-*` command.
-    if cmd in FOREIGN_GUARD_COMMANDS and _log_root is not None:
-        guard_ctx = Ctx(
-            Path(args.root).resolve(),
-            strict_venue=bool(getattr(args, "strict_venue", False)),
-        )
-        # Loading a root can print informational notes. Keep the guard silent
-        # and JSON-safe; it speaks only when it refuses the command.
-        with contextlib.redirect_stdout(io.StringIO()):
-            guard_ctx.load(need_cfg=False)
-        refuse_foreign_pipeline(guard_ctx, cmd)
-    # The commands that drive or mutate a root keep their console in the root
-    # (`reports/<cmd>-<stamp>.log`, and `state.json` -> `run_logs`): the attempt
-    # history holds each attempt's diagnostics, this holds the INVOCATION --
-    # retry/backoff decisions, judge advisories, repair decisions, panel news.
-    # (`setup` starts its own log once the root exists -- see cmd_setup: writing
-    # into a not-yet-created root would make it non-empty and fail its own check.)
-    if getattr(args, "cmd", "") in LOGGING_COMMANDS \
-            and getattr(args, "cmd", "") != "setup" and _log_root is not None:
-        begin_run_log(args.cmd, _root_arg, sys.argv)
-    # The digest cache is enabled only for a quiescent READ-ONLY audit (and only
-    # when no other pipeline process holds the root lock); see the block comment
-    # above sha256_file(). The emitted note warns when a live run forced it off.
-    note = configure_hash_cache_for_command(getattr(args, "cmd", ""),
-                                            getattr(args, "root", None))
-    if note:
-        print(f"[{args.cmd}] note: {note}")
-    # `--skip-hash`: the verification passes are per INVOCATION (the global is
-    # process-wide, so `run-decide` keeps it across both phases).
-    skip_note = configure_hash_checks(bool(getattr(args, "skip_hash", False)))
-    if skip_note:
-        # An ADVISORY, not part of the command's output: on stdout it preceded
-        # the JSON document of every `--json` command, so a consumer's json.load
-        # failed on a valid flag combination (F020). stderr keeps it visible.
-        print(f"[{args.cmd}] WARNING: {skip_note}", file=sys.stderr)
     # Recovery session: one journal per invocation, one RECOVERY.md section
     # in the resolved --root. Read-only commands intentionally get no session.
     # `LAST_REFUSAL` is process-global; clear it so an embedded/repeated main()
     # cannot attribute an earlier command's refusal to this one.
     globals()["LAST_REFUSAL"] = None
     try:
-        recovery_session = begin_recovery(args)
+        recovery_session = begin_recovery(args, bind=False)
     except Exception as exc:  # a recovery-start failure must not hide the command
         print(
             "[recovery] could not start the recovery journal: %s: %s"
@@ -1879,6 +1851,51 @@ def main() -> None:
     recovery_status = "in_progress"
     recovery_code = None
     try:
+        # A root freezes the pipeline script that produced it. Refuse EVERY mutator
+        # driven by a different copy before even opening its run log; otherwise the
+        # same stale driver that corrupted a root through `run` can still change it
+        # through `retry`, `conform`, `prune`, or a `set-*` command.
+        if cmd in FOREIGN_GUARD_COMMANDS and _log_root is not None:
+            guard_ctx = Ctx(
+                Path(args.root).resolve(),
+                strict_venue=bool(getattr(args, "strict_venue", False)),
+            )
+            # Loading a root can print informational notes. Keep the guard silent
+            # and JSON-safe; it speaks only when it refuses the command.
+            with contextlib.redirect_stdout(io.StringIO()):
+                guard_ctx.load(need_cfg=False, read_only=True)
+            try:
+                refuse_foreign_pipeline(guard_ctx, cmd)
+            except SystemExit:
+                if recovery_session is not None:
+                    recovery_session.persist = False
+                raise
+        # The commands that drive or mutate a root keep their console in the root
+        # (`reports/<cmd>-<stamp>.log`, and `state.json` -> `run_logs`): the attempt
+        # history holds each attempt's diagnostics, this holds the INVOCATION --
+        # retry/backoff decisions, judge advisories, repair decisions, panel news.
+        # (`setup` starts its own log once the root exists -- see cmd_setup: writing
+        # into a not-yet-created root would make it non-empty and fail its own check.)
+        if getattr(args, "cmd", "") in LOGGING_COMMANDS \
+                and getattr(args, "cmd", "") != "setup" and _log_root is not None:
+            begin_run_log(args.cmd, _root_arg, sys.argv)
+        # The digest cache is enabled only for a quiescent READ-ONLY audit (and only
+        # when no other pipeline process holds the root lock); see the block comment
+        # above sha256_file(). The emitted note warns when a live run forced it off.
+        note = configure_hash_cache_for_command(getattr(args, "cmd", ""),
+                                                getattr(args, "root", None))
+        if note:
+            print(f"[{args.cmd}] note: {note}")
+        # `--skip-hash`: the verification passes are per INVOCATION (the global is
+        # process-wide, so `run-decide` keeps it across both phases).
+        skip_note = configure_hash_checks(bool(getattr(args, "skip_hash", False)))
+        if skip_note:
+            # An ADVISORY, not part of the command's output: on stdout it preceded
+            # the JSON document of every `--json` command, so a consumer's json.load
+            # failed on a valid flag combination (F020). stderr keeps it visible.
+            print(f"[{args.cmd}] WARNING: {skip_note}", file=sys.stderr)
+        if recovery_session is not None and cmd != "setup":
+            recovery_session.bind_root()
         result = args.func(args)
         # `run` returns True only when every configured round is complete; a
         # False is an honest partial result, not a clean completion.
@@ -1957,7 +1974,7 @@ def main() -> None:
                 raise
             try:
                 if refusal.get("message"):
-                    note_command_refusal(refusal["message"], code)
+                    note_command_refusal(refusal["message"], code, fail_tier=args.fail_tier)
                 elif code in (4, 5):
                     # Decide/redline/track verdicts: the command finished and
                     # wrote outputs, but the result is not certified.
@@ -1993,6 +2010,7 @@ def main() -> None:
                 affected_outputs=[str(recovery_session.root)] if recovery_session else [],
                 output_effects="the command stopped at this boundary; earlier outputs were "
                 "preserved and later work did not run",
+                fail_tier=args.fail_tier,
                 failure="%s: %s"
                 % (type(exc).__name__, _shared.redact_text(str(exc))),
             )

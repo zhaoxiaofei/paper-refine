@@ -268,6 +268,47 @@ def _journal_lib():
     return jr
 
 
+def test_response_chain_rechecks_evidence_and_skips_empty_repairs():
+    from contextlib import ExitStack
+    from unittest.mock import patch
+
+    root = sandbox()
+    ctx = nb.Ctx(root)
+    response = root / "response"
+    (root / "target").mkdir()
+    target = root / "target" / "paper.md"
+    target.write_text("first version")
+    rr = nb.rid_response_audit(1)
+    launches = []
+
+    def materialize(c, r):
+        stage = c.runs_dir / rr
+        (stage / nb.RESPONSE_AUDIT_DIRNAME).mkdir(parents=True, exist_ok=True)
+        return c.register(rr, "response_audit", r, f"runs/{rr}")
+
+    def run_phase(c, ids, **kw):
+        launches.extend(ids)
+        c.run(rr).update(status="done", response_audit={"defective": 0})
+        return True, False
+
+    def rebuild(c, rec):
+        materialize(c, 1)
+
+    with ExitStack() as patches:
+        patches.enter_context(patch.object(nb, "_journal_concern_source", return_value=root))
+        patches.enter_context(patch.object(nb, "materialize_response_audit",
+                                           side_effect=materialize))
+        patches.enter_context(patch.object(nb, "rebuild_sandbox", side_effect=rebuild))
+        patches.enter_context(patch.object(nb, "run_phase", side_effect=run_phase))
+        first = nb.run_response_deliverable_chain(ctx, 1, response.parent, {})
+        second = nb.run_response_deliverable_chain(ctx, 1, response.parent, {})
+        target.write_text("changed evidence, same response")
+        third = nb.run_response_deliverable_chain(ctx, 1, response.parent, {})
+    check("an empty repair plan keeps the audited response and reuses an unchanged audit",
+          first == second == third == (root, True, False)
+          and launches == [rr, rr], str(launches))
+
+
 def test_e2e_drop_and_reject():
     print("== end to end: a dropped concern leaves the repaired ledger and the letter ==")
     import os
@@ -398,6 +439,7 @@ if __name__ == "__main__":
     test_concern_audit()
     test_concern_repair()
     test_response_audit_repair()
+    test_response_chain_rechecks_evidence_and_skips_empty_repairs()
     test_scoped_chain_is_enabled()
     test_reviewer_text_is_preserved()
     test_e2e_drop_and_reject()

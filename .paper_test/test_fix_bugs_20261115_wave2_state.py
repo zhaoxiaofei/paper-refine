@@ -222,7 +222,8 @@ def test_f135() -> None:
     gaps = [g for v in (ctx.state.get("view_transform_warnings") or {}).values()
             for g in v]
     check("F135 the legacy .doc is recorded as a named anonymity gap",
-          any(".doc" in g and "byte-for-byte" in g for g in gaps), str(gaps))
+          ".doc" not in files and any(".doc" in g and "omitted" in g for g in gaps),
+          str(gaps))
     check("F135 the RTF is NOT recorded as a gap",
           not any(".rtf" in g for g in gaps), str(gaps))
 

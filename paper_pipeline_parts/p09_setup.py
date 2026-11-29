@@ -1044,20 +1044,25 @@ def cmd_setup(args) -> None:
     if JOURNAL_MODES[revision_mode]["feedback"]:
         ctx.cfg.update({"journal_feedback": journal_feedback,
                         "journal_feedback_from": journal_feedback_from})
-    # The operator's --source as it was at setup time, BEFORE the formatter
-    # normalizes the working copy. `from-setup-source` compares against THIS;
-    # `source_manifest` (recorded below) describes the normalized pristine copy
-    # and would make every source look "changed on disk".
     source_manifest_raw = hash_manifest(ctx.pristine)
+    original = ctx.pristine
     format_fix_report = None
     if format_fix != "off":
+        # The formatter owns a working corpus. The pristine source remains
+        # the evidence used for source integrity and reviewer comparisons.
+        working = root / "working_original"
+        copy_into(ctx.pristine, working, root=root)
         setup_warns = []
         format_fix_report = normalize_formatting_in_dir(
-            ctx.pristine, pre_judge_format_policy(ctx), "original", warns=setup_warns,
+            working, pre_judge_format_policy(ctx), "original", warns=setup_warns,
             artifacts_dir=ctx.reports_dir, template=venue_word_templates(ctx) or None,
             containers=venue_containers(ctx))
         for w in setup_warns:
             print(f"[setup] {w}")
+        if not manifests_equal(source_manifest_raw, hash_manifest(working)):
+            original = working
+        else:
+            rmtree_force(working)
     # The original's VERSION digest uses the same corpus rule as every other
     # version digest (`manifest_for_sources`: the tracking auxiliaries and the
     # bookkeeping-named files are not corpus content). Recording the whole-tree
@@ -1069,10 +1074,11 @@ def cmd_setup(args) -> None:
                  "source_manifest": hash_manifest(ctx.pristine),
                  "source_manifest_raw": source_manifest_raw,
                  "original_digest":
-                     manifest_digest(manifest_for_sources([(ctx.pristine, "", ())])),
+                     manifest_digest(manifest_for_sources([(original, "", ())])),
                  "original_content_fingerprint":
-                     corpus_content_set_fingerprint([(ctx.pristine, "", ())]),
+                     corpus_content_set_fingerprint([(original, "", ())]),
                  "original_format_fix": format_fix_report,
+                 **({"working_original": original.name} if original != ctx.pristine else {}),
                  "judge_salt": os.urandom(8).hex(),
                  # WHICH PIPELINE created this root (see pipeline_identity_note):
                  # every later invocation compares its own digest with this one.
@@ -2311,13 +2317,14 @@ def latest_add_venue_sandbox(dest: Path, vid: str):
     # and sorted after the operator's own `nature-...` sandbox, so
     # `--publish-only` opened another venue's staging.
     pat = re.compile(r"^" + re.escape(vid) +
-                     r"-(\d{8}T\d{6})(\d{6})?Z(?:-[0-9a-f]+)?$")
+                     r"-(\d{8}T\d{6})(\d{6})?Z(?:-[0-9a-f]+)?(?:_try(\d+))?$")
 
     def _stamp_key(p: Path):
         # Sort by the PARSED stamp, not by the name: for the same second `...Z`
         # sorts after `...123456Z-...`, so the older whole-second sandbox won.
         m = pat.match(p.name)
-        return (m.group(1), m.group(2) or "", p.name)
+        return (m.group(1), m.group(2) or "", p.name.split("_try", 1)[0],
+                int(m.group(3) or 1))
 
     cands = sorted((p for p in base.iterdir()
                     if p.is_dir() and not p.is_symlink() and pat.match(p.name)),
@@ -2343,12 +2350,14 @@ def working_original_dir(ctx: Ctx) -> Path:
     """The corpus round 1 starts from.
 
     A transfer-mode root whose template-first stage passed starts from THAT
-    package (the submission authored inside the journal's own templates); every
-    other root keeps the pristine original. The pristine copy stays the root's
-    read-only EVIDENCE and the `non_revised/` view either way.
+    package. Otherwise round 1 starts from the normalized working copy when
+    setup made one, or the pristine original when it did not.
     """
     st = template_stage_record(ctx)
-    return (ctx.root / str(st["dir"])) if st else ctx.pristine
+    if st:
+        return ctx.root / str(st["dir"])
+    return (ctx.root / "working_original"
+            if ctx.state.get("working_original") == "working_original" else ctx.pristine)
 
 
 def working_original_digest(ctx: Ctx):
@@ -2412,11 +2421,17 @@ def _stage_template_rewrite_sandbox(ctx: Ctx, src: Path, templates: dict,
     except Exception as e:                                            # noqa: BLE001
         print(f"[template-stage] note: the venue's format policy could not be seeded "
               f"({type(e).__name__}: {e})")
+        recover_stage_incident("OPTIONAL_CAPABILITY_DISABLED", "template format policy", e,
+                               action="continue with the original venue inputs",
+                               effect="the session may need to read the venue rules directly")
     try:
         seed_template_visuals(ctx, sb)
     except Exception as e:                                            # noqa: BLE001
         print(f"[template-stage] note: the venue template render could not be seeded "
               f"({type(e).__name__}: {e}); the prompt says to compare against venue_template/")
+        recover_stage_incident("OPTIONAL_CAPABILITY_DISABLED", "template render", e,
+                               action="continue with the original venue inputs",
+                               effect="the session must compare with the template file directly")
     return sb
 
 
@@ -2440,9 +2455,9 @@ def _record_template_stage(ctx: Ctx, sb: Path, agent: str) -> dict:
 def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, accept):
     """Run one template-first session under rule 13's ONE retry contract.
 
-    `build(prior_failure) -> Path` must stage a FRESH sandbox whose prompt carries
-    the previous attempt's failure (rule 13: every retry is handed the failure;
-    this stage used to get a single attempt). `accept(sb, res, rec)` returns
+    `build() -> Path` stages a fresh sandbox. The retry driver writes the
+    previous failure summary and its full record into that sandbox.
+    `accept(sb, res, rec)` returns
     `(ok, errors)` from the code-side acceptance. A failed attempt is archived to
     `runs/<id>_try<N>_failed/` BEFORE the rebuild reuses the path, and nothing
     inside it is deleted; the run is a registered stage, so `retry --run` resets
@@ -2456,6 +2471,11 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
     rec = ctx.register(rid, "template-rewrite", 0, rid, stage="template-rewrite")
     max_attempts = max(1, int(getattr(args, "retries", DEFAULTS["retries"])) + 1)
     timeout = _timeout_seconds(args, DEFAULTS.get("timeout", 14400))
+    base = getattr(args, "retry_backoff", DEFAULTS["retry_backoff"])
+    cap = getattr(args, "retry_backoff_max", DEFAULTS["retry_backoff_max"])
+    rec["write_retry_policy"] = {
+        "retries": max_attempts - 1, "retry_backoff": base, "retry_backoff_max": cap,
+    }
     for n in range(1, max_attempts + 1):
         rec["status"] = "running"
         # The SAME identity counters every other stage uses: `attempts` numbers the
@@ -2467,8 +2487,11 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
         if not rec.get("started"):
             rec["started"] = utcnow()
         ctx.save_state()
-        prior = prior_failure_block(rec, None) if n > 1 else PRIOR_FAILURE_NONE
-        sb = build(prior)
+        sb = build()
+        if n > 1 or rec.get("last_error"):
+            prior = prior_failure_block(rec, sb)
+            prompt = sb / PROMPT_FILE
+            write_text_atomic(prompt, prior + "\n\n" + prompt.read_text(encoding="utf-8"))
         print(f"[{stage}] template-first stage: attempt {n}/{max_attempts}")
         res = _execute_attempt_in(sb, rec, cmd, timeout)
         ok, errs = accept(sb, res, rec)
@@ -2476,11 +2499,13 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
             rec["status"] = "done"
             rec["finished"] = utcnow()
             rec["last_error"] = None
+            record_attempt(ctx, rec, True, source="template postcheck")
             ctx.save_state()
             return sb, res
         rec["status"] = "failed"
         rec["last_error"] = "; ".join(str(e) for e in (errs or []))[:600] \
             or f"agent rc={res.get('rc')}"
+        record_attempt(ctx, rec, False, errors=errs, source="template postcheck")
         ctx.save_state()
         print(f"[{stage}] attempt {n}/{max_attempts} FAILED: {rec['last_error'][:240]}")
         if n < max_attempts:
@@ -2501,6 +2526,13 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
             print(f"[{stage}] attempt {n} kept in {shown} "
                   f"(record session(s) in record.json; its transcript is under "
                   f"{LOGS_DIRNAME}/)")
+            recover_stage_incident(
+                "RETRY_ATTEMPT", stage, rec["last_error"],
+                action="retry the template stage against its recorded inputs",
+                effect="the previous attempt is archived and the new output must pass its checks",
+                attempt=n, max_attempts=max_attempts, outcome="retrying",
+            )
+            wait_backoff(backoff_delay(base, n, cap), cap, stage, [rid], ctx)
     die(f"{stage}: the template-first stage failed after {max_attempts} attempt(s) -- "
         + (str(rec.get("last_error") or "no error recorded"))[:400]
         + f"; earlier attempts are archived under runs/{rid}_try<N>_failed/, and the "
@@ -2556,6 +2588,18 @@ def _ensure_template_stage_for_run(ctx: Ctx, args, *, agent_command=None,
     agent = agent_label or ("manual" if manual_requested
                             else "the model/harness pair")
     sb = ctx.root / TEMPLATE_REWRITE_DIRNAME
+    if (sb / WRITE_QUALITY_DIR / "RECHECK").is_file():
+        require_conform_context(ctx, sb, ctx.pristine)
+        ensure_conform_quality(sb, args, command=agent_command)
+        report = template_rewrite_postcheck(sb, ctx.pristine, templates, policy=format_policy_of(ctx))
+        if not report["ok"]:
+            die("conform did not pass its postcheck: " + "; ".join(report["errors"])[:400])
+        rec = ctx.run(TEMPLATE_REWRITE_DIRNAME)
+        if rec is not None:
+            rec.update(status="done", last_error=None, finished=utcnow())
+        _record_template_stage(ctx, sb, agent)
+        maybe_track_template_stage(ctx, sb)
+        return True
     if (agent == "manual" or manual_requested) and sb.is_dir() and any(sb.iterdir()) \
             and (sb / PROMPT_FILE).is_file():
         # Re-entering the stage by hand CHECKS the session the operator filled
@@ -2609,16 +2653,8 @@ def _ensure_template_stage_for_run(ctx: Ctx, args, *, agent_command=None,
         cmd = resolve_agent_model_cmd(
             _t_h, _t_m, getattr(args, "agent_cmd", None),
             api_key_env="PAPER_AGENT_MODEL_API_KEY")
-    def _build(prior: str) -> Path:
-        fresh = _stage_template_rewrite_sandbox(ctx, ctx.pristine, templates, force=True)
-        if prior and prior != PRIOR_FAILURE_NONE:
-            # Rule 13: the retry is handed the previous attempt's failure. The
-            # block goes ABOVE the contract so the session reads it first, in
-            # exactly the shape every other retried stage uses.
-            prompt_path = fresh / PROMPT_FILE
-            prompt_path.write_text(prior + "\n\n" + prompt_path.read_text(encoding="utf-8"),
-                                   encoding="utf-8")
-        return fresh
+    def _build():
+        return _stage_template_rewrite_sandbox(ctx, ctx.pristine, templates, force=True)
 
     def _accept(sb: Path, res: dict, rec: dict):
         print(f"[run] template-first stage: agent {agent} rc={res.get('rc')} in "
@@ -2736,7 +2772,7 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
                       f"its postcheck against the root reports: "
                       + "; ".join(run_report.get("errors") or [])[:300])
         return
-    def _stage_session(prior: str) -> Path:
+    def _stage_session() -> Path:
         """Stage a FRESH session sandbox; a retry's prompt carries the failure."""
         nonlocal sb, src
         if sb.exists() and any(sb.iterdir()):
@@ -2763,9 +2799,6 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
         _stage_source_package(srcdir, src)
         (sb / "out").mkdir(exist_ok=True)
         text = apply_template_prompt(ctx, sb, srcdir, templates)
-        if prior and prior != PRIOR_FAILURE_NONE:
-            # Rule 13: the retry is handed the previous attempt's failure.
-            text = prior + "\n\n" + text
         (sb / PROMPT_FILE).write_text(text, encoding="utf-8")
         try:
             # Best-effort: the rendered template pages let the agent compare
@@ -2784,8 +2817,8 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
         print(f"[conform] source package (read-only): {src}")
         return sb
 
-    _stage_session(PRIOR_FAILURE_NONE)
     if agent == "manual":
+        _stage_session()
         print(f"[conform] manual mode: run the prompt yourself and fill {sb / 'out'}, "
               f"then re-run `conform --root {ctx.root} --agent manual` to CHECK it "
               f"(the postcheck reads {sb / 'out'})")
@@ -3041,13 +3074,35 @@ def cmd_add_venue(args) -> None:
         cmd = resolve_agent_cmd(agent, getattr(args, "agent_cmd", None))
         rec = {"id": f"add-venue_{vid}", "kind": "add-venue", "status": "running",
                "sandbox": str(sb), "round": 0}
-        res = _execute_attempt_in(sb, rec, cmd, _timeout_seconds(args, 3600))
-        print(f"[add-venue] agent rc={res.get('rc')} in {res.get('dur', 0):.0f}s "
-              f"(log: {res.get('log')})")
-        if res.get("error"):
-            print(f"[add-venue] WARNING: {res['error']}")
-        if res.get("error") or res.get("rc") != 0:
-            die("add-venue writer/audit failed: " + str(res.get("error") or res.get("rc")))
+        max_attempts = max(1, int(getattr(args, "retries", DEFAULTS["retries"])) + 1)
+        base = getattr(args, "retry_backoff", DEFAULTS["retry_backoff"])
+        cap = getattr(args, "retry_backoff_max", DEFAULTS["retry_backoff_max"])
+        rec["write_retry_policy"] = {
+            "retries": max_attempts - 1, "retry_backoff": base, "retry_backoff_max": cap,
+        }
+        for attempt in range(1, max_attempts + 1):
+            if attempt > 1:
+                sb = sb.parent / f"{vid}-{stamp}_try{attempt}"
+                sb.mkdir()
+                failure_note = prior_failure_block(rec, sb)
+                rec["sandbox"] = str(sb)
+                write_text_atomic(sb / PROMPT_FILE, failure_note + "\n\n" + prompt)
+            res = _execute_attempt_in(sb, rec, cmd, _timeout_seconds(args, 3600))
+            print(f"[add-venue] attempt {attempt}/{max_attempts}: agent rc={res.get('rc')} "
+                  f"in {res.get('dur', 0):.0f}s (log: {res.get('log')})")
+            failure = res.get("error")
+            if res.get("rc") == 0 and not failure:
+                break
+            rec["last_error"] = str(failure or f"agent rc={res.get('rc')}")
+            if attempt == max_attempts:
+                die("add-venue writer/audit failed: " + rec["last_error"])
+            recover_stage_incident(
+                "RETRY_ATTEMPT", f"{vid} venue author", rec["last_error"],
+                action="preserve the failed staging directory and launch a fresh author",
+                effect="no venue profile has been published from this attempt",
+                attempt=attempt, max_attempts=max_attempts, outcome="retrying",
+            )
+            wait_backoff(backoff_delay(base, attempt, cap), cap, "add-venue", [rec["id"]])
 
     # A failed/incomplete session stages a HALF-WRITTEN profile and exemplars.
     # The completion marker and PUBLISH.md used to be printed as notes only, so
@@ -3106,6 +3161,7 @@ def cmd_add_venue(args) -> None:
             audit_write_output(sb, quality_rec,
                                resolve_agent_cmd(agent, getattr(args, "agent_cmd", None)),
                                _timeout_seconds(args, 3600), output_rel=_art_root)
+            _art_root = "store"
         except (OSError, ValueError, TypeError) as exc:
             die("add-venue publication blocked: " + str(exc))
     # Bounded repair may have changed the profile: revalidate final bytes
@@ -4127,6 +4183,14 @@ def cmd_run(args) -> bool:
     if _snap:
         print(f"[run] {_snap}")
     with ctx.lock("run"):
+        try:
+            quality_selection = _find_quality_selection(ctx, getattr(args, "only", "") or "")
+        except (OSError, ValueError, TypeError) as exc:
+            die(str(exc), code=2)
+        if quality_selection is not None:
+            _run_selected_quality(ctx, args, quality_selection)
+            args._ran_quality_selection = True
+            return True
         _cmd_run_locked(ctx, args)
     return all(ctx.round_rec(r).get("status") == "done"
                for r in range(1, ctx.rounds_count() + 1))
@@ -5096,6 +5160,8 @@ def cmd_run_decide(args) -> bool:
     root that could not even be started would only repeat the same error.
     """
     _complete = cmd_run(args)
+    if getattr(args, "_ran_quality_selection", False):
+        return _complete
     _only = parse_only_spec(getattr(args, "only", None))
     if _only is not None and not _only.is_everything():
         # `--only` is a SESSION-SELECTION contract: the selected items run and

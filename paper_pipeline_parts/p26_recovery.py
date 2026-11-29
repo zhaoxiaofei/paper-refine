@@ -56,6 +56,10 @@ RECOVERY_CATEGORIES = {
         "preserve all attempt artifacts, mark the affected stage and its outputs "
         "incomplete, and continue independent stages where the schedule allows.",
     ),
+    "ARTIFACT_INCOMPLETE": (
+        _shared.TIER_ERROR,
+        "preserve the available artifacts and record the missing output for regeneration.",
+    ),
     "INPUT_UNREADABLE": (
         _shared.TIER_ERROR,
         "retry through the lenient decoder; on exhaustion skip the affected input and "
@@ -70,6 +74,12 @@ RECOVERY_CATEGORIES = {
         _shared.TIER_ERROR,
         "do not create or modify the root; write the recovery report to the documented "
         "fallback and report its location.",
+    ),
+    "REPORT_READ_FAILED": (
+        _shared.TIER_WARNING, "retain the recovery journal when report history cannot be read.",
+    ),
+    "REPORT_FALLBACK_WRITE_FAILED": (
+        _shared.TIER_WARNING, "retain the journal and disclose that the fallback report failed.",
     ),
     "REPORT_WRITE_FAILED": (
         _shared.TIER_WARNING,
@@ -186,7 +196,8 @@ class PaperRecovery:
     that the read-only command promised not to touch.
     """
 
-    def __init__(self, root, *, fail_tier, command, argv=(), run_id=None, persist=True):
+    def __init__(self, root, *, fail_tier, command, argv=(), run_id=None, persist=True,
+                 defer_root=False):
         self.root = Path(root).resolve()
         self.fail_tier = _shared.parse_fail_tier(fail_tier)
         self.policy = _shared.FailurePolicy(self.fail_tier)
@@ -210,11 +221,10 @@ class PaperRecovery:
         # session, not only for bind_root(): the report was still aimed at
         # `<root>/RECOVERY.md`, so start()/finalize() mutated the root anyway
         # (F102). Only the fallback copy exists in that mode.
-        if self.command == "setup" or not persist:
+        if self.command == "setup" or not persist or defer_root:
             self.report = _shared.MarkdownReport(
                 self.fallback_dir / RECOVERY_REPORT_FILENAME,
-                title="Recovery report (setup)" if self.command == "setup"
-                      else "Recovery report (non-persistent)",
+                title="Recovery report (fallback)",
             )
         else:
             self.report = _shared.MarkdownReport(
@@ -424,8 +434,8 @@ class PaperRecovery:
         }
         self.journal.audit_errors.append(alert)
         self._log(
-            "TIER-WARNING-REPORT_WRITE_FAILED: %s; recovery records remain in %s"
-            % (alert["message"], self.fallback_dir)
+            "TIER-WARNING-%s: %s; recovery fallback: %s"
+            % (code, alert["message"], self.fallback_dir)
         )
 
     def _log(self, line):
@@ -435,7 +445,7 @@ class PaperRecovery:
             pass
 
 
-def begin_recovery(args):
+def begin_recovery(args, *, bind=True):
     """Create and start the session for one invocation (None when read-only).
 
     Example: ``begin_recovery(args)`` for ``run`` starts a journal and the
@@ -459,6 +469,7 @@ def begin_recovery(args):
             fail_tier=getattr(args, "fail_tier", _shared.DEFAULT_FAIL_TIER),
             command=command,
             argv=list(sys.argv[1:]),
+            defer_root=not bind,
         )
     except _shared.FailTierError as exc:
         print(f"usage error: invalid --fail-tier: {exc}", file=sys.stderr)
@@ -468,7 +479,7 @@ def begin_recovery(args):
     # anything in it before setup validates. A valid existing root is bound;
     # a new/refused root stays on the fallback and binds in finalize only after
     # setup has created a real root.
-    if command != "setup":
+    if bind and command != "setup":
         session.bind_root()
     _RECOVERY_SESSION = session
     if bool(getattr(args, "skip_hash", False)):
@@ -495,17 +506,17 @@ def active_recovery():
     return _RECOVERY_SESSION
 
 
-def record_recovery(code, operation, message, *, tier=None, **fields):
-    """Record one diagnostic on the active session (a no-op without a session).
+def record_recovery(code, operation, message, *, tier=None, fail_tier=None, **fields):
+    """Record a diagnostic. An explicit threshold also supports console-only emission.
 
     Example: a retry exhaustion calls
     ``record_recovery("RETRY_EXHAUSTED", "round 2 judge", "...", outcome="exhausted")``.
 
-    Counterexample: calling it from a read-only command has no destination and
-    must not create one; it is a documented no-op there.
+    A boundary caller can supply the parsed threshold for a rootless command.
+    The controller applies that threshold without creating a recovery file.
     """
     session = _RECOVERY_SESSION
-    if session is None:
+    if session is None and fail_tier is None:
         return None
     diagnostic = _shared.Diagnostic(
         recovery_code_tier(code) if tier is None else tier,
@@ -513,7 +524,24 @@ def record_recovery(code, operation, message, *, tier=None, **fields):
         operation,
         message,
     )
+    if session is None:
+        controller = _shared.RecoveryController(
+            run_id=_shared.new_run_id("paper"),
+            policy=_shared.FailurePolicy(fail_tier),
+        )
+        return controller.emit(diagnostic, **fields)
     return session.controller.emit(diagnostic, **fields)
+
+
+def recover_stage_incident(code: str, operation: str, detail, *,
+                           action: str, effect: str, attempt=1, max_attempts=1,
+                           outcome="degraded"):
+    """Record a handled failure at the point where the caller chooses its fallback."""
+    return record_recovery(
+        code, operation, str(detail), recovery_action=action,
+        outcome=outcome, attempt=attempt, max_attempts=max_attempts,
+        output_effects=effect,
+    )
 
 
 def record_incomplete_round(ctx, rounds, *, tolerated=False, detail=""):
@@ -609,7 +637,7 @@ def finish_recovery(status, *, exit_code=None, quiet=False):
     return paths
 
 
-def note_command_refusal(message, code):
+def note_command_refusal(message, code, *, fail_tier=None):
     """Record a command refusal surfaced through ``die`` before the process exits.
 
     Example: an unsafe output path is refused; the record states that no
@@ -623,12 +651,13 @@ def note_command_refusal(message, code):
         "COMMAND_REFUSED",
         "command",
         str(message),
+        fail_tier=fail_tier,
         recovery_action="refuse the unsafe or unusable request, leave existing outputs "
         "unchanged, and report the reason",
         outcome="paused",
         human_review=True,
-        output_effects="the command did not complete; no new output was written by this "
-        "invocation",
+        output_effects="the command did not complete; any work written before the "
+        "refusal may remain for inspection",
         failure=_shared.redact_text(str(message)),
     )
 

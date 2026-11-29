@@ -51,6 +51,7 @@ class WriteAuditTests(unittest.TestCase):
 
     def audit(self, repair=False, fake=None):
         self.with_repair = repair
+        self.rec.setdefault("write_retry_policy", {"retries": 0})
         with patch.object(pp, "_execute_attempt_raw", side_effect=fake or self.fake):
             return pp.audit_write_output(self.sb, self.rec, ["stub"], 10)
 
@@ -67,6 +68,43 @@ class WriteAuditTests(unittest.TestCase):
         self.addCleanup(lambda: pp.rmtree_force(Path(self.tmp.name), ignore_errors=True))
         self.audit()
         self.assertEqual(self.audit()["status"], "done")
+        self.assertEqual(pp.write_quality_problem(self.sb, "response", self.rec), "")
+
+    def test_auditor_retries_on_fresh_inputs_without_rerunning_the_author(self):
+        self.rec["write_retry_policy"] = {"retries": 1, "retry_backoff": 0}
+        def fail_once(sb, rec, cmd, timeout, *args):
+            if not (sb / "PREVIOUS_ATTEMPT_ERRORS.md").exists():
+                return {"rc": 1, "error": "transient independent audit failure"}
+            self.assertIn("transient independent audit failure",
+                          (sb / "PREVIOUS_ATTEMPT_ERRORS.md").read_text())
+            self.assertEqual((sb / "artifact" / "letter.md").read_bytes(), self.before)
+            return self.fake(sb, rec, cmd, timeout, *args)
+
+        result = self.audit(fake=fail_once)
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(len(result["sessions"][0]["attempts"]), 2)
+        self.assertTrue((self.sb / "write_quality" / "audit_try1_failed" / "attempt.json").is_file())
+
+    def test_quality_retry_selects_only_the_requested_role(self):
+        root = self.sb.parent
+        (root / "non_revised").mkdir()
+        (root / "pipeline_config.json").write_text("{}")
+        self.addCleanup(lambda: pp.rmtree_force(root, ignore_errors=True))
+        self.audit(repair=True)
+        ctx = pp.Ctx(root)
+        rid = "author_write-repair"
+        pp._cmd_retry_locked(ctx, pp.build_parser().parse_args(["retry", "--run", rid]))
+        selected = pp._find_quality_selection(ctx, rid)
+        args = pp.build_parser().parse_args(
+            ["run", "--only", rid, "--agent-cmd", '["stub"]', "--retries", "0"])
+        self.calls.clear()
+        with patch.object(pp, "_execute_attempt_raw", side_effect=self.fake):
+            pp._run_selected_quality(ctx, args, selected)
+            self.assertEqual([role for _, role, _ in self.calls], ["write-repair"])
+            self.assertIn("pending check", pp.write_quality_problem(self.sb, "response", self.rec))
+            self.audit(repair=True)
+        self.assertEqual([role for _, role, _ in self.calls],
+                         ["write-repair", "write-verification"])
         self.assertEqual(pp.write_quality_problem(self.sb, "response", self.rec), "")
 
     def test_empty_plan_is_audited_without_repair(self):

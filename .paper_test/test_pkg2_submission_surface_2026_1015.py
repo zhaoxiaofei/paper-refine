@@ -561,6 +561,28 @@ def test_fact_bearing_pointer_is_held():
           str(res["remaining"])[:300])
 
 
+def test_journal_publish_requires_resolvable_paths():
+    root = scratch("pkg2_blocked_")
+    target = root / "candidate"
+    write(target / "manuscript.tex", "\\input{code/methods.tex}\n")
+    write(target / "code" / "methods.tex", "Methods text.\n")
+    previous = root / "journal_submission" / "previous.tex"
+    write(previous, "Previous accepted version.\n")
+    ctx = pp.Ctx(root)
+    ctx.cfg = {"revision_mode": "transfer"}
+    try:
+        pp.publish_journal_submission(ctx, target, "candidate with missing include")
+    except SystemExit as exc:
+        status = exc.code
+    else:
+        status = 0
+    report = root / "reports" / "journal_submission_blocked.json"
+    check("journal assembly blocks a structural reference to an excluded file",
+          status == 3 and report.is_file())
+    check("a blocked journal assembly preserves the previous submission and candidate",
+          previous.is_file() and (target / "code" / "methods.tex").is_file())
+
+
 def _ctx(root: Path):
     ctx = pp.Ctx(root)
     ctx.load()
@@ -576,6 +598,7 @@ def main() -> int:
         test_structural_files_are_reported_not_edited()
         test_document_includes_are_not_deleted()
         test_fact_bearing_pointer_is_held()
+        test_journal_publish_requires_resolvable_paths()
         test_local_path_links()
         test_reporting_surfaces()
         test_end_to_end_publish()

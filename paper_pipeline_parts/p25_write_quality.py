@@ -9,6 +9,7 @@
 WRITE_ARTIFACTS = {"response": "response", "template-rewrite": "out",
                    "add-venue": "store"}
 WRITE_QUALITY_DIR = "write_quality"
+WRITE_QUALITY_STAGES = ("audit", "repair", "verification")
 
 
 def _write_manifest(root: Path) -> dict:
@@ -168,20 +169,92 @@ def _write_mandate(kind: str) -> str:
     }[kind]
 
 
+def _quality_stage_receipt(session: Path) -> Path:
+    return session.parent / f"{session.name}.json"
+
+
+def _quality_input_digest(session: Path) -> dict:
+    return {rel: _write_digest(session / rel) for rel in ("artifact", "inputs")}
+
+
 def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
-                   prompt: str, stage: str) -> dict:
+                   prompt: str, stage: str, prepare, check, *, selected=None):
+    """Run one role, or verify and reuse its recorded output for a later role."""
+    receipt = _quality_stage_receipt(session)
+    previous = read_json(receipt, revive=False, lenient=True) or {}
+    if not isinstance(previous, dict):
+        raise ValueError(f"malformed quality receipt: {receipt}")
+    auxiliary = {"id": f"{parent['id']}_{stage}", "kind": stage,
+                 "round": parent.get("round", 0), "status": "running"}
+    if (previous.get("status") == "done" and session.is_dir()
+            and not session.is_symlink()
+            and previous.get("output_digest") == _write_digest(session)):
+        return previous.get("checked"), previous["metadata"]
+    if selected is not None and selected != session.name:
+        raise DepsNotMet(f"{auxiliary['id']} needs to pass before {selected} can run")
     if not cmd:
         raise ValueError("an agent command is required for independent write verification")
-    write_text_atomic(session / PROMPT_FILE, prompt)
-    auxiliary = {"id": str(parent["id"]) + "_" + stage, "kind": stage,
-                 "round": parent.get("round", 0), "status": "running",
-                 "sandbox": str(session)}
-    result = _execute_attempt_raw(session, auxiliary, _write_fresh_command(cmd), timeout)
-    if result.get("error") or result.get("rc") != 0:
-        raise ValueError(f"{stage} failed: {result.get('error') or result.get('rc')}")
-    return {"id": auxiliary["id"], "command": auxiliary.get("agent_command"),
-            "prompt_sha256": auxiliary.get("prompt_sha256"),
-            "duration": result.get("dur"), "log": result.get("log")}
+    policy = parent.get("write_retry_policy") or {}
+    max_attempts = int(policy.get("retries", DEFAULTS["retries"])) + 1
+    base = policy.get("retry_backoff", DEFAULTS["retry_backoff"])
+    cap = policy.get("retry_backoff_max", DEFAULTS["retry_backoff_max"])
+    attempts = list(previous.get("attempts") or [])
+    auxiliary["last_error"] = previous.get("last_error")
+    if session.exists() or session.is_symlink():
+        session.rename(unique_path(session.with_name(f"{session.name}_previous")))
+    for attempt in range(1, max_attempts + 1):
+        number = len(attempts) + 1
+        session.mkdir(parents=True)
+        metadata = {"attempt": number}
+        try:
+            guard = prepare(session)
+            note = prior_failure_block(auxiliary, session) if auxiliary["last_error"] else ""
+            write_text_atomic(session / PROMPT_FILE, note + "\n\n" + prompt if note else prompt)
+            auxiliary["sandbox"] = str(session)
+            result = _execute_attempt_raw(session, auxiliary, _write_fresh_command(cmd), timeout)
+            metadata.update(command=auxiliary.get("agent_command"),
+                            prompt_sha256=auxiliary.get("prompt_sha256"),
+                            duration=result.get("dur"), log=result.get("log"))
+            if result.get("error") or result.get("rc") != 0:
+                raise ValueError(result.get("error") or f"agent rc={result.get('rc')}")
+            checked = check(session, guard)
+            write_json_atomic(session / "_pipeline_done.json",
+                              {"run_id": auxiliary["id"], "stage": stage,
+                               "status": "complete", "round": auxiliary["round"]})
+            output_digest = _write_digest(session)
+        except (OSError, ValueError, TypeError) as exc:
+            auxiliary["last_error"] = redact_secrets(str(exc))
+            archived = session.with_name(f"{session.name}_try{number}_failed")
+            session.rename(archived)
+            metadata.update(error=auxiliary["last_error"], sandbox=archived.name)
+            if metadata.get("log"):
+                metadata["log"] = str(archived / Path(metadata["log"]).name)
+            attempts.append(metadata)
+            write_json_atomic(archived / "attempt.json", metadata)
+            write_json_atomic(receipt, {**previous, "id": auxiliary["id"],
+                                        "status": "failed", "attempts": attempts,
+                                        "last_error": auxiliary["last_error"]})
+            exhausted = attempt == max_attempts
+            recover_stage_incident(
+                "RETRY_EXHAUSTED" if exhausted else "RETRY_ATTEMPT", auxiliary["id"],
+                auxiliary["last_error"],
+                action=("preserve the attempt for an independent retry" if exhausted else
+                        "retry this role on fresh copies of the same inputs"),
+                effect="the parent artifact stays frozen until the independent check passes",
+                attempt=attempt, max_attempts=max_attempts,
+                outcome="exhausted" if exhausted else "retrying",
+            )
+            if exhausted:
+                role = "read-only auditor" if stage != "write-repair" else stage
+                raise ValueError(f"{role} ({stage}) exhausted {attempt} attempt(s): {exc}") from exc
+            wait_backoff(backoff_delay(base, attempt, cap), cap, stage, [auxiliary["id"]])
+            continue
+        attempts.append({**metadata, "sandbox": session.name})
+        metadata = {"id": auxiliary["id"], **metadata, "attempts": attempts}
+        write_json_atomic(receipt, {**previous, "id": auxiliary["id"], "status": "done",
+                                    "attempts": attempts, "checked": checked,
+                                    "metadata": metadata, "output_digest": output_digest})
+        return checked, metadata
 
 
 def _write_inputs(sb: Path, session: Path, output_rel: str) -> None:
@@ -198,11 +271,22 @@ def _write_inputs(sb: Path, session: Path, output_rel: str) -> None:
 
 
 def _write_audit(sb: Path, parent: dict, artifact: Path, cmd: list, timeout: int,
-                 session: Path, stage: str) -> tuple:
-    session.mkdir(parents=True)
-    _write_copy(artifact, session / "artifact")
-    _write_inputs(sb, session, WRITE_ARTIFACTS.get(parent["kind"], REVISED_DIR))
-    before = (_write_digest(session / "artifact"), _write_digest(session / "inputs"))
+                 session: Path, stage: str, *, selected=None) -> tuple:
+    def prepare(attempt_dir):
+        _write_copy(artifact, attempt_dir / "artifact")
+        _write_inputs(sb, attempt_dir, WRITE_ARTIFACTS.get(parent["kind"], REVISED_DIR))
+        make_tree_readonly(attempt_dir / "artifact")
+        make_tree_readonly(attempt_dir / "inputs")
+        return _quality_input_digest(attempt_dir)
+
+    def check(attempt_dir, before):
+        current = _quality_input_digest(attempt_dir)
+        if before != current:
+            raise ValueError("independent auditor changed its read-only artifact or inputs")
+        audit = attempt_dir / "AUDIT.json"
+        return (_write_plan(audit, attempt_dir / "artifact"),
+                _write_read_json(audit).get("blocked", []))
+
     prompt = (
         "INDEPENDENT WRITE AUDITOR — a NEW read/report-only session.\n"
         f"Original writer role: {parent['kind']}. Stage: {stage}.\n"
@@ -218,11 +302,9 @@ def _write_audit(sb: Path, parent: dict, artifact: Path, cmd: list, timeout: int
         "blocked with their location and prerequisite; never manufacture a correction. "
         "Do not edit the artifact, inputs, parent sandbox or any published files. "
         "This is verification, not a writing or repair session.\n")
-    metadata = _write_session(session, parent, cmd, timeout, prompt, stage)
-    if before != (_write_digest(session / "artifact"), _write_digest(session / "inputs")):
-        raise ValueError("independent auditor changed its read-only artifact or inputs")
-    rows = _write_plan(session / "AUDIT.json", session / "artifact")
-    metadata["blocked"] = _write_read_json(session / "AUDIT.json").get("blocked", [])
+    (rows, blocked), metadata = _write_session(session, parent, cmd, timeout,
+                                              prompt, stage, prepare, check, selected=selected)
+    metadata["blocked"] = blocked
     return rows, metadata
 
 
@@ -299,9 +381,62 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
                 raise ValueError(f"confirmed repair was not applied: {r['id']}")
 
 
+def _archive_write_quality(sb: Path) -> None:
+    quality = sb / WRITE_QUALITY_DIR
+    if quality.is_dir() and not quality.is_symlink():
+        history = safe_mkdir(sb / "_write_quality_history")
+        quality.rename(unique_path(history / WRITE_QUALITY_DIR))
+
+
+def _quality_legacy_venue_artifact(sb: Path) -> Path:
+    """Normalize the old top-level venue layout into the regular staged store."""
+    store = sb / "store"
+    if not store.exists():
+        vid = sb.name
+        candidates = list(sb.glob(f"*{VENUE_PROFILE_SUFFIX}"))
+        if len(candidates) != 1:
+            raise ValueError(f"the legacy venue staging at {vid} needs one profile")
+        vid = candidates[0].name[:-len(VENUE_PROFILE_SUFFIX)]
+        safe_mkdir(store)
+        for name in (candidates[0].name, "README.md", vid + VENUE_OFFICIAL_SUFFIX,
+                     vid + VENUE_EXEMPLAR_SUFFIX):
+            source = sb / name
+            if source.is_symlink():
+                raise ValueError(f"legacy venue staging contains a symlink: {source}")
+            if source.is_dir():
+                _write_copy(source, store / name)
+            elif source.is_file():
+                shutil.copy2(source, store / name)
+    return store
+
+
+def _quality_chain_inputs(sb: Path, artifact: Path) -> dict:
+    return {
+        p.name: _write_input_digest(p) for p in sb.iterdir()
+        if p not in (artifact, sb / WRITE_QUALITY_DIR)
+        and not p.name.startswith("_")
+    }
+
+
+def _register_quality_chain(sb: Path, rec: dict, quality: Path, chain: dict) -> None:
+    write_json_atomic(quality / "CHAIN.json", chain)
+    root = _enclosing_run_root(sb)
+    if root is not None:
+        index = safe_mkdir(root / "runs" / ".write-quality")
+        for stage in WRITE_QUALITY_STAGES:
+            rid = f"{rec['id']}_write-{stage}"
+            if not _safe_state_segment(rid):
+                raise ValueError(f"invalid writer quality run id: {rid!r}")
+            upstream = {"audit": rec["id"], "repair": f"{rec['id']}_write-audit",
+                        "verification": f"{rec['id']}_write-repair"}[stage]
+            write_json_atomic(index / f"{rid}.json", {
+                "writer": sb.resolve().relative_to(root).as_posix(), "deps": [upstream],
+            })
+
+
 def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                        output_rel: str = None, verify_only: bool = False,
-                       repair: bool = True) -> dict:
+                       repair: bool = True, *, selected=None) -> dict:
     """Audit exact bytes, repair only a plan, independently verify, then publish.
 
     Nothing is installed into the parent artifact on any failure. Auxiliary
@@ -318,35 +453,56 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
     output_rel = output_rel or WRITE_ARTIFACTS[rec["kind"]]
     artifact = sb / output_rel
     quality = sb / WRITE_QUALITY_DIR
+    if output_rel == ".":
+        # Legacy venue staging keeps its payload at the sandbox root. Keep
+        # pipeline receipts outside the artifact inventory and staging copy.
+        artifact = _quality_legacy_venue_artifact(sb)
+        output_rel = artifact.name
     if quality.is_symlink():
         raise ValueError("write quality directory is a symlink")
     if quality.exists() and not quality.is_dir():
         # A regular file at the bookkeeping path is not a directory (F014).
         quality.unlink()
-    if quality.exists():
-        # The audit copies the artifact's OWN modes (`_write_copy` preserves them), so a
-        # read-only evidence subtree such as `raw_data/` (0555/0444) is present in the
-        # previous tree. A bare `shutil.rmtree` cannot unlink inside it: it dies with
-        # EACCES on `.../audit/artifact/raw_data` and leaves the tree half-deleted
-        # (2026-11-28, r1_a2_revise). `rmtree_force` restores the write bits and retries.
-        rmtree_force(quality)
-    quality.mkdir()
+    chain = {"id": rec["id"], "kind": rec["kind"], "round": rec.get("round", 0),
+             "output": output_rel, "verify_only": verify_only, "repair": repair,
+             "inputs": _quality_chain_inputs(sb, artifact)}
+    existing = read_json(quality / "CHAIN.json", revive=False, lenient=True) or {}
+    if not isinstance(existing, dict):
+        raise ValueError(f"malformed quality chain record: {quality}")
+    current_digest = _write_owned_digest(artifact)
+    # The original bytes are kept under before/ after a repair is installed.
+    original = artifact
+    if existing.get("accepted") == current_digest and (quality / "before").is_dir():
+        original = quality / "before"
+    original_digest = _write_digest(original)
+    chain["original"] = (existing["original"] if existing.get("accepted") == current_digest
+                         and original == artifact else original_digest)
+    if {k: existing.get(k) for k in chain} != chain:
+        if selected is not None:
+            raise DepsNotMet("the writer artifact or its inputs changed; audit the current writer attempt")
+        _archive_write_quality(sb)
+        quality.mkdir()
+        _register_quality_chain(sb, rec, quality, chain)
+    else:
+        chain = existing
     result = {"status": "failed", "role": rec["kind"], "sessions": [], "repairs": 0}
     rec["write_quality"] = result
     try:
-        original_digest = _write_digest(artifact)
         # Protect all original inputs and the parent's completion marker too.
         protected = {p.name: _write_input_digest(p)
-                     for p in sb.iterdir() if p.name != WRITE_QUALITY_DIR}
+                     for p in sb.iterdir() if p.name not in (WRITE_QUALITY_DIR, "_write_quality_history")}
 
         def unchanged():
             current = {p.name: _write_input_digest(p)
-                       for p in sb.iterdir() if p.name != WRITE_QUALITY_DIR}
+                       for p in sb.iterdir() if p.name not in (WRITE_QUALITY_DIR, "_write_quality_history")}
             if protected != current:
                 raise ValueError("quality session changed the original writer sandbox")
 
-        rows, metadata = _write_audit(sb, rec, artifact, cmd, timeout,
-                                      quality / "audit", "write-audit")
+        rows, metadata = _write_audit(sb, rec, original, cmd, timeout,
+                                      quality / "audit", "write-audit", selected=selected)
+        if selected == "audit":
+            unchanged()
+            return metadata
         result["sessions"].append(metadata)
         blocked = metadata.get("blocked", [])
         unchanged()
@@ -358,11 +514,25 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                              "author must fix them first")
         if rows:
             repair = quality / "repair"
-            repair.mkdir()
-            _write_copy(artifact, repair / "artifact")
-            _write_inputs(sb, repair, output_rel)
-            write_json_atomic(repair / "PLAN.json", {"rows": rows})
-            guard = (_write_digest(repair / "inputs"), sha256_file(repair / "PLAN.json"))
+
+            def prepare_repair(attempt_dir):
+                _write_copy(original, attempt_dir / "artifact")
+                _write_inputs(sb, attempt_dir, output_rel)
+                make_tree_readonly(attempt_dir / "inputs")
+                plan = attempt_dir / "PLAN.json"
+                write_json_atomic(plan, {"rows": rows})
+                os.chmod(plan, stat.S_IMODE(plan.stat().st_mode) & ~0o222)
+                return _write_digest(attempt_dir / "inputs"), sha256_file(plan)
+
+            def check_repair(attempt_dir, guard):
+                current = (_write_digest(attempt_dir / "inputs"),
+                           sha256_file(attempt_dir / "PLAN.json"))
+                if guard != current:
+                    raise ValueError("bounded repair modified its immutable inputs/plan")
+                unchanged()
+                _write_repair_check(original, attempt_dir / "artifact", rows,
+                                    attempt_dir / "LEDGER.json")
+
             prompt = (
                 "BOUNDED WRITE REPAIR — one separate session, never a new authoring pass.\n"
                 + _write_mandate(rec["kind"]) + "\n"
@@ -376,32 +546,44 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 "Account for each id exactly once. Reject unverifiable corrections with evidence; "
                 "do not invent a replacement. Never edit inputs/, PLAN.json, parent files or "
                 "any unplanned item. Do not conduct another review or repair loop.\n")
-            result["sessions"].append(_write_session(repair, rec, cmd, timeout, prompt, "write-repair"))
-            if guard != (_write_digest(repair / "inputs"), sha256_file(repair / "PLAN.json")):
-                raise ValueError("bounded repair modified its immutable inputs/plan")
-            unchanged()
-            _write_repair_check(artifact, repair / "artifact", rows, repair / "LEDGER.json")
+            _, repair_metadata = _write_session(
+                repair, rec, cmd, timeout, prompt, "write-repair", prepare_repair, check_repair,
+                selected=selected,
+            )
+            if selected == "repair":
+                return repair_metadata
+            result["sessions"].append(repair_metadata)
             residual, metadata = _write_audit(sb, rec, repair / "artifact", cmd, timeout,
-                                              quality / "verification", "write-verification")
-            result["sessions"].append(metadata)
+                                              quality / "verification", "write-verification",
+                                              selected=selected)
             unchanged()
+            if selected == "verification":
+                if residual:
+                    raise ValueError("post-repair verification found unresolved defects")
+                return metadata
+            result["sessions"].append(metadata)
             if residual:
                 raise ValueError("post-repair verification found unresolved defects; author action required")
             if blocked:
                 raise ValueError("repairable items were bounded repaired, but author work remains: "
                                  + str(blocked)[:400])
             # Install only the independently verified, bounded result.
-            backup = quality / "before"
-            artifact.rename(backup)
-            try:
-                shutil.copytree(repair / "artifact", artifact)
-            except BaseException:
-                if artifact.exists():
-                    # Same read-only subtree as above: the rollback must not fail on it.
-                    rmtree_force(artifact)
-                backup.rename(artifact)
-                raise
+            candidate = repair / "artifact"
+            if _write_owned_digest(candidate) != current_digest:
+                incoming = unique_path(quality / "installation")
+                _write_copy(candidate, incoming)
+                # If this is a second accepted repair, preserve both the
+                # original writer attempt and the prior installed result.
+                backup = unique_path(quality / "before")
+                artifact.rename(backup)
+                try:
+                    incoming.rename(artifact)
+                except BaseException:
+                    backup.rename(artifact)
+                    raise
             result["repairs"] = len(rows)
+        elif selected is not None:
+            raise DepsNotMet(f"the audit has no repairable plan for {selected}")
         result.update(status="done", artifact_digest=_write_owned_digest(artifact),
                       input_digests={p.name: _write_input_digest(p) for p in sb.iterdir()
                                      if p.name not in (WRITE_QUALITY_DIR, output_rel)
@@ -409,9 +591,14 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                       audited_digest=original_digest, checked_at=utcnow())
     except (OSError, ValueError, TypeError) as exc:
         result["error"] = str(exc)
+    if selected is not None:
+        raise ValueError(result["error"])
     write_json_atomic(quality / "RESULT.json", result)
     if result["status"] != "done":
         raise ValueError("mandatory independent write audit failed: " + result["error"])
+    chain["accepted"] = result["artifact_digest"]
+    write_json_atomic(quality / "CHAIN.json", chain)
+    (quality / "RECHECK").unlink(missing_ok=True)
     return result
 
 
@@ -420,6 +607,8 @@ def write_quality_problem(sb: Path, kind: str, rec: dict = None, output: str = N
     try:
         record = (rec.get("write_quality") or {}) if rec is not None else _write_read_json(
             sb / WRITE_QUALITY_DIR / "RESULT.json")
+        if (sb / WRITE_QUALITY_DIR / "RECHECK").exists():
+            return "independent write quality has a pending check"
         if record.get("status") != "done" or record.get("role") != kind:
             return "mandatory independent write audit is incomplete"
         output = output or WRITE_ARTIFACTS.get(kind, REVISED_DIR)
@@ -473,8 +662,112 @@ def required_writer_problem(ctx, rec: dict) -> str:
     return write_quality_problem(sb, rec["kind"], rec)
 
 
+def _find_quality_selection(ctx: Ctx, run_id: str):
+    if not _safe_state_segment(run_id) or "_write-" not in run_id:
+        return None
+    parent_id, stage = run_id.rsplit("_write-", 1)
+    if stage not in WRITE_QUALITY_STAGES:
+        return None
+    entry = read_json(ctx.runs_dir / ".write-quality" / f"{run_id}.json",
+                      revive=False, lenient=True)
+    if not isinstance(entry, dict) or not entry.get("writer"):
+        return None
+    sb = contained_under(ctx.root, entry["writer"])
+    quality = sb / WRITE_QUALITY_DIR
+    _refuse_symlinked_read_parent(quality / "CHAIN.json")
+    chain = _write_read_json(quality / "CHAIN.json")
+    outputs = {**WRITE_ARTIFACTS, "revise": REVISED_DIR}
+    if (chain.get("id") != parent_id or chain.get("kind") not in outputs
+            or chain.get("output") != outputs[chain["kind"]]):
+        raise ValueError(f"the quality record for {run_id} has invalid writer metadata")
+    session = quality / stage
+    if not _quality_stage_receipt(session).is_file():
+        return None
+    return sb, chain, stage
+
+
+def quality_status_lines(ctx: Ctx) -> list:
+    index = ctx.runs_dir / ".write-quality"
+    if not index.is_dir() or index.is_symlink():
+        return []
+    lines = []
+    for path in sorted(index.glob("*.json")):
+        try:
+            selection = _find_quality_selection(ctx, path.stem)
+            if selection is None:
+                continue
+            sb, _chain, stage = selection
+            entry = _write_read_json(_quality_stage_receipt(sb / WRITE_QUALITY_DIR / stage))
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        lines.append(f"  {path.stem}: {entry.get('status', 'unknown')} "
+                     f"({len(entry.get('attempts') or [])} attempt(s))")
+    return lines
+
+
+def _reset_quality_selection(quality: Path, stage: str) -> None:
+    write_text_atomic(quality / "RECHECK", stage + "\n")
+    for downstream in WRITE_QUALITY_STAGES[WRITE_QUALITY_STAGES.index(stage):]:
+        path = _quality_stage_receipt(quality / downstream)
+        record = read_json(path, revive=False, lenient=True)
+        if isinstance(record, dict):
+            record["status"] = "pending"
+            write_json_atomic(path, record)
+
+
+def _resume_writer_quality(ctx: Ctx, rec: dict, cmd, timeout: int) -> bool:
+    """Finish an explicitly retried quality chain against the same writer bytes."""
+    sb = ctx.sandbox_of(rec)
+    quality = sb / WRITE_QUALITY_DIR
+    if not (quality / "RECHECK").is_file():
+        return False
+    chain = _write_read_json(quality / "CHAIN.json")
+    try:
+        audit_write_output(sb, rec, cmd, timeout, output_rel=chain["output"],
+                           verify_only=chain["verify_only"], repair=chain["repair"])
+    except (OSError, ValueError, TypeError) as exc:
+        die(f"{rec['id']}: cannot resume independent write quality: {exc}", code=3)
+    return True
+
+
+def _run_selected_quality(ctx: Ctx, args, selection) -> None:
+    sb, chain, stage = selection
+    quality = sb / WRITE_QUALITY_DIR
+    current = read_text_bounded(quality / "RECHECK")
+    receipt = _quality_stage_receipt(quality / stage)
+    recorded = _write_read_json(receipt)
+    if recorded.get("status") == "done" or not current:
+        _reset_quality_selection(quality, stage)
+    if args.manual and not args.agent_cmd:
+        die("an independent write-quality check needs an agent command", code=2)
+    for key in ("retries", "retry_backoff", "retry_backoff_max"):
+        if getattr(args, key, DEFAULTS[key]) < 0:
+            die(f"--{key.replace('_', '-')} must be non-negative", code=2)
+    if args.timeout is not None and args.timeout < 0:
+        die("--timeout must be non-negative", code=2)
+    cmd = _agent_cmd_override(args.agent_cmd)
+    if cmd is None:
+        harness, model = _agent_pair_from_options(args.agent_harness, args.agent_model)
+        cmd = resolve_agent_model_cmd(harness, model, None)
+    parent = {"id": chain["id"], "kind": chain["kind"], "round": chain["round"],
+              "write_retry_policy": {key: getattr(args, key, DEFAULTS[key])
+                                     for key in ("retries", "retry_backoff", "retry_backoff_max")}}
+    try:
+        audit_write_output(sb, parent, cmd, _timeout_seconds(args, DEFAULTS["timeout"]),
+                           output_rel=chain["output"], verify_only=chain["verify_only"],
+                           repair=chain["repair"], selected=stage)
+    except (OSError, ValueError, TypeError, DepsNotMet) as exc:
+        die(f"{recorded['id']}: {exc}", code=3)
+    print(f"[run] {recorded['id']}: independent {stage} passed; run the owning workflow "
+          "to accept the checked output")
+
+
 def ensure_conform_quality(sb: Path, args, verify_only: bool = False, command=None) -> None:
     problem = write_quality_problem(sb, "template-rewrite")
+    quality = sb / WRITE_QUALITY_DIR
+    chain = read_json(quality / "CHAIN.json", revive=False, lenient=True) or {}
+    if chain.get("kind") == "template-rewrite" and (quality / "RECHECK").is_file():
+        verify_only = chain["verify_only"]
     if not problem:
         return
     agent = str(getattr(args, "agent", None) or DEFAULTS.get("agent", "codex"))
@@ -486,6 +779,10 @@ def ensure_conform_quality(sb: Path, args, verify_only: bool = False, command=No
         die("conform adoption blocked: " + problem +
             "; rerun conform with --agent/--agent-cmd for independent verification")
     rec = {"id": TEMPLATE_REWRITE_DIRNAME, "kind": "template-rewrite", "round": 0}
+    rec["write_retry_policy"] = {
+        key: getattr(args, key, DEFAULTS[key])
+        for key in ("retries", "retry_backoff", "retry_backoff_max")
+    }
     try:
         audit_write_output(sb, rec, command or resolve_agent_cmd(agent, getattr(args, "agent_cmd", None)),
                            _timeout_seconds(args, DEFAULTS.get("timeout", 14400)),
@@ -524,8 +821,7 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
             # crash the retry (F014). A non-directory is stale junk; unlink it.
             previous.unlink()
         elif previous.exists():
-            # A response/conform artifact may carry a read-only evidence area too.
-            rmtree_force(previous)
+            _archive_write_quality(sb)
     result = _execute_attempt_raw(sb, rec, cmd, timeout, prompt_name, log_name, archive_marker)
     if author and result.get("rc") == 0 and not result.get("error"):
         try:

@@ -1124,6 +1124,11 @@ def finalize_round(ctx: Ctx, r: int, field: list, dropped: list, agg: dict,
     except Exception as e:                                      # noqa: BLE001
         review_archive_error = str(e)
         print(f"[run] round {r} WARNING: could not archive the review outputs: {e}")
+        recover_stage_incident(
+            "ARTIFACT_INCOMPLETE", f"round {r} review archive", e,
+            action="preserve the live review and retry archiving from it",
+            effect="the next review may need the live sandbox or restored archive",
+        )
     # Scan EVERY run of this round, not only the round_run_plan: the judge
     # wave (and the journal response on the last round) runs outside the plan
     # and can itself be tolerated. Missing it here would let a panel certify a
@@ -2389,17 +2394,22 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
             "failure_kind": failure_kind}
 
 
-def execute_wave(ctx: Ctx, ids: list, cmd: list, timeout: int, jobs: int) -> dict:
+def execute_wave(ctx: Ctx, ids: list, cmd: list, timeout: int, jobs: int,
+                 write_retry_policy: dict = None) -> dict:
     results = {}
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
         futs = {}
         for rid in ids:
             rec = ctx.run(rid)
+            if rec.get("kind") in WRITE_ARTIFACTS:
+                rec["write_retry_policy"] = dict(write_retry_policy or {})
             futs[ex.submit(_execute_attempt_in, ctx.sandbox_of(rec), rec, cmd, timeout)] = rid
         for fut in as_completed(futs):
             rid = futs[fut]
             try:
                 results[rid] = fut.result()
+            except _shared.ThresholdExceeded:
+                raise
             except Exception as e:  # noqa: BLE001
                 results[rid] = {"rc": None, "dur": 0.0, "error": f"executor error: {e}",
                                 "log": None}
@@ -2795,7 +2805,10 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
             if delay:
                 wait_backoff(delay, retry_backoff_max, label, to_execute, ctx)
             try:
-                results = execute_wave(ctx, to_execute, cmd, timeout, jobs)
+                results = execute_wave(ctx, to_execute, cmd, timeout, jobs, {
+                    "retries": retries, "retry_backoff": retry_backoff,
+                    "retry_backoff_max": retry_backoff_max,
+                })
             except KeyboardInterrupt:
                 ctx.save_state()
                 print("\n[run] interrupted: active agent sessions were terminated; "
@@ -2824,6 +2837,14 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                     if ctx.run(rid)["status"] == "done":
                         continue
                 failures_in_phase[rid] = failures_in_phase.get(rid, 0) + 1
+                spent = failures_in_phase[rid]
+                if spent < max_rounds:
+                    recover_stage_incident(
+                        "RETRY_ATTEMPT", rid, rec.get("last_error") or "stage attempt failed",
+                        action="archive this attempt and retry the phase",
+                        effect="the stage must pass a fresh attempt before it is complete",
+                        attempt=spent, max_attempts=max_rounds, outcome="retrying",
+                    )
     if not manual:
         for rid in ids:
             _rec = ctx.run(rid)
@@ -4950,6 +4971,12 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
             rec["status"] = "skipped"
             rec["optional"] = True
             ctx.save_state()
+            recover_stage_incident(
+                "RETRY_EXHAUSTED", rid, rec.get("last_error") or "optional chain step failed",
+                action="settle the optional step and continue on eligible candidates",
+                effect="the original revision remains eligible and its repaired candidate is unavailable",
+                attempt=spent, max_attempts=max_attempts, outcome="exhausted",
+            )
             print(f"  [skip] {rid}: optional revision-chain step failed; the repaired "
                   f"candidate was not produced (the revised arm remains a candidate)")
             return
@@ -4964,6 +4991,12 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
             failed_hard.append(rid)
             return
         delay = backoff_delay(retry_backoff, failures[rid], retry_backoff_max)
+        recover_stage_incident(
+            "RETRY_ATTEMPT", rid, rec.get("last_error") or "stage attempt failed",
+            action="archive the failed attempt and retry after the recorded backoff",
+            effect="the stage remains pending until a fresh attempt passes",
+            attempt=spent, max_attempts=max_attempts, outcome="retrying",
+        )
         print(f"  [retry] {rid}: attempt failed; "
               + (f"waiting {delay:.0f}s before the next one" if delay else
                  "retrying immediately"))
@@ -4987,6 +5020,9 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
             print(f"  [info] {rid}: {exc}")
         except Exception as exc:                            # noqa: BLE001
             print(f"  [warn] {rid}: sandbox rebuild failed ({exc}); leaving it failed")
+            recover_stage_incident("ARTIFACT_INCOMPLETE", f"{rid} sandbox rebuild", exc,
+                                   action="preserve the failed stage and require a usable sandbox before relaunch",
+                                   effect="no validated replacement sandbox was produced")
             # The reason must survive the invocation: the console line is the
             # only other place it appears, and this is an OPERATOR-level blocker
             # (nothing about the next attempt can fix it) while the run record
@@ -5070,6 +5106,11 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 print(f"  [{label}] starting {rid} ({e['stage']})"
                       + attempt_start_suffix(rec, max_attempts,
                                              max_attempts - attempts_left[rid]))
+                if rec.get("kind") in WRITE_ARTIFACTS:
+                    rec["write_retry_policy"] = {
+                        "retries": retries, "retry_backoff": retry_backoff,
+                        "retry_backoff_max": retry_backoff_max,
+                    }
                 fut = ex.submit(_execute_attempt_in, ctx.sandbox_of(rec), rec, cmd, timeout)
                 running[fut] = rid
             # 2. wait for a completion (or a short tick to re-check backoff timers)
@@ -5094,6 +5135,8 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 resume = resume_flight.pop(fut, None)
                 try:
                     res = fut.result()
+                except _shared.ThresholdExceeded:
+                    raise
                 except Exception as exc:                        # noqa: BLE001
                     res = {"rc": None, "dur": 0.0, "error": f"executor error: {exc}",
                            "log": None}
@@ -5246,6 +5289,9 @@ def round_redlines(ctx: Ctx, r: int, enabled: bool) -> dict:
         return mf
     except Exception as e:                                  # noqa: BLE001
         print(f"[run] round {r} WARNING: tracked-changes generation failed: {e}")
+        recover_stage_incident("OPTIONAL_CAPABILITY_DISABLED", f"round {r} tracked changes", e,
+                               action="continue the round without regenerating tracked changes",
+                               effect="the current tracked-changes report is unavailable")
         return None
 
 
@@ -5286,6 +5332,9 @@ def round_tracking(ctx: Ctx, r: int, enabled: bool,
               + f" -> {TRACKING_DIRNAME}/")
     except Exception as e:                                  # noqa: BLE001
         print(f"[run] round {r} WARNING: difference tracking failed: {e}")
+        recover_stage_incident("OPTIONAL_CAPABILITY_DISABLED", f"round {r} difference tracking", e,
+                               action="continue with the independent PDF conversion",
+                               effect="difference-tracking copies may be incomplete")
     try:
         pm = run_pdf_conversion(ctx, rounds=[r], versions=None, quiet=True)
         docs = [d for s in pm["sets"] if int(s.get("round") or 0) == r
@@ -5298,6 +5347,9 @@ def round_tracking(ctx: Ctx, r: int, enabled: bool,
               + f" -> {PDF_DIRNAME}/")
     except Exception as e:                                  # noqa: BLE001
         print(f"[run] round {r} WARNING: PDF rendering failed: {e}")
+        recover_stage_incident("OPTIONAL_CAPABILITY_DISABLED", f"round {r} PDF rendering", e,
+                               action="continue the round and preserve earlier render artifacts",
+                               effect="the current PDF render set is incomplete")
 
 
 def _apply_judge_selection(rrec: dict, only, judge_step: bool, r: int, ctx: Ctx) -> None:
@@ -5551,8 +5603,14 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
         # exactly like `finalize_round` does for a general round (F03).
         try:
             archive_review_outputs(ctx, r)
-        except Exception as e:                                  # noqa: BLE001
-            print(f"[run] round {r} WARNING: could not archive the review outputs: {e}")
+        except OSError as e:
+            rrec["review_archive_error"] = str(e)
+            ctx.save_state()
+            recover_stage_incident(
+                "ARTIFACT_INCOMPLETE", f"round {r} review archive", e,
+                action="preserve the live concern ledger and retry archiving from it",
+                effect="the archived concern ledger may be incomplete",
+            )
         print(f"[run] r{r} {journal_mode_of(ctx)} revision complete: {a2} is the revised "
               f"manuscript (no judge panel: a concern-scoped revision is judged by the journal, "
               f"not by a quality panel)")
@@ -5681,14 +5739,22 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
               f"median/mean are computed from its `credited` column)")
     except OSError as e:
         print(f"[run] r{r} WARNING: could not write the round's raw scores: {e}")
+        recover_stage_incident("ARTIFACT_INCOMPLETE", f"round {r} raw scores", e,
+                               action="keep the judge sheets for regenerating the raw scores",
+                               effect="the current raw score export may be missing or stale")
     # The reported issue census (issues per version, tier and severity) rides
     # beside the raw scores: same sheets, same aggregation, one extra file the
     # operator can concatenate across runs.
     try:
+        artifact = "issue census"
         _ic = write_round_issue_census(ctx, r, agg)
+        artifact = "issue matrix"
         _im = write_round_issue_matrix(ctx, r, agg)
+        artifact = "cumulative issue counts"
         _icm = write_round_issue_cumulative(ctx, r, agg)
+        artifact = "deduplication audit"
         _ida = write_round_dedup_audit(ctx, r, agg)
+        artifact = "defect list"
         _df = write_round_defects(ctx, r, agg)
         print(f"[run] r{r} issue census: {_ic.relative_to(ctx.root).as_posix()} "
               f"({sum((v.get('total') or 0) for v in (agg.get('issue_census') or {}).values())} "
@@ -5701,6 +5767,9 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
               f"counted)")
     except OSError as e:
         print(f"[run] r{r} WARNING: could not write the round's issue census: {e}")
+        recover_stage_incident("ARTIFACT_INCOMPLETE", f"round {r} {artifact}", e,
+                               action="preserve the judge sheets and any exports already written",
+                               effect="the census export set may be incomplete or stale")
     # The LLM defect audit (diagnostic): labels every defect row TP/FP and writes
     # the audited TP-only report family.  It NEVER feeds the ranking below -- the
     # champion is selected from `agg` exactly as before, and `sel`/the pin read

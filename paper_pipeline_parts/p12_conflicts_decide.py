@@ -7856,66 +7856,6 @@ def revision_repair_failures(rounds_data, ctx=None) -> list:
     return out
 
 
-def named_gaps(ctx: Ctx) -> list:
-    """Operator-chosen gaps that must travel with the decision (Rule 10).
-
-    `--no-revision-audit` and the both-review-off plan are explicit opt-outs,
-    not silent zeroes: the decision records them and never claims the round is
-    clean.
-    """
-    gaps = []
-    if not revision_chain_enabled(ctx):
-        gaps.append("post-revise chain disabled at setup (--no-revision-audit): revision "
-                    "arms were accepted without the independent audit/repair/verification")
-    elif revision_chain_of(ctx) == "nested":
-        # A hand-set `revision_chain: nested` is the diagnostic escape: the audit,
-        # repair and verification run inside the revise attempt (one sandbox, one
-        # budget) and the repaired bytes replace `revised/`, so there is no second
-        # `a{k}r` candidate -- a deliberate deviation from rule 1/1C/13.
-        gaps.append("revision_chain: nested (hand-configured diagnostic escape): the revision "
-                    "audit, bounded repair and verification ran inside the revise attempt, "
-                    "sharing its sandbox and attempt budget, and the repaired bytes replaced "
-                    "revised/ instead of forming a second a{k}r candidate")
-    # The PLAN's scope, not the raw config list: a recorded round's contract wins
-    # over a later config edit (see round_review_scope).
-    if (not journal_is_scoped(ctx) and cold_start_review_of(ctx) == "off"
-            and any(round_review_scope(ctx, _r) == "formatting-writing"
-                    for _r in range(1, int(ctx.rounds_count()) + 1))):
-        # The polish scope narrows the round's only review to M1/M3/M6-M12/M17-M20/
-        # M24/M26/J3/J5, and its postcheck requires the rest to be disposed "out of
-        # scope". With no cold-start review, NOTHING examines the content/scientific
-        # classes that round: rule 8 forbids that being a silent zero.
-        gaps.append("review scope formatting-writing with the cold-start review off: the "
-                    "content/scientific classes (M2, M4, M5, M13-M16, M21-M23, M25, M27-M36, "
-                    "J1, J2, J4) and the discovery round were out of scope and no other "
-                    "review source examined them")
-    if (not journal_is_scoped(ctx)
-            # The PLANNER's own predicates: a legacy root with no
-            # `cold_start_review` key plans NO probe, so reading `cfg.get(...,
-            # "on")` here recorded no gap exactly when both sources were off.
-            and not guided_review_enabled(ctx)
-            and cold_start_review_of(ctx) == "off"):
-        gaps.append("no review source was staged (--no-guided-review --no-cold-start-review): "
-                    "the round ran rewrite/integration candidates only, with no revision pipeline")
-    gaps.extend(deliverable_audit_gaps(ctx))
-    return gaps
-
-
-def revision_verify_warnings(ctx: Ctx) -> list:
-    """Unresolved post-repair verification reasons, for the AUTHOR to fix.
-
-    The linear chain never loops back: these are warnings, not a failed
-    attempt, and they must reach the person who can act on them.
-    """
-    out = []
-    for rec in ctx.runs():
-        if rec.get("kind") != "repair_verify":
-            continue
-        for w in (rec.get("repair_verify") or {}).get("warnings") or []:
-            out.append(f"{rec.get('id')}: {w}")
-    return out
-
-
 def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                           problems: list, final: dict, win_lengths=None,
                           final_clean=None, revision_token=None, win_format=None,
@@ -8803,6 +8743,11 @@ def cmd_status(args) -> None:
     ctx.load(read_only=True)
     print(f"pipeline root: {ctx.root}")
     print(f"source:        {ctx.cfg.get('source')}")
+    quality_lines = quality_status_lines(ctx)
+    if quality_lines:
+        print("independent write checks:")
+        for line in quality_lines:
+            print(line)
     # WHICH code this root actually runs: the snapshot frozen at setup, and
     # whether the origin tree has moved on since (see root_pipeline_staleness).
     _snap_note = pipeline_snapshot_note(ctx)
@@ -9258,6 +9203,9 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
               f"{_cfp.relative_to(ctx.root).as_posix()}")
     except OSError as e:
         print(f"[decide] WARNING: could not write the judge-conflict TODO list: {e}")
+        recover_stage_incident("ARTIFACT_INCOMPLETE", "judge-conflict TODO list", e,
+                               action="preserve the conflict reports and continue the decision",
+                               effect="the author handoff may be missing or stale")
     if _panel_gaps_dirty:
         ctx.save_state()
     if not rounds_data:
@@ -9280,6 +9228,9 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                 "readiness": _no_round, "exit_code": 2})
         except OSError as e:
             print(f"[decide] WARNING: could not write reports/decision.json: {e}")
+            recover_stage_incident("ARTIFACT_INCOMPLETE", "no-round decision JSON", e,
+                                   action="continue writing the other no-round verdicts",
+                                   effect="reports/decision.json may be missing or stale")
         # README.md and `status` both promise `reports/DECISION_REPORT.md`, but
         # this branch exited before the report was built, so the promised path
         # was absent (or a STALE report from an earlier decision stayed beside
@@ -9321,6 +9272,9 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             print(f"[decide] report:   {ctx.reports_dir / 'DECISION_REPORT.md'}")
         except OSError as e:
             print(f"[decide] WARNING: could not write reports/DECISION_REPORT.md: {e}")
+            recover_stage_incident("ARTIFACT_INCOMPLETE", "no-round decision report", e,
+                                   action="continue writing the sibling publication status",
+                                   effect="reports/DECISION_REPORT.md may be missing or stale")
         # The sibling status readme is documented in README.md as the record
         # of the skip when no winner/pin exists, and write_final_clean_readme()
         # says decide always writes it. This branch used to exit before the
@@ -9338,6 +9292,9 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             print(f"[decide] status readme -> {_readme.relative_to(ctx.root).as_posix()}")
         except OSError as e:
             print(f"[decide] WARNING: could not write the status readme: {e}")
+            recover_stage_incident("ARTIFACT_INCOMPLETE", "no-round publication status", e,
+                                   action="preserve any earlier decision reports",
+                                   effect="final_clean_version.readme.md may be missing or stale")
         sys.exit(2)
     final = rounds_data[-1]
     # A bounded repair that failed leaves its confirmed repair-plan rows

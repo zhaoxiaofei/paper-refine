@@ -94,7 +94,7 @@ def make_source(tmp: Path, by_products: bool = False) -> Path:
     old = time.time() - 500 * 86400
     write(src / "manuscript-b.md", "# Title\n\nFigure 1 | A caption.\n", mtime=old)
     write(src / "refs-b.bib", "@article{x}\n", mtime=old)
-    write(src / "raw_data" / "Fig1.png", b"\x89PNG-fake", mtime=old)
+    write(src / "raw_data" / "Fig1.png", _png_1x1(), mtime=old)
     write(src / "raw_data" / "data.tsv", "a\tb\n", mtime=old)
     write(src / "code" / "analysis.py", "print('x')\n", mode=0o755, mtime=old)
     if by_products:

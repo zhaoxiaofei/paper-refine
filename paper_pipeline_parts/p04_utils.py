@@ -637,7 +637,7 @@ def frozen_snapshot_root(path=None) -> dict:
                                    and origin_digest != own_digest)}
 
 
-def root_pipeline_staleness(ctx: Ctx) -> dict:
+def root_pipeline_staleness(ctx: Ctx, *, compare_origin: bool = True) -> dict:
     """How this ROOT's frozen pipeline relates to the ORIGIN tree it was frozen from.
 
     `setup` records the script it ran (`state.json` -> `pipeline: {path, sha256,
@@ -681,8 +681,29 @@ def root_pipeline_staleness(ctx: Ctx) -> dict:
             out["frozen_sha256"] = sha256_file(frozen)
         except OSError:                                               # pragma: no cover
             pass
-        holder = frozen_snapshot_root(frozen)
-        out["snapshot_of_root"] = holder.get("root") if holder else None
+        if compare_origin:
+            holder = frozen_snapshot_root(frozen)
+            out["snapshot_of_root"] = holder.get("root") if holder else None
+    out["frozen_differs"] = bool(out["frozen_sha256"] and out["recorded_sha256"]
+                                 and out["frozen_sha256"] != out["recorded_sha256"])
+    # A module the state.json manifest RECORDS must still hash to the recorded
+    # value. `module_diffs` only compares a frozen file with the maintained
+    # tree, so an edited or deleted frozen sibling (the maintained copy
+    # unchanged) produced no diff at all and `refuse_foreign_pipeline` let the
+    # root run. Record that local drift separately: it is a different repair
+    # from "the maintained tree has moved on".
+    out["recorded_module_diffs"] = []
+    for name in (PIPELINE_MODULE_FILES + PIPELINE_ASSET_DIRS
+                 + PIPELINE_VENUE_ASSET_DIRS + PIPELINE_SKILL_ASSET_DIRS):
+        if name == "paper_pipeline.py":
+            continue
+        recorded_hash = out["recorded_modules"].get(name)
+        frozen_hash = out["frozen_modules"].get(name)
+        if recorded_hash and recorded_hash != frozen_hash:
+            out["recorded_module_diffs"].append(name)
+    if not compare_origin:
+        out["maintained_path"] = origin_path or None
+        return out
     if origin_path and Path(origin_path).is_file():
         try:
             out["origin_sha256"] = sha256_file(Path(origin_path))
@@ -690,8 +711,6 @@ def root_pipeline_staleness(ctx: Ctx) -> dict:
             pass
     out["origin_differs"] = bool(out["origin_sha256"] and out["recorded_sha256"]
                                  and out["origin_sha256"] != out["recorded_sha256"])
-    out["frozen_differs"] = bool(out["frozen_sha256"] and out["recorded_sha256"]
-                                 and out["frozen_sha256"] != out["recorded_sha256"])
     # THE MAINTENANCE CHAIN (2026-10-16): a root set up from ANOTHER root's copy
     # records that copy as its origin, and the two then agree with each other
     # while both drift from the tree the operator maintains. The 2026-10-15b
@@ -722,21 +741,6 @@ def root_pipeline_staleness(ctx: Ctx) -> dict:
         cursor = str((rec.get("pipeline") or {}).get("path") or "")
     out["maintained_differs"] = bool(out["maintained_sha256"] and out["frozen_sha256"]
                                      and out["maintained_sha256"] != out["frozen_sha256"])
-    # A module the state.json manifest RECORDS must still hash to the recorded
-    # value. `module_diffs` only compares a frozen file with the maintained
-    # tree, so an edited or deleted frozen sibling (the maintained copy
-    # unchanged) produced no diff at all and `refuse_foreign_pipeline` let the
-    # root run. Record that local drift separately: it is a different repair
-    # from "the maintained tree has moved on".
-    out["recorded_module_diffs"] = []
-    for name in (PIPELINE_MODULE_FILES + PIPELINE_ASSET_DIRS
-                 + PIPELINE_VENUE_ASSET_DIRS + PIPELINE_SKILL_ASSET_DIRS):
-        if name == "paper_pipeline.py":
-            continue
-        recorded_hash = out["recorded_modules"].get(name)
-        frozen_hash = out["frozen_modules"].get(name)
-        if recorded_hash and recorded_hash != frozen_hash:
-            out["recorded_module_diffs"].append(name)
     # The module manifest (2026-10-19): a root can run a fresh driver with
     # a stale formatter, and the driver digest alone cannot see it. Compare the
     # FROZEN modules with the MAINTAINED tree's modules when the maintenance
@@ -858,7 +862,7 @@ def running_pipeline_mismatch(ctx: Ctx) -> dict:
     is not enough for a state-changing command: refuse before the lock unless
     the operator deliberately replaces the frozen copy.
     """
-    st = root_pipeline_staleness(ctx)
+    st = root_pipeline_staleness(ctx, compare_origin=False)
     ident = pipeline_identity()
     frozen = str(st.get("frozen_sha256") or "")
     running = str(ident.get("sha256") or "")
@@ -892,7 +896,7 @@ def refuse_foreign_pipeline(ctx: Ctx, command: str) -> None:
     deliberate escape is `sync-code` (copy the maintained modules and record
     their digests), not an environment variable.
     """
-    st = root_pipeline_staleness(ctx)
+    st = root_pipeline_staleness(ctx, compare_origin=False)
 
     def _strict_diffs(names) -> list:
         # venue_profiles/ is root-local BY CONTRACT (`set-venue --profile` and a
@@ -903,7 +907,6 @@ def refuse_foreign_pipeline(ctx: Ctx, command: str) -> None:
         return [n for n in (names or []) if n not in PIPELINE_VENUE_ASSET_DIRS]
 
     recorded_diffs = _strict_diffs(st.get("recorded_module_diffs"))
-    maintained_diffs = _strict_diffs(st.get("module_diffs"))
     if st.get("recorded_modules") and recorded_diffs:
         die(
             f"{command} would run this root with sibling module(s) that do NOT match its "
@@ -915,18 +918,17 @@ def refuse_foreign_pipeline(ctx: Ctx, command: str) -> None:
             f"tree:\n"
             f"    {_sync_code_hint(ctx.root, st.get('maintained_path'))}\n"
             f"then retry.", code=2)
-    if st.get("recorded_modules") and maintained_diffs:
-        die(
-            f"{command} would run this root with STALE sibling module(s): "
-            f"{', '.join(maintained_diffs)}.\n"
-            f"    frozen     : {ctx.root}\n"
-            f"    maintained : {st.get('maintained_path')}\n"
-            f"The root's state.json records a module manifest; the maintained tree's "
-            f"copy of at least one of them has changed since. The stage prompts, scans and "
-            f"postchecks must come from the same bundle. Run:\n"
-            f"    {_sync_code_hint(ctx.root, st.get('maintained_path'))}\n"
-            f"to copy the maintained modules into the root and record the new digests, "
-            f"then retry.", code=2)
+    driver_dir = Path(__file__).resolve().parent
+    if driver_dir != ctx.root.resolve() and st["recorded_modules"]:
+        running_modules = module_manifest(driver_dir)
+        differing = _strict_diffs(
+            name for name, digest in st["recorded_modules"].items()
+            if name != "paper_pipeline.py" and running_modules.get(name) != digest
+        )
+        if differing:
+            die(f"{command} is running a different module bundle ({', '.join(differing)}). "
+                f"Run the frozen driver at {ctx.root / 'paper_pipeline.py'} or use sync-code.",
+                code=2)
     mm = running_pipeline_mismatch(ctx)
     if mm["frozen_differs"] and not mm["mismatch"]:
         # The running script IS the frozen one (frozen == running) but that file

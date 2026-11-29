@@ -93,6 +93,16 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
                 keep_ids.add(rid)
         if rrec.get("scoped") and rrec.get("journal_mode"):
             keep_ids.add(rid_for_fresh(r, revise_vid(1)))
+    def has_protected_evidence(sandbox):
+        return any(
+            p.is_dir() and not p.is_symlink()
+            and ((p.parent.name == PRISTINE_DIR and p.name in EVIDENCE_DIRNAMES)
+                 or (p.parent.name == "feedback" and p.name == ORIGINAL_SUBMISSION_DIRNAME))
+            for p in sandbox.rglob("*")
+        )
+
+    protected = []
+    missing_archive = []
     targets, skipped_open, archives = [], [], []
     for rec in ctx.runs():
         r = int(rec.get("round") or 0)
@@ -104,8 +114,15 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
         if rec["id"] in keep_ids:
             continue
         sb = ctx.sandbox_of(rec)
+        if ((ctx.round_get(r) or {}).get("review_archive_error")
+                and rec.get("kind") in ("guided_review", "cold_start_review", "audit", "concerns")):
+            missing_archive.append(sb)
+            continue
         if sb.is_dir():
-            targets.append((rec["id"], r, sb, dir_size(sb)))
+            if has_protected_evidence(sb):
+                protected.append(sb)
+            else:
+                targets.append((rec["id"], r, sb, dir_size(sb)))
         # The renamed failed sandboxes of the same rounds are scratch too -- the
         # attempt RECORDS stay in state.json, so `status` keeps the history.
         # Escape the run id: it is a filename component from state.json, and a
@@ -113,7 +130,10 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
         # OTHER runs' attempt archives and delete them as this run's.
         for arch in sorted(ctx.runs_dir.glob(f"{glob.escape(str(rec['id']))}_try*_failed")):
             if arch.is_dir() and not arch.is_symlink():
-                archives.append((rec["id"], r, arch, dir_size(arch)))
+                if has_protected_evidence(arch):
+                    protected.append(arch)
+                else:
+                    archives.append((rec["id"], r, arch, dir_size(arch)))
     total = sum(t[3] for t in targets) + sum(t[3] for t in archives)
     print(f"[prune] root: {ctx.root}")
     if not kept_rounds:
@@ -131,6 +151,10 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
         print(f"[prune] {len(skipped_open)} run(s) belong to rounds that are not complete and "
               f"are never pruned: {', '.join(skipped_open[:6])}"
               + ("..." if len(skipped_open) > 6 else ""))
+    for path in protected:
+        print(f"[prune] kept {path}: contains a protected evidence copy")
+    for path in missing_archive:
+        print(f"[prune] kept {path}: review evidence was not fully archived")
     if not targets and not archives:
         print("[prune] nothing to prune.")
         return
@@ -370,6 +394,15 @@ def _cmd_retry_locked(ctx: Ctx, args) -> None:
         die(f"specify ONE of --run <ID>, --runs <SELECTION> or --all-failed (got "
             f"{', '.join(given)})", code=2)
     if args.run:
+        try:
+            quality_selection = _find_quality_selection(ctx, args.run)
+        except (OSError, ValueError, TypeError) as exc:
+            die(str(exc), code=2)
+        if quality_selection is not None:
+            sb, _chain, stage = quality_selection
+            _reset_quality_selection(sb / WRITE_QUALITY_DIR, stage)
+            print(f"[retry] reset {args.run}. Next: run --only {args.run}")
+            return
         rec = ctx.run(args.run)
         if rec is None:
             die(f"unknown run id: {args.run}", code=2)

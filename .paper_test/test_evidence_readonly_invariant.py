@@ -277,39 +277,28 @@ def test_staged_evidence_stays_readonly(root: Path, ctx):
           not stat.S_IMODE(os.lstat(staged / "ms.txt").st_mode) & 0o200
           and not stat.S_IMODE(os.lstat(staged).st_mode) & 0o200,
           oct(stat.S_IMODE(os.lstat(staged / "ms.txt").st_mode)))
-    # A retry whose delete fails AND whose copy dies halfway: the `finally`
-    # must still leave the evidence copy read-only.
-    real_rmtree, real_copy2 = pp.rmtree_force, pp.shutil.copy2
-
-    def no_rmtree(*_a, **_k):
-        return False
+    staged_before = snap(staged)
+    real_copy2 = pp.shutil.copy2
 
     def boom(*_a, **_k):
         raise OSError("simulated copy failure")
 
-    pp.rmtree_force = no_rmtree
+    fresh = sb.parent / "next_attempt"
     pp.shutil.copy2 = boom
     try:
+        pp._stage_original_submission(ctx, sb)
         try:
-            pp._stage_original_submission(ctx, sb)
+            pp._stage_original_submission(ctx, fresh)
             raised = False
         except OSError:
             raised = True
     finally:
-        pp.rmtree_force, pp.shutil.copy2 = real_rmtree, real_copy2
-    check("the failed restage raises (the copy did fail)", raised)
-    check("the staged copy is STILL read-only after the failure",
-          not stat.S_IMODE(os.lstat(staged).st_mode) & 0o200,
-          oct(stat.S_IMODE(os.lstat(staged).st_mode)))
-    # and a successful re-entry (delete forced to fail again) still hardens
-    pp.rmtree_force = no_rmtree
-    try:
-        pp._stage_original_submission(ctx, sb)
-    finally:
-        pp.rmtree_force = real_rmtree
-    check("a re-entry restages and stays read-only",
-          (staged / "ms.txt").is_file()
-          and not stat.S_IMODE(os.lstat(staged / "ms.txt").st_mode) & 0o200)
+        pp.shutil.copy2 = real_copy2
+    check("re-entry reuses the protected copy without changing its bytes or modes",
+          snap(staged) == staged_before)
+    partial = fresh / "feedback" / pp.ORIGINAL_SUBMISSION_DIRNAME
+    check("a failed initial copy raises and leaves its partial tree read-only",
+          raised and not stat.S_IMODE(os.lstat(partial).st_mode) & 0o222)
     check("the store is unchanged", snap(store) == before)
 
 

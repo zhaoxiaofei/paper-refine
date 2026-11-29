@@ -326,3 +326,197 @@ def write_round_defects(ctx: Ctx, r: int, agg: dict = None, name: str = None) ->
     rows = defect_list_rows(ctx, r, agg)
     p = ctx.reports_dir / (name or f"round{r}_defects.csv")
     return write_csv_atomic(p, DEFECT_LIST_FIELDS, rows)
+
+
+def archive_review_outputs(ctx: Ctx, r: int) -> Path:
+    """Copy a round's review deliverables into reports/round<r>_review/.
+
+    The next round's reviewer gets them as its carry-over reference, and the
+    operator keeps the frozen finding list even after the sandbox is pruned.
+    Archive independent outputs even when one copy fails. Surface any loss to
+    the round record so a later review can identify missing prerequisites.
+
+    Under a `--review-split` round the MERGED finding list and the whole
+    discovery round live in part B (`merge_review_parts` writes them there), so
+    B is the archive source when it exists: reading only part A dropped every
+    `X-*` finding and every `M37+` proposal from the next round's
+    `prior_round/`, which made the convergence gate vacuous.
+    """
+    dst = ctx.reports_dir / f"round{int(r)}_review"
+    failures = []
+    audit = review_audit_run(ctx, r)
+    if audit is not None and audit.get("status") == "done":
+        observations = ctx.sandbox_of(audit) / "audit" / "UNRESOLVED.md"
+        if observations.is_file() and not observations.is_symlink():
+            try:
+                dst.mkdir(parents=True, exist_ok=True)
+                write_text_atomic(dst / "audit_observations.md",
+                                  observations.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError) as exc:
+                failures.append(f"audit observations: {exc}")
+    rec = ctx.run(rid_guided_review(r)) if guided_review_enabled(ctx) else None
+    sb = ctx.sandbox_of(rec) if rec is not None else None
+    b_sb = None
+    if rec is not None:
+        try:
+            if review_split_of(ctx) != "off":
+                rec_b = ctx.run(rid_guided_review_b(r))
+                b_sb = ctx.sandbox_of(rec_b) if rec_b is not None else None
+        except Exception:                                        # noqa: BLE001
+            b_sb = None
+
+        def _src(rel: str) -> Path:
+            if b_sb is not None and (b_sb / rel).is_file():
+                return b_sb / rel
+            return sb / rel
+
+        mapping = ((FINDINGS_REL, "findings.json"),
+                   (FINDINGS_MD_REL, "findings.md"),
+                   ("guided_review/round2/findings_extra.json", "findings_extra.json"),
+                   ("guided_review/round2/findings_extra.md", "findings_extra.md"),
+                   ("guided_review/round2/new_sweeps.md", "new_sweeps.md"),
+                   ("guided_review/round2/round2_summary.md", "round2_summary.md"))
+        for rel, name in mapping:
+            p = _src(rel)
+            # A FILE symlink is not a review deliverable: `copy2` would archive
+            # the link target's bytes (outside content) as the round's frozen
+            # finding list (F50/F51).
+            if not p.is_file() or p.is_symlink():
+                continue
+            try:
+                dst.mkdir(parents=True, exist_ok=True)
+                if name == "findings_extra.json":
+                    # Archive the MERGED list (the review's X-* rows plus the probe
+                    # session's X-9xx rows), exactly as every downstream copy holds
+                    # it. The next round's prior_round/ copy and its reconciliation
+                    # gate then cover probe findings with no extra machinery -- a
+                    # defect the probe found cannot vanish between rounds.
+                    base = read_json(p, revive=False, lenient=True)
+                    merged, _rows, _remap = cold_start_merged_review_doc(
+                        ctx, r, base if isinstance(base, dict) else {})
+                    if merged is not None:
+                        write_json_atomic(dst / name, merged)
+                        continue
+                shutil.copy2(p, dst / name)
+            except OSError as exc:
+                failures.append(f"{p}: {exc}")
+    # `--no-guided-review`: there is no guided-review sandbox, but the round's
+    # frozen list is still the synthesized view the auditor/revisers read. Write
+    # it where `review_findings_rows()` looks, or the archive (and the
+    # decision report's finding list) silently loses every X-9xx row (F03).
+    if frozen_review_is_synthesized(ctx):
+        try:
+            dst.mkdir(parents=True, exist_ok=True)
+            write_json_atomic(dst / "findings.json", _frozen_review_doc(r))
+            write_json_atomic(dst / "findings_extra.json",
+                              {"findings": list(cold_start_findings_rows(ctx, r) or []),
+                               "source": "cold_start_review", "guided_review": "off",
+                               "named_gap": GUIDED_REVIEW_GAP})
+        except OSError as exc:
+            failures.append(f"synthesized review: {exc}")
+    # The COLD-START REVIEW session's deliverables are archived beside the review's, so a
+    # pruned root can still re-seed the same frozen list (`findings_cold_start_review.json`)
+    # and the operator keeps the reproduction record with the round's review.
+    cold_start_rec = ctx.run(rid_cold_start_review(r))
+    if cold_start_rec is not None and str(cold_start_rec.get("status") or "") == "done":
+        psb = ctx.sandbox_of(cold_start_rec)
+        for rel, name in ((COLD_START_FINDINGS_REL, "findings_cold_start_review.json"),
+                          (COLD_START_FINDINGS_MD_REL, "findings_cold_start_review.md"),
+                          (COLD_START_COVERAGE_REL, "cold_start_coverage.md"),
+                          (COLD_START_REPRO_REL, "cold_start_reproduction.md")):
+            p = psb / rel
+            if not p.is_file() or p.is_symlink():
+                continue
+            try:
+                dst.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(p, dst / name)
+            except OSError as exc:
+                failures.append(f"{p}: {exc}")
+    # A concern-scoped round's producer is the CONCERNS run: archive the ledger
+    # and its coverage beside the review deliverables, so a pruned root keeps
+    # the round's finding source (F03).
+    if journal_is_scoped(ctx):
+        con = ctx.run(rid_concerns(r))
+        if con is not None and str(con.get("status") or "") == "done":
+            csrc = ctx.sandbox_of(con) / "concerns"
+            if csrc.is_dir():
+                for p in sorted(csrc.iterdir()):
+                    if not p.is_file() or p.is_symlink():
+                        continue
+                    try:
+                        dst.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(p, dst / p.name)
+                    except OSError as exc:
+                        failures.append(f"{p}: {exc}")
+    # The CSV export of the same findings rides beside the archive (one row per
+    # finding, with the review's own evidence/explanation as the verbal
+    # description), so an operator gets the round's defect list without parsing
+    # JSON. Best-effort, like the archive itself.
+    try:
+        if any((dst / name).is_file() for name, _src in REVIEW_FINDINGS_SOURCES):
+            write_round_review_findings(ctx, r)
+    except OSError as exc:
+        failures.append(f"review findings export: {exc}")
+    if failures:
+        raise OSError("review archive incomplete: " + "; ".join(failures))
+    return dst
+
+
+def named_gaps(ctx: Ctx) -> list:
+    """Operator-chosen gaps that must travel with the decision (Rule 10).
+
+    `--no-revision-audit` and the both-review-off plan are explicit opt-outs,
+    not silent zeroes: the decision records them and never claims the round is
+    clean.
+    """
+    gaps = []
+    if not revision_chain_enabled(ctx):
+        gaps.append("post-revise chain disabled at setup (--no-revision-audit): revision "
+                    "arms were accepted without the independent audit/repair/verification")
+    elif revision_chain_of(ctx) == "nested":
+        # A hand-set `revision_chain: nested` is the diagnostic escape: the audit,
+        # repair and verification run inside the revise attempt (one sandbox, one
+        # budget) and the repaired bytes replace `revised/`, so there is no second
+        # `a{k}r` candidate -- a deliberate deviation from rule 1/1C/13.
+        gaps.append("revision_chain: nested (hand-configured diagnostic escape): the revision "
+                    "audit, bounded repair and verification ran inside the revise attempt, "
+                    "sharing its sandbox and attempt budget, and the repaired bytes replaced "
+                    "revised/ instead of forming a second a{k}r candidate")
+    # The PLAN's scope, not the raw config list: a recorded round's contract wins
+    # over a later config edit (see round_review_scope).
+    if (not journal_is_scoped(ctx) and cold_start_review_of(ctx) == "off"
+            and any(round_review_scope(ctx, _r) == "formatting-writing"
+                    for _r in range(1, int(ctx.rounds_count()) + 1))):
+        # The polish scope narrows the round's only review to M1/M3/M6-M12/M17-M20/
+        # M24/M26/J3/J5, and its postcheck requires the rest to be disposed "out of
+        # scope". With no cold-start review, NOTHING examines the content/scientific
+        # classes that round: rule 8 forbids that being a silent zero.
+        gaps.append("review scope formatting-writing with the cold-start review off: the "
+                    "content/scientific classes (M2, M4, M5, M13-M16, M21-M23, M25, M27-M36, "
+                    "J1, J2, J4) and the discovery round were out of scope and no other "
+                    "review source examined them")
+    if (not journal_is_scoped(ctx)
+            # The PLANNER's own predicates: a legacy root with no
+            # `cold_start_review` key plans NO probe, so reading `cfg.get(...,
+            # "on")` here recorded no gap exactly when both sources were off.
+            and not guided_review_enabled(ctx)
+            and cold_start_review_of(ctx) == "off"):
+        gaps.append("no review source was staged (--no-guided-review --no-cold-start-review): "
+                    "the round ran rewrite/integration candidates only, with no revision pipeline")
+    gaps.extend(deliverable_audit_gaps(ctx))
+    return gaps
+
+
+def revision_verify_warnings(ctx: Ctx) -> list:
+    """Unresolved post-repair verification reasons, for the AUTHOR to fix.
+
+    The linear chain never loops back: these are warnings, not a failed
+    attempt, and they must reach the person who can act on them.
+    """
+    out = []
+    for rec in ctx.runs():
+        if rec.get("kind") != "repair_verify":
+            continue
+        for w in (rec.get("repair_verify") or {}).get("warnings") or []:
+            out.append(f"{rec.get('id')}: {w}")
+    return out

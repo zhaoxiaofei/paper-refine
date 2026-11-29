@@ -1957,39 +1957,48 @@ def run_response_deliverable_chain(ctx, r: int, response_dir: Path, ph: dict):
     that ships is the repaired one. `ph` is the run_phase keyword payload the
     caller already built.
     """
-    try:
-        _response_digest = hash_manifest(response_dir / "response")
-    except (OSError, ValueError):
-        _response_digest = None
-    for _rid, _mat, _label in (
-            (rid_response_audit(r),
-             (lambda c: materialize_response_audit(c, r)), "journal response audit"),
-            (rid_response_repair(r),
-             (lambda c: materialize_response_repair(c, r)), "journal response repair")):
-        _rec = ctx.run(_rid)
-        if (_rec is not None and _rec.get("status") == "done"
-                and _response_digest is not None
-                and _rec.get("response_corpus_digest") == _response_digest):
+    audit_id, repair_id = rid_response_audit(r), rid_response_repair(r)
+    source_inputs = {
+        name: hash_manifest(response_dir / name, follow_dir_links=True)
+        for name in ("response", "target", "previous_package", "feedback", "concerns",
+                     "response_plan")
+        if (response_dir / name).is_dir()
+    }
+    source_inputs["admitted_ledger"] = journal_concern_ledger(_journal_concern_source(ctx, r))
+    for kind, rid, materialize in (("audit", audit_id, materialize_response_audit),
+                                   ("repair", repair_id, materialize_response_repair)):
+        inputs = dict(source_inputs)
+        if kind == "repair":
+            audit = _require_done(ctx, audit_id, "response repair needs its audit")
+            if (audit.get("response_audit") or {}).get("defective") == 0:
+                repair = ctx.run(repair_id)
+                if repair is not None and repair.get("status") != "skipped":
+                    repair.update(status="skipped", last_error="response audit found no defects")
+                    ctx.save_state()
+                return response_dir, True, False
+            inputs["audit"] = hash_manifest(ctx.sandbox_of(audit) / RESPONSE_AUDIT_DIRNAME)
+        rec = ctx.run(rid)
+        if (rec is not None and rec.get("status") == "done"
+                and rec.get("response_chain_inputs") == inputs
+                and not input_mismatches(ctx, rec)
+                and rec.get("response_chain_output") == hash_manifest(
+                    ctx.sandbox_of(rec) / (RESPONSE_AUDIT_DIRNAME if kind == "audit" else "response")
+                )):
             continue
-        if _rec is not None:
-            # A done record that audited DIFFERENT response bytes (or a partial
-            # record) must be rebuilt from the current response, never reused:
-            # the previous chain shipped the stale repaired letter (F085).
-            rebuild_sandbox(ctx, _rec)
-            # rebuild_sandbox materializes a FRESH sandbox but deliberately does
-            # not touch the record's status. A `done` record would therefore be
-            # skipped by run_phase below, so the rebuilt sandbox would never be
-            # audited/repaired and the chain would still report success (F085).
-            # The retry/stale paths reset status the same way after a rebuild.
-            _rec["status"] = "pending"
+        if rec is None:
+            rec = materialize(ctx, r)
         else:
-            _mat(ctx)
-        ok, paused = run_phase(ctx, [_rid], label=_label, **ph)
+            rebuild_sandbox(ctx, rec)
+            rec["status"] = "pending"
+        rec["response_chain_inputs"] = inputs
+        ok, paused = run_phase(ctx, [rid], label=f"journal response {kind}", **ph)
         if not ok:
             return response_dir, False, paused
-    _rep = ctx.run(rid_response_repair(r)) or {}
-    if _rep.get("status") == "done":
-        response_dir = ctx.sandbox_of(_rep)
+        rec = ctx.run(rid)
+        rec["response_chain_output"] = hash_manifest(
+            ctx.sandbox_of(rec) / (RESPONSE_AUDIT_DIRNAME if kind == "audit" else "response"))
+        ctx.save_state()
+    response_dir = ctx.sandbox_of(ctx.run(repair_id))
     return response_dir, True, False
 
 

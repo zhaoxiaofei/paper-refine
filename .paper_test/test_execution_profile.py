@@ -79,6 +79,10 @@ GOLDEN = {
     # the exact path the revision always changes.
     "revision_audit": "d44b38b916a97071",
     "revision_repair": "1753500ab1bf8b25",
+    "repair_verify": "2c33a2500b2542f4",
+    "feedback": "b1f68ec1000aeef6",
+    "concerns": "351bfb14ad0ab594",
+    "response": "56875c894faddc04",
     # The five journal audit/repair/draft prompts joined the render set when
     # rule 12's equivalence check was extended to them (F042).
     "concern_audit": "c17cc5fedb1f2146",
@@ -155,7 +159,7 @@ def test_high_profile_is_the_frozen_shell() -> None:
         got = hashlib.sha256(texts[name].encode()).hexdigest()[:16]
         if got != want:
             bad.append(f"{name} {got} != {want}")
-    check("high: the 16 stage prompts match the frozen shell golden",
+    check("high: the rendered stage prompts match the frozen shell golden",
           not bad, "; ".join(bad[:4]))
     check("high: no prompt carries the medium contract or a paged-rule pointer",
           not any("EXECUTION PROFILE: medium" in t or "[PROFILE RULES" in t
@@ -412,7 +416,7 @@ def test_medium_matches_high_rules() -> None:
         sys.path.insert(0, str(HERE))
     import render_stage_prompts
     sb = _render_sandbox("profile_equiv_")
-    high = render_prompts()                       # the sixteen `high` prompts
+    high = render_prompts()                       # the `high` prompts
     medium = render_stage_prompts.render_with_rules(WS, "medium", sandbox=sb)
     contract = P.MEDIUM_PROFILE_CONTRACT
     contract_lines = set(_rule_lines(contract))

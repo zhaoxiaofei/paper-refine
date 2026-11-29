@@ -150,6 +150,24 @@ def test_setup_nonempty_root(tmp, env):
     assert not (root / ".recovery").exists()
 
 
+@check("rootless subparsers keep the threshold before or after the command name")
+def test_rootless_threshold_placement(_tmp, _env):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("pipeline_threshold_parser",
+                                                  REPO / "paper_pipeline.py")
+    pipeline = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = pipeline
+    spec.loader.exec_module(pipeline)
+    parser = pipeline.build_parser()
+    required = {"selfcheck": ["--sandbox", ".", "--stage", "judge"],
+                "adopt-sweep": ["--proposals", "sweeps.md"]}
+    for command, extra in required.items():
+        for argv in (["--fail-tier", "WARNING", command, *extra],
+                     [command, *extra, "--fail-tier", "WARNING"]):
+            assert parser.parse_args(argv).fail_tier == shared.TIER_WARNING
+
+
 @check("a clean run writes RECOVERY.md under the resolved --root and states no recovery")
 def test_placement_and_no_recovery(tmp, env):
     root = make_root(tmp)

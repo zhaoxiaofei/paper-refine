@@ -96,10 +96,11 @@ class _JournalCtx:
     than from the round's review; this stand-in hands them the render sandbox
     and a done ledger run, so AGENTS rule 12 can exercise them.
     """
-    cfg = {"revision_mode": "major"}
-
-    def __init__(self, sb: Path):
+    def __init__(self, sb: Path, mode="major"):
         self._sb = sb
+        self.cfg = {"revision_mode": mode}
+        self.pristine = sb / "non_revised"
+        self.root = sb
 
     def run(self, rid):
         return {"id": rid, "status": "done"}
@@ -109,7 +110,7 @@ class _JournalCtx:
 
 
 def _stage_calls(P, sb, prof, execution_profile: str, prior_failure: str = "") -> dict:
-    """The sixteen stage builders, bound to one sandbox and one profile.
+    """The stage builders, bound to one sandbox and one profile.
 
     `prior_failure` reproduces the PRODUCTION retry wiring for every stage: the
     twelve builders take it as a keyword (and inline it), and the five journal
@@ -158,6 +159,16 @@ def _stage_calls(P, sb, prof, execution_profile: str, prior_failure: str = "") -
         "revision_repair": lambda: P.revision_repair_prompt(sb, "r1_repair", 1, 3,
                                                             execution_profile=execution_profile,
                                                             prior_failure=note),
+        "repair_verify": lambda: P.revision_verify_prompt(
+            sb, "r1_a2r_verify", 1, 2, prior_failure=note,
+            execution_profile=execution_profile),
+        "feedback": lambda: P.ensure_external_content_rule(
+            P.feedback_prompt(_JournalCtx(sb, "resubmit"), sb, 1, []) + note + P.shared_blocks()),
+        "concerns": lambda: P.ensure_external_content_rule(
+            P.concerns_prompt(_JournalCtx(sb), sb, 1, []) + note + P.shared_blocks()),
+        "response": lambda: P.ensure_external_content_rule(
+            P.response_prompt(_JournalCtx(sb), sb, 1, "the final package",
+                              {"concerns": []}) + note + P.shared_blocks()),
         # The five journal audit/repair/draft prompts are stage sessions too:
         # AGENTS rule 12's equivalence check must cover them (F042).
         "concern_audit": lambda: (_seed_journal_concerns(sb),

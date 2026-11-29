@@ -116,10 +116,11 @@ role that owns it.
   transfer/resubmit, pre-filtered LLM feedback alone in `llm`) into the complete enumerated concern ledger and, where the mode replaces the general
   review, into the finding list the single revision session follows. The concerns session reads that
   feedback as its object; it does not read the current round's general-review or cold-start
-  findings. Where the mode replaces the general review (rule 8), the concerns review also reconciles
-  the prior round's frozen findings and discovery list and reads the prior audit's
-  `prior_audit/UNRESOLVED.md` observations; every class the pre-filter dropped, and every class the
-  ledger does not cover, is a named gap, never a silent zero (rule 8). The response session writes
+  findings. Major and minor modes plan one scoped round. When a workflow with an earlier
+  round uses concerns in place of general review, it also reconciles the prior frozen findings
+  and discovery list and reads the prior audit's `prior_audit/UNRESOLVED.md`.
+  Record the classes the pre-filter dropped and the scope of review outside the admitted ledger
+  as coverage gaps (rule 8). The response session writes
   the point-by-point letter: every concern id exactly once, quotes verbatim, only shipped targets
   cited. None of these sessions edits a manuscript.
 * SCOPED REPAIR (after a rejected postcheck) — repairs only the rejected bookkeeping of a stage that

@@ -2135,16 +2135,16 @@ def make_tree_readonly(root: Path, skip_top=()) -> int:
             if mode & 0o222:
                 os.chmod(p, mode & ~0o222)
                 changed += 1
-        except OSError:
-            continue
+        except OSError as exc:
+            raise OSError(f"could not protect read-only evidence at {p}: {exc}") from exc
     for d in sorted(dirs, key=lambda x: len(x.parts), reverse=True):
         try:
             mode = stat.S_IMODE(d.lstat().st_mode)
             if mode & 0o222:
                 os.chmod(d, mode & ~0o222)
                 changed += 1
-        except OSError:
-            continue
+        except OSError as exc:
+            raise OSError(f"could not protect read-only evidence at {d}: {exc}") from exc
     return changed
 
 
@@ -2230,7 +2230,13 @@ def ensure_pristine_input(ctx: Ctx, dst: Path) -> dict:
                 ok = False
                 break
     if ok:
+        for name in areas:
+            make_tree_readonly(dst / name)
         return info
+    if any((dst / name).is_dir() and not (dst / name).is_symlink()
+           for name in EVIDENCE_DIRNAMES):
+        raise OSError(f"refusing to replace protected evidence copies in {dst}; "
+                      "preserve the old sandbox and rebuild in a fresh one")
     if dst.exists() and not rmtree_force(dst, ignore_errors=True):
         # copy_into overwrites by NAME but never deletes a stale entry, so a
         # wipe that failed must not be merged into a "rebuilt" copy (F146).
@@ -2245,6 +2251,7 @@ def ensure_pristine_input(ctx: Ctx, dst: Path) -> dict:
             info["linked"].append(name)
         else:
             copy_into(want[name], link, root=ctx.root)
+            make_tree_readonly(link)
             info["copied"].append(name)
             if info["fallback_reason"] is None:
                 info["fallback_reason"] = ("symlinks are unavailable on this filesystem; the "
@@ -2534,22 +2541,8 @@ def unreadable_source_problem(manifest: dict, src: Path) -> str:
             f"the source and re-run")
 
 
-def ensure_copy(src: Path, dst: Path, **kw) -> bool:
-    """Copy src -> dst, REBUILDING dst when it is missing or does not match src.
-
-    Materialization has to be idempotent and self-healing: a sandbox killed in
-    the middle of a copy leaves a PARTIAL input directory behind, and a plain
-    "copy only when the directory does not exist" rule then froze that
-    truncation in place -- the agent worked from a corpus that had silently lost
-    files, the truncated state was recorded as the run's frozen input manifest,
-    and no later check could see the loss (the candidate was compared against
-    the truncated base). Returns True when dst had to be rebuilt.
-    """
-    # The destination was built WITH the caller's copy options, so the expected
-    # manifest must use them too: comparing a full source manifest against a
-    # copy that deliberately left `work/` (or an auxiliary/bookkeeping file)
-    # out made the mismatch permanent and rebuilt the whole directory on every
-    # re-entry.
+def expected_copy_files(src: Path, **kw) -> dict:
+    """The source files retained by the pipeline's copy options."""
     want_manifest = hash_manifest(
         src, exclude_top=tuple(kw.get("exclude_top") or ()),
         exclude_top_only=tuple(kw.get("exclude_top_only") or ()))
@@ -2572,6 +2565,26 @@ def ensure_copy(src: Path, dst: Path, **kw) -> bool:
         # the copy rebuild forever.
         want = {rel: dig for rel, dig in want.items()
                 if not is_bookkeeping_name(Path(rel).name)}
+    return want
+
+
+def ensure_copy(src: Path, dst: Path, **kw) -> bool:
+    """Copy src -> dst, REBUILDING dst when it is missing or does not match src.
+
+    Materialization has to be idempotent and self-healing: a sandbox killed in
+    the middle of a copy leaves a PARTIAL input directory behind, and a plain
+    "copy only when the directory does not exist" rule then froze that
+    truncation in place -- the agent worked from a corpus that had silently lost
+    files, the truncated state was recorded as the run's frozen input manifest,
+    and no later check could see the loss (the candidate was compared against
+    the truncated base). Returns True when dst had to be rebuilt.
+    """
+    # The destination was built WITH the caller's copy options, so the expected
+    # manifest must use them too: comparing a full source manifest against a
+    # copy that deliberately left `work/` (or an auxiliary/bookkeeping file)
+    # out made the mismatch permanent and rebuilt the whole directory on every
+    # re-entry.
+    want = expected_copy_files(src, **kw)
     if dir_matches(dst, want):
         return False
     if dst.exists() and not rmtree_force(dst, ignore_errors=True):

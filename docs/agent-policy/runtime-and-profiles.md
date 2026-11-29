@@ -15,7 +15,9 @@ scores with. Reading a repository file from a root at run time instead of using 
 copy is a bug: add the asset to the setup copy and to the module/asset manifest. A feature that adds
 a maintained-checkout runtime file without freezing it into new roots violates this rule.
 An explicit `sync-code` installs an updated bundle. External tools, credentials and model services
-remain environment dependencies.
+remain environment dependencies. The read-only `status` report may compare
+the frozen bundle with the origin checkout. Commands that process the root
+verify the frozen bundle against its recorded manifest.
 
 ## Rule 12.
 

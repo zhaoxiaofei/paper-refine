@@ -19,7 +19,7 @@ it executes is a real Python file (each carries
 | `p07_stage_quality_journal.py` | language/integration quality, journal stages, self-check, the integration `revalidated`/Rule 1B ledger gate |
 | `p08_selection_driver.py` | aggregation, champion selection, pin/winner publication, round driver |
 | `p09_setup.py` | `setup` and the `set-*` commands |
-| `p10_reports.py` | raw scores, issue census, defect list writers |
+| `p10_reports.py` | raw-score, issue-census and defect-list writers, review archives, and decision gap summaries |
 | `p11_defect_audit.py` | the diagnostic LLM defect audit |
 | `p12_conflicts_decide.py` | package-hygiene scans, PKG-2 repair, decision report, `decide`, `status` |
 | `p13_redlines.py` | tracked-changes generation |
