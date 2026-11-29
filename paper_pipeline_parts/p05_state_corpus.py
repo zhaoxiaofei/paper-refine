@@ -7124,11 +7124,11 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
                     author_to_complete=author_to_complete_mode_of(ctx),
                     venue_norm=venue_norm_for(ctx),
                     execution_profile=execution_profile_of(ctx)))
-            # NO previous-attempt block for a judge, even on a retry: rule 4
-            # blinds the panel, and the failure messages it would be handed can
-            # name the round and point at an archive whose record.json carries
-            # it. A rejected sheet is re-derived from the contract, not from a
-            # description of the last attempt.
+            # The judge prompt deliberately carries NO previous-attempt block,
+            # even on a retry: rule 4 blinds the panel, and the failure messages
+            # it would be handed can name the round and point at an archive whose
+            # record.json carries it. A rejected sheet is re-derived from the
+            # contract, not from a description of the last attempt.
             # One timestamp for the WHOLE judge sandbox (views, prompt and the
             # public tool alike): a listing must not be able to order the
             # session's own files, and the "whole wave is equalized" guarantee
@@ -8078,8 +8078,14 @@ def revalidate_round_inputs(ctx: Ctx, r: int) -> list:
                 # its deliverables and transcript stay on disk.
                 move_failed_sandbox(ctx, rec)
             except (OSError, ValueError) as e:                  # noqa: BLE001
-                print(f"  [warn] {rid}: could not archive the stale sandbox ({e}); it was "
-                      f"left intact at {sb}")
+                # An unarchived stale tree must not be re-materialized over: the
+                # materializers are idempotent, so the next attempt would build
+                # ON TOP of bytes the round no longer contains -- the exact
+                # failure this reset exists to prevent. Refuse, like
+                # `rebuild_sandbox`, and leave the tree intact.
+                raise RuntimeError(
+                    f"cannot archive {rid}'s stale sandbox: {e}; it was left INTACT "
+                    f"(nothing was deleted) -- repair the archive failure and retry") from e
         reset_run_record(rec)
         rec["status"] = "stale"
         rec["stale_reason"] = why
