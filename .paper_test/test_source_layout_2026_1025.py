@@ -180,9 +180,12 @@ def test_operational_contract():
           "A root runs a frozen copy" in flat_agents
           and "must copy every maintained-checkout runtime asset the running project "
               "executes or reads by path" in flat_agents)
+    # Layout-independent: the rules are `## Rule N.` headings with the principle as
+    # their opening sentence (AGENTS.md is reformatted for reading, not reworded).
     check("AGENTS.md separates finding generation from finding-consuming repair",
-          "Rule 1A. **Detection and repair are separate.**" in agents
-          and "Rule 1B. **Every finding-consuming session independently re-verifies" in agents
+          "## Rule 1A." in agents and "Detection and repair are separate." in agents
+          and "## Rule 1B." in agents
+          and "Every finding-consuming session independently re-verifies" in agents
           and "finding-generating" in agents and "finding-consuming" in agents)
     check("AGENTS.md names the integrator's donor set as a caller-supplied candidate source",
           "caller-supplied candidate source" in agents
@@ -283,6 +286,26 @@ def test_operational_contract():
     check(f"AGENTS.md stays under the instruction-loader budget ({size} <= {budget} bytes)",
           size <= budget,
           "the loader truncates above this and the TAIL (the Last rule) is lost")
+    # Rule 14's list must be the set the CODE protects: adding an evidence area
+    # without naming it in AGENTS.md (or renaming `non_revised/`) would leave the
+    # policy describing a boundary that no longer matches the filesystem.
+    pp = load("layout_pipeline_rules", WS / "paper_pipeline.py")
+    check("AGENTS.md lists every read-only directory the code protects",
+          "Rule 14." in flat_agents
+          and all(name in flat_agents for name in pp.EVIDENCE_DIRNAMES)
+          and pp.PRISTINE_DIR in flat_agents
+          and "original_submission" in flat_agents)
+    check("AGENTS.md forbids the read-only operations by name",
+          all(tok in flat_agents for tok in
+              ("`rm`", "`rm -rf`", "`mv`", "`echo >`", "`touch`", "`chmod`",
+               "`shutil.move`", "`Path.write_text`")))
+    check("AGENTS.md states the read-only boundary is OS-enforced and fails the task",
+          "write bit is UNSET" in flat_agents
+          and "PermissionError" in flat_agents
+          and "reported as failed rather than completed" in flat_agents)
+    check("AGENTS.md permits the read-only operations",
+          "Anything that only READS is permitted" in flat_agents
+          and "copying FROM them" in flat_agents)
 
 
 def main() -> int:

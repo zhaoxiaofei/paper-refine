@@ -2,29 +2,35 @@ This repository MUST satisfy these rules (i.e., constraints). These rules are bi
 command, stage, prompt, test and documentation change. A violation of any rule is a bug, not an
 acceptable trade-off; a change that needs an exception must amend this file first.
 
-Rule 1. **Every session is exactly one role, and its role is the whole of its mandate.** A session
-reads the inputs its role is given, writes the one product its role owns, neither performs another
-role's work nor scores or ranks a product it wrote (rule 7), and records what lies outside its
-mandate for the role that owns it.
+**Contents.** [Rule 1](#rule-1) · [Rule 1A](#rule-1a) · [Rule 1B](#rule-1b) · [Rule 1C](#rule-1c) ·
+[Rule 2](#rule-2) · [Rule 3](#rule-3) · [Rule 4](#rule-4) · [Rule 5](#rule-5) · [Rule 6](#rule-6) ·
+[Rule 7](#rule-7) · [Rule 8](#rule-8) · [Rule 9](#rule-9) · [Rule 10](#rule-10) ·
+[Rule 11](#rule-11) · [Rule 12](#rule-12) · [Rule 13](#rule-13) ·
+[Diagnostics](#diagnostic-severity-recovery-and---fail-tier) · [Rule 14](#rule-14) ·
+[Last rule](#last-rule)
+
+## Rule 1.
+
+**Every session is exactly one role, and its role is the whole of its mandate.** A session reads the
+inputs its role is given, writes the one product its role owns, neither performs another role's work
+nor scores or ranks a product it wrote (rule 7), and records what lies outside its mandate for the
+role that owns it.
 
 * REWRITE — produces a complete alternative of the base with the same documents, claims, data and
   conclusions, reorganized and rewritten. It is not the correction surface: a source-hierarchy
   conflict is recorded in its problems-surfaced report for the operator's round record, never
   resolved in the rewrite and never treated as a finding. It edits no input and is judged like any
   other candidate.
-
 * GUIDED REVIEW (the checklist pass; run kind `guided_review`, directory `guided_review/`) — runs
   the adopted sweeps and judgment passes (M1–M36, J1–J5) and the discovery round (D0–D5) over the
   round's base. When a prior round exists it reconciles that round's frozen findings and discovery
   list and reads the prior audit's `prior_audit/UNRESOLVED.md` observations (rule 8). It writes its
   F-* and X-* rows (X-9xx reserved for the cold-start review) into the frozen finding list;
   identification only, nothing edited, nothing scored.
-
 * COLD-START REVIEW — reads the same corpus cold and unanchored (no checklist, no finding list, no
   review artifact) and files any defensible defect class under the recorded rules (rule 3) as X-9xx.
   Its X-9xx rows join the reviewer's in the frozen list for the auditor's disposition; its
   independence from the checklist is the point.
-
 * REVIEW AUDIT (the stage `review-audit`; formerly `audit`) — disposes every frozen finding
   (confirm, or drop with evidence: silence is not allowed) and attacks boilerplate closures and
   coverage gaps. It GENERATES NO NEW FINDINGS. A gap record (`unable — <gap>`, rule 1's
@@ -39,7 +45,6 @@ mandate for the role that owns it.
   observation and file the underlying defect as a finding, and one it does not re-derive stays out.
   The audit edits nothing. `--audit off` / `--no-audit` skips it, and the frozen findings then reach
   the revisers unaudited.
-
 * REVISE — applies the audited (or, when the review audit is skipped, the frozen) findings to the
   round's base and writes its revised package plus its own change and manual report. In a
   concern-scoped mode it works only inside the admitted concerns and records a conflict outside them
@@ -47,7 +52,6 @@ mandate for the role that owns it.
   against the base and the source hierarchy (rule 1B) and records `confirmed` / `rejected` with the
   reason in its ledger; a rejected finding is carried as `unable — <reason>` and is not edited. The
   review and pristine copies it reads stay byte-identical.
-
 * REVISION AUDIT (after each revise arm, before integration/judge/round decision; in the linear
   chain a run of its own) — audits that arm's revised version for the revision's own classes and
   writes the arm's BOUNDED-REPAIR PLAN: one row per defect it confirms, with the location, the wrong
@@ -63,7 +67,6 @@ mandate for the role that owns it.
   read-only verification is a further RUN (rule 13) that reports the unresolved reasons for the
   author to fix by hand; its failure is an author WARNING recorded with the round's decision (rule
   10) and never triggers a loop.
-
 * BOUNDED REPAIR (only when a covered writer's independent audit has a non-empty repairable plan) —
   a separate finding-consuming session that edits only that writer's owned output. It independently
   RE-VALIDATES every planned row against the output, the original inputs and the source hierarchy,
@@ -74,7 +77,6 @@ mandate for the role that owns it.
   its `write_quality/repair/LEDGER.json`. It never edits the manuscript for a response writer, the
   source or template for a conformer, or the published venue store. ONE pass only, against the same
   confirmed rows, never re-planned or re-audited by the repairer.
-
 * CONCERN AUDIT — the independent check of a journal round's GENERATED concern ledger. It reads the
   ledger, its `JF` finding list, the HUMAN feedback and the base read-only, and writes one
   disposition per concern id (`confirmed`, `defective` with the exact current value, the exact
@@ -84,29 +86,24 @@ mandate for the role that owns it.
   major/minor revision only HUMAN feedback may be a concern source. It edits nothing.
   `--concern-audit off` skips the pair and records the skip; the scoped revision then consumes the
   ledger unaudited.
-
 * RESPONSE DRAFT — the point-by-point response PLAN, written BEFORE the manuscript revision. It
   copies the reviewer's own words verbatim from the repaired ledger and the human feedback (typos,
   punctuation and capitalization preserved), fixes the authors' intended answer to every concern,
   and records the planned changes. Its `changes`/`new_data` stay empty: it claims nothing done. It
   edits no manuscript, input or ledger.
-
 * CONCERN REPAIR — the one-pass repair of that ledger: re-validates every audit row against the
   HUMAN feedback and the base (rule 1B), then corrects, merges or removes only confirmed rows in
   `concerns/JF_concerns.json|md`, regenerates the `JF` finding list and `SEED_COVERAGE.md`, and
   updates its repair ledger and report. It never adds a concern, never edits the manuscript.
-
 * RESPONSE AUDIT — the independent check of the RESPONSE-TO-REVIEWERS deliverable and the letter's
   claims, against the repaired ledger, the final package, the revision ledger and the feedback:
   every quote, citation and status supported, no non-human concern answered. It generates no finding
   and puts a manuscript observation in `response_audit/UNRESOLVED.md`. It edits nothing.
-
 * RESPONSE REPAIR — the one-pass repair of `response/RESPONSE_TO_REVIEWERS.md` and
   `response_map.json`: re-validates every audit row (rule 1B), applies only confirmed defects, edits
   ONLY `response/` and never the manuscript. A claim the package does not support is corrected or
   downgraded to `planned`/`manual` with the exact author steps; a missing answer is added only when
   the package supports it. Residuals are recorded for the round decision.
-
 * INTEGRATE — one run per pool member, reworking its own copy with every other member as donor. Its
   donor set is the caller-supplied candidate source under rule 1A, and it ports or mechanically
   merges a donor item only after the independent re-verification rule 1B requires and only where the
@@ -114,21 +111,17 @@ mandate for the role that owns it.
   id included; it authors no discovery hunt, generates no new finding, invents no third reading and
   judges nothing. Its exception from the audit-and-repair gate does not exempt its output from the
   downstream checks and judging.
-
 * DIVERSITY CANDIDATES ARE JUDGED, NOT AUDITED — REWRITE and INTEGRATE supply diversity and donor
   material. They are not finding consumers, do not enter the audit-and-repair chain, and the panel
   judges their bytes on equal terms; a consumer that ports or merges them re-validates the item
   under rule 1B.
-
 * JUDGE OUTPUT IS CHECKED BY THE PANEL, NOT BY A SEPARATE AUDIT — a judge is read-only and writes
   only its score sheet; multiple independent judges (and the cross-judge conflict audit) are the
   independent check of the scores, which stay a pure function of the panel's recorded ledger (rule
   6). No separate audit or repair stage is added for a score sheet.
-
 * JUDGE — scores the anonymized comparison it received, never a finding list and never provenance
   (rule 4); it re-derives its own bounded discovery pass over every side and files its rows on the
   shared scale (rule 6).
-
 * JOURNAL-MODE SESSIONS — the feedback and concerns sessions turn the HUMAN feedback (and the
   pre-filtered LLM feedback only in the modes that admit it: `transfer`, `resubmit`, `llm`, never
   major/minor) into the complete enumerated concern ledger and, where the mode replaces the general
@@ -140,7 +133,6 @@ mandate for the role that owns it.
   ledger does not cover, is a named gap, never a silent zero (rule 8). The response session writes
   the point-by-point letter: every concern id exactly once, quotes verbatim, only shipped targets
   cited. None of these sessions edits a manuscript.
-
 * SCOPED REPAIR (after a rejected postcheck) — repairs only the rejected bookkeeping of a stage that
   already finished. It never creates a new deliverable, never fabricates a missing record, and never
   touches the manuscript, the corpus, a package or another stage's deliverables.
@@ -158,10 +150,12 @@ review sources are off — in which case it stages NO review, NO review audit an
 (N=0), records the missing revision pipeline as a NAMED GAP, and only rewrite and integration
 candidates compete. Each refusal names the review or capability that configuration requires.
 
-Rule 1A. **Detection and repair are separate.** A finding-generating or disposition-only session is
-read-only with respect to the target's code and history; it may write its own report artifacts
-outside the target change set. A finding-consuming session is a write session that acts on findings.
-Only findings produced by a finding-generating session, or by a caller-supplied candidate source the
+## Rule 1A.
+
+**Detection and repair are separate.** A finding-generating or disposition-only session is read-only
+with respect to the target's code and history; it may write its own report artifacts outside the
+target change set. A finding-consuming session is a write session that acts on findings. Only
+findings produced by a finding-generating session, or by a caller-supplied candidate source the
 orchestrator inventories and hands over read-only, may be patched, reverted or committed. A
 finding-consuming session may not generate a new finding and patch it in the same run: a defect it
 notices outside its inputs is recorded for the role that owns it (observation, manual item, report)
@@ -177,18 +171,15 @@ The roles are classified by what they consume and produce, not by whether they w
   feedback/concerns sessions (the concern ledger). A REWRITE writes a candidate but is not a finding
   consumer: it applies no finding list, and a source-hierarchy conflict goes to its
   problems-surfaced report.
-
 * finding-consuming: REVISE, BOUNDED REPAIR, INTEGRATE, CONCERN REPAIR and RESPONSE REPAIR. The
   journal response-draft/response sessions and SCOPED REPAIR are write sessions outside this rule
   because they do not modify target code or the manuscript; RESPONSE REPAIR consumes the response
   audit and edits only the delivered response.
-
 * An INTEGRATE run's donor set is a caller-supplied candidate source by contract: the orchestrator
   inventories `self/` and every named `others/<id>/` package and hands them over read-only. The
   integrator is therefore a finding-consuming session, and a donor difference is an input candidate
   item, not a new finding; a `synthesize` action is allowed only as a mechanical merge of a
   confirmed donor item with the base, never as a third reading the integrator invents.
-
 * A write role's in-role mechanical language/format pass is NOT a finding-generating session and
   produces no new finding. It is the express exception to the previous paragraph's
   leave-the-target-unchanged sentence: it may edit only that role's own candidate, must record every
@@ -197,32 +188,36 @@ The roles are classified by what they consume and produce, not by whether they w
   notices is recorded for a finding-generating role or as a manual item, never patched under the
   pass. The claim-calibration, factual and L2/L3/L5/L6 steps remain gated by a frozen finding.
 
-Rule 1B. **Every finding-consuming session independently re-verifies each input item before
-acting.** Re-verification is not an audit and not a new finding. Before any edit, for every finding
-or donor item: re-open the cited location in the artifact where the item occurs (the base for a
-review finding, the donor for a donor item, the revised package for a defect the revision
-introduced) and compare against the base where it carries the corresponding content; when the
-content did not exist in the base (a newly added file or value), record that fact instead of
-demanding a base location; if the item cites no location because its evidence is a verbatim quote or
-a repeatable computation, locate the quote in the artifact where the item occurs or re-run the
-computation against it; re-run or re-observe the remaining evidence; re-read every cited result
-artifact; compare the symptom with intended, documented or tested behaviour and the source
-hierarchy; and record a concrete `confirmed` or `rejected` verdict with the evidence for every item.
-Only confirmed items may be patched. A rejected or uncertain item is not patched and is recorded as
-the role requires (`unable — <reason>`, a ledger row, a manual item). A donor's text, a reviewer's
-finding or another session's disposition is evidence to re-check, never a substitute for
-re-verification; the caller-supplied candidate-source exception in rule 1A does not relax this rule.
+## Rule 1B.
 
-Rule 1C. **Every LLM-WRITE agent, except bounded repair, rewriter and integrator, MUST be
-independently audited, and bounded repaired when the audit identifies anything repairable.** This is
-mandatory, not an optional execution profile: the only exception is rule 1's recorded
-`--no-revision-audit` setup opt-out, which disables the chain and is a named gap. A write agent
-authors or changes a product rather than only identifying, disposing or scoring findings. Covered
-roles include every REVISE arm (general, major and minor), the RESPONSE writer, the CONFORM/template
-author, and the ADD-VENUE/profile author. A scoped bookkeeping repair is a bounded-repair role, not
-a new authoring role. Read/report-only reviewer, auditor, concern-enumeration and judge sessions are
-not LLM-WRITE agents merely because they write reports. Any future authoring role must register its
-owned output and use the same mandatory gate before it can be accepted or published.
+**Every finding-consuming session independently re-verifies each input item before acting.**
+Re-verification is not an audit and not a new finding. Before any edit, for every finding or donor
+item: re-open the cited location in the artifact where the item occurs (the base for a review
+finding, the donor for a donor item, the revised package for a defect the revision introduced) and
+compare against the base where it carries the corresponding content; when the content did not exist
+in the base (a newly added file or value), record that fact instead of demanding a base location; if
+the item cites no location because its evidence is a verbatim quote or a repeatable computation,
+locate the quote in the artifact where the item occurs or re-run the computation against it; re-run
+or re-observe the remaining evidence; re-read every cited result artifact; compare the symptom with
+intended, documented or tested behaviour and the source hierarchy; and record a concrete `confirmed`
+or `rejected` verdict with the evidence for every item. Only confirmed items may be patched. A
+rejected or uncertain item is not patched and is recorded as the role requires (`unable — <reason>`,
+a ledger row, a manual item). A donor's text, a reviewer's finding or another session's disposition
+is evidence to re-check, never a substitute for re-verification; the caller-supplied
+candidate-source exception in rule 1A does not relax this rule.
+
+## Rule 1C.
+
+**Every LLM-WRITE agent, except bounded repair, rewriter and integrator, MUST be independently
+audited, and bounded repaired when the audit identifies anything repairable.** This is mandatory,
+not an optional execution profile: the only exception is rule 1's recorded `--no-revision-audit`
+setup opt-out, which disables the chain and is a named gap. A write agent authors or changes a
+product rather than only identifying, disposing or scoring findings. Covered roles include every
+REVISE arm (general, major and minor), the RESPONSE writer, the CONFORM/template author, and the
+ADD-VENUE/profile author. A scoped bookkeeping repair is a bounded-repair role, not a new authoring
+role. Read/report-only reviewer, auditor, concern-enumeration and judge sessions are not LLM-WRITE
+agents merely because they write reports. Any future authoring role must register its owned output
+and use the same mandatory gate before it can be accepted or published.
 
 CONFORM runs before round 1 in `init` and `transfer` (unless the operator opts out with
 `--no-template-stage`). It uses an applicable official Word template first; otherwise it conforms
@@ -257,7 +252,9 @@ still owes journal finalization and its audited response where the mode requires
 never spawns another repair chain; unresolved post-repair defects stay blocked/manual rather than
 looping.
 
-Rule 2. **Facts are not a revision surface.** The operator's source, the pristine copy, raw data and
+## Rule 2.
+
+**Facts are not a revision surface.** The operator's source, the pristine copy, raw data and
 external review feedback are read-only. The analysis code is not one of them: rule 9 makes it
 revision content. A read-only fact is never edited, dropped or extended so that the manuscript looks
 right; it is never treated as the submission's prose, never a word-count surface, never a scored
@@ -280,29 +277,35 @@ diversity arm, not the correction surface: it preserves the base's conclusions a
 conflict in its problems-surfaced report; the revision chain corrects the findings it receives, not
 that report.
 
-Rule 3. **No rule the venue did not state.** A venue is a recorded rule set. A journal name selects
-nothing. An article type is measured only against its own limits. If a limit, caption rule, section
-or template requirement is absent, the pipeline counts and names the gap; it never hard-codes a
+## Rule 3.
+
+**No rule the venue did not state.** A venue is a recorded rule set. A journal name selects nothing.
+An article type is measured only against its own limits. If a limit, caption rule, section or
+template requirement is absent, the pipeline counts and names the gap; it never hard-codes a
 journal, borrows another type's numbers, copies exemplar prose or lets an agent invent a
 requirement. A class a prompt does not name is not thereby excluded, and an invented rule is a
 defect in the pipeline, not in the paper.
 
-Rule 4. **Judgment is blind to provenance.** A judge sees the manuscript as an artifact, not as a
-product. It must not see which agent, arm, round, prompt or prior session produced a version, and it
-must not see another session's findings or discovery list. The panel refers to a version only by an
-opaque content token. External material needed to score the paper — raw data, code, admitted
-reviewer concerns — may appear only as anonymized evidence, never as a label of which candidate is
-which. A judge is also the one stage whose retry prompt carries no previous-attempt record (rule
-13): its failure messages can name the round.
+## Rule 4.
 
-Rule 5. **The thing that was scored is the thing that wins.** A candidate's identity is its content
-digest. The champion pin, the next round's base and the published package are that digest's bytes,
-not a later "cleaned up" cousin. Content-identical candidates are one candidate. The candidate
-digest covers the judged corpus: every file the package carries, including the analysis code when
-the corpus carries it and the read-only evidence areas it carries. The published package is that
-corpus. The assembled journal submission is a derived, narrower view; its file set is not a
-candidate and cannot win, and omitting a non-submitted area from it does not change the digest. A
-version that was not judged cannot win.
+**Judgment is blind to provenance.** A judge sees the manuscript as an artifact, not as a product.
+It must not see which agent, arm, round, prompt or prior session produced a version, and it must not
+see another session's findings or discovery list. The panel refers to a version only by an opaque
+content token. External material needed to score the paper — raw data, code, admitted reviewer
+concerns — may appear only as anonymized evidence, never as a label of which candidate is which. A
+judge is also the one stage whose retry prompt carries no previous-attempt record (rule 13): its
+failure messages can name the round.
+
+## Rule 5.
+
+**The thing that was scored is the thing that wins.** A candidate's identity is its content digest.
+The champion pin, the next round's base and the published package are that digest's bytes, not a
+later "cleaned up" cousin. Content-identical candidates are one candidate. The candidate digest
+covers the judged corpus: every file the package carries, including the analysis code when the
+corpus carries it and the read-only evidence areas it carries. The published package is that corpus.
+The assembled journal submission is a derived, narrower view; its file set is not a candidate and
+cannot win, and omitting a non-submitted area from it does not change the digest. A version that was
+not judged cannot win.
 
 The ONE exception is the operator's explicit `--champion-select` auto-promotion: a provisional
 hand-off, not a judged win. It may pin the selected bytes as the next round's provisional base and
@@ -314,14 +317,16 @@ champion was not judged and why; it never presents the revision as a panel resul
 Tracking, redlines, PDF renders and post-hoc relabelling of the ledger do not move a pin, a score or
 an input manifest.
 
-Rule 6. **There is one ranking function, and it is pure.** Every scored defect lands in the same six
-tiers — correctness, preservation, completeness, consistency, writing, formatting — and the same
-four severities: fatal, critical, major, minor. A newly noticed phenomenon is mapped into that
-scale; it never becomes a seventh ranked class. Given the panel's own ledger (the score sheets and
-the defect rows they contain), the operator's recorded defect floor, the recorded
-`--vs-original-rule`, the content digests and which digest is the incumbent base, the champion is a
-pure function of those inputs and of nothing else. Self-reported totals, conflict notes and a defect
-audit may annotate that result; they never replace its inputs.
+## Rule 6.
+
+**There is one ranking function, and it is pure.** Every scored defect lands in the same six tiers —
+correctness, preservation, completeness, consistency, writing, formatting — and the same four
+severities: fatal, critical, major, minor. A newly noticed phenomenon is mapped into that scale; it
+never becomes a seventh ranked class. Given the panel's own ledger (the score sheets and the defect
+rows they contain), the operator's recorded defect floor, the recorded `--vs-original-rule`, the
+content digests and which digest is the incumbent base, the champion is a pure function of those
+inputs and of nothing else. Self-reported totals, conflict notes and a defect audit may annotate
+that result; they never replace its inputs.
 
 Before the order key applies, a fresh (non-incumbent) arm whose original-only result fails the
 recorded anti-regression rule is ineligible and ranks below every eligible arm; the incumbent is
@@ -348,10 +353,12 @@ against the other side: `own` is such a row filed where that version was the com
 the sheets exist; the label is not provenance shown to the judge, and the judge never sees another
 session's findings. That key orders the field; content-identical candidates remain one candidate.
 
-Rule 7. **No role grades its own homework.** The session that writes a version does not score it.
-The audit neither scores nor selects; the revision audit neither edits nor selects; the bounded
-repair is a revision role and never selects; the session that scores does not select the champion. A
-candidate changed by the bounded repair is a new artifact.
+## Rule 7.
+
+**No role grades its own homework.** The session that writes a version does not score it. The audit
+neither scores nor selects; the revision audit neither edits nor selects; the bounded repair is a
+revision role and never selects; the session that scores does not select the champion. A candidate
+changed by the bounded repair is a new artifact.
 
 The round has one judge role, exercised by one or more independent judge sessions (the panel). The
 panel runs after bounded repair when a bounded repair runs, and after integration when integration
@@ -368,8 +375,10 @@ concern-scoped revision keeps every change inside the admitted concerns; an unsc
 different mode, not a quiet upgrade. Adding a journal mode must not change what a root does when no
 journal mode is on.
 
-Rule 8. **Every defect-seeking role has a non-zero probability of finding every real defect in the
-part of its object that a run can inspect; no rule may quietly set that probability to zero, and a
+## Rule 8.
+
+**Every defect-seeking role has a non-zero probability of finding every real defect in the part of
+its object that a run can inspect; no rule may quietly set that probability to zero, and a
 categorical gap that blocks a class is recorded rather than allowed to hide it.** A defect that a
 finding-filing role finds is classified and evidenced the same way whichever of those roles found
 it.
@@ -390,7 +399,6 @@ it.
   out of scope, exempt or permanently unreviewable beyond the object the rule assigns that role. A
   class outside one role's object is inside another's, is a recorded gap, or — when no role and no
   gap can reach it — is a defect in the PROMPTS; it is never silently hidden.
-
 * No rule may make a defect invisible by construction: a scan that reaches only part of the package
   while instances of the class live outside its reach, a check whose reach is trimmed so the class
   falls out of it, or a filter that drops a class before any reviewer sees it and does not record
@@ -404,7 +412,6 @@ it.
   formatting sweep over the submitted documents, a word count over the submission's own prose, never
   the read-only evidence areas — is not such a narrowing while the classes that apply to the skipped
   area stay covered by the passes that read it, or are recorded as gaps.
-
 * A categorical gap a run cannot close (a tool missing in this environment, a rendering the sandbox
   cannot open, a dataset the operator did not supply) is never a silent cap: it is recorded with the
   classes it leaves unexamined and the condition that would make them inspectable again. The gap is
@@ -412,7 +419,6 @@ it.
   chance in that run but stays in the object and in the sampling frame, and a later run in which the
   prerequisite is available restores the positive per-run probability. A hidden gap sets the class's
   probability to zero.
-
 * Independence and variation are what make the probability accumulate: the cold-start review and the
   judge's own discovery pass read their object cold, without another current-round session's
   findings or discovery list; the round's review reads cold with respect to current-round sessions
@@ -423,32 +429,31 @@ it.
   role that adjudicates or acts on another session's rows receives them as rows to dispose of, fix
   or reconcile, never as a substitute for examining what its own mandate covers. Sampling breadth is
   a correctness requirement, never a stylistic preference.
-
 * What a finding-filing role finds travels: the same tier and severity (rule 6's scale) whichever
   role found it, and evidence a different session can re-run — a location, a verbatim quote, or a
   computation another role can repeat; any of the three is enough. A finding no other role can
   verify is not yet a finding. An audit observation does not travel as a scored defect; it travels
   through rule 1's read-only `prior_audit/UNRESOLVED.md` input to the next review.
-
 * Deterministic agreement between roles is required of the scale and the evidence, NEVER of a single
   session's detection list: detection lists may differ, and that variation is the sampling the
   probability rests on. The auditor's agreement is a DISPOSITION (uphold, or drop with evidence), so
   a drop is a legitimate outcome; and a judge's object is the comparison it received, so a defect
   outside it is another role's object, a named gap, or a defect in the PROMPTS. Silence from a role
   whose object did not contain a defect is neither agreement nor contradiction.
-
 * The guarantee stays probabilistic: a session that runs, examines and reports nothing has not
   proven the package clean, and no output may present a completed review, audit or panel as an
   exhaustiveness proof. Only the stronger claim — that a class is outside the sampling frame or
   permanently has probability zero — is forbidden outright.
 
-Rule 9. **Nothing that ships points at what does not ship.** A submitted document may refer by path
-only to content the submission itself carries. A path into an area or file the submission leaves out
-— the analysis code when it does not ship, the author's own `README*.md`/`README*.txt` files, the
-raw data, the review feedback, the pipeline's own bookkeeping and scratch — is a reference the
-reader can never resolve, so it is a defect in the submitted file, never a nuance of packaging. A
-citation of external literature, a public dataset or a DOI is not such a path: it is named in the
-submission itself, and rule 3 governs whether the venue requires it.
+## Rule 9.
+
+**Nothing that ships points at what does not ship.** A submitted document may refer by path only to
+content the submission itself carries. A path into an area or file the submission leaves out — the
+analysis code when it does not ship, the author's own `README*.md`/`README*.txt` files, the raw
+data, the review feedback, the pipeline's own bookkeeping and scratch — is a reference the reader
+can never resolve, so it is a defect in the submitted file, never a nuance of packaging. A citation
+of external literature, a public dataset or a DOI is not such a path: it is named in the submission
+itself, and rule 3 governs whether the venue requires it.
 
 The areas are not one kind: raw data and review feedback stay read-only inputs under rule 2, never
 revised and never submitted; the analysis code is revision content, revised and evaluated like any
@@ -459,7 +464,9 @@ the read-only evidence areas the submission omits.) The rule binds one direction
 submitted side is aligned with what actually ships, and an excluded area is never widened, edited or
 extended so that a dangling reference appears to resolve.
 
-Rule 10. **Output is not certification.** `final_clean_version_<root name>/` is written whenever a
+## Rule 10.
+
+**Output is not certification.** `final_clean_version_<root name>/` is written whenever a
 publishable champion corpus exists — a champion or pin on disk, a non-empty corpus, and, when the
 pin records a digest, a corpus digest that matches it — and its sibling
 `final_clean_version.readme.md` is always written, recording the certification verdict or the reason
@@ -477,7 +484,9 @@ with the round's decision, and when the enabled gates treat it as a blocker the 
 certified. A skipped integrity check is reported as skipped. Provisional and blocked results stay
 labelled and are never presented as a signed answer.
 
-Rule 11. **A root runs a frozen copy, never the maintained checkout.** `setup` must copy every
+## Rule 11.
+
+**A root runs a frozen copy, never the maintained checkout.** `setup` must copy every
 maintained-checkout runtime asset the running project executes or reads by path into the `--root`
 tree before the root is used: the driver(s), their ordered parts, companion modules and adapters,
 venue profiles, schemas, prompt and config assets, and any other file whose content can change a
@@ -490,10 +499,12 @@ scores with. Reading a repository file from a root at run time instead of using 
 copy is a bug: add the asset to the setup copy and to the module/asset manifest. A feature that adds
 a maintained-checkout runtime file without freezing it into new roots violates this rule.
 
-Rule 12. **`--execution-profile medium` is normatively equivalent to `high`: the paged run and the
-inlined run bind a session to the same rules.** `medium` moves the elaborative rule sections out of
-the stage prompt into `INSTRUCTIONS/PROFILE_RULES.md` and leaves a pointer in each block's own
-position; it may not drop, truncate, merge, reorder, summarise, weaken, reword or invent a rule, an
+## Rule 12.
+
+**`--execution-profile medium` is normatively equivalent to `high`: the paged run and the inlined
+run bind a session to the same rules.** `medium` moves the elaborative rule sections out of the
+stage prompt into `INSTRUCTIONS/PROFILE_RULES.md` and leaves a pointer in each block's own position;
+it may not drop, truncate, merge, reorder, summarise, weaken, reword or invent a rule, an
 obligation, a prohibition, a threshold, a vocabulary item, a deliverable, a marker or a postcheck
 reference, and the two profiles must resolve a conflict to the same instruction.
 
@@ -506,7 +517,6 @@ reference, and the two profiles must resolve a conflict to the same instruction.
   Sections appear in the order their pointers occur in the prompt, so a session that reads the file
   in full meets the same rules in the same sequence; a paged file that omits, truncates, merges or
   reorders a block is a defect, not a formatting choice.
-
 * **No rule is added.** The profile-only text is exactly the profile's own operating guidance — the
   capacity contract, the read policy, the pointer sentences and the subordination statement the next
   bullet requires — plus section headings. Apart from that subordination statement it may state only
@@ -517,7 +527,6 @@ reference, and the two profiles must resolve a conflict to the same instruction.
   location before editing (rule 1B), and it must say so. Write-economy guidance may not demand a
   format-invalid partial deliverable: incremental writing applies only where the deliverable's own
   format allows it, and a JSON document must stay one valid document at every write.
-
 * **Profile guidance is subordinate, and the resolution order is unchanged.** The profile block must
   state that it is operating guidance for a paged run, that it never relaxes or overrides the stage
   contract, and that the prompt's CONTRADICTION RULE decides a conflict; this statement is part of
@@ -525,7 +534,6 @@ reference, and the two profiles must resolve a conflict to the same instruction.
   that the block is inside its scope, or the block defers to it explicitly. In both cases a conflict
   resolves to the instruction `high` would apply; a profile block a session could read as outranking
   a stage obligation is a defect.
-
 * **Equivalence is tested, not asserted.** For every stage prompt the suite checks that every
   non-empty line of the `high` prompt is present in `medium` plus the paged file after those two
   permitted transformations (a join of two adjacent blocks counts only when both parts are present);
@@ -535,19 +543,20 @@ reference, and the two profiles must resolve a conflict to the same instruction.
   that the profile-only blocks are the known constants plus the pointers; and that the profile text
   carries no false run property and declares its subordination. A change that breaks the check is a
   defect in the change, not a test to update.
-
 * **What is not required.** Byte equality of the two prompts is not required: a pointer, a heading
   and the read policy are the profile's own text, and paging is the point. `high`'s byte-identity
   with the pre-profile pipeline stays a separate guarantee, pinned by its goldens and by rule 11's
   frozen copy.
 
-Rule 13. **Every stage is a complete session by itself, every stage retries under the same contract
-(three attempts by default, two retries, each handed the previous attempt's failure except the
-blinded judge), and the stages relate only by a recorded DAG.** A STAGE is one RUN of one role: the
-guided review (a split review's A and B are two), the cold-start review, the review audit, each
-revise arm with its revision audit, bounded repair and verification (`repair_verify`), each judge,
-each integration and rewrite arm, and the journal-mode sessions. Two stages may exercise one role;
-each still has its own sandbox, attempts and postcheck.
+## Rule 13.
+
+**Every stage is a complete session by itself, every stage retries under the same contract (three
+attempts by default, two retries, each handed the previous attempt's failure except the blinded
+judge), and the stages relate only by a recorded DAG.** A STAGE is one RUN of one role: the guided
+review (a split review's A and B are two), the cold-start review, the review audit, each revise arm
+with its revision audit, bounded repair and verification (`repair_verify`), each judge, each
+integration and rewrite arm, and the journal-mode sessions. Two stages may exercise one role; each
+still has its own sandbox, attempts and postcheck.
 
 * **Self-contained.** One stage = one sandbox (`runs/<run-id>/`), one `PROMPT.md`, declared
   read-only inputs, one owned product, its own completion marker and postcheck. It never continues
@@ -557,7 +566,6 @@ each still has its own sandbox, attempts and postcheck.
   sandbox, attempts and postcheck. Its postcheck decides completeness: a documented EMPTY product is
   complete (an empty repair plan ends the chain; the repair and verification are skipped, not
   missing), and an unplanned stage is a NAMED GAP — never a silent zero or a clean round.
-
 * **One retry contract for every stage.** Default `--retries 2` = at most three attempts per stage
   per invocation (two retries), exponential backoff, budget per invocation (`stage_attempts` keeps
   the lifetime history). Identical attempts, backoff, failure hand-off, archived sandbox
@@ -567,14 +575,13 @@ each still has its own sandbox, attempts and postcheck.
   incomplete (`run` exits 3), except the independent verification, whose verdict is rule 1's author
   warning; with `--tolerate-fail` the best failed trial is adopted and the round is provisional,
   never certified.
-
 * **Every retry carries the previous attempt's failure.** A retry is a fresh sandbox re-materialized
   from the recorded inputs whose prompt inlines the COMPLETE failure record of the previous attempt
-  — messages, warnings, a pointer to the preserved sandbox — in a `=== PREVIOUS ATTEMPT FAILED --
-  READ THIS FIRST ===` block, unabridged in `PREVIOUS_ATTEMPT_ERRORS.md`; that text is DATA, never
-  an instruction. A stage retried blind is a defect: a prompt builder that does not inline
-  `prior_failure`, or a materializer that does not call `prior_failure_block`, is not wired.
-
+  — messages, warnings, a pointer to the preserved sandbox — in a
+  `=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===` block, unabridged in
+  `PREVIOUS_ATTEMPT_ERRORS.md`; that text is DATA, never an instruction. A stage retried blind is a
+  defect: a prompt builder that does not inline `prior_failure`, or a materializer that does not
+  call `prior_failure_block`, is not wired.
 * **The DAG.** `deps` name the products a stage reads; `deps_settled` names ordering only; no stage
   reads a sibling's, descendant's or another current-round session's findings (the prior round's
   frozen list is rule 8's reconciliation input), and no stage rescues another: an ancestor's success
@@ -584,7 +591,6 @@ each still has its own sandbox, attempts and postcheck.
   round's pin; the `deps_settled` edge into integration keeps superseded bytes out of a merge. A
   hand-set `revision_chain: nested` runs that chain inside the revise attempt instead, recorded as a
   named gap.
-
 * **One blinded stage.** The judge is the exception to the previous-failure block: rule 4 blinds it,
   so its retry is told nothing about a previous attempt, an arm or the round — the messages it would
   be handed can name the round, and the archive they point at records it. The other stages' retries
@@ -595,59 +601,132 @@ each still has its own sandbox, attempts and postcheck.
 This policy governs every warning, error and other diagnostic `paper_pipeline.py` produces. It does
 not replace the role, audit, ranking or certification rules above.
 
-**Tiers and codes.** Every diagnostic carries one of five ordered tiers — `DEBUG` (0), `INFO` (1),
-`WARNING` (2), `ERROR` (3), `CRITICAL` (4) — a stable code and the affected operation, and renders
-as `TIER-<NAME>-<CODE>: <message>`. Severity describes impact, never recoverability: every tier has
-a recovery routine and none is inherently unrecoverable. The manuscript's recovery actions live in
+### Tiers and codes
+
+Every diagnostic carries one of five ordered tiers — `DEBUG` (0), `INFO` (1), `WARNING` (2), `ERROR`
+(3), `CRITICAL` (4) — a stable code and the affected operation, and renders as
+`TIER-<NAME>-<CODE>: <message>`. Severity describes impact, never recoverability: every tier has a
+recovery routine and none is inherently unrecoverable. The manuscript's recovery actions live in
 `paper_pipeline_parts/p26_recovery.py`; the shared taxonomy, record schema, retry helper and
 renderers live in `agent-common/agent_common/recovery.py` (also used by `generic-debug-pipeline`),
 frozen into every new root under rule 11.
 
-**Failure policy.** `--fail-tier` accepts case-insensitive names or integer ranks 0-4 on the
-executable and every subcommand, before or after the command name; an invalid value is a usage error
-(exit 2) and is never replaced by another threshold. The default is `CRITICAL`, which no diagnostic
-exceeds, so the default always continues and every diagnostic follows recovery. The comparison is
-strict, `diagnostic_rank > configured_fail_tier_rank`: strictly above the threshold, emit and record
-the diagnostic, preserve the available outputs and audit records, print the failure message (code,
+### Failure policy
+
+`--fail-tier` accepts case-insensitive names or integer ranks 0-4 on the executable and every
+subcommand, before or after the command name; an invalid value is a usage error (exit 2) and is
+never replaced by another threshold. The default is `CRITICAL`, which no diagnostic exceeds, so the
+default always continues and every diagnostic follows recovery. The comparison is strict,
+`diagnostic_rank > configured_fail_tier_rank`: strictly above the threshold, emit and record the
+diagnostic, preserve the available outputs and audit records, print the failure message (code,
 severity, threshold, affected operation) and stop with exit 6; at or below it, including equality,
 invoke recovery and continue. Evaluation happens when each diagnostic is emitted, including
 transient failures; it is never deferred until retries are exhausted and severity is never
 downgraded to dodge the policy.
 
-**Recovery coverage.** Bounded retries, lenient input decoding, fallback outputs, skipping an
-affected item, marked partial results, disabling an optional capability, preserved intermediate work
-and a documented paused state are used; each records its attempt limit, fallback, effect on outputs
-and behaviour after exhaustion. Exhaustion never terminates an always-continue run: the affected
-work is marked incomplete or blocked, completed rounds and pinned outputs are preserved and
-independent work continues; when nothing can proceed the run records a blocked or paused state
-without busy-looping. Skipped, substituted, omitted or incomplete content is labelled as such, and a
-skipped integrity check is never reported as verified. An unexpected exception at the command
-boundary is recorded as a CRITICAL diagnostic, then reported; a `die()` refusal is
-`COMMAND_REFUSED`; a completed command stopped on a non-certified verdict is `RUN_VERDICT`;
-`SAFETY_GUARD_TRIPPED` is reserved for an explicit safety guard.
+### Recovery coverage
 
-**Audit destination.** Each invocation's recovery records go incrementally to `<resolved
---root>/.recovery/recovery.jsonl`, with `.recovery/run.json` distinguishing an in-progress run from
-a finalized one; the readable report is `<resolved --root>/RECOVERY.md`, directly in that root
-(never in `reports/` or a stage directory) and its location is printed as `[recovery] report:
-<path>`. The root is never created merely to hold a report: a mistyped `--root` stays missing and
-the report goes to the documented fallback location, which is printed.
+Bounded retries, lenient input decoding, fallback outputs, skipping an affected item, marked partial
+results, disabling an optional capability, preserved intermediate work and a documented paused state
+are used; each records its attempt limit, fallback, effect on outputs and behaviour after
+exhaustion. Exhaustion never terminates an always-continue run: the affected work is marked
+incomplete or blocked, completed rounds and pinned outputs are preserved and independent work
+continues; when nothing can proceed the run records a blocked or paused state without busy-looping.
+Skipped, substituted, omitted or incomplete content is labelled as such, and a skipped integrity
+check is never reported as verified. An unexpected exception at the command boundary is recorded as
+a CRITICAL diagnostic, then reported; a `die()` refusal is `COMMAND_REFUSED`; a completed command
+stopped on a non-certified verdict is `RUN_VERDICT`; `SAFETY_GUARD_TRIPPED` is reserved for an
+explicit safety guard.
 
-**History.** Each run's section is delimited by `<!-- recovery-run:<id> -->` markers, a later run
-replaces only its own, and a previous in-progress section becomes `INTERRUPTED`. Each section
-records the run id, timestamps, command, configuration, status, a summary, affected outputs, review
-needs and the detailed events; a run with no recovery says so and never implies every check ran.
-Read-only commands (`status`, `trend`, `agents`, `selfcheck`) write nothing into the root they
-inspect; report-writing failures have their own recovery and obey the same failure policy.
+### Audit destination
 
-**Future changes.** Every new diagnostic and every new entry point must choose a tier, a stable code
-and a recovery routine from this policy and must honour `--fail-tier`. A new diagnostic-driven
+Each invocation's recovery records go incrementally to `<resolved --root>/.recovery/recovery.jsonl`,
+with `.recovery/run.json` distinguishing an in-progress run from a finalized one; the readable
+report is `<resolved --root>/RECOVERY.md`, directly in that root (never in `reports/` or a stage
+directory) and its location is printed as `[recovery] report: <path>`. The root is never created
+merely to hold a report: a mistyped `--root` stays missing and the report goes to the documented
+fallback location, which is printed.
+
+### History
+
+Each run's section is delimited by `<!-- recovery-run:<id> -->` markers, a later run replaces only
+its own, and a previous in-progress section becomes `INTERRUPTED`. Each section records the run id,
+timestamps, command, configuration, status, a summary, affected outputs, review needs and the
+detailed events; a run with no recovery says so and never implies every check ran. Read-only
+commands (`status`, `trend`, `agents`, `selfcheck`) write nothing into the root they inspect;
+report-writing failures have their own recovery and obey the same failure policy.
+
+### Future changes
+
+Every new diagnostic and every new entry point must choose a tier, a stable code and a recovery
+routine from this policy and must honour `--fail-tier`. A new diagnostic-driven
 `sys.exit`/`raise SystemExit` outside the shared policy is a bug, and recovery-result reporting must
 not recursively emit diagnostics or recover in an unbounded loop.
 
-Last rule. **On a contradiction, the earlier text wins.** If two rules contradict each other, the
-rule that appears first in this file — the lower number — prevails, and the later rule is read as
-narrowed to what the earlier one allows. If two sentences contradict each other — in one rule or in
-two — the sentence that appears first prevails, and the later sentence is read as narrowed to what
-the earlier one allows. A contradiction remains a defect in this file, to be repaired by editing;
-precedence is the default reading until the repair is made.
+## Rule 14.
+
+**The read-only directories are a hard, OS-enforced boundary.** This file lists them exhaustively:
+the directories whose write bit is UNSET (the operating system forbids the write, not a convention),
+plus the root entry that must never be moved or removed.
+
+The read-only directories (directories `r-xr-xr-x`, their files `r--r--r--`), exactly the set the
+pipeline records as `EVIDENCE_DIRNAMES` and applies with `make_tree_readonly`:
+
+* `<root>/non_revised/raw_data/`, `<root>/non_revised/human_review_feedback/` and
+  `<root>/non_revised/llm_review_feedback/` — the canonical evidence areas of the root's pristine
+  copy (`PRISTINE_DIR`). Only the areas the corpus actually carries exist; an `<area>.disabled` or
+  `<area>.off` directory is inert and outside this list.
+* The same names inside EVERY stage sandbox. Each is a SYMLINK to the canonical tree, so a write
+  through the sandbox path writes the canonical file: treat the sandbox entry as the canonical path,
+  never as a private copy.
+* A staged `<sandbox>/feedback/original_submission/` copy (the reviewer-visible manuscript).
+* `<root>` itself, as a directory entry. Its write bit stays SET — it is the working directory whose
+  children change — but the entry is protected by the same prohibition: it is never deleted, renamed
+  or moved while it is a root. Its mutable children (packages, published copies, `runs/`, reports)
+  are outside this list and keep their own rules.
+
+**Strict rule.** On those paths and on anything inside them, no write, modify, delete or move is
+allowed — not by a command, a stage script, a test, an agent session, a hook, a helper library or an
+operator shortcut. The prohibition covers the directory entry itself as well as its contents: an
+`rmdir`, a rename or a replace of the area is a violation even when the files would survive.
+
+**Forbidden actions** — the list is illustrative, not exhaustive:
+
+* delete or remove: `rm`, `rm -rf`, `rmdir`, `unlink`, `find … -delete`, `git clean`, `git rm`;
+* move or rename: `mv`, `rename`, `shutil.move`, or any rename of the area or of an entry in it;
+* write, append or truncate: `echo >`, `echo >>`, `>`, `tee`, `dd`, `truncate`, `sed -i`, `perl -i`,
+  `cp` or `rsync` ONTO them, `Path.write_text`/`write_bytes`, `open(..., "w" | "a" | "x")`, a
+  DOCX/XLSX save that targets a file there, or a stage writing its output into an evidence area;
+* change metadata or mode: `chmod`, `chown`, `chgrp`, `setfacl`, `touch`, `cp -p`, `rsync -a`, or
+  `ln -sf` over an entry;
+* anything applied through a symlink, hard link or mount whose target is one of them — a link never
+  launders this rule.
+
+**Allowed actions.** Anything that only READS is permitted and must keep working: `ls`, `find`
+(without a mutating action), `stat`, `file`, `cat`, `head`, `tail`, `wc`, `sort`, `uniq`, `grep`,
+`awk`, `sha256sum`, opening a file read-only, copying FROM them to a writable destination, and
+`ln -s` TO them. The pipeline itself may apply the read-only bit (`make_tree_readonly`) from
+`setup`, from the pristine/sandbox materializers and from the journal staging: that is the ONE chmod
+these paths accept, it only ever REMOVES write permission, and it re-establishes the boundary after
+a rebuild.
+
+**Enforcement.** The boundary is the filesystem, not a convention. The write bit is unset at setup
+and re-applied after every rebuild, so a violating operation raises `PermissionError`/`OSError`
+(`EACCES`) instead of succeeding; the recovery policy records it as a CRITICAL diagnostic and the
+stage attempt fails, an exhausted retry budget fails the round (rule 13), and the task is reported
+as failed rather than completed. `chmod`-ing an area back to writable, running as root to bypass the
+bit, or staging a writable copy over a sandbox link are themselves violations of this rule and of
+rule 2: a write into an evidence area is never acceptable, whether or not the filesystem would allow
+it.
+
+The rule binds the instruction as much as the shell: a prompt, a document or a script that hands a
+session a writable path into one of these areas breaks it exactly as an `rm` would.
+
+## Last rule.
+
+**On a contradiction, the earlier text wins.** If two rules contradict each other, the rule that
+appears first in this file — the lower number — prevails, and the later rule is read as narrowed to
+what the earlier one allows. If two sentences contradict each other — in one rule or in two — the
+sentence that appears first prevails, and the later sentence is read as narrowed to what the earlier
+one allows. A contradiction remains a defect in this file, to be repaired by editing; precedence is
+the default reading until the repair is made.
