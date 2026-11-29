@@ -5,6 +5,19 @@ workflows. This guide and the linked policy files are binding on code, commands,
 stage prompts, tests, documentation, and operator-facing behavior. A violation
 of any rule is a bug. Amend the relevant policy before introducing an exception.
 
+## Default CLI behavior and explicit overrides
+
+The rules in this guide and its linked policies govern `paper_pipeline.py`
+with its default command-line options and parameter values. An operator who
+explicitly selects a supported non-default value deliberately overrides the
+corresponding default behavior for that run. For example, `--retries 10`
+allows up to eleven attempts per stage per invocation, including the initial
+attempt. The default of `--retries 2` in
+[Rule 13](docs/agent-policy/runtime-and-profiles.md#rule-13) allows up to three.
+
+The remaining rules stay binding, including any reporting, verification, or
+certification requirements for the chosen override.
+
 ## Read before changing a subsystem
 
 Read every policy file relevant to the change, including the dependencies it
