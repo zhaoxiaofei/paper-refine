@@ -595,8 +595,23 @@ done
 # [mcp_servers.<name>] table, so it is only run when the entry is missing or
 # points somewhere else: a correct entry keeps whatever else the operator set
 # on it (approval policy, timeouts).
-codex_mcp_state() {
-    CODEX_HOME="$codex_home" codex mcp list --json | "$node_bin" -e '
+#
+# Codex resolves a workspace "cloud config bundle" from chatgpt.com while it
+# loads its configuration and waits up to 20 s for it. Behind a proxy that
+# cannot carry that request the wait expires and EVERY codex subcommand exits 1
+# with `failed to load configuration`, which made the read-back below look
+# `unreadable` and aborted the install. No call in this section needs the
+# network, so they all run with every proxy variable cleared.
+codex_cli() {
+    (
+        unset http_proxy https_proxy all_proxy ftp_proxy
+        unset HTTP_PROXY HTTPS_PROXY ALL_PROXY FTP_PROXY
+        CODEX_HOME="$codex_home" codex "$@"
+    )
+}
+
+codex_mcp_state_json() {
+    codex_cli mcp list --json | "$node_bin" -e '
         const chunks = [];
         process.stdin.on("data", (chunk) => chunks.push(
             Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
@@ -624,6 +639,68 @@ codex_mcp_state() {
             console.log(ok ? "ok" : "stale");
         });
     ' "$1" "$2" "$3"
+}
+
+# When the CLI cannot answer, the file it writes is the same evidence: the row
+# it was asked about is a table in $codex_home/config.toml. Only a state this
+# parser can actually decide is returned; anything else stays `unreadable` and
+# keeps the loud failure the caller already has.
+codex_mcp_state_toml() {
+    local config="$codex_home/config.toml"
+    [ -f "$config" ] || { printf 'unreadable\n'; return 0; }
+    "$node_bin" -e '
+        const fs = require("fs");
+        const [file, name, command, script] = process.argv.slice(1);
+        const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+        const header = "[mcp_servers." + name + "]";
+        let start = -1;
+        for (let i = 0; i < lines.length; i += 1) {
+            if (lines[i].trim() === header) { start = i; break; }
+        }
+        if (start < 0) { console.log("missing"); process.exit(0); }
+        const fields = {};
+        for (let i = start + 1; i < lines.length; i += 1) {
+            const line = lines[i].trim();
+            if (line.startsWith("[")) break;
+            const eq = line.indexOf("=");
+            if (eq < 0) continue;
+            const key = line.slice(0, eq).trim();
+            let value = line.slice(eq + 1).trim();
+            if (value.startsWith("[")) {
+                for (;;) {
+                    const open = (value.match(/\[/g) || []).length;
+                    const close = (value.match(/\]/g) || []).length;
+                    if (open <= close || i + 1 >= lines.length) break;
+                    i += 1;
+                    value += " " + lines[i].trim();
+                }
+            }
+            try { fields[key] = JSON.parse(value); } catch { fields[key] = undefined; }
+        }
+        if (fields.command === undefined) { console.log("unreadable"); process.exit(0); }
+        const args = fields.args;
+        const ok = fields.command === command && Array.isArray(args)
+            && args.length === 1 && args[0] === script;
+        console.log(ok ? "ok" : "stale");
+    ' "$config" "$1" "$2" "$3"
+}
+
+codex_mcp_state() {
+    local state
+    state=$(codex_mcp_state_json "$1" "$2" "$3" || printf 'unreadable\n')
+    case "$state" in
+        ok|missing|stale) printf '%s\n' "$state" ;;
+        *)
+            state=$(codex_mcp_state_toml "$1" "$2" "$3" || printf 'unreadable\n')
+            case "$state" in
+                ok|missing|stale)
+                    echo "warning: codex mcp list returned no usable JSON; read $1 from $codex_home/config.toml instead" >&2
+                    printf '%s\n' "$state"
+                    ;;
+                *) printf 'unreadable\n' ;;
+            esac
+            ;;
+    esac
 }
 
 if [ "$codex_enabled" = 1 ]; then
@@ -670,7 +747,7 @@ if [ "$codex_enabled" = 1 ]; then
                 ;;
             missing)
                 backup_codex_config
-                CODEX_HOME="$codex_home" codex mcp add "$name" -- "$command" "$script"
+                codex_cli mcp add "$name" -- "$command" "$script"
                 echo "registered codex MCP server: $name -> $script"
                 ;;
             stale)
@@ -678,8 +755,8 @@ if [ "$codex_enabled" = 1 ]; then
                 # install location (the bridge that used to live under
                 # $CODEX_HOME/mcp-tools): replace the entry.
                 backup_codex_config
-                CODEX_HOME="$codex_home" codex mcp remove "$name" >/dev/null
-                if ! CODEX_HOME="$codex_home" codex mcp add "$name" -- "$command" "$script"; then
+                codex_cli mcp remove "$name" >/dev/null
+                if ! codex_cli mcp add "$name" -- "$command" "$script"; then
                     # The old row was removed before its replacement was added:
                     # restore the pre-change config instead of leaving the
                     # operator without a working entry (F124).
