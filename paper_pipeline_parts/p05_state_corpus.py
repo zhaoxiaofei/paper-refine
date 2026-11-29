@@ -4584,18 +4584,28 @@ def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
         record["moved_to"] = str(dest.resolve().relative_to(root))
         try:
             sb.rename(dest)
-        except OSError:
+        except OSError as exc:
             # Copy the TREE, not the files its links point at: the default
             # symlinks=False materialized every link (legitimate evidence areas
             # and agent-planted links alike) as its target (F065). Remove a
             # PARTIAL destination on failure: a tree with no record.json was
             # later scored as an unknown archive (F115).
+            #
+            # A rename that fails (a mount point inside the tree, a filesystem
+            # boundary) is NOT a licence to DELETE the attempt: nothing inside a
+            # sandbox is ever removed. The tree is copied so the archive exists,
+            # the original is left INTACT, and the caller refuses the retry
+            # rather than building over an attempt it could not archive.
             try:
                 shutil.copytree(sb, dest, symlinks=True)
             except OSError:
                 rmtree_force(dest, ignore_errors=True)
                 raise
-            rmtree_force(sb, ignore_errors=True)
+            write_json_atomic(dest / "record.json", record)
+            raise OSError(
+                f"could not rename the sandbox to {dest} ({exc}); the attempt was COPIED "
+                f"there and the original {sb} was left intact -- nothing inside a "
+                f"sandbox is deleted") from exc
         write_json_atomic(dest / "record.json", record)
     if entry is not None:
         entry["archived"] = True
@@ -7114,6 +7124,11 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
                     author_to_complete=author_to_complete_mode_of(ctx),
                     venue_norm=venue_norm_for(ctx),
                     execution_profile=execution_profile_of(ctx)))
+            # NO previous-attempt block for a judge, even on a retry: rule 4
+            # blinds the panel, and the failure messages it would be handed can
+            # name the round and point at an archive whose record.json carries
+            # it. A rejected sheet is re-derived from the contract, not from a
+            # description of the last attempt.
             # One timestamp for the WHOLE judge sandbox (views, prompt and the
             # public tool alike): a listing must not be able to order the
             # session's own files, and the "whole wave is equalized" guarantee
@@ -7308,6 +7323,11 @@ def materialize_revision_audit(ctx: Ctx, r: int, j: int) -> dict:
     write_text_atomic(sb / "revision_audit" / "DELETED_PARAGRAPHS.md",
                       deletion_audit_markdown(rows))
     _ins, _del = content_edit_policy_allowed(ctx, parent)
+    # A retried audit must be told what its previous attempt was rejected for.
+    # Without this block the auditor re-disposed the same rows with the same
+    # templated closure until the retry budget was spent.
+    _note = (prior_failure_block(ctx.run(rid) or {}, sb)
+             if ctx.run(rid) else PRIOR_FAILURE_NONE)
     write_text_atomic(sb / PROMPT_FILE,
                       revision_audit_prompt(sb, rid, r,
                                             execution_profile=execution_profile_of(ctx),
@@ -7317,7 +7337,8 @@ def materialize_revision_audit(ctx: Ctx, r: int, j: int) -> dict:
                                             soft_deletions=soft_deletions_allowed(ctx, parent),
                                             author_to_complete=author_to_complete_mode_of(ctx),
                                             journal_block=(journal_revision_audit_block(ctx)
-                                                           if journal_is_scoped(ctx) else "")))
+                                                           if journal_is_scoped(ctx) else ""),
+                                            prior_failure=_note))
     if journal_is_scoped(ctx):
         prompt_path = sb / PROMPT_FILE
         scope = ("\nMANDATORY CONCERN-SCOPED AUDIT: this is a major/minor revision. "
@@ -7353,6 +7374,8 @@ def materialize_revision_repair(ctx: Ctx, r: int, j: int) -> dict:
             hash_manifest(pre, on_error="<unreadable>", follow_dir_links=True))
         ctx.save_state()
     _ins, _del = content_edit_policy_allowed(ctx, parent)
+    _note = (prior_failure_block(ctx.run(rid) or {}, sb)
+             if ctx.run(rid) else PRIOR_FAILURE_NONE)
     write_text_atomic(sb / PROMPT_FILE,
                       revision_repair_prompt(sb, rid, r, len(rows),
                                              execution_profile=execution_profile_of(ctx),
@@ -7360,7 +7383,8 @@ def materialize_revision_repair(ctx: Ctx, r: int, j: int) -> dict:
                                              deletions_allowed=_del,
                                              prefer_rewrite=prefer_rewrite_allowed(ctx, parent),
                                              soft_deletions=soft_deletions_allowed(ctx, parent),
-                                             author_to_complete=author_to_complete_mode_of(ctx)))
+                                             author_to_complete=author_to_complete_mode_of(ctx),
+                                             prior_failure=_note))
     if journal_is_scoped(ctx):
         prompt_path = sb / PROMPT_FILE
         write_text_atomic(prompt_path,
@@ -7383,7 +7407,10 @@ def materialize_repair_verify(ctx: Ctx, r: int, j: int) -> dict:
     write_text_atomic(sb / PROMPT_FILE,
                       revision_verify_prompt(sb, rid, r, len(rows),
                                              execution_profile=execution_profile_of(ctx),
-                                             artifact_rel=REVISED_DIR))
+                                             artifact_rel=REVISED_DIR,
+                                             prior_failure=(
+                                                 prior_failure_block(ctx.run(rid) or {}, sb)
+                                                 if ctx.run(rid) else PRIOR_FAILURE_NONE)))
     return {"id": rid, "sandbox": str(sb)}
 
 
@@ -7443,9 +7470,14 @@ def rebuild_sandbox(ctx: Ctx, rec: dict) -> None:
         try:
             move_failed_sandbox(ctx, rec)
         except (OSError, ValueError) as e:                      # noqa: BLE001
-            print(f"  [warn] {rec['id']}: could not keep attempt {attempt_number(rec)}'s sandbox "
-                  f"({e}); its diagnostics stay in state.json's attempts_log")
-            rmtree_force(sb, ignore_errors=True)
+            # NEVER delete the attempt: the archive is the whole point, and the
+            # tree the postcheck judged must survive. Without the rename the
+            # retry cannot build a fresh sandbox at this path, so refuse and
+            # leave the tree exactly as it is (nothing in a sandbox is removed).
+            raise RuntimeError(
+                f"cannot archive {rec['id']}'s failed sandbox: {e}; the sandbox {sb} was "
+                f"left INTACT (nothing was deleted) -- repair the rename failure and "
+                f"retry") from e
     kind = rec["kind"]
     handler = REBUILD_HANDLERS.get(kind)
     if handler is None:
@@ -7516,7 +7548,7 @@ def reset_run_record(rec: dict) -> None:
               # sandbox (see capture_agent_session_id) -- and every caller of this
               # reset replaces that sandbox: `rebuild_sandbox` moves the old one
               # to `runs/<id>_try<N>_failed/` and materializes a fresh tree, and
-              # the revalidation reset deletes it outright. A continuation that
+              # the revalidation reset archives it the same way. A continuation that
               # adopted the id would resume a superseded round's conversation
               # inside the NEW sandbox, which is exactly the "the agent runs on
               # content the round no longer contains" failure the reset exists to
@@ -8040,7 +8072,14 @@ def revalidate_round_inputs(ctx: Ctx, r: int) -> list:
         sb = ctx.sandbox_of(rec)
         if sb.is_dir():
             stash_logs(sb, ctx.runs_dir / LOGS_DIRNAME, rid, attempt=attempt_number(rec))
-            rmtree_force(sb, ignore_errors=True)
+            try:
+                # A sandbox is NEVER deleted: an invalidated attempt is kept
+                # under the same `_tryN_failed/` archive a failed one gets, so
+                # its deliverables and transcript stay on disk.
+                move_failed_sandbox(ctx, rec)
+            except (OSError, ValueError) as e:                  # noqa: BLE001
+                print(f"  [warn] {rid}: could not archive the stale sandbox ({e}); it was "
+                      f"left intact at {sb}")
         reset_run_record(rec)
         rec["status"] = "stale"
         rec["stale_reason"] = why

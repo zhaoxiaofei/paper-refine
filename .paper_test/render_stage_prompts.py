@@ -108,54 +108,80 @@ class _JournalCtx:
         return self._sb
 
 
-def _stage_calls(P, sb, prof, execution_profile: str) -> dict:
-    """The sixteen stage builders, bound to one sandbox and one profile."""
+def _stage_calls(P, sb, prof, execution_profile: str, prior_failure: str = "") -> dict:
+    """The sixteen stage builders, bound to one sandbox and one profile.
+
+    `prior_failure` reproduces the PRODUCTION retry wiring for every stage: the
+    twelve builders take it as a keyword (and inline it), and the five journal
+    builders are handed it the way `p24_deliverable_audits` hands it over
+    (`prompt + note`). A stage that is retried without being told what failed
+    re-emits the rejected output, so `test_fix_bugs_20261129_wave1` renders
+    every stage with a note and requires the block in each.
+    """
+    note = prior_failure
     return {
         # `execution_profile` is passed to EVERY builder: the `high` render (the
         # byte-identity proof) then equals the pre-profile pipeline, and the
         # `medium` render produces the sizes the README table reports.
         "review": lambda: P.review_prompt(sb, "r1_guided_review", 1, venue=prof, scope="full",
-                                          execution_profile=execution_profile),
+                                          execution_profile=execution_profile,
+                                          prior_failure=note),
         "review_split_a": lambda: P.review_prompt(sb, "r1_guided_review", 1, venue=prof, split="a",
-                                                  execution_profile=execution_profile),
+                                                  execution_profile=execution_profile,
+                                                  prior_failure=note),
         "review_scoped": lambda: P.review_prompt(sb, "r1_guided_review", 1, venue=prof,
                                                  scope="formatting-writing",
-                                                 execution_profile=execution_profile),
+                                                 execution_profile=execution_profile,
+                                                 prior_failure=note),
         "cold_start_review": lambda: P.cold_start_review_prompt(
-            sb, "r1_cold_start_review", 1, venue=prof, execution_profile=execution_profile),
+            sb, "r1_cold_start_review", 1, venue=prof, execution_profile=execution_profile,
+            prior_failure=note),
         "audit": lambda: P.audit_prompt(sb, "r1_audit", 1, venue=prof,
-                                        execution_profile=execution_profile),
+                                        execution_profile=execution_profile,
+                                        prior_failure=note),
         "revise": lambda: P.revise_prompt(sb, "r1_a2_revise", 1, venue=prof, audit=True,
-                                          execution_profile=execution_profile),
+                                          execution_profile=execution_profile,
+                                          prior_failure=note),
         "integrate": lambda: P.integrate_prompt(sb, "r1_i1", 1, "v1", ["v2", "v3"], venue=prof,
-                                                execution_profile=execution_profile),
+                                                execution_profile=execution_profile,
+                                                prior_failure=note),
         "rewrite": lambda: P.rewrite_prompt(sb, "r1_w1", 1, venue=prof,
-                                            execution_profile=execution_profile),
+                                            execution_profile=execution_profile,
+                                            prior_failure=note),
+        # The judge takes NO previous-attempt block: rule 4 blinds the panel
+        # (the retry path is asserted separately in test_execution_profile).
         "judge": lambda: P.judge_prompt(sb, "judge_x_j1", 1, "v1", 1, 2, [], venue=prof,
                                         execution_profile=execution_profile),
         "revision_audit": lambda: P.revision_audit_prompt(sb, "r1_revision_audit", 1,
-                                                          execution_profile=execution_profile),
+                                                          execution_profile=execution_profile,
+                                                          prior_failure=note),
         "revision_repair": lambda: P.revision_repair_prompt(sb, "r1_repair", 1, 3,
-                                                            execution_profile=execution_profile),
+                                                            execution_profile=execution_profile,
+                                                            prior_failure=note),
         # The five journal audit/repair/draft prompts are stage sessions too:
         # AGENTS rule 12's equivalence check must cover them (F042).
         "concern_audit": lambda: (_seed_journal_concerns(sb),
                                   P.concern_audit_prompt(_JournalCtx(sb), sb, 1,
-                                                         execution_profile=execution_profile))[1],
+                                                         execution_profile=execution_profile)
+                                  + note)[1],
         "concern_repair": lambda: (_seed_journal_concerns(sb),
                                    P.concern_repair_prompt(_JournalCtx(sb), sb, 1,
-                                                           execution_profile=execution_profile))[1],
+                                                           execution_profile=execution_profile)
+                                   + note)[1],
         "response_draft": lambda: (_seed_journal_concerns(sb),
                                    P.response_draft_prompt(_JournalCtx(sb), sb, 1,
-                                                           execution_profile=execution_profile))[1],
+                                                           execution_profile=execution_profile)
+                                   + note)[1],
         "response_audit": lambda: (_seed_journal_concerns(sb),
                                    P.response_audit_prompt(_JournalCtx(sb), sb, 1,
                                                            "the final package",
-                                                           execution_profile=execution_profile))[1],
+                                                           execution_profile=execution_profile)
+                                   + note)[1],
         "response_repair": lambda: (_seed_journal_concerns(sb),
                                     P.response_repair_prompt(_JournalCtx(sb), sb, 1,
                                                              "the final package",
-                                                             execution_profile=execution_profile))[1],
+                                                             execution_profile=execution_profile)
+                                   + note)[1],
     }
 
 
@@ -167,12 +193,14 @@ def _normalise(text: str, checkout: Path, sb: Path) -> str:
     return text.replace(str(checkout.resolve()), "<CHECKOUT>")
 
 
-def render(checkout: Path, execution_profile: str = "high", sandbox=None) -> dict:
+def render(checkout: Path, execution_profile: str = "high", sandbox=None,
+           prior_failure: str = "") -> dict:
     P = _load_pipeline(checkout)
     prof = P.load_venue_profile("generic")
     sb = _prepare_sandbox(checkout, sandbox)
     return {name: _normalise(fn(), checkout, sb)
-            for name, fn in _stage_calls(P, sb, prof, execution_profile).items()}
+            for name, fn in _stage_calls(P, sb, prof, execution_profile,
+                                         prior_failure=prior_failure).items()}
 
 
 def render_with_rules(checkout: Path, execution_profile: str = "medium",

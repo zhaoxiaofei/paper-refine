@@ -588,13 +588,14 @@ def test_view_digest() -> None:
 def test_table_coverage() -> None:
     print("\n== data-table inventory coverage ==")
     d = scratch("fb2_tables_")
-    for i in range(41):
-        (d / f"f{i:02d}.csv").write_text("a,b\n1,2\n")
+    cap = pp.TABLE_INVENTORY_LIMIT
+    for i in range(cap + 1):
+        (d / f"f{i:03d}.csv").write_text("a,b\n1,2\n")
     cov = {}
     tables = pp.data_table_texts([(d, "", ())], coverage=cov)
-    check("F-006 the 40-file inventory cap reports the omitted producer path",
-          len(tables) == 40 and cov.get("truncated")
-          and cov.get("omitted") == ["f40.csv"], cov)
+    check(f"F-006 the {cap}-file inventory cap reports the omitted producer path",
+          len(tables) == cap and cov.get("truncated")
+          and cov.get("omitted") == [f"f{cap:03d}.csv"], cov)
 
 
 def test_lookup_budget() -> None:

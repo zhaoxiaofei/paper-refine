@@ -257,6 +257,32 @@ def test_operational_contract():
           "the subordination statement the next bullet requires" in flat_agents
           and "this statement is part of the profile-only text named in the preceding bullet"
               in flat_agents)
+    # Rule 13: a stage is a self-contained session with one uniform retry
+    # contract, and the stages relate by a recorded DAG. The three statements
+    # are pinned because each one was, or nearly became, a silent gap: the
+    # revision audit and the judge were retried BLIND (no previous-failure
+    # block) while every other stage was not, and the chain's dependency
+    # arrows are the only place the stage order is stated in prose.
+    check("AGENTS.md states the uniform three-attempt retry contract",
+          "at most three attempts per stage per invocation" in flat_agents
+          and "One retry contract for every stage" in flat_agents)
+    check("AGENTS.md requires every retry to carry the previous attempt's failure",
+          "Every retry carries the previous attempt's failure" in flat_agents
+          and "PREVIOUS_ATTEMPT_ERRORS.md" in flat_agents
+          and "is not wired" in flat_agents)
+    check("AGENTS.md makes every stage self-contained and records the stage DAG",
+          "Every stage is a complete session by itself" in flat_agents
+          and "**The DAG.**" in flat_agents
+          and "deps_settled" in flat_agents
+          and "no stage rescues another" in flat_agents)
+    # The instruction loader TRUNCATES AGENTS.md above its budget, silently
+    # cutting whatever sits last -- the Last rule. A rule that is appended
+    # without checking the byte budget is a binding rule that no session reads.
+    budget = 65244
+    size = len(agents.encode("utf-8"))
+    check(f"AGENTS.md stays under the instruction-loader budget ({size} <= {budget} bytes)",
+          size <= budget,
+          "the loader truncates above this and the TAIL (the Last rule) is lost")
 
 
 def main() -> int:

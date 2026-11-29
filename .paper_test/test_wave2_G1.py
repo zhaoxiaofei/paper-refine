@@ -371,7 +371,8 @@ def test_f057_hierarchy_inventory_cap():
     tmp = scratch("f057")
     corpus = tmp / "corpus"
     corpus.mkdir()
-    for i in range(41):
+    cap = pp.TABLE_INVENTORY_LIMIT
+    for i in range(cap + 1):
         (corpus / f"t{i}.csv").write_text("sample,value\na,1\nb,2\n")
     (corpus / "paper.md").write_text(
         "# Introduction\nWe analysed 15 samples and the mean coverage was 12.\n")
@@ -379,7 +380,8 @@ def test_f057_hierarchy_inventory_cap():
     ev = pp.code_side_evidence(ctx, corpus, "test")
     hierarchy = ev.get("hierarchy") or {}
     check("C042 the payload records the inventory cap",
-          hierarchy.get("table_inventory_cap") == 40, str(hierarchy.get("table_inventory_cap")))
+          hierarchy.get("table_inventory_cap") == cap,
+          str(hierarchy.get("table_inventory_cap")))
     check("C042 the payload records the truncation",
           hierarchy.get("table_inventory_truncated") is True)
     check("C042 the payload enumerates the omitted producer",

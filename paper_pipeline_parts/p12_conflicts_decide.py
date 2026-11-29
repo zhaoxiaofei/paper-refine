@@ -7828,6 +7828,30 @@ def named_gaps(ctx: Ctx) -> list:
     if not revision_chain_enabled(ctx):
         gaps.append("post-revise chain disabled at setup (--no-revision-audit): revision "
                     "arms were accepted without the independent audit/repair/verification")
+    elif revision_chain_of(ctx) == "nested":
+        # A hand-set `revision_chain: nested` is the diagnostic escape: the
+        # audit, the bounded repair and the verification run INSIDE the revise
+        # attempt (one sandbox, one attempt budget) and the repaired bytes
+        # replace `revised/`, so there is no second `a{k}r` candidate. That is a
+        # deliberate deviation from rule 1/1C/13, so it is a named gap, never a
+        # silent one.
+        gaps.append("revision_chain: nested (hand-configured diagnostic escape): the revision "
+                    "audit, bounded repair and verification ran inside the revise attempt, "
+                    "sharing its sandbox and attempt budget, and the repaired bytes replaced "
+                    "revised/ instead of forming a second a{k}r candidate")
+    # The PLAN's scope, not the raw config list: a recorded round's contract wins
+    # over a later config edit (see round_review_scope).
+    if (not journal_is_scoped(ctx) and cold_start_review_of(ctx) == "off"
+            and any(round_review_scope(ctx, _r) == "formatting-writing"
+                    for _r in range(1, int(ctx.rounds_count()) + 1))):
+        # The polish scope narrows the round's only review to M1/M3/M6-M12/M17-M20/
+        # M24/M26/J3/J5, and its postcheck requires the rest to be disposed "out of
+        # scope". With no cold-start review, NOTHING examines the content/scientific
+        # classes that round: rule 8 forbids that being a silent zero.
+        gaps.append("review scope formatting-writing with the cold-start review off: the "
+                    "content/scientific classes (M2, M4, M5, M13-M16, M21-M23, M25, M27-M36, "
+                    "J1, J2, J4) and the discovery round were out of scope and no other "
+                    "review source examined them")
     if (not journal_is_scoped(ctx)
             # The PLANNER's own predicates: a legacy root with no
             # `cold_start_review` key plans NO probe, so reading `cfg.get(...,

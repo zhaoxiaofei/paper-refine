@@ -7684,13 +7684,26 @@ def _evidence_artifact_table(rows: list, columns: list, empty_note: str) -> str:
 DATA_TABLE_EXTS = (".tsv", ".csv")
 
 
-def data_table_texts(sources: list, limit: int = 40, coverage: dict = None) -> list:
+# The producer-inventory budget. `table_column_stats` cannot examine more files
+# than this inventory collects, so it must stay equal to the formatter's
+# `TABLE_STATS_FILE_LIMIT` (paper_docx_format_parts/p01_text_rules.py): raising
+# only one of the two leaves the other as the silent binding cap.
+TABLE_INVENTORY_LIMIT = 200
+
+
+def data_table_texts(sources: list, limit: int = TABLE_INVENTORY_LIMIT,
+                     coverage: dict = None) -> list:
     """[(rel, text)] for the corpus files that can PROVE a number.
 
     Machine-readable tables (`.tsv`/`.csv`) and tabular-looking `.tex`/`.txt`
     sources (a pipe table, an `&` table, a tab-separated header) are the only
     files whose values the reconciliation may use: a number that also appears in
     the *prose* proves nothing about where it came from.
+
+    `limit` is the SAME producer-inventory budget as the formatter's
+    `TABLE_STATS_FILE_LIMIT` (`table_column_stats` cannot examine more files than
+    this inventory collects): the two are kept equal so raising one does not
+    silently leave the other as the binding cap.
     """
     out = []
     omitted = []

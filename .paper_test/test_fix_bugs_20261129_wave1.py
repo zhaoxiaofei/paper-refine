@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -793,6 +794,244 @@ def test_unreadable_copy_source_is_refused():
           sorted(p.name for p in dst.rglob("*.txt")) == ["a.txt"])
 
 
+def test_rebuild_never_deletes_a_sandbox():
+    """F58 -- an unarchivable sandbox is left intact, never deleted."""
+    print("\n== F58 a sandbox that cannot be archived is kept, not deleted ==")
+    root = scratch("w1_keep_sb_")
+    sb = root / "runs" / "r1_a2_audit"
+    sb.mkdir(parents=True)
+    (sb / "deliverable.md").write_text("agent work\n", encoding="utf-8")
+    ctx = pp.Ctx(root)
+    ctx.register("r1_a2_revise", "revise", 1, "runs/r1_a2_revise", status="done",
+                 produces="a2")
+    ctx.register("r1_a2_audit", "revision_audit", 1, "runs/r1_a2_audit",
+                 status="failed", upstream_run_id="r1_a2_revise")
+    real = pp.move_failed_sandbox
+
+    def refuse(*_a, **_k):
+        raise OSError("simulated rename failure")
+
+    pp.move_failed_sandbox = refuse
+    try:
+        try:
+            pp.rebuild_sandbox(ctx, ctx.run("r1_a2_audit"))
+            raised, err = False, ""
+        except RuntimeError as e:
+            raised, err = True, str(e)
+    finally:
+        pp.move_failed_sandbox = real
+    check("F58 the rebuild refuses instead of deleting", raised, err[:140])
+    check("F58 the sandbox and its deliverable are still on disk",
+          (sb / "deliverable.md").read_text(encoding="utf-8") == "agent work\n")
+
+
+def test_move_failed_sandbox_keeps_the_original():
+    """F59 -- a failed rename copies the attempt and keeps the original."""
+    print("\n== F59 an unrenameable sandbox is copied, never removed ==")
+    root = scratch("w1_move_keep_")
+    sb = root / "runs" / "r1_a2_audit"
+    sb.mkdir(parents=True)
+    (sb / "deliverable.md").write_text("agent work\n", encoding="utf-8")
+    ctx = pp.Ctx(root)
+    rec = ctx.register("r1_a2_audit", "revision_audit", 1, "runs/r1_a2_audit",
+                       status="failed")
+    real_rename = pp.Path.rename
+
+    def boom(self, target):
+        raise OSError("simulated EXDEV")
+
+    pp.Path.rename = boom
+    try:
+        try:
+            pp.move_failed_sandbox(ctx, rec)
+            raised = False
+        except OSError:
+            raised = True
+    finally:
+        pp.Path.rename = real_rename
+    check("F59 the move refuses instead of deleting", raised)
+    check("F59 the original sandbox is intact",
+          (sb / "deliverable.md").is_file())
+    arch = sorted((root / "runs").glob("r1_a2_audit_try*_failed"))
+    check("F59 the attempt is also kept in an archive",
+          len(arch) == 1 and (arch[0] / "deliverable.md").is_file(),
+          str([p.name for p in arch]))
+
+
+def test_p05_never_deletes_a_sandbox():
+    """F60 -- the run-sandbox module never rmtree's a whole sandbox.
+
+    The only sanctioned deletions are the operator's `prune` (p16) and the
+    explicit `conform --force` rebuild of the template staging tree (p09).
+    """
+    print("\n== F60 the run-sandbox module never deletes a sandbox ==")
+    offenders = []
+    for f in sorted((ROOT / "paper_pipeline_parts").glob("p05_*.py")):
+        for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if "rmtree_force(" in line and ("(sb," in line or "(sb)" in line):
+                offenders.append(f"{f.name}:{i}")
+    check("F60 no rmtree_force(sb) survives in the run-sandbox module",
+          not offenders, str(offenders))
+
+
+def _docx_para_package(root: Path, name: str, paras) -> None:
+    """A minimal real DOCX carrying `paras` as body paragraphs."""
+    root.mkdir(parents=True, exist_ok=True)
+    body = "".join(
+        "<w:p><w:r><w:t xml:space=\"preserve\">" + str(t) + "</w:t></w:r></w:p>"
+        for t in paras)
+    xml = ("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+           "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+           "<w:body>" + body + "</w:body></w:document>")
+    with zipfile.ZipFile(root / name, "w") as z:
+        z.writestr("[Content_Types].xml",
+                   "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                   "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                   "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+                   "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-"
+                   "package.relationships+xml\"/>"
+                   "<Override PartName=\"/word/document.xml\" ContentType=\"application/"
+                   "vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
+                   "</Types>")
+        z.writestr("_rels/.rels",
+                   "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                   "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/"
+                   "relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas."
+                   "openxmlformats.org/officeDocument/2006/relationships/officeDocument\" "
+                   "Target=\"word/document.xml\"/></Relationships>")
+        z.writestr("word/document.xml", xml)
+
+
+def test_deletion_audit_survives_a_token_rename():
+    """F61 -- the revision renames every document to its own content token.
+
+    `mainText-fe8409b.docx` -> `mainText-6902c1b.docx` is the SAME document, so
+    an unchanged paragraph must not be seeded as a deleted one. Keying the
+    survival test on the exact relative path seeded the WHOLE manuscript (161
+    rows on a real 90-paragraph corpus, 1,023 on another), and the auditor --
+    asked to re-dispose unchanged paragraphs -- answered with one templated
+    sentence per row, which the boilerplate gate then failed on four
+    consecutive attempts.
+    """
+    print("\n== F61 a renamed document is still the same document ==")
+    root = scratch("w1_delrename_")
+    base, revised = root / "base", root / "revised"
+    paras = ["The cohort comprised 137 patients in total this year.",
+             "Dose was 55 mg in total and was well tolerated."]
+    _docx_para_package(base, "mainText-fe8409b.docx", paras)
+    _docx_para_package(revised, "mainText-6902c1b.docx", paras)
+    rows = pp.deletion_audit_rows(base, revised)
+    check("F61 an unchanged paragraph in a renamed document seeds no row",
+          rows == [], str([r["paragraph"][:60] for r in rows])[:200])
+    # One genuinely edited paragraph must still seed exactly one row.
+    _docx_para_package(revised, "mainText-6902c1b.docx",
+                       [paras[0], "Dose was 65 mg in total and was well tolerated."])
+    rows = pp.deletion_audit_rows(base, revised)
+    check("F61 an edited paragraph still seeds its row",
+          len(rows) == 1 and "55 mg" in rows[0]["paragraph"], str(rows)[:200])
+
+
+def test_deletion_audit_is_still_document_scoped():
+    """F62 -- F-061 survives: a paragraph that moved DOCUMENTS is a row.
+
+    The identity is token-insensitive, never package-wide: a copy in another
+    document is not proof that the local one survived.
+    """
+    print("\n== F62 a cross-document move is still a deletion row ==")
+    root = scratch("w1_deldocscope_")
+    base, revised = root / "base", root / "revised"
+    para = "The assay was repeated three times on independent days."
+    _docx_para_package(base, "mainText-fe8409b.docx", [para])
+    _docx_para_package(base, "supplement-fe8409b.docx",
+                       ["Supplementary note one is unrelated to the rest."])
+    _docx_para_package(revised, "mainText-6902c1b.docx", [])
+    _docx_para_package(revised, "supplement-6902c1b.docx",
+                       [para, "Supplementary note one is unrelated to the rest."])
+    rows = pp.deletion_audit_rows(base, revised)
+    check("F62 the paragraph that left its own document is seeded",
+          any(para[:40] in r["paragraph"] for r in rows), str(rows)[:200])
+    check("F62 the paragraph that stayed in its document is not",
+          not any("Supplementary note one" in r["paragraph"] for r in rows),
+          str(rows)[:200])
+
+
+def test_positional_pairing_survives_a_token_rename():
+    """F65 -- the F05 in-place-rewrite rescue was dead on every real package.
+
+    `_match_content_unit_pairs` step 2 rescues a sentence rewritten IN FULL at
+    its own slot (F05): token Jaccard alone called a legitimate rewrite a
+    deletion plus an insertion. It compared the exact document path, and the
+    revision renames every document to its new content token, so the slot never
+    matched and the rescue never ran -- a rewritten sentence was reported as
+    `lost N` + `added M` and failed the revise attempt.
+    """
+    print("\n== F65 an in-place rewrite pairs across a token rename ==")
+    base_txt = "We compared twelve copy-number callers on single-cell data from sixteen tumour samples."
+    # 0.408 similarity with five shared content tokens: above the positional
+    # floor (0.35) and BELOW the fuzzy-match floor (0.55), so only the
+    # positional pass can pair it.
+    cand_txt = "Sixteen tumour biopsies supplied the single-cell data behind this comparison."
+
+    def package(tag, name, text):
+        d = scratch(f"w1_slot_{tag}_")
+        (d / name).write_text("# Bench\n\n" + text + "\n", encoding="utf-8")
+        return d
+
+    base = package("base", "mainText-fe8409b.md", base_txt)
+    renamed = package("renamed", "mainText-6902c1b.md", cand_txt)
+    moved = package("moved", "appendix-6902c1b.md", cand_txt)
+
+    bu = pp._content_unit_sentences(base)
+    cu = pp._content_unit_sentences(renamed)
+    check("F65 the fixture is in the positional-only window",
+          len(pp._content_tokens(bu[0]) & pp._content_tokens(cu[0])) >= 2
+          and 0.35 <= pp._content_unit_similarity(bu[0], cu[0]) < pp._CONTENT_UNIT_MATCH,
+          str(round(pp._content_unit_similarity(bu[0], cu[0]), 3)))
+    _miss, _add, pairs = pp._match_content_unit_pairs(bu, cu)
+    check("F65 a renamed document still pairs the rewritten sentence",
+          len(pairs) == 1 and _miss == [], f"pairs={len(pairs)} miss={len(_miss)}")
+    check("F65 the fact gate does not report it as lost + added",
+          pp.fact_preservation_problems(base, renamed, "revise") == [],
+          str(pp.fact_preservation_problems(base, renamed, "revise"))[:200])
+    # Same text, same line, DIFFERENT document: the rescue must not fire.
+    cu2 = pp._content_unit_sentences(moved)
+    _miss2, _add2, pairs2 = pp._match_content_unit_pairs(bu, cu2)
+    check("F65 a sentence that moved to another document is NOT rescued",
+          len(pairs2) == 0, f"pairs={len(pairs2)}")
+
+
+def test_retried_chain_stages_are_told_what_failed():
+    """F63 -- the audit/repair prompts carry the previous-attempt block.
+
+    Every other retried stage prompt receives `prior_failure`; the two chain
+    stages did not, so a rejected attempt was re-run blind and reproduced the
+    same defect until the retry budget was spent.
+    """
+    print("\n== F63 a retried audit/repair is told what failed ==")
+    sb = scratch("w1_priorfail_") / "r1_a2_audit"
+    sb.mkdir(parents=True)
+    note = pp.PRIOR_FAILURE_NOTE.replace(
+        "@@PRIOR_FAILURE@@",
+        "the deletion audit is incomplete: 58 of 161 dispositions repeat one TEMPLATE sentence")
+    for label, text in (
+            ("revision_audit", pp.revision_audit_prompt(sb, "r1_a2_audit", 1,
+                                                        prior_failure=note)),
+            ("revision_repair", pp.revision_repair_prompt(sb, "r1_a2_audit", 1, 2,
+                                                          prior_failure=note))):
+        check(f"F63 {label}: the previous failure is inlined",
+              "PREVIOUS ATTEMPT FAILED" in text
+              and "58 of 161 dispositions" in text,
+              "note present" if "PREVIOUS ATTEMPT FAILED" in text else text[:120])
+        check(f"F63 {label}: no unresolved placeholder survives",
+              "@@PRIOR_FAILURE@@" not in text)
+        first = (pp.revision_audit_prompt(sb, "r1_a2_audit", 1)
+                 if label == "revision_audit"
+                 else pp.revision_repair_prompt(sb, "r1_a2_audit", 1, 2))
+        check(f"F63 {label}: a first attempt says so instead",
+              "=== FIRST ATTEMPT ===" in first
+              and "PREVIOUS ATTEMPT FAILED" not in first)
+
+
 def main() -> int:
     try:
         test_only_selection()
@@ -803,6 +1042,13 @@ def main() -> int:
         test_unchanged_is_not_a_no_work_closure()
         test_stamp_tree_skips_evidence_links()
         test_unreadable_copy_source_is_refused()
+        test_rebuild_never_deletes_a_sandbox()
+        test_move_failed_sandbox_keeps_the_original()
+        test_p05_never_deletes_a_sandbox()
+        test_deletion_audit_survives_a_token_rename()
+        test_deletion_audit_is_still_document_scoped()
+        test_positional_pairing_survives_a_token_rename()
+        test_retried_chain_stages_are_told_what_failed()
         test_repair_verify_gate()
         test_repair_evidence()
         test_revalidate_chain()

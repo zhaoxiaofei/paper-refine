@@ -4699,7 +4699,16 @@ def judge_prompt(sandbox: Path, run_id: str, r: int, target_id: str, judge_index
                  field_first: bool = False, venue=None, dedup_mode: str = "off",
                  venue_norm: str = "", author_to_complete: str = DEFAULT_AUTHOR_TO_COMPLETE,
                  execution_profile: str = EXECUTION_PROFILE_DEFAULT) -> str:
-    """Relative-judgment prompt, one per (version, judge) session (Section C4)."""
+    """Relative-judgment prompt, one per (version, judge) session (Section C4).
+
+    A judge gets NO previous-attempt block, even on a retry: rule 4 blinds it.
+    The postcheck messages it would be handed can name the round (`the sheet
+    names round X but this run is round Y`) and point at an archive whose
+    record.json carries it, so inlining them would hand the panel the
+    provenance the prompt is built to withhold. A schema failure is therefore
+    fixed by the fresh sandbox and the sheet contract, not by describing the
+    previous attempt.
+    """
     prof = _as_profile(venue)
     labels = ", ".join(opponent_labels)
     text = (JUDGE_DIRECTIVES
@@ -4781,6 +4790,7 @@ REVISION_AUDIT_DIRECTIVES = ORCHESTRATION_DIRECTIVES_HEADER + """
 You are the REVISION AUDITOR — run @@RUN_ID@@, round @@ROUND@@ — inside an orchestrated
 manuscript-revision pipeline. Your sandbox is:
   @@SANDBOX@@
+@@PRIOR_FAILURE@@
 @@CONTENT_EDIT_POLICY@@
 Write ONLY inside this sandbox, and only under `revision_audit/`. Keep your working directory at
 the sandbox root. Nothing else is required: what follows is the whole task.
@@ -4850,7 +4860,9 @@ the revision happened to touch:
 
 DELETED-PARAGRAPH AUDIT — mandatory, and it is not satisfied by the plan alone:
 `revision_audit/DELETED_PARAGRAPHS.md` lists every base prose paragraph whose normalised text is
-absent from `revised/`. A moved, merged or lightly reworded paragraph appears there too: decide
+absent from that SAME document in `revised/` (each revised file carries its own content token, so a
+renamed counterpart is still the same document; a paragraph that merely moved to a different
+document is listed too). A moved, merged or lightly reworded paragraph appears there too: decide
 whether every fact survived, not merely whether the bytes moved. Edit that file IN PLACE and put one
 disposition in the last cell of EVERY row. The other cells are the seed's IDENTITY of the paragraph
 (the orchestrator re-reads them to prove every seeded row survived); keep them byte-identical, pipe
@@ -4915,20 +4927,30 @@ def revision_audit_prompt(sandbox: Path, run_id: str, r: int,
                           prefer_rewrite: bool = False,
                           soft_deletions: bool = False,
                           author_to_complete: str = DEFAULT_AUTHOR_TO_COMPLETE,
-                          journal_block: str = "") -> str:
+                          journal_block: str = "",
+                          prior_failure: str = "") -> str:
     """The REVISION AUDITOR prompt: audit the revision, write the repair plan only.
 
     The audit's REPAIR_PLAN drives the bounded repair, and the repair prompt
     carries the content-edit policy; the auditor must therefore see the SAME
     policy, or it can plan an addition/deletion the executor is then told is
     forbidden (and must reject).
+
+    `prior_failure` carries the previous attempt's postcheck message. Every
+    other stage prompt already receives it; the revision audit did not, so a
+    retry re-audited the same package with no knowledge of what the previous
+    attempt was rejected FOR (the templated-disposition and dropped-row
+    messages are exactly the feedback that fixes them) and reproduced the same
+    defect until the retry budget was spent.
     """
     text = (REVISION_AUDIT_DIRECTIVES
             .replace("@@RUN_ID@@", run_id)
             .replace("@@SANDBOX@@", _LITERAL_SANDBOX)
             .replace("@@ROUND@@", str(int(r)))
+            .replace("@@PRIOR_FAILURE@@", _LITERAL_PRIOR_FAILURE)
             .replace("@@PLACEHOLDER_RULE@@",
                      placeholder_rule_text(author_to_complete)))
+    text = text.replace(_LITERAL_PRIOR_FAILURE, prior_failure or PRIOR_FAILURE_NONE)
     # The audit does not edit: it states the policy the revision was judged
     # under, not an instruction to rewrite the package itself.
     text = apply_content_edit_policy(text, insertions_allowed, deletions_allowed,
@@ -4962,6 +4984,7 @@ REVISION_REPAIR_DIRECTIVES = ORCHESTRATION_DIRECTIVES_HEADER + """
 You are the BOUNDED REPAIR session — run @@RUN_ID@@, round @@ROUND@@ — a REVISE-class session inside
 an orchestrated manuscript-revision pipeline. Your sandbox is:
   @@SANDBOX@@
+@@PRIOR_FAILURE@@
 Write inside this sandbox: `revised/` and your own `revised/REPAIR_LEDGER.*`; never touch `base/`,
 `guided_review/`, `audit/`, `revision_audit/`, `raw_data/` or `code/`.
 
@@ -5023,15 +5046,23 @@ def revision_repair_prompt(sandbox: Path, run_id: str, r: int, rows: int,
                            deletions_allowed: bool = True,
                            prefer_rewrite: bool = False,
                            soft_deletions: bool = False,
-                           author_to_complete: str = DEFAULT_AUTHOR_TO_COMPLETE) -> str:
-    """The BOUNDED REPAIR prompt: re-validate the plan, apply only confirmed rows."""
+                           author_to_complete: str = DEFAULT_AUTHOR_TO_COMPLETE,
+                           prior_failure: str = "") -> str:
+    """The BOUNDED REPAIR prompt: re-validate the plan, apply only confirmed rows.
+
+    `prior_failure` is the previous attempt's postcheck message, as every other
+    retried stage prompt receives: a repair that lost its ledger rows or applied
+    a row it had rejected must be told so before it repeats the pass.
+    """
     text = (REVISION_REPAIR_DIRECTIVES
             .replace("@@RUN_ID@@", run_id)
             .replace("@@SANDBOX@@", _LITERAL_SANDBOX)
             .replace("@@ROUND@@", str(int(r)))
             .replace("@@ROWS@@", str(int(rows)))
+            .replace("@@PRIOR_FAILURE@@", _LITERAL_PRIOR_FAILURE)
             .replace("@@PLACEHOLDER_RULE@@",
                      placeholder_rule_text(author_to_complete)))
+    text = text.replace(_LITERAL_PRIOR_FAILURE, prior_failure or PRIOR_FAILURE_NONE)
     text = apply_content_edit_policy(text, insertions_allowed, deletions_allowed,
                                      prefer_rewrite, soft_deletions)
     shared = shared_blocks()
@@ -5050,7 +5081,8 @@ def revision_repair_prompt(sandbox: Path, run_id: str, r: int, rows: int,
 
 def revision_verify_prompt(sandbox: Path, run_id: str, r: int, rows: int,
                            execution_profile: str = EXECUTION_PROFILE_DEFAULT,
-                           artifact_rel: str = "revised") -> str:
+                           artifact_rel: str = "revised",
+                           prior_failure: str = "") -> str:
     """The INDEPENDENT REPAIR VERIFIER: plan-scoped, no new defects.
 
     The object is exactly the planned rows: did the bounded repair fix each
@@ -5062,6 +5094,7 @@ def revision_verify_prompt(sandbox: Path, run_id: str, r: int, rows: int,
     text = (
         "INDEPENDENT REPAIR VERIFIER -- a NEW read-only session.\n\n"
         f"Run: {run_id}   round: {int(r)}\n"
+        + (prior_failure or PRIOR_FAILURE_NONE) + "\n"
         "The bounded repair derived from this arm has been applied. Verify EXACTLY the "
         f"{int(rows)} confirmed row(s) of `revision_audit/REPAIR_PLAN.json` against "
         f"`{artifact_rel}/` and `base/`:\n"

@@ -65,9 +65,17 @@ GOLDEN = {
     "revise": "993aad35982d0ded",
     "integrate": "0fdcb12261a803bd",
     "rewrite": "30f2b8c9aeb046aa",
+    # Back to the pre-retry-block value: the judge is the ONE stage that must
+    # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     "judge": "78a9b2dfd99d740e",
-    "revision_audit": "69af365db5039338",
-    "revision_repair": "14f8f80edff19855",
+    # Regenerated for the deliberate prompt change that gives the two chain
+    # stages the same PREVIOUS-ATTEMPT-FAILED block every other retried stage
+    # already carries (they were re-running blind after a rejected attempt).
+    # Regenerated again with the deletion audit's TRUE scope: the seed compares
+    # a paragraph against ITS OWN document, matched by rename identity, not by
+    # the exact path the revision always changes.
+    "revision_audit": "48b88d46a37355f9",
+    "revision_repair": "e311de92376a116c",
     # The five journal audit/repair/draft prompts joined the render set when
     # rule 12's equivalence check was extended to them (F042).
     "concern_audit": "644aeee5d1190418",
@@ -149,6 +157,55 @@ def test_high_profile_is_the_frozen_shell() -> None:
     check("high: no prompt carries the medium contract or a paged-rule pointer",
           not any("EXECUTION PROFILE: medium" in t or "[PROFILE RULES" in t
                   for t in texts.values()))
+
+
+def test_every_retried_stage_is_told_what_failed() -> None:
+    """A retried stage is told what the previous attempt was rejected for.
+
+    Every stage is re-materialized after a failed attempt with a FRESH sandbox,
+    so the one thing the new session must know is the postcheck message. Ten of
+    the sixteen builders carried the block. `revision_audit` and
+    `revision_repair` did NOT -- they re-audited/re-repaired blind and
+    reproduced the same rejected output until the retry budget was spent
+    (four consecutive audit attempts on one real root) -- and `judge` did not
+    either. The five journal builders receive it from their caller the way
+    `p24_deliverable_audits` passes it (`prompt + note`), which the render set
+    reproduces. The independent verifier is not in the render set: it is
+    retried only on a process failure, and it is checked here directly.
+    """
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import render_stage_prompts
+    sentinel = "SENTINEL-ONLY-IN-THE-PREVIOUS-ATTEMPT-BLOCK"
+    note = ("=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===\n\n" + sentinel + "\n")
+    texts = render_stage_prompts.render(
+        WS, sandbox=_render_sandbox("profile_prior_"), prior_failure=note)
+    # THE JUDGE IS THE ONE EXEMPTION (rule 4 blinds it: the messages it would be
+    # handed can name the round, and the archive they point at records it).
+    missing = sorted(n for n, t in texts.items()
+                     if n != "judge" and sentinel not in t)
+    check("every retried stage prompt except the judge inlines the previous failure",
+          not missing, ", ".join(missing))
+    check("the judge prompt never carries a previous-attempt block (rule 4)",
+          sentinel not in texts["judge"]
+          and "PREVIOUS ATTEMPT FAILED" not in texts["judge"]
+          and "FIRST ATTEMPT" not in texts["judge"], texts["judge"][:160])
+    P0 = pipeline_module()
+    judge_sb = _render_sandbox("profile_prior_judge_")
+    judge_sb.mkdir(parents=True, exist_ok=True)
+    judge_text = P0.judge_prompt(judge_sb, "judge_tok_j1", 1, "tok", 1, 2, [])
+    check("the judge prompt states no round and no prior attempt",
+          " round" not in judge_text.lower()
+          and "PREVIOUS ATTEMPT" not in judge_text
+          and "FIRST ATTEMPT" not in judge_text)
+    P = pipeline_module()
+    sb = _render_sandbox("profile_prior_verify_")
+    sb.mkdir(parents=True, exist_ok=True)
+    verify = P.revision_verify_prompt(sb, "r1_a2r_verify", 1, 2, prior_failure=note)
+    check("the independent verifier inlines it too", sentinel in verify)
+    first = P.revision_verify_prompt(sb, "r1_a2r_verify", 1, 2)
+    check("a verifier first attempt says so instead",
+          "=== FIRST ATTEMPT ===" in first and sentinel not in first)
 
 
 JOURNAL_PROMPTS = ("concern_audit", "concern_repair", "response_draft",
@@ -623,6 +680,7 @@ def test_external_content_rule_everywhere() -> None:
 
 if __name__ == "__main__":
     test_high_profile_is_the_frozen_shell()
+    test_every_retried_stage_is_told_what_failed()
     test_journal_prompts_carry_the_preflight()
     test_medium_profile_pages_the_elaborations()
     test_medium_matches_high_rules()

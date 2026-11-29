@@ -4539,6 +4539,10 @@ def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
     _audit_removable = soft_deletions_allowed(ctx, rec)
     _journal_audit_block = (journal_revision_audit_block(ctx)
                             if journal_is_scoped(ctx) else "")
+    # A retried audit is told what its previous attempt was rejected for: the
+    # templated-disposition and dropped-row messages are the feedback that fixes
+    # them, and this stage had been re-running blind.
+    _audit_note = prior_failure_block(rec, sb)
     write_text_atomic(sb / REVISION_AUDIT_PROMPT_FILE,
                       revision_audit_prompt(sb, rec["id"], r,
                                             execution_profile=execution_profile_of(ctx),
@@ -4547,7 +4551,8 @@ def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
                                             prefer_rewrite=_audit_prefer,
                                             soft_deletions=_audit_removable,
                                             author_to_complete=author_to_complete_mode_of(ctx),
-                                            journal_block=_journal_audit_block))
+                                            journal_block=_journal_audit_block,
+                                            prior_failure=_audit_note))
     if journal_is_scoped(ctx):
         scope = ("\nMANDATORY CONCERN-SCOPED AUDIT: this is a major/minor revision. "
                  "Read concerns/JF_concerns.json and the JF findings. Verify every admitted "
@@ -4615,7 +4620,8 @@ def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
                                              deletions_allowed=_edit_del,
                                              prefer_rewrite=_edit_prefer,
                                              soft_deletions=_edit_removable,
-                                             author_to_complete=author_to_complete_mode_of(ctx)))
+                                             author_to_complete=author_to_complete_mode_of(ctx),
+                                             prior_failure=prior_failure_block(rec, sb)))
     if journal_is_scoped(ctx):
         prompt_path = sb / REVISION_REPAIR_PROMPT_FILE
         write_text_atomic(prompt_path,
@@ -5454,6 +5460,15 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
                   f"({rec2.get('status', 'missing')}); the round stays incomplete")
             return False, False
         rrec = ctx.round_rec(r)
+        # Rule 5's one labelled exception is the operator's auto-promotion; this
+        # path is a different one -- a concern-scoped round has NO panel by rule
+        # 1 -- so the record must say the champion was not judged instead of
+        # reusing `champion` bare and letting a reader take it for a panel result.
+        rrec["judged"] = False
+        rrec["champion_basis"] = (
+            "concern-scoped revision: rule 1 plans no judge panel in this mode; the "
+            f"deliverable is the {journal_mode_of(ctx)} revision and the journal, not a "
+            "quality panel, is its judge")
         rrec["champion"] = a2
         # Publish the winner UNDER --root like every other round (prune deletes
         # sandboxes and the contract it prints is "published winners are never

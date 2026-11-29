@@ -2817,8 +2817,8 @@ def table_value_index(tables: list) -> dict:
 # not to guess the answer.
 # --------------------------------------------------------------------------
 
-TABLE_STATS_FILE_LIMIT = 40
-CODE_FILE_BYTES_LIMIT = 400_000
+TABLE_STATS_FILE_LIMIT = 200
+CODE_FILE_BYTES_LIMIT = 20_000_000
 CODE_SOURCE_EXTS = (".py", ".r", ".jl", ".m", ".sh", ".bash", ".c", ".cc", ".cpp",
                     ".h", ".hpp", ".java", ".scala", ".nf", ".smk", ".yaml", ".yml",
                     ".json", ".toml", ".cfg", ".ini", ".ipynb")
@@ -2959,7 +2959,8 @@ def table_column_stats(tables: list, coverage: dict = None) -> list:
     `values[:200]` made a written value at data row 250 read as "no exact match
     in column" although `reconcile_number_rows` proved it from the same table.
 
-    The 40-file cap is a budget, never a silent coverage cut (AGENTS rule 8):
+    The `TABLE_STATS_FILE_LIMIT`-file cap is a budget, never a silent coverage cut
+    (AGENTS rule 8):
     when `coverage` (a caller's dict) is passed, it receives `total`,
     `examined` and `omitted`, so `hierarchy_seed_rows` can record the INCOMPLETE
     row instead of reporting "no shipped table column matches".
@@ -3431,7 +3432,7 @@ def hierarchy_seed_rows(number_rows: list, tables: list, limit: int = 200) -> li
                      "seed check": ("the omitted written values were not compared against "
                                     "any producer; raise the cap or add the rows manually")})
     if coverage.get("omitted"):
-        # The table-file cap hid every table after the 40th, so a value whose
+        # The table-file cap hid every table past it, so a value whose
         # producer sits there was reported as "no shipped table column matches
         # this sentence" (a producer-not-in-corpus hand-off) instead of being
         # compared. Record the omission, like the row cap above.

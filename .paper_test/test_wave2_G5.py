@@ -15,7 +15,7 @@ One check block per re-validated candidate:
     sentence, not one from the preceding sentence;
   * F118/C083 -- a column's `values` keeps every row, so a value past the 200th
     row has an exact match;
-  * F119/C084 -- the 40-table statistics cap records an INCOMPLETE seed row;
+  * F119/C084 -- the table-file statistics cap records an INCOMPLETE seed row;
   * F218/C162 -- one repeated proper name is one row, not one per overlapping
     n-gram.
 
@@ -238,30 +238,32 @@ def test_f118_column_values_not_truncated() -> None:
 
 
 # ---------------------------------------------------------------------------
-# F119 / C084 -- the 40-table cap is an INCOMPLETE row, not a silent cut
+# F119 / C084 -- the table-file cap is an INCOMPLETE row, not a silent cut
 # ---------------------------------------------------------------------------
 def test_f119_table_file_cap_recorded() -> None:
     print("\n== F119: the M30 statistics cap records the omitted tables ==")
-    tables = [(f"t{i}.csv", "alpha,beta\nx,1\ny,2\nz,3\n") for i in range(40)]
+    cap = fmt.TABLE_STATS_FILE_LIMIT
+    tables = [(f"t{i}.csv", "alpha,beta\nx,1\ny,2\nz,3\n") for i in range(cap)]
     coverage = {}
     try:
         fmt.table_column_stats(tables, coverage=coverage)
     except TypeError as e:          # the pre-fix signature has no coverage dict
         coverage = {"error": str(e)}
     check("F119 table_column_stats reports total/examined/omitted",
-          coverage == {"total": 40, "examined": 40, "omitted": 0}, coverage)
+          coverage == {"total": cap, "examined": cap, "omitted": 0}, coverage)
     tables.append(("producer.csv", "sample,n_cells\ns1,10\ns2,20\ns3,30\n"))
     number_rows = [{"document": "m", "document_paragraph": 1, "kind": "body",
                     "number": "99", "sentence": "We sequenced 99 cells across the cohort.",
                     "source": ""}]
     rows = fmt.hierarchy_seed_rows(number_rows, tables)
     gaps = [r for r in rows if r.get("kind") == "gap"]
-    check("F119 a 41st table produces one INCOMPLETE gap row", len(gaps) == 1, gaps)
-    check("F119 the gap states one of 41 tables was omitted",
-          gaps and "1 shipped table file(s) of 41" in gaps[0]["sentence"],
+    check(f"F119 a {cap + 1}st table produces one INCOMPLETE gap row",
+          len(gaps) == 1, gaps)
+    check(f"F119 the gap states one of {cap + 1} tables was omitted",
+          gaps and f"1 shipped table file(s) of {cap + 1}" in gaps[0]["sentence"],
           gaps[0]["sentence"] if gaps else "")
     under = fmt.hierarchy_seed_rows(
-        number_rows, [(f"t{i}.csv", "alpha,beta\nx,1\ny,2\nz,3\n") for i in range(40)])
+        number_rows, [(f"t{i}.csv", "alpha,beta\nx,1\ny,2\nz,3\n") for i in range(cap)])
     check("F119 no gap row when every table is examined",
           [r for r in under if r.get("kind") == "gap"] == [], under)
 

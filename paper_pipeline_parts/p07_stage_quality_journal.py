@@ -5656,7 +5656,11 @@ def deletion_audit_paragraphs(root: Path, skipped: list = None) -> list:
 
 def deletion_audit_rows(base: Path, revised: Path, exempt_removed=None,
                         skipped: list = None) -> list:
-    """Base prose paragraphs whose normalised text is absent from `revised`.
+    """Base prose paragraphs whose normalised text is absent from their document.
+
+    "Their document" is the rename identity (`_doc_rename_key`), not the exact
+    relative path: the revision writes every document under its own content
+    token.
 
     A paragraph that was moved, merged or lightly reworded appears here too:
     the audit row asks the auditor to decide whether every fact survived, not
@@ -5680,16 +5684,34 @@ def deletion_audit_rows(base: Path, revised: Path, exempt_removed=None,
         # (or a case-only gene/unit edit) compare equal, so a fact-changing
         # edit produced no deletion-audit row (F-059).
         revised_paras.setdefault(rel, []).append(_deleted_para_norm(text))
+    # The survival test is DOCUMENT-SCOPED (F-061: a copy in another document is
+    # not proof the local one survived) but it must not be PATH-scoped: the
+    # revision names every document with its own content token
+    # (`mainText-fe8409b.docx` -> `mainText-6902c1b.docx`) and may drop the
+    # provenance suffixes, so a base path never has an exact revised
+    # counterpart. Keying on the exact path therefore seeded EVERY base
+    # paragraph as "deleted" -- 161 rows for a 90-paragraph corpus and 1,023 for
+    # another -- and the auditor, asked to re-dispose an unchanged manuscript,
+    # answered with one templated sentence per row, which the boilerplate gate
+    # then failed (four consecutive attempts). `_doc_rename_key` is the
+    # documented identity a legitimate version-token rename preserves (the same
+    # key `document_set_check` uses), so a renamed counterpart counts as the
+    # same document while a paragraph that moved to a DIFFERENT document is
+    # still a row the auditor disposes.
+    def _doc_key(rel: str) -> str:
+        return _doc_rename_key(str(rel))
+
     # Consume revised occurrences one-to-one: two identical base paragraphs and
     # one surviving copy must still leave one deleted row. A membership test
     # made every deleted duplicate look present and `seen` suppressed the
     # second base occurrence (F130).
-    revised_counts = {rel: Counter(parts)
-                      for rel, parts in revised_paras.items()}
+    revised_counts = {}
+    for rel, parts in revised_paras.items():
+        revised_counts.setdefault(_doc_key(rel), Counter()).update(parts)
     # The remainder of a paragraph after the pipeline's own sentence removal is
     # compared as a STANDALONE paragraph, never as a raw substring of the joined
     # document: unrelated text used to satisfy the substring test (F052).
-    revised_para_sets = {rel: set(parts) for rel, parts in revised_paras.items()}
+    revised_para_sets = {key: set(parts) for key, parts in revised_counts.items()}
     exempt = {}
     exempt_any = Counter()
     for item in exempt_removed or ():
@@ -5706,6 +5728,7 @@ def deletion_audit_rows(base: Path, revised: Path, exempt_removed=None,
     for rel, line, text in deletion_audit_paragraphs(base, skipped=skipped):
         norm = _deleted_para_norm(text)
         low = norm
+        doc_key = _doc_key(rel)
         removed_here = exempt.get(rel, Counter())
         # Consume ONE occurrence per recorded pipeline removal: replacing every
         # occurrence made a second, session-deleted identical copy vanish too
@@ -5724,7 +5747,7 @@ def deletion_audit_rows(base: Path, revised: Path, exempt_removed=None,
             remaining = _deleted_para_norm(remaining)
             if remaining != low and (
                     not remaining
-                    or remaining in revised_para_sets.get(rel, ())):
+                    or remaining in revised_para_sets.get(doc_key, ())):
                 # The rest of the paragraph survives: the only deleted text was
                 # the pipeline's own dangling-reference sentence.
                 continue
@@ -5732,8 +5755,8 @@ def deletion_audit_rows(base: Path, revised: Path, exempt_removed=None,
         # treated a copy in another document as proof the local one survived
         # (F-061); a cross-document move is now a row the auditor disposes.
         # Consume one revised occurrence per base occurrence (F130).
-        if revised_counts.get(rel, Counter())[low] > 0:
-            revised_counts[rel][low] -= 1
+        if revised_counts.get(doc_key, Counter())[low] > 0:
+            revised_counts[doc_key][low] -= 1
             continue
         seen.add((rel, low))
         rows.append({"document": rel, "line": line, "paragraph": norm})
@@ -5795,8 +5818,10 @@ def deletion_audit_markdown(rows: list) -> str:
     lines = [
         "# DELETED PARAGRAPHS — revision audit (base -> revised)",
         "",
-        "Every base prose paragraph whose text is absent from `revised/` is listed",
-        "below. A moved, merged or reworded paragraph appears here too: decide",
+        "Every base prose paragraph whose text is absent from its own document in",
+        "`revised/` is listed below (a renamed counterpart is the same document; a",
+        "paragraph that moved to a DIFFERENT document is listed too). A moved,",
+        "merged or reworded paragraph appears here too: decide",
         "whether every fact survived, not merely whether the bytes moved.",
         "",
         "| # | document | line | paragraph | disposition |",
@@ -6317,11 +6342,31 @@ def _match_content_unit_pairs(base_units: list, cand_units: list) -> tuple:
     #    content; an unrelated single same-line sentence still fails (F001).
     fuzzy_left = []
     _anchors_done = set()
-    exact_paragraphs = {(base["document"], base["line"])
+    # The slot is (DOCUMENT, line), and the document identity must survive the
+    # revision's own rename: every document is rewritten under its new content
+    # token (`mainText-fe8409b.docx` -> `mainText-6902c1b.docx`) with the
+    # provenance suffixes dropped. Comparing the exact paths made this whole
+    # pass DEAD on every real package, so the documented F05 repair (a sentence
+    # fully rewritten at its own slot is a REWRITE, not a deletion plus an
+    # insertion) never applied and a legitimate rewrite was reported as
+    # `lost N` + `added M` and failed the revise attempt. `_doc_rename_key` is
+    # the same rename identity the deletion audit and `document_set_check` use,
+    # so a moved/renamed document still aligns while a sentence that moved to a
+    # DIFFERENT document does not get a positional rescue.
+    _docs = {}
+
+    def _unit_doc(unit) -> str:
+        doc = str((unit or {}).get("document") or "")
+        if doc not in _docs:
+            _docs[doc] = _doc_rename_key(doc)
+        return _docs[doc]
+
+    exact_paragraphs = {(_unit_doc(base), base["line"])
                         for base, _cand in pairs}
     for base in base_left:
+        _base_doc = _unit_doc(base)
         same_pos = [j for j in unmatched
-                    if cand_units[j]["document"] == base["document"]
+                    if _unit_doc(cand_units[j]) == _base_doc
                     and cand_units[j]["line"] == base["line"]
                     and cand_slots[id(cand_units[j])] == base_slots[id(base)]]
         if len(same_pos) != 1:
@@ -6332,7 +6377,7 @@ def _match_content_unit_pairs(base_units: list, cand_units: list) -> tuple:
         cand_keys = _prose_citation_keys(cand["text"])
         base_nums = set(re.findall(r"\d+(?:\.\d+)?", base["text"]))
         cand_nums = set(re.findall(r"\d+(?:\.\d+)?", cand["text"]))
-        paragraph_aligned = (base["document"], base["line"]) in exact_paragraphs
+        paragraph_aligned = (_base_doc, base["line"]) in exact_paragraphs
         similarity = _content_unit_similarity(base, cand)
         # A single shared token, a shared number or mere same-slot position is
         # NOT proof of an in-place rewrite (F002): an unrelated replacement
