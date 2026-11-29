@@ -8323,37 +8323,6 @@ def pin_m30_seed(sb: Path, ev: dict) -> Path:
     return path
 
 
-def clone_m30_seed_pin(src_sb: Path, dst_sb: Path):
-    """Give a chain step its OWN M30 identity pin, copied from its ancestor.
-
-    `_chain_sandbox` copies the predecessor's sandbox TREE; the pin lives
-    BESIDE the predecessor (`runs/<id>.m30_seed.json`), so a chain step
-    inherits the M30 ledger but not the row-identity reference its postcheck
-    requires. The repair is the case that matters: its materializer builds from
-    the audit sandbox (whose evidence pack was seeded with `where="audit"`, so
-    it never pinned) and the postcheck fails closed on the missing pin once the
-    applied-change audit passes. A pin this sandbox already has is never
-    overwritten.
-    """
-    src = m30_seed_pin_path(Path(src_sb))
-    dst = m30_seed_pin_path(Path(dst_sb))
-    if dst.is_file():
-        return dst
-    if not src.is_file():
-        return None
-    try:
-        data = src.read_bytes()
-    except OSError:
-        return None
-    tmp = tmp_path_for(dst)
-    try:
-        _atomic_write_bytes(tmp, dst, lambda f: f.write(data), fsync=False,
-                            binary=True)
-    except OSError:
-        return None
-    return dst
-
-
 def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict:
     """Write the code-side evidence pack into one session sandbox.
 

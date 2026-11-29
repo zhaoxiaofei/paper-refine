@@ -76,12 +76,16 @@ GOLDEN = {
     # already carries (they were re-running blind after a rejected attempt).
     # Regenerated again with the deletion audit's TRUE scope: the seed compares
     # a paragraph against ITS OWN document, matched by rename identity, not by
-    # the exact path the revision always changes.
-    "revision_audit": "d44b38b916a97071",
+    # the exact path the revision always changes. Regenerated again for the
+    # format-clean repair contract (2026-11-30): the audit asks for a
+    # FORMAT-CLEAN `correct` and the repair applies a paraphrase that keeps the
+    # plan's words instead of nesting parentheses (FMT-T8b).
+    "revision_audit": "1d3e9f076f2672d8",
     # Regenerated for the bounded-repair marker/token contract (2026-11-29):
     # the marker names the repair run explicitly and a token rename is
-    # documented as bookkeeping, not an unplanned edit.
-    "revision_repair": "fb1a2757f3174102",
+    # documented as bookkeeping, not an unplanned edit. Regenerated again for
+    # the same 2026-11-30 format-clean/filename-only repair contract.
+    "revision_repair": "486e71a7f5da8ab1",
     "repair_verify": "2c33a2500b2542f4",
     "feedback": "b1f68ec1000aeef6",
     "concerns": "351bfb14ad0ab594",

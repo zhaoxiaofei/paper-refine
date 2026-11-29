@@ -7696,6 +7696,43 @@ def materialize_revision_audit(ctx: Ctx, r: int, j: int) -> dict:
     return {"id": rid, "sandbox": str(sb)}
 
 
+def clone_m30_seed_pin(src_sb: Path, dst_sb: Path):
+    """Give a chain step its OWN M30 identity pin, copied from its ancestor.
+
+    `_chain_sandbox` copies the predecessor's sandbox TREE; the pin lives
+    BESIDE the predecessor (`runs/<id>.m30_seed.json`), so a chain step
+    inherits the M30 ledger but not the row-identity reference its postcheck
+    requires. The repair is the case that matters: its materializer builds from
+    the audit sandbox (whose evidence pack was seeded with `where="audit"`, so
+    it never pinned) and the postcheck fails closed on the missing pin once the
+    applied-change audit passes. A pin this sandbox already has is never
+    overwritten.
+
+    It lives here, beside its only callers (`materialize_revision_repair` and
+    the verify materializer below), because the sandbox materialization domain
+    owns the pin; `pin_m30_seed`/`m30_seed_pin_path` stay in `p04_utils.py` and
+    are resolved at call time. (Moved out of `p04_utils.py` so that part stays
+    under the 10,000-line limit.)
+    """
+    src = m30_seed_pin_path(Path(src_sb))
+    dst = m30_seed_pin_path(Path(dst_sb))
+    if dst.is_file():
+        return dst
+    if not src.is_file():
+        return None
+    try:
+        data = src.read_bytes()
+    except OSError:
+        return None
+    tmp = tmp_path_for(dst)
+    try:
+        _atomic_write_bytes(tmp, dst, lambda f: f.write(data), fsync=False,
+                            binary=True)
+    except OSError:
+        return None
+    return dst
+
+
 def materialize_revision_repair(ctx: Ctx, r: int, j: int) -> dict:
     """The repair step: the audited package, the plan, and a frozen baseline."""
     rid = rid_revision_repair(r, j)

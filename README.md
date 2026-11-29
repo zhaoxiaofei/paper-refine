@@ -2677,8 +2677,8 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 | integrate | 114 KB | 61 KB | 46% |
 | rewrite | 106 KB | 62 KB | 41% |
 | judge | 105 KB | 74 KB | 29% |
-| revision_audit | 41 KB | 19 KB | 53% |
-| revision_repair | 42 KB | 16 KB | 61% |
+| revision_audit | 42 KB | 20 KB | 53% |
+| revision_repair | 43 KB | 17 KB | 60% |
 
 The profile is recorded at `setup` and frozen into the root (rule 11): a `medium` root's
 `pipeline_config.json` carries `execution_profile: medium`, and the parts directory that rendered
