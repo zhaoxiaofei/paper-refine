@@ -203,6 +203,12 @@ _GENERIC_VENUE_PROFILE = {
                    "rule the pipeline can carry, or as the starting point for a custom "
                    "profile (`set-venue <id> --profile FILE`).",
     "default_article_type": "article",
+    # It STATES its own counting convention (rule 3: a profile that states none is
+    # never filled with another venue's section list). Same block as
+    # `venue_profiles/generic.json`.
+    "counting": {"main_text": {"excludes": []},
+                 "source": "the generic profile states no venue convention: every "
+                           "section is counted"},
     "article_types": [
         {"id": "article", "label": "Article",
          "source": "the target journal's own author guidelines",
@@ -270,14 +276,6 @@ def _shipped_default_venue_profile() -> dict:
         pass
     return copy.deepcopy(_DEFAULT_VENUE_PROFILE)
 
-
-# The generic profile STATES its own counting convention (rule 3: a profile that
-# states none is never filled with another venue's section list), so the built-in
-# copy carries the same block as `venue_profiles/generic.json`.
-_GENERIC_VENUE_PROFILE["counting"] = {
-    "main_text": {"excludes": []},
-    "source": "the generic profile states no venue convention: every section is counted",
-}
 
 BUILTIN_VENUE_PROFILES = {
     DEFAULT_VENUE: _shipped_default_venue_profile(),
