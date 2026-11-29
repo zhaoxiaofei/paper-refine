@@ -931,7 +931,8 @@ def _m30_seed_reference_state(sb: Path) -> tuple:
 
 
 def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
-                     check_selfreport: bool = True):
+                     check_selfreport: bool = True,
+                     package_dir: str = REVISED_DIR):
     sb = ctx.sandbox_of(rec)
     errs, warns = [], []
     # `marker_rec` identifies the run that WROTE the marker. The bounded repair
@@ -943,7 +944,7 @@ def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
     _marker_checks(marker_rec or rec, marker, "revise", errs, warns, sb=sb)
     errs.extend(structured_output_problems(ctx, rec))
     warns.extend(inherited_structured_output_notes(ctx, rec))
-    rev = sb / REVISED_DIR
+    rev = sb / package_dir
     ff = _format_fix_stage_package(ctx, rec, rev, warns, errs)
     if (ff or {}).get("skipped") == "symlinked package root":
         # Everything after this point repairs the package by writing into it; a
@@ -1047,7 +1048,7 @@ def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
         # survive, so the finding-side helper must not exempt its deletion
         # either (F118).
         allow_marker_delete=author_to_complete_mode_of(ctx) in ("readme", "off"))
-    _removal_errs, _removal_warns = finding_removal_messages(_removals, f"{REVISED_DIR}/")
+    _removal_errs, _removal_warns = finding_removal_messages(_removals, f"{package_dir}/")
     errs.extend(_removal_errs)
     warns.extend(_removal_warns)
     checks_in = {str(f.get("check") or "").strip().upper() for f in frozen_all}
@@ -1078,7 +1079,7 @@ def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
     # value AND its producer; an empty disposition cell means the comparison the
     # finding rests on was never recorded (rule E12). Shared with the pre-flight
     # so the two verdicts agree (see `m30_hierarchy_problems`).
-    _m30_errs, _m30_warns = m30_hierarchy_problems(sb, frozen_all, pkg=REVISED_DIR)
+    _m30_errs, _m30_warns = m30_hierarchy_problems(sb, frozen_all, pkg=package_dir)
     errs.extend(_m30_errs)
     warns.extend(_m30_warns)
     if not (rev / "CHANGELOG.md").is_file() and not (rev / "REVISION_REPORT.md").is_file():
@@ -3147,6 +3148,9 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
     if repair_rec["status"] != "done":
         errs.append(repair_rec["error"])
         return False, errs, warns, None
+    # The repaired BYTES are checked under the names the auditor saw; re-tokenizing
+    # before this package postcheck would make every file-identity check race a
+    # naming pass. The token is applied after acceptance, below.
     # The repaired bytes must still be a valid revise package: run the SAME
     # package postcheck the nested chain runs after its repair.
     # The repair's own completion marker is checked by the package postcheck
@@ -3175,8 +3179,63 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
         if (_key in check and check.get(_key) is not None
                 and check.get(_key) is not parent.get(_key)):
             rec[_key] = check[_key]
-    errs.extend(perrs)
+    if perrs:
+        errs.extend(perrs)
+        warns.extend(pwarns)
+        return False, errs, warns, None
+    # The accepted bytes are now final. The repair edited them in place, so the
+    # PRE-repair token is still on every filename; apply the content-derived
+    # token only after the package postcheck has accepted the bytes. The plan
+    # the verifier reads must name the same post-repair files.
+    _tok = apply_revision_token_to_dir(sb / REVISED_DIR)
+    if not _tok.get("ok"):
+        repair_rec["status"] = "failed"
+        repair_rec["error"] = str(_tok.get("error") or
+                                   "the post-repair token could not be applied")
+        rec["revision_repair"] = repair_rec
+        errs.append(repair_rec["error"])
+        return False, errs, warns, None
+    _final = revision_token_for_dir(sb / REVISED_DIR)
+    if (not _final.get("consistent")
+            or str(_final.get("token") or "") != str(_tok.get("token") or "")):
+        repair_rec["status"] = "failed"
+        repair_rec["error"] = ("the post-repair package's names and content token still "
+                               "disagree after the naming pass")
+        rec["revision_repair"] = repair_rec
+        errs.append(repair_rec["error"])
+        return False, errs, warns, None
+    rec["revision_token"] = _final
+    _plan_error = _retarget_repair_plan(sb, str(_final.get("token") or ""))
+    if _plan_error:
+        repair_rec["status"] = "failed"
+        repair_rec["error"] = _plan_error
+        rec["revision_repair"] = repair_rec
+        errs.append(_plan_error)
+        return False, errs, warns, None
+    post = sb / REPAIR_POST_DIR
+    if post.exists():
+        repair_rec["status"] = "failed"
+        repair_rec["error"] = f"{REPAIR_POST_DIR}/ already exists; refusing to overwrite it"
+        rec["revision_repair"] = repair_rec
+        errs.append(repair_rec["error"])
+        return False, errs, warns, None
+    try:
+        (sb / REVISED_DIR).rename(post)
+    except OSError as e:
+        repair_rec["status"] = "failed"
+        repair_rec["error"] = f"the accepted repair could not be moved to {REPAIR_POST_DIR}/: {e}"
+        rec["revision_repair"] = repair_rec
+        errs.append(repair_rec["error"])
+        return False, errs, warns, None
+    rec["repair_package"] = post.relative_to(ctx.root).as_posix()
+    rec["revision_token"] = revision_token_for_dir(post)
+    repair_rec["revision_token"] = rec["revision_token"]
+    repair_rec["repair_package"] = rec["repair_package"]
     warns.extend(pwarns)
+    if rec["revision_token"].get("consistent"):
+        # The pre-rename postcheck warned about the old token; the final bytes
+        # are consistent, so that warning is stale.
+        warns[:] = [w for w in warns if "revision token" not in w]
     return (not errs), errs, warns, None
 
 

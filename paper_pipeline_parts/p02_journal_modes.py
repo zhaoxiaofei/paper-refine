@@ -7588,6 +7588,11 @@ SOURCE_HIERARCHY = ("github code > data in raw_data/ > main figures > supplement
 # a root's recorded paths follow it.
 GUIDED_REVIEW_DIR = "guided_review"
 REVISED_DIR = "revised"
+# The linear bounded-repair stage's accepted package. It is a DISTINCT directory
+# from `revised/` so the pre-repair snapshot (`revised_prerepair/`) and the
+# post-repair package cannot be confused, and so a stale pre-repair token on a
+# filename is visible instead of being mistaken for the repaired bytes.
+REPAIR_POST_DIR = "revised_postrepair"
 REWRITTEN_DIR = "rewritten"          # the rewrite stage's output package
 INTEGRATED_DIR = "integrated"        # the integration stage's output package
 CODE_DIR = "code"

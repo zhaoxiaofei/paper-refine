@@ -4875,7 +4875,13 @@ def structured_output_files(sb: Path, rec: dict) -> list:
     """
     kind = rec.get("kind")
     out, seen = [], set()
-    for rel in STRUCTURED_OUTPUT_JSON.get(kind, ()):
+    for _rel in STRUCTURED_OUTPUT_JSON.get(kind, ()):
+        rel = _rel
+        if (kind == "revision_repair"
+                and (sb / REPAIR_POST_DIR).is_dir()
+                and not (sb / REVISED_DIR).is_dir()
+                and str(rel).startswith(REVISED_DIR + "/")):
+            rel = REPAIR_POST_DIR + str(rel)[len(REVISED_DIR):]
         p = sb / rel
         if p.is_file() and rel not in seen:
             seen.add(rel)

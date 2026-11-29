@@ -1153,7 +1153,7 @@ boxes.
 | `revise` | `r<r>_a2…a{1+N}` | reviewed-and-revised versions that consume the frozen review (or the audited list, when the auditor ran). **After its postcheck**, an independent REVISION AUDITOR writes `revision_audit/REPAIR_PLAN.json` (no edits), and a non-empty plan runs ONE bounded-repair session that re-validates and applies only confirmed rows, records `revised/REPAIR_LEDGER.json`, and re-passes the revise postcheck (scheduled by default in general and concern-scoped major/minor revisions) |
 | `integrate` | `r<r>_i1…iK` | "merge from the other versions": every pool member SELECTED by the round's `--integrators` mask reworked with the WHOLE pool as donors (the default mask 0xFFFFFFFF selects all K = 1+M+N members). It reconciles every frozen X-* id in its difference ledger — a dropped id is accounted for, never applied |
 | `revision_audit` | `r<r>_a<k>_audit` | (linear chain) the independent audit of revise arm `a<k>`; own sandbox, optional |
-| `revision_repair` | `r<r>_a<k>r_repair` | (linear chain) the one bounded repair; produces the repaired candidate `a<k>r`; optional |
+| `revision_repair` | `r<r>_a<k>r_repair` | (linear chain) the one bounded repair; produces the repaired candidate `a<k>r` in `revised_postrepair/`, re-tokenized to the post-repair content token; optional |
 | `repair_verify` | `r<r>_a<k>r_verify` | (linear chain) the plan-scoped verification of `a<k>r`; its findings are AUTHOR WARNINGS (`reports/REVISION_VERIFY_WARNINGS.md`), never a loopback; optional |
 | `judge` | `judge_t…_j…` | blind pairwise panels over the round's field (the id is an opaque token: it carries no round and no arm) |
 | `concerns` | `r<r>_concerns` | (major/minor) the scoped reconciliation: one session writes the concern ledger and the only `JF` finding list the revise arm consumes. It sees HUMAN feedback only |
@@ -1952,7 +1952,13 @@ with its tracked includes -- while a fragment is skipped (it compiles through
 its master). The result is written BESIDE the tracking `.tex` as
 `<name>.tracking-<token>.pdf` (and mirrored under `tracking/`), so the changes
 can be read without a LaTeX toolchain. A compile failure is a warning recorded
-on the manifest row (`pdf_error`); the tracked source stays.
+on the manifest row (`pdf_error`); the tracked source stays. A tracking PDF
+over 32 MiB is deduplicated with Ghostscript before it is copied out of the
+disposable build tree: pdfTeX copies an included page's whole shared
+`/XObject` dictionary per `\includegraphics[page=N]`, so a figure PDF with one
+shared dictionary can make the tracking file many times the size of its unique
+images. The row records `pdf_distill`; a missing/failed Ghostscript, an invalid
+result or a changed page count keeps the original PDF and is only a warning.
 
 The server is the operator's own: register it once and the pipeline probes it
 from `~/.codex/config.toml`, drives it over the same minimal stdio JSON-RPC
@@ -2485,7 +2491,11 @@ authoritative identity statement decides which is right, and a pair that is
 genuinely two people is recorded `manual-required` instead. A bounded repair
 that breaks its own contract never publishes the rejected bytes. In the nested chain, `revised/` is
 restored from `revised_prerepair/` before the final postcheck, and the arm
-fails when that baseline is missing, stale or tampered with.
+fails when that baseline is missing, stale or tampered with. In the linear
+chain the accepted repair is moved from `revised/` to `revised_postrepair/`
+and every editable manuscript document is re-tokenized to the post-repair content token;
+`revised_prerepair/` keeps the audited pre-repair bytes and its old token, so
+the two packages can never be mistaken for one another.
 
 ## The cold-start review (`setup --cold-start-review on`): a second, independent discovery pass
 

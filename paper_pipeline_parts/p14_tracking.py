@@ -965,12 +965,35 @@ def tracking_entry_is_fresh(ctx: Ctx, entry: dict, baselines: list, srcs: list) 
             if c.get("pdf_ok"):
                 # The compiled marked-up PDF is part of the same auxiliary
                 # family: a row whose PDF vanished is refreshed, not reused.
+                _pdfs = []
                 for field in ("pdf", "pdf_in_package"):
                     if contained_under_or_none(ctx.root, c.get(field)) is None:
                         return False
                     _raw_pdf = Path(str(c.get(field)))
                     pdf_path = _raw_pdf if _raw_pdf.is_absolute() else ctx.root / _raw_pdf
                     if not _tracking_regular_file(pdf_path):
+                        return False
+                    _pdfs.append(pdf_path)
+                # A tracking PDF big enough for the pdfTeX shared-XObject
+                # blow-up is fresh ONLY after the corrective gs pass has
+                # succeeded. A legacy row with no `pdf_distill`, or a recorded
+                # failure, is stale when gs is available -- otherwise the
+                # first run that ran without gs would leave the 391 MB file
+                # "fresh" forever. When gs is absent it is left fresh: retrying
+                # cannot change it and would recompile the whole document on
+                # every pass.
+                _large_pdf = False
+                for _pdf in _pdfs:
+                    try:
+                        if _pdf.stat().st_size >= globals().get(
+                                "TRACKING_PDF_DISTILL_MIN_BYTES", 32 * 1024 * 1024):
+                            _large_pdf = True
+                            break
+                    except OSError:
+                        return False
+                if _large_pdf and (shutil.which("gs") or shutil.which("gswin64c")):
+                    _distill = c.get("pdf_distill")
+                    if not (isinstance(_distill, dict) and _distill.get("ok")):
                         return False
             elif c.get("ext") == ".tex" and c.get("in_package") \
                     and not c.get("fallback") \
@@ -1307,7 +1330,7 @@ def compile_tracking_pdfs(ctx: Ctx, entry: dict, *, quiet: bool = False) -> None
             except ValueError:                               # pragma: no cover
                 rel_in_pkg = src.name
             res = compile_latex_pdf(pkg, rel_in_pkg, out_pdf, keep_aux=True,
-                                    link_evidence=True)
+                                    link_evidence=True, compact=True)
         c["pdf_ok"] = bool(res.get("ok"))
         c["pdf_error"] = res.get("error")
         c["pdf_pages"] = int(res.get("pages") or 0)
@@ -1317,6 +1340,20 @@ def compile_tracking_pdfs(ctx: Ctx, entry: dict, *, quiet: bool = False) -> None
                 print(f"  [track] PDF WARNING: {c.get('revised_rel')} vs {token}: "
                       f"{c.get('pdf_error')}")
             continue
+        # A tracking PDF is built by pdfTeX from a page-included figure PDF;
+        # pdfTeX copies a page's WHOLE shared /XObject dictionary per include,
+        # so a matplotlib figure PDF can make this an order of magnitude larger
+        # than its unique image payload (the 2026-11-29 391 MB tracking PDF).
+        # The fresh compile compacts in its disposable build tree (`compact`),
+        # and an identical-copy still gets the same bounded pass here. A gs
+        # failure is a warning on the row, never a failed round.
+        distill = res.get("pdf_distill")
+        if not isinstance(distill, dict):
+            distill = distill_pdf(out_pdf)
+        c["pdf_distill"] = distill
+        if not distill.get("ok") and not quiet:
+            print(f"  [track] PDF WARNING: {c.get('revised_rel')} vs {token}: "
+                  f"not distilled ({distill.get('error') or distill.get('skipped')})")
         c["pdf_in_package"] = out_pdf.relative_to(ctx.root).as_posix()
         if c.get("out"):
             mirror_pdf = (ctx.root / str(c["out"])).with_suffix(TRACKING_PDF_EXT)

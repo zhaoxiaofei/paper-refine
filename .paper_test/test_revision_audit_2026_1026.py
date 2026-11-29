@@ -258,7 +258,9 @@ def test_one_row_repair():
     check("the repaired candidate was verified", verify.get("status") == "done", str(verify))
     rsb = root / "runs" / "r1_a2r_repair"
     check("the audited bytes are preserved", (rsb / "revised_prerepair").is_dir())
-    ledger = rsb / "revised" / "REPAIR_LEDGER.json"
+    ledger = rsb / "revised_postrepair" / "REPAIR_LEDGER.json"
+    check("the accepted repair is in revised_postrepair/",
+          (rsb / "revised_postrepair").is_dir() and not (rsb / "revised").exists())
     check("the repair recorded its re-validation", ledger.is_file())
     if ledger.is_file():
         rows = json.loads(ledger.read_text(encoding="utf-8")).get("rows") or []

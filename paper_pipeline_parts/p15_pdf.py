@@ -23,6 +23,16 @@ PDF_DIRNAME = "pdfs"
 PDF_MANIFEST = "manifest.json"
 LATEX_COMPILE_TIMEOUT = 900
 PDF_CONVERT_TIMEOUT = 900
+# A tracking PDF larger than this is a candidate for Ghostscript deduplication.
+# pdfTeX copies an included page's WHOLE shared /XObject dictionary for every
+# `\includegraphics[page=N]`; a matplotlib figure PDF with one shared resource
+# dict became 391 MB of 22 copies of the same 18 MB of images on the
+# `cnb-to35` 2026-11-29 run. The clean persistent renders are already
+# distilled; tracking builds were not. The threshold keeps ordinary small
+# tracking PDFs byte-identical and pays the gs cost only for the pathological
+# case.
+TRACKING_PDF_DISTILL_MIN_BYTES = 32 * 1024 * 1024
+PDF_DISTILL_TIMEOUT = 900
 
 # TeX regions that are never compiled: the verbatim family, the `comment`
 # package, and inline \verb/\lstinline samples. A `\documentclass` inside one
@@ -174,7 +184,8 @@ def _materialise_evidence(src_dir: Path, dst_dir: Path):
 
 def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
                       timeout: int = LATEX_COMPILE_TIMEOUT,
-                      keep_aux: bool = False, link_evidence: bool = False) -> dict:
+                      keep_aux: bool = False, link_evidence: bool = False,
+                      compact: bool = False) -> dict:
     r"""Compile ONE LaTeX root into `out_pdf`; never raises.
 
     The build runs inside a DISPOSABLE COPY of the package: `latexmk` writes
@@ -188,7 +199,9 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
     of dropping them: a manuscript that `\includepdf{raw_data/...}` or
     `\input`s a data fragment needs them on disk, and the areas can be huge --
     the stage sandboxes link them for the same reason. They are read-only
-    inputs, never written through.
+    inputs, never written through. `compact` runs `distill_pdf` on the build
+    PDF BEFORE it is copied out, so a pdfTeX/xObject duplication blow-up never
+    lands at full size in the package; the result is reported as `pdf_distill`.
     """
     # A failed re-render must not leave the PREVIOUS run's PDF at the recorded
     # path: the manifest says ok=False, but the persistent tree would still
@@ -274,7 +287,13 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
             else:
                 sig_problem = pdf_signature_problem(pdf) or ""
         ok = bool(proc_rc == 0 and not sig_problem)
+        distill = None
         if ok:
+            # Compact in the DISPOSABLE build copy, before the bytes land in
+            # the package: pdfTeX can copy a shared matplotlib XObject
+            # dictionary once per included page (the 391 MB tracking PDF).
+            if compact:
+                distill = distill_pdf(pdf)
             out_pdf.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(pdf, out_pdf)
         # Keep the diagnostics the operator can act on. The old filter tested
@@ -293,12 +312,16 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
         errors = (hard + rest)[:5]
         if not errors and not ok:
             errors = clean[-3:]
-        return {"ok": ok, "tool": "latexmk", "pages": _pdf_page_count(out_pdf) if ok else 0,
-                "error": (None if ok else
-                          (errors[0] if errors
-                           else (sig_problem or
-                                 f"latexmk exited {proc_rc} without a PDF"))[:300]),
-                "errors": errors, "skipped_links": skipped_links}
+        result = {"ok": ok, "tool": "latexmk",
+                  "pages": _pdf_page_count(out_pdf) if ok else 0,
+                  "error": (None if ok else
+                            (errors[0] if errors
+                             else (sig_problem or
+                                   f"latexmk exited {proc_rc} without a PDF"))[:300]),
+                  "errors": errors, "skipped_links": skipped_links}
+        if compact:
+            result["pdf_distill"] = distill
+        return result
     except (OSError, subprocess.SubprocessError, shutil.Error) as e:    # noqa: BLE001
         return {"ok": False, "tool": "latexmk", "error": f"{type(e).__name__}: {e}",
                 "skipped_links": skipped_links}
@@ -309,6 +332,114 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
         if not rmtree_force(work, ignore_errors=True):
             print(f"warning: could not remove the temporary LaTeX build tree {work}",
                   file=sys.stderr)
+
+
+def distill_pdf(pdf: Path, timeout: int = PDF_DISTILL_TIMEOUT,
+                min_bytes: int = TRACKING_PDF_DISTILL_MIN_BYTES) -> dict:
+    """Deduplicate a large tracking PDF with Ghostscript; never raises.
+
+    WHY THIS EXISTS. `pdfTeX` copies the WHOLE shared resource dictionary of an
+    included page for every `\\includegraphics[page=N]`. The 2026-11-29
+    `cnb-to35` supplementary package included a matplotlib figure PDF whose 22
+    pages share one `/XObject` dictionary; the tracking PDF had **69,710 image
+    objects** but only **2,988 distinct image payloads** (362 MB of image
+    streams for 19.1 MB of unique images) and was 391 MB for 52 pages. The
+    delivered PDF was small only because it had already been through
+    Ghostscript; the tracking PDFs were raw latexmk output.
+
+    The original is replaced only when Ghostscript produces a complete PDF with
+    the same page count and fewer bytes. Otherwise the original is left
+    untouched (a gs failure is a WARNING on the tracking row, never a failed
+    round). A file below `min_bytes` is not touched. The Ghostscript temp
+    directory is pinned inside this invocation because a read-only TMPDIR made
+    `gs` fail with `Could not open temporary file /tmp/gs_XXXXXX`.
+    """
+    source = Path(pdf)
+    try:
+        before = int(source.stat().st_size)
+    except OSError as e:
+        return {"ok": False, "tool": "gs", "before": 0, "after": 0,
+                "error": f"{type(e).__name__}: {e}"}
+    if before < max(0, int(min_bytes)):
+        return {"ok": True, "tool": "gs", "before": before, "after": before,
+                "skipped": "below-threshold"}
+    if source.is_symlink() or not source.is_file():
+        return {"ok": False, "tool": "gs", "before": before, "after": before,
+                "error": "the PDF is missing, non-regular or a symlink"}
+    # gs runs with cwd=the PDF's directory; a relative input would resolve
+    # against that directory a second time (`tmp/x.pdf` -> `tmp/tmp/x.pdf`).
+    pdf = source.resolve()
+    exe = shutil.which("gs") or shutil.which("gswin64c")
+    if not exe:
+        return {"ok": False, "tool": "gs", "before": before, "after": before,
+                "skipped": "gs-not-found",
+                "error": "Ghostscript is not on PATH; the large tracking PDF was kept"}
+    tmpdir = None
+    out = None
+    try:
+        # Keep BOTH the gs scratch directory and the output beside the PDF:
+        # a read-only /tmp made gs fail with "Could not open temporary file
+        # /tmp/gs_XXXXXX" even though the package directory was writable.
+        try:
+            tmpdir = tempfile.mkdtemp(prefix="paper_gs_", dir=str(Path(pdf).parent))
+        except OSError:
+            tmpdir = tempfile.mkdtemp(prefix="paper_gs_")
+        fd, out_name = tempfile.mkstemp(prefix=".tracking-distill-", suffix=".pdf",
+                                        dir=str(Path(pdf).parent))
+        os.close(fd)
+        out = Path(out_name)
+        env = os.environ.copy()
+        # Ghostscript's own scratch files use TMPDIR; a read-only /tmp made it
+        # fail before it could even open the input (2026-11-29 run).
+        for key in ("TMPDIR", "TMP", "TEMP"):
+            env[key] = tmpdir
+        argv = [exe, "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER",
+                "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.5",
+                "-dPDFSETTINGS=/prepress", "-dDetectDuplicateImages=true",
+                f"-sOutputFile={out}", str(pdf)]
+        try:
+            rc, out_b, err_b = run_bounded(argv, timeout=timeout,
+                                           cwd=str(Path(pdf).parent), env=env)
+        except ToolOutputOverBudget as e:
+            return {"ok": False, "tool": "gs", "before": before, "after": before,
+                    "error": f"gs output over the {MAX_TOOL_OUTPUT_BYTES}-byte budget "
+                             f"({e}); the original PDF was kept"}
+        if rc != 0:
+            text = (err_b or out_b or b"").decode("utf-8", "replace")
+            lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+            return {"ok": False, "tool": "gs", "before": before, "after": before,
+                    "error": (lines[-1] if lines else f"gs exited {rc}")[:300]}
+        problem = pdf_signature_problem(out)
+        if problem:
+            return {"ok": False, "tool": "gs", "before": before, "after": before,
+                    "error": f"gs output is not a complete PDF: {problem}"}
+        before_pages = _pdf_page_count(Path(pdf))
+        after_pages = _pdf_page_count(out)
+        if before_pages and after_pages != before_pages:
+            return {"ok": False, "tool": "gs", "before": before, "after": before,
+                    "error": (f"gs changed the page count ({before_pages} -> "
+                              f"{after_pages}); the original PDF was kept")}
+        after = int(out.stat().st_size)
+        if after <= 0 or after >= before:
+            return {"ok": True, "tool": "gs", "before": before, "after": before,
+                    "skipped": "not-smaller"}
+        try:
+            shutil.copymode(pdf, out)
+        except OSError:
+            pass
+        os.replace(out, pdf)
+        out = None
+        return {"ok": True, "tool": "gs", "before": before, "after": after,
+                "pages": after_pages, "ratio": round(after / before, 4)}
+    except (OSError, subprocess.SubprocessError) as e:
+        return {"ok": False, "tool": "gs", "before": before, "after": before,
+                "error": f"{type(e).__name__}: {e}"}
+    finally:
+        if out is not None:
+            with contextlib.suppress(OSError):
+                out.unlink()
+        if tmpdir:
+            rmtree_force(tmpdir, ignore_errors=True)
 
 
 def convert_docx_to_pdf_persistent(docx: Path, out_dir: Path,

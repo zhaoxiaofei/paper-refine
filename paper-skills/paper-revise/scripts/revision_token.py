@@ -128,6 +128,12 @@ EVIDENCE_DIRS = {"raw_data", "human_review_feedback", "llm_review_feedback"}
 # (F171).
 TOKEN_RE = re.compile(r"^(?P<base>.*?)[-_](?P<tok>[0-9a-f]{7}|[a-z]|[vV]\d+)$")
 HEX7_RE = re.compile(r"[0-9a-f]{7}")
+# The naming rule applies to editable manuscript DOCUMENTS only. A data table
+# may legitimately carry a 7-hex row/family id, and analysis code/artwork is
+# package content rather than a document; an old token on one of those names is
+# not naming evidence and must not make the package inconsistent.
+DOCUMENT_EXTS = {".doc", ".docx", ".tex", ".ltx", ".bib", ".md", ".txt",
+                 ".xlsx", ".rtf"}
 
 
 def is_payload(p: Path, root: Path) -> bool:
@@ -371,7 +377,13 @@ def revision_token(root: Path) -> dict:
     # still takes part in the content hash above, exactly like the pipeline.
     hex_tokens = sorted({t for rel, t in named
                          if t and HEX7_RE.fullmatch(t) and not is_evidence_rel(rel)})
-    consistent = bool(hex_tokens) and all(t == token for t in hex_tokens)
+    doc_hex_tokens = sorted({t for rel, t in named
+                             if t and HEX7_RE.fullmatch(t)
+                             and not is_evidence_rel(rel)
+                             and Path(rel).suffix.lower() in DOCUMENT_EXTS
+                             and not any(part in ("code", "figures")
+                                         for part in Path(rel).parts[:-1])})
+    consistent = bool(doc_hex_tokens) and all(t == token for t in doc_hex_tokens)
     notes = []
     if skipped:
         notes.append("unreadable payload file(s) skipped: " + "; ".join(skipped[:3]))
@@ -387,7 +399,8 @@ def revision_token(root: Path) -> dict:
                      f"{token}")
     return {"token": token, "files": len(files),
             "tokens_seen": sorted({t for rel, t in named if t and not is_evidence_rel(rel)}),
-            "hex_tokens": hex_tokens, "consistent": consistent, "notes": notes}
+            "hex_tokens": hex_tokens, "doc_hex_tokens": doc_hex_tokens,
+            "consistent": consistent, "notes": notes}
 
 
 def main(argv=None) -> int:

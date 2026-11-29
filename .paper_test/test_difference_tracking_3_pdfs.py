@@ -19,4 +19,5 @@ sys.modules["difference_tracking_lib"] = lib
 _spec.loader.exec_module(lib)
 
 if __name__ == "__main__":
-    sys.exit(lib.run_parts([lib.test_pdf_pass_is_persistent_and_nonfatal], "PART 3 (persistent PDFs) PASSED"))
+    sys.exit(lib.run_parts([lib.test_pdf_pass_is_persistent_and_nonfatal,
+                   lib.test_tracking_pdf_distillation], "PART 3 (persistent PDFs) PASSED"))

@@ -6898,7 +6898,7 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
                          f"review items cannot be reconstructed")
         info["sandbox_missing"] = True
         return info
-    outdir = sb / output_dir_for_kind(rec.get("kind"))
+    outdir = sb / output_dir_of(rec)
     report = None
     unreadable = None
     for name in STAGE_REPORT_NAMES:

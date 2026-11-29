@@ -3100,8 +3100,12 @@ def revision_audit_of(ctx) -> str:
     return "on"
 
 
-def _revision_plan_rows(sb: Path):
+def _revision_plan_rows(sb: Path, package_dir: str = REVISED_DIR):
     """The audit's repair rows, or None when no valid plan was written.
+
+    `package_dir` is the package the plan's `file` paths are resolved against:
+    `revised/` before the linear repair renames its accepted output, and
+    `revised_postrepair/` for the independent verifier that consumes it.
 
     Every row must be an object the repair session can locate and account for.
     A malformed row is NOT an empty plan: filtering it out would report "0
@@ -3159,7 +3163,7 @@ def _revision_plan_rows(sb: Path):
         # the repair), so only an entry that IS a symlink (dangling included) or
         # EXISTS as a non-regular file is refused here; the audit below also
         # matches exact file names only.
-        target = sb / REVISED_DIR / rel
+        target = sb / package_dir / rel
         try:
             if target.is_symlink() or (target.exists() and not target.is_file()):
                 return None
@@ -3168,6 +3172,59 @@ def _revision_plan_rows(sb: Path):
         seen.add(rid)
         out.append(dict(row, id=rid, file=rel))
     return out
+
+
+def _retarget_repair_plan(sb: Path, token: str) -> str:
+    """Point the audit's repair rows at the post-repair tokenized names.
+
+    The plan was written against `revised/` before the repair and its filenames
+    carry the PRE-repair token. The verifier consumes the plan against
+    `revised_postrepair/`, so the orchestrator (not the read-only repairer)
+    repoints every row's `file` after the token has been applied. A row whose
+    document was not renamed keeps its name. Returns an error string or "".
+    """
+    path = Path(sb) / "revision_audit" / "REPAIR_PLAN.json"
+    text = read_text_bounded(path)
+    if text is None:
+        return "the repair plan is missing or unreadable"
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        return f"the repair plan is not valid JSON ({e})"
+    rows = data.get("rows") if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        return "the repair plan carries no rows list"
+    changed = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            return "a repair plan row is not an object"
+        rel = _package_rel_under_revised(str(row.get("file") or ""))
+        if not rel or is_evidence_rel(rel):
+            continue
+        if any(part == "work" for part in Path(rel).parts[:-1]):
+            continue
+        _p = Path(rel)
+        if (TRACKING_AUX_NAME_RE.search(_p.name)
+                and _p.name.lower() not in _TOKEN_PACKAGE_READMES
+                and not is_bookkeeping_name(_p.name)
+                and not is_author_to_complete_readme_name(_p.name)):
+            _new_name = _tokenized_aux_name(_p.name, token)
+        elif is_tokenizable_package_doc(rel):
+            _new_name = _tokenized_doc_name(_p.name, token)
+        else:
+            continue
+        if _new_name != _p.name:
+            row["file"] = ((_p.parent / _new_name).as_posix()
+                           if _p.parent.as_posix() not in ("", ".") else _new_name)
+            changed += 1
+    if changed:
+        try:
+            with contextlib.suppress(OSError):
+                path.chmod(path.stat().st_mode | 0o200)
+            write_json_atomic(path, data if isinstance(data, dict) else rows)
+        except OSError as e:
+            return f"the retargeted repair plan could not be written: {e}"
+    return ""
 
 
 def _unsafe_package_rel(rel: str) -> bool:
@@ -3188,9 +3245,10 @@ def _package_rel_under_revised(value: str) -> str:
     spellings are accepted here; the stored row is always package-relative.
     """
     text = strip_leading_dot_slash(str(value or "").replace("\\", "/").strip())
-    prefix = (REVISED_DIR + "/").lower()
-    while text.lower().startswith(prefix):
-        text = text[len(REVISED_DIR) + 1:].lstrip("/")
+    for _dirname in (REVISED_DIR, REPAIR_POST_DIR):
+        prefix = (_dirname + "/").lower()
+        while text.lower().startswith(prefix):
+            text = text[len(_dirname) + 1:].lstrip("/")
     return text
 
 
@@ -3260,7 +3318,8 @@ def _repair_token_move_ok(src: str, dst: str) -> bool:
     return bool(_REPAIR_HEX_TOKEN_RE.search(str(dst or "")))
 
 
-def _revision_repair_ledger(sb: Path, rows: list, with_ids: bool = False):
+def _revision_repair_ledger(sb: Path, rows: list, with_ids: bool = False,
+                           package_dir: str = REVISED_DIR):
     """(problem, counts[, confirmed_ids]) for the bounded repair's ledger.
 
     `with_ids=True` additionally returns the ids the session confirmed (the
@@ -3275,7 +3334,7 @@ def _revision_repair_ledger(sb: Path, rows: list, with_ids: bool = False):
     def _done(problem: str, counts: dict, ids: set):
         return (problem, counts, ids) if with_ids else (problem, counts)
 
-    path = sb / REVISED_DIR / "REPAIR_LEDGER.json"
+    path = sb / package_dir / "REPAIR_LEDGER.json"
     text = read_text_bounded(path)
     if text is None:
         return _done("no readable revised/REPAIR_LEDGER.json (missing, not a regular "
@@ -4503,7 +4562,9 @@ def revision_repair_result(rec: dict, sb: Path, rows: list, res: dict) -> dict:
         repair_rec["error"] = repair_rec["error"] or f"repair session exited rc={res.get('rc')}"
         return repair_rec
     repair_rec["status"] = "done"
-    problem, counts, confirmed_ids = _revision_repair_ledger(sb, rows, with_ids=True)
+    _pkg_dir = output_dir_of(rec)
+    problem, counts, confirmed_ids = _revision_repair_ledger(
+        sb, rows, with_ids=True, package_dir=_pkg_dir)
     if problem:
         repair_rec["status"] = "failed"
         repair_rec["error"] = problem
@@ -4535,7 +4596,7 @@ def revision_repair_result(rec: dict, sb: Path, rows: list, res: dict) -> dict:
         # Restoring from a tampered baseline would ship the tamper.
         repair_rec["rollback_unsafe"] = True
         return repair_rec
-    unplanned = _revised_repair_violations(pre, sb / REVISED_DIR, rows,
+    unplanned = _revised_repair_violations(pre, sb / _pkg_dir, rows,
                                            confirmed_ids, with_reasons=True)
     if unplanned:
         repair_rec["status"] = "failed"
@@ -4874,8 +4935,37 @@ def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
         ctx.save_state()
         print(f"  [revision-repair] {rec['id']}: FAILED — {repair_rec['error'][:240]}")
         return
+    # The repaired BYTES are checked under the names the auditor saw; the token
+    # is applied only after the package postcheck accepts them. The nested chain
+    # keeps the arm in `revised/` (there is no separate a{k}r run), but the same
+    # stale-token rule applies.
     postcheck(ctx, rec, source="revision-audit")
     if rec.get("status") == "done":
+        _tok = apply_revision_token_to_dir(sb / REVISED_DIR)
+        if not _tok.get("ok"):
+            _tok_error = str(_tok.get("error") or "the post-repair token could not be applied")
+            rec["status"] = "failed"
+            rec["revision_chain"] = "failed"
+            rec["last_error"] = _tok_error
+            ctx.save_state()
+            print(f"  [revision-repair] {rec['id']}: FAILED — {_tok_error[:240]}")
+            return
+        rec["revision_token"] = revision_token_for_dir(sb / REVISED_DIR)
+        _repair_rec = rec.get("revision_repair")
+        if isinstance(_repair_rec, dict):
+            _repair_rec["revision_token"] = rec["revision_token"]
+        if rec["revision_token"].get("consistent"):
+            _pc = rec.get("postcheck") or {}
+            _pc["warnings"] = [w for w in (_pc.get("warnings") or [])
+                               if "revision token" not in w]
+        _plan_error = _retarget_repair_plan(sb, str(rec["revision_token"].get("token") or ""))
+        if _plan_error:
+            rec["status"] = "failed"
+            rec["revision_chain"] = "failed"
+            rec["last_error"] = _plan_error
+            ctx.save_state()
+            print(f"  [revision-repair] {rec['id']}: FAILED — {_plan_error[:240]}")
+            return
         finish_revision_verification(ctx, rec, cmd, timeout)
     else:
         rec["revision_chain"] = "failed"

@@ -236,7 +236,14 @@ def test_marker_identity() -> None:
     ctx.state["runs"] = {parent["id"]: parent, rep["id"]: rep}
     captured = {}
     old_result, old_post = nb.revision_repair_result, nb.postcheck_revise
+    old_apply, old_retarget = nb.apply_revision_token_to_dir, nb._retarget_repair_plan
+    old_token_fn = nb.revision_token_for_dir
     nb.revision_repair_result = lambda rec, sb, rows, res: {"status": "done"}
+    nb.apply_revision_token_to_dir = lambda p: {"ok": True, "token": "t", "renames": {}}
+    nb.revision_token_for_dir = lambda p: {"token": "t", "files": 1,
+                                                "tokens_seen": ["t"], "hex_tokens": ["t"],
+                                                "doc_hex_tokens": ["t"], "consistent": True}
+    nb._retarget_repair_plan = lambda sb, token: ""
 
     def fake_post(c, check, **kwargs):
         captured.update(kwargs)
@@ -247,7 +254,10 @@ def test_marker_identity() -> None:
     try:
         ok, errs, _warns, _ = nb.postcheck_revision_repair(ctx, rep)
     finally:
-        nb.revision_repair_result, nb.postcheck_revise = old_result, old_post
+        (nb.revision_repair_result, nb.postcheck_revise,
+         nb.apply_revision_token_to_dir, nb._retarget_repair_plan,
+         nb.revision_token_for_dir) = (
+            old_result, old_post, old_apply, old_retarget, old_token_fn)
     check("the repair postcheck passes the repair record as the marker owner",
           ok and captured.get("marker_rec") is rep
           and captured.get("check_id") == "r1_a2_revise",
@@ -273,11 +283,111 @@ def test_prompt_contract() -> None:
           "exactly as the revise stage does" not in prompt, "marker block")
 
 
+def test_token_reapplication_and_postdir() -> None:
+    print()
+    print("== the accepted repair is re-tokenized and kept as revised_postrepair ==")
+    tmp = scratch("repair_postdir_")
+    pkg = tmp / "pkg"
+    pkg.mkdir()
+    (pkg / "main-8b75803.md").write_text("preamble alpha beta postamble\n", encoding="utf-8")
+    (pkg / "cover-8b75803.md").write_text("same cover\n", encoding="utf-8")
+    (pkg / "main-8b75803.tracking-original.tex").write_text("tracked\n", encoding="utf-8")
+    (pkg / "README.md").write_text("package readme\n", encoding="utf-8")
+    (pkg / "code").mkdir()
+    (pkg / "code" / "README_RERUN.md").write_text("code readme\n", encoding="utf-8")
+    (pkg / "code" / "helper-8b75803.md").write_text("code doc\n", encoding="utf-8")
+    before = nb.revision_token_for_dir(pkg)
+    res = nb.apply_revision_token_to_dir(pkg)
+    check("the post-repair token application succeeds", res.get("ok"), res)
+    new_token = res.get("token") or ""
+    check("the content token is the new one",
+          new_token and new_token != "8b75803", new_token)
+    check("the editable document names now carry the new token",
+          (pkg / f"main-{new_token}.md").is_file()
+          and (pkg / f"cover-{new_token}.md").is_file()
+          and not (pkg / "main-8b75803.md").exists(), sorted(p.name for p in pkg.iterdir()))
+    check("the tracking auxiliary stem is retokenized",
+          (pkg / f"main-{new_token}.tracking-original.tex").is_file(),
+          sorted(p.name for p in pkg.iterdir()))
+    check("the package README and code-area documents keep their names",
+          (pkg / "README.md").is_file()
+          and (pkg / "code" / "README_RERUN.md").is_file()
+          and (pkg / "code" / "helper-8b75803.md").is_file(),
+          sorted(p.relative_to(pkg).as_posix() for p in pkg.rglob("*")))
+    after = nb.revision_token_for_dir(pkg)
+    check("the renamed package is internally consistent",
+          after.get("consistent") and after.get("doc_hex_tokens") == [new_token], after)
+
+    # The verifier's plan must name the post-repair files.
+    (pkg / "revision_audit").mkdir()
+    (pkg / "revision_audit" / "REPAIR_PLAN.json").write_text(json.dumps({"rows": [{
+        "id": "RP-001", "file": "revised/main-8b75803.md",
+        "location": "p1", "wrong": "alpha", "correct": "gamma",
+        "basis": "fixture", "edit": "replace", "evidence": "fixture",
+    }]}), encoding="utf-8")
+    err = nb._retarget_repair_plan(pkg, new_token)
+    plan = json.loads((pkg / "revision_audit" / "REPAIR_PLAN.json").read_text())
+    check("the repair plan is retargeted to the post-repair name",
+          not err and plan["rows"][0]["file"] == f"main-{new_token}.md",
+          (err, plan["rows"][0]["file"]))
+
+    # End-to-end: the accepted package moves to revised_postrepair/ and the
+    # repair record points the rest of the pipeline at it.
+    root = tmp / "root"
+    sb = root / "runs" / "r1_a2r_repair"
+    (sb / "revised").mkdir(parents=True)
+    (sb / "revised" / "main-8b75803.md").write_text(
+        "preamble alpha beta postamble\n", encoding="utf-8")
+    (sb / "revised" / "REPAIR_LEDGER.json").write_text(json.dumps({"rows": []}),
+                                                       encoding="utf-8")
+    shutil.copytree(sb / "revised", sb / "revised_prerepair")
+    (sb / "revision_audit").mkdir()
+    (sb / "revision_audit" / "REPAIR_PLAN.json").write_text(json.dumps({"rows": [{
+        "id": "RP-001", "file": "revised/main-8b75803.md",
+        "location": "p1", "wrong": "alpha", "correct": "gamma",
+        "basis": "fixture", "edit": "replace", "evidence": "fixture",
+    }]}), encoding="utf-8")
+    (sb / nb.MARKER_FILE).write_text(json.dumps({
+        "stage": "revise", "run_id": "r1_a2r_repair", "round": 1,
+        "status": "complete", "summary": {}}), encoding="utf-8")
+    ctx = nb.Ctx(root)
+    parent = {"id": "r1_a2_revise", "kind": "revise", "round": 1,
+              "sandbox": "runs/r1_a2_revise"}
+    rep = {"id": "r1_a2r_repair", "kind": "revision_repair", "round": 1,
+           "sandbox": "runs/r1_a2r_repair", "revision_prerepair_digest": "d"}
+    ctx.state["runs"] = {parent["id"]: parent, rep["id"]: rep}
+    old_result, old_post = nb.revision_repair_result, nb.postcheck_revise
+    nb.revision_repair_result = lambda rec, sb, rows, res: {"status": "done"}
+    nb.postcheck_revise = lambda c, check, **kwargs: (True, [], [], None)
+    try:
+        ok, errs, _warns, _ = nb.postcheck_revision_repair(ctx, rep)
+    finally:
+        nb.revision_repair_result, nb.postcheck_revise = old_result, old_post
+    post = sb / nb.REPAIR_POST_DIR
+    check("the accepted package is moved to revised_postrepair/",
+          ok and post.is_dir() and not (sb / "revised").exists(), errs)
+    check("the pre- and post-repair packages carry different filename tokens",
+          all("-8b75803" in p.name for p in (sb / "revised_prerepair").iterdir()
+              if p.suffix == ".md")
+          and all("-8b75803" not in p.name for p in post.iterdir() if p.suffix == ".md"),
+          sorted(p.name for p in post.iterdir()))
+    check("the repair record points downstream at the post package",
+          rep.get("repair_package") == "runs/r1_a2r_repair/revised_postrepair"
+          and nb.output_dir_of(rep) == nb.REPAIR_POST_DIR
+          and nb.output_dir_for_vid("a2r") == nb.REPAIR_POST_DIR,
+          (rep.get("repair_package"), nb.output_dir_of(rep)))
+    retargeted = json.loads((sb / "revision_audit" / "REPAIR_PLAN.json").read_text())
+    check("the verifier plan names the post-repair token",
+          "-8b75803" not in retargeted["rows"][0]["file"],
+          retargeted["rows"][0]["file"])
+
+
 def main() -> int:
     try:
         test_token_rename_scope()
         test_token_move_guard()
         test_bookkeeping_identity_ignored()
+        test_token_reapplication_and_postdir()
         test_marker_identity()
         test_prompt_contract()
     finally:

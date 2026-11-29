@@ -87,6 +87,16 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
     # 2. the stage's own deliverables: the REQUIRED ones fail an attempt in the
     #    postcheck, the EXPECTED ones are warnings there too.
     table = STAGE_DELIVERABLES.get(kind) or {}
+
+    def _stage_rel(rel: str) -> str:
+        """The post-repair package spelling when the repair has been finalized."""
+        if (kind == "revision_repair"
+                and (sb / REPAIR_POST_DIR).is_dir()
+                and not (sb / REVISED_DIR).is_dir()
+                and str(rel).startswith(REVISED_DIR + "/")):
+            return REPAIR_POST_DIR + str(rel)[len(REVISED_DIR):]
+        return rel
+
     def _adoptable_required(rel: str):
         """A stray copy `rescue_misplaced_deliverable` would move into place.
 
@@ -101,7 +111,8 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
             cands.append(sb / pkg / "work" / name)
         cands.append(sb / "work" / name)
         return next((c for c in cands if _usable_deliverable(c)), None)
-    for rel in table.get("required", ()):
+    for _rel0 in table.get("required", ()):
+        rel = _stage_rel(_rel0)
         p = sb / rel
         if not p.is_file():
             src = _adoptable_required(rel)
@@ -122,7 +133,8 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
     # already accept (F21). The expectation must name the same file.
     _handoff_mode = _sandbox_handoff_mode(sb)
     _handoff_rel = handoff_target(_handoff_mode)
-    for rel in table.get("expected", ()):
+    for _rel0 in table.get("expected", ()):
+        rel = _stage_rel(_rel0)
         expected = rel
         # The discovery round's extra-findings file belongs to a review pass
         # that OWES that phase. A formatting-writing round and a split-A

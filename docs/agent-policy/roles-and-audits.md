@@ -70,7 +70,9 @@ role that owns it.
   not a repair: the applied-change audit pairs
   the pre- and post-repair paths by the token-less document identity, so a consistent re-tokenize
   does not read as an unconfirmed delete+add, while a duplicate the repair introduces, a non-token
-  rename, a legacy `-a`→`-b`/`-v2`→`-v3` increment or a content change outside a confirmed row still fails. The repair is a stage of its own and writes
+  rename, a legacy `-a`→`-b`/`-v2`→`-v3` increment or a content change outside a confirmed row still fails. The linear repair's accepted package is
+  `revised_postrepair/`, re-tokenized to the post-repair content token;
+  `revised_prerepair/` keeps the audited pre-repair bytes and its older token. The repair is a stage of its own and writes
   its OWN completion marker, naming the repair run; its postcheck validates that marker against the
   repair run (the revise-stage alias is the same stage), never against the parent revise run.
 * CONCERN AUDIT — the independent check of the GENERATED concern ledger in a major/minor round. It reads the

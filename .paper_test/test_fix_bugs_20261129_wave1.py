@@ -157,14 +157,24 @@ def test_repair_evidence():
            "sandbox": "runs/r1_a2r_repair", "revision_prerepair_digest": "d"}
     ctx.state["runs"] = {parent["id"]: parent, rep["id"]: rep}
     old_result, old_post = pp.revision_repair_result, pp.postcheck_revise
+    old_apply, old_retarget = pp.apply_revision_token_to_dir, pp._retarget_repair_plan
+    old_token_fn = pp.revision_token_for_dir
     pp.revision_repair_result = lambda rec, sb, rows, res: {"status": "done"}
+    pp.apply_revision_token_to_dir = lambda p: {"ok": True, "token": "t", "renames": {}}
+    pp.revision_token_for_dir = lambda p: {"token": "t", "files": 1,
+                                                "tokens_seen": ["t"], "hex_tokens": ["t"],
+                                                "doc_hex_tokens": ["t"], "consistent": True}
+    pp._retarget_repair_plan = lambda sb, token: ""
     pp.postcheck_revise = lambda c, check, **kwargs: (
         check.update({"residual": {"handoff_markers": 2},
                       "document_set": {"missing": []}}), (True, [], [], None))[1]
     try:
         ok, errs, _warns, _ = pp.postcheck_revision_repair(ctx, rep)
     finally:
-        pp.revision_repair_result, pp.postcheck_revise = old_result, old_post
+        (pp.revision_repair_result, pp.postcheck_revise,
+         pp.apply_revision_token_to_dir, pp._retarget_repair_plan,
+         pp.revision_token_for_dir) = (
+            old_result, old_post, old_apply, old_retarget, old_token_fn)
     check("F08 the repair postcheck passes", ok, str(errs)[:120])
     check("F08 residual evidence is recorded on a{k}r",
           rep.get("residual") == {"handoff_markers": 2}, str(rep.get("residual")))

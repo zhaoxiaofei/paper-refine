@@ -1621,7 +1621,12 @@ def corpus_sources(ctx: Ctx, r: int, vid: str) -> list:
         code_dir = sb / CODE_DIR
         if code_dir.is_dir() and not _symlinked_source_root_refused(code_dir, ctx.root):
             srcs.append((code_dir, "code/", ()))
-        srcs.append((sb / output_dir_for_vid(vid), "", CORPUS_EXCLUDE_TOP))
+        pkg = sb / output_dir_for_vid(vid)
+        if not pkg.is_dir() and is_repaired_vid(vid) and (sb / REVISED_DIR).is_dir():
+            # A root written before the post-repair split has the a{k}r package
+            # in revised/; keep such a root readable without renaming it.
+            pkg = sb / REVISED_DIR
+        srcs.append((pkg, "", CORPUS_EXCLUDE_TOP))
         return srcs
     pin = find_pin(ctx, vid)
     if pin is None:
@@ -1631,17 +1636,28 @@ def corpus_sources(ctx: Ctx, r: int, vid: str) -> list:
 
 def output_dir_for_vid(vid: str) -> str:
     """The sandbox directory a fresh arm writes its candidate package into."""
+    if is_repaired_vid(vid):
+        # The repaired candidate is the linear repair stage's post-repair
+        # package, kept apart from the pre-repair snapshot.
+        return REPAIR_POST_DIR
     arm = arm_of_vid(vid)
     return {"rewrite": REWRITTEN_DIR, "integrate": INTEGRATED_DIR}.get(arm, REVISED_DIR)
 
 
 def output_dir_for_kind(kind: str) -> str:
     """The sandbox directory a run KIND writes its candidate package into."""
+    if kind == "repair_verify":
+        return REPAIR_POST_DIR
     return {"rewrite": REWRITTEN_DIR, "integrate": INTEGRATED_DIR}.get(kind, REVISED_DIR)
 
 
 def output_dir_of(rec: dict) -> str:
     """The sandbox directory a run writes its candidate package into."""
+    # `revision_repair` uses `revised/` while it works (the audit/postcheck need
+    # that path) and `REPAIR_POST_DIR` once its postcheck accepts the bytes.
+    if (str(rec.get("kind") or "") == "revision_repair"
+            and rec.get("repair_package")):
+        return REPAIR_POST_DIR
     return output_dir_for_kind(rec.get("kind"))
 
 
@@ -1923,8 +1939,15 @@ def revision_token_for_dir(dirp: Path) -> dict:
     doc_hex_tokens = sorted({t for rel, t in named
                              if t and DOCHASH_HEX7_RE.match(t)
                              and not is_evidence_rel(rel)
-                             and Path(rel).suffix.lower() in EDITABLE_DOC_EXTS})
-    consistent = bool(hex_tokens) and all(t == token for t in hex_tokens)
+                             and Path(rel).suffix.lower() in EDITABLE_DOC_EXTS
+                             and Path(rel).suffix.lower() != ".csv"
+                             and not any(part in ("code", "figures")
+                                         for part in Path(rel).parts[:-1])})
+    # The naming rule is about editable manuscript DOCUMENTS, not data files:
+    # a CSV measurement table may legitimately carry a 7-hex row/family id.
+    # `doc_hex_tokens` is therefore the naming evidence; `hex_tokens` remains
+    # the diagnostic list of every token-looking payload name.
+    consistent = bool(doc_hex_tokens) and all(t == token for t in doc_hex_tokens)
     notes = []
     if unreadable:
         notes.append(f"{len(unreadable)} payload file(s) could not be read and are EXCLUDED "
@@ -1939,6 +1962,271 @@ def revision_token_for_dir(dirp: Path) -> dict:
             "tokens_seen": sorted({t for rel, t in named if t and not is_evidence_rel(rel)}),
             "hex_tokens": hex_tokens, "doc_hex_tokens": doc_hex_tokens,
             "consistent": consistent, "notes": notes}
+
+
+TOKENABLE_DOC_EXTS = tuple(e for e in EDITABLE_DOC_EXTS if e != ".csv")
+_TOKEN_TEXT_EXTS = (".tex", ".ltx", ".bib", ".md", ".txt", ".json", ".csv")
+_TOKEN_PACKAGE_READMES = {"readme.md", "readme.txt", "readme",
+                             "requirements.txt", "license.txt", "notice.txt",
+                             "license.md", "notice.md", "contributing.md",
+                             "code_of_conduct.md", "security.md", "authors.md",
+                             "contributors.md", "authors.txt", "contributors.txt"}
+
+
+def _tokenized_doc_name(name: str, token: str) -> str:
+    """A document basename carrying `token` in its one trailing version slot."""
+    p = Path(name)
+    m = DOC_TOKEN_RE.search(p.stem)
+    stem = (p.stem[:m.start()] if m else p.stem) + "-" + token
+    return stem + p.suffix
+
+
+def _tokenized_aux_name(name: str, token: str) -> str:
+    """A tracking auxiliary whose document stem carries `token`."""
+    m = TRACKING_AUX_NAME_RE.search(name)
+    if not m:
+        return name
+    base, suffix = name[:m.start()], name[m.start():]
+    tm = DOC_TOKEN_RE.search(base)
+    new_base = (base[:tm.start()] if tm else base) + "-" + token
+    return new_base + suffix
+
+
+def _token_path_has_shared_inode(p: Path) -> bool:
+    """True when `p` has another hard link (possibly outside the package).
+
+    Renaming the package entry is harmless, but rewriting a text file would
+    write through the shared inode; evidence must stay read-only.
+    """
+    try:
+        return p.stat().st_nlink > 1
+    except OSError:
+        return True
+
+
+def _token_path_has_symlink_parent(dirp: Path, p: Path) -> bool:
+    """True when `p` is reached through a symlinked directory below `dirp`.
+
+    The token pass RENAMES and REWRITES package files. `_iter_tree_files` can
+    follow directory links (the read-only token hash does), so without this
+    guard a package containing a link to an evidence area or any outside
+    directory could have files renamed/written through it.
+    """
+    try:
+        rel = p.relative_to(dirp)
+    except ValueError:
+        return True
+    cur = dirp
+    for part in rel.parts[:-1]:
+        cur = cur / part
+        try:
+            if cur.is_symlink():
+                return True
+        except OSError:
+            return True
+    try:
+        root_real = dirp.resolve()
+        path_real = p.resolve()
+    except (OSError, RuntimeError):
+        return True
+    # Windows junctions are not always reported by `is_symlink`; the resolved
+    # path check also closes that gap and any other link spellings.
+    return path_real == root_real or root_real not in path_real.parents
+
+
+def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
+    """Repoint text references from the old names to the tokenized names.
+
+    The naming pass is only useful if `\input{}`/`\includegraphics{}`/
+    `\addbibresource{}` and the stage's own JSON ledgers name the files that
+    actually exist. Binary documents are never re-read; only text files.
+    """
+    pairs = []
+    stem_pairs = []
+    for old, new in renames.items():
+        old_p, new_p = Path(old), Path(new)
+        pairs.append((old_p.name, new_p.name))
+        if old_p.suffix.lower() in (".tex", ".ltx"):
+            # A bare stem is a file reference only inside a LaTeX command
+            # argument; replacing it in prose would corrupt text AND change the
+            # content token outside the reference normalizer.
+            stem_pairs.append((old_p.stem, new_p.stem))
+    if not pairs:
+        return
+    # Replace the longest reference first: `main-8b75803.md` is a prefix of a
+    # provenance-suffixed sibling and must not be rewritten inside it.
+    pairs.sort(key=lambda pair: len(pair[0]), reverse=True)
+    stem_pairs.sort(key=lambda pair: len(pair[0]), reverse=True)
+    _ref_cmd = re.compile(
+        r"(\\(?:input|include|subfile|bibliography|bibliographystyle|addbibresource|"
+        r"includegraphics|lstinputlisting|inputminted|externaldocument|subimport|import)"
+        r"\b[^{}]*?\{)([^{}]*)(\})")
+    for p in _iter_tree_files(dirp, follow_dir_links=True):
+        if (p.is_symlink() or not p.is_file()
+                or _token_path_has_symlink_parent(dirp, p)
+                or _token_path_has_shared_inode(p)
+                or p.suffix.lower() not in _TOKEN_TEXT_EXTS):
+            continue
+        rel = p.relative_to(dirp).as_posix()
+        if is_evidence_rel(rel) or any(part == "work" for part in Path(rel).parts[:-1]):
+            continue
+        text = read_text_bounded(p)
+        if text is None:
+            continue
+        new_text = text
+        for old_name, new_name in pairs:
+            if old_name and old_name != new_name:
+                new_text = new_text.replace(old_name, new_name)
+        if stem_pairs and p.suffix.lower() in (".tex", ".ltx"):
+            def _arg(m):
+                inner = m.group(2)
+                for old_stem, new_stem in stem_pairs:
+                    if old_stem and old_stem != new_stem:
+                        inner = inner.replace(old_stem, new_stem)
+                return m.group(1) + inner + m.group(3)
+            new_text = _ref_cmd.sub(_arg, new_text)
+        if new_text != text:
+            # A tracking/staged package may inherit 0444 from its source; the
+            # orchestrator owns this auxiliary and must be able to repoint it.
+            with contextlib.suppress(OSError):
+                p.chmod(p.stat().st_mode | 0o200)
+            write_text_atomic(p, new_text)
+
+
+def is_tokenizable_package_doc(rel: str) -> bool:
+    """Would the naming pass rename this package-relative path?
+
+    The same predicate is used by the token application and by the repair
+    plan's retargeting, so a plan row for a code file or a README is never
+    renamed on paper while the file keeps its old name on disk.
+    """
+    p = Path(str(rel or ""))
+    if p.suffix.lower() not in TOKENABLE_DOC_EXTS:
+        return False
+    if (p.name.lower() in _TOKEN_PACKAGE_READMES
+            or TRACKING_AUX_NAME_RE.search(p.name)
+            or is_bookkeeping_name(p.name)
+            or is_author_to_complete_readme_name(p.name)
+            or _is_aux_doc(p.name)):
+        return False
+    if any(part in ("code", "figures") for part in p.parts[:-1]):
+        # Analysis code and artwork are package content, not editable
+        # manuscript documents: their names are never version-tokenized, even
+        # if a code document happens to carry a token-looking suffix.
+        return False
+    return True
+
+
+def apply_revision_token_to_dir(dirp: Path) -> dict:
+    """Re-apply the content-derived 7-hex token to an accepted package.
+
+    The revision/revision-repair agents are asked to apply the token, but a
+    bounded repair that edits bytes in place often leaves the PRE-repair token
+    on every filename: the `neohet-to18` 2026-11-29 repair had
+    `revised_prerepair/` and `revised/` both carrying `8b75803` while the
+    post-repair content token was `52b6de1`. A stale token is not a content
+    edit, but it makes the pre/post packages look identical and lets a stale
+    name travel into the judged candidate. This pass makes the post-repair
+    package's naming truthful.
+
+    Only editable manuscript documents and their tracking auxiliaries are
+    renamed; the package README, code/artwork, data tables, evidence areas and
+    `work/` scratch are not. The original token is replaced or the content
+    token appended, then text references and the repair ledger are repointed.
+    A document that needs a rename but is reached through a symlinked directory
+    or shares a hard-linked inode is refused instead of being written through.
+    The result is verified: the post-rename content token must equal the token
+    that was applied and every editable document must carry it. Returns
+    `{ok, token, renames, error}`.
+    """
+    dirp = Path(dirp)
+    if not dirp.is_dir() or dirp.is_symlink():
+        return {"ok": False, "token": "", "renames": {}, "error": "the package directory is missing or a symlink"}
+    info = revision_token_for_dir(dirp)
+    token = str(info.get("token") or "")
+    if not token:
+        return {"ok": False, "token": "", "renames": {},
+                "error": "the package has no content-derived revision token"}
+    renames = {}
+    blocked = []
+    for p in _payload_files_of_dir(dirp):
+        rel = p.relative_to(dirp).as_posix()
+        if is_evidence_rel(rel) or not is_tokenizable_package_doc(rel):
+            continue
+        new_name = _tokenized_doc_name(p.name, token)
+        if new_name == p.name:
+            continue
+        if (p.is_symlink() or not p.is_file()
+                or _token_path_has_symlink_parent(dirp, p)
+                or _token_path_has_shared_inode(p)):
+            blocked.append(rel)
+            continue
+        renames[rel] = (p.parent / new_name).relative_to(dirp).as_posix()
+    for p in _iter_tree_files(dirp, follow_dir_links=True):
+        rel = p.relative_to(dirp).as_posix()
+        if is_evidence_rel(rel) or any(part == "work" for part in Path(rel).parts[:-1]):
+            continue
+        if (not TRACKING_AUX_NAME_RE.search(p.name)
+                or p.name.lower() in _TOKEN_PACKAGE_READMES
+                or is_bookkeeping_name(p.name)
+                or is_author_to_complete_readme_name(p.name)):
+            continue
+        new_name = _tokenized_aux_name(p.name, token)
+        if new_name == p.name:
+            continue
+        if (p.is_symlink() or not p.is_file()
+                or _token_path_has_symlink_parent(dirp, p)
+                or _token_path_has_shared_inode(p)):
+            blocked.append(rel)
+            continue
+        renames[rel] = (p.parent / new_name).relative_to(dirp).as_posix()
+    if blocked:
+        return {"ok": False, "token": token, "renames": {},
+                "error": ("the naming pass refuses to rename linked or hard-linked "
+                          "package files: " + ", ".join(sorted(blocked)[:6]))}
+    if not renames:
+        return {"ok": True, "token": token, "renames": {}, "error": ""}
+    sources = set(renames)
+    destinations = list(renames.values())
+    if len(set(destinations)) != len(destinations):
+        return {"ok": False, "token": token, "renames": {},
+                "error": "two documents would receive the same tokenized name"}
+    for rel in destinations:
+        if (dirp / rel).exists() and rel not in sources:
+            return {"ok": False, "token": token, "renames": {},
+                    "error": f"the tokenized name {rel} already exists"}
+    # Two-phase rename: a destination may itself be another source name.
+    staged = {}
+    try:
+        for i, rel in enumerate(sorted(sources)):
+            src = dirp / rel
+            tmp = src.with_name(f".token-tmp-{i}-{src.name}")
+            if tmp.exists():
+                raise OSError(f"temporary token name already exists: {tmp.name}")
+            os.replace(src, tmp)
+            staged[rel] = tmp
+        for rel, new_rel in renames.items():
+            os.replace(staged.pop(rel), dirp / new_rel)
+    except OSError as e:
+        # Put back anything still staged; a partial naming pass must not be
+        # mistaken for a complete package.
+        for rel, tmp in staged.items():
+            with contextlib.suppress(OSError):
+                os.replace(tmp, dirp / rel)
+        return {"ok": False, "token": token, "renames": {},
+                "error": f"token rename failed: {e}"}
+    _rewrite_token_refs(dirp, renames)
+    after = revision_token_for_dir(dirp)
+    if str(after.get("token") or "") != token:
+        return {"ok": False, "token": token, "renames": {},
+                "error": (f"the content token changed during the naming pass "
+                          f"({token} -> {after.get('token')}); the names were applied to "
+                          f"a package whose bytes changed")}
+    if after.get("doc_hex_tokens") and set(after["doc_hex_tokens"]) != {token}:
+        return {"ok": False, "token": token, "renames": {},
+                "error": (f"not every editable document carries {token}: "
+                          f"{after.get('doc_hex_tokens')}")}
+    return {"ok": True, "token": token, "renames": renames, "error": ""}
 
 
 def _record_revision_token(rec: dict, dirp: Path, warns: list,
@@ -7456,11 +7744,11 @@ def materialize_repair_verify(ctx: Ctx, r: int, j: int) -> dict:
     ctx.save_state()
     sb = _chain_sandbox(ctx, rid_revision_repair(r, j), rid,
                         "the independent verification consumes the repaired package")
-    rows = _revision_plan_rows(sb) or []
+    rows = _revision_plan_rows(sb, package_dir=REPAIR_POST_DIR) or []
     write_text_atomic(sb / PROMPT_FILE,
                       revision_verify_prompt(sb, rid, r, len(rows),
                                              execution_profile=execution_profile_of(ctx),
-                                             artifact_rel=REVISED_DIR,
+                                             artifact_rel=REPAIR_POST_DIR,
                                              prior_failure=(
                                                  prior_failure_block(ctx.run(rid) or {}, sb)
                                                  if ctx.run(rid) else PRIOR_FAILURE_NONE)))

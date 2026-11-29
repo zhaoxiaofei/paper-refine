@@ -1047,6 +1047,121 @@ def test_pdf_pass_is_persistent_and_nonfatal():
                   for d in docs), str([d["rel"] for d in docs]))
 
 
+def test_tracking_pdf_distillation():
+    print()
+    print("== a huge tracking PDF is distilled before it lands in the package ==")
+    tmp = scratch("paper_distill_")
+    minimal = (b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+               b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n"
+               b"trailer\n<< /Root 1 0 R >>\n%%EOF\n")
+    small = tmp / "small.pdf"
+    small.write_bytes(minimal)
+    res = nb.distill_pdf(small, min_bytes=len(minimal) + 1)
+    check("a small tracking PDF is left byte-identical",
+          res.get("ok") and res.get("skipped") == "below-threshold"
+          and small.read_bytes() == minimal, res)
+
+    big = tmp / "big.pdf"
+    big.write_bytes(minimal + b"x" * 4096)
+    old_which, old_run, old_pages = nb.shutil.which, nb.run_bounded, nb._pdf_page_count
+    try:
+        nb.shutil.which = lambda _name: None
+        res = nb.distill_pdf(big, min_bytes=1)
+        check("without Ghostscript the original is kept and the row says why",
+              res.get("ok") is False and res.get("skipped") == "gs-not-found"
+              and big.read_bytes() == minimal + b"x" * 4096, res)
+        nb.shutil.which = lambda name: "/bin/true" if name in ("gs", "gswin64c") else None
+
+        def fake_run(argv, timeout, cwd=None, env=None):
+            outarg = next(str(a) for a in argv if str(a).startswith("-sOutputFile="))
+            Path(outarg.split("=", 1)[1]).write_bytes(minimal)
+            return 0, b"", b""
+
+        nb.run_bounded = fake_run
+        nb._pdf_page_count = lambda _p: 0
+        res = nb.distill_pdf(big, min_bytes=1)
+        check("a large PDF is replaced by the smaller valid Ghostscript output",
+              bool(res.get("ok")) and res.get("after", 0) < res.get("before", 0)
+              and big.read_bytes() == minimal, res)
+
+        big.write_bytes(minimal + b"y" * 4096)
+        nb.run_bounded = lambda argv, timeout, cwd=None, env=None: (
+            Path(next(str(a) for a in argv if str(a).startswith("-sOutputFile="))
+                 .split("=", 1)[1]).write_bytes(b"not a pdf"), 0, b"", b"")[1:]
+        res = nb.distill_pdf(big, min_bytes=1)
+        check("invalid Ghostscript output never replaces the original",
+              res.get("ok") is False and big.read_bytes() == minimal + b"y" * 4096, res)
+
+        big.write_bytes(minimal + b"z" * 4096)
+        nb.run_bounded = fake_run
+        nb._pdf_page_count = lambda p: 2 if Path(p) == big else 1
+        res = nb.distill_pdf(big, min_bytes=1)
+        check("a changed page count is refused, not silently published",
+              res.get("ok") is False and big.read_bytes() == minimal + b"z" * 4096, res)
+    finally:
+        nb.shutil.which, nb.run_bounded, nb._pdf_page_count = (
+            old_which, old_run, old_pages)
+
+    # `compile_latex_pdf(compact=True)` distills the DISPOSABLE build copy
+    # before copying it to the package.
+    pkg = tmp / "pkg"
+    pkg.mkdir()
+    write(pkg / "main.tex", "\\documentclass{article}\n\\begin{document}\nHi\n\\end{document}\n")
+    fake_latex = tmp / "latexmk"
+    fake_latex.write_text(
+        "#!/usr/bin/env python3\n"
+        "from pathlib import Path\n"
+        "Path('main.pdf').write_bytes(b'%PDF-1.4\\n"
+        "1 0 obj\\n<< /Type /Catalog /Pages 2 0 R >>\\nendobj\\n"
+        "2 0 obj\\n<< /Type /Pages /Kids [] /Count 0 >>\\nendobj\\n"
+        "trailer\\n<< /Root 1 0 R >>\\n%%EOF\\n')\n",
+        encoding="utf-8")
+    fake_latex.chmod(0o755)
+    out = tmp / "out.pdf"
+    calls = []
+    old_which, old_distill = nb.shutil.which, nb.distill_pdf
+    try:
+        nb.shutil.which = lambda name: str(fake_latex) if name == "latexmk" else old_which(name)
+        nb.distill_pdf = lambda pdf, **kw: (calls.append(Path(pdf)),
+                                           {"ok": True, "tool": "gs",
+                                            "before": 1, "after": 1})[1]
+        res = nb.compile_latex_pdf(pkg, "main.tex", out, compact=True)
+        check("compact LaTeX compile asks the distiller before copying",
+              bool(res.get("ok")) and calls and out.is_file()
+              and res.get("pdf_distill", {}).get("ok"), str(res)[:300])
+    finally:
+        nb.shutil.which, nb.distill_pdf = old_which, old_distill
+
+    # The .tex row's result carries the compaction outcome into the manifest.
+    root = tmp / "root"
+    tex = root / "runs/r1_a2_revise/revised/main.tracking-original.tex"
+    tex.parent.mkdir(parents=True)
+    write(tex, "\\documentclass{article}\n\\begin{document}\nHi\n\\end{document}\n")
+    ctx = nb.Ctx(root)
+    entry = {"comparisons": [{
+        "ok": True, "ext": ".tex", "tool": "latexdiff", "baseline": "original",
+        "revised_rel": "main.tracking-original.tex",
+        "in_package": "runs/r1_a2_revise/revised/main.tracking-original.tex",
+        "out": "tracking/r1_a2_revise/original/main.tracking-original.tex",
+    }]}
+    old_compile = nb.compile_latex_pdf
+    try:
+        def fake_compile(_pkg, _rel, out_pdf, **_kw):
+            Path(out_pdf).write_bytes(minimal)
+            return {"ok": True, "tool": "latexmk", "pages": 1,
+                    "pdf_distill": {"ok": True, "tool": "gs",
+                                    "before": 999, "after": len(minimal)}}
+        nb.compile_latex_pdf = fake_compile
+        nb.compile_tracking_pdfs(ctx, entry, quiet=True)
+        row = entry["comparisons"][0]
+        check("the tracking row carries its pdf_distill outcome",
+              row.get("pdf_ok") and isinstance(row.get("pdf_distill"), dict)
+              and row["pdf_distill"].get("ok")
+              and (root / row["pdf_in_package"]).is_file(), str(row)[:300])
+    finally:
+        nb.compile_latex_pdf = old_compile
+
+
 # =====================================================================
 # G. DO NOT change any end result: a stub round, tracked vs control
 # =====================================================================
