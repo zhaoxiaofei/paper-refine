@@ -1,0 +1,110 @@
+# Review coverage and delivery
+
+## Rule 8.
+
+**Every defect-seeking role has a non-zero probability of finding every real defect in the part of
+its object that a run can inspect; no rule may quietly set that probability to zero, and a
+categorical gap that blocks a class is recorded rather than allowed to hide it.** A defect that a
+finding-filing role finds is classified and evidenced the same way whichever of those roles found
+it.
+
+* The full defect-seeking passes — the cold-start review (when enabled) and the round's review,
+  except a review a journal mode has replaced — take the ENTIRE round corpus as their object: every
+  file the round's base carries (every submitted document and file, the analysis code when the
+  corpus carries it, every evidence area the operator assigned as input), the relationships between
+  them, and the packaging itself. A file the corpus carries but the assembled submission omits is
+  inside that object too, read as revision content or as read-only evidence under rules 2 and 9.
+  Where a journal mode replaces the general review, the round's review object is the admitted
+  concern ledger, and every class the ledger does not cover is a recorded gap, not a silent
+  exclusion. The other roles own the objects their design gives them (rule 1): the audit the frozen
+  findings plus the states it must re-derive, the integration arm the candidate pool it merges plus
+  the frozen X-* ids it reconciles, the revision audit the revision's own classes, the audits their
+  own deliverable and ledger, the judge the comparison it received. No rule, scan scope, prompt or
+  gate may narrow any of those objects to hide a class, and no class of real defect may be declared
+  out of scope, exempt or permanently unreviewable beyond the object the rule assigns that role. A
+  class outside one role's object is inside another's, is a recorded gap, or — when no role and no
+  gap can reach it — is a defect in the PROMPTS; it is never silently hidden.
+* No rule may make a defect invisible by construction: a scan that reaches only part of the package
+  while instances of the class live outside its reach, a check whose reach is trimmed so the class
+  falls out of it, or a filter that drops a class before any reviewer sees it and does not record
+  that drop is zero-probability coverage for that class, and therefore a pipeline defect. The same
+  holds for a rule or checklist: an instruction may be PAGED (the `medium` profile writes it to
+  `INSTRUCTIONS/PROFILE_RULES.md` in the session's own sandbox and points at it) and is not narrowed
+  while the same text ships, the prompt states it is mandatory and the postchecks are unchanged; an
+  instruction that is DROPPED is a narrowing. A journal mode's pre-filter is that defect when its
+  exclusions are silent, and is not that defect when every excluded class is a recorded gap. This
+  forbids shrinking reach, never fixing precision. Scoping a scan to its own legitimate surface — a
+  formatting sweep over the submitted documents, a word count over the submission's own prose, never
+  the read-only evidence areas — is not such a narrowing while the classes that apply to the skipped
+  area stay covered by the passes that read it, or are recorded as gaps.
+* A categorical gap a run cannot close (a tool missing in this environment, a rendering the sandbox
+  cannot open, a dataset the operator did not supply) is never a silent cap: it is recorded with the
+  classes it leaves unexamined and the condition that would make them inspectable again. The gap is
+  a fact about that run, not a licence to narrow the role's object: a blocked class has no per-run
+  chance in that run but stays in the object and in the sampling frame, and a later run in which the
+  prerequisite is available restores the positive per-run probability. A hidden gap sets the class's
+  probability to zero.
+* Independence and variation are what make the probability accumulate: the cold-start review and the
+  judge's own discovery pass read their object cold, without another current-round session's
+  findings or discovery list; the round's review reads cold with respect to current-round sessions
+  but reconciles the prior round's frozen findings and discovery list, which is a dependent input
+  rather than an independent run for the `(1 − p)^n` bound; external review feedback that a journal
+  mode turns into concerns is that review's object, not another session's findings. Successive
+  sessions vary their entry points, orderings and enumerations rather than repeating one route. A
+  role that adjudicates or acts on another session's rows receives them as rows to dispose of, fix
+  or reconcile, never as a substitute for examining what its own mandate covers. Sampling breadth is
+  a correctness requirement, never a stylistic preference.
+* What a finding-filing role finds travels: the same tier and severity (rule 6's scale) whichever
+  role found it, and evidence a different session can re-run — a location, a verbatim quote, or a
+  computation another role can repeat; any of the three is enough. A finding no other role can
+  verify is not yet a finding. An audit observation does not travel as a scored defect; it travels
+  through rule 1's read-only `prior_audit/UNRESOLVED.md` input to the next review.
+* Deterministic agreement between roles is required of the scale and the evidence, NEVER of a single
+  session's detection list: detection lists may differ, and that variation is the sampling the
+  probability rests on. The auditor's agreement is a DISPOSITION (uphold, or drop with evidence), so
+  a drop is a legitimate outcome; and a judge's object is the comparison it received, so a defect
+  outside it is another role's object, a named gap, or a defect in the PROMPTS. Silence from a role
+  whose object did not contain a defect is neither agreement nor contradiction.
+* The guarantee stays probabilistic: a session that runs, examines and reports nothing has not
+  proven the package clean, and no output may present a completed review, audit or panel as an
+  exhaustiveness proof. Only the stronger claim — that a class is outside the sampling frame or
+  permanently has probability zero — is forbidden outright.
+
+## Rule 9.
+
+**Nothing that ships points at what does not ship.** A submitted document may refer by path only to
+content the submission itself carries. A path into an area or file the submission leaves out — the
+analysis code when it does not ship, the author's own `README*.md`/`README*.txt` files, the raw
+data, the review feedback, the pipeline's own bookkeeping and scratch — is a reference the reader
+can never resolve, so it is a defect in the submitted file, never a nuance of packaging. A citation
+of external literature, a public dataset or a DOI is not such a path: it is named in the submission
+itself, and rule 3 governs whether the venue requires it.
+
+The areas are not one kind: raw data and review feedback stay read-only inputs under rule 2, never
+revised and never submitted; the analysis code is revision content, revised and evaluated like any
+other file and submitted only when the operator asks for it; the author's README files are carried
+by the corpus and never submitted. (`Submitted` means the assembled journal submission, not the
+published corpus: the corpus is the judged corpus under rule 5 and may carry the analysis code and
+the read-only evidence areas the submission omits.) The rule binds one direction only — the
+submitted side is aligned with what actually ships, and an excluded area is never widened, edited or
+extended so that a dangling reference appears to resolve.
+
+## Rule 10.
+
+**Output is not certification.** `final_clean_version_<root name>/` is written whenever a
+publishable champion corpus exists — a champion or pin on disk, a non-empty corpus, and, when the
+pin records a digest, a corpus digest that matches it — and its sibling
+`final_clean_version.readme.md` is always written, recording the certification verdict or the reason
+no package was published. Neither means the decision passed.
+
+When there is no publishable champion corpus the directory is not written, the sibling readme says
+why, and no unjudged bytes are presented as the champion. Certified means the panel was complete,
+the champion re-derives from the panel's ledger, the operator's recorded defect floor (replayed from
+the round's recorded configuration), the digests and which digest is the incumbent base, the
+evidence is unchanged, and the enabled gates are clean. Certification is a verdict on the integrity
+of that decision, not a claim that the package is clean: a certified round whose guided review was
+replaced by a named gap is reported with that gap in the verdict and the report, and no output calls
+such a round clean. A post-repair verification record that leaves an unrepaired defect is reported
+with the round's decision, and when the enabled gates treat it as a blocker the decision is not
+certified. A skipped integrity check is reported as skipped. Provisional and blocked results stay
+labelled and are never presented as a signed answer.

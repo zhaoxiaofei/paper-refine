@@ -1,0 +1,124 @@
+# Evidence and champion selection
+
+## Rule 2.
+
+**Facts are not a revision surface.** The operator's source, the pristine copy, raw data and
+external review feedback are read-only. The analysis code is not one of them: rule 9 makes it
+revision content. A read-only fact is never edited, dropped or extended so that the manuscript looks
+right; it is never treated as the submission's prose, never a word-count surface, never a scored
+improvement. External review feedback is not a producer in the hierarchy below: it stays read-only,
+and a journal mode turns it into concerns rather than into a value that can win a disagreement.
+
+The manuscript is not required to match every source at once. When two sources disagree about a
+value, the higher producer wins and, where a session's mandate reaches the change, only a lower
+surface that is editable changes. The producer hierarchy, highest to lowest, is code, then raw data,
+then figures, then tables, then main text, then supplementary text; raw data is a read-only source,
+so the editable surfaces are the levels below it, and a read-only source never changes. Code
+outranks raw data, so a disagreement between them keeps the data byte-identical and brings the
+editable surfaces into agreement with the code; a finding that the code itself is wrong is corrected
+in the code, and the lower surfaces then follow. That is the agreement rule. It is not a second rule
+that the manuscript also match the raw data, and not a licence to edit the data. It governs how a
+change is made when a session's mandate reaches it; it is not an independent obligation to edit a
+conflict outside a session's admitted scope — a concern-scoped reviser records such a conflict as
+`unable — outside admitted concerns` and leaves it for a later unscoped revision. A rewrite is a
+diversity arm, not the correction surface: it preserves the base's conclusions and records the
+conflict in its problems-surfaced report; the revision chain corrects the findings it receives, not
+that report.
+
+## Rule 3.
+
+**No rule the venue did not state.** A venue is a recorded rule set. A journal name selects nothing.
+An article type is measured only against its own limits. If a limit, caption rule, section or
+template requirement is absent, the pipeline counts and names the gap; it never hard-codes a
+journal, borrows another type's numbers, copies exemplar prose or lets an agent invent a
+requirement. A class a prompt does not name is not thereby excluded, and an invented rule is a
+defect in the pipeline, not in the paper.
+
+## Rule 4.
+
+**Judgment is blind to provenance.** A judge sees the manuscript as an artifact, not as a product.
+It must not see which agent, arm, round, prompt or prior session produced a version, and it must not
+see another session's findings or discovery list. The panel refers to a version only by an opaque
+content token. External material needed to score the paper — raw data, code, admitted reviewer
+concerns — may appear only as anonymized evidence, never as a label of which candidate is which. A
+judge is also the one stage whose retry prompt carries no previous-attempt record (rule 13): its
+failure messages can name the round.
+
+## Rule 5.
+
+**The thing that was scored is the thing that wins.** A candidate's identity is its content digest.
+The champion pin, the next round's base and the published package are that digest's bytes, not a
+later "cleaned up" cousin. Content-identical candidates are one candidate. The candidate digest
+covers the judged corpus: every file the package carries, including the analysis code when the
+corpus carries it and the read-only evidence areas it carries. The published package is that corpus.
+The assembled journal submission is a derived, narrower view; its file set is not a candidate and
+cannot win, and omitting a non-submitted area from it does not change the digest. A version that was
+not judged cannot win.
+
+The ONE exception is the operator's explicit `--champion-select` auto-promotion: a provisional
+hand-off, not a judged win. It may pin the selected bytes as the next round's provisional base and
+publish them, but the decision must say `provisional: true` and `certified: false`, its label must
+read `AUTO-PROMOTED — PROVISIONAL (NOT JUDGED)`, and it may never be reported, ranked or certified
+as a panel result. A mode that has no panel by rule 1 (a concern-scoped revision) records that its
+champion was not judged and why; it never presents the revision as a panel result.
+
+Tracking, redlines, PDF renders and post-hoc relabelling of the ledger do not move a pin, a score or
+an input manifest.
+
+## Rule 6.
+
+**There is one ranking function, and it is pure.** Every scored defect lands in the same six tiers —
+correctness, preservation, completeness, consistency, writing, formatting — and the same four
+severities: fatal, critical, major, minor. A newly noticed phenomenon is mapped into that scale; it
+never becomes a seventh ranked class. Given the panel's own ledger (the score sheets and the defect
+rows they contain), the operator's recorded defect floor, the recorded `--vs-original-rule`, the
+content digests and which digest is the incumbent base, the champion is a pure function of those
+inputs and of nothing else. Self-reported totals, conflict notes and a defect audit may annotate
+that result; they never replace its inputs.
+
+Before the order key applies, a fresh (non-incumbent) arm whose original-only result fails the
+recorded anti-regression rule is ineligible and ranks below every eligible arm; the incumbent is
+exempt from that gate, and its identity is the orchestrator's input, not a label on a judge's sheet.
+The champion decision applies retention before the order key: when the field has an incumbent, the
+order key's leader is not that incumbent, and their (median, mean, IQR) are exactly equal, the
+incumbent is kept; when they differ, the leader wins; with no incumbent, the key stands.
+
+The order key, applied to every candidate including the incumbent, is the panel's defect census at
+the adaptive prefix: counted per severity, tier and source (peer, then own), the prefix being the
+shortest leading run of that ordered census at which the smallest cumulative defect count carried by
+any ranked candidate reaches the operator's recorded floor, or the whole census when no run reaches
+it. Severities compare fatal, critical, major, minor; within a severity the tier order above; within
+a tier peer before own; a smaller count in the first position that differs is better; and the census
+is never collapsed to one total, which would tie one fatal defect with one minor one. Then the
+panel's median, mean and IQR of its per-version scores (median and mean higher better, IQR lower
+better), then the digest (lexicographic).
+
+A comparison's `introduced` row names the TARGET version's defect and its `resolved` row names the
+OPPONENT version's defect. Every row is counted against the version whose defect it names, never
+against the other side: `own` is such a row filed where that version was the comparison's target
+(its own sweep session), `peer` is such a row filed where that version was the comparison's opponent
+(the other version's comparison session). The orchestrator assigns the label from those roles after
+the sheets exist; the label is not provenance shown to the judge, and the judge never sees another
+session's findings. That key orders the field; content-identical candidates remain one candidate.
+
+## Rule 7.
+
+**No role grades its own homework.** The session that writes a version does not score it. The audit
+neither scores nor selects; the revision audit neither edits nor selects; the bounded repair is a
+revision role and never selects; the session that scores does not select the champion. A candidate
+changed by the bounded repair is a new artifact.
+
+The round has one judge role, exercised by one or more independent judge sessions (the panel). The
+panel runs after bounded repair when a bounded repair runs, and after integration when integration
+is staged, so the bytes it scores are the arm's final bytes — repaired when a bounded repair ran,
+otherwise the revised bytes whose mandatory revision audit had an empty plan — or the integrated
+bytes when integration changes them. The arm's revised bytes (`a{k}`) and its repaired bytes
+(`a{k}r`) are TWO candidates under rule 5: both are judged and each appears as an opaque label. When
+no bounded repair runs, or the plan is empty, the arm’s revised version is its only candidate. A
+verification failure leaves the repaired candidate on the panel with the author warning recorded; it
+neither removes the candidate nor re-runs the repair. Content-identical bytes are one candidate, so
+if another arm independently finishes on those bytes, that arm's final candidate is judged and the
+replaced arm's entry is not resurrected. A repair of bookkeeping does not edit the manuscript. A
+concern-scoped revision keeps every change inside the admitted concerns; an unscoped rewrite is a
+different mode, not a quiet upgrade. Adding a journal mode must not change what a root does when no
+journal mode is on.

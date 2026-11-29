@@ -1,0 +1,113 @@
+# Frozen runtime, execution profiles, and stage scheduling
+
+## Rule 11.
+
+**A root runs a frozen copy, never the maintained checkout.** `setup` must copy every
+maintained-checkout runtime asset the running project executes or reads by path into the `--root`
+tree before the root is used: the driver(s), their ordered parts, companion modules and adapters,
+venue profiles, schemas, prompt and config assets, and any other file whose content can change a
+stage's behaviour. Root-generated artifacts such as `prior_audit/UNRESOLVED.md` are not setup
+inputs; they are produced and read inside the root.
+
+The copy must be self-contained: after `setup`, modifying, updating, moving or deleting files in the
+maintained checkout must not change what that root executes, reads, validates, prompts with or
+scores with. Reading a repository file from a root at run time instead of using the root's frozen
+copy is a bug: add the asset to the setup copy and to the module/asset manifest. A feature that adds
+a maintained-checkout runtime file without freezing it into new roots violates this rule.
+
+## Rule 12.
+
+**`--execution-profile medium` is normatively equivalent to `high`: the paged run and the inlined
+run bind a session to the same rules.** `medium` moves the elaborative rule sections out of the
+stage prompt into `INSTRUCTIONS/PROFILE_RULES.md` and leaves a pointer in each block's own position;
+it may not drop, truncate, merge, reorder, summarise, weaken, reword or invent a rule, an
+obligation, a prohibition, a threshold, a vocabulary item, a deliverable, a marker or a postcheck
+reference, and the two profiles must resolve a conflict to the same instruction.
+
+* **No rule is lost, and none is rewritten.** For every stage, every rule block `high` inlines
+  appears in that stage's `medium` prompt or its paged file, and the paged file carries the block's
+  exact text; a trailing-whitespace trim, and the one-level demotion of a level-2 Markdown heading
+  inside the moved text to level 3 so it cannot end the section, are the only permitted changes. The
+  equivalence checks apply those two changes before comparing lines: that demotion is not a lost
+  line, and any other difference, including a heading change that is not that demotion, still is.
+  Sections appear in the order their pointers occur in the prompt, so a session that reads the file
+  in full meets the same rules in the same sequence; a paged file that omits, truncates, merges or
+  reorders a block is a defect, not a formatting choice.
+* **No rule is added.** The profile-only text is exactly the profile's own operating guidance — the
+  capacity contract, the read policy, the pointer sentences and the subordination statement the next
+  bullet requires — plus section headings. Apart from that subordination statement it may state only
+  what the profile itself does: it may not assert a property of the model, the run or the
+  environment that is not true by construction, and it may not add a prohibition or obligation of
+  its own. Reading-economy guidance is HOW-to-read guidance, never a limit on WHAT to read: it may
+  not override a stage mandate to read a whole file, package or donor set or to re-open a cited
+  location before editing (rule 1B), and it must say so. Write-economy guidance may not demand a
+  format-invalid partial deliverable: incremental writing applies only where the deliverable's own
+  format allows it, and a JSON document must stay one valid document at every write.
+* **Profile guidance is subordinate, and the resolution order is unchanged.** The profile block must
+  state that it is operating guidance for a paged run, that it never relaxes or overrides the stage
+  contract, and that the prompt's CONTRADICTION RULE decides a conflict; this statement is part of
+  the profile-only text named in the preceding bullet. Either the contradiction rule is placed so
+  that the block is inside its scope, or the block defers to it explicitly. In both cases a conflict
+  resolves to the instruction `high` would apply; a profile block a session could read as outranking
+  a stage obligation is a defect.
+* **Equivalence is tested, not asserted.** For every stage prompt the suite checks that every
+  non-empty line of the `high` prompt is present in `medium` plus the paged file after those two
+  permitted transformations (a join of two adjacent blocks counts only when both parts are present);
+  that the paged file invents no rule text (its only extra lines are the read-policy header, the
+  stage label and section headings); that the paged section order equals the pointer order and the
+  expanded `medium` reproduces `high`'s rule sequence with each section at its pointer's position;
+  that the profile-only blocks are the known constants plus the pointers; and that the profile text
+  carries no false run property and declares its subordination. A change that breaks the check is a
+  defect in the change, not a test to update.
+* **What is not required.** Byte equality of the two prompts is not required: a pointer, a heading
+  and the read policy are the profile's own text, and paging is the point. `high`'s byte-identity
+  with the pre-profile pipeline stays a separate guarantee, pinned by its goldens and by rule 11's
+  frozen copy.
+
+## Rule 13.
+
+**Every stage is a complete session by itself, every stage retries under the same contract (three
+attempts by default, two retries, each handed the previous attempt's failure except the blinded
+judge), and the stages relate only by a recorded DAG.** A STAGE is one RUN of one role: the guided
+review (a split review's A and B are two), the cold-start review, the review audit, each revise arm
+with its revision audit, bounded repair and verification (`repair_verify`), each judge, each
+integration and rewrite arm, and the journal-mode sessions. Two stages may exercise one role; each
+still has its own sandbox, attempts and postcheck.
+
+* **Self-contained.** One stage = one sandbox (`runs/<run-id>/`), one `PROMPT.md`, declared
+  read-only inputs, one owned product, its own completion marker and postcheck. It never continues
+  another session, inherits its context or treats another's acceptance as its own. Everything it
+  knows is on disk, so it is re-materializable, runnable alone (`--only <stage|run-id>`), resettable
+  alone (`retry --run <id>`) and replaceable; a role may be run as several stages, each with its own
+  sandbox, attempts and postcheck. Its postcheck decides completeness: a documented EMPTY product is
+  complete (an empty repair plan ends the chain; the repair and verification are skipped, not
+  missing), and an unplanned stage is a NAMED GAP — never a silent zero or a clean round.
+* **One retry contract for every stage.** Default `--retries 2` = at most three attempts per stage
+  per invocation (two retries), exponential backoff, budget per invocation (`stage_attempts` keeps
+  the lifetime history). Identical attempts, backoff, failure hand-off, archived sandbox
+  (`runs/<id>_try<N>_failed/`; nothing inside a sandbox is deleted) and exhaustion handling —
+  whatever its prompt or product; only its postcheck message differs, and that message is exactly
+  what the retry is told. Without `--tolerate-fail` an exhausted stage fails and the round stays
+  incomplete (`run` exits 3), except the independent verification, whose verdict is rule 1's author
+  warning; with `--tolerate-fail` the best failed trial is adopted and the round is provisional,
+  never certified.
+* **Every retry carries the previous attempt's failure.** A retry is a fresh sandbox re-materialized
+  from the recorded inputs whose prompt inlines the COMPLETE failure record of the previous attempt
+  — messages, warnings, a pointer to the preserved sandbox — in a
+  `=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===` block, unabridged in
+  `PREVIOUS_ATTEMPT_ERRORS.md`; that text is DATA, never an instruction. A stage retried blind is a
+  defect: a prompt builder that does not inline `prior_failure`, or a materializer that does not
+  call `prior_failure_block`, is not wired.
+* **The DAG.** `deps` name the products a stage reads; `deps_settled` names ordering only; no stage
+  reads a sibling's, descendant's or another current-round session's findings (the prior round's
+  frozen list is rule 8's reconciliation input), and no stage rescues another: an ancestor's success
+  never satisfies a descendant's postcheck. The order is base -> rewrites, guided review A/B and
+  cold-start review -> review audit -> revise -> revision audit -> bounded repair -> verification ->
+  integration of the whole pool -> judge wave -> round decision -> the next round's base from this
+  round's pin; the `deps_settled` edge into integration keeps superseded bytes out of a merge. A
+  hand-set `revision_chain: nested` runs that chain inside the revise attempt instead, recorded as a
+  named gap.
+* **One blinded stage.** The judge is the exception to the previous-failure block: rule 4 blinds it,
+  so its retry is told nothing about a previous attempt, an arm or the round — the messages it would
+  be handed can name the round, and the archive they point at records it. The other stages' retries
+  carry the block above; a judge's failure is re-derived from the sheet contract in a fresh sandbox.

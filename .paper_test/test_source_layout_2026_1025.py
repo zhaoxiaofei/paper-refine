@@ -14,6 +14,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -172,10 +173,31 @@ def test_operational_contract():
           "is binding" in flat_readme and "must be respected" in flat_readme
           and "violation of any such rule is a" in flat_readme
           and "bug" in flat_readme)
-    agents = (WS / "AGENTS.md").read_text(encoding="utf-8")
-    flat_agents = " ".join(agents.split())
+    guide = (WS / "AGENTS.md").read_text(encoding="utf-8")
     check("AGENTS.md says a rule violation is a bug",
-          "violation of any rule is a bug" in flat_agents)
+          "violation of any rule is a bug" in " ".join(guide.split()))
+    budget = 32_768
+    size = len(guide.encode("utf-8"))
+    check(f"AGENTS.md fits the default Codex project instruction budget ({size} <= {budget} bytes)",
+          size <= budget)
+    policy_paths = re.findall(r"\]\((docs/agent-policy/[^)\s]+\.md)\)", guide)
+    check("AGENTS.md links the policy files in precedence order",
+          policy_paths == [
+              "docs/agent-policy/roles-and-audits.md",
+              "docs/agent-policy/evidence-and-selection.md",
+              "docs/agent-policy/coverage-and-delivery.md",
+              "docs/agent-policy/runtime-and-profiles.md",
+              "docs/agent-policy/diagnostics-and-recovery.md",
+              "docs/agent-policy/read-only-boundaries.md",
+          ])
+    agents = "\n".join((WS / path).read_text(encoding="utf-8") for path in policy_paths)
+    flat_agents = " ".join(agents.split())
+    check("every rule appears once, with diagnostics before Rule 14",
+          re.findall(r"^## (Rule \d+[A-C]?\.|Diagnostic severity, recovery and `--fail-tier`)$",
+                     agents, re.MULTILINE)
+          == [*(f"Rule {key}." for key in ("1", "1A", "1B", "1C")),
+              *(f"Rule {key}." for key in range(2, 14)),
+              "Diagnostic severity, recovery and `--fail-tier`", "Rule 14."])
     check("AGENTS.md requires setup to freeze every runtime file into --root",
           "A root runs a frozen copy" in flat_agents
           and "must copy every maintained-checkout runtime asset the running project "
@@ -278,14 +300,6 @@ def test_operational_contract():
           and "**The DAG.**" in flat_agents
           and "deps_settled" in flat_agents
           and "no stage rescues another" in flat_agents)
-    # The instruction loader TRUNCATES AGENTS.md above its budget, silently
-    # cutting whatever sits last -- the Last rule. A rule that is appended
-    # without checking the byte budget is a binding rule that no session reads.
-    budget = 65244
-    size = len(agents.encode("utf-8"))
-    check(f"AGENTS.md stays under the instruction-loader budget ({size} <= {budget} bytes)",
-          size <= budget,
-          "the loader truncates above this and the TAIL (the Last rule) is lost")
     # Rule 14's list must be the set the CODE protects: adding an evidence area
     # without naming it in AGENTS.md (or renaming `non_revised/`) would leave the
     # policy describing a boundary that no longer matches the filesystem.
