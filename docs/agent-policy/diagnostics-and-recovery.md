@@ -2,12 +2,12 @@
 
 ## Diagnostic severity, recovery and `--fail-tier`
 
-This policy governs every warning, error and other diagnostic `paper_pipeline.py` produces. It does
+This policy governs the structured application diagnostics `paper_pipeline.py` produces. It does
 not replace the role, audit, ranking or certification rules above.
 
 ### Tiers and codes
 
-Every diagnostic carries one of five ordered tiers — `DEBUG` (0), `INFO` (1), `WARNING` (2), `ERROR`
+Each structured diagnostic carries one of five ordered tiers — `DEBUG` (0), `INFO` (1), `WARNING` (2), `ERROR`
 (3), `CRITICAL` (4) — a stable code and the affected operation, and renders as
 `TIER-<NAME>-<CODE>: <message>`. Severity describes impact, never recoverability: every tier has a
 recovery routine and none is inherently unrecoverable. The manuscript's recovery actions live in
@@ -20,7 +20,8 @@ frozen into every new root under rule 11.
 `--fail-tier` accepts case-insensitive names or integer ranks 0-4 on the executable and every
 subcommand, before or after the command name; an invalid value is a usage error (exit 2) and is
 never replaced by another threshold. The default is `CRITICAL`, which no diagnostic exceeds, so the
-default always continues and every diagnostic follows recovery. The comparison is strict,
+threshold itself never forces exit 6. Usage errors, refusals, exceptions and command verdicts
+retain their own exit semantics. The comparison is strict,
 `diagnostic_rank > configured_fail_tier_rank`: strictly above the threshold, emit and record the
 diagnostic, preserve the available outputs and audit records, print the failure message (code,
 severity, threshold, affected operation) and stop with exit 6; at or below it, including equality,
@@ -33,7 +34,7 @@ downgraded to dodge the policy.
 Bounded retries, lenient input decoding, fallback outputs, skipping an affected item, marked partial
 results, disabling an optional capability, preserved intermediate work and a documented paused state
 are used; each records its attempt limit, fallback, effect on outputs and behaviour after
-exhaustion. Exhaustion never terminates an always-continue run: the affected work is marked
+exhaustion. On exhaustion, the affected work is marked
 incomplete or blocked, completed rounds and pinned outputs are preserved and independent work
 continues; when nothing can proceed the run records a blocked or paused state without busy-looping.
 Skipped, substituted, omitted or incomplete content is labelled as such, and a skipped integrity
@@ -44,7 +45,7 @@ explicit safety guard.
 
 ### Audit destination
 
-Each invocation's recovery records go incrementally to `<resolved --root>/.recovery/recovery.jsonl`,
+For a command with a recovery session and a usable, bound root, records go incrementally to `<resolved --root>/.recovery/recovery.jsonl`,
 with `.recovery/run.json` distinguishing an in-progress run from a finalized one; the readable
 report is `<resolved --root>/RECOVERY.md`, directly in that root (never in `reports/` or a stage
 directory) and its location is printed as `[recovery] report: <path>`. The root is never created
@@ -58,7 +59,8 @@ its own, and a previous in-progress section becomes `INTERRUPTED`. Each section 
 timestamps, command, configuration, status, a summary, affected outputs, review needs and the
 detailed events; a run with no recovery says so and never implies every check ran. Read-only
 commands (`status`, `trend`, `agents`, `selfcheck`) write nothing into the root they inspect;
-report-writing failures have their own recovery and obey the same failure policy.
+they create no recovery session. Commands without a root argument also have no session.
+The reporter attempts fallback on write failure and can report that no report file was writable.
 
 ### Future changes
 

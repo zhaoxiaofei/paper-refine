@@ -2,11 +2,11 @@
 
 ## Rule 8.
 
-**Every defect-seeking role has a non-zero probability of finding every real defect in the part of
-its object that a run can inspect; no rule may quietly set that probability to zero, and a
-categorical gap that blocks a class is recorded rather than allowed to hide it.** A defect that a
+**Give each defect-seeking role access to every inspectable defect class within its mandate.
+Record categorical gaps and their prerequisites.** A defect that a
 finding-filing role finds is classified and evidenced the same way whichever of those roles found
-it.
+it. Apply the full-corpus requirement to full-scope review. For a scoped run, identify the
+selected review surface and preserve the recorded exclusions.
 
 * The full defect-seeking passes — the cold-start review (when enabled) and the round's review,
   except a review a journal mode has replaced — take the ENTIRE round corpus as their object: every
@@ -41,10 +41,11 @@ it.
   cannot open, a dataset the operator did not supply) is never a silent cap: it is recorded with the
   classes it leaves unexamined and the condition that would make them inspectable again. The gap is
   a fact about that run, not a licence to narrow the role's object: a blocked class has no per-run
-  chance in that run but stays in the object and in the sampling frame, and a later run in which the
-  prerequisite is available restores the positive per-run probability. A hidden gap sets the class's
-  probability to zero.
-* Independence and variation are what make the probability accumulate: the cold-start review and the
+  chance in that run but stays in the role's mandate. Restoring the prerequisite allows inspection
+  in a later run.
+* For n independent attempts on a persistent defect, each with detection probability at least p,
+  the chance of missing it every time is at most (1 − p)^n. Separate sessions alone establish
+  neither independence nor a measured lower bound. In particular, the cold-start review and the
   judge's own discovery pass read their object cold, without another current-round session's
   findings or discovery list; the round's review reads cold with respect to current-round sessions
   but reconciles the prior round's frozen findings and discovery list, which is a dependent input
@@ -60,12 +61,11 @@ it.
   verify is not yet a finding. An audit observation does not travel as a scored defect; it travels
   through rule 1's read-only `prior_audit/UNRESOLVED.md` input to the next review.
 * Deterministic agreement between roles is required of the scale and the evidence, NEVER of a single
-  session's detection list: detection lists may differ, and that variation is the sampling the
-  probability rests on. The auditor's agreement is a DISPOSITION (uphold, or drop with evidence), so
+  session's detection list: detection lists may differ, and their variation alone does not establish independence. The auditor's agreement is a DISPOSITION (uphold, or drop with evidence), so
   a drop is a legitimate outcome; and a judge's object is the comparison it received, so a defect
   outside it is another role's object, a named gap, or a defect in the PROMPTS. Silence from a role
   whose object did not contain a defect is neither agreement nor contradiction.
-* The guarantee stays probabilistic: a session that runs, examines and reports nothing has not
+* Report the limits of coverage: a session that runs, examines and reports nothing has not
   proven the package clean, and no output may present a completed review, audit or panel as an
   exhaustiveness proof. Only the stronger claim — that a class is outside the sampling frame or
   permanently has probability zero — is forbidden outright.
@@ -94,17 +94,17 @@ extended so that a dangling reference appears to resolve.
 **Output is not certification.** `final_clean_version_<root name>/` is written whenever a
 publishable champion corpus exists — a champion or pin on disk, a non-empty corpus, and, when the
 pin records a digest, a corpus digest that matches it — and its sibling
-`final_clean_version.readme.md` is always written, recording the certification verdict or the reason
+`final_clean_version.readme.md` records, when publication reporting completes, the certification verdict or the reason
 no package was published. Neither means the decision passed.
 
 When there is no publishable champion corpus the directory is not written, the sibling readme says
 why, and no unjudged bytes are presented as the champion. Certified means the panel was complete,
-the champion re-derives from the panel's ledger, the operator's recorded defect floor (replayed from
-the round's recorded configuration), the digests and which digest is the incumbent base, the
+the champion re-derives from the panel's ledger, the round's recorded deduplication mode, defect floor,
+anti-regression rule, digests and incumbent identity under rule 6, the
 evidence is unchanged, and the enabled gates are clean. Certification is a verdict on the integrity
 of that decision, not a claim that the package is clean: a certified round whose guided review was
 replaced by a named gap is reported with that gap in the verdict and the report, and no output calls
 such a round clean. A post-repair verification record that leaves an unrepaired defect is reported
-with the round's decision, and when the enabled gates treat it as a blocker the decision is not
-certified. A skipped integrity check is reported as skipped. Provisional and blocked results stay
+with the round's decision, as an author warning in the linear chain. A separate failed acceptance or certification
+gate retains its own effect. A skipped integrity check is reported as skipped. Provisional and blocked results stay
 labelled and are never presented as a signed answer.

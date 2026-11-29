@@ -3,8 +3,8 @@
 ## Rule 2.
 
 **Facts are not a revision surface.** The operator's source, the pristine copy, raw data and
-external review feedback are read-only. The analysis code is not one of them: rule 9 makes it
-revision content. A read-only fact is never edited, dropped or extended so that the manuscript looks
+external review feedback are read-only. The working copy of the analysis code is revision content under rule 9. Its source and
+pristine copies remain read-only. A read-only fact is never edited, dropped or extended so that the manuscript looks
 right; it is never treated as the submission's prose, never a word-count surface, never a scored
 improvement. External review feedback is not a producer in the hierarchy below: it stays read-only,
 and a journal mode turns it into concerns rather than into a value that can win a disagreement.
@@ -28,7 +28,8 @@ that report.
 ## Rule 3.
 
 **No rule the venue did not state.** A venue is a recorded rule set. A journal name selects nothing.
-An article type is measured only against its own limits. If a limit, caption rule, section or
+An article type is measured only against its own limits. A conformance session may use general
+academic conventions for presentation. Only recorded venue rules can establish a venue violation. If a limit, caption rule, section or
 template requirement is absent, the pipeline counts and names the gap; it never hard-codes a
 journal, borrows another type's numbers, copies exemplar prose or lets an agent invent a
 requirement. A class a prompt does not name is not thereby excluded, and an invented rule is a
@@ -52,10 +53,9 @@ later "cleaned up" cousin. Content-identical candidates are one candidate. The c
 covers the judged corpus: every file the package carries, including the analysis code when the
 corpus carries it and the read-only evidence areas it carries. The published package is that corpus.
 The assembled journal submission is a derived, narrower view; its file set is not a candidate and
-cannot win, and omitting a non-submitted area from it does not change the digest. A version that was
-not judged cannot win.
+cannot win, and omitting a non-submitted area from it does not change the digest. A panel win requires a judged version.
 
-The ONE exception is the operator's explicit `--champion-select` auto-promotion: a provisional
+For a competitive round, the exception is the operator's explicit `--champion-select` auto-promotion: a provisional
 hand-off, not a judged win. It may pin the selected bytes as the next round's provisional base and
 publish them, but the decision must say `provisional: true` and `certified: false`, its label must
 read `AUTO-PROMOTED — PROVISIONAL (NOT JUDGED)`, and it may never be reported, ranked or certified
@@ -71,7 +71,8 @@ an input manifest.
 correctness, preservation, completeness, consistency, writing, formatting — and the same four
 severities: fatal, critical, major, minor. A newly noticed phenomenon is mapped into that scale; it
 never becomes a seventh ranked class. Given the panel's own ledger (the score sheets and the defect
-rows they contain), the operator's recorded defect floor, the recorded `--vs-original-rule`, the
+rows they contain), the recorded defect-count deduplication mode, the operator's recorded defect floor,
+the recorded `--vs-original-rule`, the
 content digests and which digest is the incumbent base, the champion is a pure function of those
 inputs and of nothing else. Self-reported totals, conflict notes and a defect audit may annotate
 that result; they never replace its inputs.
@@ -110,15 +111,12 @@ changed by the bounded repair is a new artifact.
 
 The round has one judge role, exercised by one or more independent judge sessions (the panel). The
 panel runs after bounded repair when a bounded repair runs, and after integration when integration
-is staged, so the bytes it scores are the arm's final bytes — repaired when a bounded repair ran,
-otherwise the revised bytes whose mandatory revision audit had an empty plan — or the integrated
-bytes when integration changes them. The arm's revised bytes (`a{k}`) and its repaired bytes
-(`a{k}r`) are TWO candidates under rule 5: both are judged and each appears as an opaque label. When
+is staged, and scores the eligible field. In the default linear chain the original revision (`a{k}`)
+and the accepted repair (`a{k}r`) both enter that field. Each distinct digest receives an opaque
+label. In nested mode the repair acts on the revision arm in place. When
 no bounded repair runs, or the plan is empty, the arm’s revised version is its only candidate. A
 verification failure leaves the repaired candidate on the panel with the author warning recorded; it
-neither removes the candidate nor re-runs the repair. Content-identical bytes are one candidate, so
-if another arm independently finishes on those bytes, that arm's final candidate is judged and the
-replaced arm's entry is not resurrected. A repair of bookkeeping does not edit the manuscript. A
+neither removes the candidate nor re-runs the repair. Content-identical bytes are one candidate, including when separate arms finish on the same digest. A repair of bookkeeping does not edit the manuscript. A
 concern-scoped revision keeps every change inside the admitted concerns; an unscoped rewrite is a
 different mode, not a quiet upgrade. Adding a journal mode must not change what a root does when no
 journal mode is on.

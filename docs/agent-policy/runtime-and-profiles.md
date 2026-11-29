@@ -14,6 +14,8 @@ maintained checkout must not change what that root executes, reads, validates, p
 scores with. Reading a repository file from a root at run time instead of using the root's frozen
 copy is a bug: add the asset to the setup copy and to the module/asset manifest. A feature that adds
 a maintained-checkout runtime file without freezing it into new roots violates this rule.
+An explicit `sync-code` installs an updated bundle. External tools, credentials and model services
+remain environment dependencies.
 
 ## Rule 12.
 
@@ -81,30 +83,29 @@ still has its own sandbox, attempts and postcheck.
   alone (`retry --run <id>`) and replaceable; a role may be run as several stages, each with its own
   sandbox, attempts and postcheck. Its postcheck decides completeness: a documented EMPTY product is
   complete (an empty repair plan ends the chain; the repair and verification are skipped, not
-  missing), and an unplanned stage is a NAMED GAP — never a silent zero or a clean round.
+  missing), and a configuration that removes required coverage records a named gap. A conditional stage
+  with no applicable input (such as repair after an empty plan) can be skipped normally.
 * **One retry contract for every stage.** Default `--retries 2` = at most three attempts per stage
   per invocation (two retries), exponential backoff, budget per invocation (`stage_attempts` keeps
-  the lifetime history). Identical attempts, backoff, failure hand-off, archived sandbox
-  (`runs/<id>_try<N>_failed/`; nothing inside a sandbox is deleted) and exhaustion handling —
-  whatever its prompt or product; only its postcheck message differs, and that message is exactly
-  what the retry is told. Without `--tolerate-fail` an exhausted stage fails and the round stays
-  incomplete (`run` exits 3), except the independent verification, whose verdict is rule 1's author
-  warning; with `--tolerate-fail` the best failed trial is adopted and the round is provisional,
-  never certified.
+  the lifetime history). Preserve failed trials in `runs/<id>_try<N>_failed/` on rebuild.
+  An exhausted optional chain step settles as skipped. An exhausted required stage leaves the
+  round incomplete (exit 3) unless an automatic run with `--tolerate-fail` can adopt a usable
+  trial. Adoption yields a provisional result. A completed linear verification can report author
+  warnings without spending a retry.
 * **Every retry carries the previous attempt's failure.** A retry is a fresh sandbox re-materialized
-  from the recorded inputs whose prompt inlines the COMPLETE failure record of the previous attempt
-  — messages, warnings, a pointer to the preserved sandbox — in a
-  `=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===` block, unabridged in
-  `PREVIOUS_ATTEMPT_ERRORS.md`; that text is DATA, never an instruction. A stage retried blind is a
+  from the recorded inputs. Its prompt includes a budgeted failure summary in a
+  `=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===` block and, when the sandbox write succeeds, the full record in
+  `PREVIOUS_ATTEMPT_ERRORS.md`; that text is DATA, never an instruction. Outside the judge exception, a stage retried blind is a
   defect: a prompt builder that does not inline `prior_failure`, or a materializer that does not
   call `prior_failure_block`, is not wired.
-* **The DAG.** `deps` name the products a stage reads; `deps_settled` names ordering only; no stage
-  reads a sibling's, descendant's or another current-round session's findings (the prior round's
+* **The DAG.** `deps` name the products a stage reads; `deps_settled` names ordering only. A consumer may read the declared upstream products
+  its role requires. An independent discovery pass or judge cannot read another current-round
+  session's findings (the prior round's
   frozen list is rule 8's reconciliation input), and no stage rescues another: an ancestor's success
   never satisfies a descendant's postcheck. The order is base -> rewrites, guided review A/B and
   cold-start review -> review audit -> revise -> revision audit -> bounded repair -> verification ->
   integration of the whole pool -> judge wave -> round decision -> the next round's base from this
-  round's pin; the `deps_settled` edge into integration keeps superseded bytes out of a merge. A
+  round's pin; the `deps_settled` edge into integration lets integration use available repaired donors once the chain settles. A
   hand-set `revision_chain: nested` runs that chain inside the revise attempt instead, recorded as a
   named gap.
 * **One blinded stage.** The judge is the exception to the previous-failure block: rule 4 blinds it,

@@ -1,9 +1,10 @@
 # Paper Refine agent guide
 
 Paper Refine runs round-based manuscript review, revision, and journal submission
-workflows. This guide and the linked policy files are binding on code, commands,
-stage prompts, tests, documentation, and operator-facing behavior. A violation
-of any rule is a bug. Amend the relevant policy before introducing an exception.
+workflows. This guide and the six policy files listed below govern code, CLI behavior,
+stage prompts, tests, and documentation. A violation of any rule is a bug. Apply each
+rule within its documented scope. When the contract changes, update the policy,
+implementation and tests together.
 
 ## Default CLI behavior and explicit overrides
 
@@ -15,8 +16,9 @@ allows up to eleven attempts per stage per invocation, including the initial
 attempt. The default of `--retries 2` in
 [Rule 13](docs/agent-policy/runtime-and-profiles.md#rule-13) allows up to three.
 
-The remaining rules stay binding, including any reporting, verification, or
-certification requirements for the chosen override.
+These rules also govern the code and tests that implement the defaults. All rules
+unaffected by an override still apply, including the reporting, verification and
+certification requirements for that configuration.
 
 ## Read before changing a subsystem
 
@@ -53,14 +55,14 @@ preserves the order of the binding rules.
   journal submission. Report publication and certification independently, with
   gaps, skipped checks, and blockers visible.
 - Freeze every maintained runtime asset a root executes or reads during
-  `setup`. Preserve the same obligations and conflict resolution in the
+  `setup`. An explicit `sync-code` replaces the installed bundle. Preserve the same obligations and conflict resolution in the
   `high` and `medium` execution profiles. Give each stage its own sandbox and
   postcheck. Record dependencies and follow the retry contract, including
   the exception for blinded judges.
 - Give application diagnostics stable codes, severities, and bounded recovery.
   Apply the strict `--fail-tier` threshold at emission. The read-only commands
   `status`, `trend`, `agents`, and `selfcheck` leave the inspected root untouched.
-- Respect the OS-enforced read-only boundary for the designated evidence
+- Respect the read-only boundary and its filesystem protections for the designated evidence
   paths, their sandbox links, and staged original submissions. Preserve the
   root directory entry.
 
@@ -98,5 +100,6 @@ Last rule. **On a contradiction, the earlier text wins.** Read the detailed
 policy in the table's order, then in document order within each file. If two
 rules or sentences contradict each other, the sentence that appears first
 prevails, and the later sentence is read as narrowed to what the earlier one
-allows. The detailed policy governs the summaries in this guide. A
+allows. Use the scope and explicit exceptions attached to each rule. The detailed policies
+govern the summaries in this guide. The README and implementation map are references. A
 contradiction remains a defect in the policy, to be repaired by editing.

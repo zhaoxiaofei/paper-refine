@@ -221,8 +221,7 @@ def test_operational_contract():
           and "not an independent obligation to edit a conflict outside a session's "
               "admitted scope" in flat_agents)
     check("AGENTS.md makes the mechanical language pass an express exception",
-          "express exception to the previous paragraph's leave-the-target-unchanged "
-          "sentence" in flat_agents)
+          "express exception to Rule 1A's opening restriction on editing outside assigned items" in flat_agents)
     check("AGENTS.md treats a gap record as coverage, not as a finding",
           "A gap record (`unable — <gap>`, rule 1's guided-review-off case) is a "
           "coverage row, not a finding" in flat_agents)
@@ -313,9 +312,10 @@ def test_operational_contract():
           all(tok in flat_agents for tok in
               ("`rm`", "`rm -rf`", "`mv`", "`echo >`", "`touch`", "`chmod`",
                "`shutil.move`", "`Path.write_text`")))
-    check("AGENTS.md states the read-only boundary is OS-enforced and fails the task",
+    check("AGENTS.md documents mode bits, parent permissions and integrity failures",
           "write bit is UNSET" in flat_agents
           and "PermissionError" in flat_agents
+          and "permissions on its parent" in flat_agents
           and "reported as failed rather than completed" in flat_agents)
     check("AGENTS.md permits the read-only operations",
           "Anything that only READS is permitted" in flat_agents

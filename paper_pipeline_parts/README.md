@@ -12,7 +12,7 @@ it executes is a real Python file (each carries
 | `p00_prelude.py` | imports, version, defaults, round schedule, run-log primitives |
 | `p01_venues.py` | venue profiles, templates, exemplars, input-area names |
 | `p02_journal_modes.py` | revision modes, round counts/IDs, length/caption policy, the classified manual-TODO table and its CSV |
-| `p03_prompts.py` | the embedded master prompt and every stage prompt |
+| `p03_prompts.py` | the embedded master prompt, stage prompt builders, and shared prompt blocks |
 | `p04_utils.py` | hashing, atomic JSON/CSV/text writers, state helpers, hashes, permissions (the `--only` grammar lives in p18) |
 | `p05_state_corpus.py` | `Ctx`, integrity, version corpora, judge views, sandbox materialization |
 | `p06_postchecks.py` | completion signals, postchecks, discovery contract, raw-data/artifact checks, opaque-identifier evidence gates |
@@ -21,12 +21,12 @@ it executes is a real Python file (each carries
 | `p09_setup.py` | `setup` and the `set-*` commands |
 | `p10_reports.py` | raw scores, issue census, defect list writers |
 | `p11_defect_audit.py` | the diagnostic LLM defect audit |
-| `p12_conflicts_decide.py` | package-hygiene scans, PKG-2 repair, decision report, `decide`, `status`, `trend` |
+| `p12_conflicts_decide.py` | package-hygiene scans, PKG-2 repair, decision report, `decide`, `status` |
 | `p13_redlines.py` | tracked-changes generation |
 | `p14_tracking.py` | difference-tracking copies and persistent renders |
 | `p15_pdf.py` | PDF rendering |
 | `p16_retry.py` | `retry` |
-| `p17_cli.py` | the argument parser and `main()` |
+| `p17_cli.py` | argument parser, command dispatch, and the `trend` and `agents` reporting views |
 | `p18_helpers.py` | the `--only`/`--runs` ROUND/STAGE/SESSION selection grammar (`OnlySpec` and its parsers), shared bounded-subprocess/aux-root/text helpers, and the lenient JSON recovery (`_json_from_text`) -- split out to keep `p04_utils.py` under 10,000 lines |
 | `p19_profiles.py` | the EXECUTION PROFILE (`high` / `medium`: `medium` pages the elaborative rule blocks out of every stage prompt into `INSTRUCTIONS/PROFILE_RULES.md`) and the GUIDED-REVIEW switch (`--no-guided-review`: the cold-start review alone, with the guided classes recorded as a named gap) |
 | `p20_judge_conflicts.py` | the cross-judge conflict audit (split from `p12` to keep every part under 10,000 lines) |
@@ -36,6 +36,7 @@ it executes is a real Python file (each carries
 | `p24_deliverable_audits.py` | the independent audit + one-pass repair of the two LLM journal deliverables that had no second reader: the generated concern ledger / `JF` finding list, and the response-to-reviewers letter + `response_map.json`; also the revision audit's concern-scoped prompt block |
 | `p25_write_quality.py` | mandatory independent audits, bounded repairs and exact-byte acceptance for response, conformity and venue-profile authors; final revision verification |
 | `p26_recovery.py` | shared five-tier diagnostic severity, recovery records and `--fail-tier`; writes `<resolved --root>/RECOVERY.md` and the incremental `.recovery/` journal (engine: `agent-common/agent_common/recovery.py`) |
+| `p27_late_checks.py` | sandbox self-check implementation and PKG-1 internal-artifact checks |
 
 `ranking.py` and `decision_report.py` are **not** executed parts: the loader
 imports them on demand with `_load_pipeline_module` (`p02_journal_modes.py`

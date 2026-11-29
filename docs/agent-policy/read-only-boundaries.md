@@ -2,27 +2,26 @@
 
 ## Rule 14.
 
-**The read-only directories are a hard, OS-enforced boundary.** This file lists them exhaustively:
-the directories whose write bit is UNSET (the operating system forbids the write, not a convention),
-plus the root entry that must never be moved or removed.
+**Protect evidence bytes and directory entries throughout the run.** The pipeline clears write
+permissions on protected trees. The policy also protects the root directory entry.
 
-The read-only directories (directories `r-xr-xr-x`, their files `r--r--r--`), exactly the set the
-pipeline records as `EVIDENCE_DIRNAMES` and applies with `make_tree_readonly`:
+On protected evidence files and directories the write bit is UNSET for owner, group and others
+where the filesystem supports it. The helper skips symlinks and does not change their targets. Existing read and
+execute bits are preserved. The protected paths are:
 
 * `<root>/non_revised/raw_data/`, `<root>/non_revised/human_review_feedback/` and
   `<root>/non_revised/llm_review_feedback/` — the canonical evidence areas of the root's pristine
   copy (`PRISTINE_DIR`). Only the areas the corpus actually carries exist; an `<area>.disabled` or
   `<area>.off` directory is inert and outside this list.
-* The same names inside EVERY stage sandbox. Each is a SYMLINK to the canonical tree, so a write
-  through the sandbox path writes the canonical file: treat the sandbox entry as the canonical path,
-  never as a private copy.
+* Enabled evidence areas staged for a session. Where the materializer creates a symlink, it
+  points to the canonical store. A staged copy or copy fallback has the same read-only contract.
 * A staged `<sandbox>/feedback/original_submission/` copy (the reviewer-visible manuscript).
 * `<root>` itself, as a directory entry. Its write bit stays SET — it is the working directory whose
-  children change — but the entry is protected by the same prohibition: it is never deleted, renamed
+  children change — but the entry is protected by policy: it is never deleted, renamed
   or moved while it is a root. Its mutable children (packages, published copies, `runs/`, reports)
   are outside this list and keep their own rules.
 
-**Strict rule.** On those paths and on anything inside them, no write, modify, delete or move is
+**Strict rule.** On the evidence paths and their contents, no write, modification, deletion or move is
 allowed — not by a command, a stage script, a test, an agent session, a hook, a helper library or an
 operator shortcut. The prohibition covers the directory entry itself as well as its contents: an
 `rmdir`, a rename or a replace of the area is a violation even when the files would survive.
@@ -42,16 +41,17 @@ operator shortcut. The prohibition covers the directory entry itself as well as 
 **Allowed actions.** Anything that only READS is permitted and must keep working: `ls`, `find`
 (without a mutating action), `stat`, `file`, `cat`, `head`, `tail`, `wc`, `sort`, `uniq`, `grep`,
 `awk`, `sha256sum`, opening a file read-only, copying FROM them to a writable destination, and
-`ln -s` TO them. The pipeline itself may apply the read-only bit (`make_tree_readonly`) from
+creating a symlink to them in an owned writable directory. The orchestrator may remove its
+own sandbox link during a rebuild without following it or modifying its target. The pipeline itself may apply the read-only bit (`make_tree_readonly`) from
 `setup`, from the pristine/sandbox materializers and from the journal staging: that is the ONE chmod
 these paths accept, it only ever REMOVES write permission, and it re-establishes the boundary after
 a rebuild.
 
-**Enforcement.** The boundary is the filesystem, not a convention. The write bit is unset at setup
-and re-applied after every rebuild, so a violating operation raises `PermissionError`/`OSError`
-(`EACCES`) instead of succeeding; the recovery policy records it as a CRITICAL diagnostic and the
-stage attempt fails, an exhausted retry budget fails the round (rule 13), and the task is reported
-as failed rather than completed. `chmod`-ing an area back to writable, running as root to bypass the
+**Enforcement.** An ordinary process attempting to write a protected file can receive
+`PermissionError`. Removing or renaming an entry depends on permissions on its parent.
+Privileged processes and platforms with different permission semantics can behave differently.
+A detected integrity violation must be reported as failed rather than completed. Its diagnostic
+and effect on the round depend on the check that detected it and the stage's retry policy. `chmod`-ing an area back to writable, running as root to bypass the
 bit, or staging a writable copy over a sandbox link are themselves violations of this rule and of
 rule 2: a write into an evidence area is never acceptable, whether or not the filesystem would allow
 it.

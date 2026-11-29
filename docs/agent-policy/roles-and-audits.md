@@ -15,8 +15,8 @@ role that owns it.
 * GUIDED REVIEW (the checklist pass; run kind `guided_review`, directory `guided_review/`) — runs
   the adopted sweeps and judgment passes (M1–M36, J1–J5) and the discovery round (D0–D5) over the
   round's base. When a prior round exists it reconciles that round's frozen findings and discovery
-  list and reads the prior audit's `prior_audit/UNRESOLVED.md` observations (rule 8). It writes its
-  F-* and X-* rows (X-9xx reserved for the cold-start review) into the frozen finding list;
+  list and reads the prior audit's `prior_audit/UNRESOLVED.md` observations (rule 8). It supplies F-* and X-* rows. The orchestrator freezes the combined list after
+  collecting the enabled reviews, reserving X-9xx for cold-start findings;
   identification only, nothing edited, nothing scored.
 * COLD-START REVIEW — reads the same corpus cold and unanchored (no checklist, no finding list, no
   review artifact) and files any defensible defect class under the recorded rules (rule 3) as X-9xx.
@@ -50,11 +50,10 @@ role that owns it.
   repair. It GENERATES NO REVISED FILE and edits nothing (no manuscript, package, ledger or manual
   report); it does not re-review the submission and runs no discovery hunt; it neither scores nor
   selects (rule 7). It is mandatory in every revision mode unless the operator disables it at setup
-  with `--no-revision-audit` (`revision_audit_chain: off`); that opt-out disables this audit AND
-  every run after it, is recorded as a NAMED GAP in the round, the config and the decision, and no
+  with `--no-revision-audit` (`revision_audit_chain: off`); that opt-out disables the revision audit, its bounded repair and its verification, is recorded as a NAMED GAP in the round, the config and the decision, and no
   output may call such a round clean. The legacy `revision_audit: off` key and the environment
   opt-outs are ignored. In concern-scoped modes its object is concern resolution, authorized edits
-  and the regressions those edits caused; it never expands the admitted concerns. The independent
+  and the regressions those edits caused; it never expands the admitted concerns. In the linear chain the independent
   read-only verification is a further RUN (rule 13) that reports the unresolved reasons for the
   author to fix by hand; its failure is an author WARNING recorded with the round's decision (rule
   10) and never triggers a loop.
@@ -63,12 +62,11 @@ role that owns it.
   RE-VALIDATES every planned row against the output, the original inputs and the source hierarchy,
   records `confirmed` / `rejected` with re-runnable evidence, and applies only confirmed items. For
   a revision arm it is a REVISE-class session writing the final pre-integration revised package and
-  its `revised/REPAIR_LEDGER.json`, changelog and manual report; for the response, conform and
-  profile writers it edits only the owned letter/map, conformed output or staged store and writes
+  its `revised/REPAIR_LEDGER.json`, changelog and manual report; for conform and profile writers it edits only the conformed output or staged store and writes
   its `write_quality/repair/LEDGER.json`. It never edits the manuscript for a response writer, the
   source or template for a conformer, or the published venue store. ONE pass only, against the same
   confirmed rows, never re-planned or re-audited by the repairer.
-* CONCERN AUDIT — the independent check of a journal round's GENERATED concern ledger. It reads the
+* CONCERN AUDIT — the independent check of the GENERATED concern ledger in a major/minor round. It reads the
   ledger, its `JF` finding list, the HUMAN feedback and the base read-only, and writes one
   disposition per concern id (`confirmed`, `defective` with the exact current value, the exact
   replacement and a re-runnable basis, or `dropped` with its evidence). It re-derives the quote,
@@ -80,22 +78,25 @@ role that owns it.
 * RESPONSE DRAFT — the point-by-point response PLAN, written BEFORE the manuscript revision. It
   copies the reviewer's own words verbatim from the repaired ledger and the human feedback (typos,
   punctuation and capitalization preserved), fixes the authors' intended answer to every concern,
-  and records the planned changes. Its `changes`/`new_data` stay empty: it claims nothing done. It
+  and records the planned changes. When concern repair is skipped, it uses the admitted ledger available for that mode. Its `changes`/`new_data` stay empty: it claims nothing done. It
   edits no manuscript, input or ledger.
 * CONCERN REPAIR — the one-pass repair of that ledger: re-validates every audit row against the
   HUMAN feedback and the base (rule 1B), then corrects, merges or removes only confirmed rows in
   `concerns/JF_concerns.json|md`, regenerates the `JF` finding list and `SEED_COVERAGE.md`, and
   updates its repair ledger and report. It never adds a concern, never edits the manuscript.
+* RESPONSE writes the final letter and response map from the admitted ledger and delivered package.
+  Its generic writer audit is mandatory. A repairable row in that audit fails the writer attempt.
+  `--response-audit off` skips the additional response audit/repair stages only.
 * RESPONSE AUDIT — the independent check of the RESPONSE-TO-REVIEWERS deliverable and the letter's
-  claims, against the repaired ledger, the final package, the revision ledger and the feedback:
-  every quote, citation and status supported, no non-human concern answered. It generates no finding
+  claims, against the admitted ledger (as repaired when applicable), the final package, the revision ledger and the feedback:
+  every quote, citation and status supported, only admitted concerns answered. It generates no finding
   and puts a manuscript observation in `response_audit/UNRESOLVED.md`. It edits nothing.
 * RESPONSE REPAIR — the one-pass repair of `response/RESPONSE_TO_REVIEWERS.md` and
-  `response_map.json`: re-validates every audit row (rule 1B), applies only confirmed defects, edits
-  ONLY `response/` and never the manuscript. A claim the package does not support is corrected or
+  `response_map.json`: re-validates every audit row (rule 1B), applies only confirmed defects, edits only the response deliverable and writes its own
+  `response_repair/REPAIR_LEDGER.json`. A claim the package does not support is corrected or
   downgraded to `planned`/`manual` with the exact author steps; a missing answer is added only when
   the package supports it. Residuals are recorded for the round decision.
-* INTEGRATE — one run per pool member, reworking its own copy with every other member as donor. Its
+* INTEGRATE — one run per selected pool member, reworking its own copy with every other member as donor. Its
   donor set is the caller-supplied candidate source under rule 1A, and it ports or mechanically
   merges a donor item only after the independent re-verification rule 1B requires and only where the
   source hierarchy allows it. It reconciles every frozen X-* id in its difference ledger, a dropped
@@ -103,19 +104,16 @@ role that owns it.
   judges nothing. Its exception from the audit-and-repair gate does not exempt its output from the
   downstream checks and judging.
 * DIVERSITY CANDIDATES ARE JUDGED, NOT AUDITED — REWRITE and INTEGRATE supply diversity and donor
-  material. They are not finding consumers, do not enter the audit-and-repair chain, and the panel
-  judges their bytes on equal terms; a consumer that ports or merges them re-validates the item
-  under rule 1B.
+  material. REWRITE consumes no findings. INTEGRATE consumes donor items under rules 1A and 1B.
+  Both bypass the post-write audit chain. In a judged round the panel scores their eligible bytes.
 * JUDGE OUTPUT IS CHECKED BY THE PANEL, NOT BY A SEPARATE AUDIT — a judge is read-only and writes
-  only its score sheet; multiple independent judges (and the cross-judge conflict audit) are the
-  independent check of the scores, which stay a pure function of the panel's recorded ledger (rule
-  6). No separate audit or repair stage is added for a score sheet.
+  only its score sheet; each configured judge scores independently. Where multiple judges run,
+  their sheets can be checked for conflicts. The orchestrator selects the champion under rule 6. No separate audit or repair stage is added for a score sheet.
 * JUDGE — scores the anonymized comparison it received, never a finding list and never provenance
   (rule 4); it re-derives its own bounded discovery pass over every side and files its rows on the
   shared scale (rule 6).
-* JOURNAL-MODE SESSIONS — the feedback and concerns sessions turn the HUMAN feedback (and the
-  pre-filtered LLM feedback only in the modes that admit it: `transfer`, `resubmit`, `llm`, never
-  major/minor) into the complete enumerated concern ledger and, where the mode replaces the general
+* JOURNAL-MODE SESSIONS — the feedback and concerns sessions turn the admitted feedback (human only in major/minor, human and admitted LLM feedback in
+  transfer/resubmit, pre-filtered LLM feedback alone in `llm`) into the complete enumerated concern ledger and, where the mode replaces the general
   review, into the finding list the single revision session follows. The concerns session reads that
   feedback as its object; it does not read the current round's general-review or cold-start
   findings. Where the mode replaces the general review (rule 8), the concerns review also reconciles
@@ -134,19 +132,18 @@ whole class is a NAMED GAP — one `unable — <gap>` coverage row per check id 
 in the synthesized `guided_review/findings.json`, the frozen view derived from it, the audit and
 revise prompts and `pipeline_config.json`. Those rows are gap records, not findings. Nothing may
 report such a round as clean. `setup` refuses that configuration with a concern-scoped revision mode
-(which replaces the guided review with the concerns ledger), with a revision mode that consumes
-review feedback (the guided review reconciles every concern), with `--review-split`, and outside a
-`full` review scope; and it refuses the cold-start review off unless the operator accepts that both
-review sources are off — in which case it stages NO review, NO review audit and NO revision arm
-(N=0), records the missing revision pipeline as a NAMED GAP, and only rewrite and integration
-candidates compete. Each refusal names the review or capability that configuration requires.
+(which replaces the guided review with the concerns ledger), with a feedback-consuming mode (`transfer`, `resubmit`, `llm`), or with `--review-split`.
+Cold-start alone requires full scope and at least one revision arm in every round. Explicitly
+disabling both reviews at setup requires at least one configured rewrite arm. Setup sets revision
+counts to zero and records the missing revision pipeline as a named gap. The incumbent and any
+eligible rewrite and integration candidates can still compete. Each refusal names the review or capability that configuration requires.
 
 ## Rule 1A.
 
 **Detection and repair are separate.** A finding-generating or disposition-only session is read-only
 with respect to the target's code and history; it may write its own report artifacts outside the
 target change set. A finding-consuming session is a write session that acts on findings. Only
-findings produced by a finding-generating session, or by a caller-supplied candidate source the
+findings produced by a finding-generating session, or items from a caller-supplied candidate source the
 orchestrator inventories and hands over read-only, may be patched, reverted or committed. A
 finding-consuming session may not generate a new finding and patch it in the same run: a defect it
 notices outside its inputs is recorded for the role that owns it (observation, manual item, report)
@@ -172,8 +169,8 @@ The roles are classified by what they consume and produce, not by whether they w
   item, not a new finding; a `synthesize` action is allowed only as a mechanical merge of a
   confirmed donor item with the base, never as a third reading the integrator invents.
 * A write role's in-role mechanical language/format pass is NOT a finding-generating session and
-  produces no new finding. It is the express exception to the previous paragraph's
-  leave-the-target-unchanged sentence: it may edit only that role's own candidate, must record every
+  produces no new finding. It is the express exception to Rule 1A's opening restriction on editing
+  outside assigned items: it may edit only that role's own candidate, must record every
   change in its language-pass ledger, and may not change a claim, fact, number, citation, identifier
   or other externally-assigned value, or introduce a substantive finding. A substantive defect it
   notices is recorded for a finding-generating role or as a manual item, never patched under the
@@ -199,11 +196,13 @@ candidate-source exception in rule 1A does not relax this rule.
 
 ## Rule 1C.
 
-**Every LLM-WRITE agent, except bounded repair, rewriter and integrator, MUST be independently
-audited, and bounded repaired when the audit identifies anything repairable.** This is mandatory,
-not an optional execution profile: the only exception is rule 1's recorded `--no-revision-audit`
-setup opt-out, which disables the chain and is a named gap. A write agent authors or changes a
-product rather than only identifying, disposing or scoring findings. Covered roles include every
+**Independently audit the output of every covered authoring role.** The audit applies in both
+execution profiles. Rewriters, integrators and bounded repairers have the separate checks in
+rule 1. A repairable finding triggers bounded repair for a repair-enabled audit. For the generic
+response-writer audit it fails that attempt. The additional response audit/repair pair has its own
+switch. The recorded `--no-revision-audit` setup opt-out disables only the revision chain and
+creates a named gap. Here an authoring role owns a deliverable, such as a revised package, final response,
+conformed submission or staged venue profile. Covered roles include every
 REVISE arm (general, major and minor), the RESPONSE writer, the CONFORM/template author, and the
 ADD-VENUE/profile author. A scoped bookkeeping repair is a bounded-repair role, not a new authoring
 role. Read/report-only reviewer, auditor, concern-enumeration and judge sessions are not LLM-WRITE
@@ -219,8 +218,8 @@ transfer conformance.
 The auditor is a NEW, independent session. It reads the writer's exact output, original inputs and
 mandate, edits none of them, and writes only an evidenced repair plan. It verifies
 requirement/concern coverage, preservation, scope and introduced regressions within that role's
-object and never silently turns a scoped revision into a general review. A non-empty repairable plan
-MUST trigger a separate bounded-repair session, which re-verifies EVERY row, records
+object and never silently turns a scoped revision into a general review. A non-empty repairable plan in a repair-enabled audit triggers a separate bounded-repair
+session. That session re-verifies EVERY row, records
 confirmed/rejected with evidence, edits only confirmed rows and only the writer's owned artifact,
 and may not generate and fix new findings. Response repair changes only the response letter/map,
 never the manuscript; conform repair changes only the conformed output, never the source, template
@@ -235,8 +234,9 @@ separate runs; the arm's revised bytes stay frozen at its own postcheck and rema
 original code-side checks (the stage postchecks) before it is consumed, published, pinned or
 certified — that gate is hard; the separate independent verification is advisory, so its failure is
 an AUTHOR WARNING with its reasons, is never a failed attempt (rule 1) and never withholds the
-candidate, and no step loops back into an earlier one. Failed, malformed, skipped or stale audits
-and repairs block acceptance; an audit report is bound to the digests of the artifact, mandate and
+candidate, and no step loops back into an earlier one. A missing or invalid required audit or repair blocks acceptance of the output that depends on it.
+An optional linear-chain step that exhausts its attempts is recorded as skipped. The round can
+continue with the original revision and other eligible candidates. For audited outputs, an audit report is bound to the digests of the artifact, mandate and
 evidence it checked. Conformance acceptance also binds the source package and the destination
 journal rules, so changing either requires a new conformance stage. A valid registered early stop
 still owes journal finalization and its audited response where the mode requires one. Bounded repair
