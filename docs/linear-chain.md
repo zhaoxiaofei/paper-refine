@@ -21,15 +21,17 @@ a{k}  revise          produces a{k}      a candidate as soon as its postcheck pa
   two candidates with two digests.
 * Each step is a normal run: its own sandbox (a copy of its predecessor's
   package), its own `attempts/run` retry, its own archive and postcheck.
-* The steps are **optional**: a step that ends without a product is `skipped`
-  (recorded, with its error), never a `failed_hard` round blocker. The round
-  still decides on the candidates it has. A **failed** step is different from
-  a skipped one: a failed mandatory repair already leaves the round
-  incomplete, so its dependent verification stays **blocked**, not skipped.
-  A later retry that succeeds can therefore still produce and verify `a{k}r`;
-  only a skipped repair closes the post-repair path. Settling the verification
-  as skipped on the first repair failure made the repaired candidate
-  permanently invisible to the judge field (fixed 2026-11-30).
+* The independent verification is **optional**: a step that ends without a
+  product is `skipped` (recorded, with its error), never a `failed_hard` round
+  blocker. The audit and the bounded repair are **not** optional: an audit or
+  repair that exhausts its attempts leaves the round `failed_hard`, because a
+  decision that looks audited without an audit is exactly what rule 1 forbids.
+  A **failed** step is different from a skipped one: a failed mandatory repair
+  already leaves the round incomplete, so its dependent verification stays
+  **blocked**, not skipped. A later retry that succeeds can therefore still
+  produce and verify `a{k}r`; only a skipped repair closes the post-repair path.
+  Settling the verification as skipped on the first repair failure made the
+  repaired candidate permanently invisible to the judge field (fixed 2026-11-30).
 * `deps_settled` lets integration wait for the chain to *settle* (done/failed/
   skipped) without requiring it to succeed; the produced repaired candidate is
   an extra donor.
@@ -56,8 +58,9 @@ candidate would be identical to the arm and deduplicates away.
 shape, so `--integrators` bit positions and the `i1..iK` count do not change.
 The repaired candidate is added to the candidate field (judged) and to the
 integration donor set (integratable). Run ids: `r<r>_a{k}_audit`,
-`r<r>_a{k}r_repair`, `r<r>_a{k}r_verify`; corpus of `a{k}r` is the repair run's
-`revised/`.
+`r<r>_a{k}r_repair`, `r<r>_a{k}r_verify`; corpus of `a{k}r` is the accepted
+repair run's `revised_postrepair/` (the pre-acceptance repair edits
+`revised/`, and the postcheck renames it to `revised_postrepair/` on success).
 
 ## Gates
 

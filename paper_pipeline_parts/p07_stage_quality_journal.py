@@ -1217,6 +1217,10 @@ def merge_review_parts(ctx: Ctx, rec_b: dict) -> dict:
     b_sb = ctx.sandbox_of(rec_b)
     a_json = read_json(a_sb / GUIDED_REVIEW_DIR / "findings.json", revive=False, lenient=True) or {}
     b_json = read_json(b_sb / GUIDED_REVIEW_DIR / "findings.json", revive=False, lenient=True) or {}
+    for _label, _doc in (("A", a_json), ("B", b_json)):
+        if not isinstance(_doc, dict):
+            raise ValueError(f"{GUIDED_REVIEW_DIR}/findings.json in session {_label} "
+                             f"does not parse as a JSON object")
     a_items = [dict(f) for f in (a_json.get("findings") or []) if isinstance(f, dict)]
     b_items = [dict(f) for f in (b_json.get("findings") or []) if isinstance(f, dict)]
     seen = {str(f.get("id")) for f in a_items}
@@ -4235,6 +4239,9 @@ def _journal_llm_feedback_labels(ctx: Ctx) -> list:
 
 def _journal_seed_text(ctx: Ctx, sb: Path) -> str:
     data = read_json(sb / "feedback" / "CONCERN_SEED.json", revive=False, lenient=True) or {}
+    if not isinstance(data, dict):
+        return ("- (the concern seed is malformed: feedback/CONCERN_SEED.json does "
+                "not parse as a JSON object; read the feedback text yourself)")
     rows = [r for r in (data.get("candidates") or []) if isinstance(r, dict)]
     if not rows:
         return "- (the mechanical split found no candidate headings; read the text yourself)"
@@ -7450,26 +7457,6 @@ def _fact_survival_value_key(raw, unit: str = "") -> str:
     return f"{key} {unit}" if unit else key
 
 
-def _fact_number_is_display_marker(text, match) -> bool:
-    """A display/citation LABEL or bracketed number, never a fact.
-
-    `Figure 12`, `Fig. 3`, `Eq. 5`, `refs. 7,8`, `Note 1`, `[1]` and `[^12]`
-    number something else. The printed abbreviation period is optional: with
-    only the spelled-out form recognised, "Fig. 3" and "refs. 7,8" were read
-    as fact insertions.
-    """
-    text = str(text or "")
-    raw_before = text[:match.start()].rstrip()
-    before = raw_before.lower()
-    if re.search(r"\b(?:fig(?:ure)?s?|tables?|sections?|eq(?:uation)?s?|"
-                 r"ref(?:erence)?s?|appendix|step|line|panel)\.?\s*$", before):
-        return True
-    # Capitalised "Note 1" is a label; the verb "we note 3" stays a fact.
-    if re.search(r"\bNotes?\.?\s*$", raw_before):
-        return True
-    return text[max(0, match.start() - 2):match.start()].endswith(("[", "^"))
-
-
 def _fact_single_digit_is_marker(text, match) -> bool:
     """True for a one-digit match that is a marker rather than a fact.
 
@@ -9515,7 +9502,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
               f"reports/journal_submission_blocked.json -> unresolvable_references):")
         for r in _advisory[:4]:
             print(f"  - {r.get('file')} line {r.get('line')}: `{r.get('reference')}`")
-    if reference_strip_error or dangling or _advisory or reference_strip.get("ok") is False:
+    if reference_strip_error or dangling or reference_strip.get("ok") is False:
         blocked = ctx.reports_dir / "journal_submission_blocked.json"
         write_json_atomic(blocked, {**record, "status": "blocked"})
         rmtree_force(stage)

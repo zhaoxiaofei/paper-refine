@@ -226,6 +226,15 @@ def response_comment_human_verbatim(ctx, sb: Path, row, comment: str) -> bool:
     """
     tdir = sb / "feedback" / "text"
     if not tdir.is_dir():
+        # Fail CLOSED when human feedback exists but its text conversion does.
+        # Returning True unconditionally let a response letter quote invented
+        # reviewer words whenever the converted tree was missing (only an
+        # LLM-only concern has no human text to bind).
+        files_dir = sb / "feedback" / "files"
+        human_present = files_dir.is_dir() and any(
+            p.is_file() and not p.is_symlink() for p in files_dir.iterdir())
+        if human_present and not _concern_names_llm(sb, row):
+            return False
         return True
     human_names = _staged_human_names(sb)
     # A converted text file is `<staged>.txt` (and older roots have only
@@ -349,6 +358,39 @@ def _coverage_problems(rows, required_files, rel: str) -> list:
     return errs
 
 
+_WEAK_DEFECT_BASIS_RE = re.compile(
+    r"(?i)^(?:see\s+(?:the\s+)?(?:above|below|here|there|prior|previous|report|"
+    r"details?|file|source|sheet|document|artifact|paper)|"
+    r"as\s+(?:discussed|above|before|noted|stated)|ditto|ibid(?:\.|em)?|"
+    r"the\s+(?:text|paper|document|file|source|data)\s+says?(?:\s+so)?|"
+    r"it\s+says?\s+so)[.!]?$")
+
+
+def _defect_basis_ok(basis) -> bool:
+    """Is a concern/response defect `basis` re-runnable, not a rubber stamp?
+
+    The old check accepted any non-empty string, so `x`, `ok`, `see above` and
+    `the text says so` discharged an independent audit with no evidence. A real
+    basis names a file/line/quote, a re-runnable check, or at least two content
+    words in prose; a bare path (`target/x`) is also evidence even though it
+    yields one content token.
+    """
+    text = " ".join(str(basis or "").split()).strip()
+    if len(re.sub(r"[^A-Za-z0-9]", "", text)) < 3:
+        return False
+    try:
+        if _reason_is_generic_filler(text):
+            return False
+    except Exception:                                            # noqa: BLE001
+        pass
+    if _WEAK_DEFECT_BASIS_RE.match(text):
+        return False
+    if _defect_audit_reason_ok(text):
+        return True
+    return bool(re.search(r"[\w.-]+/[\w./-]+|:\d+\b|`[^`\n]+`|"
+                          r"[\"'][^\"'\n]{3,}[\"']", text))
+
+
 def _defect_problems(defects, allowed, rel: str, cid: str,
                      correction_required: bool) -> list:
     errs = []
@@ -361,9 +403,9 @@ def _defect_problems(defects, allowed, rel: str, cid: str,
             errs.append(f"{rel}: concern {cid} defect {i}: type {typ!r} is not one of "
                         f"{', '.join(allowed)}")
             continue
-        if not str(d.get("basis") or "").strip():
-            errs.append(f"{rel}: concern {cid} defect {i}: `basis` is empty (the "
-                        f"file/line/quote a different session can re-run)")
+        if not _defect_basis_ok(d.get("basis")):
+            errs.append(f"{rel}: concern {cid} defect {i}: `basis` is empty/filler "
+                        f"(give the file/line/quote a different session can re-run)")
         if typ in ("duplicate",):
             if not str(d.get("correct") or "").strip():
                 errs.append(f"{rel}: concern {cid} defect {i}: a duplicate needs the "
@@ -905,6 +947,8 @@ def concern_repair_ledger_problems(sb: Path, audit, original_rows, repaired_rows
                         f"you re-checked")
         if not str(row.get("evidence") or "").strip():
             errs.append(f"repair row {cid!r}: `evidence` is empty")
+        if verdict == "rejected" and action == "corrected":
+            errs.append(f"repair row {cid!r}: a rejected audit row cannot also be corrected")
         if verdict == "rejected" and new.get(cid) != orig.get(cid):
             errs.append(f"repair row {cid!r}: a rejected audit row must be left unchanged")
         if verdict == "confirmed" and action in ("kept", "no-change") \
@@ -999,6 +1043,25 @@ def concern_repair_ledger_problems(sb: Path, audit, original_rows, repaired_rows
                     if _keep and _keep not in new:
                         errs.append(f"repair row {cid!r}: the duplicate's surviving id "
                                     f"{_keep!r} is absent from the repaired ledger")
+                    if _keep and _keep in new and cid in orig:
+                        # The merge carries the DROPPED row's evidence into the
+                        # survivor: every source of the duplicate must now be
+                        # named by the surviving concern.
+                        _dropped = {s.strip() for s in
+                                    re.split(r"\s*;\s*|\s+\+\s+",
+                                             str((orig.get(cid) or {}).get("source") or ""))
+                                    if s.strip()}
+                        _kept = {s.strip() for s in
+                                 re.split(r"\s*;\s*|\s+\+\s+",
+                                          str((new.get(_keep) or {}).get("source") or ""))
+                                 if s.strip()}
+                        _lost = sorted(_dropped - _kept)
+                        if _lost:
+                            errs.append(
+                                f"repair row {cid!r}: merged into {_keep!r} but the "
+                                f"survivor's `source` does not carry the duplicate's "
+                                f"source(s) {', '.join(_lost)}: two reviewers' evidence "
+                                f"must not collapse into one")
     for cid in sorted(set(new) - set(orig)):
         errs.append(f"the repaired ledger added concern {cid!r}: the repair may not invent a "
                     f"concern")
@@ -1069,8 +1132,15 @@ def postcheck_concern_repair(ctx: Ctx, rec: dict):
                        if str(a.get("verdict")) == "dropped"
                        and str((repair_rows.get(cid) or {}).get("verdict")) == "confirmed"}
         if dropped_ids:
-            for f in (read_json(sb / FINDINGS_REL, revive=False, lenient=True) or {}).get(
-                    "findings") or []:
+            _findings_doc = read_json(sb / FINDINGS_REL, revive=False, lenient=True) or {}
+            if not isinstance(_findings_doc, dict):
+                # `concerns_finding_list_problems` already reported the malformed
+                # list; record the coverage gap instead of crashing here.
+                errs.append(f"{FINDINGS_REL} does not parse as a JSON object, so whether a "
+                            f"dropped concern still survives in the finding list was NOT "
+                            f"checked")
+                _findings_doc = {}
+            for f in (_findings_doc.get("findings") or []):
                 if isinstance(f, dict) and str(f.get("concern") or "") in dropped_ids:
                     errs.append(f"finding {f.get('id')!r} still answers dropped concern "
                                 f"{f.get('concern')!r}")
@@ -1761,6 +1831,24 @@ def response_repair_ledger_problems(sb: Path, audit, ledger_ids) -> list:
         if av == "defective" and verdict == "confirmed" and action in ("kept", "no-change"):
             errs.append(f"response repair row {cid!r}: the audit found a defect and the repair "
                         f"confirmed it; record `corrected` (or reject the audit row)")
+        if av == "defective" and verdict == "confirmed" and action == "corrected":
+            # `corrected` must actually apply the AUDITED replacement: a
+            # byte-identical no-op, or an unrelated rewrite, left the defect in
+            # place and still passed the ledger check.
+            _defs = [d for d in ((audit_rows.get(cid) or {}).get("defects") or [])
+                     if isinstance(d, dict)]
+            _letter = read_text_bounded(sb / "response" / "RESPONSE_TO_REVIEWERS.md") or ""
+            _map_meta, _map_rows = _response_map_doc(sb / "response" / "response_map.json")
+            _repaired = _letter + "\n" + "\n".join(
+                str(_v) for _row in _map_rows.values() for _v in _row.values())
+            for _d in _defs:
+                _correct = str(_d.get("correct") or "").strip()
+                if _correct and _correct not in _repaired:
+                    errs.append(
+                        f"response repair row {cid!r}: the audit's replacement "
+                        f"{_correct!r} is not present in the repaired response: a no-op or "
+                        f"unrelated rewrite does not bind the audit")
+                    break
     return errs
 
 
@@ -1859,6 +1947,15 @@ def response_repair_scope_problems(sb: Path, ledger_rows) -> list:
             problems.append(f"the repaired response map changed row {cid!r}, but the "
                             f"repair ledger does not record that row as `corrected`: a "
                             f"bounded repair may not rewrite another row")
+    for cid in sorted(corrected):
+        # A `corrected` row must CHANGE its own block/row: recording the action
+        # while leaving the deliverable byte-identical is a no-op, not a repair.
+        _b = "\n".join(before_blocks.get(cid) or [])
+        _a = "\n".join(after_blocks.get(cid) or [])
+        if _b == _a and before_rows.get(cid) == after_rows.get(cid):
+            problems.append(f"the repair ledger records row {cid!r} as `corrected`, but its "
+                            f"response block and map row are byte-identical to the pre-repair "
+                            f"bytes: a no-op is not a correction")
     return problems
 
 
@@ -1893,6 +1990,10 @@ def postcheck_response_repair(ctx: Ctx, rec: dict):
                           revive=False, lenient=True)
         errs.extend(response_repair_ledger_problems(sb, audit, ledger_ids))
         _doc = read_json(sb / RESPONSE_REPAIR_LEDGER_REL, revive=False, lenient=True) or {}
+        if not isinstance(_doc, dict):
+            # `response_repair_ledger_problems` has already reported the malformed
+            # ledger; the scope check must not crash on the same document.
+            _doc = {}
         _rows = [r for r in (_doc.get("rows") or []) if isinstance(r, dict)]
         _actions = {str(r.get("action") or "") for r in _rows}
         if _rows and not (_actions & {"corrected"}) \

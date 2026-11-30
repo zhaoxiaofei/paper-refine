@@ -179,14 +179,14 @@ serveStdio(() => {
       // The destination may be case-insensitive; it is computed once.
       const key = finalPdf ? finalPdf.toLowerCase() : pdfKey(spawnPath);
       // The server timer must fire BEFORE the caller's deadline, not after it:
-      // the Python caller's 300 s template-render budget used to race a 900 s
-      // server cap, so the client killed the server before runFile could run
-      // its WSL taskkill/diagnostics and a Word/COM process survived (F043).
-      // 240 s leaves the caller 60 s to receive the server's own timeout report.
+      // the Python callers (and docx2pdf.sh) budget 900 s, so a smaller server
+      // cap used to cut a long conversion short while its own comment still
+      // described a 300 s caller that no longer exists (F043/F15). 870 s leaves
+      // the caller 30 s to receive the server's own timeout report.
       const windowsPidFile = windowsPidPath(finalPdf);
       const run = () => runFile(CONVERTER,
                                   finalPdf ? [spawnPath, finalPdf] : [spawnPath],
-                                  { timeout: 240_000, maxBuffer: 4 * 1024 * 1024,
+                                  { timeout: 870_000, maxBuffer: 4 * 1024 * 1024,
                                     windowsPidFile });
       // Did the destination already exist BEFORE the child ran? A file that
       // appears where nothing existed is the child's own stray write and may be

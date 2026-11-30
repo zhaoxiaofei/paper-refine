@@ -2408,6 +2408,11 @@ def copy_into(src: Path, dst: Path, exclude_top=(), skip_aux: bool = False,
     dst.mkdir(parents=True, exist_ok=True)
     if dst.is_symlink():
         raise OSError(f"refusing to copy into a symlinked destination directory {dst}")
+    # `_copy2_over_readonly` widens this PARENT for the write. Remember the
+    # original mode and put it back when the whole copy is done: restoring it
+    # per file would break creating a later subdirectory, and leaving it
+    # widened silently turns a read-only evidence/output directory writable.
+    _dst_mode = stat.S_IMODE(dst.lstat().st_mode)
     skipped = []
     skipped_special = []
     # A symlinked SOURCE ROOT was followed even though every entry inside it is
@@ -2457,40 +2462,48 @@ def copy_into(src: Path, dst: Path, exclude_top=(), skip_aux: bool = False,
                 out.add(name)
         return sorted(out)
 
-    for entry in sorted(src.iterdir()):
-        if entry.name in exclude_top or entry.name in exclude_top_only:
-            continue
-        if is_disabled_evidence_rel(entry.name):
-            # `<evidence area>.disabled/` is inert: never carried into a
-            # version corpus, a sandbox copy or a published package.
-            continue
-        if entry.is_symlink() and not (
-                is_evidence_rel(entry.name) and is_canonical_evidence_link(entry, root)):
-            # A top-level link is followed ONLY when it is the canonical
-            # `<root>/non_revised/<area>` store; the NAME alone never authorizes
-            # copying an arbitrary target into a corpus, sandbox or judge view.
-            skipped.append(str(entry))
-            continue
-        if skip_aux and entry.is_file() and _is_aux_doc(entry.name):
-            # Only a FILESYSTEM FILE is an auxiliary document: a DIRECTORY with
-            # an auxiliary-looking name must be copied, because the corpus
-            # manifest includes its files (F062).
-            continue
-        if strip_bookkeeping and entry.is_file() \
-                and is_bookkeeping_name(entry.name):
-            continue
-        target = dst / entry.name
-        if target.is_symlink():
-            raise OSError(f"refusing to copy onto a symlinked destination entry {target}")
-        if entry.is_dir():
-            shutil.copytree(entry, target, dirs_exist_ok=True, ignore=_ignore,
-                            copy_function=_copy2_over_readonly)
-        elif entry.is_file():
-            _copy2_over_readonly(entry, target)
-        else:
-            # A top-level non-regular entry cannot be copied; name it rather
-            # than silently dropping it from the corpus (F135).
-            skipped_special.append(str(entry))
+    try:
+        for entry in sorted(src.iterdir()):
+            if entry.name in exclude_top or entry.name in exclude_top_only:
+                continue
+            if is_disabled_evidence_rel(entry.name):
+                # `<evidence area>.disabled/` is inert: never carried into a
+                # version corpus, a sandbox copy or a published package.
+                continue
+            if entry.is_symlink() and not (
+                    is_evidence_rel(entry.name) and is_canonical_evidence_link(entry, root)):
+                # A top-level link is followed ONLY when it is the canonical
+                # `<root>/non_revised/<area>` store; the NAME alone never authorizes
+                # copying an arbitrary target into a corpus, sandbox or judge view.
+                skipped.append(str(entry))
+                continue
+            if skip_aux and entry.is_file() and _is_aux_doc(entry.name):
+                # Only a FILESYSTEM FILE is an auxiliary document: a DIRECTORY with
+                # an auxiliary-looking name must be copied, because the corpus
+                # manifest includes its files (F062).
+                continue
+            if strip_bookkeeping and entry.is_file() \
+                    and is_bookkeeping_name(entry.name):
+                continue
+            target = dst / entry.name
+            if target.is_symlink():
+                raise OSError(f"refusing to copy onto a symlinked destination entry {target}")
+            if entry.is_dir():
+                shutil.copytree(entry, target, dirs_exist_ok=True, ignore=_ignore,
+                                copy_function=_copy2_over_readonly)
+            elif entry.is_file():
+                _copy2_over_readonly(entry, target)
+            else:
+                # A top-level non-regular entry cannot be copied; name it rather
+                # than silently dropping it from the corpus (F135).
+                skipped_special.append(str(entry))
+    finally:
+        # Restore the destination's original mode (see `_dst_mode` above).
+        try:
+            if not dst.is_symlink():
+                os.chmod(dst, _dst_mode)
+        except OSError:
+            pass
     if skipped:
         print(f"warning: skipped {len(skipped)} symlink(s) while copying {src} -> {dst} "
               f"(a link is not package content; its target may be outside the package): "
@@ -4058,6 +4071,86 @@ _GENERIC_RESULT_PHRASE_RE = re.compile(
 _RESULT_WORK_WORDS = frozenset(
     "examined inspected checked reviewed scanned searched verified re-derived "
     "rederived probed read compared".split())
+
+
+# Moved from p07_stage_quality_journal.py to keep that part under the
+# documented 10,000-line cap; every part shares one globals namespace.
+def _fact_number_is_display_marker(text, match) -> bool:
+    """A display/citation LABEL or bracketed number, never a fact.
+
+    `Figure 12`, `Fig. 3`, `Eq. 5`, `refs. 7,8`, `Note 1`, `[1]` and `[^12]`
+    number something else. The printed abbreviation period is optional: with
+    only the spelled-out form recognised, "Fig. 3" and "refs. 7,8" were read
+    as fact insertions.
+    """
+    text = str(text or "")
+    raw_before = text[:match.start()].rstrip()
+    before = raw_before.lower()
+    if re.search(r"\b(?:fig(?:ure)?s?|tables?|sections?|eq(?:uation)?s?|"
+                 r"ref(?:erence)?s?|appendix|step|line|panel)\.?\s*$", before):
+        return True
+    # A label may carry a LIST of numbers (`Figs. 3 and 4`, `Figures 3-5`); only
+    # the first was exempt, so later ones read as facts. Accept the list only
+    # when the number is not immediately followed by a unit word.
+    _lst = re.search(r"\b(?:fig(?:ure)?s?|tables?|sections?|eq(?:uation)?s?|"
+                     r"ref(?:erence)?s?|appendix|step|line|panel)\.?\s*"
+                     r"(\d[\d.,]*\s*(?:(?:(?:,|and|&|to|[-\u2013\u2014])\s*)+"
+                     r"[\d.,]+\s*)*(?:(?:,|and|&|to|[-\u2013\u2014])\s*)?)$", before)
+    if _lst:
+        # The unit-word guard is MANDATORY, not an alternative to the connector
+        # test: `Figs. 3 and 4, 5 mg` is a label list followed by a real
+        # measurement, so the matched 5 must stay a fact. The connector test
+        # below only accepts a label list whose number is not a unit value.
+        if _fact_survival_unit_after(text, match.end()):
+            return False
+        if (re.search(r"(?i)\b(?:and|to)\b|[&\u2013\u2014-]", _lst.group(1))
+                or not re.match(r"\s*[A-Za-z]", text[match.end():])):
+            return True
+    # Capitalised "Note 1" is a label; the verb "we note 3" stays a fact.
+    if re.search(r"\bNotes?\.?\s*$", raw_before):
+        return True
+    return text[max(0, match.start() - 2):match.start()].endswith(("[", "^"))
+
+
+
+
+# Moved from p12_conflicts_decide.py to keep that part under the
+# documented 10,000-line cap; every part shares one globals namespace.
+def _pkg15_count_cell(value) -> int:
+    """A POSITIVE INTEGER count cell, or ValueError.
+
+    `int(float("9.9"))` silently truncated a fabricated count to 9, and
+    `int(float("1e999"))` raised OverflowError (not caught by the callers'
+    ValueError handler); both must become a named coverage gap.
+    """
+    text = str(value).strip().replace("\u2212", "-")
+    try:
+        number = float(text)
+    except (TypeError, ValueError):
+        raise ValueError(text) from None
+    if not math.isfinite(number) or not number.is_integer():
+        raise ValueError(text)
+    return int(number)
+
+
+_REPLICATE_LABEL_RE = re.compile(
+    r"^(?:samples?|reps?|replicates?|biological[-_ ]?replicates?|"
+    r"technical[-_ ]?replicates?)[-_ ]?\d+$")
+
+
+def _replicate_label_pair(a: str, b: str) -> bool:
+    """True when two labels are replicate enumerations (`sample1`/`sample2`).
+
+    Enumerated biological/technical replicates are normal experimental design,
+    not a one-character typo in a column name; PKG-11's one-edit rule used to
+    report `sample1`/`sample2` (and would report `rep1`/`rep2`) as a sibling
+    header inconsistency, blocking a valid package.
+    """
+    aa, bb = str(a or "").strip().lower(), str(b or "").strip().lower()
+    if not (_REPLICATE_LABEL_RE.match(aa) and _REPLICATE_LABEL_RE.match(bb)):
+        return False
+    return aa.rstrip("0123456789") != bb.rstrip("0123456789") or aa != bb
+
 
 
 def _reason_is_generic_filler(text) -> bool:

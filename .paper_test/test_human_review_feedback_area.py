@@ -23,10 +23,12 @@ import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
@@ -50,6 +52,16 @@ def scratch(prefix: str) -> Path:
     tmp = Path(tempfile.mkdtemp(prefix=prefix))
     TMPDIRS.append(tmp)
     return tmp
+
+
+def png_1x1() -> bytes:
+    """A minimal metadata-free PNG the judge-view sanitizer keeps."""
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        return (struct.pack(">I", len(payload)) + kind + payload
+                + struct.pack(">I", zlib.crc32(kind + payload) & 0xffffffff))
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+            + chunk(b"IEND", b""))
 
 
 def cleanup():
@@ -162,7 +174,7 @@ def main() -> int:
     (root / "non_revised" / "human_review_feedback" / "original_submission"
      / "submitted.txt").write_text("The version the reviewers saw.\n", encoding="utf-8")
     (root / "non_revised" / "raw_data" / "data.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
-    (root / "non_revised" / "raw_data" / "fig1.png").write_bytes(b"\x89PNG-fake")
+    (root / "non_revised" / "raw_data" / "fig1.png").write_bytes(png_1x1())
     ctx = nb.Ctx(root)
     ctx.cfg = {"rounds": 1, "judges": 1, "rewrites": [0], "revises": [1], "source": ""}
     ctx.state = {"version": nb.STATE_VERSION, "runs": {}, "rounds": {}, "pinned": [], "log": [],

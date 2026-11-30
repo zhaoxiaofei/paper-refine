@@ -817,8 +817,10 @@ def judge_conflicts_markdown(data: dict) -> str:
     """The per-round MANUAL TODO list (checkbox items) for the report files."""
     r = int(data.get("round") or 0)
     conflicts, dropped = _conflict_dict_rows(data.get("conflicts"))
-    counts = data.get("counts") or _judge_conflict_counts(conflicts)
-    if dropped:
+    counts = data.get("counts")
+    if not isinstance(counts, dict) or dropped:
+        # A partially written report can carry a list/string here; rendering
+        # must recompute from the rows it did parse instead of crashing.
         counts = _judge_conflict_counts(conflicts)
     lines = [
         F"# Judge-conflict manual checks — round {r}",

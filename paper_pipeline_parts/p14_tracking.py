@@ -973,6 +973,12 @@ def tracking_entry_is_fresh(ctx: Ctx, entry: dict, baselines: list, srcs: list) 
                     pdf_path = _raw_pdf if _raw_pdf.is_absolute() else ctx.root / _raw_pdf
                     if not _tracking_regular_file(pdf_path):
                         return False
+                    # Existence is not identity: require the recorded digest.
+                    try:
+                        if c.get("pdf_sha256") != sha256_file(pdf_path):
+                            return False
+                    except OSError:
+                        return False
                     _pdfs.append(pdf_path)
                 # A tracking PDF big enough for the pdfTeX shared-XObject
                 # blow-up is fresh ONLY after the corrective gs pass has
@@ -1355,6 +1361,13 @@ def compile_tracking_pdfs(ctx: Ctx, entry: dict, *, quiet: bool = False) -> None
             print(f"  [track] PDF WARNING: {c.get('revised_rel')} vs {token}: "
                   f"not distilled ({distill.get('error') or distill.get('skipped')})")
         c["pdf_in_package"] = out_pdf.relative_to(ctx.root).as_posix()
+        try:
+            # Bind the row to the PDF's BYTES: existence alone made a truncated
+            # or replaced file fresh forever. Hash AFTER the distillation pass,
+            # which may replace the compiled bytes.
+            c["pdf_sha256"] = sha256_file(out_pdf)
+        except OSError:
+            c["pdf_sha256"] = ""
         if c.get("out"):
             mirror_pdf = (ctx.root / str(c["out"])).with_suffix(TRACKING_PDF_EXT)
             try:

@@ -74,6 +74,22 @@ def _ledger(cur: Path, before: str = "alpha beta", after: str = "gamma beta") ->
 # ---------------------------------------------------------------------------
 # 1. token-only renames are bookkeeping; content changes are still bounded
 # ---------------------------------------------------------------------------
+def _violations(pre, cur, rows, confirmed, **kwargs):
+    """Run `_revised_repair_violations` with the fixture package token.
+
+    The 2026-11-30 wave-1 fix binds a token rename to the CONTENT-derived
+    package token; these synthetic fixtures name their token `34f7a5d`, so the
+    package-level token is pinned here instead of recomputing it from the
+    fixture bytes.
+    """
+    old = nb.revision_token_for_dir
+    nb.revision_token_for_dir = lambda p: {"token": "34f7a5d", "consistent": True}
+    try:
+        return nb._revised_repair_violations(pre, cur, rows, confirmed, **kwargs)
+    finally:
+        nb.revision_token_for_dir = old
+
+
 def test_token_rename_scope() -> None:
     print()
     print("== a token-only rename is the same document for the applied-change audit ==")
@@ -106,17 +122,17 @@ def test_token_rename_scope() -> None:
     _ledger(cur)
     rows = [_row("main-8b75803.md")]
     check("the confirmed edit passes after the token rename",
-          nb._revised_repair_violations(pre, cur, rows, {"RP-001"}) == [],
-          nb._revised_repair_violations(pre, cur, rows, {"RP-001"}))
+          _violations(pre, cur, rows, {"RP-001"}) == [],
+          _violations(pre, cur, rows, {"RP-001"}))
     check("a pure token rename of an unmodified document is not an edit",
-          "cover-34f7a5d.md" not in nb._revised_repair_violations(
+          "cover-34f7a5d.md" not in _violations(
               pre, cur, rows, {"RP-001"}),
-          nb._revised_repair_violations(pre, cur, rows, {"RP-001"}))
+          _violations(pre, cur, rows, {"RP-001"}))
 
     # A content change under a new token is not made legitimate by the rename.
     (pre / "other-8b75803.md").write_text("old\n", encoding="utf-8")
     (cur / "other-34f7a5d.md").write_text("new\n", encoding="utf-8")
-    bad = nb._revised_repair_violations(pre, cur, rows, {"RP-001"}, with_reasons=True)
+    bad = _violations(pre, cur, rows, {"RP-001"}, with_reasons=True)
     check("an unplanned content change under a new token is still reported",
           "other-34f7a5d.md" in bad
           and "renamed from other-8b75803.md" in bad.get("other-34f7a5d.md", ""),
@@ -126,7 +142,7 @@ def test_token_rename_scope() -> None:
     (pre / "dup-8b75803.md").write_text("one\n", encoding="utf-8")
     (cur / "dup-8b75803.md").write_text("one\n", encoding="utf-8")
     (cur / "dup-34f7a5d.md").write_text("one\n", encoding="utf-8")
-    bad = nb._revised_repair_violations(pre, cur, rows, {"RP-001"}, with_reasons=True)
+    bad = _violations(pre, cur, rows, {"RP-001"}, with_reasons=True)
     check("a stale duplicate token copy is rejected, not paired",
           "dup-34f7a5d.md" in bad
           and "more than one file" in bad.get("dup-34f7a5d.md", ""),
@@ -153,14 +169,14 @@ def test_token_move_guard() -> None:
     cur.mkdir()
     (pre / "legacy-a.md").write_text("same\n", encoding="utf-8")
     (cur / "legacy-b.md").write_text("same\n", encoding="utf-8")
-    bad = nb._revised_repair_violations(pre, cur, [], set(), with_reasons=True)
+    bad = _violations(pre, cur, [], set(), with_reasons=True)
     check("a legacy a->b increment is not a token rename",
           "legacy-b.md" in bad and "legacy-a.md" in bad, bad)
 
     # A legacy name replaced by the new 7-hex content token is legitimate.
     (cur / "legacy-b.md").unlink()
     (cur / "legacy-34f7a5d.md").write_text("same\n", encoding="utf-8")
-    bad = nb._revised_repair_violations(pre, cur, [], set(), with_reasons=True)
+    bad = _violations(pre, cur, [], set(), with_reasons=True)
     check("a legacy name replaced by the 7-hex content token is bookkeeping",
           bad == {}, bad)
 
@@ -172,7 +188,7 @@ def test_token_move_guard() -> None:
     for name in ("copy-a.md", "copy-b.md"):
         (pre2 / name).write_text("same\n", encoding="utf-8")
         (cur2 / name).write_text("same\n", encoding="utf-8")
-    bad = nb._revised_repair_violations(pre2, cur2, [], set(), with_reasons=True)
+    bad = _violations(pre2, cur2, [], set(), with_reasons=True)
     check("two unchanged legacy copies are not an audit failure", bad == {}, bad)
 
 
@@ -192,7 +208,7 @@ def test_bookkeeping_identity_ignored() -> None:
     (cur / "work" / "main-34f7a5d.md").write_text(
         "preamble gamma beta postamble\n", encoding="utf-8")
     _ledger(cur)
-    bad = nb._revised_repair_violations(pre, cur, [_row("main-8b75803.md")],
+    bad = _violations(pre, cur, [_row("main-8b75803.md")],
                                         {"RP-001"}, with_reasons=True)
     check("the scratch copy is ignored by the identity audit", bad == {}, bad)
 

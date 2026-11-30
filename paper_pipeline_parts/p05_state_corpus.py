@@ -1201,7 +1201,7 @@ class Ctx:
         finally:
             try:
                 holder = read_json(lock_path, revive=False) or {}
-                if holder.get("pid") == os.getpid():
+                if isinstance(holder, dict) and holder.get("pid") == os.getpid():
                     lock_path.unlink()
             except OSError:
                 pass
@@ -1218,6 +1218,11 @@ class Ctx:
         the `FileExistsError` branch made every later command die "remove the
         lock by hand" after a crash.
         """
+        # A malformed lock (a JSON list/string) is a FOREIGN lock, not a reason
+        # to crash every mutating command: treat it like an unowned stale file
+        # so the documented reclaim path can move it aside.
+        if not isinstance(holder, dict):
+            holder = {}
         pid = holder.get("pid")
         if pid is None:
             # A lock written by a creator that is not (yet) atomic: give it a
@@ -1225,9 +1230,9 @@ class Ctx:
             for _ in range(20):
                 time.sleep(0.05)
                 holder = read_json(lock_path, revive=False) or {}
-                if holder.get("pid") is not None:
+                if isinstance(holder, dict) and holder.get("pid") is not None:
                     break
-            pid = holder.get("pid")
+            pid = holder.get("pid") if isinstance(holder, dict) else None
         try:
             _pid_n = int(pid) if pid is not None else None
         except (TypeError, ValueError):
@@ -2035,7 +2040,7 @@ def _token_path_has_symlink_parent(dirp: Path, p: Path) -> bool:
 
 
 def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
-    """Repoint text references from the old names to the tokenized names.
+    r"""Repoint text references from the old names to the tokenized names.
 
     The naming pass is only useful if `\input{}`/`\includegraphics{}`/
     `\addbibresource{}` and the stage's own JSON ledgers name the files that
@@ -2497,7 +2502,14 @@ def _view_digest(ctx: Ctx, r: int, vid: str) -> list:
 #     unparsable the notes say so and the judge prompt still forbids using it).
 VIEW_TEXT_EXTS = (".tex", ".ltx", ".bib", ".md", ".txt", ".rst", ".sh", ".py",
                   ".r", ".mk", ".cmake", ".toml", ".yml", ".yaml", ".json",
-                  ".csv", ".cfg", ".ini",
+                  ".csv", ".tsv", ".cfg", ".ini",
+                  # LaTeX support text: the view rewriter already sanitizes
+                  # these and rewrites every command that names them, so they
+                  # must take the text transform. Leaving them out made the
+                  # unknown-container branch omit a custom class/package/style
+                  # from the judge view and delete \documentclass/\usepackage/
+                  # \bibliographystyle, so the view no longer built (F62).
+                  ".sty", ".cls", ".bst",
                   # derived build text: they reference the same filenames, and a
                   # stale .bcf/.aux would break the next LaTeX build
                   ".aux", ".bcf", ".blg", ".out", ".log", ".bbl", ".toc",
@@ -2616,12 +2628,17 @@ LATEX_REF_CMDS = ("input", "include", "subfile", "bibliography", "bibliographyst
                   "externaldocument", "subimport", "import", "usepackage", "documentclass")
 
 
-def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: dict) -> str:
+def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: dict,
+                             omitted=None) -> str:
     """Rewrite path-like references so the renamed tree stays buildable.
 
     Three passes: exact file paths/basenames anywhere; extension-less arguments
     of the LaTeX reference commands (never bare words in prose); and
     \\graphicspath entries (directory renames).
+
+    `omitted` names source files the view will not carry. A reference command
+    whose target is one of them is deleted rather than rewritten: the view must
+    not point at a file it did not write (F01).
     """
     old_dir = posixpath.dirname(old_rel) or "."
     new_dir = posixpath.dirname(new_rel) or "."
@@ -2715,9 +2732,32 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
         pat = re.compile(r"(?<![A-Za-z0-9_\\])(" + "|".join(re.escape(k) for k in keys)
                          + r")(?![A-Za-z0-9_])")
         text = pat.sub(lambda m: subs[m.group(1)], text)
-    if stems or stems_sty or stems_cls or stems_bst:
+    if stems or stems_sty or stems_cls or stems_bst or omitted:
         cmd_pat = re.compile(r"\\(?P<cmd>" + "|".join(LATEX_REF_CMDS)
                              + r")\b\*?(\s*\[[^\]]*\])?\s*\{([^{}]*)\}")
+
+        def _ref_target_omitted(cmd, arg):
+            """True when this command's target is a file the view omitted."""
+            if not omitted:
+                return False
+            if cmd == "includegraphics":
+                exts = VIEW_LATEX_TARGET_EXTS
+            elif cmd == "usepackage":
+                exts = (".sty",)
+            elif cmd == "documentclass":
+                exts = (".cls",)
+            elif cmd == "bibliographystyle":
+                exts = (".bst",)
+            elif cmd in ("bibliography", "addbibresource"):
+                exts = (".bib",)
+            else:
+                exts = (".tex", ".ltx")
+            for cand in (arg, *(arg + ext for ext in exts)):
+                resolved = (posixpath.normpath(posixpath.join(old_dir, cand))
+                            if old_dir != "." else posixpath.normpath(cand))
+                if resolved in omitted:
+                    return True
+            return False
 
         def _relative_input_target(arg):
             r"""The renamed path for an `\input` argument, by the file's OWN dir."""
@@ -2739,6 +2779,10 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
             # a comma-separated list; looking the whole string up left both
             # keys pointing at names the renamed tree no longer has.
             pieces = arg.split(",")
+            if any(_ref_target_omitted(cmd, piece.strip()) for piece in pieces):
+                # The target is not in the view, so any rewritten name would
+                # dangle; drop the command instead (F01).
+                return ""
             # \includegraphics{plot} means the PLOTTED file (`plot.pdf`), never
             # the standalone source (`plot.tex`) that happens to share its stem:
             # a source and a target of one stem must not compete for one key.
@@ -2769,6 +2813,10 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
         def import_repl(m):
             cmd, arg_dir, arg_file = m.group("cmd"), m.group(3), m.group(4)
             combined = posixpath.normpath(arg_dir + arg_file)
+            if _ref_target_omitted("import", combined):
+                # The imported file is not in the view; a rewritten argument
+                # would dangle (F01).
+                return ""
             for o, n in file_map.items():
                 if _latex_stem(o) == combined:
                     stem = _latex_stem(n)
@@ -4217,11 +4265,16 @@ def _judge_image_bytes(raw: bytes, ext: str):
 
 def _judge_view_omission(notes) -> bool:
     return any("unreadable source" in note or "provide a metadata-free" in note
-               for note in notes)
+               or "no anonymizing transform" in note for note in notes)
 
 
-def _transform_view_file(old_rel: str, src: Path, file_map: dict):
-    """(transformed bytes | None, notes) for one view file (None = copy as is)."""
+def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
+    """(transformed bytes | None, notes) for one view file (None = copy as is).
+
+    `omitted` is the view plan's set of source files that cannot be made
+    anonymous. References to such a file must be neutralized instead of being
+    rewritten onto a name the view does not carry (F01).
+    """
     ext = src.suffix.lower()
 
     def _read() -> tuple:
@@ -4269,7 +4322,8 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict):
         if raw is None:
             return None, _bad
         text = raw.decode("utf-8", "surrogateescape")
-        text = _rewrite_view_references(text, old_rel, file_map[old_rel], file_map)
+        text = _rewrite_view_references(text, old_rel, file_map[old_rel], file_map,
+                                        omitted)
         # The pipeline's hand-off marker prefix must not identify a package as
         # "revised by the pipeline"; the payload the author fills in stays.
         text = text.replace(PLACEHOLDER_TOKEN, "[TO BE COMPLETED")
@@ -4310,7 +4364,36 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict):
                 _VIEW_SANITIZE_CACHE[key] = (data, notes)
                 _VIEW_SANITIZE_TOTAL["bytes"] += len(data)
         return data, notes
-    return None, []
+    # An extension with no anonymizing transform (.odt/.epub/legacy .xls/.ppt,
+    # a zip, ...) would otherwise be copied byte-for-byte and carry its author
+    # metadata into the blinded view (F62). It is omitted instead; the view plan
+    # also neutralizes references to it.
+    return None, [f"{ext or 'no extension'} payload has no anonymizing transform; "
+                  "it cannot be made anonymous (provide a metadata-free PDF/PNG "
+                  "or a plain-text source)"]
+
+
+def _view_plan(files: list, r: int, vid: str, view_seed: str) -> tuple:
+    """(file_map, surviving_files, omitted) for one judge view.
+
+    The anonymous layout used to be drawn over EVERY corpus file and a later
+    sanitizer decision could omit a file, leaving its already-rewritten name in
+    the view with no bytes behind it (F01).  Omission is therefore decided
+    first; the layout is drawn again from the survivors only, so every name the
+    view writes is a name the view carries.  `expected_view_digest()` and
+    `build_judge_view()` both use this one plan.
+    """
+    _dir_names, full_map = _view_layout(files, r, vid, view_seed)
+    omitted = {}
+    for rel, src in files:
+        data, notes = _transform_view_file(rel, src, full_map)
+        if data is None and _judge_view_omission(notes):
+            omitted[rel] = list(notes or [])
+    if not omitted:
+        return full_map, list(files), omitted
+    survivors = [(rel, src) for rel, src in files if rel not in omitted]
+    _dir_names, file_map = _view_layout(survivors, r, vid, view_seed)
+    return file_map, survivors, omitted
 
 
 def expected_view_digest(ctx: Ctx, r: int, vid: str, view_seed: str) -> list:
@@ -4335,13 +4418,13 @@ def expected_view_digest(ctx: Ctx, r: int, vid: str, view_seed: str) -> list:
         hit = _VIEW_EXPECT_CACHE.get(key)
     if hit is not None:
         return hit
-    _dir_names, file_map = _view_layout(files, r, vid, view_seed)
+    file_map, survivors, omitted = _view_plan(files, r, vid, view_seed)
     digs = []
-    for old_rel, src in files:
-        data, _notes = _transform_view_file(old_rel, src, file_map)
+    for old_rel, src in survivors:
+        data, _notes = _transform_view_file(old_rel, src, file_map, omitted)
         if data is None and _judge_view_omission(_notes):
-            # build_judge_view omits the same file and records the gap, so it
-            # must not be part of the expected identity either.
+            # _view_plan already omitted this file; a source that became
+            # unreadable between the plan and here is omitted by the build too.
             continue
         digest = (hashlib.sha256(data).hexdigest() if data is not None
                   else sha256_files([src], on_error="<unreadable>")[0])
@@ -4403,13 +4486,20 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
     build_corpus_dir.
     """
     files = corpus_files_for_view(ctx, r, vid)
-    _dir_names, file_map = _view_layout(files, r, vid, view_seed)
+    file_map, survivors, omitted = _view_plan(files, r, vid, view_seed)
     dst.mkdir(parents=True, exist_ok=True)
     _transform_warnings = []
-    for rel, src in files:
+    for rel, _omitted_notes in sorted(omitted.items()):
+        # A file the plan omitted is a named gap. It is not in file_map, so no
+        # reference was rewritten to a name the view does not carry (F01/F62).
+        _why = (_omitted_notes[-1] if _omitted_notes
+                else "the file cannot be made anonymous")
+        _transform_warnings.append(
+            f"{rel}: {_why}; omitted from the judge view"[:400])
+    for rel, src in survivors:
         out = dst / file_map[rel]
         out.parent.mkdir(parents=True, exist_ok=True)
-        data, _notes = _transform_view_file(rel, src, file_map)
+        data, _notes = _transform_view_file(rel, src, file_map, omitted)
         for _note in _notes or []:
             # A sanitizer note that says metadata was LEFT IN PLACE is an
             # unresolved anonymity gap. It used to be discarded here, so the
@@ -4421,10 +4511,15 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
                                          "could not be blanked", "budget")):
                 _transform_warnings.append(f"{file_map[rel]}: {_note}"[:400])
         if data is None and _judge_view_omission(_notes):
+            # The plan already decided survival; a source that became
+            # unreadable in between is still a named gap.
             _transform_warnings.append(
                 f"{rel}: {_notes[-1]}; omitted from the judge view"[:400])
             continue
         if data is None:
+            # The only remaining copy-as-is case is a type the sanitizer
+            # deliberately keeps (EPS): it carries its own "left as is" note.
+            # Unknown types are omitted by _view_plan, never copied (F62).
             try:
                 shutil.copyfile(src, out)             # content only: no metadata
             except OSError as e:
@@ -4435,16 +4530,6 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
                     f"{file_map[rel]}: unreadable source ({type(e).__name__}: {e}); "
                     f"omitted from the judge view"[:400])
                 continue
-            _suffix = Path(rel).suffix.lower()
-            if not _notes:
-                # Any OTHER extension is copied with no sanitizer at all. ODF
-                # (.odt/.ods/.odp), EPUB and legacy .xls/.ppt containers carry
-                # author/creation metadata, and a silent copy let the view and
-                # `record_anonymity_gaps` report a clean decision (F107). It is
-                # a NAMED gap, like the image/.doc/EPS cases above.
-                _transform_warnings.append(
-                    f"{file_map[rel]}: {_suffix or 'no extension'} copied byte-for-byte; "
-                    f"embedded author/creation metadata was not stripped"[:400])
         else:
             out.write_bytes(data)
         try:
@@ -4877,9 +4962,11 @@ def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
     fresh `runs/<run>/`, and the failed attempt keeps everything it produced --
     the deliverables exactly as the postcheck judged them, the seeded tables, the
     corpus copies, the transcript and a self-describing `record.json`. A rename is
-    O(1) on one filesystem and costs no second copy; a cross-device or busy target
-    falls back to a copy, and any failure is reported as a warning (never fatal --
-    the attempt's diagnostics live in state.json -> attempts_log regardless).
+    O(1) on one filesystem and costs no second copy. A cross-device or busy
+    target falls back to a copy; if that also fails an OSError is raised (the
+    caller refuses the retry rather than building over an attempt it could not
+    archive). The attempt's diagnostics live in state.json -> attempts_log
+    either way.
     """
     n = attempt_number(rec)
     sb = ctx.sandbox_of(rec)

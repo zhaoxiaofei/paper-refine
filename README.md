@@ -414,9 +414,12 @@ The diagnostic categories and their recovery routines are:
 | `RETRY_ATTEMPT` | WARNING | retry within the bounded budget; previous attempt artifacts are preserved |
 | `OPTIONAL_CAPABILITY_DISABLED` | WARNING | disable only the optional capability, record the limitation, continue |
 | `RETRY_EXHAUSTED` | ERROR | preserve all attempts, leave the round incomplete, continue only independent work |
+| `ARTIFACT_INCOMPLETE` | ERROR | preserve the available artifacts and record the missing output for regeneration |
 | `INPUT_UNREADABLE` | ERROR | retry through the lenient decoder; on exhaustion skip the input and record the omission |
 | `OUTPUT_WRITE_FAILED` | ERROR | retry the atomic write, then the documented fallback; keep the earlier output and mark this run's output incomplete |
 | `ROOT_UNUSABLE` | ERROR | never create/modify the root; write the report to the fallback and report its location |
+| `REPORT_READ_FAILED` | WARNING | retain the recovery journal when report history cannot be read |
+| `REPORT_FALLBACK_WRITE_FAILED` | WARNING | retain the journal and disclose that the fallback report failed |
 | `REPORT_WRITE_FAILED` | WARNING | retain the journal and write `RECOVERY.md` to the fallback; report the location |
 | `COMMAND_REFUSED` | ERROR | refuse the request, leave outputs unchanged, record the reason for review |
 | `RUN_VERDICT` | WARNING | the command wrote its outputs but stopped on a non-certified verdict (for example decide exit 4/5); keep the outputs and require a follow-up |
@@ -2646,7 +2649,8 @@ postcheck.
 chances to lose the thread; `high` inlines the same rules once and removes the
 slicing. A 2026-11-13 27B arm under `medium` compacted seven times before it
 reached its bookkeeping. The first experiment for such a model is therefore to
-re-run the same root with `--execution-profile high`: the rules, the postchecks
+create a fresh root with `setup --execution-profile high` (the execution profile
+is frozen at `setup`; `run` has no override): the rules, the postchecks
 and the staged sessions are identical (that is what rule 12 means), so the
 comparison is about payload shape, not about a weaker contract.
 
@@ -3957,7 +3961,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 322 suites (a few
+any failure. They are independent, so run them in parallel — 324 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

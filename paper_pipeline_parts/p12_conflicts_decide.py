@@ -752,6 +752,10 @@ def duplicate_submission_role_rows(root: Path, limit: int = 20) -> list:
             continue
         if not is_submitted(rel):
             continue
+        if rel.split("/", 1)[0].lower() in CORPUS_EXCLUDE_TOP:
+            # `work/` is documented process scratch: it is never submitted and
+            # must not be reported as a duplicate of a submitted document.
+            continue
         if is_evidence_rel(rel) or is_code_rel(rel):
             continue
         if p.suffix.lower() not in DUP_ROLE_DOC_EXTS:
@@ -1608,6 +1612,10 @@ def scan_column_name_near_misses(root: Path, limit: int = 24) -> list:
                 norm_ratio = difflib.SequenceMatcher(None, na, nb).ratio()
                 if norm_ratio < NEAR_MISS_RATIO and not _one_edit_apart(na, nb):
                     continue
+                if _replicate_label_pair(a, b):
+                    # Enumerated replicates (`sample1`/`sample2`) are design,
+                    # not a spelling drift in one column.
+                    continue
                 if by_name[a] == by_name[b]:
                     continue
                 fa = sorted(by_name[a])[0]
@@ -1808,6 +1816,8 @@ def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
                 label = cells[0]
                 metric = ""
             else:
+                gaps.append(f"{rel}: line {line_no} has {len(cells)} cell(s), not 5 or "
+                            f"10, so this row's p/interval agreement was NOT checked")
                 continue
             for n_cell, p_cell, ci_cell in blocks:
                 pval, ci = _parse_p(p_cell), _parse_ci(ci_cell)
@@ -1931,7 +1941,7 @@ def _pooled_units_by_method(path: Path, gaps: list = None) -> dict:
                                 f"n_units cell is missing")
                 continue
             try:
-                n = int(float(str(r[ni]).strip().replace("\u2212", "-")))
+                n = _pkg15_count_cell(r[ni])
             except ValueError:
                 n = None
             if n is None or n <= 0:
@@ -3260,7 +3270,7 @@ def scan_pooled_table_mismatches(root: Path, limit: int = 24) -> list:
                 # Typographic minus (U+2212) is a legal minus in an exported
                 # table: normalising it keeps the row comparable instead of
                 # dropping it silently (F13).
-                n_table = int(float(str(r[ni]).strip().replace("\u2212", "-")))
+                n_table = _pkg15_count_cell(r[ni])
                 mean_table = float(str(r[avi]).strip().replace("\u2212", "-"))
             except ValueError:
                 # Same rule as the units table above: an unreadable n/mean on
@@ -3372,7 +3382,7 @@ def scan_prior_submission_disclosure(root: Path, submitted_docs=None, limit: int
             else:
                 continue
             seen_decision_ids = set()
-            for m in PRIOR_DECISION_ID_RE.finditer(text[:200000]):
+            for m in PRIOR_DECISION_ID_RE.finditer(text):
                 # EVERY decision id in the file is a disclosure candidate: the
                 # old `break` recorded only the first, so a letter carrying an
                 # older decision AND a later revision decision could disclose
@@ -3795,7 +3805,9 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
                 # parent-directory file, a file the parent .tex inputs, or a
                 # display item the submission embeds), the written name resolves
                 # for the reader and is not a dangling pointer.
-                _exempts = [pkg10_reference_exempt(root, w, pkg10_exc)[0] for w in where]
+                _exempts = [pkg10_reference_exempt(root, w, pkg10_exc,
+                                                  absent_areas=area_set)[0]
+                            for w in where]
                 if _exempts and all(_exempts):
                     continue
                 _out = row(rel, i, m.group(0),
@@ -3956,12 +3968,26 @@ def pkg2_reference_spans(text: str, patterns: list, index: tuple, exempt=None,
     stripped from the prose -- the reader can reach it.
     """
     scan = _pkg2_tex_comment_mask(text) if tex else text
+
+    def _line_locator(start: int, end: int) -> bool:
+        """Evaluate the locator on the SAME unit the detector uses (one line).
+
+        Detection walks `text.splitlines()`; this function used to receive the
+        whole text and let `sentence_spans` join a following line's URL into the
+        clause, so a row was reported that the mechanical repair could never
+        find. Line scope makes detection and repair agree.
+        """
+        a = scan.rfind("\n", 0, start) + 1
+        nl = scan.find("\n", end)
+        b = nl if nl >= 0 else len(scan)
+        return _pkg2_external_locator(scan[a:b], start - a, end - a)
+
     spans = []
     for pat in patterns:
         for m in pat.finditer(scan):
             if _pkg2_url_query_value(scan, m.start()):
                 continue
-            if _pkg2_external_locator(scan, m.start(), m.end()):
+            if _line_locator(m.start(), m.end()):
                 # The reference's own clause sends the reader to a locator
                 # (F015): a README/area pointer that resolves in the same clause
                 # is not dangling.
@@ -3978,7 +4004,7 @@ def pkg2_reference_spans(text: str, patterns: list, index: tuple, exempt=None,
         if reason == "absent":
             if exempt is not None and where and all(exempt(w) for w in where):
                 continue
-            if not _pkg2_external_locator(scan, m.start(), m.end()):
+            if not _line_locator(m.start(), m.end()):
                 spans.append((m.start(), m.end()))
     return sorted(set(spans))
 
@@ -9309,6 +9335,12 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # was visible only on the console.
     _repair_failures = revision_repair_failures(rounds_data, ctx)
     for _rf in _repair_failures:
+        if str(_rf.get("status") or "") == "audit_failed":
+            problems.append(
+                f"round {_rf.get('round')}: the MANDATORY revision audit FAILED "
+                f"({str(_rf.get('error') or 'no error recorded')[:240]}); no bounded "
+                f"repair plan was produced")
+            continue
         problems.append(
             f"round {_rf.get('round')}: the bounded repair FAILED "
             f"({str(_rf.get('error') or 'no error recorded')[:240]}) -- "
@@ -9579,10 +9611,16 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         # was not applied (F014, rule 10).
         certification["revision_repair"] = _repair_failures
         _repair_rounds = ", ".join(str(x.get("round")) for x in _repair_failures)
-        certification["notes"] = list(certification.get("notes") or []) + [
-            f"round(s) {_repair_rounds}: a bounded repair FAILED, so its confirmed "
-            f"repair-plan row(s) were not applied to the judged package; the audited "
-            f"pre-repair bytes were kept and the unrepaired defects stay on record"]
+        _audit_only = [x for x in _repair_failures if str(x.get("status") or "") == "audit_failed"]
+        if _audit_only:
+            certification["notes"] = list(certification.get("notes") or []) + [
+                f"round(s) {', '.join(str(x.get('round')) for x in _audit_only)}: the "
+                f"mandatory revision audit FAILED, so no bounded repair plan was produced"]
+        if len(_audit_only) != len(_repair_failures):
+            certification["notes"] = list(certification.get("notes") or []) + [
+                f"round(s) {_repair_rounds}: a bounded repair FAILED, so its confirmed "
+                f"repair-plan row(s) were not applied to the judged package; the audited "
+                f"pre-repair bytes were kept and the unrepaired defects stay on record"]
     record_anonymity_gaps(ctx, certification); cert_blockers = certification["blockers"]  # F-002
     cert_notes = certification["notes"]
     # The status document is a SIBLING of the directory and is written on every

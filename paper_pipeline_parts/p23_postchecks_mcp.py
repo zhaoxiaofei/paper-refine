@@ -38,13 +38,25 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
     # bounded number of lines/bytes and record a flood instead of blocking the
     # producer or allocating until OOM (the 2026-10-28 audit's F80).
     MAX_MCP_LINES = 4096
-    MAX_MCP_LINE_BYTES = 1 << 20
+    # The bundled MCP servers allow 4 MiB per stream (maxBuffer); a
+    # smaller cap turned a valid large JSON-RPC reply into a false
+    # "did not answer within Ns" timeout.
+    MAX_MCP_LINE_BYTES = 4 << 20
     MAX_MCP_QUEUED_BYTES = 8 << 20      # TOTAL bytes waiting in the queue
     MAX_MCP_STDERR_KEEP = 4096          # per-line tail kept for the error report
+    # A valid JSON-RPC reply may be up to the 4 MiB line budget (F109), so the
+    # line cap alone no longer identifies a flood: 2 MiB of non-JSON chatter
+    # sat under it, was skipped by wait_for(), and surfaced as a bogus timeout
+    # (F80). Bound the junk and the total stderr separately.
+    MAX_MCP_JUNK_BYTES = 1 << 20
+    MAX_MCP_STDERR_TOTAL = 1 << 20
     lines = queue.Queue(maxsize=MAX_MCP_LINES)
     queued_bytes = [0]
+    junk_bytes = [0]
+    stderr_bytes = [0]
     queue_lock = threading.Lock()
     flooded = threading.Event()
+    oversized = threading.Event()
     stderr_flooded = threading.Event()
     err_tail = deque(maxlen=6)
 
@@ -55,8 +67,11 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
                 if not line:
                     break
                 if len(line) > MAX_MCP_LINE_BYTES:
+                    # Stop reading: the reply itself is over budget, and
+                    # waiting for more only turns this into a timeout.
+                    oversized.set()
                     flooded.set()
-                    continue
+                    break
                 with queue_lock:
                     if queued_bytes[0] + len(line) > MAX_MCP_QUEUED_BYTES:
                         flooded.set()
@@ -80,6 +95,10 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
                 if not line:
                     break
                 if len(line) > MAX_MCP_LINE_BYTES:
+                    stderr_flooded.set()
+                    continue
+                stderr_bytes[0] += len(line)
+                if stderr_bytes[0] > MAX_MCP_STDERR_TOTAL:
                     stderr_flooded.set()
                     continue
                 err_tail.append(line[-MAX_MCP_STDERR_KEEP:])
@@ -138,7 +157,11 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
             bits.append(f"the server exited with code {proc.returncode}")
         if text:
             bits.append(f"stderr: {text[-300:]}")
-        if flooded.is_set():
+        if oversized.is_set():
+            bits.append(f"the server's stdout line exceeded the "
+                        f"{MAX_MCP_LINE_BYTES}-byte budget; the reply was "
+                        f"dropped")
+        elif flooded.is_set():
             bits.append("the server flooded its stdout; excess output was dropped")
         if stderr_flooded.is_set():
             bits.append("the server flooded its stderr; excess output was dropped")
@@ -164,6 +187,12 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
                     queued_bytes[0] = max(0, queued_bytes[0] - len(line))
             line = line.strip()
             if not line.startswith("{"):
+                # Log lines before the reply are tolerated; a megabyte of them
+                # is a flooded stream, not a slow server (F80).
+                junk_bytes[0] += len(line)
+                if junk_bytes[0] > MAX_MCP_JUNK_BYTES:
+                    flooded.set()
+                    return None
                 continue
             try:
                 msg = json.loads(line)

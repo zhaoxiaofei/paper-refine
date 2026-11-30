@@ -3304,7 +3304,7 @@ def _repair_identity_rel(rel: str) -> str:
     return _repair_identity_stem(text)
 
 
-def _repair_token_move_ok(src: str, dst: str) -> bool:
+def _repair_token_move_ok(src: str, dst: str, package_token: str = "") -> bool:
     """May a bounded repair move `src` to `dst` as a token-only rename?
 
     The naming rule writes the content-derived 7-hex token. Replacing a legacy
@@ -3315,7 +3315,15 @@ def _repair_token_move_ok(src: str, dst: str) -> bool:
     """
     if str(src or "") == str(dst or ""):
         return True
-    return bool(_REPAIR_HEX_TOKEN_RE.search(str(dst or "")))
+    match = _REPAIR_HEX_TOKEN_RE.search(str(dst or ""))
+    if not match:
+        return False
+    if package_token:
+        # The rename must carry the package's CONTENT-DERIVED token, not any
+        # 7-hex spelling: `notes-deadbee.md` used to pass while the package
+        # token was 6942fdd, escaping the unplanned-change gate.
+        return match.group(0).lstrip("-_").lower() == str(package_token).lower()
+    return True
 
 
 def _revision_repair_ledger(sb: Path, rows: list, with_ids: bool = False,
@@ -4218,6 +4226,12 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
     """
     before = (hash_manifest(pre, on_error="<unreadable>") or {}).get("files") or {}
     after = (hash_manifest(cur, on_error="<unreadable>") or {}).get("files") or {}
+    try:
+        _token_doc = revision_token_for_dir(cur)
+        _pkg_token = (str(_token_doc.get("token") or "")
+                      if isinstance(_token_doc, dict) else "")
+    except Exception:                                             # noqa: BLE001
+        _pkg_token = ""
     ledger = _repair_ledger_entries(cur)
     plan_by_id = {row["id"]: row for row in rows}
     bad = {}
@@ -4262,7 +4276,7 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
         olds = before_by_identity.get(key) or []
         news = after_by_identity.get(key) or []
         if (len(olds) == 1 and len(news) == 1
-                and _repair_token_move_ok(olds[0], rel)):
+                and _repair_token_move_ok(olds[0], rel, _pkg_token)):
             pre_for_post[rel] = olds[0]
     used_pre = set(pre_for_post.values())
     # The pre-repair side keyed by the POST-repair path, so a renamed plan file
@@ -4281,7 +4295,7 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
             return plan_rel
         candidates = after_by_identity.get(_repair_identity_rel(plan_rel)) or []
         if (len(candidates) == 1
-                and _repair_token_move_ok(plan_rel, candidates[0])):
+                and _repair_token_move_ok(plan_rel, candidates[0], _pkg_token)):
             return candidates[0]
         return plan_rel
 
@@ -4706,8 +4720,15 @@ def revision_audit_result(rec: dict, sb: Path, res: dict, readonly_before: dict,
         audit_rec["error"] = ("the repair plan's correction would nest parentheses: "
                               + _plan_nesting[0][:400])
     elif deletion_problems:
+        # Surface every problem (bounded): the old first-row-only message made
+        # each retry discover a new bad row, so a sheet with several defects
+        # could never clear within the retry budget.
+        _shown = [str(x)[:300] for x in deletion_problems[:8]]
+        _more = ("" if len(deletion_problems) <= len(_shown)
+                 else f" (+{len(deletion_problems) - len(_shown)} more)")
         audit_rec["error"] = ("the deletion audit is incomplete: "
-                              + deletion_problems[0][:400])
+                              + " || ".join(_shown) + _more)
+        audit_rec["deletion_problem_count"] = len(deletion_problems)
     else:
         audit_rec["status"] = "done"
         audit_rec["rows"] = len(rows)

@@ -1144,7 +1144,7 @@ def test_f40_mcp_timeout_kills_group():
     parent.chmod(0o755)
     helper = (WS / "mcp-docx-compare/run-child.mjs").as_uri()
     script = tmp / "check.mjs"
-    script.write_text(f"""
+    script.write_text(rf"""
 import {{ runFile }} from {json.dumps(helper)};
 import {{ readFileSync }} from 'node:fs';
 let killed = false;

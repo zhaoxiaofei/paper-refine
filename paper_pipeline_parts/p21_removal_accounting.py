@@ -626,6 +626,10 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
             # pointer is UPPERCASE: a case-insensitive `p` also matches the
             # start of a statistical `p 0.05`, which is not a location.
             r"\b(?-i:P)\.?\s*\d{1,4}\b|"
+            # `L3` is an equally explicit line/paragraph locator ("survives at
+            # revised L3"); only the uppercase form is accepted (a lowercase
+            # `l` is not a location marker).
+            r"\b(?-i:L)\.?\s*\d{1,4}\b|"
             r"\b[\w./-]+\.(?:md|txt|tex|docx|doc|rtf|pdf|csv)\b)", reason)
         # A section NAME with no number is a checkable location too: the seeded
         # instruction asks for `OK — <why no fact is lost>`, and the documented

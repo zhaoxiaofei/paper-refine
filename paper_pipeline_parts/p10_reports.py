@@ -392,8 +392,16 @@ def archive_review_outputs(ctx: Ctx, r: int) -> Path:
                     # gate then cover probe findings with no extra machinery -- a
                     # defect the probe found cannot vanish between rounds.
                     base = read_json(p, revive=False, lenient=True)
-                    merged, _rows, _remap = cold_start_merged_review_doc(
-                        ctx, r, base if isinstance(base, dict) else {})
+                    if isinstance(base, list):
+                        # A list-form source is still the review's rows: normalize
+                        # it so the merge KEEPS them instead of replacing the
+                        # file with a probe-only document.
+                        base = {"findings": [x for x in base if isinstance(x, dict)]}
+                    elif not isinstance(base, dict):
+                        base = None
+                    merged, _rows, _remap = (
+                        cold_start_merged_review_doc(ctx, r, base)
+                        if base is not None else (None, [], {}))
                     if merged is not None:
                         write_json_atomic(dst / name, merged)
                         continue

@@ -284,6 +284,13 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
         # a missing concern block, an invented change file or a letter claim the
         # map does not carry is caught while the session can still fix it.
         errs.extend(response_local_problems(sb))
+        # Parity with `postcheck_response`: the authoritative check also binds
+        # every change's before/after span to the packages. Without it a
+        # pre-flight PASS was followed by a postcheck FAIL.
+        _resp_map = read_json(sb / JOURNAL_RESPONSE_MAP_REL, revive=False, lenient=True)
+        if isinstance(_resp_map, dict):
+            _resp_rows = [x for x in (_resp_map.get("rows") or []) if isinstance(x, dict)]
+            errs.extend(_response_change_span_problems(sb, sb / "target", _resp_rows))
     elif kind in ("rewrite", "revise", "integrate"):
         pkg = output_dir_of(rec)
         d = sb / pkg
@@ -324,8 +331,21 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                 if fid and fid not in ids:
                     ids.append(fid)
             total = len(ids) if (sb / FINDINGS_REL).exists() else None
+            _frozen_error = None
+            _findings_path = sb / FINDINGS_REL
+            if _findings_path.exists():
+                _frozen_doc = read_json(_findings_path, revive=False, lenient=True)
+                if not isinstance(_frozen_doc, dict) \
+                        or not isinstance(_frozen_doc.get("findings"), list):
+                    # "Present but malformed" is NOT an all-clean review: the
+                    # authoritative postcheck fails such a ledger, so the
+                    # pre-flight must not certify it first.
+                    total = None
+                    _frozen_error = (f"{FINDINGS_REL} present but malformed; the revision "
+                                     f"ledger cannot be accepted as all-clean")
             lerrs, lwarns = revision_ledger_problems(d, ids, total,
-                                                     "revised/revision_report.json")
+                                                     "revised/revision_report.json",
+                                                     frozen_error=_frozen_error)
             errs.extend(lerrs)
             warns.extend(lwarns)
             # Pre-flight parity for the removal accounting: the postcheck fails
@@ -622,7 +642,7 @@ INTERNAL_ARTIFACT_RES = (
 )
 PACKAGE_TEXT_EXTS = (".md", ".markdown", ".txt", ".tex", ".ltx", ".rst", ".json", ".csv",
                      ".tsv", ".bib", ".html", ".htm", ".xml", ".yml", ".yaml", ".ini",
-                     ".cfg", ".log")
+                     ".cfg", ".log", ".py", ".sh", ".r", ".m", ".jl")
 PACKAGE_TEXT_BYTES_LIMIT = 2_000_000
 
 
@@ -653,11 +673,12 @@ def internal_artifact_rows(root: Path, limit: int = 40) -> list:
         if is_evidence_rel(rel):
             continue
         if is_author_to_complete_readme_name(p.name) \
-                or is_non_submitted_readme_name(p.name):
-            # Every author README*.md/.txt is never submitted, not only the
-            # pipeline's own checklist: the README reads as ordinary package
-            # documentation, and PKG-1 must not gate a file no reviewer gets
-            # (F237).
+                or (is_non_submitted_readme_name(p.name) and "/" not in rel):
+            # The author's TOP-LEVEL README*.md/.txt is package documentation and
+            # is dropped from the submission, so PKG-1 does not gate it. A README
+            # inside a shipped directory (`code/README.md`) is exactly the file
+            # this scan exists for: the docstring below names that motivating
+            # case, and the basename-only predicate used to exempt it too.
             continue
         if p.suffix.lower() not in PACKAGE_TEXT_EXTS:
             continue

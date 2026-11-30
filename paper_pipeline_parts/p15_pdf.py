@@ -409,16 +409,20 @@ def distill_pdf(pdf: Path, timeout: int = PDF_DISTILL_TIMEOUT,
             lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
             return {"ok": False, "tool": "gs", "before": before, "after": before,
                     "error": (lines[-1] if lines else f"gs exited {rc}")[:300]}
-        problem = pdf_signature_problem(out)
+        problem = pdf_signature_problem(out) or _render_output_body_problem(out)
         if problem:
             return {"ok": False, "tool": "gs", "before": before, "after": before,
                     "error": f"gs output is not a complete PDF: {problem}"}
         before_pages = _pdf_page_count(Path(pdf))
         after_pages = _pdf_page_count(out)
-        if before_pages and after_pages != before_pages:
+        if not before_pages or not after_pages or after_pages != before_pages:
+            # FAIL CLOSED when the page count cannot be PROVEN: a stub whose
+            # signature and trailer are intact (and pdfinfo is unavailable)
+            # used to replace the real file with 15 bytes.
             return {"ok": False, "tool": "gs", "before": before, "after": before,
-                    "error": (f"gs changed the page count ({before_pages} -> "
-                              f"{after_pages}); the original PDF was kept")}
+                    "error": (f"the page count could not be verified "
+                              f"({before_pages} -> {after_pages}); the original PDF "
+                              f"was kept")}
         after = int(out.stat().st_size)
         if after <= 0 or after >= before:
             return {"ok": True, "tool": "gs", "before": before, "after": before,

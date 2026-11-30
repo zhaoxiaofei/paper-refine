@@ -516,7 +516,7 @@ def test_f73() -> None:
     print("\n== F73: over-budget child output is an error ==")
     node = shutil.which("node")
     if not node:
-        check("F73 node is available for the check", True, "skipped: node not installed")
+        print("[skip] F73 node check -- skipped: node not installed")
         return
     tmp = scratch("f73_")
     # R03: the two MCP servers ship byte-identical child runners; the

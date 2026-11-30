@@ -2321,7 +2321,11 @@ def agent_session_plan(ctx: Ctx, only=None) -> list:
         # A pending round's candidates are the judgeable ids (see judgeable_ids):
         # the original, the earlier rounds' pins and the fresh arms.
         candidates = field or judgeable_ids(ctx, r)
-        csel = round_champion_select(ctx, r)
+        # A concern-scoped major/minor round has NO judge panel: `run` forces
+        # champion_select to `revise` for it regardless of the configured
+        # default, so the preview must use the same override or it lists a
+        # panel that never runs.
+        csel = "revise" if journal_is_scoped(ctx) else round_champion_select(ctx, r)
         judge_selected = (only is None or only.stage_selected(r, "judge")) \
             and csel == "judge"
         # WHICH judge sessions of the round run: the selector the `--only` items

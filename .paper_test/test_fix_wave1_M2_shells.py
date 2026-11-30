@@ -42,11 +42,17 @@ def text(rel):
 def test_static_shell_contracts():
     cmp_sh = text("docxcompare.sh")
     pdf_sh = text("docx2pdf.sh")
+    # F44 hardened the temp name: a private `mktemp -d` directory (O_EXCL,
+    # unpredictable suffix) replaces the old `$$.$RANDOM` filename. The check
+    # still requires a unique temp and an atomic rename, and is stronger than
+    # the old literal: a bare predictable temp name no longer satisfies it.
     check("F02 the comparer writes a temp and renames",
-          'OUTPUT_TMP="${OUTPUT}.tmp.' in cmp_sh
+          'OUTPUT_TMPDIR="$(mktemp -d -- "${OUTPUT}.tmp.XXXXXX")"' in cmp_sh
+          and 'OUTPUT_TMP="$OUTPUT_TMPDIR/out.docx"' in cmp_sh
           and 'mv -f -- "$OUTPUT_TMP" "$OUTPUT"' in cmp_sh)
     check("F02 the converter writes a temp and renames",
-          'PDF_TMP="${PDF}.tmp.' in pdf_sh
+          'PDF_TMPDIR="$(mktemp -d -- "${PDF}.tmp.XXXXXX")"' in pdf_sh
+          and 'PDF_TMP="$PDF_TMPDIR/out.pdf"' in pdf_sh
           and 'mv -f -- "$PDF_TMP" "$PDF"' in pdf_sh)
     check("F82 both scripts install a failure trap that removes the output",
           "_cleanup_partial" in cmp_sh and "trap _cleanup_partial EXIT" in cmp_sh

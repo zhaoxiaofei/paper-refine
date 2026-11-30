@@ -271,7 +271,7 @@ def test_pipeline():
         check("F027 containment.mjs refuses a set-but-empty allowlist",
               node.returncode == 0 and "PASSED" in node.stdout, node.stderr[-200:])
     except FileNotFoundError:
-        check("F027 containment.mjs test (node unavailable)", True, "skipped, no node")
+        print("[skip] F027 containment.mjs test -- skipped, no node")
 
     # F034
     rows = [{"check": "M1", "location": f"p{i}", "evidence": "x",

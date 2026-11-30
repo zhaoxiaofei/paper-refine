@@ -275,13 +275,20 @@ def test_publication() -> None:
         raise OSError("simulated strip failure")
 
     pp.strip_dangling_references_in_dir = boom
+    refused = False
     try:
         pp.publish_journal_submission(ctx_for(root), pkg, "test")
-        rec = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
+    except SystemExit:
+        # The current contract BLOCKS publication when the reference check
+        # could not run; the record of the failure lives in the blocked JSON.
+        refused = True
     finally:
         pp.strip_dangling_references_in_dir = real
-    check("F182 a failed PKG-2 scan is recorded in journal_submission.json",
-          "simulated strip failure" in str(rec.get("reference_strip_error")), str(rec)[:300])
+    blocked_path = root / "reports" / "journal_submission_blocked.json"
+    rec = json.loads(blocked_path.read_text(encoding="utf-8")) if blocked_path.is_file() else {}
+    check("F182 a failed PKG-2 scan is recorded and blocks publication",
+          refused and "simulated strip failure" in str(rec.get("reference_strip_error")),
+          str(rec)[:300])
     # F188 -- an empty submission is refused instead of published.
     root = scratch("f188")
     pkg = root / "pkg"

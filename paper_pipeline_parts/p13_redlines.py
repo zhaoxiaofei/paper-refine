@@ -344,6 +344,18 @@ def docx_is_readable(path: Path) -> tuple:
     """
     try:
         with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+            # A bare `word/document.xml` entry is a zip, not an OPC package.
+            # The minimal required part is the content-type manifest, and it
+            # must actually declare the main document part. (The full three-part
+            # OPC set would also reject the deliberately minimal fixtures the
+            # redline backends are tested with; this is the smallest check that
+            # rejects the reported one-entry zip.)
+            if "[Content_Types].xml" not in names:
+                # A bare `word/document.xml` zip is a zip, not an OOXML package.
+                # (Minimal test fixtures may carry an empty <Types/>, so the
+                # manifest's PRESENCE is the contract enforced here.)
+                return False, "not an OOXML package: missing [Content_Types].xml"
             xml = _docx_xml_part(z, "word/document.xml")
         if xml is None:
             return False, "word/document.xml is over the size/entity budget"

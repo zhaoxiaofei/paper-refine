@@ -354,10 +354,10 @@ DEFAULT_MAIN_TEXT_EXCLUDES = tuple(
 def _clean_counting(counting, prefix: str, problems: list):
     """Validate ONE `counting` block (the venue's or an article type's).
 
-    `None` means "this profile states no convention": the pipeline's default
-    (the NBT Article convention) applies. An explicit block MUST state
-    `main_text.excludes`; an empty list is meaningful and means "nothing is
-    excluded" (a venue that counts the whole document).
+    `None` means "this profile states no convention": no convention is
+    recorded and every section is counted (the M19 payload names the gap). An
+    explicit block MUST state `main_text.excludes`; an empty list is meaningful
+    and means "nothing is excluded" (a venue that counts the whole document).
     """
     if counting is None:
         return None
@@ -388,7 +388,8 @@ def _clean_counting(counting, prefix: str, problems: list):
             continue
         excludes.append(kind)
     return {"main_text": {"excludes": excludes,
-                          "source": str(main.get("source") or "").strip(),
+                          "source": str(main.get("source") or counting.get("source")
+                                        or "").strip(),
                           "note": str(main.get("note") or "").strip()}}
 
 
@@ -495,6 +496,11 @@ def _clean_length_limits(limits, prefix: str, problems: list):
     if cover_total is not None and cover_max is not None and cover_total < cover_max:
         problems.append(f"{prefix}.cover_letter.total_max ({cover_total}) must not be below "
                         f"the persuading-part max ({cover_max})")
+    if cover_total is not None and cover_min is not None and cover_total < cover_min:
+        # A min-only range (max null) still has to fit inside the total cap:
+        # min 300 with total_max 200 states impossible requirements.
+        problems.append(f"{prefix}.cover_letter.total_max ({cover_total}) must not be below "
+                        f"the persuading-part min ({cover_min})")
     if cover_stated:
         clean["cover_letter"] = {"min": cover_min, "max": cover_max,
                                  "total_max": cover_total,
@@ -3787,8 +3793,9 @@ def venue_status_lines(ctx) -> list:
     journal = journal_of(ctx)
     lines = []
     if prof is None:
+        _why = f" ({load_err})" if load_err else ""
         lines.append(f"venue:         {venue or '(missing)'}  -- UNRESOLVED "
-                     f"(run `set-venue <id>`; `set-venue --list` shows the ids)")
+                     f"(run `set-venue <id>`; `set-venue --list` shows the ids){_why}")
     else:
         type_error = None
         wanted = str(_ctx_cfg(ctx).get("article_type") or "").strip().lower()

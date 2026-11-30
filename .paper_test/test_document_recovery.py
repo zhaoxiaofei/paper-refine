@@ -334,7 +334,7 @@ def main() -> int:
         c.sandbox_of(r).mkdir(parents=True, exist_ok=True)
         r["status"] = "pending"
 
-    def fake_execute(c, ids, cmd, timeout, jobs):
+    def fake_execute(c, ids, cmd, timeout, jobs, write_retry_policy=None):
         started.extend(ids)
         return {rid: {"rc": 1, "dur": 0.1, "error": "agent exited rc=1", "log": None}
                 for rid in ids}

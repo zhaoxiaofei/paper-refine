@@ -6,6 +6,8 @@
 # auxiliary read/report and bounded-repair sessions never recurse through it.
 # This part is frozen with the rest of paper_pipeline_parts at setup/sync-code.
 
+from __future__ import annotations
+
 WRITE_ARTIFACTS = {"response": "response", "template-rewrite": "out",
                    "add-venue": "store"}
 WRITE_QUALITY_DIR = "write_quality"
@@ -224,7 +226,7 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
             output_digest = _write_digest(session)
         except (OSError, ValueError, TypeError) as exc:
             auxiliary["last_error"] = redact_secrets(str(exc))
-            archived = session.with_name(f"{session.name}_try{number}_failed")
+            archived = unique_path(session.with_name(f"{session.name}_try{number}_failed"))
             session.rename(archived)
             metadata.update(error=auxiliary["last_error"], sandbox=archived.name)
             if metadata.get("log"):
@@ -564,6 +566,14 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
             result["sessions"].append(metadata)
             if residual:
                 raise ValueError("post-repair verification found unresolved defects; author action required")
+            # The VERIFICATION audit's own blocked/manual gaps are authoritative
+            # for the repaired candidate; `blocked` above belongs to the first
+            # audit and must not be the only thing checked (a repaired artifact
+            # with a new unverifiable gap was installed as done).
+            _verify_blocked = metadata.get("blocked", []) if isinstance(metadata, dict) else []
+            if _verify_blocked:
+                raise ValueError("post-repair verification reports blocked author work: "
+                                 + str(_verify_blocked)[:400])
             if blocked:
                 raise ValueError("repairable items were bounded repaired, but author work remains: "
                                  + str(blocked)[:400])
@@ -766,6 +776,11 @@ def ensure_conform_quality(sb: Path, args, verify_only: bool = False, command=No
     problem = write_quality_problem(sb, "template-rewrite")
     quality = sb / WRITE_QUALITY_DIR
     chain = read_json(quality / "CHAIN.json", revive=False, lenient=True) or {}
+    if not isinstance(chain, dict):
+        # CHAIN.json lives in the agent-writable sandbox: a malformed list must
+        # fail the stage with a clear message, not an AttributeError traceback.
+        die("write_quality/CHAIN.json does not parse as a JSON object; the conform "
+            "quality chain cannot be read", code=3)
     if chain.get("kind") == "template-rewrite" and (quality / "RECHECK").is_file():
         verify_only = chain["verify_only"]
     if not problem:

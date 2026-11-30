@@ -122,7 +122,13 @@ fi
 # atomically into place: a PowerShell failure left its partial PDF at the
 # requested path (F82), and two runs could delete each other's in-flight render
 # (F02).
-PDF_TMP="${PDF}.tmp.$$.$RANDOM.pdf"
+# A PRIVATE mktemp directory (O_EXCL) prevents a local writer from pre-planting a
+# symlink at a predictable `$RANDOM`/`$$` name and redirecting Word's write.
+PDF_TMPDIR="$(mktemp -d -- "${PDF}.tmp.XXXXXX")" || {
+    echo "Error: could not create a private temp directory beside $PDF" >&2
+    exit 1
+}
+PDF_TMP="$PDF_TMPDIR/out.pdf"
 if command -v wslpath >/dev/null 2>&1; then
     PDF_TMP_WIN="$(wslpath -w "$PDF_TMP")"
 else
@@ -147,6 +153,7 @@ _cleanup_partial() {
     if [[ $rc -ne 0 ]]; then
         rm -f -- "$PDF_TMP"
     fi
+    rm -rf -- "$PDF_TMPDIR"
 }
 trap _cleanup_partial EXIT
 
@@ -283,6 +290,21 @@ fi
 # text stream happened to contain the marker (the 2026-10-28 audit's F64).
 if ! tail -c 2048 -- "$PDF_TMP" | grep -aq '%%EOF'; then
     echo "Error: the converter wrote no PDF trailer (%%EOF): $PDF" >&2
+    exit 1
+fi
+# A signature-only stub (`%PDF-1.4\n%%EOF\n`) has both markers and no BODY:
+# the converter that writes one garbage byte and exits 0 must not pass. Measure
+# the non-whitespace bytes between the header LINE and the trailer.
+_hdr_len=$(head -n 1 -- "$PDF_TMP" | wc -c)
+_eof_off=$(grep -abo '%%EOF' -- "$PDF_TMP" | tail -n 1 | cut -d: -f1)
+if [[ -z "$_eof_off" ]] || (( _eof_off <= _hdr_len )); then
+    echo "Error: the converter wrote no PDF body between the header and %%EOF: $PDF" >&2
+    exit 1
+fi
+_body_nonws=$(tail -c +$(( _hdr_len + 1 )) -- "$PDF_TMP" \
+    | head -c $(( _eof_off - _hdr_len )) | tr -d '[:space:]' | wc -c)
+if (( _body_nonws == 0 )); then
+    echo "Error: the converter wrote no PDF body between the header and %%EOF: $PDF" >&2
     exit 1
 fi
 # Re-check the destination immediately before the rename: `mv` follows a

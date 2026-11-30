@@ -245,9 +245,11 @@ In the linear chain the revision audit, the bounded repair and the independent v
 separate runs; the arm's revised bytes stay frozen at its own postcheck and remain one candidate
 (`a{k}`), and the repaired bytes are a second candidate (`a{k}r`). The repaired output must pass the
 original code-side checks (the stage postchecks) before it is consumed, published, pinned or
-certified — that gate is hard; the separate independent verification is advisory, so its failure is
-an AUTHOR WARNING with its reasons, is never a failed attempt (rule 1) and never withholds the
-candidate, and no step loops back into an earlier one. A missing or invalid required audit or repair blocks acceptance of the output that depends on it.
+certified — that gate is hard; the separate independent verification is advisory, so an ADVERSE
+VERIFICATION VERDICT is an AUTHOR WARNING with its reasons, is never a failed attempt (rule 1) and
+never withholds the candidate, and no step loops back into an earlier one. A verification stage that
+produced no valid `AUDIT.json` has not recorded a verdict: that missing required record keeps
+`a{k}r` out of the judge field until it exists. A missing or invalid required audit or repair blocks acceptance of the output that depends on it.
 An optional linear-chain step that exhausts its attempts is recorded as skipped. The round can
 continue with the original revision and other eligible candidates. A failed **required** repair is
 different: it leaves the round incomplete and keeps its dependent verification blocked, not

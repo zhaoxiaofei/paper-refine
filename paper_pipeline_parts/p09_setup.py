@@ -782,6 +782,7 @@ def cmd_setup(args) -> None:
           f"frozen into the root and is what every later `run` executes)")
     print(f"[setup] copying {len(files)} file(s) from {source} -> {ctx.pristine}")
     _skipped_links = []
+    _skipped_scratch = []
     _source_root = Path(source).resolve()
 
     def _ignore_symlinks(_dir, names):
@@ -793,14 +794,19 @@ def cmd_setup(args) -> None:
         # directory or file, so it is skipped like every other link (including
         # links nested inside an evidence area).
         at_source_root = Path(_dir).resolve() == _source_root
-        # VCS metadata, bytecode caches and build scratch are not corpus
+        # VCS metadata, bytecode caches and dependency scratch are not corpus
         # content. A source directory that is itself a checkout carried them
-        # into non_revised/ and every later digest (F228).
+        # into non_revised/ and every later digest (F228). `build/` and `dist/`
+        # are NOT in this set: a manuscript package may legitimately ship
+        # `build/supp.txt`, and silently dropping it lost evidence from the
+        # frozen corpus, the manifest and every digest. A skipped directory is
+        # named so the loss is visible.
         _scratch = {".git", "__pycache__", ".pytest_cache", ".mypy_cache",
-                    ".ruff_cache", ".venv", "venv", "node_modules", "build", "dist"}
+                    ".ruff_cache", ".venv", "venv", "node_modules"}
         for name in names:
             path = Path(_dir) / name
             if name in _scratch or name.endswith(".egg-info"):
+                _skipped_scratch.append(os.path.join(_dir, name))
                 out.append(name)
                 continue
             if os.path.islink(path):
@@ -837,8 +843,20 @@ def cmd_setup(args) -> None:
                 # storing an absolute path that can change/delete the input later.
                 _mapped_feedback.append(_freeze_journal_feedback(root, _q))
             else:
-                _mapped_feedback.append((ctx.pristine / _rel).relative_to(root).as_posix())
+                if (ctx.pristine / _rel).is_file():
+                    _mapped_feedback.append((ctx.pristine / _rel).relative_to(root).as_posix())
+                else:
+                    # The relative name was SKIPPED by the copy filter (a link,
+                    # VCS/cache directory): storing it recorded a path that does
+                    # not exist, so the root could never run. Freeze the letter
+                    # itself instead.
+                    _mapped_feedback.append(_freeze_journal_feedback(root, _q))
     journal_feedback = _mapped_feedback
+    if _skipped_scratch:
+        print(f"[setup] WARNING: skipped {len(_skipped_scratch)} VCS/cache/dependency "
+              f"director(y/ies) in --source (not package content): "
+              + ", ".join(sorted(_skipped_scratch)[:5])
+              + (" ..." if len(_skipped_scratch) > 5 else ""))
     if _skipped_links:
         print(f"[setup] WARNING: skipped {len(_skipped_links)} symlink(s) in --source "
               f"(a link is not package content and its target may be outside the package): "
@@ -1745,6 +1763,8 @@ def cmd_set_venue(args) -> None:
                 try:
                     _on_disk = read_json(ctx.cfg_path) or {}
                 except Exception:                                 # noqa: BLE001
+                    _on_disk = {}
+                if not isinstance(_on_disk, dict):
                     _on_disk = {}
                 if str(_on_disk.get("venue") or "") != profile.id:
                     try:
@@ -3275,7 +3295,8 @@ def cmd_set_tiebreak_defect_floor(args) -> None:
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load()
     value = getattr(args, "floor", None)
-    show = bool(getattr(args, "show", False)) or value is None
+    # `--show` with a value must apply it, not discard it (see set-venue).
+    show = value is None
     if show:
         print(f"[set-tiebreak-defect-floor] floor: {tiebreak_defect_floor_of(ctx)} "
               f"(default {DEFAULT_TIEBREAK_DEFECT_FLOOR}; 0 = the EMPTY prefix (no "
@@ -3315,7 +3336,10 @@ def cmd_set_cold_start_review(args) -> None:
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load()
     mode_arg = str(getattr(args, "mode", None) or "").strip().lower()
-    show = bool(getattr(args, "show", False)) or not mode_arg
+    # `--show` is a display request only when no operand is present: with a
+    # value it must apply it like `set-venue --show <id>` does, never
+    # silently discard the operand and exit 0.
+    show = not mode_arg
     if show:
         print(f"[set-cold-start-review] cold-start review: {cold_start_review_of(ctx)} "
               f"(a root without the key plans none; `on` adds one independent discovery session "
@@ -3373,7 +3397,10 @@ def cmd_set_submit_code(args) -> None:
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load()
     mode_arg = str(getattr(args, "mode", None) or "").strip().lower()
-    show = bool(getattr(args, "show", False)) or not mode_arg
+    # `--show` is a display request only when no operand is present: with a
+    # value it must apply it like `set-venue --show <id>` does, never
+    # silently discard the operand and exit 0.
+    show = not mode_arg
     if show:
         print(f"[set-submit-code] code/ in the submission: "
               f"{'on' if submit_code_of(ctx) else 'off'} "
@@ -3422,7 +3449,10 @@ def cmd_set_author_to_complete(args) -> None:
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load()
     mode_arg = str(getattr(args, "mode", None) or "").strip().lower()
-    show = bool(getattr(args, "show", False)) or not mode_arg
+    # `--show` is a display request only when no operand is present: with a
+    # value it must apply it like `set-venue --show <id>` does, never
+    # silently discard the operand and exit 0.
+    show = not mode_arg
     if show:
         mode = author_to_complete_mode_of(ctx)
         how = {
@@ -3556,7 +3586,10 @@ def cmd_set_dedup_mode(args) -> None:
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load()
     mode_arg = str(getattr(args, "mode", None) or "").strip().lower()
-    show = bool(getattr(args, "show", False)) or not mode_arg
+    # `--show` is a display request only when no operand is present: with a
+    # value it must apply it like `set-venue --show <id>` does, never
+    # silently discard the operand and exit 0.
+    show = not mode_arg
     if show:
         print(f"[set-dedup-mode] mode: {dedup_mode_of(ctx)} (default off; 'location' merges "
               f"rows across sheets on the normalized check id (any id works; M01/M02 are "
@@ -3591,7 +3624,10 @@ def cmd_set_champion_select(args) -> None:
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load()
     mode_arg = str(getattr(args, "mode", None) or "").strip().lower()
-    show = bool(getattr(args, "show", False)) or not mode_arg
+    # `--show` is a display request only when no operand is present: with a
+    # value it must apply it like `set-venue --show <id>` does, never
+    # silently discard the operand and exit 0.
+    show = not mode_arg
     if show:
         print(f"[set-champion-select] mode: {champion_select_of(ctx)} "
               f"(judge = the relative-judgment panel; revise = promote a2; integrate = "
@@ -3775,7 +3811,10 @@ def cmd_set_revision_mode(args) -> None:
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load()
     mode_arg = str(getattr(args, "mode", None) or "").strip().lower()
-    show = bool(getattr(args, "show", False)) or not mode_arg
+    # `--show` is a display request only when no operand is present: with a
+    # value it must apply it like `set-venue --show <id>` does, never
+    # silently discard the operand and exit 0.
+    show = not mode_arg
     if show:
         mode = journal_mode_of(ctx)
         info = JOURNAL_MODES[mode]

@@ -48,9 +48,10 @@ def check(name, cond, detail=""):
 
 
 def scratch(prefix: str) -> Path:
-    root = WS / ".paper_test" / "tmp"
-    root.mkdir(parents=True, exist_ok=True)
-    d = Path(tempfile.mkdtemp(prefix=prefix, dir=root))
+    # mkdtemp honours TMPDIR (run_one.sh gives every suite its own writable
+    # sandbox); hardcoding .paper_test/tmp made the suite die on a read-only
+    # checkout.
+    d = Path(tempfile.mkdtemp(prefix=prefix))
     TMPDIRS.append(d)
     return d
 

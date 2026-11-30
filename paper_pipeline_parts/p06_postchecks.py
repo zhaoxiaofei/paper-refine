@@ -7618,6 +7618,13 @@ def _seed_cell(value) -> str:
     # `str(value or "")` turned a numeric 0 (a paragraph/line number) into the
     # empty string, so the seed's first row never matched its rendered "0".
     text = ("" if value is None else str(value))[:140]
+    # NFKC plus a unified minus: a seed `\u22120.07` and a table `-0.07` are the
+    # same number, but used to have different identities, so an equivalent
+    # re-typed row read as a deleted/replaced seed.
+    import unicodedata
+    text = unicodedata.normalize("NFKC", text)
+    text = text.translate(str.maketrans({
+        "\u2212": "-", "\u2013": "-", "\u2014": "-"}))
     return re.sub(r"\s+", " ", text).strip().casefold()
 
 
@@ -8094,9 +8101,19 @@ def agent_failure_kind(stdout: str = "", stderr: str = "", exclude=()) -> str:
     if AGENT_CONTEXT_OVERFLOW_RE.search(text):
         return "context_overflow"
     return ""
-# A continuation finishes a stage that is already 80% done: cap it well below
-# the stage timeout (which defaults to 4h).
+# A continuation finishes a stage that is already 80% done. This is the fallback
+# ONLY when the caller gave no timeout: capping an operator-provided stage budget
+# silently cut a 48 h invocation at 1.5 h and then retried the stage from scratch.
 RESUME_TIMEOUT_MAX = 5400
+
+
+def resume_timeout(timeout) -> int:
+    """The continuation's budget: the caller's, or the fallback when absent."""
+    try:
+        value = int(timeout or 0)
+    except (TypeError, ValueError):
+        value = 0
+    return value if value > 0 else RESUME_TIMEOUT_MAX
 # The CLI prints its session id in the banner (`session id: <uuid>`), or -- for a
 # `claude` run configured with `--output-format json` -- in the result object
 # (`"session_id": "<uuid>"`); `_execute_attempt_in` tees both into `_agent.log`,
@@ -9196,7 +9213,7 @@ def start_resume_session(ctx: Ctx, ex, running: dict, flight_map: dict, rec: dic
     print(f"  [resume] {rec['id']}: " + _resume_mode_line(prepared, key)
           + f" (continuation {rec['resume_attempts'][key]}/{RESUME_ATTEMPT_LIMIT})")
     fut = ex.submit(_execute_attempt_in, ctx.sandbox_of(rec), rec, prepared["argv"],
-                    min(int(timeout or RESUME_TIMEOUT_MAX), RESUME_TIMEOUT_MAX),
+                    resume_timeout(timeout),
                     RESUME_PROMPT_FILE, "_agent.log", True)
     running[fut] = rec["id"]
     flight_map[fut] = prepared
@@ -9212,7 +9229,7 @@ def run_resume_session_now(ctx: Ctx, rec: dict, argv: list, key: str, reason: st
           + f" (continuation {rec['resume_attempts'][key]}/{RESUME_ATTEMPT_LIMIT})")
     ctx.save_state()
     res = _execute_attempt_in(ctx.sandbox_of(rec), rec, prepared["argv"],
-                              min(int(timeout or RESUME_TIMEOUT_MAX), RESUME_TIMEOUT_MAX),
+                              resume_timeout(timeout),
                               RESUME_PROMPT_FILE, "_agent.log", True)
     finish_resume_session(ctx, rec, prepared, res)
     return True

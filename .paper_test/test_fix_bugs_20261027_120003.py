@@ -630,13 +630,13 @@ def test_f43_f44_frozen_driver():
     print("\n== F43/F44: an edited/deleted frozen driver is refused ==")
     old_st, old_ident = pp.root_pipeline_staleness, pp.pipeline_identity
     try:
-        pp.root_pipeline_staleness = lambda ctx: {
+        pp.root_pipeline_staleness = lambda ctx, compare_origin=False: {
             "frozen": "/r/paper_pipeline.py", "frozen_sha256": "aaa",
             "recorded_sha256": "bbb"}
         pp.pipeline_identity = lambda: {"sha256": "aaa", "path": "/r/paper_pipeline.py"}
         mm = pp.running_pipeline_mismatch(SimpleNamespace(root=Path("/r")))
         check("an edited frozen copy sets frozen_differs", mm["frozen_differs"] is True, mm)
-        pp.root_pipeline_staleness = lambda ctx: {
+        pp.root_pipeline_staleness = lambda ctx, compare_origin=False: {
             "frozen": None, "frozen_sha256": "", "recorded_sha256": "bbb"}
         mm = pp.running_pipeline_mismatch(SimpleNamespace(root=Path("/r")))
         check("a deleted frozen copy is unverifiable", mm["unverifiable"] is True, mm)

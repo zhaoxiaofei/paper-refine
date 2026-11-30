@@ -7736,11 +7736,32 @@ def data_table_texts(sources: list, limit: int = TABLE_INVENTORY_LIMIT,
             if "work" in rel.split("/")[:-1]:
                 continue
             ext = p.suffix.lower()
-            if ext not in DATA_TABLE_EXTS + (".tex", ".ltx", ".txt", ".md"):
+            # A gzipped data table (`.tsv.gz`/`.csv.gz`) is a data table: its
+            # suffix is `.gz`, so the old test skipped it silently and numbers
+            # that live only there could never be proved.
+            gz_table = (ext == ".gz"
+                        and Path(p.stem).suffix.lower() in DATA_TABLE_EXTS)
+            inner_ext = Path(p.stem).suffix.lower() if gz_table else ext
+            if inner_ext not in DATA_TABLE_EXTS + (".tex", ".ltx", ".txt", ".md"):
                 continue
-            text = read_text_bounded(p)
+            if gz_table:
+                import gzip
+                import zlib
+                try:
+                    with gzip.open(p, "rt", encoding="utf-8", errors="replace") as fh:
+                        text = fh.read(MAX_JSON_BYTES + 1)
+                except (OSError, EOFError, zlib.error):
+                    # A corrupt deflate block raises zlib.error, which is not
+                    # an OSError: the bad table must be skipped like any other
+                    # unreadable source instead of aborting the whole scan.
+                    continue
+                if len(text) > MAX_JSON_BYTES:
+                    text = None
+            else:
+                text = read_text_bounded(p)
             if text is None:
                 continue
+            ext = inner_ext
             if ext not in DATA_TABLE_EXTS:
                 # A captioned Markdown table starts with its caption and a real
                 # LaTeX table starts with \documentclass/%/\begin{table}: the
@@ -8321,37 +8342,6 @@ def pin_m30_seed(sb: Path, ev: dict) -> Path:
     path = m30_seed_pin_path(sb)
     write_json_atomic(path, {"hierarchy": (ev or {}).get("hierarchy") or {}})
     return path
-
-
-def clone_m30_seed_pin(src_sb: Path, dst_sb: Path):
-    """Give a chain step its OWN M30 identity pin, copied from its ancestor.
-
-    `_chain_sandbox` copies the predecessor's sandbox TREE; the pin lives
-    BESIDE the predecessor (`runs/<id>.m30_seed.json`), so a chain step
-    inherits the M30 ledger but not the row-identity reference its postcheck
-    requires. The repair is the case that matters: its materializer builds from
-    the audit sandbox (whose evidence pack was seeded with `where="audit"`, so
-    it never pinned) and the postcheck fails closed on the missing pin once the
-    applied-change audit passes. A pin this sandbox already has is never
-    overwritten.
-    """
-    src = m30_seed_pin_path(Path(src_sb))
-    dst = m30_seed_pin_path(Path(dst_sb))
-    if dst.is_file():
-        return dst
-    if not src.is_file():
-        return None
-    try:
-        data = src.read_bytes()
-    except OSError:
-        return None
-    tmp = tmp_path_for(dst)
-    try:
-        _atomic_write_bytes(tmp, dst, lambda f: f.write(data), fsync=False,
-                            binary=True)
-    except OSError:
-        return None
-    return dst
 
 
 def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict:

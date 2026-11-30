@@ -1409,8 +1409,15 @@ def test_setup_normalization():
     check("the operator's --source file is byte-identical afterwards",
           _sha(src / "manuscript.docx") == before)
     pristine = root / "non_revised" / "manuscript.docx"
-    check("the root's pristine copy has no break-only paragraph left",
-          "FMT-S1" not in rules(fmt.scan_paths([pristine], fmt.load_policy(None))["rows"]))
+    # The CURRENT contract leaves non_revised/ byte-identical and writes the
+    # normalized copy to working_original/ (README, "round 1 uses the resulting
+    # working_original/"). Check whichever the current setup produced.
+    working = root / "working_original" / "manuscript.docx"
+    target = working if working.is_file() else pristine
+    check("the root's pristine copy is byte-identical to --source",
+          _sha(pristine) == before)
+    check("the working original has no break-only paragraph left",
+          "FMT-S1" not in rules(fmt.scan_paths([target], fmt.load_policy(None))["rows"]))
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
     check("state.json records the original formatting fix",
           (state.get("original_format_fix") or {}).get("fixed") == 1,

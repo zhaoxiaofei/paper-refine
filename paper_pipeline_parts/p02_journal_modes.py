@@ -338,7 +338,17 @@ def submit_code_of(ctx=None) -> bool:
     if isinstance(raw, bool):
         # A hand-edited config that carries the JSON boolean, not the string.
         return raw
-    return str(raw or "").strip().lower() in ("on", "true", "yes", "1")
+    text = str(raw or "").strip().lower()
+    if not text:
+        # A root without the key behaves as `off`.
+        return False
+    if text in ("on", "true", "yes", "1"):
+        return True
+    if text in ("off", "false", "no", "0"):
+        return False
+    # A typo must not silently strip (or ship) the code area.
+    die(f"submit_code records {raw!r}, which is not one of on/off; fix "
+        f"pipeline_config.json or run `set-submit-code on|off`", code=2)
 
 
 def submission_not_carried_areas(ctx) -> list:
@@ -384,11 +394,11 @@ def journal_feedback_paths(ctx: Ctx) -> list:
             continue
         p = Path(s)
         if not p.is_absolute():
-            # Root-relative first (the documented spelling), then CWD-relative:
-            # an operator who typed the path from their shell should not have to
-            # discover the difference.
-            root_rel = ctx.root / p
-            p = root_rel if root_rel.exists() else (Path.cwd() / p)
+            # Root-relative: the path is recorded in pipeline_config.json, so it
+            # must resolve under THIS root. A CWD fallback silently consumed a
+            # same-named file outside the root (and broke reproducibility); a
+            # missing path now reaches the caller's "does not exist" error.
+            p = ctx.root / p
         out.append(p)
     return out
 
@@ -978,7 +988,7 @@ ONLY_ALIASES = {"w": "rewrite", "rewrites": "rewrite",
                 # entry and its run id are `review_audit`.
                 "aud": "review_audit", "audits": "review_audit",
                 "auditor": "review_audit", "verify": "review_audit",
-                "audit": "review_audit",
+                "audit": "review_audit", "review-audit": "review_audit",
                 "a": "revise", "a2": "revise", "revises": "revise", "revision": "revise",
                 "i": "integrate", "integrations": "integrate", "integration": "integrate",
                 "merge": "integrate", "merges": "integrate",
@@ -1672,8 +1682,12 @@ def parse_round_masks(values, rounds: int, flag: str) -> list:
         vals.extend(p for p in parts if str(p).strip() != "")
     masks = []
     for v in vals:
+        token = str(v).strip()
         try:
-            mask = int(str(v).strip(), 0)
+            # Decimal is the documented default; only an explicit 0x/0o/0b
+            # prefix asks for another base (so `08` is the decimal 8).
+            base = 0 if re.match(r"^[+-]?0[xXoObB]", token) else 10
+            mask = int(token, base)
         except (TypeError, ValueError):
             die(f"{flag} takes an integer bitmask or a comma-separated list of them "
                 f"(e.g. '{flag} 0xFFFFFFFF' or '{flag} 0x5,3'), got {v!r}", code=2)
@@ -2517,8 +2531,9 @@ def content_edit_flag(value, default: bool = True) -> bool:
     text = str(value or "").strip().lower()
     if not text:
         return default
-    truthy = text in _CONTENT_EDIT_ON
-    return truthy if truthy else text not in _CONTENT_EDIT_OFF
+    # Only an explicit ON spelling enables a content-edit kind. An unrecognised
+    # value (a typo such as `of` for `off`) must never widen the policy.
+    return text in _CONTENT_EDIT_ON
 
 
 def content_edit_prefer_flag(value, default: bool = False) -> bool:
@@ -4909,7 +4924,9 @@ def _atc_mode(value=None) -> str:
     removals (2026-10-25)"). Mapping it -- or a typo -- silently to `readme`
     changed an old root's hand-off policy without telling anyone: markers that
     were legitimate under `on` (`document`) started failing the stage, and a
-    typo in a new root was never reported.
+    typo in a new root was never reported. A JSON boolean is still accepted for
+    old roots and maps to its documented mode (`true` -> document, `false` ->
+    off); only the legacy string `on` was removed.
     """
     if isinstance(value, bool):
         return "document" if value else "off"

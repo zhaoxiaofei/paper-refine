@@ -148,13 +148,22 @@ def recovery_root_for(args) -> Path:
 
 def _probe_writable(directory):
     try:
+        import tempfile
         directory.mkdir(parents=True, exist_ok=True)
-        probe = directory / (".write-probe-%s" % os.getpid())
-        probe.write_text("ok", encoding="utf-8")
-        probe.unlink()
-        return True
+        # `O_CREAT|O_EXCL` (mkstemp) refuses a pre-planted symlink: the old
+        # predictable `.write-probe-<pid>` followed one and overwrote a
+        # caller-chosen file with "ok".
+        fd, name = tempfile.mkstemp(prefix=".write-probe-", dir=str(directory))
     except OSError:
         return False
+    try:
+        os.close(fd)
+    finally:
+        try:
+            os.unlink(name)
+        except OSError:
+            pass
+    return True
 
 
 def recovery_fallback_root() -> Path:

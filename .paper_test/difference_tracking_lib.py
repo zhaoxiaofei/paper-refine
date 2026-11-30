@@ -1078,7 +1078,10 @@ def test_tracking_pdf_distillation():
             return 0, b"", b""
 
         nb.run_bounded = fake_run
-        nb._pdf_page_count = lambda _p: 0
+        # The distiller fails closed without a POSITIVE page count; the fixture
+        # provides the same page count on both sides so the size check is what
+        # the assertion exercises.
+        nb._pdf_page_count = lambda _p: 1
         res = nb.distill_pdf(big, min_bytes=1)
         check("a large PDF is replaced by the smaller valid Ghostscript output",
               bool(res.get("ok")) and res.get("after", 0) < res.get("before", 0)

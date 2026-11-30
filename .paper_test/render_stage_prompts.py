@@ -62,9 +62,12 @@ def _prepare_sandbox(checkout: Path, sandbox):
     Every prompt embeds the sandbox path, so two renders of two checkouts must
     agree on it or the comparison measures the temp dir.
     """
+    # Default to a FIXED path under the caller's TMPDIR, not a sibling of the
+    # checkout: a read-only checkout parent made the documented command die
+    # before rendering, while a fixed name still keeps two renders comparable.
     sb = Path(sandbox) if sandbox is not None else Path(
         os.environ.get("PAPER_RENDER_SANDBOX")
-        or (checkout.parent / "pr-render-sandbox" / "r1_guided_review"))
+        or (Path(tempfile.gettempdir()) / "pr-render-sandbox" / "r1_guided_review"))
     sb = sb.resolve()
     if sb.exists():
         import shutil

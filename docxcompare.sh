@@ -150,7 +150,13 @@ OUTPUT_WIN_PS="$(ps_escape "$OUTPUT_WIN")"
 # atomically into place: a shared final path let two runs delete/overwrite each
 # other's in-flight output while both announced success (F02), and a PowerShell
 # failure left its partial file at the requested path (F82).
-OUTPUT_TMP="${OUTPUT}.tmp.$$.$RANDOM.docx"
+# A PRIVATE mktemp directory (O_EXCL) prevents a pre-planted symlink at a
+# predictable `$RANDOM`/`$$` name from redirecting the converter's write.
+OUTPUT_TMPDIR="$(mktemp -d -- "${OUTPUT}.tmp.XXXXXX")" || {
+    echo "Error: could not create a private temp directory beside $OUTPUT" >&2
+    exit 1
+}
+OUTPUT_TMP="$OUTPUT_TMPDIR/out.docx"
 OUTPUT_TMP_WIN="$(win_path "$OUTPUT_TMP")"
 OUTPUT_TMP_WIN_PS="$(ps_escape "$OUTPUT_TMP_WIN")"
 # F133: on WSL every process here is process.platform 'linux'; the Node runner
@@ -168,6 +174,7 @@ _cleanup_partial() {
     if [[ $rc -ne 0 ]]; then
         rm -f -- "$OUTPUT_TMP"
     fi
+    rm -rf -- "$OUTPUT_TMPDIR"
 }
 trap _cleanup_partial EXIT
 

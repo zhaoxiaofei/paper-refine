@@ -266,8 +266,9 @@ def test_f107_unsanitized_container_gap():
     flat = [w for rows in warnings.values() for w in rows]
     cert = {}
     pp.record_anonymity_gaps(ctx, cert)
-    check("F107 the .odt copy records an anonymity gap in state and the decision",
-          any(".odt" in w and "byte-for-byte" in w for w in flat)
+    check("F107 the .odt container is omitted and recorded as an anonymity gap",
+          any(".odt" in w and "omitted" in w for w in flat)
+          and not any(p.suffix.lower() == ".odt" for p in out.rglob("*") if p.is_file())
           and bool(cert.get("anonymity_gaps")),
           f"warnings={flat} cert={bool(cert.get('anonymity_gaps'))}")
 

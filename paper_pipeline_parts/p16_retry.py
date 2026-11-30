@@ -197,14 +197,29 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
             # The linear arm has no generic write_quality record: its independent
             # check is the chain's verification run. Archive that verdict so a
             # later decide can replay the pruning without a missing artifact.
-            if not required_writer_problem(ctx, rec):
-                rnd = int(rec.get("round") or 0)
-                _m, _n = round_counts(ctx, rnd)
-                chain = {v: (ctx.run(rid_for_fresh(rnd, v)) or {}).get("repair_verify")
-                         for v in round_repaired_ids(_m, _n)}
+            rnd = int(rec.get("round") or 0)
+            _m, _n = round_counts(ctx, rnd)
+            chain = {v: (ctx.run(rid_for_fresh(rnd, v)) or {}).get("repair_verify")
+                     for v in round_repaired_ids(_m, _n)}
+            # The linear branch of `required_writer_problem` is empty for ANY
+            # existing sandbox, so prune used to archive a synthetic "done"
+            # record for an arm whose mandatory audit never completed. Require
+            # the terminal audit here before the archive can stand in for the
+            # removed bytes.
+            _audits_ok = True
+            if revision_chain_of(ctx) == "linear":
+                for v in round_repaired_ids(_m, _n):
+                    _match = re.match(r"a(\d+)r\b", str(v))
+                    _j = int(_match.group(1)) - 1 if _match else 0
+                    if (ctx.run(rid_revision_audit(rnd, _j)) or {}).get(
+                            "status") != "done":
+                        _audits_ok = False
+                        break
+            if _audits_ok and not required_writer_problem(ctx, rec):
                 archived = ctx.reports_dir / "write_quality" / f"{rid}.json"
                 write_json_atomic(archived, {
                     "status": "done", "role": "revise", "linear_chain": chain,
+                    "audit_status": "done" if revision_chain_of(ctx) == "linear" else "",
                     "artifact_digest": rec.get("corpus_digest")})
                 rec["write_quality_pruned"] = rec.get("corpus_digest")
         if rmtree_force(sb, ignore_errors=True):

@@ -314,3 +314,7 @@ round - rewrites, review, revises, integrations, judging, aggregation, pinning
 `stub_agent.py` too (scores by whole-tree digest, so the winner depends on hash
 ordering); `stub_judge.py` scores on one explicit, documented preference
 instead.
+
+`run_one.sh` also caps each suite with `PAPER_TEST_TIMEOUT` (default 1800 s) and
+records the `timeout` exit code (124) like any other failure, so one hung suite
+cannot block the whole gate indefinitely.

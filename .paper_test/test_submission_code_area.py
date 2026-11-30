@@ -331,6 +331,11 @@ def test_readme_files_are_never_submitted():
     ok, errs, _w, _x = nb.postcheck_response(ctx, rec)
     lib.check("SC5 a letter citing a README file fails the postcheck",
               not ok and any("README*.md" in e for e in errs), str(errs)[:300])
+    # The letter's README citation above is a deliberate negative fixture;
+    # clear it before publishing, or the (correct) PKG-2 block stops this
+    # unconditional-exclusion check. Publication itself is covered elsewhere.
+    data["rows"][0]["changes"] = []
+    nb.write_json_atomic(map_path, data)
     # ... and the exclusion is unconditional: submitting the code does not
     # resurrect the README files.
     ctx.cfg["submit_code"] = "on"

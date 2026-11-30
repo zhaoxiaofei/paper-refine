@@ -143,7 +143,7 @@ def test_f52_output_guards() -> None:
 def test_f53_special_files() -> None:
     print("\n== F53: FIFO/special-file input guards ==")
     if not hasattr(os, "mkfifo"):
-        check("F53 platform has mkfifo", True, "skipped: no mkfifo")
+        print("[skip] F53 mkfifo check -- skipped: no mkfifo")
         return
     d = scratch("fixbugs1115w2_f53_")
     fifo = d / "trap.docx"
