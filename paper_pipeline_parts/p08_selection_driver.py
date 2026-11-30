@@ -2552,6 +2552,34 @@ def clip_error_line(text, limit: int = 300) -> str:
     return cut.rstrip(" ,;:(") + " [...]"
 
 
+# Agent failures that NO retry can fix: the credential is missing, expired or
+# rejected, so the next attempt fails in the same second and only pays for
+# another full sandbox. On the cnb-to36 2026-11-30 run three verify attempts
+# died in 3.8 s on `MISSING_CREDENTIAL` (and the defect audit on a 403), each
+# after materialising its corpus, and the operator saw "retry exhausted"
+# instead of an auth problem. Only a SHORT, explicit set is classified here:
+# a generic 5xx or timeout stays retryable.
+_NON_RETRYABLE_AGENT_TOKENS = (
+    "missing_credential",
+    "no api key",
+    "invalid_api_key",
+    "authentication_error",
+    "failed to refresh token",     # codex: `Failed to refresh token ... 403`
+    "please log in again",
+)
+
+
+def agent_error_is_non_retryable(text) -> bool:
+    """True when a failed attempt's error is a credential/auth refusal.
+
+    Deliberately narrow: the caller must NOT retry these, because every retry
+    reproduces the failure. Anything else (timeout, 5xx, a crashed tool) keeps
+    the existing bounded-retry behaviour.
+    """
+    low = " ".join(str(text or "").split()).lower()
+    return bool(low) and any(tok in low for tok in _NON_RETRYABLE_AGENT_TOKENS)
+
+
 def manual_run_one(ctx: Ctx, rec: dict, poll: int, timeout: int) -> None:
     sb = ctx.sandbox_of(rec)
     print()
@@ -2668,6 +2696,10 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
     # rebuilt sandbox inherits it), so using it for the backoff would make a
     # rebuilt run wait before its FIRST attempt.
     failures_in_phase = {}
+    # Runs whose last failure was a deterministic credential/auth refusal:
+    # they are reported as failed WITHOUT spending the retry budget, so the
+    # summary must not claim the budget was consumed.
+    non_retryable = set()
     for round_no in range(1, max_rounds + 1):
         eligible = []
         for rid in ids:
@@ -2698,6 +2730,11 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                     bump_reverification(rec)
                     postcheck(ctx, rec, source="re-verify (process failed, artifacts complete)")
                     ctx.save_state()
+                elif rid in non_retryable:
+                    # Already terminal in this invocation (credential refusal).
+                    # No rebuild, no `use_best_failed_trial`: the run stays
+                    # failed with the auth cause on its last_error.
+                    continue
                 elif manual:
                     # In manual mode the operator owns the sandbox: never delete
                     # their work product automatically. The attempt stays on disk,
@@ -2819,6 +2856,21 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                 rec = ctx.run(rid)
                 if rec["status"] == "done":
                     continue
+                # 0) A credential/auth refusal is deterministic: retrying it
+                # rebuilds the sandbox and burns an attempt on the same error.
+                # Stop here and name the cause instead of ending the round with
+                # "retry exhausted" (the 2026-11-30 run's three verify attempts).
+                if agent_error_is_non_retryable(rec.get("last_error")):
+                    rec["last_error"] = ("non-retryable credential/auth error -- no retry "
+                                         "can change it, so the retry budget was not "
+                                         "spent: "
+                                         + clip_error_line(rec.get("last_error") or ""))
+                    non_retryable.add(rid)
+                    print(f"  [{label}] {rid}: credential/auth failure -- not retrying "
+                          f"(the retry budget was not spent; fix the agent's "
+                          f"credentials, then `retry --run {rid}`)")
+                    ctx.save_state()
+                    continue
                 # 1) A STOPPED session (a stalled turn, a CLI timeout) is CONTINUED
                 # with its own context -- real work, not paperwork -- before
                 # anything else is tried.
@@ -2849,10 +2901,13 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
         for rid in ids:
             _rec = ctx.run(rid)
             if (_rec["status"] == "failed"
-                    and failures_in_phase.get(rid, 0) >= max_rounds):
-                # Only after the whole retry budget is spent: a failed
-                # re-verification or a rebuild that could not run yet must
-                # not be turned into a tolerated result prematurely.
+                    and (failures_in_phase.get(rid, 0) >= max_rounds
+                         or rid in non_retryable)):
+                # Only after the whole retry budget is spent -- or when the
+                # attempt failed on a credential that no retry can fix: a
+                # failed re-verification or a rebuild that could not run yet
+                # must not be turned into a tolerated result prematurely, while
+                # an earlier attempt's usable trial stays adoptable.
                 use_best_failed_trial(ctx, _rec)
     remaining = [rid for rid in ids if ctx.run(rid)["status"] != "done"]
     if remaining:

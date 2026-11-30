@@ -1660,16 +1660,9 @@ def _ci_is_reversed(cell) -> bool:
     return bool(m) and float(m.group("lo")) > float(m.group("hi"))
 
 
-def _parse_p(cell: str):
-    t = re.sub(r"\\textbf\{|\\emph\{|\}", "", str(cell or "")).strip()
-    # The prefix may spell the label out (`p-value`, `P value`); stripping only
-    # a bare p/P left the remainder unparsed, so the whole PKG-12 check skipped
-    # every table that used the standard p-value spelling (F12).
-    t = re.sub(r"^\$?(?:p|P)?\$?(?:[- ]?[Vv]alue)?\s*"
-               r"(?:=|<=|>=|<|>|≤|≥)?\s*", "", t)
-    # the VALUE is the leading number; a qualifier after it is not part of it
-    m = re.match(NUMBER_CELL_RE, t)
-    return float(m.group(0)) if m else None
+# `_parse_p` is the shared parser (p05): label/inequality stripped, and a
+# `\times10^{-n}` tail applied.
+_parse_p = parse_p_cell
 
 
 def _p_reports_significant(cell: str, parsed=None, strict: bool = False) -> bool:
@@ -1681,18 +1674,13 @@ def _p_reports_significant(cell: str, parsed=None, strict: bool = False) -> bool
     text = re.sub(r"\\textbf\{|\\emph\{|\}", "", str(cell or "")).strip()
     if re.search(r"\*+\s*\$?\s*$", text):
         return True
-    # Compare the STATED bound to the rule's alpha. The old test returned True
-    # for any inequality before a digit, so `p < 0.10` was classified as
-    # significant under the caption's 0.05 rule (F096).
-    # Read the FULL numeric token: `p < 0.5e-3`/`p < 5e-4` are 0.0005, not the
-    # mantissa 0.5/5 that the old pattern compared to 0.05 (F27).
-    m = re.search(r"(?:<=|≤|<)\s*\$?\s*((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)",
-                  text)
-    if m:
-        try:
-            return float(m.group(1)) <= 0.05
-        except ValueError:
-            return False
+    # Compare the STATED bound to the rule's alpha. The bound is read from the
+    # FULL token (including a `\times10^{-n}` tail): the old mantissa-only test
+    # called `p < 0.10` significant (F096) and `p < 2.2\times10^{-16}` not
+    # significant (a PKG-12 false conflict on the 2026-11-30 run).
+    _bound = p_cell_upper_bound(text)
+    if _bound is not None:
+        return _bound <= 0.05
     if re.search(r"(?:>=|≥|>)\s*\$?\s*\d", text):
         return False
     value = _parse_p(text) if parsed is None else parsed
@@ -7620,9 +7608,13 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                            f"{_n - _have} open author item(s) would otherwise vanish, "
                            f"so the package cannot be treated as submission-ready "
                            f"until the ledger's rows are complete")})
+    # An evidence-area finding is real but does not gate "submission-ready":
+    # nothing in `raw_data/` is uploaded (p05 explains the downgrade).
+    _evidence_only = mark_evidence_only_advisory(findings)
     blocking = [f for f in findings if not f.get("advisory")]
     return {"submission_ready": not blocking, "findings": findings,
             "blocking_findings": len(blocking),
+            "evidence_only_findings": _evidence_only,
             "advisory_findings": len(findings) - len(blocking), "xfa_exports": xfa,
             "open_items": {"run": oi.get("run"), "kind": oi.get("kind"),
                            "items": len(oi.get("items") or []),

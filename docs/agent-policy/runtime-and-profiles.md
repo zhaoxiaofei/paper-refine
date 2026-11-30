@@ -96,6 +96,12 @@ still has its own sandbox, attempts and postcheck.
   round incomplete (exit 3) unless an automatic run with `--tolerate-fail` can adopt a usable
   trial. Adoption yields a provisional result. A completed linear verification can report author
   warnings without spending a retry.
+* **A deterministic credential refusal is not a retry.** An attempt that failed because the
+  agent could not authenticate (a missing/expired/rejected key, `MISSING_CREDENTIAL`, a failed
+  token refresh) is reported as a non-retryable credential/auth error and is NOT retried: every retry reproduces
+  the failure in the same second while paying for a fresh sandbox. The retry budget is not spent;
+  the operator fixes the credential and resets the run with `retry --run <id>`. Timeouts, 5xx
+  responses and tool crashes keep the ordinary retry contract.
 * **Every retry carries the previous attempt's failure.** A retry is a fresh sandbox re-materialized
   from the recorded inputs. Its prompt includes a budgeted failure summary in a
   `=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===` block and, when the sandbox write succeeds, the full record in

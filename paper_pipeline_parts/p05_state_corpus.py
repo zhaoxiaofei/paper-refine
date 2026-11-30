@@ -8620,3 +8620,97 @@ def record_anonymity_gaps(ctx: Ctx, certification: dict) -> None:
         f"anonymity: {len(gaps)} judge view(s) carry file(s) the sanitizer "
         f"could not fully anonymize (see `anonymity_gaps`); the panel is blinded by "
         f"view construction, but this decision does not prove complete anonymity"]
+
+
+# ---------------------------------------------------------------------
+# SHARED STATISTICS-CELL + READINESS HELPERS (2026-11-30)
+#
+# These live here, not in p12, because p12 is at the 10,000-line cap the
+# source-layout suite enforces; they are plain functions used by the PKG-12
+# scan and the readiness verdict in p12.
+# ---------------------------------------------------------------------
+def scientific_cell_value(text: str):
+    """The number a statistics cell states, including a `\\times10^{-n}` tail.
+
+    `$2.00\\times10^{-4}$` is 2e-4 and `<2.2\\times10^{-16}` is 2.2e-16, not the
+    mantissas 2.0 and 2.2. Reading only the mantissa turned a consistent p/CI
+    row into a PKG-12 conflict (17 false rows on the 2026-11-30 run). A plain
+    `2.2e-16` is already one token for `NUMBER_CELL_RE`.
+    """
+    m = re.match(NUMBER_CELL_RE, str(text or ""))
+    if not m:
+        return None
+    try:
+        value = float(m.group(0))
+    except ValueError:
+        return None
+    exp = re.match(r"\s*(?:\\times|×)\s*10\s*\^?\s*\{?\s*([+-]?\d+)\s*\}?",
+                   str(text)[m.end():])
+    if exp:
+        value *= 10.0 ** int(exp.group(1))
+    return value
+
+
+def p_cell_upper_bound(text: str):
+    """The bound of an upper-tail p cell (`< 0.05`, `<= 2e-4`, `≤ 1e-3`), or None.
+
+    The FULL token is read, including the `\\times10^{-n}` tail, so `p < 0.10`
+    stays 0.10 while `p < 5e-4` is 0.0005.
+    """
+    m = re.search(r"(?:<=|≤|<)\s*\$?\s*"
+                  r"((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+                  r"(?:\s*(?:\\times|×)\s*10\s*\^?\s*\{?\s*[+-]?\d+\s*\}?)?)",
+                  str(text or ""))
+    return scientific_cell_value(m.group(1)) if m else None
+
+
+# The package self-consistency scans that ASSESS the file they name. Only
+# these may be downgraded when the file is evidence-only: a row from another
+# family (REV-2, say) merely POINTS at a finding's location, and the fact that
+# the finding is about a `raw_data/` row does not make the row itself an
+# evidence-only defect.
+EVIDENCE_AREA_SCAN_RULES = frozenset({
+    "PKG-12", "PKG-14", "PKG-15", "PKG-16", "PKG-25",
+})
+
+
+def mark_evidence_only_advisory(findings: list) -> int:
+    """Downgrade scan findings that name a READ-ONLY EVIDENCE-area file.
+
+    The evidence areas (`raw_data/`, the review-feedback dirs) are not in the
+    submitted set: the package's own README declares only its submission globs.
+    A defect there can still matter, so the row is KEPT and reported among the
+    advisory items; it is not a package-level blocker, because nothing in that
+    tree is uploaded. On the cnb-to36 2026-11-30 run 41 of 80 blockers pointed
+    into `raw_data/` alone, drowning the 39 that named a submitted file.
+    Only `EVIDENCE_AREA_SCAN_RULES` qualifies (see above). Returns how many
+    rows were downgraded.
+    """
+    n = 0
+    for f in findings or []:
+        if f.get("advisory"):
+            continue
+        if str(f.get("rule") or "") not in EVIDENCE_AREA_SCAN_RULES:
+            continue
+        doc = str(f.get("document") or "")
+        if doc and is_evidence_rel(doc):
+            f["advisory"] = True
+            f["evidence_only"] = True
+            f["detail"] = ("evidence-only (not part of the submission set): "
+                           + str(f.get("detail") or ""))
+            n += 1
+    return n
+
+
+def parse_p_cell(cell: str):
+    """The number a p-value CELL states (label/inequality stripped), or None.
+
+    Moved beside `scientific_cell_value` for the same 10,000-line reason.
+    """
+    t = re.sub(r"\\textbf\{|\\emph\{|\}", "", str(cell or "")).strip()
+    # The prefix may spell the label out (`p-value`, `P value`); stripping only
+    # a bare p/P left the remainder unparsed, so the whole PKG-12 check skipped
+    # every table that used the standard p-value spelling (F12).
+    t = re.sub(r"^\$?(?:p|P)?\$?(?:[- ]?[Vv]alue)?\s*"
+               r"(?:=|<=|>=|<|>|≤|≥)?\s*", "", t)
+    return scientific_cell_value(t)

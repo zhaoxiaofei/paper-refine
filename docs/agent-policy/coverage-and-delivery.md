@@ -108,3 +108,11 @@ such a round clean. A post-repair verification record that leaves an unrepaired 
 with the round's decision, as an author warning in the linear chain. A separate failed acceptance or certification
 gate retains its own effect. A skipped integrity check is reported as skipped. Provisional and blocked results stay
 labelled and are never presented as a signed answer.
+
+**Readiness is judged on what is submitted.** `final_clean_version.readme.md` lists the
+package-level findings the submission still owes, and the submitted set is the one the package's
+own README declares. A package self-consistency finding that names a file in a READ-ONLY EVIDENCE area (the pristine
+`raw_data/` or a review-feedback directory) is real and stays in the report, but it is ADVISORY:
+that file is not uploaded, so it cannot gate "submission-ready" beside the findings that name a
+submitted document. The count of evidence-only findings is recorded (`readiness.evidence_only_findings`)
+so the advisory class cannot be mistaken for a clean scan.

@@ -334,6 +334,28 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
                   file=sys.stderr)
 
 
+def _pdf_text_digest(pdf: Path) -> str:
+    """Digest of a PDF's extractable text; "" when it cannot be proven.
+
+    Distilling re-encodes images, which is acceptable; it must never change the
+    WORDS. Both sides are compared with this digest before the distilled file
+    replaces the original. "" means "cannot prove" (no `pdftotext`, a non-zero
+    exit, an over-budget run): the caller then falls back to the page-count
+    proof it already had and records `text_verified: False`, rather than
+    treating an unprovable comparison as equality.
+    """
+    exe = shutil.which("pdftotext")
+    if not exe:
+        return ""
+    try:
+        rc, out_b, _err_b = run_bounded([exe, "-q", str(pdf), "-"], timeout=120)
+    except Exception:                                          # noqa: BLE001 -- never raises
+        return ""
+    if rc != 0:
+        return ""
+    return hashlib.sha256(out_b or b"").hexdigest()
+
+
 def distill_pdf(pdf: Path, timeout: int = PDF_DISTILL_TIMEOUT,
                 min_bytes: int = TRACKING_PDF_DISTILL_MIN_BYTES) -> dict:
     """Deduplicate a large tracking PDF with Ghostscript; never raises.
@@ -393,6 +415,9 @@ def distill_pdf(pdf: Path, timeout: int = PDF_DISTILL_TIMEOUT,
         # fail before it could even open the input (2026-11-29 run).
         for key in ("TMPDIR", "TMP", "TEMP"):
             env[key] = tmpdir
+        # Prove the WORDS before any replacement: the page count below only
+        # proves the document is as long, not that it says the same thing.
+        before_text = _pdf_text_digest(Path(pdf))
         argv = [exe, "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER",
                 "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.5",
                 "-dPDFSETTINGS=/prepress", "-dDetectDuplicateImages=true",
@@ -427,6 +452,14 @@ def distill_pdf(pdf: Path, timeout: int = PDF_DISTILL_TIMEOUT,
         if after <= 0 or after >= before:
             return {"ok": True, "tool": "gs", "before": before, "after": before,
                     "skipped": "not-smaller"}
+        after_text = _pdf_text_digest(out)
+        text_verified = bool(before_text and after_text)
+        if text_verified and before_text != after_text:
+            # A distilled render whose WORDS changed is not a cheaper copy of
+            # the same document: keep the original and say so.
+            return {"ok": False, "tool": "gs", "before": before, "after": before,
+                    "error": ("gs changed the extractable text; the original PDF was "
+                              "kept")}
         try:
             shutil.copymode(pdf, out)
         except OSError:
@@ -434,7 +467,8 @@ def distill_pdf(pdf: Path, timeout: int = PDF_DISTILL_TIMEOUT,
         os.replace(out, pdf)
         out = None
         return {"ok": True, "tool": "gs", "before": before, "after": after,
-                "pages": after_pages, "ratio": round(after / before, 4)}
+                "pages": after_pages, "ratio": round(after / before, 4),
+                "text_verified": text_verified}
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "tool": "gs", "before": before, "after": before,
                 "error": f"{type(e).__name__}: {e}"}
@@ -582,13 +616,21 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
                 # The evidence areas are read-only INPUTS the manuscript may
                 # legitimately include (`\includepdf{raw_data/...}`): they are
                 # linked into the build workspace, exactly like a stage sandbox.
-                res = compile_latex_pdf(src, rel, out_pdf, link_evidence=True)
+                # `compact` distils a pathological build IN the disposable copy:
+                # a persistent render is compiled from the same sources as a
+                # tracking build, so it hits the same pdfTeX shared-/XObject
+                # blow-up (four 391 MB renders on the cnb-to36 2026-11-30 run).
+                res = compile_latex_pdf(src, rel, out_pdf, link_evidence=True, compact=True)
                 rec = {"rel": rel, "kind": "latex", "out": out_pdf.relative_to(ctx.root).as_posix(),
                        "sha256": digest,
                        "out_sha256": (sha256_file(out_pdf)
                                       if bool(res.get("ok")) and out_pdf.is_file() else ""),
                        "ok": bool(res.get("ok")), "tool": res.get("tool"),
                        "pages": res.get("pages") or 0, "error": res.get("error")}
+                if res.get("pdf_distill") is not None:
+                    # Recorded, not silent: a render the operator sees must say
+                    # whether the bytes on disk are the compiler's or gs's.
+                    rec["pdf_distill"] = res.get("pdf_distill")
             docs.append(rec)
     for f in list_track_files(sources, exts=(".docx",)):
         if f["rel"].split("/", 1)[0] == CODE_DIR:
