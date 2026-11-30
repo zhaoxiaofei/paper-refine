@@ -59,6 +59,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import zipfile
@@ -275,6 +276,12 @@ TEXT_RUN_RE = re.compile(
     r"<w:(instrText|t)(?:\s(?:[^>\"']|\"[^\"]*\"|'[^']*')*)?>(.*?)</w:\1\s*>"
     r"|<w:(br|cr|tab|noBreakHyphen|sym)(?=[\s/>])[^>]*/?>", re.S)
 
+# Tracked deletions are not visible in Word's Final view. A deleted run can be
+# encoded with w:delText (not matched by TEXT_RUN_RE anyway) or with w:t
+# (F100), so drop the whole deletion span before extracting text.
+_DEL_SPAN_RE = re.compile(r"<w:del\b.*?</w:del\s*>", re.S)
+_DEL_EMPTY_RE = re.compile(r"<w:del\b[^>]*/>")
+
 # `mc:AlternateContent` carries the same content twice (Choice + Fallback);
 # Word renders ONE of them. Splitting the raw XML read both and doubled every
 # text-box / DrawingML fallback in the review corpus. Substituting the visible
@@ -426,8 +433,13 @@ def docx_part_to_lines(xml: str):
     for para in re.split(r"</w:p\s*>", _MC_ALTERNATE_RE.sub(_mc_visible_branch, xml)):
         if "<w:ins " in para:
             notes.append("tracked-insertion present in a paragraph")
-        if "<w:del " in para:
+        if re.search(r"<w:del\b", para):
             notes.append("tracked-deletion present in a paragraph")
+            # Tracked deletions are non-content even when a producer encodes
+            # them with w:t instead of w:delText (the formatter's own
+            # _tracked_delete_spans treats both shapes as invisible).
+            para = _DEL_SPAN_RE.sub("", para)
+            para = _DEL_EMPTY_RE.sub("", para)
         texts = []
         for m in TEXT_RUN_RE.finditer(para):
             if m.group(3):
@@ -1023,25 +1035,138 @@ def rtf_to_text(path: str) -> tuple:
     return text, notes
 
 
+# stdout/stderr budget for the PDF helper. `capture_output=True` allocated every
+# byte pdftotext printed, and a compressed PDF can expand to gigabytes (F128).
+MAX_TOOL_OUTPUT_BYTES = 16 * 1024 * 1024
+
+
+class ToolOutputOverBudget(OSError):
+    """A child printed more than MAX_TOOL_OUTPUT_BYTES on one stream."""
+
+
+def _tool_popen_kwargs() -> dict:
+    if os.name == "nt":
+        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+    return {"start_new_session": True}
+
+
+def _kill_tool_group(proc) -> None:
+    if os.name == "nt":
+        try:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                           capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (AttributeError, OSError):
+            pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def _run_bounded_tool(argv, timeout: int) -> tuple:
+    """Run a child with both output streams capped while it runs.
+
+    Returns (returncode, stdout_bytes, stderr_bytes); raises
+    ToolOutputOverBudget or subprocess.TimeoutExpired on those failures.
+    """
+    import threading
+    cap = MAX_TOOL_OUTPUT_BYTES
+    proc = subprocess.Popen([str(a) for a in argv],
+                            stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            **_tool_popen_kwargs())
+    over_budget = threading.Event()
+    buffers = {}
+
+    def _pump(pipe, key):
+        chunks, total = [], 0
+        try:
+            while True:
+                chunk = pipe.read(65536)
+                if not chunk:
+                    break
+                before = total
+                total += len(chunk)
+                if total <= cap:
+                    chunks.append(chunk)
+                else:
+                    keep = cap + 1 - before
+                    if keep > 0:
+                        chunks.append(chunk[:keep])
+                    over_budget.set()
+                    _kill_tool_group(proc)
+        except (OSError, ValueError):
+            pass
+        finally:
+            buffers[key] = b"".join(chunks)
+            try:
+                pipe.close()
+            except OSError:
+                pass
+
+    readers = [threading.Thread(target=_pump, args=(proc.stdout, "out"), daemon=True),
+               threading.Thread(target=_pump, args=(proc.stderr, "err"), daemon=True)]
+    for thread in readers:
+        thread.start()
+    timed_out = False
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        _kill_tool_group(proc)
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            pass
+    for thread in readers:
+        thread.join(timeout=10)
+    for thread, pipe in zip(readers, (proc.stdout, proc.stderr)):
+        if thread.is_alive():
+            try:
+                pipe.close()
+            except OSError:
+                pass
+        thread.join(timeout=2)
+    out = buffers.get("out", b"")
+    err = buffers.get("err", b"")
+    if over_budget.is_set() or len(out) > cap or len(err) > cap:
+        raise ToolOutputOverBudget(
+            f"tool output over {cap} bytes (stdout={len(out)}, stderr={len(err)})")
+    if timed_out:
+        raise subprocess.TimeoutExpired(str(argv[0]), timeout)
+    return proc.returncode, out, err
+
+
 def pdf_to_text(path: str) -> tuple:
     notes = []
     if shutil.which("pdftotext"):
         try:
-            proc = subprocess.run(["pdftotext", "-layout", path, "-"],
-                                  capture_output=True, timeout=60)
-            text = proc.stdout.decode("utf-8", errors="replace")
-            if proc.returncode != 0:
+            rc, out_b, err_b = _run_bounded_tool(
+                ["pdftotext", "-layout", path, "-"], timeout=60)
+            text = out_b.decode("utf-8", errors="replace")
+            stderr = err_b.decode("utf-8", errors="replace")
+            if rc != 0:
                 # A non-zero pdftotext exit with partial stdout is NOT a full
                 # conversion: later pages may be missing (F39).
                 notes.append("pdftotext-incomplete: exited %d; the extracted text may "
                              "cover only part of the document; stderr: %s"
-                             % (proc.returncode,
-                                proc.stderr.decode("utf-8", errors="replace").strip()[:200]))
+                             % (rc, stderr.strip()[:200]))
             if not text.strip():
                 notes.append("pdftotext produced no text (scanned/image PDF?) — "
                              "visually unverifiable; first stderr: %s"
-                             % proc.stderr.decode("utf-8", errors="replace").strip()[:120])
+                             % stderr.strip()[:120])
             return text, notes
+        except ToolOutputOverBudget as e:
+            notes.append("pdftotext-output-over-budget: %s" % e)
+            return "", notes
+        except subprocess.TimeoutExpired:
+            notes.append("pdftotext-failed: conversion exceeded 60s and was stopped")
+            return "", notes
         except Exception as e:
             notes.append("pdftotext-failed: %s" % e)
             return "", notes

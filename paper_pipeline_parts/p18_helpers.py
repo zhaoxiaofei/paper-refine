@@ -2600,7 +2600,9 @@ def ensure_copy(src: Path, dst: Path, **kw) -> bool:
     want = expected_copy_files(src, **kw)
     if dir_matches(dst, want):
         return False
-    if dst.exists() and not rmtree_force(dst, ignore_errors=True):
+    # A DANGLING symlink has exists() == False, so it was not removed and the
+    # subsequent copy refused the symlinked destination forever (F103).
+    if (dst.exists() or dst.is_symlink()) and not rmtree_force(dst, ignore_errors=True):
         raise RuntimeError(
             f"refusing to rebuild {dst}: the stale tree could not be removed, so "
             f"copying into it would merge stale content with the fresh copy")
@@ -2609,11 +2611,25 @@ def ensure_copy(src: Path, dst: Path, **kw) -> bool:
 
 
 def ensure_corpus_dir(ctx: "Ctx", r: int, vid: str, dst: Path) -> bool:
-    """build_corpus_dir() with the same partial-copy repair (see ensure_copy)."""
-    want = corpus_manifest(ctx, r, vid).get("files") or {}
+    """build_corpus_dir() with the same partial-copy repair (see ensure_copy).
+
+    A source with an unreadable subtree FAILS CLOSED: comparing only the
+    readable files declared a silently truncated corpus fully materialized
+    (F090). A dangling destination symlink is removed like any other stale
+    tree (F103).
+    """
+    manifest = corpus_manifest(ctx, r, vid)
+    gaps = list(manifest.get("unreadable_dirs") or [])
+    if gaps:
+        raise RuntimeError(
+            f"refusing to materialize corpus {vid} (round {r}) into {dst}: the source "
+            f"has unreadable director{'y' if len(gaps) == 1 else 'ies'} "
+            f"{', '.join(gaps[:5])} -- an incomplete corpus must not be staged as the "
+            f"run's input")
+    want = manifest.get("files") or {}
     if dir_matches(dst, want):
         return False
-    if dst.exists() and not rmtree_force(dst, ignore_errors=True):
+    if (dst.exists() or dst.is_symlink()) and not rmtree_force(dst, ignore_errors=True):
         raise RuntimeError(
             f"refusing to rebuild {dst}: the stale tree could not be removed, so "
             f"building the corpus into it would merge stale content with the fresh copy")
@@ -4424,3 +4440,101 @@ def journal_seed_coverage_problems(sb: Path, seed: dict, rows: list,
         problems.append(f"{SEED_COVERAGE_REL} does not dispose {len(missing)} seeded "
                         f"candidate(s): {', '.join(missing[:8])}")
     return problems
+
+
+# ---- Moved from p04_utils.py to keep that part under 10,000 lines ----
+def module_manifest(base_dir: Path) -> dict:
+    """{name: sha256} for the driver's sibling modules and frozen asset dirs."""
+    out = {}
+    for name in PIPELINE_MODULE_FILES:
+        q = Path(base_dir) / name
+        try:
+            if not q.is_file():
+                out[name] = None
+            else:
+                out[name] = sha256_file(q)
+        except OSError:
+            # Exists but cannot be hashed: distinct from absent, so the frozen
+            # manifest can report an UNVERIFIED module (F120).
+            out[name] = "<unreadable>"
+    for name in (PIPELINE_ASSET_DIRS + PIPELINE_VENUE_ASSET_DIRS
+                 + PIPELINE_SKILL_ASSET_DIRS):
+        out[name] = asset_dir_digest(base_dir, name)
+    return out
+
+
+def _fsync_dir(path: Path) -> None:
+    """Make a directory entry durable (the rename in an atomic write)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError as e:
+        if e.errno not in _FSYNC_UNSUPPORTED_ERRNOS:
+            raise
+    finally:
+        os.close(fd)
+
+
+def _edit_distance_at_most(left: str, right: str, limit: int = 2) -> bool:
+    """Whether two short strings differ by at most `limit` edits (banded).
+
+    Used for a one-or-two-character correction of an e-mail DOMAIN, where the
+    local part is identical: `uni-leipzig.dde` vs `uni-leipzig.de` is one insertion.
+    """
+    a, b = str(left or ""), str(right or "")
+    if abs(len(a) - len(b)) > limit:
+        return False
+    # Strip the common prefix/suffix FIRST: two long near-identical addresses
+    # share almost every character, so this reduces the DP to the differing
+    # window. The band below then bounds the work to O(n*limit) cells instead of
+    # the old full O(n*m) matrix an agent-written address could stall (F079).
+    _pre = 0
+    while _pre < len(a) and _pre < len(b) and a[_pre] == b[_pre]:
+        _pre += 1
+    a, b = a[_pre:], b[_pre:]
+    _suf = 0
+    while _suf < len(a) and _suf < len(b) and a[-1 - _suf] == b[-1 - _suf]:
+        _suf += 1
+    if _suf:
+        a, b = a[:len(a) - _suf], b[:len(b) - _suf]
+    if abs(len(a) - len(b)) > limit:
+        return False
+    n, m = len(a), len(b)
+    if not n or not m:
+        return max(n, m) <= limit
+    INF = limit + 1
+    prev = [INF] * (m + 1)
+    for j in range(min(m, limit) + 1):
+        prev[j] = j
+    for i in range(1, n + 1):
+        cur = [INF] * (m + 1)
+        if i <= limit:
+            cur[0] = i
+        lo, hi = max(1, i - limit), min(m, i + limit)
+        for j in range(lo, hi + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+        if min(cur[lo:hi + 1]) > limit:
+            return False
+        prev = cur
+    return prev[m] <= limit
+
+
+def _email_is_near_correction(removed: str, delivered: str) -> bool:
+    """Whether `delivered` is a small correction of `removed`, not another person.
+
+    The same local part and a domain within two edits. A corrected address
+    (`user@uni-leipzig.dde` replaced by the in-corpus `user@uni-leipzig.de`) used to be
+    reported as a REMOVED contact fact -- "never remove it to resolve a finding"
+    -- although the revision had done exactly the right thing.
+    """
+    r_local, _, r_dom = str(removed or "").casefold().partition("@")
+    d_local, _, d_dom = str(delivered or "").casefold().partition("@")
+    if not r_dom or not d_dom or not r_local or r_local != d_local:
+        return False
+    if len(removed) > 320 or len(delivered) > 320:
+        return False                    # not a valid address (RFC 5321 ceiling)
+    return _edit_distance_at_most(r_dom, d_dom, 2)

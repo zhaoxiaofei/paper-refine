@@ -165,7 +165,7 @@ Each entry is one content type of the venue:
 | `source` | string | where the type (and its numbers) come from — quoted when the profile carries no numbers for it. |
 | `length_limits` | object or `null` | the type's own limits, exactly like the top-level block above. **`null` (or a block with `base: null` for abstract/main_text) means "this profile carries no numbers for this type"**: the stages count the section and name the limit the venue's own content-types table states — they never borrow another type's caps. |
 | `captions` | object or `null` | the type's legend policy; `null`/absent inherits the default type's policy (the legend rule is venue-wide in practice). |
-| `counting` | object or absent | the type's own **main-text counting convention**, same schema as the venue-level block. Absent = the venue-level block; when both are absent the pipeline default applies. A type that counts differently (Nature Biotechnology's Brief Communication counts the abstract, references and figure legends inside its 1,000–1,500-word main text) states it here. |
+| `counting` | object or absent | the type's own **main-text counting convention**, same schema as the venue-level block. Absent = the venue-level block; when both are absent no convention is recorded and every section is counted (never another venue's default). A type that counts differently (Nature Biotechnology's Brief Communication counts the abstract, references and figure legends inside its 1,000–1,500-word main text) states it here. |
 
 Abstract and main-text limits are **per type**. The cover-letter preference, its
 **`total_max`** (an explicitly recorded TOTAL-content cap for the letter —
@@ -186,9 +186,9 @@ captions as well as figure legends (Frontiers quotes "figure and table
 captions"), and it is opt-in: the historical default excludes figure legends
 only. `scripts/count_words.py` (with `--venue-profile`/`--article-type`) and the
 pipeline's code-side M19 scan both read it, so the count an agent takes and the
-count the orchestrator records agree. With no block anywhere the pipeline default
-applies — the Nature Biotechnology Article convention, exactly what the counter
-did before the field existed.
+count the orchestrator records agree. With no block anywhere no convention is
+recorded: every section is counted, and the M19 payload records that as a gap --
+the pipeline never borrows another venue's section list.
 
 Validation is strict and reports **every** problem at once: an unknown id, a
 non-positive `base`, a `relaxation` below 1.0, a lone `base` without its

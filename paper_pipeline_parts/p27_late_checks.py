@@ -670,6 +670,11 @@ def internal_artifact_rows(root: Path, limit: int = 40) -> list:
         if not p.is_file() or p.is_symlink():
             continue
         rel = p.relative_to(root).as_posix()
+        # `limit` bounds the WHOLE result, gap rows included: the size-cap and
+        # unreadable branches used to append without a check, so N damaged files
+        # produced an unbounded report (F106).
+        if len(rows) >= limit:
+            return rows
         if is_evidence_rel(rel):
             continue
         if is_author_to_complete_readme_name(p.name) \

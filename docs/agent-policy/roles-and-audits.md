@@ -62,7 +62,7 @@ role that owns it.
   RE-VALIDATES every planned row against the output, the original inputs and the source hierarchy,
   records `confirmed` / `rejected` with re-runnable evidence, and applies only confirmed items. For
   a revision arm it is a REVISE-class session writing the final pre-integration revised package and
-  its `revised/REPAIR_LEDGER.json`, changelog and manual report; for conform and profile writers it edits only the conformed output or staged store and writes
+  its `revised_postrepair/REPAIR_LEDGER.json` (the accepted package; the pre-repair baseline stays in `revised_prerepair/`), changelog and manual report; for conform and profile writers it edits only the conformed output or staged store and writes
   its `write_quality/repair/LEDGER.json`. It never edits the manuscript for a response writer, the
   source or template for a conformer, or the published venue store. ONE pass only, against the same
   confirmed rows, never re-planned or re-audited by the repairer. Applying the package's

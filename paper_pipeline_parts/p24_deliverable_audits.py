@@ -350,7 +350,9 @@ def _coverage_problems(rows, required_files, rel: str) -> list:
         examined = r.get("examined")
         if isinstance(examined, str) and examined.strip().isdigit():
             examined = int(examined.strip())
-        if not isinstance(examined, int) or examined < 0:
+        # `bool` is a subclass of `int`: `examined: true/false` used to pass as
+        # 1/0 and certify a malformed coverage row (F094).
+        if isinstance(examined, bool) or not isinstance(examined, int) or examined < 0:
             errs.append(f"{rel}: a coverage row's `examined` must be a non-negative "
                         f"integer (got {r.get('examined')!r})")
         if not str(r.get("note") or "").strip():
@@ -1292,6 +1294,22 @@ def response_completed_claim(text):
     return _RESPONSE_COMPLETED_CLAIM_RE.search(str(text or ""))
 
 
+def _planned_path_in_base(sb, rel) -> bool:
+    """True when `rel` resolves to a REGULAR file INSIDE this sandbox's base/.
+
+    `(sb/'base'/rel).is_file()` accepted `sub/../../outside.txt` whenever the
+    resolved host path existed, so a plan could direct edits outside the base
+    package (F058).
+    """
+    base = (Path(sb) / "base").resolve()
+    try:
+        target = (base / str(rel)).resolve()
+        target.relative_to(base)
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return target.is_file()
+
+
 def response_planned_change_paths(letter: str) -> dict:
     """{concern id: [path or None for 'none']} from `**Planned changes:**` lines.
 
@@ -1385,7 +1403,7 @@ def postcheck_response_draft(ctx: Ctx, rec: dict):
                 if not rel:
                     errs.append(f"response draft {cid!r}: a `**Planned changes:**` line does "
                                 f"not name a file:location")
-                elif not (sb / "base" / rel).is_file():
+                elif not _planned_path_in_base(sb, rel):
                     errs.append(f"response draft {cid!r}: the planned change names {rel!r}, "
                                 f"which is not a file in base/")
     data = read_json(sb / JOURNAL_RESPONSE_MAP_REL, revive=False, lenient=True)
@@ -1594,6 +1612,14 @@ def response_audit_artifact_problems(audit, concern_ids, sb: Path) -> list:
                 for key in ("location", "wrong", "correct", "basis"):
                     if not str(d.get(key) or "").strip():
                         errs.append(f"response {cid} defect {i}: `{key}` is empty")
+                # The concern audit routes the same field through
+                # _defect_basis_ok; a one-character `basis` must not discharge
+                # the response audit either (F055).
+                if str(d.get("basis") or "").strip() \
+                        and not _defect_basis_ok(d.get("basis")):
+                    errs.append(f"response {cid} defect {i}: `basis` is filler/"
+                                f"a rubber stamp; name the file/line or the re-runnable "
+                                f"check that establishes the defect")
     errs.extend(_coverage_problems(audit.get("coverage"),
                                    [f for f in ("response/RESPONSE_TO_REVIEWERS.md",
                                                 "response/response_map.json")
@@ -1832,22 +1858,70 @@ def response_repair_ledger_problems(sb: Path, audit, ledger_ids) -> list:
             errs.append(f"response repair row {cid!r}: the audit found a defect and the repair "
                         f"confirmed it; record `corrected` (or reject the audit row)")
         if av == "defective" and verdict == "confirmed" and action == "corrected":
-            # `corrected` must actually apply the AUDITED replacement: a
-            # byte-identical no-op, or an unrelated rewrite, left the defect in
-            # place and still passed the ledger check.
+            # `corrected` must actually apply the AUDITED replacement to THIS
+            # row: merely appending the replacement sentence somewhere in the
+            # letter left the audited wrong claim in place and shipped it
+            # (F011). Bind wrong->correct per field of the row's block/map row.
             _defs = [d for d in ((audit_rows.get(cid) or {}).get("defects") or [])
                      if isinstance(d, dict)]
             _letter = read_text_bounded(sb / "response" / "RESPONSE_TO_REVIEWERS.md") or ""
+            _pre_letter = read_text_bounded(
+                sb / "response_prerepair" / "RESPONSE_TO_REVIEWERS.md") or ""
             _map_meta, _map_rows = _response_map_doc(sb / "response" / "response_map.json")
-            _repaired = _letter + "\n" + "\n".join(
-                str(_v) for _row in _map_rows.values() for _v in _row.values())
+            _pre_meta, _pre_map_rows = _response_map_doc(
+                sb / "response_prerepair" / "response_map.json")
+            _pre_head, _pre_blocks = _response_letter_parts(_pre_letter)
+            _head, _blocks = _response_letter_parts(_letter)
+
+            def _row_fields(block, map_row):
+                fields = {}
+                for m in re.finditer(r"(?m)^\s*\*\*([^*\n]+):\*\*\s*(.*)$",
+                                     str(block or "")):
+                    fields[m.group(1).strip().lower()] = m.group(2)
+                for k, v in (map_row or {}).items():
+                    if isinstance(v, str):
+                        fields["map:" + str(k)] = v
+                return fields
+
+            _before = _row_fields("\n".join(_pre_blocks.get(cid) or []),
+                                  _pre_map_rows.get(cid) or {})
+            _after = _row_fields("\n".join(_blocks.get(cid) or []),
+                                 _map_rows.get(cid) or {})
+            _after_flat = "\n".join(_after.values())
             for _d in _defs:
+                _wrong = str(_d.get("wrong") or "").strip()
                 _correct = str(_d.get("correct") or "").strip()
-                if _correct and _correct not in _repaired:
+                if not _correct:
+                    continue
+                if _wrong and _wrong != _correct:
+                    _applied = any(
+                        _wrong in _before.get(_k, "")
+                        and _correct in _after.get(_k, "")
+                        and _wrong not in _after.get(_k, "")
+                        for _k in set(_before) | set(_after))
+                    if not _applied:
+                        # A restructured block may move the text between fields;
+                        # the row as a whole still has to lose the wrong value.
+                        _applied = (_correct in _after_flat
+                                    and _wrong not in _after_flat)
+                    if not _applied:
+                        if _wrong in _after_flat:
+                            errs.append(
+                                f"response repair row {cid!r}: the audited wrong claim "
+                                f"{_wrong!r} is still present: a no-op or an unrelated "
+                                f"rewrite does not bind the audit")
+                        else:
+                            errs.append(
+                                f"response repair row {cid!r}: the audit's replacement "
+                                f"{_correct!r} is not present in the repaired response "
+                                f"(this row's block/map row): a no-op or an unrelated "
+                                f"rewrite does not bind the audit")
+                        break
+                elif _correct not in _after_flat:
                     errs.append(
                         f"response repair row {cid!r}: the audit's replacement "
-                        f"{_correct!r} is not present in the repaired response: a no-op or "
-                        f"unrelated rewrite does not bind the audit")
+                        f"{_correct!r} is not present in this row's repaired block/map "
+                        f"row: a no-op or an unrelated rewrite does not bind the audit")
                     break
     return errs
 
@@ -2011,11 +2085,42 @@ def postcheck_response_repair(ctx: Ctx, rec: dict):
         warns.append(f"{RESPONSE_REPAIR_LOG_REL} is missing")
     _ledger = read_json(sb / RESPONSE_REPAIR_LEDGER_REL, revive=False, lenient=True) or {}
     _residual = _ledger.get("residual") if isinstance(_ledger, dict) else None
-    if isinstance(_residual, str) and _residual.strip()             and _residual.strip().lower() not in ("none", "empty", "no residual", "n/a"):
-        # The prompt requires a residual for a defect the repair could not fix,
-        # but the postcheck ignored it, so a known unresolved defect shipped (F069).
-        errs.append(f"{RESPONSE_REPAIR_LEDGER_REL} reports an unresolved residual: "
-                    f"{_residual.strip()[:240]}")
+    _has_residual = isinstance(_residual, str) and bool(_residual.strip()) \
+        and _residual.strip().lower() not in ("none", "empty", "no residual", "n/a")
+    if _has_residual:
+        # The prompt REQUIRES the ledger to record a defect the repair could not
+        # fix; turning that honest disclosure into a hard error made the only
+        # passing shape an omission (F056). Record it for the round decision.
+        warns.append(f"{RESPONSE_REPAIR_LEDGER_REL} reports an unresolved residual: "
+                     f"{_residual.strip()[:240]}")
+    else:
+        # The inverse is not silent either: a rejected audit row that leaves a
+        # confirmed defect unrepaired must say so, or the defect vanishes from
+        # the round record.
+        try:
+            _aud = read_json(ctx.sandbox_of(aud_rec) / RESPONSE_AUDIT_JSON_REL,
+                             revive=False, lenient=True) if aud_rec is not None else {}
+            _aud_rows = {str(r.get("id") or ""): r
+                         for r in ((_aud or {}).get("rows") or [])
+                         if isinstance(r, dict)}
+        except OSError:
+            _aud_rows = {}
+        _silent = []
+        for _r in (_ledger.get("rows") or []) if isinstance(_ledger, dict) else []:
+            if not isinstance(_r, dict):
+                continue
+            _rid = str(_r.get("id") or "")
+            _row_audit = _aud_rows.get(_rid) or {}
+            if str(_r.get("verdict") or "").strip() == "rejected" \
+                    and str(_r.get("action") or "").strip() != "corrected" \
+                    and str(_row_audit.get("verdict") or "").strip() == "defective":
+                _silent.append(_rid)
+        if _silent:
+            warns.append(
+                f"{RESPONSE_REPAIR_LEDGER_REL} rejects {len(_silent)} audit row(s) that "
+                f"found a defect but records no `residual`: "
+                f"{', '.join(_silent[:6])} -- the round decision cannot see an "
+                f"unrepaired defect nobody recorded")
     errs.extend(input_mismatches(ctx, rec))
     return (not errs), errs, warns, None
 
@@ -2155,3 +2260,330 @@ STRUCTURED_OUTPUT_ROOTS.update({
     "response_audit": (RESPONSE_AUDIT_DIRNAME,),
     "response_repair": (RESPONSE_REPAIR_DIRNAME,),
 })
+
+
+# ---- Shared ctx-free response pre-flight (moved from p07 to keep it under the
+# 10,000-line limit); p27 calls it, p07's postcheck shares the rules. ----
+def response_local_problems(sb: Path, target: Path = None,
+                            submit_code: bool = None) -> list:
+    """The ctx-free half of `postcheck_response`, shared with the pre-flight.
+
+    These are the detectors that need only the sandbox: the letter's per-concern
+    `## <id>` block, the `**Comment:**` presence, the map's status/response
+    contract, and the letter's `**Changes:**` binding to map entries whose files
+    exist in the package. The postcheck adds the concern ledger's verbatim quote,
+    the already-addressed rule and the before/after span check, which need the
+    concern run's state (F184).
+
+    The ctx-free rules below are SHARED with the postcheck (F057): a
+    status:'addressed' row that cites no change, or a change into code/, an
+    evidence area, bookkeeping or a README, used to pass the pre-flight and then
+    fail the postcheck. `submit_code` defaults to the recorded pipeline setting
+    read from the root beside `runs/` (the documented legacy default is off).
+    """
+    errs = []
+    if submit_code is None:
+        try:
+            _root = sb.parent.parent if sb.parent.name == "runs" else sb.parent
+            _cfg = read_json(_root / "pipeline_config.json", revive=False,
+                             lenient=True)
+            submit_code = bool((_cfg or {}).get("submit_code"))
+        except Exception:                                            # noqa: BLE001
+            submit_code = False
+    md = sb / JOURNAL_RESPONSE_MD_REL
+    letter = ""
+    if not md.is_file():
+        errs.append(f"{JOURNAL_RESPONSE_MD_REL} is missing: the response to reviewers is "
+                    f"the deliverable of this mode")
+    else:
+        letter = read_text_bounded(md)
+        if letter is None:
+            errs.append(f"{JOURNAL_RESPONSE_MD_REL} could not be read (it is a symlink/"
+                        f"non-regular file or over the byte budget)")
+            letter = ""
+        elif not letter.strip():
+            errs.append(f"{JOURNAL_RESPONSE_MD_REL} is EMPTY: the response to reviewers "
+                        f"must carry one block per concern")
+    data = read_json(sb / JOURNAL_RESPONSE_MAP_REL, revive=False, lenient=True)
+    if not isinstance(data, dict):
+        errs.append(f"{JOURNAL_RESPONSE_MAP_REL} is missing/unparsable (the letter's "
+                    f"machine-readable map)")
+        return errs
+    rows = [x for x in (data.get("rows") or []) if isinstance(x, dict)]
+    target = Path(target) if target is not None else sb / "target"
+    try:
+        _decl = declared_submission_set(target)
+        declared = set(_decl.get("files") or ()) if _decl.get("declared") else set()
+    except Exception:                                                # noqa: BLE001
+        declared = set()
+    comment_quotes = response_comment_quotes(letter)
+    answers = response_answers(letter)
+    letter_changes = response_letter_change_paths(letter)
+    for row in rows:
+        cid = str(row.get("id") or "")
+        status = str(row.get("status") or "").strip()
+        response = str(row.get("response") or "").strip()
+        if status not in ("addressed", "partially-addressed", "already-addressed", "planned",
+                          "not-applicable"):
+            errs.append(f"response row {cid!r}: status {status!r} is not one of addressed/"
+                        f"partially-addressed/already-addressed/planned/not-applicable")
+        if not response:
+            errs.append(f"response row {cid!r}: the response sentence is empty")
+        if cid and letter.strip():
+            mentions = response_heading_occurrences(cid, letter)
+            if not mentions:
+                errs.append(f"response letter does not carry a `## {cid}` block")
+            elif mentions > 1:
+                errs.append(f"response letter carries {mentions} `## {cid}` headings: "
+                            f"exactly one block per concern is required")
+        if cid and letter.strip() and not comment_quotes.get(cid):
+            errs.append(f"response {cid!r}: no **Comment:** line carries the reviewer's "
+                        f"verbatim quotation")
+        if cid and letter.strip() and not answers.get(cid):
+            errs.append(f"response {cid!r}: the block carries no non-empty **Response:** "
+                        f"line answering the concern; every block must say what the authors "
+                        f"did, or why they did not")
+        changes = [c for c in (row.get("changes") or []) if isinstance(c, dict)]
+        new_data = [str(x) for x in (row.get("new_data") or []) if str(x).strip()]
+        map_paths = {str(c.get("file") or "").strip() for c in changes
+                     if str(c.get("file") or "").strip()} | set(new_data)
+        for lp in letter_changes.get(cid) or []:
+            if lp not in map_paths:
+                errs.append(
+                    f"response {cid!r}: the letter's `**Changes:**` line cites {lp!r}, "
+                    f"but {JOURNAL_RESPONSE_MAP_REL} records no change or new-data file "
+                    f"with that path for this concern")
+        if status in ("planned", "not-applicable", "already-addressed") \
+                and (changes or new_data):
+            errs.append(f"response row {cid!r}: status {status!r} must not list completed "
+                        f"changes/new data")
+        if status in ("addressed", "partially-addressed") and not changes and not new_data:
+            # Parity with postcheck_response: a claimed repair must cite one
+            # (F057).
+            errs.append(f"response row {cid!r}: status {status!r} claims work done but cites "
+                        f"no change and no new data file")
+        if status == "planned" and (letter_changes.get(cid) or []):
+            errs.append(f"response {cid!r}: the letter lists completed `**Changes:**` although "
+                        f"the row status is 'planned' (a planned answer claims nothing done)")
+        for c in changes:
+            f = str(c.get("file") or "").strip()
+            operation = str(c.get("operation") or "edit").strip().lower()
+            if operation not in ("edit", "remove"):
+                errs.append(f"response row {cid!r}: change operation {operation!r} is not "
+                            f"`edit` or `remove`")
+            if not f:
+                errs.append(f"response row {cid!r}: a change entry names no file")
+            elif not submit_code and is_code_rel(f):
+                errs.append(f"response row {cid!r}: change file {f!r} points into {CODE_DIR}/, "
+                            f"which is never submitted: cite a submission document, or describe "
+                            f"the code change in the response text instead")
+            elif (is_evidence_rel(f) or _is_aux_doc(Path(f).name)
+                  or is_bookkeeping_name(Path(f).name)
+                  or "work" in Path(f).parts[:-1]):
+                errs.append(f"response row {cid!r}: change file {f!r} is not a submission "
+                            f"document (bookkeeping/auxiliary/evidence files never ship)")
+            elif is_non_submitted_readme_name(Path(f).name):
+                errs.append(f"response row {cid!r}: change file {f!r} is a README*.md/"
+                            f"README*.txt file, which is never submitted: cite a submission "
+                            f"document")
+            elif Path(f).is_absolute() or ".." in Path(f).parts:
+                errs.append(f"response row {cid!r}: change file {f!r} is not a "
+                            f"package-relative path")
+            elif operation == "remove":
+                if (target / f).is_file():
+                    errs.append(f"response row {cid!r}: change {f!r} is recorded as "
+                                f"`remove`, but the package still carries it")
+            elif not (target / f).is_file():
+                errs.append(f"response row {cid!r}: change file {f!r} does not exist in the "
+                            f"package -- the letter must not cite a file the revision does not "
+                            f"carry")
+            elif declared and f not in declared:
+                errs.append(f"response row {cid!r}: change file {f!r} is not in the package's "
+                            f"DECLARED submitted set")
+        for f in new_data:
+            if not submit_code and is_code_rel(f):
+                errs.append(f"response row {cid!r}: new-data file {f!r} points into "
+                            f"{CODE_DIR}/, which is never submitted: cite a submission "
+                            f"document")
+            elif is_evidence_rel(f) or is_bookkeeping_name(Path(f).name) \
+                    or "work" in Path(f).parts[:-1]:
+                errs.append(f"response row {cid!r}: new-data file {f!r} is not a submission "
+                            f"document (bookkeeping/evidence files never ship)")
+            elif is_non_submitted_readme_name(Path(f).name):
+                errs.append(f"response row {cid!r}: new-data file {f!r} is a README*.md/"
+                            f"README*.txt file, which is never submitted")
+            elif Path(f).is_absolute() or ".." in Path(f).parts:
+                errs.append(f"response row {cid!r}: new-data file {f!r} is not a "
+                            f"package-relative path")
+            elif not (target / f).is_file():
+                errs.append(f"response row {cid!r}: new-data file {f!r} does not exist in "
+                            f"the package")
+            elif declared and f not in declared:
+                errs.append(f"response row {cid!r}: new-data file {f!r} is not in the "
+                            f"package's DECLARED submitted set")
+    return errs
+
+
+# ---- PKG-15 pooled-table scan (moved from p12 to keep it under 10,000 lines) ----
+def scan_pooled_table_mismatches(root: Path, limit: int = 24) -> list:
+    """PKG-15: a pooled statistics table computed on fewer units than it claims."""
+    root = Path(root)
+    rows = []
+    gaps = []
+    for p in sorted(_iter_tree_files(root)):
+        if not p.is_file() or p.suffix.lower() != ".tsv":
+            continue
+        # Select by the table's own name/header semantics, not a CopyNumBench
+        # token: `stats_pooled.tsv` is the same deposited table (F051). The
+        # `*units*` sibling is the comparison SOURCE, not a pooled subject.
+        if "pooled" not in p.name.lower() or "units" in p.name.lower():
+            continue
+        # Only the POOLED section is comparable with the pooled units table: a
+        # per-panel table (e.g. `..._mcb_perpanel.tsv`) legitimately tests that
+        # panel's own units, so comparing it with the pooled set would flag a
+        # correct table.
+        if "pooled" not in p.name.lower():
+            continue
+        header, body = _read_delimited_table(p, gaps=gaps)
+        if not header:
+            continue
+        # A capitalised export (`Method`/`N_units`/`Mean`) is the same table:
+        # the exact-lowercase membership test skipped it with no gap (F094).
+        bare = [h.strip().lower() for h in header]
+        if not {"method", "n_units", "mean"}.issubset(bare):
+            # It is a `*mcb*pooled*.tsv` this check cannot read: record the
+            # unexamined input instead of reporting the pooled section clean.
+            gaps.append(f"{p.relative_to(root).as_posix()}: header lacks "
+                        f"method/n_units/mean ({', '.join(str(h).strip() for h in header[:8])})")
+            continue
+        header = bare
+        mi, ni, avi = header.index("method"), header.index("n_units"), header.index("mean")
+        units = {}
+        table_tokens = set(re.findall(
+            r"[a-z0-9]+", re.sub(r"\.tsv$", "", p.name.lower())))
+
+        def units_match(q: Path) -> tuple:
+            q_tokens = set(re.findall(
+                r"[a-z0-9]+", re.sub(r"\.tsv$", "", q.name.lower())))
+            return (
+                ("pooled" in q_tokens) == ("pooled" in table_tokens),
+                len(table_tokens & q_tokens),
+                -len(q.name),
+            )
+
+        candidates = sorted((q for q in p.parent.glob("*units*.tsv") if q != p),
+                            key=units_match, reverse=True)
+        for q in candidates:
+            units = _pooled_units_by_method(q, gaps=gaps)
+            if units:
+                units_file = q
+                break
+        if not units:
+            # The sibling units table(s) exist but none yielded a usable method
+            # (no method/value column, unreadable, or every row malformed): the
+            # comparison never ran, so name it -- unless `_pooled_units_by_method`
+            # already recorded the specific unusable row (F030/F034).
+            if candidates and not any(q.name in g for q in candidates for g in gaps):
+                gaps.append(f"{p.relative_to(root).as_posix()}: no sibling *units*.tsv "
+                            f"carried the per-method or per-unit shape (checked "
+                            f"{', '.join(q.name for q in candidates[:3])})")
+            continue
+        caption = ""
+        caption_files = [p.with_suffix(ext) for ext in (".tex", ".ltx", ".md")]
+        # The generated .tex of a deposited table often carries a longer stem
+        # (`bench-results-...ploidy-plots.pooled.stats.mcb.tex`); take the
+        # directory's pooled MCB source when the same-stem file is absent.
+        if not any(c.is_file() for c in caption_files):
+            # The generated .tex may sit one level up (the copy that ships the
+            # table) as well as beside the table -- but only INSIDE the package
+            # root: p.parent.parent of a root-level table is the run directory,
+            # and an unrelated .tex there must never become this table's caption
+            # (F229).
+            _root_r = root.resolve()
+            for d in (p.parent, p.parent.parent):
+                try:
+                    d.resolve().relative_to(_root_r)
+                except (OSError, ValueError):
+                    continue
+                caption_files = [q for q in sorted(d.glob("*.tex"))
+                                 if "pooled" in q.name.lower()][:1]
+                if caption_files:
+                    break
+        for ext in (".tex", ".ltx", ".md"):
+            cq = p.with_suffix(ext)
+            if not cq.is_file():
+                # The fallback list only helps the .tex branch, and an entry
+                # that does not exist must not shadow the .ltx/.md file that
+                # DOES: selecting it made the read fail and broke the loop
+                # before the real caption was reached.
+                if ext != ".tex":
+                    continue
+                cq = next((c for c in caption_files if c.is_file()), None)
+                if cq is None:
+                    continue
+            try:
+                caption = _pooled_table_caption(cq)
+            except OSError:
+                continue
+            break
+        for r in body:
+            if len(r) <= max(mi, ni, avi):
+                # A truncated row was dropped silently, so a pooled table whose
+                # only rows are short came back as an empty list -- which reads
+                # as "PKG-15 ran and found nothing" (F03). Name the unexamined
+                # row instead.
+                gaps.append(f"{p.relative_to(root).as_posix()}: a row has no "
+                            f"method/n_units/mean cell ({len(r)} column(s)); it was "
+                            f"NOT compared")
+                continue
+            method = str(r[mi]).strip()
+            if method not in units:
+                # The units table named this method but its row was unusable
+                # (malformed/zero n_units or value); `_pooled_units_by_method`
+                # already recorded the gap, so never report the table clean
+                # silently (F034).
+                if not any(method in _g and "NOT compared" in _g for _g in gaps):
+                    gaps.append(f"{p.relative_to(root).as_posix()}: method {method!r} was "
+                                f"NOT compared because its sibling units row is unusable")
+                continue
+            try:
+                # Typographic minus (U+2212) is a legal minus in an exported
+                # table: normalising it keeps the row comparable instead of
+                # dropping it silently (F13).
+                n_table = _pkg15_count_cell(r[ni])
+                mean_table = float(str(r[avi]).strip().replace("\u2212", "-"))
+            except ValueError:
+                # Same rule as the units table above: an unreadable n/mean on
+                # the POOLED side is a named coverage gap, never a clean scan
+                # (F03).
+                gaps.append(f"{p.relative_to(root).as_posix()}: method {method!r} was "
+                            f"NOT compared: its n_units {str(r[ni]).strip()!r} or mean "
+                            f"{str(r[avi]).strip()!r} is not numeric")
+                continue
+            n_units, mean_units = units[method]
+            if n_table >= n_units and abs(mean_table - mean_units) <= max(
+                    0.01, 0.005 * abs(mean_units)):
+                continue
+            cap_quote = ""
+            if caption:
+                parts = [s.strip() for s in re.split(r"(?<=[.;])\s+", caption) if s.strip()]
+                pool_parts = [s for s in parts if re.search(r"(?i)\bpool", s)]
+                cap_quote = " ".join(pool_parts or parts[:2])[:240]
+            rows.append({
+                "rule": "PKG-15", "severity": "high", "fix": "manual",
+                "file": p.relative_to(root).as_posix(), "line": 1, "reference": method,
+                "detail": (f"this table reports n = {n_table} and mean = {mean_table:g} for "
+                           f"{method!r}, while its sibling {units_file.name} carries {n_units} "
+                           f"pooled units for that method (mean {mean_units:g})"
+                           + (f". Its caption says: \"{cap_quote}\"" if cap_quote else "")
+                           + ". A 'pooled' section that uses fewer units than the pooled set "
+                           f"changes the means and the ranking. If the reduction is the intended "
+                           f"complete-block restriction (a test that needs every method on every "
+                           f"unit), the caption and the mean column must SAY so and name the "
+                           f"units they use; otherwise the table is computed on the wrong "
+                           f"sample set. Two deposited surfaces of one analysis cannot describe "
+                           f"different populations under the same word"),
+            })
+            if len(rows) >= limit:
+                return _with_table_gaps(rows, gaps, "PKG-15", limit)
+    return _with_table_gaps(rows, gaps, "PKG-15", limit)

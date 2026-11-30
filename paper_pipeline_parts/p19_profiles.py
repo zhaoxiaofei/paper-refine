@@ -227,6 +227,18 @@ GUIDED_REVIEW_GAP = (
     "review's independent, generic pass is the only discovery source of this "
     "round; its coverage.md states what it actually examined.")
 
+#: The named gap for the supported `--no-guided-review --no-cold-start-review`
+#: configuration, where NO review source runs at all. The GUIDED_REVIEW_GAP
+#: text above would falsely claim the cold-start review produced the round's
+#: findings (F078).
+BOTH_REVIEWS_OFF_GAP = (
+    "no review source ran this round (`--no-guided-review` and "
+    "`--no-cold-start-review`): neither the guided general checklist pass "
+    "(M1-M36/J1-J5 and the D0-D5 discovery round) nor the cold-start review's "
+    "independent discovery pass was performed, so every review-owned class is "
+    "UNREVIEWED here. Only rewrite and integration candidates compete, and the "
+    "round is a recorded NAMED GAP that is never reported clean.")
+
 GUIDED_REVIEW_OFF_NOTE = """=== THIS ROUND HAS NO GUIDED REVIEW (operator policy) ===
 
 `--no-guided-review` was set at setup: the round's general checklist pass
@@ -263,7 +275,10 @@ def execution_profile_of(ctx) -> str:
     profile, which is what `high` means.
     """
     raw = str((getattr(ctx, "cfg", None) or {}).get("execution_profile") or "").strip().lower()
-    return raw if raw in (PROFILE_HIGH, PROFILE_MEDIUM) else PROFILE_HIGH
+    if raw and raw not in (PROFILE_HIGH, PROFILE_MEDIUM):
+        die(f"pipeline_config.json records execution_profile {raw!r}, which is not one of "
+            f"{PROFILE_HIGH}, {PROFILE_MEDIUM}. Fix it with `set-execution-profile <mode>`.")
+    return raw or PROFILE_HIGH
 
 
 def guided_review_of(ctx) -> str:
@@ -275,7 +290,10 @@ def guided_review_of(ctx) -> str:
     """
     raw = str((getattr(ctx, "cfg", None) or {}).get("guided_review")
               or "").strip().lower()
-    return raw if raw in ("on", "off") else "on"
+    if raw and raw not in ("on", "off"):
+        die(f"pipeline_config.json records guided_review {raw!r}, which is not one of "
+            f"on, off.")
+    return raw or "on"
 
 
 def guided_review_enabled(ctx) -> bool:

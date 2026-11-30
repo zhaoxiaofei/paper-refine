@@ -250,9 +250,6 @@ serveStdio(() => {
       // revised files that share a basename derive the same redline path, and
       // two concurrent calls for the same input pair must still serialize.
       const key = inFlightKey(realOriginal, realRevised, spawnOutput);
-      // See the converter: only a destination that did not exist before the
-      // child ran may be removed as its stray write (F046/F010).
-      const strayAbsentBeforeRun = !(spawnOutput && existsSync(spawnOutput));
       const previous = inFlight.get(key) ?? Promise.resolve();
       const next = previous.catch(() => {}).then(run);
       inFlight.set(key, next);
@@ -275,14 +272,13 @@ serveStdio(() => {
             if (strayRemovalAllowed(spawnOutput, ALLOWED_ROOTS)
                 && lstatSync(spawnOutput).isSymbolicLink()) {
               unlinkSync(spawnOutput);
-            } else if (strayRemovalAllowed(spawnOutput, ALLOWED_ROOTS)
-                       || (strayAbsentBeforeRun && lstatSync(spawnOutput).isFile())) {
-              // The child wrote this stray file during THIS call; removing a
-              // regular stray path is cleanup. A symlink is unlinked above so
-              // its outside TARGET is never deleted (F022). The parent must
-              // still resolve inside the roots: when a directory component was
-              // swapped for an outside symlink, the final component is a
-              // regular OUTSIDE file and rmSync would destroy it (F010).
+            } else if (strayRemovalAllowed(spawnOutput, ALLOWED_ROOTS)) {
+              // Only a regular file whose parent still resolves inside the
+              // roots may be removed (F010). Never delete a regular file that
+              // now resolves outside them: a swapped directory component makes
+              // a PRE-EXISTING outside file look like the child's stray write,
+              // and no before-run lexical snapshot can tell the two apart
+              // (F009). Leave it untouched and report the refusal.
               rmSync(spawnOutput, { force: true });
             }
           } catch { /* already gone */ }

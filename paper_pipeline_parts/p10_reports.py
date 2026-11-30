@@ -515,15 +515,19 @@ def named_gaps(ctx: Ctx) -> list:
     return gaps
 
 
-def revision_verify_warnings(ctx: Ctx) -> list:
+def revision_verify_warnings(ctx: Ctx, round_no=None) -> list:
     """Unresolved post-repair verification reasons, for the AUTHOR to fix.
 
     The linear chain never loops back: these are warnings, not a failed
-    attempt, and they must reach the person who can act on them.
+    attempt, and they must reach the person who can act on them. `round_no`
+    restricts the report to the DECIDED round: a superseded round's warning is
+    not a warning on the final package (F130).
     """
     out = []
     for rec in ctx.runs():
         if rec.get("kind") != "repair_verify":
+            continue
+        if round_no is not None and int(rec.get("round") or 0) != int(round_no):
             continue
         for w in (rec.get("repair_verify") or {}).get("warnings") or []:
             out.append(f"{rec.get('id')}: {w}")

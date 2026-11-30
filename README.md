@@ -100,8 +100,9 @@ python paper_pipeline.py setup --source /path/to/non_revised --root ./paper_roun
         --revision-mode transfer --journal "Frontiers in Immunology"
 #    diagnostics: the default --fail-tier CRITICAL is always-continue and the
 #    recovery report is <root>/RECOVERY.md; this lower threshold stops on an
-#    ERROR after preserving its recovery record:
-python paper_pipeline.py run --root ./paper_rounds --fail-tier error
+#    ERROR after preserving its recovery record (the comparison is strict:
+#    --fail-tier error itself would stop only on CRITICAL):
+python paper_pipeline.py run --root ./paper_rounds --fail-tier warning
 #    ... or start a NEW submission: conform to the venue's template (or its
 #    guidelines -> academic convention) before round 1, with no feedback:
 python paper_pipeline.py setup --source /path/to/non_revised --root ./paper_rounds \
@@ -357,7 +358,7 @@ evidence pack.
 | 1 | a run failed / the process hit an error |
 | 2 | nothing to decide yet, or a usage error |
 | 3 | a round is incomplete (progress saved; resume with `run`); with `--tolerate-fail` a stage that exhausted its retries and had a usable trial is a `TOLERATED_FAIL` warning and `run` exits 0 instead |
-| 4 | a valid stopping point that is not a certified answer: `decide --require-complete` on a provisional decision, or `redline` with failed renders (when a tool was used) |
+| 4 | a valid stopping point that is not a certified answer: `decide --require-complete` on a provisional decision, `redline` with failed renders (when a tool was used), or `track` asked for versions that were never materialized |
 | 5 | `decide` found integrity problems, (with `--format-gate`) high-severity formatting problems, or (with `--require-ready`) package-level readiness findings |
 | 6 | a diagnostic was strictly above the configured `--fail-tier`; the recovery record and any available outputs were preserved before the deliberate stop |
 
@@ -1155,8 +1156,8 @@ boxes.
 | `review_audit` | `r<r>_review_audit` | **on by default** (`setup --review-audit off` / `--no-review-audit` disables; `--audit`/`--no-audit` remain aliases, and pre-rename `r<r>_audit` records are still read): an INDEPENDENT REVIEW AUDITOR between the reviewer and the revisers — it disposes every frozen finding (confirm, or drop WITH evidence), attacks the reviewer's boilerplate `OK` closures without filing new findings (an observation goes to `audit/UNRESOLVED.md`), and hands the AUDITED list to the revision arms |
 | `revise` | `r<r>_a2…a{1+N}` | reviewed-and-revised versions that consume the frozen review (or the audited list, when the auditor ran). **After its postcheck**, an independent REVISION AUDITOR writes `revision_audit/REPAIR_PLAN.json` (no edits), and a non-empty plan runs ONE bounded-repair session that re-validates and applies only confirmed rows, records `revised/REPAIR_LEDGER.json`, and re-passes the revise postcheck (scheduled by default in general and concern-scoped major/minor revisions) |
 | `integrate` | `r<r>_i1…iK` | "merge from the other versions": every pool member SELECTED by the round's `--integrators` mask reworked with the WHOLE pool as donors (the default mask 0xFFFFFFFF selects all K = 1+M+N members). It reconciles every frozen X-* id in its difference ledger — a dropped id is accounted for, never applied |
-| `revision_audit` | `r<r>_a<k>_audit` | (linear chain) the independent audit of revise arm `a<k>`; own sandbox, optional |
-| `revision_repair` | `r<r>_a<k>r_repair` | (linear chain) the one bounded repair; produces the repaired candidate `a<k>r` in `revised_postrepair/`, re-tokenized to the post-repair content token; optional |
+| `revision_audit` | `r<r>_a<k>_audit` | (linear chain) the independent audit of revise arm `a<k>`; own sandbox; **not optional** — an audit that exhausts its attempts leaves the round `failed_hard` (only `repair_verify` may be skipped) |
+| `revision_repair` | `r<r>_a<k>r_repair` | (linear chain) the one bounded repair; produces the repaired candidate `a<k>r` in `revised_postrepair/`, re-tokenized to the post-repair content token; **not optional** — a repair that exhausts its attempts leaves the round `failed_hard` |
 | `repair_verify` | `r<r>_a<k>r_verify` | (linear chain) the plan-scoped verification of `a<k>r`; its findings are AUTHOR WARNINGS (`reports/REVISION_VERIFY_WARNINGS.md`), never a loopback; optional |
 | `judge` | `judge_t…_j…` | blind pairwise panels over the round's field (the id is an opaque token: it carries no round and no arm) |
 | `concerns` | `r<r>_concerns` | (major/minor) the scoped reconciliation: one session writes the concern ledger and the only `JF` finding list the revise arm consumes. It sees HUMAN feedback only |
@@ -2457,8 +2458,9 @@ completed independent verification reports unresolved items as author warnings. 
 a failed required gate blocks the affected output. A skipped optional chain step leaves
 other eligible candidates available.
 
-The revision chain retains `revision_audit/REPAIR_PLAN.json` and
-`revised/REPAIR_LEDGER.json`. Major/minor revisions now run this chain against
+The revision chain retains `revision_audit/REPAIR_PLAN.json` and, for the
+accepted package, `revised_postrepair/REPAIR_LEDGER.json` (the pre-repair
+baseline stays in `revised_prerepair/`). Major/minor revisions now run this chain against
 the admitted concerns and regressions caused by their edits; they still have
 no general review or competitive judge panel. The generic writer gate records its
 audit and any applicable repair and verification sessions under `write_quality/`, with
@@ -2679,7 +2681,7 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 | audit | 91 KB | 48 KB | 47% |
 | revise | 124 KB | 69 KB | 44% |
 | integrate | 114 KB | 61 KB | 46% |
-| rewrite | 106 KB | 62 KB | 41% |
+| rewrite | 105 KB | 61 KB | 42% |
 | judge | 105 KB | 74 KB | 29% |
 | revision_audit | 42 KB | 20 KB | 53% |
 | revision_repair | 43 KB | 17 KB | 60% |
@@ -2752,12 +2754,15 @@ is still corrected to it, as the e-mail rule says), a date, a consent/funding
 statement, or a fact the package does not state.
 
 The rule travels in the shared content-edit policy block, so every editing
-stage applies it: the revision, the rewrite, the integration and the bounded
-repair. The revision audit receives the block but not the editing rule -- an
-audit does not edit; it reports a deferral and states the correction the repair
-session must apply. `--no-prefer-repair-over-manual` restores the historical
-behaviour: a resolved finding the session could not repair is recorded
-`manual-required` and the unit is left unchanged.
+stage applies it: the revision, the integration and the bounded repair. The
+rewrite is a candidate producer, not the correction surface (rule 1 of
+`docs/agent-policy/roles-and-audits.md`): it consumes no findings, so its prompt
+does not receive the repair-in-place rule. The revision audit receives the block
+but not the editing rule -- an audit does not edit; it reports a deferral and
+states the correction the repair session must apply.
+`--no-prefer-repair-over-manual` restores the historical behaviour: a resolved
+finding the session could not repair is recorded `manual-required` and the unit
+is left unchanged.
 
 ### Match rewrites by content retention (`--match-rewrites-by-content-retention`)
 
@@ -3961,7 +3966,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 325 suites (a few
+any failure. They are independent, so run them in parallel — 327 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

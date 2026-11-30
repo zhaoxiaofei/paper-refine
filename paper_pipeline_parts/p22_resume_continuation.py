@@ -402,6 +402,12 @@ AUDIT_COVERAGE_DISPOSITION_RE = re.compile(
     r".*?\b" + _AUDIT_REDERIVATION_VERB + r"\b.*$)")
 
 
+_AUDIT_WITHOUT_VERB_RE = re.compile(
+    r"(?i)\b(?:re-?derived|confirmed|checked|verified|review(?:ed)?)\b"
+    r"[^.;\n]{0,40}?\b(?:without|rather\s+than|instead\s+of)\b"
+    r"[^.;\n]{0,20}?\b(?:check|verif|review|deriv|inspect)\w*")
+
+
 def _audit_negated_verb(text: str) -> bool:
     """Whether a negation governs the re-derivation verb in `text`.
 
@@ -415,7 +421,11 @@ def _audit_negated_verb(text: str) -> bool:
     """
     probe = re.sub(r"n['\u2019]t\b", " not", str(text or ""), flags=re.I)
     probe = re.sub(r"[,;:\u2014\u2013]", " ", probe)
-    return bool(_AUDIT_NEGATED_VERB_COMPILED.search(probe))
+    if _AUDIT_NEGATED_VERB_COMPILED.search(probe):
+        return True
+    # "confirmed WITHOUT checking" puts the verb first: the negation-before-
+    # verb pattern cannot see it (F026).
+    return bool(_AUDIT_WITHOUT_VERB_RE.search(probe))
 
 
 def _audit_rederivation_named(text: str) -> bool:
@@ -564,3 +574,301 @@ def _audit_disposition_ok(value) -> bool:
         # must still be REFUSED (F06).
         return False
     return True              # the gate regex matched some other accepted shape
+
+
+# ---- Audit artifact gate (moved from p06 to keep it under 10,000 lines) ----
+def _audit_drop_locator_problem(fid: str, evid: str, base_dir) -> str:
+    """Why a short `file:line` drop evidence does not resolve, or "".
+
+    `base_dir=None` preserves the pure-function contract used by callers that
+    have no sandbox; the authoritative postcheck passes base/ and resolves it.
+    """
+    if base_dir is None:
+        return ""
+    _m = re.fullmatch(r"([\w./\-]+):(\d+)(?:-(\d+))?", str(evid or "").strip())
+    if _m is None:
+        return ""
+    rel = _m.group(1)
+    if rel.startswith("base/"):
+        rel = rel[5:]
+    # The locator must stay inside the base the audit examined: `../outside.md`
+    # and an absolute path name readable host files that are not the base, so a
+    # fabricated location could satisfy the gate (F089).
+    if Path(rel).is_absolute() or ".." in Path(rel).parts:
+        return f"{fid}: the locator {evid!r} escapes base/"
+    base_real = Path(base_dir).resolve()
+    try:
+        target = (base_real / rel).resolve()
+        target.relative_to(base_real)
+    except (OSError, RuntimeError, ValueError):
+        return f"{fid}: the locator {evid!r} resolves outside base/"
+    start, end = int(_m.group(2)), int(_m.group(3) or _m.group(2))
+    if not target.is_file():
+        return f"{fid}: the locator {evid!r} names no file in base/"
+    text = read_text_bounded(target)
+    line_count = len(text.splitlines()) if text is not None else 0
+    if text is None:
+        return f"{fid}: the locator {evid!r} names an unreadable/oversize file in base/"
+    if start < 1 or end < start or end > line_count:
+        return (f"{fid}: the locator {evid!r} is outside base/{rel} "
+                f"({line_count} line(s))")
+    return ""
+
+
+def audit_drop_locator_problems(audit, base_dir) -> list:
+    out = []
+    if not isinstance(audit, dict):
+        # A JSON LIST at audit/audit.json is reported by audit_artifact_problems
+        # as "does not parse as a JSON object"; this reader must not then crash
+        # the whole postcheck with an AttributeError (F093).
+        return out
+    for row in (audit or {}).get("dispositions") or []:
+        # The verdict is normalized exactly as audit_artifact_problems does:
+        # `Drop`/`DROP` are the same disposition, and the old exact-lowercase
+        # test let them bypass the base-locator proof (F029).
+        if isinstance(row, dict) and str(row.get("verdict") or "").strip().lower() == "drop":
+            problem = _audit_drop_locator_problem(
+                str(row.get("id") or ""), str(row.get("evidence") or ""), base_dir)
+            if problem:
+                out.append(problem + "; a drop's evidence must resolve against the base "
+                                  "the audit examined")
+    return out
+
+
+# A drop whose REASON is only dissent has not refuted the finding: the review
+# prompt names "I disagree" as the canonical non-answer. A dissent that also
+# names a re-derivable basis (a quote, a file:line, a because/since clause) is a
+# real refutation and stays accepted.
+_AUDIT_DISSENT_RE = re.compile(
+    r"(?i)\b(?:i\s+(?:do\s+not\s+|don['\u2019]t\s+)?disagree|"
+    r"disagree(?:s|d)?\s+with|not\s+convincing|i\s+think\s+(?:it|this|the\s+\w+)\s+is\s+"
+    r"(?:wrong|incorrect|invalid)|(?:the\s+)?(?:finding|claim|concern)\s+is\s+"
+    r"(?:wrong|incorrect|invalid))\b")
+
+
+def _audit_dissent_only(reason: str) -> bool:
+    """True for a reason that is only disagreement, with no re-derivable basis."""
+    text = str(reason or "")
+    if not _AUDIT_DISSENT_RE.search(text):
+        return False
+    return not (re.search(r"[`\"\u2018\u2019\u201c\u201d']", text)
+                or re.search(r"[\w./\-]+:\d+", text)
+                or re.search(r"(?i)\b(?:because|since|as\s+shown|the\s+text|line\s+\d+)", text))
+
+
+def _audit_text_is_thin(text: str) -> bool:
+    """True for a one-character/placeholder explanation cell (F025)."""
+    raw = str(text or "").strip()
+    if len(re.findall(r"[A-Za-z0-9]", raw)) < 3:
+        return True
+    return _reason_is_generic_filler(raw) or _nowork_token_is_reason(raw)
+
+
+
+def audit_artifact_problems(audit, frozen_ids, expected_round=None, base_dir=None) -> list:
+    """Every problem that makes an `audit/audit.json` unusable (pure, testable).
+
+    The contract is deliberately about DISPOSITIONS, not opinions: every frozen
+    id appears exactly once as confirm/drop, a drop carries a reason AND
+    evidence (so a human can re-open it), and an added finding has the same
+    shape as a review finding.  A drop that says "cannot tell" is not allowed:
+    an undecidable finding must be confirmed, because dropping it would hide it
+    from the reviser.
+    """
+    problems = []
+    if not isinstance(audit, dict):
+        return ["audit/audit.json does not parse as a JSON object"]
+    frozen = [str(i).strip() for i in (frozen_ids or []) if str(i).strip()]
+    disp = audit.get("dispositions")
+    if not isinstance(disp, list):
+        problems.append("audit/audit.json has no 'dispositions' list "
+                        "(one row per frozen finding id: confirm or drop)")
+        disp = []
+    seen = {}
+    drop_evidence = {}
+    for i, row in enumerate(disp):
+        if not isinstance(row, dict):
+            problems.append(f"dispositions[{i}] is not an object")
+            continue
+        fid = str(row.get("id") or "").strip()
+        verdict = str(row.get("verdict") or "").strip().lower()
+        reason = str(row.get("reason") or "").strip()
+        evid = str(row.get("evidence") or "").strip()
+        if not fid:
+            problems.append(f"dispositions[{i}] has no id")
+            continue
+        if fid in seen:
+            problems.append(f"{fid} appears twice in dispositions")
+        seen[fid] = verdict
+        if verdict not in AUDIT_VERDICTS:
+            problems.append(f"{fid}: verdict {verdict!r} is not confirm|drop")
+            continue
+        if verdict == "confirm":
+            # The prompt's disposition schema carries reason/evidence for EVERY
+            # row. A confirm with neither gave the reviser an upheld finding
+            # and the operator no basis to re-check (F93-20261126). The bar is
+            # deliberately the non-filler gate, not the drop's 20/40-character
+            # prose bar: a confirm legitimately quotes a short verbatim span.
+            if not reason:
+                problems.append(f"{fid}: a confirm needs a `reason` (why the finding "
+                                f"is upheld) the human can re-check")
+            elif _audit_text_is_thin(reason) or _audit_dissent_only(reason):
+                problems.append(f"{fid}: the confirm reason names no basis (filler, a "
+                                f"one-character placeholder, or bare disagreement); state "
+                                f"what the auditor re-derived")
+            if not evid:
+                problems.append(f"{fid}: a confirm needs `evidence` (the verbatim text "
+                                f"or file:line the auditor re-opened)")
+            elif _audit_text_is_thin(evid):
+                problems.append(f"{fid}: the confirm evidence is a placeholder; quote the "
+                                f"verbatim text or the file:line the auditor re-opened")
+            else:
+                # A confirm that names a `file:line` is held to the same
+                # resolution proof as a drop: a fabricated locator used to pass
+                # because only drops were routed to the locator validator (F025).
+                _locator_error = _audit_drop_locator_problem(fid, evid, base_dir)
+                if _locator_error:
+                    problems.append(_locator_error + "; a confirm's evidence must resolve "
+                                    "against the base the audit examined")
+            _sev = str(row.get("severity_after") or "").strip()
+            if _sev and _sev.lower() not in AUDIT_SEVERITIES:
+                problems.append(f"{fid}: severity_after {_sev!r} is not "
+                                f"Critical|Major|Minor|Fatal")
+        if verdict == "drop":
+            if len(reason) < 20:
+                problems.append(f"{fid}: a drop needs a reason (>=20 characters) the human "
+                                f"can re-check")
+            # A no-work sentence does not refute the finding (F09). A named
+            # reason that merely mentions the word and cites a location is a
+            # real refutation basis (R06).
+            elif _nowork_token_is_reason(reason):
+                problems.append(f"{fid}: a drop reason must refute the finding, not record "
+                                f"that no work was done")
+            elif _audit_dissent_only(reason):
+                problems.append(f"{fid}: a drop reason that is only disagreement does not "
+                                f"refute the finding; quote the text or the file:line that "
+                                f"does")
+            # The prompt allows `the verbatim text, or the file:line derivation`;
+            # a precise short locator (`base/main.md:12`) is the documented form
+            # and must not fail the prose-length bar (F027).
+            _locator = re.fullmatch(r"([\w./\-]+):(\d+)(?:-(\d+))?", evid)
+            _locator_error = _audit_drop_locator_problem(fid, evid, base_dir)
+            if _locator_error:
+                problems.append(_locator_error + "; a drop's evidence must resolve against "
+                                "the base the audit examined")
+            elif len(evid) < 40 and _locator is None:
+                problems.append(f"{fid}: a drop needs EVIDENCE (>=40 characters: the verbatim "
+                                f"text, or the file:line derivation, that refutes the finding)")
+            else:
+                drop_evidence[fid] = evid
+    # A drop's evidence must be about THAT finding. Length alone let the same
+    # sentence close the whole frozen list ("the quoted text does not appear at
+    # the cited location") without any per-row re-check; the review-side
+    # disposition checker has the same boilerplate rule (this audit side did
+    # not). Grouping identical evidence is the exact test the finding names.
+    by_evidence = {}
+    for fid, evid in drop_evidence.items():
+        key = re.sub(r"\s+", " ", evid.strip().lower())
+        # A boilerplate sentence whose ONLY per-row difference is the finding
+        # ids it names is still the same evidence; strip id tokens before
+        # grouping so reordering them cannot defeat the duplicate test (F055).
+        key = re.sub(r"\b[a-z]{1,3}[-_]?\d{1,4}\b", " ", key)
+        key = re.sub(r"\s+", " ", key).strip()
+        by_evidence.setdefault(key, []).append(fid)
+    for text, ids in sorted(by_evidence.items()):
+        if len(ids) < 2:
+            continue
+        # The id LIST is not a per-row re-check: a boilerplate sentence that
+        # names every id still says the same thing about all of them (F077).
+        problems.append(
+            f"{len(ids)} drop(s) reuse the SAME evidence ({_quote(text, 160)}) for "
+            f"{', '.join(ids[:4])}{' ...' if len(ids) > 4 else ''}: each drop claims its own "
+            f"re-check, so quote that finding's text or the file:line that refutes it")
+    missing = [i for i in frozen if i not in seen]
+    if missing:
+        problems.append(f"{len(missing)} frozen finding id(s) are neither confirmed nor dropped "
+                        f"(silence is not a disposition): {', '.join(missing[:6])}"
+                        + (" ..." if len(missing) > 6 else ""))
+    # An EMPTY frozen list is a legitimate review result, and any disposition id
+    # is then fabricated: the old `frozen and ...` guard disabled this check
+    # exactly when it mattered most.
+    unknown = [i for i in seen if i not in frozen]
+    if unknown:
+        problems.append(f"dispositions name {len(unknown)} id(s) that are not in the frozen "
+                        f"review: {', '.join(unknown[:6])}")
+    adds = audit.get("adds")
+    if adds is None:
+        adds = []
+    # The counts block calls len(adds): guard the list FIRST (F059/R05).
+    if not isinstance(adds, list):
+        problems.append("audit/audit.json 'adds' is not a list")
+        adds = []
+    # F059: round/counts/notes are schema fields; their VALUES are checked when
+    # present and their PRESENCE is required only when the expected round is known.
+    if "round" in audit:
+        if not isinstance(audit.get("round"), int) or isinstance(audit.get("round"), bool):
+            problems.append("audit/audit.json 'round' must be an integer")
+        elif expected_round is not None and audit.get("round") != int(expected_round):
+            problems.append(f"audit/audit.json 'round' is {audit.get('round')!r}, not this "
+                            f"run's round {int(expected_round)}")
+    elif expected_round is not None:
+        problems.append("audit/audit.json has no 'round': the audit must name the round it "
+                        "disposes")
+    if "notes" in audit and not str(audit.get("notes") or "").strip():
+        problems.append("audit/audit.json 'notes' is empty; the prompt requires a note")
+    elif "notes" not in audit and expected_round is not None:
+        problems.append("audit/audit.json has no 'notes': the prompt requires a note")
+    _conf = sum(1 for v in seen.values() if v == "confirm")
+    _drop = sum(1 for v in seen.values() if v == "drop")
+    if "counts" in audit:
+        _counts = audit.get("counts")
+        if not isinstance(_counts, dict):
+            problems.append("audit/audit.json 'counts' must be an object")
+        else:
+            _want_counts = {"confirmed": _conf, "dropped": _drop, "added": len(adds)}
+            for _k, _want in _want_counts.items():
+                _got = _counts.get(_k)
+                if not isinstance(_got, int) or isinstance(_got, bool) or _got < 0:
+                    problems.append(f"audit/audit.json counts.{_k} must be a non-negative "
+                                    f"integer")
+                elif _got != _want:
+                    problems.append(f"audit/audit.json counts.{_k} is {_got}, but the "
+                                    f"dispositions/adds record {_want}")
+    elif expected_round is not None:
+        problems.append("audit/audit.json has no 'counts': the prompt requires counts")
+    if adds:
+        # AGENTS Rule 1: the AUDIT disposes the frozen findings and GENERATES
+        # NO NEW FINDINGS. An observation the auditor cannot dispose belongs in
+        # audit/UNRESOLVED.md, not in an AU-* row the revisers would act on.
+        problems.append(
+            f"the review auditor generated {len(adds)} new finding(s) (AU-*); the audit "
+            "contract is disposition-only -- record unresolved observations in "
+            "audit/UNRESOLVED.md instead")
+    seen_add = set()
+    for i, row in enumerate(adds):
+        if not isinstance(row, dict):
+            # The `dispositions` loop above already reports a non-object row
+            # instead of dereferencing it; this loop read `row.get(...)`
+            # unconditionally and crashed cmd_selfcheck with an AttributeError.
+            problems.append(f"adds[{i}] is not an object")
+            continue
+        aid = str(row.get("id") or "").strip()
+        if not AUDIT_ID_RE.match(aid):
+            problems.append(f"adds[{i}] id {aid!r} is not AU-<n>")
+            aid = aid or f"adds[{i}]"
+        if aid in seen_add:
+            problems.append(f"added finding {aid} appears twice")
+        seen_add.add(aid)
+        for field, minimum in (("location", 3), ("evidence", 8), ("problem", 20)):
+            if len(str(row.get(field) or "").strip()) < minimum:
+                problems.append(f"{aid}: '{field}' is missing or too short")
+        if str(row.get("severity") or "").strip().lower() not in AUDIT_SEVERITIES:
+            problems.append(f"{aid}: severity must be Critical|Major|Minor|Fatal")
+        cat = row.get("category")
+        if isinstance(cat, str) and cat.strip().isdigit():
+            cat = int(cat.strip())
+        if not isinstance(cat, int) or not 0 <= cat <= 5:
+            problems.append(f"{aid}: category must be an integer 0-5")
+        if not str(row.get("check") or "").strip():
+            problems.append(f"{aid}: the check id (M1-M36/J1-J5) is missing")
+    return problems

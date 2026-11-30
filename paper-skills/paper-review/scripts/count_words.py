@@ -993,6 +993,7 @@ def main(argv=None) -> int:
     cover_min, cover_max = COVER_LETTER_MIN, COVER_LETTER_MAX
     cover_total_max = COVER_LETTER_TOTAL_MAX
     counting_excludes = None
+    counting_from_profile = False
     manuscript_type_names = []
     venue = "(no venue profile: counts only, no cap)"
     if args.venue_profile:
@@ -1045,6 +1046,28 @@ def main(argv=None) -> int:
                                  ((entry or {}).get("label"), type_id) if x]
         limits = ((entry or {}).get("length_limits")
                   if types else (profile or {}).get("length_limits")) or {}
+        if types:
+            # The pipeline copies a venue-level length_limits block into the
+            # DEFAULT type's missing/null abstract/main-text slots
+            # (normalize_venue_profile). Without the same fallback this tool
+            # reported "no cap" for a profile the pipeline enforces (F088).
+            _default_id = str((profile or {}).get("default_article_type")
+                              or "").strip().lower()
+            if not _default_id:
+                _first = next((c for c in types
+                               if isinstance(c, dict) and _article_type_id(c)), None)
+                _default_id = _article_type_id(_first) if _first is not None else ""
+            if type_id == _default_id:
+                _venue_limits = (profile or {}).get("length_limits") or {}
+                if isinstance(_venue_limits, dict):
+                    limits = dict(limits) if isinstance(limits, dict) else {}
+                    for _key in ("abstract", "main_text"):
+                        _val = limits.get(_key)
+                        _empty = (_key not in limits) or _val is None or (
+                            isinstance(_val, dict) and _val.get("base") is None
+                            and _val.get("relaxation") is None)
+                        if _empty and _key in _venue_limits:
+                            limits[_key] = _venue_limits[_key]
 
         def _limit(key, default_base, default_relaxation):
             spec = limits.get(key)
@@ -1160,9 +1183,19 @@ def main(argv=None) -> int:
             counting = (profile or {}).get("counting")
         if isinstance(counting, dict):
             spec = counting.get("main_text") or {}
+            counting_from_profile = True
             if isinstance(spec.get("excludes"), list):
                 counting_excludes = [str(kind).strip().lower().replace("_", "-")
                                      for kind in spec["excludes"] if str(kind).strip()]
+            else:
+                # A profile that states a counting block without a main_text
+                # excludes list records no convention: every section is counted.
+                counting_excludes = []
+        elif args.venue_profile:
+            # The profile was PASSED but states no counting block. The pipeline
+            # counts every section in that case; falling back to the NBT
+            # default made the two counters disagree (F028).
+            counting_excludes = []
     caps = {"abstract": (lenient_cap(base_abstract, rel_abstract)
                          if base_abstract is not None and rel_abstract is not None else None),
             "main text": (lenient_cap(base_main, rel_main)
@@ -1307,10 +1340,13 @@ def main(argv=None) -> int:
                                                is None else counting_excludes),
                               # Only when NO profile was given: name the default
                               # as the TOOL's, not a venue rule (AGENTS rule 3).
-                              "source": ("" if counting_excludes is not None else
-                                         "the counter's own default (no --venue-profile "
+                              "source": ("the counter's own default (no --venue-profile "
                                          "given); the pipeline always passes the resolved "
-                                         "profile")}},
+                                         "profile" if counting_excludes is None else
+                                         ("venue profile counting block"
+                                          if counting_from_profile else
+                                          "the profile states no counting convention; "
+                                          "every section is counted"))}},
                           "rows": out}, indent=2))
     else:
         _cap_bits = []

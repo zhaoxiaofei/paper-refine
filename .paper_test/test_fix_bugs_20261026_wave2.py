@@ -142,7 +142,7 @@ def test_inflight_symlink_key():
 def test_redline_process_group():
     print("\n== F-117: a timed-out redline backend leaves no grandchild ==")
     if os.name != "posix":
-        check("F-117 POSIX process-group check is applicable", True)
+        print("[skip] F-117: POSIX process-group check is not applicable on this platform")
         return
     d = scratch("wave2_redline_")
     sentinel = d / "grandchild-survived.txt"

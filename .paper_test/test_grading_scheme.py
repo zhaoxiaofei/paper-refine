@@ -679,7 +679,7 @@ check("E3 the writing rubric carries the refile rule for meaning-changing rows",
 net_zero_none = comp(0, "none", MINOR_CONS, MINOR_CONS)
 _e, w_none = basis_problems(net_zero_none, "comparisons[0]", strict=True)
 check("E4 a net-zero sheet with items and basis 'none' is reported",
-      any("'none'" in x for x in w_none), str(w_none[:1]))
+      any("'none'" in x for x in list(_e) + list(w_none)), str((_e or w_none)[:1]))
 net_zero_tier = comp(0, "consistency", MINOR_CONS, MINOR_CONS)
 _e2, w_tier = basis_problems(net_zero_tier, "comparisons[0]", strict=True)
 check("E4 the same sheet with a tier basis stays clean", not w_tier, str(w_tier[:1]))

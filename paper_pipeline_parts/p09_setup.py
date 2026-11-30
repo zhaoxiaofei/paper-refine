@@ -1007,7 +1007,13 @@ def cmd_setup(args) -> None:
                     or GUIDED_REVIEW_DEFAULT).lower()
     if _guided != GUIDED_REVIEW_DEFAULT:
         ctx.cfg["guided_review"] = _guided
-        ctx.cfg["guided_review_gap"] = GUIDED_REVIEW_GAP
+        _cold = str(getattr(args, "cold_start_review", COLD_START_REVIEW_DEFAULT)
+                    or COLD_START_REVIEW_DEFAULT).lower()
+        # With BOTH sources off no review runs: the guided-gap text would claim
+        # the cold-start review is the round's discovery source (F078).
+        ctx.cfg["guided_review_gap"] = (
+            BOTH_REVIEWS_OFF_GAP
+            if _guided == "off" and _cold == "off" else GUIDED_REVIEW_GAP)
     # THE BENCHMARK-ONLY CONTENT-EDIT POLICY. Both defaults are "allowed", the
     # historical behaviour, so a default root writes NO new key and keeps a
     # byte-identical pipeline_config.json. A root that opted into strict mode
@@ -1367,9 +1373,14 @@ def cmd_setup(args) -> None:
               f"(the elaborative rule sections are paged to "
               f"{PROFILE_RULES_REL} in each session sandbox; postchecks unchanged)")
     if str(ctx.cfg.get("guided_review") or "on") != "on":
-        print("[setup] guided review: OFF -- the cold-start review runs alone; the guided "
-              "classes (M1-M36/J1-J5, D0-D5) are recorded as a NAMED GAP in every downstream "
-              "sandbox and in pipeline_config.json")
+        if str(ctx.cfg.get("cold_start_review") or "off") == "off":
+            print("[setup] guided review: OFF and cold-start review: OFF -- NO review source "
+                  "runs in this root; the review-owned classes (M1-M36/J1-J5, D0-D5) are "
+                  "recorded as a NAMED GAP and only rewrite/integration candidates compete")
+        else:
+            print("[setup] guided review: OFF -- the cold-start review runs alone; the guided "
+                  "classes (M1-M36/J1-J5, D0-D5) are recorded as a NAMED GAP in every downstream "
+                  "sandbox and in pipeline_config.json")
     _edit_note = content_edit_policy_note(ctx)
     if _edit_note:
         if prefer_rewrite_over_deletion(ctx):
@@ -1583,6 +1594,23 @@ def cmd_set_venue(args) -> None:
     ctx = Ctx(_venue_command_root(args, "set-venue"),
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load()
+    if not venue_arg and profile_file:
+        # The documented `set-venue --profile FILE` installs-and-selects the
+        # profile described by the file's own `id`, exactly like
+        # `setup --venue-profile`. The old code demanded a separate venue id and
+        # rejected the documented invocation (F084).
+        _pf = Path(profile_file).expanduser()
+        if not _pf.is_file():
+            die(f"--profile {profile_file!r} is not a readable file", code=2)
+        try:
+            _pdata = json.loads(_pf.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            die(f"--profile {profile_file!r} is not readable JSON: {e}", code=2)
+        try:
+            _prof = VenueProfile(_pdata, origin="profile file", path=_pf)
+        except VenueProfileError as e:
+            die(f"--profile {profile_file!r} is not a valid venue profile: {e}", code=2)
+        venue_arg = _prof.id
     if not venue_arg:
         if getattr(args, "journal", None) is not None:
             # `set-venue --journal NAME` (no venue id) is the documented
@@ -2700,10 +2728,17 @@ def _ensure_template_stage_for_run(ctx: Ctx, args, *, agent_command=None,
     report = read_json(ctx.reports_dir / "template_rewrite.json", lenient=True) or {}
     ensure_conform_quality(sb, args, verify_only=True, command=agent_command)
     rec_stage = _record_template_stage(ctx, sb, agent)
-    print(f"[run] template-first stage: PASSED -- coverage "
-          f"{report['coverage']['covered']}/{report['coverage']['checked']} "
-          f"({report['coverage']['ratio']:.0%}), round 1 now starts from "
-          f"{rec_stage['dir']} (digest {str(rec_stage['digest'])[:12]})")
+    _coverage = report.get("coverage") if isinstance(report, dict) else None
+    if isinstance(_coverage, dict):
+        print(f"[run] template-first stage: PASSED -- coverage "
+              f"{_coverage.get('covered')}/{_coverage.get('checked')} "
+              f"({float(_coverage.get('ratio') or 0):.0%}), round 1 now starts from "
+              f"{rec_stage['dir']} (digest {str(rec_stage['digest'])[:12]})")
+    else:
+        # A corrupted report is a stage DIAGNOSTIC, not a TypeError after the
+        # template stage already ran (F117).
+        print("[run] template-first stage: PASSED, but reports/template_rewrite.json is "
+              "malformed (no coverage block); coverage not reported")
     maybe_track_template_stage(ctx, sb)
     return True
 
@@ -3022,17 +3057,24 @@ def _refresh_venue_module_digest(root, dest) -> bool:
     state_path = root / "state.json"
     if not os.path.lexists(state_path):
         return False
-    st, _problem = load_state_file(state_path)
-    if not isinstance(st, dict):
-        return False
-    pipeline = st.get("pipeline")
-    if not isinstance(pipeline, dict):
-        return False
-    modules = dict(pipeline.get("modules") or {})
-    modules[VENUE_PROFILES_DIRNAME] = asset_dir_digest(root, VENUE_PROFILES_DIRNAME)
-    pipeline["modules"] = modules
-    st["updated"] = utcnow()
-    write_json_atomic(state_path, st)
+    # Take the ROOT LOCK around load->mutate->write. Without it a concurrent
+    # run/prune/retry that holds the lock could save its own state.json copy
+    # between this read and write, and this stale snapshot then silently
+    # discarded its run records (F080). Every other root-mutating command
+    # already serializes on this lock.
+    ctx = Ctx(root, strict_venue=False)
+    with ctx.lock("venue-module-digest"):
+        st, _problem = load_state_file(state_path)
+        if not isinstance(st, dict):
+            return False
+        pipeline = st.get("pipeline")
+        if not isinstance(pipeline, dict):
+            return False
+        modules = dict(pipeline.get("modules") or {})
+        modules[VENUE_PROFILES_DIRNAME] = asset_dir_digest(root, VENUE_PROFILES_DIRNAME)
+        pipeline["modules"] = modules
+        st["updated"] = utcnow()
+        write_json_atomic(state_path, st)
     return True
 
 

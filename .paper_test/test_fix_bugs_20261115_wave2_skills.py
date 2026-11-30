@@ -96,6 +96,9 @@ References
           {k: v["words"] for k, v in rows.items()})
 
     profile = {"id": "x", "default_article_type": "article",
+               "counting": {"main_text": {"excludes": [
+                   "abstract", "methods", "references", "figure-legends",
+                   "acknowledgements"]}},
                "article_types": [{"id": "article", "label": "Article",
                                   "length_limits": {
                                       "abstract": {"base": 30, "relaxation": 1.0},

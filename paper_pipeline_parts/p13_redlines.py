@@ -498,6 +498,61 @@ def _para_text(p) -> str:
     return "".join(t.text or "" for t in p.iter(_w("t")))
 
 
+def _view_tokens(el, accept=None) -> list:
+    """The visible content of `el` as merged text / canonical-mark tokens.
+
+    `accept=True` is the accept-all view (drop `w:del`, unwrap `w:ins`);
+    `accept=False` is reject-all; None reads the element as stored. Used to
+    PROVE the piecewise writer's contract instead of assuming it: a mark that
+    landed in the wrong op still reproduces its own side's text but not the
+    other's, so the comparison catches the loss.
+    """
+    out = []
+    for ch in el:
+        tag = ch.tag.rsplit("}", 1)[-1]
+        if tag == "pPr":
+            continue
+        if tag == "ins" and accept is False:
+            continue
+        if tag == "del" and accept is True:
+            continue
+        if tag in ("ins", "del"):
+            out.extend(_view_tokens(ch, accept))
+            continue
+        if tag == "r":
+            for g in ch:
+                gtag = g.tag.rsplit("}", 1)[-1]
+                if gtag == "rPr":
+                    continue
+                if gtag in ("t", "delText"):
+                    out.append(g.text or "")
+                else:
+                    out.append(("mark", re.sub(r">\s+<", "><",
+                                               ET.tostring(g, encoding="unicode"))))
+            continue
+        if tag in ("t", "delText"):
+            out.append(ch.text or "")
+            continue
+        sub = _view_tokens(ch, accept)
+        out.extend(sub if sub else
+                   [("mark", re.sub(r">\s+<", "><", ET.tostring(ch, encoding="unicode")))])
+    merged = []
+    for token in out:
+        if isinstance(token, str) and merged and isinstance(merged[-1], str):
+            merged[-1] += token
+        elif token not in ("",):
+            merged.append(token)
+    return merged
+
+
+def _redline_views_hold(new_p, bp, rp) -> bool:
+    """True when accept-all/reject-all reproduce the revised/base paragraph."""
+    for accept, source in ((True, rp), (False, bp)):
+        if _view_tokens(new_p, accept) != _view_tokens(source):
+            return False
+    return True
+
+
 def _track_change(tag: str, counter: list, ts: str):
     el = ET.Element(_w(tag))
     counter[0] += 1
@@ -797,6 +852,13 @@ def _replace_para(bp, rp, counter: list, ts: str):
     if sorted(str(a.get("text") or "") for _p, a in base_marks) != \
             sorted(str(a.get("text") or "") for _p, a in rev_marks):
         return _whole_paragraph_change(bp, rp, counter, ts)
+    # When ONE side has no text at all, the piecewise walk renders only the
+    # other side's ops, so the empty side's marks (a live soft break/tab) are
+    # emitted nowhere while the mark inventories still match: accepting a pure
+    # insertion lost the revised break, rejecting a pure deletion lost the
+    # base's (F099). The whole-paragraph fallback carries both streams.
+    if (not base_text.strip()) != (not rev_text.strip()) and (base_marks or rev_marks):
+        return _whole_paragraph_change(bp, rp, counter, ts)
 
     # Token offsets must be the offsets in the FULL paragraph. `\S+\s*`
     # drops a paragraph's leading whitespace, so the cumulative-length offsets
@@ -847,6 +909,15 @@ def _replace_para(bp, rp, counter: list, ts: str):
         new_p.append(pr)
     for element in out:
         new_p.append(element)
+    # Prove the contract on the bytes just built. Source paragraphs that carry
+    # their own tracked changes are left to the existing op walk (their base/
+    # revised views are revision-dependent); a plain pair with non-text marks
+    # must round-trip through BOTH accept-all and reject-all, or it uses the
+    # lossless whole-paragraph fallback (F099).
+    if (base_marks or rev_marks) and not any(
+            e.tag in (_w("ins"), _w("del")) for e in [*bp.iter(), *rp.iter()]) \
+            and not _redline_views_hold(new_p, bp, rp):
+        return _whole_paragraph_change(bp, rp, counter, ts)
     return new_p
 
 

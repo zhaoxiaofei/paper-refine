@@ -143,7 +143,7 @@ def test_f04_f203_units() -> None:
 def test_f14_feedback_symlink() -> None:
     print("\n== F14: feedback staging refuses a planted symlinked directory ==")
     if not hasattr(os, "symlink"):
-        check("F14 symlinks unavailable (skipped)", True)
+        print("[skip] F14: symlinks unavailable")
         return
     root = scratch("f14")
     sb = root / "sb"
@@ -153,7 +153,7 @@ def test_f14_feedback_symlink() -> None:
     try:
         os.symlink(outside, sb / "feedback" / "files", target_is_directory=True)
     except OSError:
-        check("F14 symlinks unavailable (skipped)", True)
+        print("[skip] F14: symlinks unavailable")
         return
     letter = root / "letter.txt"
     letter.write_text("Reviewer says: fix the abstract.\n", encoding="utf-8")
@@ -263,7 +263,7 @@ def test_publication() -> None:
         check("F181 no outside letter was published",
               not (root / "journal_submission" / "RESPONSE_TO_REVIEWERS.md").exists())
     else:
-        check("F181 symlinks unavailable (skipped)", True)
+        print("[skip] F181: symlinks unavailable")
     # F182 -- a crashed PKG-2 strip is recorded in the submission record.
     root = scratch("f182")
     pkg = root / "pkg"
@@ -466,7 +466,7 @@ def test_read_coverage() -> None:
         check("F197 a submitted file symlink is reported as unscannable",
               "link.md" in skipped, str(skipped))
     else:
-        check("F197 symlinks unavailable (skipped)", True)
+        print("[skip] F197: symlinks unavailable")
     base2, rev2 = pair("f198", {"paper.rtf": "{\\rtf1 long prose here and more prose.}\n"},
                        {"paper.rtf": "{\\rtf1 long prose here and more prose.}\n"})
     skipped = []
@@ -500,7 +500,7 @@ def test_unit_matching_and_markers() -> None:
         check("F200 a renamed DOCX style heading seeds no deleted-paragraph row",
               pp.deletion_audit_rows(base, rev) == [])
     else:
-        check("F200 python-docx unavailable (skipped)", True)
+        print("[skip] F200: python-docx unavailable")
     # F201 -- document mode: a marker kept on BOTH sides is not a deletion.
     class Ctx:
         cfg = {"author_to_complete": "document"}

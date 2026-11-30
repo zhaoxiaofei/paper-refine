@@ -151,8 +151,13 @@ def test_policy_persistence():
         ctx.load(need_cfg=True)
         check(f"ZT1b zotero_mode_of() reads {want} back", nb.zotero_mode_of(ctx) == want,
               nb.zotero_mode_of(ctx))
-    check("ZT1b an unknown stored value falls back to the default (never to apply)",
-          nb.zotero_mode_of(type("C", (), {"cfg": {"zotero": "apply-everything"}})()) == "edit")
+    try:
+        nb.zotero_mode_of(type("C", (), {"cfg": {"zotero": "apply-everything"}})())
+        _unknown_zotero_died = False
+    except SystemExit:
+        _unknown_zotero_died = True
+    check("ZT1b an unknown stored value is diagnosed (never widened to apply)",
+          _unknown_zotero_died)
 
 
 # =====================================================================

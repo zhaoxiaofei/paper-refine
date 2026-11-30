@@ -369,8 +369,12 @@ def integration_ledger_report(out: Path, donors: list, expect_both_levels: bool)
         # `huge` collapsed the size-class requirement. A cell that starts with a
         # documented token is that token (the prompt shows `port (from w2)`);
         # anything else is unclassified and reported, never silently kept.
-        if size and not any(re.match(r"^" + re.escape(tok) + r"\b", size)
-                            for tok in INTEGRATION_LEDGER_SIZES):
+        if not size:
+            # A row can be neither small nor large without failing: the empty
+            # value was falsy and skipped the vocabulary test (F104).
+            invalid_size.append(f"{donor or '?'}: size cell is EMPTY")
+        elif not any(re.match(r"^" + re.escape(tok) + r"\b", size)
+                     for tok in INTEGRATION_LEDGER_SIZES):
             invalid_size.append(f"{donor or '?'}: size={size}")
         if not str(r.get("artifact") or "").strip():
             missing_artifact.append(donor or "?")
@@ -2665,9 +2669,12 @@ def judge_basis_problems(comp: dict, where: str, strict: bool) -> tuple:
                  f"'possible AI ...' row")
     if items and basis and deciding is not None:
         if basis == "none":
-            out_w.append(f"{where}.basis is 'none' but the ledger lists {len(items)} item(s); "
-                         f"'none' is for a clean 0 with no item on either side -- the deciding "
-                         f"tier is {deciding!r}")
+            # The prompt makes the exact deciding tier mandatory. Only the
+            # non-strict (legacy) sheet may warn; a current-contract sheet fails
+            # exactly like a mismatched non-none basis (F067).
+            emit(f"{where}.basis is 'none' but the ledger lists {len(items)} item(s); "
+                 f"'none' is for a clean 0 with no item on either side -- the deciding "
+                 f"tier is {deciding!r}")
         elif basis != deciding:
             # The prompt makes the exact deciding tier mandatory; a warning let
             # a current-contract sheet name the wrong tier and still pass
@@ -2925,9 +2932,13 @@ def judge_discovery_problems(sb: Path, rec: dict) -> tuple:
                     out_w.append(f"{JUDGE_DISCOVERY_DIR}/{side}.md lists finding id {fid} more "
                                  f"than once (one row per candidate, ids unique within the file)")
                 ids_in_file.append(fid)
-                defined.setdefault(_norm_opponent_label(side), set()).add(fid)
-                if _key:
-                    x_candidate[(_norm_opponent_label(side), fid)] = _key
+                # A CLEAN row that merely mentions an X id does not DEFINE that
+                # finding: the id needs its own shaped finding row on this side
+                # (F042).
+                if _is_finding_row:
+                    defined.setdefault(_norm_opponent_label(side), set()).add(fid)
+                    if _key:
+                        x_candidate[(_norm_opponent_label(side), fid)] = _key
     # Every X-* id a ledger row cites must be a finding the pass recorded FOR
     # THAT ROW'S SIDE: `resolved` names the OPPONENT's defect and `introduced`
     # the TARGET's, and one file per side is the evidence the row cites. Resolving
@@ -4884,6 +4895,14 @@ def journal_ledger_problems(ctx: Ctx, sb: Path, errs: list, warns: list,
         if not cid:
             errs.append(f"concerns[{i}] has no id")
             continue
+        # Every downstream response parser (the `## <id>` heading reader, the
+        # comment-quote reader, the planned-change reader) accepts only
+        # `[A-Za-z0-9_.-]+`. An id such as `R1:1` therefore creates a block the
+        # pipeline can never parse and demand at the same time (F031).
+        if not re.fullmatch(r"[A-Za-z0-9_.\-]+", cid):
+            errs.append(f"concern id {cid!r} is not representable in a response letter: "
+                        f"ids may use only letters, digits, `_`, `.` and `-` (the "
+                        f"`## <id>` parser's charset)")
         if cid in seen:
             errs.append(f"concern id {cid!r} appears twice: ids are the keys every later stage "
                         f"uses, so they must be unique")
@@ -5216,8 +5235,14 @@ def journal_review_coverage_problems(ctx: Ctx, rec: dict, sb: Path, fj: dict) ->
                     f"reconcile every concern of the decision letter (one row per id)")
         return errs
     data = read_json(path, revive=False, lenient=True)
+    # The prompt asks for "one row per id" and never names a `rows` wrapper: a
+    # bare JSON array is that contract's natural spelling and used to fail as
+    # "does not parse as a JSON object" (F060).
+    if isinstance(data, list):
+        data = {"rows": data}
     if not isinstance(data, dict):
-        errs.append(f"{GUIDED_REVIEW_DIR}/concerns_reconciled.json does not parse as a JSON object")
+        errs.append(f"{GUIDED_REVIEW_DIR}/concerns_reconciled.json does not parse as a JSON "
+                    f"object or a list of rows")
         return errs
     got_rows = [x for x in (data.get("rows") or []) if isinstance(x, dict)]
     got = [str(x.get("id") or "") for x in got_rows]
@@ -5389,7 +5414,19 @@ def concerns_finding_list_problems(sb: Path, data: dict) -> tuple:
     else:
         findings = [f for f in (fj.get("findings") or []) if isinstance(f, dict)]
         by_concern = {}
+        seen_finding_ids = set()
         for f in findings:
+            # frozen_finding_ids() drops a blank id, so an id-less finding can
+            # never be required by the revision ledger downstream (F064).
+            _fid = str(f.get("id") or "").strip()
+            if not _fid:
+                errs.append("a scoped finding has no `id`: the frozen list and the "
+                            "revision ledger key on it, so it must be named")
+            elif _fid in seen_finding_ids:
+                errs.append(f"scoped finding id {_fid!r} is duplicated: the frozen list and "
+                            f"the revision ledger need one id per finding")
+            else:
+                seen_finding_ids.add(_fid)
             check = str(f.get("check") or "").strip().upper()
             concern = str(f.get("concern") or "").strip()
             if check != "JF":
@@ -5470,7 +5507,10 @@ def postcheck_concerns(ctx: Ctx, rec: dict):
     _marker_checks(rec, marker, "concerns", errs, warns, sb=sb)
     errs.extend(structured_output_problems(ctx, rec))
     warns.extend(inherited_structured_output_notes(ctx, rec))
-    data = journal_ledger_problems(ctx, sb, errs, warns)
+    # The feedback stage blocks a deleted CONCERN_SEED.json; the scoped concerns
+    # stage must too, or the per-candidate coverage gate is silently disabled
+    # (F063).
+    data = journal_ledger_problems(ctx, sb, errs, warns, require_seed=True)
     errs.extend(original_submission_staging_problems(ctx, sb))
     ferrs, fwarns, counts = concerns_finding_list_problems(sb, data)
     errs.extend(ferrs)
@@ -8532,119 +8572,6 @@ def response_heading_occurrences(pid: str, blob: str) -> int:
         if m.group(1) == str(pid):
             count += 1
     return count
-
-
-def response_local_problems(sb: Path, target: Path = None) -> list:
-    """The ctx-free half of `postcheck_response`, shared with the pre-flight.
-
-    These are the detectors that need only the sandbox: the letter's per-concern
-    `## <id>` block, the `**Comment:**` presence, the map's status/response
-    contract, and the letter's `**Changes:**` binding to map entries whose files
-    exist in the package. The postcheck adds the concern ledger's verbatim quote,
-    the already-addressed rule and the before/after span check, which need the
-    concern run's state (F184).
-    """
-    errs = []
-    md = sb / JOURNAL_RESPONSE_MD_REL
-    letter = ""
-    if not md.is_file():
-        errs.append(f"{JOURNAL_RESPONSE_MD_REL} is missing: the response to reviewers is "
-                    f"the deliverable of this mode")
-    else:
-        letter = read_text_bounded(md)
-        if letter is None:
-            errs.append(f"{JOURNAL_RESPONSE_MD_REL} could not be read (it is a symlink/"
-                        f"non-regular file or over the byte budget)")
-            letter = ""
-        elif not letter.strip():
-            errs.append(f"{JOURNAL_RESPONSE_MD_REL} is EMPTY: the response to reviewers "
-                        f"must carry one block per concern")
-    data = read_json(sb / JOURNAL_RESPONSE_MAP_REL, revive=False, lenient=True)
-    if not isinstance(data, dict):
-        errs.append(f"{JOURNAL_RESPONSE_MAP_REL} is missing/unparsable (the letter's "
-                    f"machine-readable map)")
-        return errs
-    rows = [x for x in (data.get("rows") or []) if isinstance(x, dict)]
-    target = Path(target) if target is not None else sb / "target"
-    try:
-        _decl = declared_submission_set(target)
-        declared = set(_decl.get("files") or ()) if _decl.get("declared") else set()
-    except Exception:                                                # noqa: BLE001
-        declared = set()
-    comment_quotes = response_comment_quotes(letter)
-    answers = response_answers(letter)
-    letter_changes = response_letter_change_paths(letter)
-    for row in rows:
-        cid = str(row.get("id") or "")
-        status = str(row.get("status") or "").strip()
-        response = str(row.get("response") or "").strip()
-        if status not in ("addressed", "partially-addressed", "already-addressed", "planned",
-                          "not-applicable"):
-            errs.append(f"response row {cid!r}: status {status!r} is not one of addressed/"
-                        f"partially-addressed/already-addressed/planned/not-applicable")
-        if not response:
-            errs.append(f"response row {cid!r}: the response sentence is empty")
-        if cid and letter.strip():
-            mentions = response_heading_occurrences(cid, letter)
-            if not mentions:
-                errs.append(f"response letter does not carry a `## {cid}` block")
-            elif mentions > 1:
-                errs.append(f"response letter carries {mentions} `## {cid}` headings: "
-                            f"exactly one block per concern is required")
-        if cid and letter.strip() and not comment_quotes.get(cid):
-            errs.append(f"response {cid!r}: no **Comment:** line carries the reviewer's "
-                        f"verbatim quotation")
-        if cid and letter.strip() and not answers.get(cid):
-            errs.append(f"response {cid!r}: the block carries no non-empty **Response:** "
-                        f"line answering the concern; every block must say what the authors "
-                        f"did, or why they did not")
-        changes = [c for c in (row.get("changes") or []) if isinstance(c, dict)]
-        new_data = [str(x) for x in (row.get("new_data") or []) if str(x).strip()]
-        map_paths = {str(c.get("file") or "").strip() for c in changes
-                     if str(c.get("file") or "").strip()} | set(new_data)
-        for lp in letter_changes.get(cid) or []:
-            if lp not in map_paths:
-                errs.append(
-                    f"response {cid!r}: the letter's `**Changes:**` line cites {lp!r}, "
-                    f"but {JOURNAL_RESPONSE_MAP_REL} records no change or new-data file "
-                    f"with that path for this concern")
-        if status in ("planned", "not-applicable", "already-addressed") \
-                and (changes or new_data):
-            errs.append(f"response row {cid!r}: status {status!r} must not list completed "
-                        f"changes/new data")
-        for c in changes:
-            f = str(c.get("file") or "").strip()
-            operation = str(c.get("operation") or "edit").strip().lower()
-            if operation not in ("edit", "remove"):
-                errs.append(f"response row {cid!r}: change operation {operation!r} is not "
-                            f"`edit` or `remove`")
-            if not f:
-                errs.append(f"response row {cid!r}: a change entry names no file")
-            elif Path(f).is_absolute() or ".." in Path(f).parts:
-                errs.append(f"response row {cid!r}: change file {f!r} is not a "
-                            f"package-relative path")
-            elif operation == "remove":
-                if (target / f).is_file():
-                    errs.append(f"response row {cid!r}: change {f!r} is recorded as "
-                                f"`remove`, but the package still carries it")
-            elif not (target / f).is_file():
-                errs.append(f"response row {cid!r}: change file {f!r} does not exist in the "
-                            f"package -- the letter must not cite a file the revision does not "
-                            f"carry")
-            elif declared and f not in declared:
-                errs.append(f"response row {cid!r}: change file {f!r} is not in the package's "
-                            f"DECLARED submitted set")
-        for f in new_data:
-            if Path(f).is_absolute() or ".." in Path(f).parts:
-                errs.append(f"response row {cid!r}: new-data file {f!r} is not a "
-                            f"package-relative path")
-            elif not (target / f).is_file():
-                errs.append(f"response row {cid!r}: new-data file {f!r} does not exist in "
-                            f"the package")
-            elif declared and f not in declared:
-                errs.append(f"response row {cid!r}: new-data file {f!r} is not in the "
-                            f"package's DECLARED submitted set")
-    return errs
 
 
 def postcheck_response(ctx: Ctx, rec: dict):

@@ -98,7 +98,7 @@ def test_f038_windows_component_walk():
         "for (const part of parts) { cur = path.win32.join(cur, part); built.push(cur); }\n"
         "console.log(JSON.stringify({oldCur, root, built}));\n")
     if proc is None:
-        check("F038 node unavailable: win32 component proof skipped statically", True)
+        print("[skip] F038: node unavailable; win32 component proof not exercised")
     else:
         try:
             got = json.loads(proc.stdout.strip().splitlines()[-1])

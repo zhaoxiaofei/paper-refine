@@ -512,8 +512,9 @@ def test_F046() -> None:
         res = json.loads(proc.stdout.strip().splitlines()[-1])
     stray = outside / "redline.docx"
     check("F046 an output redirected outside DOCX_MCP_ALLOWED_ROOTS is refused "
-          "and the stray file is removed",
-          proc.returncode == 0 and res.get("isError") is True and not stray.exists(),
+          "and the outside path is never deleted",
+          proc.returncode == 0 and res.get("isError") is True
+          and stray.exists() and stray.read_text() == "redline",
           f"res={res} stray={stray.exists()} stderr={proc.stderr.strip()[-200:]}")
 
     # The converter carries the same write path for its derived PDF.
@@ -542,8 +543,10 @@ def test_F046() -> None:
     with contextlib.suppress(Exception):
         cres = json.loads(cproc.stdout.strip().splitlines()[-1])
     cstray = coutside / "paper.pdf"
-    check("F046 the converter refuses a redirected derived PDF and removes it",
-          cproc.returncode == 0 and cres.get("isError") is True and not cstray.exists(),
+    check("F046 the converter refuses a redirected derived PDF and leaves the "
+          "outside path untouched",
+          cproc.returncode == 0 and cres.get("isError") is True
+          and cstray.exists() and cstray.read_text() == "pdf",
           f"res={cres} stray={cstray.exists()} stderr={cproc.stderr.strip()[-200:]}")
 
 

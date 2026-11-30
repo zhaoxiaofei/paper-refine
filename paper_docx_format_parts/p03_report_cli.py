@@ -1728,10 +1728,19 @@ def fix_document(xml: str, styles: dict, policy: dict,
     # (0 = none). The pipeline used to impose single spacing on every legend by
     # default, which no venue stated.
     want_sp = None
-    if int(policy.get("caption_line") or 0) and int(policy.get("caption_space") or 0):
-        want_sp = (f'<w:spacing w:before="{policy["caption_space"]}" '
-                   f'w:after="{policy["caption_space"]}" w:line="{policy["caption_line"]}" '
-                   f'w:lineRule="auto"/>')
+    want_line = int(policy.get("caption_line") or 0)
+    want_space = int(policy.get("caption_space") or 0)
+    if want_line or want_space:
+        # The two dimensions are independent: the scanner reports whichever is
+        # recorded, so the fixer must apply whichever is recorded (0 = no rule).
+        _attrs = []
+        if want_space:
+            _attrs.append(f'w:before="{policy["caption_space"]}"')
+            _attrs.append(f'w:after="{policy["caption_space"]}"')
+        if want_line:
+            _attrs.append(f'w:line="{policy["caption_line"]}"')
+            _attrs.append('w:lineRule="auto"')
+        want_sp = f'<w:spacing {" ".join(_attrs)}/>'
     plist = paragraphs(xml)
     areas = display_area_kinds(plist)
     blocks = caption_block_ranges(plist, areas, container_spans(xml), xml=xml)
@@ -1749,9 +1758,10 @@ def fix_document(xml: str, styles: dict, policy: dict,
         ppr = ppr_of(para)
         if ppr and child_elem(ppr, "spacing"):
             old = child_elem(ppr, "spacing")
-            already = (attr(old, "line") == str(policy["caption_line"])
-                       and attr(old, "before") == str(policy["caption_space"])
-                       and attr(old, "after") == str(policy["caption_space"]))
+            already = (not want_line or attr(old, "line") == str(policy["caption_line"]))
+            if want_space:
+                already = already and (attr(old, "before") == str(policy["caption_space"])
+                                       and attr(old, "after") == str(policy["caption_space"]))
             if not already:
                 span = _para_child_span(para, "spacing")
                 if span is None:
@@ -1769,8 +1779,13 @@ def fix_document(xml: str, styles: dict, policy: dict,
             n += 1
     if edits:
         xml = apply_edits(xml, edits)
+        _desc = []
+        if want_line:
+            _desc.append(f"line={policy['caption_line']}")
+        if want_space:
+            _desc.append(f"before/after={policy['caption_space']}")
         changes.append(f"unified figure-legend spacing on {n} caption paragraph(s) "
-                       f"(line={policy['caption_line']}, before/after={policy['caption_space']})")
+                       f"({', '.join(_desc)})")
 
     # 4. heading keepNext (+ optional size alignment) ---------------------------
     edits, kept, aligned = [], 0, 0
@@ -1828,9 +1843,14 @@ def fix_document(xml: str, styles: dict, policy: dict,
         # section's closing tag, so a self-closing first section never got its
         # w:titlePg added.
         s = next(SECT_READ_RE.finditer(_mask_noncontent(xml)), None)
-        if s is not None and "<w:headerReference" in s.group(0) \
-                and not is_on(s.group(0), "titlePg"):
-            body = s.group(0)
+        # Blank w:sectPrChange (length-preserving) before deciding: its nested
+        # w:sectPr is the OLD section, so a w:titlePg/headerReference there is
+        # not live. The scanner reads through first_section_props (which does
+        # the same); without this the fixer believed an old titlePg was live,
+        # added nothing, and then rejected its own re-scan (F074).
+        body = _strip_sect_changes(s.group(0)) if s is not None else ""
+        if s is not None and "<w:headerReference" in body \
+                and not is_on(body, "titlePg"):
             live_title = elem(body, "titlePg")
             if live_title is not None:
                 # Explicitly OFF: turn it on in place.

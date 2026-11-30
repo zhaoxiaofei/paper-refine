@@ -14,11 +14,18 @@ def header_lines(*, generated, root, version, config_line, venue_lines, certific
     if certification:
         _cert = certification
         _verdict = verdict
-        _why = _cert.get("blockers") or _cert.get("notes")
-        if isinstance(_why, str):
-            # A hand-built/legacy record may carry ONE note as a bare string;
-            # iterating it would join its characters ("n; o; t; e").
-            _why = [_why]
+        _why = []
+        for _key in ("blockers", "notes"):
+            _part = _cert.get(_key)
+            if isinstance(_part, str):
+                # A hand-built/legacy record may carry ONE note as a bare
+                # string; iterating it would join its characters.
+                _part = [_part]
+            if _part:
+                _why.extend(_part)
+        # Blockers and notes are independent: a non-empty blocker list must not
+        # hide the recorded notes (named gaps, anonymity warnings).
+
         if not _why:
             # "every gate passed" is a CERTIFIED verdict, never a fallback for a
             # provisional/not-certified one with no recorded reason.

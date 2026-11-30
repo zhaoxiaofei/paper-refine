@@ -518,8 +518,8 @@ def c007_id_list_is_not_a_disposition():
     errs = run({"finding_ids": ["F-001", "F-002"]})
     check("C007 an id list under a key names but does not dispose",
           any("without a VERDICT" in e for e in errs), str(errs[:1]))
-    rows = [{"id": "F-001", "verdict": "confirmed", "rationale": "r", "evidence": "e"},
-            {"id": "F-002", "verdict": "false-positive", "rationale": "r", "evidence": "e"}]
+    rows = [{"id": "F-001", "verdict": "confirmed", "rationale": "the quoted text was re-checked", "evidence": "base/main.md:4"},
+            {"id": "F-002", "verdict": "false-positive", "rationale": "the quoted text was re-checked", "evidence": "base/main.md:4"}]
     check("C007 verdict rows still pass", run(rows) == [])
     check("C007 a list alongside verdict rows still passes",
           run({"finding_ids": ["F-001", "F-002"], "rows": rows}) == [])

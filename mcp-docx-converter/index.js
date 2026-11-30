@@ -188,11 +188,6 @@ serveStdio(() => {
                                   finalPdf ? [spawnPath, finalPdf] : [spawnPath],
                                   { timeout: 870_000, maxBuffer: 4 * 1024 * 1024,
                                     windowsPidFile });
-      // Did the destination already exist BEFORE the child ran? A file that
-      // appears where nothing existed is the child's own stray write and may be
-      // cleaned up; a pre-existing outside file reached through a swapped
-      // directory is never deleted (F010 keeps the F046 cleanup honest).
-      const strayAbsentBeforeRun = !(finalPdf && existsSync(finalPdf));
       const previous = inFlight.get(key) ?? Promise.resolve();
       const next = previous.catch(() => {}).then(run);
       inFlight.set(key, next);
@@ -215,14 +210,13 @@ serveStdio(() => {
             if (strayRemovalAllowed(finalPdf, ALLOWED_ROOTS)
                 && lstatSync(finalPdf).isSymbolicLink()) {
               unlinkSync(finalPdf);
-            } else if (strayRemovalAllowed(finalPdf, ALLOWED_ROOTS)
-                       || (strayAbsentBeforeRun && lstatSync(finalPdf).isFile())) {
-              // The child wrote this stray file during THIS call; removing a
-              // regular stray path is cleanup. A symlink is unlinked above so
-              // its outside TARGET is never deleted (F022). The parent must
-              // still resolve inside the roots: when a directory component was
-              // swapped for an outside symlink, the final component is a
-              // regular OUTSIDE file and rmSync would destroy it (F010).
+            } else if (strayRemovalAllowed(finalPdf, ALLOWED_ROOTS)) {
+              // Only a regular file whose parent still resolves inside the
+              // roots may be removed (F010). Never delete a regular file that
+              // now resolves outside them: a swapped directory component makes
+              // a PRE-EXISTING outside file look like the child's stray write,
+              // and no before-run lexical snapshot can tell the two apart
+              // (F009). Leave it untouched and report the refusal.
               rmSync(finalPdf, { force: true });
             }
           } catch { /* already gone */ }

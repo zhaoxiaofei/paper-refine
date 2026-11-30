@@ -106,9 +106,20 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
     targets, skipped_open, archives = [], [], []
     for rec in ctx.runs():
         r = int(rec.get("round") or 0)
-        if r >= keep_from:
+        if r == 0:
+            # The template-first `conform` stage is registered at round 0
+            # (p09_setup): it belongs to setup, not to any completed round.
+            # `--keep-latest 0` reclaims it too, while keeping any round keeps
+            # it. It used to fail `round_is_done(0)` and be reported as a run
+            # of an incomplete round forever (F122).
+            if keep_latest > 0:
+                continue
+            if rec.get("kind") != "template-rewrite" or rec.get("status") != "done":
+                skipped_open.append(rec["id"])
+                continue
+        elif r >= keep_from:
             continue
-        if not round_is_done(ctx, r):
+        elif not round_is_done(ctx, r):
             skipped_open.append(rec["id"])
             continue
         if rec["id"] in keep_ids:
@@ -264,7 +275,8 @@ def _order_retry_targets(ctx: Ctx, targets: list) -> list:
     """Reset selected upstream runs before their dependents."""
     by_id = {str(rec["id"]): rec for rec in targets}
     plans = {
-        r: {entry["id"]: entry["deps"] for entry in round_run_plan(ctx, r)}
+        r: ({} if int(r) <= 0 else
+            {entry["id"]: entry["deps"] for entry in round_run_plan(ctx, int(r))})
         for r in {int(rec["round"]) for rec in targets}
     }
     ordered = []
@@ -349,6 +361,26 @@ def retry_targets_for_selection(ctx: Ctx, only) -> tuple:
         seen.add(rec.get("id"))
         targets.append(rec)
 
+    # `conform` is the template-first stage registered at round 0 (see
+    # `_template_stage_attempts`), not a stage of a round plan. `run --only
+    # conform` drives it, so `retry --runs conform` must reset it too instead of
+    # claiming the round plans no such stage (F083).
+    def _names_conform() -> bool:
+        if getattr(only, "all_stages", False):
+            return True
+        if "conform" in getattr(only, "stages", set()):
+            return True
+        return any("conform" in (set(v) if v else set())
+                   for v in getattr(only, "pairs", {}).values())
+
+    if _names_conform():
+        template_rec = ctx.run(TEMPLATE_REWRITE_DIRNAME)
+        if template_rec is None:
+            notes.append(f"{TEMPLATE_REWRITE_DIRNAME}: the conform stage has no run "
+                         f"record yet (nothing to reset)")
+        else:
+            add(template_rec)
+
     for r in range(1, ctx.rounds_count() + 1):
         if not only.covers_round(r):
             continue
@@ -360,7 +392,7 @@ def retry_targets_for_selection(ctx: Ctx, only) -> tuple:
             # `run --only 1` materializes it.
             add(ctx.run(rid_a1(r)))
         planned_stages = {plan_stage_of(e) for e in planned}
-        for stage in sorted(only.classes_for(r) - planned_stages - {"judge"}):
+        for stage in sorted(only.classes_for(r) - planned_stages - {"judge", "conform"}):
             # A stage the ROOT's plan does not have (a journal-mode stage on a
             # `continue` root, a stage the round's counts switch off): name it,
             # so an empty selection is never a silent no-op.
@@ -466,7 +498,8 @@ def _cmd_retry_locked(ctx: Ctx, args) -> None:
     #    state.json would disagree, which `run` then reports as a broken chain.
     seen_rounds = set()
     for rec in targets:
-        if round_is_done(ctx, rec["round"]) and rec["round"] not in seen_rounds:
+        if int(rec["round"]) > 0 and round_is_done(ctx, rec["round"]) \
+                and rec["round"] not in seen_rounds:
             seen_rounds.add(rec["round"])
             touched = invalidate_from_round(ctx, rec["round"],
                                             f"operator reset {rec['id']}")

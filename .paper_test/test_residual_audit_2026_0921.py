@@ -502,9 +502,13 @@ def test_audit_plan_wiring():
     check("the placeholder-lookup default is online",
           nb.DEFAULT_PLACEHOLDER_LOOKUP == "online"
           and nb.placeholder_lookup_of(off) == "online")
-    check("an unknown stored lookup mode never widens to online",
-          nb.placeholder_lookup_of(type("C", (), {"cfg": {"placeholder_lookup": "wat"}})())
-          == "online")
+    try:
+        nb.placeholder_lookup_of(type("C", (), {"cfg": {"placeholder_lookup": "wat"}})())
+        _unknown_lookup_died = False
+    except SystemExit:
+        _unknown_lookup_died = True
+    check("an unknown stored lookup mode is diagnosed (never widened to online)",
+          _unknown_lookup_died)
     prompt = nb.audit_prompt(Path("/tmp/sb"), "r1_audit", 1)
     check("the auditor prompt names the freeze and the disposition attack",
           "audit.json" in prompt and "boilerplate" in prompt and "AU-" in prompt)

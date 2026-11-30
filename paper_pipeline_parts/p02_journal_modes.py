@@ -457,7 +457,13 @@ def journal_feedback_files(ctx: Ctx) -> list:
         return feedback
     found = []
     for p in sorted(ctx.pristine.rglob("*")):
-        if not p.is_file() or is_bookkeeping_name(p.name):
+        # lstat, not is_file(): a symlink with a feedback-like name pulled an
+        # arbitrary host file into the staging area (F043).
+        try:
+            _st = p.lstat()
+        except OSError:
+            continue
+        if not stat.S_ISREG(_st.st_mode) or is_bookkeeping_name(p.name):
             continue
         rel = p.relative_to(ctx.pristine).as_posix()
         if is_original_submission_rel(rel):
@@ -2487,7 +2493,10 @@ def zotero_mode_of(ctx) -> str:
     """
     v = str((getattr(ctx, "cfg", None) or {}).get("zotero", DEFAULT_ZOTERO_MODE)
             or "").strip().lower()
-    return v if v in ZOTERO_MODES else DEFAULT_ZOTERO_MODE
+    if v and v not in ZOTERO_MODES:
+        die(f"pipeline_config.json records zotero {v!r}, which is not one of "
+            f"{', '.join(ZOTERO_MODES)}. Fix it with `set-zotero <mode>`.")
+    return v or DEFAULT_ZOTERO_MODE
 
 
 CONTENT_EDIT_KEYS = {
@@ -2920,7 +2929,11 @@ def placeholder_lookup_of(ctx) -> str:
     v = str((getattr(ctx, "cfg", None) or {}).get("placeholder_lookup",
                                                   DEFAULT_PLACEHOLDER_LOOKUP)
             or "").strip().lower()
-    return v if v in PLACEHOLDER_LOOKUP_MODES else DEFAULT_PLACEHOLDER_LOOKUP
+    if v and v not in PLACEHOLDER_LOOKUP_MODES:
+        die(f"pipeline_config.json records placeholder_lookup {v!r}, which is not one of "
+            f"{', '.join(PLACEHOLDER_LOOKUP_MODES)}. Fix it with "
+            f"`set-placeholder-lookup <mode>`.")
+    return v or DEFAULT_PLACEHOLDER_LOOKUP
 
 
 # The review-disposition audit's canonical name is `review_audit` (CLI
@@ -2960,7 +2973,10 @@ def revision_chain_of(ctx) -> str:
     """
     v = str((getattr(ctx, "cfg", None) or {}).get("revision_chain",
                                                    DEFAULT_REVISION_CHAIN) or "").strip().lower()
-    return v if v in REVISION_CHAIN_MODES else DEFAULT_REVISION_CHAIN
+    if v and v not in REVISION_CHAIN_MODES:
+        die(f"pipeline_config.json records revision_chain {v!r}, which is not one of "
+            f"{', '.join(REVISION_CHAIN_MODES)}.")
+    return v or DEFAULT_REVISION_CHAIN
 
 
 def audit_enabled(ctx) -> bool:
@@ -3143,7 +3159,12 @@ def _cover_source_is_venue_guideline(profile: VenueProfile) -> bool:
     except Exception:                                          # noqa: BLE001 -- never gate
         return False
     source = str(lim.get("source") or "").strip().lower()
-    return bool(source) and not source.startswith("master-prompt preference")
+    # A source note alone is not a bound: example-journal carries a provenance
+    # sentence with min/max null, and the judge prompt then asserted "the
+    # cover-letter limit the profile records" for a profile that records none
+    # (F040).
+    has_bound = lim.get("min") is not None or lim.get("max") is not None
+    return bool(has_bound and source) and not source.startswith("master-prompt preference")
 
 
 def cover_letter_guidance(profile=None) -> dict:
@@ -3813,12 +3834,15 @@ def m19_blocks(profile=None) -> dict:
         "only when a cover-letter preference is configured -- never as a journal requirement, "
         "and never a reason to delete content.")
     cover_judge_provenance = (
-        "the cover-letter limit is the one the venue profile records: an over-limit "
-        "persuading part is at most a +/-1 formatting-tier difference, reported against "
-        "that recorded basis and never a gate."
-        if cover_source_venue else
-        "the cover-letter preference is user-set: it is at most a +/-1 formatting-tier "
-        "difference, never a journal requirement.")
+        ("the cover-letter limit is the one the venue profile records: an over-limit "
+         "persuading part is at most a +/-1 formatting-tier difference, reported against "
+         "that recorded basis and never a gate."
+         if cover_source_venue else
+         "the cover-letter preference is user-set: it is at most a +/-1 formatting-tier "
+         "difference, never a journal requirement.")
+        if cover_clause else
+        "this venue profile configures no cover-letter persuading-part limit, so do not "
+        "report one; the letter's TOTAL content is the only cover-letter length rule.")
     # The cover-letter TOTAL cap is a profile value like every other M19
     # number: a profile that configures none must not be told to hit "the
     # configured cap" (or the default venue's 650) in a mandate.

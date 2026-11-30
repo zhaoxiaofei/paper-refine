@@ -3139,164 +3139,6 @@ def _pooled_table_caption(caption_file: Path) -> str:
                     + _latex_command_bodies(text, "captionof"))
 
 
-def scan_pooled_table_mismatches(root: Path, limit: int = 24) -> list:
-    """PKG-15: a pooled statistics table computed on fewer units than it claims."""
-    root = Path(root)
-    rows = []
-    gaps = []
-    for p in sorted(_iter_tree_files(root)):
-        if not p.is_file() or "mcb" not in p.name.lower() or p.suffix.lower() != ".tsv":
-            continue
-        # Only the POOLED section is comparable with the pooled units table: a
-        # per-panel table (e.g. `..._mcb_perpanel.tsv`) legitimately tests that
-        # panel's own units, so comparing it with the pooled set would flag a
-        # correct table.
-        if "pooled" not in p.name.lower():
-            continue
-        header, body = _read_delimited_table(p, gaps=gaps)
-        if not header:
-            continue
-        # A capitalised export (`Method`/`N_units`/`Mean`) is the same table:
-        # the exact-lowercase membership test skipped it with no gap (F094).
-        bare = [h.strip().lower() for h in header]
-        if not {"method", "n_units", "mean"}.issubset(bare):
-            # It is a `*mcb*pooled*.tsv` this check cannot read: record the
-            # unexamined input instead of reporting the pooled section clean.
-            gaps.append(f"{p.relative_to(root).as_posix()}: header lacks "
-                        f"method/n_units/mean ({', '.join(str(h).strip() for h in header[:8])})")
-            continue
-        header = bare
-        mi, ni, avi = header.index("method"), header.index("n_units"), header.index("mean")
-        units = {}
-        table_tokens = set(re.findall(
-            r"[a-z0-9]+", re.sub(r"\.tsv$", "", p.name.lower())))
-
-        def units_match(q: Path) -> tuple:
-            q_tokens = set(re.findall(
-                r"[a-z0-9]+", re.sub(r"\.tsv$", "", q.name.lower())))
-            return (
-                ("pooled" in q_tokens) == ("pooled" in table_tokens),
-                len(table_tokens & q_tokens),
-                -len(q.name),
-            )
-
-        candidates = sorted(p.parent.glob("*units*.tsv"), key=units_match, reverse=True)
-        for q in candidates:
-            units = _pooled_units_by_method(q, gaps=gaps)
-            if units:
-                units_file = q
-                break
-        if not units:
-            # The sibling units table(s) exist but none yielded a usable method
-            # (no method/value column, unreadable, or every row malformed): the
-            # comparison never ran, so name it -- unless `_pooled_units_by_method`
-            # already recorded the specific unusable row (F030/F034).
-            if candidates and not any(q.name in g for q in candidates for g in gaps):
-                gaps.append(f"{p.relative_to(root).as_posix()}: no sibling *units*.tsv "
-                            f"carried the per-method or per-unit shape (checked "
-                            f"{', '.join(q.name for q in candidates[:3])})")
-            continue
-        caption = ""
-        caption_files = [p.with_suffix(ext) for ext in (".tex", ".ltx", ".md")]
-        # The generated .tex of a deposited table often carries a longer stem
-        # (`bench-results-...ploidy-plots.pooled.stats.mcb.tex`); take the
-        # directory's pooled MCB source when the same-stem file is absent.
-        if not any(c.is_file() for c in caption_files):
-            # The generated .tex may sit one level up (the copy that ships the
-            # table) as well as beside the table -- but only INSIDE the package
-            # root: p.parent.parent of a root-level table is the run directory,
-            # and an unrelated .tex there must never become this table's caption
-            # (F229).
-            _root_r = root.resolve()
-            for d in (p.parent, p.parent.parent):
-                try:
-                    d.resolve().relative_to(_root_r)
-                except (OSError, ValueError):
-                    continue
-                caption_files = [q for q in sorted(d.glob("*.tex"))
-                                 if "mcb" in q.name.lower() and "pooled" in q.name.lower()][:1]
-                if caption_files:
-                    break
-        for ext in (".tex", ".ltx", ".md"):
-            cq = p.with_suffix(ext)
-            if not cq.is_file():
-                # The fallback list only helps the .tex branch, and an entry
-                # that does not exist must not shadow the .ltx/.md file that
-                # DOES: selecting it made the read fail and broke the loop
-                # before the real caption was reached.
-                if ext != ".tex":
-                    continue
-                cq = next((c for c in caption_files if c.is_file()), None)
-                if cq is None:
-                    continue
-            try:
-                caption = _pooled_table_caption(cq)
-            except OSError:
-                continue
-            break
-        for r in body:
-            if len(r) <= max(mi, ni, avi):
-                # A truncated row was dropped silently, so a pooled table whose
-                # only rows are short came back as an empty list -- which reads
-                # as "PKG-15 ran and found nothing" (F03). Name the unexamined
-                # row instead.
-                gaps.append(f"{p.relative_to(root).as_posix()}: a row has no "
-                            f"method/n_units/mean cell ({len(r)} column(s)); it was "
-                            f"NOT compared")
-                continue
-            method = str(r[mi]).strip()
-            if method not in units:
-                # The units table named this method but its row was unusable
-                # (malformed/zero n_units or value); `_pooled_units_by_method`
-                # already recorded the gap, so never report the table clean
-                # silently (F034).
-                if not any(method in _g and "NOT compared" in _g for _g in gaps):
-                    gaps.append(f"{p.relative_to(root).as_posix()}: method {method!r} was "
-                                f"NOT compared because its sibling units row is unusable")
-                continue
-            try:
-                # Typographic minus (U+2212) is a legal minus in an exported
-                # table: normalising it keeps the row comparable instead of
-                # dropping it silently (F13).
-                n_table = _pkg15_count_cell(r[ni])
-                mean_table = float(str(r[avi]).strip().replace("\u2212", "-"))
-            except ValueError:
-                # Same rule as the units table above: an unreadable n/mean on
-                # the POOLED side is a named coverage gap, never a clean scan
-                # (F03).
-                gaps.append(f"{p.relative_to(root).as_posix()}: method {method!r} was "
-                            f"NOT compared: its n_units {str(r[ni]).strip()!r} or mean "
-                            f"{str(r[avi]).strip()!r} is not numeric")
-                continue
-            n_units, mean_units = units[method]
-            if n_table >= n_units and abs(mean_table - mean_units) <= max(
-                    0.01, 0.005 * abs(mean_units)):
-                continue
-            cap_quote = ""
-            if caption:
-                parts = [s.strip() for s in re.split(r"(?<=[.;])\s+", caption) if s.strip()]
-                pool_parts = [s for s in parts if re.search(r"(?i)\bpool", s)]
-                cap_quote = " ".join(pool_parts or parts[:2])[:240]
-            rows.append({
-                "rule": "PKG-15", "severity": "high", "fix": "manual",
-                "file": p.relative_to(root).as_posix(), "line": 1, "reference": method,
-                "detail": (f"this table reports n = {n_table} and mean = {mean_table:g} for "
-                           f"{method!r}, while its sibling {units_file.name} carries {n_units} "
-                           f"pooled units for that method (mean {mean_units:g})"
-                           + (f". Its caption says: \"{cap_quote}\"" if cap_quote else "")
-                           + ". A 'pooled' section that uses fewer units than the pooled set "
-                           f"changes the means and the ranking. If the reduction is the intended "
-                           f"complete-block restriction (a test that needs every method on every "
-                           f"unit), the caption and the mean column must SAY so and name the "
-                           f"units they use; otherwise the table is computed on the wrong "
-                           f"sample set. Two deposited surfaces of one analysis cannot describe "
-                           f"different populations under the same word"),
-            })
-            if len(rows) >= limit:
-                return _with_table_gaps(rows, gaps, "PKG-15", limit)
-    return _with_table_gaps(rows, gaps, "PKG-15", limit)
-
-
 def scan_prior_submission_disclosure(root: Path, submitted_docs=None, limit: int = 8) -> list:
     """PKG-14: a cover letter that hides a prior editorial decision in the corpus."""
     root = Path(root)
@@ -3395,7 +3237,9 @@ def scan_prior_submission_disclosure(root: Path, submitted_docs=None, limit: int
                    if docx_document_role(Path(rel).name) in ("cover", "main")]
     if not letters:
         letters = [p.relative_to(root).as_posix() for p in _iter_tree_files(root)
-                   if p.is_file() and p.suffix.lower() in (".docx", ".tex", ".ltx", ".pdf")
+                   if p.is_file() and p.suffix.lower() in (
+                       ".docx", ".tex", ".ltx", ".pdf", ".md", ".markdown", ".txt",
+                       ".rst", ".rtf", ".doc", ".odt")
                    and docx_document_role(p.name) in ("cover", "main")]
     rows = []
     for rel in sorted(letters):
@@ -7760,7 +7604,8 @@ def scores_per_version_label(agg: dict) -> str:
 
 
 _REVISION_REPAIR_FIELDS = ("status", "rows", "rolled_back", "rollback_unsafe",
-                           "rollback_error", "error", "ledger", "audit_status")
+                           "rollback_error", "error", "skip_reason", "ledger",
+                           "audit_status")
 
 
 def revision_repair_summary(stored) -> dict:
@@ -8526,16 +8371,28 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         # `--no-guided-review`: the general checklist pass did not run, so the
         # fixed "the review contract was satisfied" sentence would be false. Name
         # the actual producer and the gap the config carries (F07).
-        L.append("**Review provenance (carry-over) — NAMED GAP.** This root ran with "
-                 "`guided_review: off`, so the general checklist pass was NOT performed: "
-                 f"{GUIDED_REVIEW_GAP} The round's only review producer is the COLD-START "
-                 "review (`r<r>_cold_start_review`); its X-9xx rows form the frozen finding "
-                 "list (synthesized into `guided_review/findings.json` for the auditor and "
-                 "the revisers), and the missing guided classes are recorded as a named gap "
-                 "in that file and in `pipeline_config.json`. The cold-start review's "
-                 "deliverables are archived under `reports/round<r>_review/`; no guided "
-                 "review coverage table exists for this round, so its review contract is "
-                 "not claimed.")
+        if cold_start_review_of(ctx) == "off":
+            # Both sources off: no review ran. The guided-gap text below would
+            # falsely claim the cold-start review produced this round's findings
+            # (F078).
+            L.append("**Review provenance (carry-over) — NAMED GAP.** This root ran with "
+                     "`guided_review: off` and `cold_start_review: off`: "
+                     f"{BOTH_REVIEWS_OFF_GAP} "
+                     "`guided_review/findings.json` therefore carries no frozen finding list, "
+                     "and the review-owned classes are recorded as a named gap in "
+                     "`pipeline_config.json`. No review coverage table or review contract is "
+                     "claimed for this round.")
+        else:
+            L.append("**Review provenance (carry-over) — NAMED GAP.** This root ran with "
+                     "`guided_review: off`, so the general checklist pass was NOT performed: "
+                     f"{GUIDED_REVIEW_GAP} The round's only review producer is the COLD-START "
+                     "review (`r<r>_cold_start_review`); its X-9xx rows form the frozen finding "
+                     "list (synthesized into `guided_review/findings.json` for the auditor and "
+                     "the revisers), and the missing guided classes are recorded as a named gap "
+                     "in that file and in `pipeline_config.json`. The cold-start review's "
+                     "deliverables are archived under `reports/round<r>_review/`; no guided "
+                     "review coverage table exists for this round, so its review contract is "
+                     "not claimed.")
     L.append("")
     L.append(f"**Visual verification.** The prompts require a render-then-look pass for Word "
              f"documents (convert .docx/.doc to PDF with a layout-faithful converter, render the "
@@ -8968,6 +8825,27 @@ def cmd_decide(args) -> None:
         _cmd_decide_locked(ctx, args)
 
 
+def judge_conflict_coverage_failures(ctx: Ctx, rounds_count: int) -> list:
+    """Rounds whose cross-judge conflict report is unreadable, in TODO order.
+
+    `write_judge_conflicts_todo` prints a NOT AUDITED section for EVERY round
+    `1..R` whose report is absent or not a JSON object. `decide` must derive
+    `judge_conflicts.ok` from that same per-round state: deriving it from
+    `rounds_data` silently skipped incomplete rounds (they are appended to
+    `incomplete_rounds` and never reach `rounds_data`) and counted a malformed
+    report as audited because only `is_file()` was tested (F125).
+    """
+    failures = []
+    for r in range(1, int(rounds_count) + 1):
+        report_path = ctx.reports_dir / f"round{r}_judge_conflicts.json"
+        data = read_json(report_path, revive=False, lenient=True)
+        if not isinstance(data, dict):
+            failures.append(
+                f"round {r}: no cross-judge conflict report was written, so the "
+                f"round's manual checks are NOT AUDITED")
+    return failures
+
+
 def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # `decide` is NOT the read-only audit the comment in cmd_run_decide claims:
     # it writes decision.json, the round reports and final_clean_version_<root>/, so it
@@ -9333,6 +9211,23 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                 f"({str(_rf.get('error') or 'no error recorded')[:240]}); no bounded "
                 f"repair plan was produced")
             continue
+        _rf_status = str(_rf.get("status") or "")
+        if _rf_status == "not_run":
+            # The audit confirmed rows but the repair never ran: there are no
+            # rejected edits and no rollback to describe (F127).
+            problems.append(
+                f"round {_rf.get('round')}: the revision audit confirmed "
+                f"{_rf.get('rows', '?')} repair-plan row(s) but the bounded repair NEVER RAN "
+                f"({str(_rf.get('error') or 'no error recorded')[:240]}); the un-repaired "
+                f"arm was judged")
+            continue
+        if _rf_status == "unverified":
+            problems.append(
+                f"round {_rf.get('round')}: the bounded repair was APPLIED but "
+                f"{_rf.get('rows', '?')} repair row(s) remain UNVERIFIED "
+                f"({str(_rf.get('error') or 'no error recorded')[:240]}); the author must "
+                f"clear the verification warnings")
+            continue
         problems.append(
             f"round {_rf.get('round')}: the bounded repair FAILED "
             f"({str(_rf.get('error') or 'no error recorded')[:240]}) -- "
@@ -9628,6 +9523,13 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         return stats_row_for(
             agg, stored.get("champion_rep") or stored.get("champion")) or {}
 
+    # The TODO marks a round with no readable conflict report as NOT AUDITED.
+    # `decide` must not report ok=true for that same decision: it covers every
+    # round the TODO prints, including incomplete rounds and malformed JSON
+    # (F125).
+    for _msg in judge_conflict_coverage_failures(ctx, R):
+        if not any(_msg in str(_f) for _f in judge_conflict_failures):
+            judge_conflict_failures.append(_msg)
     readme_path = write_final_clean_readme(ctx, certification, final, final_clean)
     decision = {
         "generated": utcnow(),
@@ -9730,7 +9632,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                   "final_clean_version": final_clean_json,
                   "revision_token": win_token,
                   "revision_repair": revision_repair_record(ctx, final) or None,
-                  "revision_verify_warnings": revision_verify_warnings(ctx),
+                  "revision_verify_warnings": revision_verify_warnings(ctx, final["round"]),
                   "named_gaps": named_gaps(ctx),
                   "final_round_complete": final["round"] == R},
     }
@@ -9756,7 +9658,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         # NAMED_GAPS.md beside the current decision.json: the human-readable
         # evidence would contradict the verdict.
         (ctx.reports_dir / "NAMED_GAPS.md").unlink(missing_ok=True)
-    _verify_warns = revision_verify_warnings(ctx)
+    _verify_warns = revision_verify_warnings(ctx, final["round"])
     if _verify_warns:
         # The author's copy: one line per unresolved verification reason, with
         # the run that found it. Never a gate, never a loopback.

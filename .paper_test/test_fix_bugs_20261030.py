@@ -417,25 +417,25 @@ def test_f12_ledger_verdict() -> None:
     # an `evidence` cell so each check exercises the verdict rule it names.
     check("an undocumented verdict string is rejected",
           any("without a VERDICT" in e for e in errs_for(
-              [{"id": "F-001", "verdict": "whatever", "rationale": "x",
-                "evidence": "e"}])),
+              [{"id": "F-001", "verdict": "whatever", "rationale": "the quoted text was re-checked",
+                "evidence": "base/main.md:4"}])),
           str(errs_for([{"id": "F-001", "verdict": "whatever", "rationale": "x",
                          "evidence": "e"}])))
     check("a documented verdict passes",
-          errs_for([{"id": "F-001", "verdict": "confirmed", "rationale": "x",
-                     "evidence": "e"}]) == [])
+          errs_for([{"id": "F-001", "verdict": "confirmed", "rationale": "the quoted text was re-checked",
+                     "evidence": "base/main.md:4"}]) == [])
     check("a documented verdict plus final status passes",
           errs_for([{"id": "F-001", "verdict": "confirmed",
-                     "final_status": "fixed-with-caveat", "rationale": "x",
-                     "evidence": "e"}]) == [])
+                     "final_status": "fixed-with-caveat", "rationale": "the quoted text was re-checked",
+                     "evidence": "base/main.md:4"}]) == [])
     check("a final status without a re-verification verdict is rejected (F-080)",
           any("re-verification" in e for e in errs_for(
               [{"id": "F-001", "final_status": "fixed-with-caveat",
-                "rationale": "x", "evidence": "e"}])))
+                "rationale": "the quoted text was re-checked", "evidence": "base/main.md:4"}])))
     check("a final-status word in the verdict column is rejected (F-080)",
           any("re-verification" in e for e in errs_for(
-              [{"id": "F-001", "verdict": "fixed", "rationale": "x",
-                "evidence": "e"}])))
+              [{"id": "F-001", "verdict": "fixed", "rationale": "the quoted text was re-checked",
+                "evidence": "base/main.md:4"}])))
 
 
 # ---------------------------------------------------------------------------

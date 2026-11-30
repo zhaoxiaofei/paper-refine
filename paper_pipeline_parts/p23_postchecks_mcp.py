@@ -455,32 +455,75 @@ def _kill_recorded_windows_pids(pid_file) -> None:
 def _run_render_subprocess(argv, timeout, cwd=None, env=None):
     """`subprocess.run` with a timeout that kills the renderer's whole tree.
 
-    stdout/stderr go to TEMPORARY FILES and are read back only up to
-    MAX_TOOL_OUTPUT_BYTES: the renderer is driven by an untrusted package, so a
-    flood must fail the render instead of allocating without bound (F25).
+    stdout/stderr are drained through capped reader threads while the renderer
+    runs. The old version pointed both streams at unbounded TemporaryFiles and
+    checked their size only after `proc.wait` returned, so a renderer driven by
+    an untrusted package could fill the temp volume for the whole timeout even
+    though the docstring promised a bounded output (F110). Crossing the cap now
+    kills the process group immediately and raises ToolOutputOverBudget.
     """
-    with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
-        proc = subprocess.Popen(
-            [str(a) for a in argv], stdout=out_f, stderr=err_f, stdin=subprocess.DEVNULL,
-            cwd=cwd, env=env, **_render_popen_kwargs())
+    cap = MAX_TOOL_OUTPUT_BYTES
+    proc = subprocess.Popen(
+        [str(a) for a in argv], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdin=subprocess.DEVNULL, cwd=cwd, env=env, **_render_popen_kwargs())
+    over_budget = threading.Event()
+    buffers = {}
+
+    def _pump(pipe, key):
+        chunks, total = [], 0
         try:
-            proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            _kill_render_tree(proc)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                proc.wait(timeout=30)              # reap; never leave a zombie
-            raise
-        out_f.seek(0, os.SEEK_END)
-        err_f.seek(0, os.SEEK_END)
-        out_size, err_size = out_f.tell(), err_f.tell()
-        if out_size > MAX_TOOL_OUTPUT_BYTES or err_size > MAX_TOOL_OUTPUT_BYTES:
-            raise ToolOutputOverBudget(
-                f"renderer output over {MAX_TOOL_OUTPUT_BYTES} bytes "
-                f"(stdout={out_size}, stderr={err_size})")
-        out_f.seek(0)
-        err_f.seek(0)
-        out = out_f.read(MAX_TOOL_OUTPUT_BYTES + 1).decode("utf-8", "replace")
-        err = err_f.read(MAX_TOOL_OUTPUT_BYTES + 1).decode("utf-8", "replace")
+            while True:
+                chunk = pipe.read(65536)
+                if not chunk:
+                    break
+                before = total
+                total += len(chunk)
+                if total <= cap:
+                    chunks.append(chunk)
+                else:
+                    keep = cap + 1 - before
+                    if keep > 0:
+                        chunks.append(chunk[:keep])
+                    over_budget.set()
+                    _kill_render_tree(proc)
+        except (OSError, ValueError):
+            pass
+        finally:
+            buffers[key] = b"".join(chunks)
+            try:
+                pipe.close()
+            except OSError:
+                pass
+
+    readers = [threading.Thread(target=_pump, args=(proc.stdout, "out"), daemon=True),
+               threading.Thread(target=_pump, args=(proc.stderr, "err"), daemon=True)]
+    for thread in readers:
+        thread.start()
+    timed_out = False
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        _kill_render_tree(proc)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=30)              # reap; never leave a zombie
+    for thread in readers:
+        thread.join(timeout=10)
+    for thread, pipe in zip(readers, (proc.stdout, proc.stderr)):
+        if thread.is_alive():
+            with contextlib.suppress(OSError):
+                pipe.close()
+        thread.join(timeout=2)
+    out_b = buffers.get("out", b"")
+    err_b = buffers.get("err", b"")
+    if over_budget.is_set() or len(out_b) > cap or len(err_b) > cap:
+        raise ToolOutputOverBudget(
+            f"renderer output over {cap} bytes "
+            f"(stdout={len(out_b)}, stderr={len(err_b)})")
+    if timed_out:
+        raise subprocess.TimeoutExpired(str(argv[0]), timeout)
+    out = out_b.decode("utf-8", "replace")
+    err = err_b.decode("utf-8", "replace")
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 

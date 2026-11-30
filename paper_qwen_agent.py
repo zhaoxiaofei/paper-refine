@@ -258,6 +258,7 @@ def config(args=None) -> dict:
             "PAPER_QWEN_CHAT_MAX_TOKENS", DEFAULT_CHAT_MAX_TOKENS
         ),
         "check_tools": bool(_int_env("PAPER_QWEN_CHECK_TOOLS", 0)),
+        "require_tools": bool(_int_env("PAPER_QWEN_REQUIRE_TOOLS", 0)),
     }
 
 
@@ -809,7 +810,7 @@ def main(argv=None) -> int:
     # warn; a codex session is left to the harness (its Responses request may
     # not include tools until the model asks).
     need_tool_probe = (args.check_tools or args.require_tools or cfg["check_tools"]
-                       or cfg["harness"] == "dsh")
+                       or cfg["require_tools"] or cfg["harness"] == "dsh")
     if need_tool_probe:
         supported, detail = check_tools(cfg)
         if not supported:
@@ -818,7 +819,7 @@ def main(argv=None) -> int:
                    f"tool. Start vLLM with `--enable-auto-tool-choice "
                    f"--tool-call-parser <parser>` (and the model's tool template), "
                    f"or use `--harness chat` for text-only calls.")
-            if args.require_tools:
+            if args.require_tools or cfg["require_tools"]:
                 print(f"qwen: {msg}", file=sys.stderr)
                 return 2
             print(f"[qwen] WARNING: {msg}", file=sys.stderr)

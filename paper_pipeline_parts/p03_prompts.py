@@ -4609,8 +4609,13 @@ def rewrite_prompt(sandbox: Path, run_id: str, r: int,
             .replace("@@ZOTERO_CLI_RULE@@", zotero_cli_block("rewrite", zotero))
             .replace("@@CAPTION_RULE@@", caption_rule_text(caption_limit, prof))
             .replace("@@PRIOR_FAILURE@@", _LITERAL_PRIOR_FAILURE))
+    # REWRITE is a candidate producer, not the correction surface (Rule 1): do
+    # not give it the `--prefer-repair-over-manual` "repair findings in the
+    # rewrite" rule. The legacy content-edit constraint (when a direction is
+    # disabled) still applies; only the repair-in-place section is withheld.
     text = apply_content_edit_policy(text, insertions_allowed, deletions_allowed,
-                                     prefer_rewrite, soft_deletions)
+                                     prefer_rewrite, soft_deletions,
+                                     prefer_repair=False)
     text = render_venue_tokens(text, prof)
     text = apply_m19(text, prof)
     text = apply_m20(text, prof)

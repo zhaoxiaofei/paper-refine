@@ -643,10 +643,21 @@ function emitBlock(entries, keep = []) {
 function assertBlockClosed(patchFile, text) {
   const begin = text.indexOf(BEGIN);
   if (begin < 0) return;
-  if (text.indexOf(END) < begin) {
+  const end = text.indexOf(END, begin);
+  if (end < begin) {
     const line = text.slice(0, begin).split('\n').length;
     die(`${patchFile}: the managed block opens at line ${line} but has no closing marker; `
         + 'refusing to rewrite it (restore the file from a backup first)');
+  }
+  // A SECOND managed block is not reconciled by the normal writer either: it
+  // rewrites only the first block and leaves the rest stale, so a re-run never
+  // converges (F091). This check belongs on EVERY write, not only --merge.
+  const second = text.indexOf(BEGIN, end + END.length);
+  if (second >= 0) {
+    const line = text.slice(0, second).split('\n').length;
+    die(`${patchFile}: the file carries more than one managed block (another begins at `
+        + `line ${line}); a rewrite reconciles only the first and would leave the rest `
+        + 'stale -- restore the file from a backup or remove the extra block first');
   }
 }
 

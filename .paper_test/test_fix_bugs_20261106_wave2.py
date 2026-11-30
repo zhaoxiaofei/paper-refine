@@ -317,10 +317,10 @@ def test_defect_audit() -> None:
 
     check("F-080 a bare final status is not a re-verification record",
           any("re-verification" in e for e in errs(
-              [{"id": "F-001", "final_status": "fixed", "rationale": "done", "evidence": "e"}])))
+              [{"id": "F-001", "final_status": "fixed", "rationale": "re-checked against the base text", "evidence": "base/main.md:4"}])))
     check("F-080 verdict + final status passes",
           errs([{"id": "F-001", "verdict": "confirmed",
-                 "final_status": "fixed", "rationale": "done", "evidence": "e"}]) == [])
+                 "final_status": "fixed", "rationale": "re-checked against the base text", "evidence": "base/main.md:4"}]) == [])
     check("F-093 two rows for one id are rejected",
           any("more than one authoritative row" in e for e in errs(
               [{"id": "F-001", "verdict": "confirmed", "final_status": "fixed"},

@@ -1298,6 +1298,18 @@ def invalidate_from_round(ctx: Ctx, r: int, reason: str) -> list:
                 run_rec.pop("revision_audit", None)
                 run_rec.pop("revision_repair", None)
                 run_rec.pop("revision_chain", None)
+    # A stop record describes the OLD chain: after this round is re-run with a
+    # better champion, `decide` must not certify the superseded no-progress
+    # observation as a final answer (F016).
+    _stop = ctx.state.get("stopped_early")
+    if isinstance(_stop, dict):
+        try:
+            _after = int(_stop.get("after_round") or 0)
+        except (TypeError, ValueError):
+            _after = int(r)
+        if _after >= int(r):
+            ctx.state.pop("stopped_early", None)
+            ctx.log("stop-cleared", detail=f"round {r} invalidated the recorded stop")
     ctx.state["pinned"] = [p for p in (ctx.state.get("pinned") or [])
                            if int(p.get("round") or 0) < int(r)]
     ctx.log("invalidated-from-round", detail=f"round {r}: {reason}")
@@ -2205,7 +2217,7 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
         # A previous attempt's marker must never be mistaken for this attempt's
         # result. When it could not be archived or removed, refuse to launch:
         # the stale marker would be read as THIS attempt's completion (F057).
-        stale_failures = archive_stale_marker(sb, rec["id"])
+        stale_failures = archive_stale_marker(sb, rec["id"], str(rec.get("kind") or ""))
         if stale_failures:
             return {"rc": None, "dur": 0.0, "log": str(logf),
                     "failure_kind": "stale_marker",
@@ -2386,6 +2398,15 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
         exc = (f"the agent session hit the {max_turns}-turn cap "
                f"(PAPER_PIPELINE_MAX_TURNS={max_turns}); it is looping instead of "
                f"finishing the stage")
+    if rc not in (0, None) and exc is None:
+        # Carry the child's error text into the record. A bare
+        # `agent exited rc=7` hid a provider's `MISSING_CREDENTIAL` line, so the
+        # run scheduler could not classify a deterministic auth refusal and
+        # retried it (F006). The transcript still holds the full streams; this is
+        # the bounded tail the classifier and the operator read.
+        _tail = (err_tail or out_tail or "").strip()
+        exc = (f"agent exited rc={rc}"
+               + (": " + clip_error_line(_tail, 500) if _tail else ""))
     # The same redaction applies to the error the run record and the console
     # keep: a process failure can quote a command line or a provider response.
     if exc is not None:
@@ -2577,7 +2598,18 @@ def agent_error_is_non_retryable(text) -> bool:
     the existing bounded-retry behaviour.
     """
     low = " ".join(str(text or "").split()).lower()
-    return bool(low) and any(tok in low for tok in _NON_RETRYABLE_AGENT_TOKENS)
+    if not low:
+        return False
+    if any(tok in low for tok in _NON_RETRYABLE_AGENT_TOKENS):
+        return True
+    # A bare status refusal (`HTTP 403 Forbidden`, `401 Unauthorized: token
+    # expired`) is the class the HEAD commit added this classifier for; the
+    # phrase list missed it (F114). 5xx/timeouts stay retryable.
+    if re.search(r"(?<![0-9])(?:401|403)(?![0-9])", low) and re.search(
+            r"(?i)\b(?:unauthori[sz]ed|forbidden|rejected|denied|expired|invalid|"
+            r"credential|token|api[ _-]?key)\b", low):
+        return True
+    return False
 
 
 def manual_run_one(ctx: Ctx, rec: dict, poll: int, timeout: int) -> None:
@@ -2730,6 +2762,22 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                     bump_reverification(rec)
                     postcheck(ctx, rec, source="re-verify (process failed, artifacts complete)")
                     ctx.save_state()
+                    if rec.get("status") != "done" and not manual \
+                            and failures_in_phase.get(rid, 0) <= retries:
+                        # The re-verification FAILED and the budget is unspent:
+                        # rebuild and launch a fresh attempt instead of leaving
+                        # the failed record ineligible and breaking the phase
+                        # (F022).
+                        try:
+                            rebuild_sandbox(ctx, rec)
+                        except DepsNotMet as e:
+                            print(f"  [info] {rid}: {e}")
+                            continue
+                        except Exception as e:              # noqa: BLE001
+                            die(f"cannot rebuild the sandbox for {rid}: {e}. No agent was "
+                                f"launched for it; repair the upstream output it names and "
+                                f"re-run.")
+                        rec["status"] = "pending"
                 elif rid in non_retryable:
                     # Already terminal in this invocation (credential refusal).
                     # No rebuild, no `use_best_failed_trial`: the run stays
@@ -4977,8 +5025,18 @@ def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
                 ctx.save_state()
                 print(f"  [revision-audit] {rec['id']}: FAILED — {rec['last_error']}")
                 return
-            rmtree_force(_sb / REVISED_DIR)
-            shutil.copytree(_pre, _sb / REVISED_DIR, symlinks=True)
+            _restore_error = _restore_revised_from_prerepair(_sb)
+            if _restore_error:
+                # Never delete the only live copy before the snapshot is
+                # staged: a copy error used to destroy revised/ and abort the
+                # invocation (F059).
+                rec["status"] = "failed"
+                rec["last_failure_kind"] = "revision-chain"
+                rec["last_error"] = ("the interrupted repair's package could not be "
+                                     "restored: " + _restore_error)
+                ctx.save_state()
+                print(f"  [revision-audit] {rec['id']}: FAILED — {rec['last_error']}")
+                return
         elif rec.get("revision_prerepair_digest"):
             rec["status"] = "failed"
             rec["last_failure_kind"] = "revision-chain"
@@ -5479,6 +5537,20 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
         non-zero exit, and it must be rebuilt and retried rather than
         re-postchecked forever in a tight loop.
         """
+        if agent_error_is_non_retryable(rec.get("last_error")):
+            # A deterministic credential/auth refusal: no retry can change it,
+            # so do NOT decrement the budget. The phase scheduler already had
+            # this guard; the normal round scheduler did not (F006).
+            rec["last_error"] = ("non-retryable credential/auth error -- no retry can "
+                                 "change it, so the retry budget was not spent: "
+                                 + clip_error_line(rec.get("last_error") or ""))
+            rec["last_failure_kind"] = "credential"
+            failed_hard.append(rid)
+            ctx.save_state()
+            print(f"  [FAIL] {rid}: credential/auth failure -- not retrying (the retry "
+                  f"budget was not spent; fix the agent's credentials, then "
+                  f"`retry --run {rid}`)")
+            return
         failures[rid] += 1
         attempts_left[rid] -= 1
         spent = max_attempts - attempts_left[rid]
@@ -5608,6 +5680,23 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                         register_failure(rid, rec)
                     continue
                 if state == "dirty":
+                    _dirty_rec = ctx.run(rid)
+                    _bad = (structured_output_problems(ctx, _dirty_rec)
+                            if _dirty_rec is not None and not manual else [])
+                    if _bad and attempts_left.get(rid, 0) > 0:
+                        # A truncated/malformed JSON deliverable is a FAILED
+                        # attempt, not a live agent: run_phase retries it, and
+                        # the round scheduler must too (F073).
+                        print(f"  [retry] {rid}: MALFORMED structured output; treating it as "
+                              f"a failed attempt: rebuilding the sandbox and running the "
+                              f"agent again")
+                        ctx.log("malformed-output", rid, "; ".join(_bad)[:300])
+                        _dirty_rec["last_error"] = ("malformed structured output: "
+                                                    + "; ".join(_bad)[:400])
+                        _dirty_rec["postcheck"] = {"ok": False, "errors": _bad,
+                                                   "warnings": [], "checked_at": utcnow()}
+                        register_failure(rid, _dirty_rec)
+                        continue
                     if rid not in blocked_dirty:
                         blocked_dirty.append(rid)
                         print(f"  [warn] {rid}: pending run already contains work but has no "
@@ -5691,6 +5780,12 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     run_revision_chain(ctx, rec, cmd, timeout)
                     rec = ctx.run(rid)
                 if rec["status"] == "done":
+                    continue
+                # A deterministic credential/auth refusal must not get a
+                # continuation or a re-verification either: both launch another
+                # full session on the same missing credential (F006).
+                if agent_error_is_non_retryable(rec.get("last_error")):
+                    register_failure(rid, rec)
                     continue
                 # a process-level failure with VALID artifacts is re-verified first
                 if rec["status"] == "failed" and not (rec.get("postcheck") or {}).get("errors") \
@@ -6314,6 +6409,18 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
             print(f"[run] r{r} note: the LLM defect audit is off "
                   f"({defect_audit.get('reason')})")
     except Exception as e:                                           # noqa: BLE001
+        # An exception anywhere in the audit path left the PREVIOUS successful
+        # auditedTP family and its ok:true meta on disk while this invocation
+        # reported failure (F102). Record the failure and remove the stale
+        # diagnostic family; ranking never reads it.
+        _remove_audited_defect_reports(ctx, r)
+        try:
+            write_json_atomic(ctx.reports_dir / f"round{int(r)}_defect_audit.json",
+                              {"run": ctx.root.name, "round": int(r),
+                               "generated": utcnow(), "used": True, "ok": False,
+                               "rows": 0, "error": f"{type(e).__name__}: {e}"})
+        except OSError:
+            pass
         print(f"[run] r{r} WARNING: the LLM defect audit failed: {e}")
     # Cross-judge conflicts: two independent sessions can contradict each other
     # about the same comparison or the same claim.  The aggregation keeps both

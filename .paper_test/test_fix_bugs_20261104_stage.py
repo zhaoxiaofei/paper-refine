@@ -373,19 +373,17 @@ def test_convert_corpus():
           rtf(r"{\rtf1\ansi visible {\deleted old result} current result}")
           == "visible current result")
 
-    class R:
-        returncode = 1
-        stdout = b"first page only"
-        stderr = b"Error: block not found on page 2"
-
     p = scratch("fixbt_pdf_") / "x.pdf"
     p.write_bytes(b"%PDF-1.4 fake")
-    old = cc.subprocess.run
-    cc.subprocess.run = lambda *_a, **_k: R()
+    # pdftotext now runs through the bounded reader (_run_bounded_tool returns
+    # (rc, stdout, stderr)) instead of subprocess.run/capture_output (F128).
+    old = cc._run_bounded_tool
+    cc._run_bounded_tool = lambda argv, timeout: (
+        1, b"first page only", b"Error: block not found on page 2")
     try:
         got = cc.convert_one(str(p), "x.pdf")
     finally:
-        cc.subprocess.run = old
+        cc._run_bounded_tool = old
     check("F39 a non-zero pdftotext exit is not labeled converted",
           got["status"] == "converted-partial" and "pdftotext-incomplete" in " ".join(
               got["notes"]), str(got))

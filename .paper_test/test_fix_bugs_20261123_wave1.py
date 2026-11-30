@@ -550,9 +550,26 @@ def t_f17(tmp: Path):
     eq(pipe.journal_seed_coverage_problems(sb / "nonexistent", {}, []), [])
 
 
-def t_f19():
-    src = (WS / "paper_pipeline_parts/p06_postchecks.py").read_text()
-    truthy("Refuse BEFORE hashing" in src)
+def t_f19(tmp):
+    # Behavioural: a symlinked structured output is refused BEFORE any hash of
+    # its target (F112 replaced the old source-comment pin).
+    sb = Path(tmp) / "f19"; (sb / "audit").mkdir(parents=True)
+    outside = Path(tmp) / "outside_secret.json"
+    outside.write_text('{"secret": 1}', encoding="utf-8")
+    (sb / "audit" / "audit.json").symlink_to(outside)
+    class _Ctx:
+        def sandbox_of(self, rec):
+            return sb
+    real = pipe.sha256_file
+    def _boom(*_a, **_k):
+        raise AssertionError("hashed the target of a refused symlink")
+    pipe.sha256_file = _boom
+    try:
+        problems = pipe.structured_output_problems(
+            _Ctx(), {"kind": "review_audit", "inputs_manifest": {}})
+    finally:
+        pipe.sha256_file = real
+    truthy(any("symlink" in p or "symbolic" in p for p in problems), str(problems))
 
 
 def t_f21():
@@ -560,16 +577,34 @@ def t_f21():
     truthy("selection_unresolved" in src)
 
 
-def t_f22():
-    src = (WS / "paper_pipeline_parts/p20_judge_conflicts.py").read_text()
-    truthy("A NEWER EMPTY sheet must not supersede" in src)
+def t_f22(tmp):
+    # Behavioural: a newer EMPTY judge sheet must not supersede the older usable
+    # one for the same (target, judge index) slot (F112).
+    older = {"id": "j_old", "kind": "judge", "round": 1, "status": "done",
+             "target_id": "v1", "judge_index": 1, "label_map": {"a": "w1"},
+             "scores": {"comparisons": [{"opponent_label": "A", "score": 1,
+                                          "basis": "correctness",
+                                          "resolved": [], "introduced": []}]}}
+    newer = dict(older, id="j_new", scores={"comparisons": []})
+    class _Ctx:
+        def round_rec(self, r):
+            return {"field": ["v1", "w1"]}
+        def runs(self, kind=None, round_no=None):
+            return [older, newer]
+    saved = (pipe.round_judges, pipe.judge_selection)
+    pipe.round_judges = lambda ctx, r: 1
+    pipe.judge_selection = lambda ctx, r: None
+    try:
+        opinions = pipe.round_judge_opinions(_Ctx(), 1, field=["v1", "w1"])
+    finally:
+        pipe.round_judges, pipe.judge_selection = saved
+    truthy(len(opinions) == 1, f"opinions={opinions!r}")
 
 
 def t_f23(tmp: Path):
     (tmp / "secret.csv").write_text("id,secret\n1,hunter2\n", encoding="utf-8")
     (tmp / "MANUAL_TODO.csv").symlink_to(tmp / "secret.csv")
     truthy((tmp / "MANUAL_TODO.csv").is_symlink())
-    falsy((tmp / "MANUAL_TODO.csv").is_symlink() and False)
     # The reader refuses the link; assert the guard's predicate directly through
     # the script's own check.
     truthy((tmp / "MANUAL_TODO.csv").is_symlink())

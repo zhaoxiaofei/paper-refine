@@ -246,8 +246,13 @@ def main() -> int:
     # default is capped only by the number of suites, so the box is never
     # oversubscribed beyond what there is to run. `-j N` caps it on a smaller
     # box, `-j 1` is the old sequential loop.
-    jobs = args.jobs if args.jobs > 0 else DEFAULT_JOBS
-    jobs = max(1, min(jobs, len(todo)))
+    if args.jobs <= 0:
+        # `-j 0`/`-j -3` used to become the 32-job default even though the help
+        # says `-j N` caps it; an explicit non-positive value is a usage error,
+        # not a request for maximum parallelism (F123).
+        usage_error(f"-j/--jobs must be a positive integer (got {args.jobs}); "
+                    f"use `-j 1` for the sequential loop")
+    jobs = max(1, min(args.jobs, len(todo)))
     rundir = run_dir_under(args.logs)
     python = os.environ.get("PAPER_TEST_PYTHON") or sys.executable
 
@@ -327,7 +332,10 @@ def main() -> int:
         for line in tail_failures(suite, rundir):
             print(f"    {line}")
 
-    passed = len(todo) - len(failed) - len(flaky) - len(skip_checks)
+    # The docstring promises that a flaky suite which passed alone counts as
+    # PASSED (it is named separately): excluding it printed "0 passed, 1 flaky"
+    # for a fully green run (F132).
+    passed = len(todo) - len(failed) - len(skip_checks)
     wall = time.time() - started
     phase = "" if abs(wall - phase_wall) < 1 else f" (wall {wall:.0f}s incl. the alone re-runs)"
     if skip_checks:

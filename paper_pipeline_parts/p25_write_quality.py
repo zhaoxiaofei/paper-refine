@@ -732,6 +732,14 @@ def _resume_writer_quality(ctx: Ctx, rec: dict, cmd, timeout: int) -> bool:
     if not (quality / "RECHECK").is_file():
         return False
     chain = _write_read_json(quality / "CHAIN.json")
+    if not isinstance(chain, dict):
+        die(f"{rec['id']}: write_quality/CHAIN.json does not parse as a JSON object; "
+            f"the quality chain cannot be resumed", code=3)
+    _missing = [k for k in ("output", "verify_only", "repair") if k not in chain]
+    if _missing:
+        # A partial agent-authored CHAIN.json crashed with a bare KeyError (F134).
+        die(f"{rec['id']}: write_quality/CHAIN.json is incomplete (missing "
+            f"{', '.join(_missing)}); the quality chain cannot be resumed", code=3)
     try:
         audit_write_output(sb, rec, cmd, timeout, output_rel=chain["output"],
                            verify_only=chain["verify_only"], repair=chain["repair"])
@@ -782,7 +790,7 @@ def ensure_conform_quality(sb: Path, args, verify_only: bool = False, command=No
         die("write_quality/CHAIN.json does not parse as a JSON object; the conform "
             "quality chain cannot be read", code=3)
     if chain.get("kind") == "template-rewrite" and (quality / "RECHECK").is_file():
-        verify_only = chain["verify_only"]
+        verify_only = bool(chain.get("verify_only", verify_only))
     if not problem:
         return
     agent = str(getattr(args, "agent", None) or DEFAULTS.get("agent", "codex"))

@@ -174,9 +174,28 @@ if [[ "${RECREATE}" -eq 1 ]]; then
     # nothing to lose (empty), a venv (pyvenv.cfg), a symlink (rm removes the
     # link, not its target), or an explicitly forced path may be deleted.
     _prefix_safe=0
+    # Resolve an explicit --force-delete-prefix FIRST: the old branch was an
+    # `elif` after the non-empty-directory test, so a non-empty prefix the
+    # operator explicitly forced never reached it and --recreate aborted (F089).
+    _force_delete_ok=0
+    if [[ -n "${FORCE_DELETE_PREFIX}" ]]; then
+      _force="${FORCE_DELETE_PREFIX%/}"
+      _target="${ENV_PREFIX%/}"
+      if [[ -d "${_force}" ]]; then _force="$(cd "${_force}" && pwd -P)"; fi
+      if [[ -d "${_target}" ]]; then _target="$(cd "${_target}" && pwd -P)"; fi
+      if [[ "${_force}" == "${_target}" ]]; then
+        _force_delete_ok=1
+      else
+        echo "error: --force-delete-prefix names ${FORCE_DELETE_PREFIX}, not the" >&2
+        echo "       resolved prefix ${ENV_PREFIX}" >&2
+        exit 2
+      fi
+    fi
     if [[ -L "${ENV_PREFIX}" ]]; then
       _prefix_safe=1
     elif [[ -d "${ENV_PREFIX}" && -f "${ENV_PREFIX}/pyvenv.cfg" ]]; then
+      _prefix_safe=1
+    elif [[ -d "${ENV_PREFIX}" && "${_force_delete_ok}" -eq 1 ]]; then
       _prefix_safe=1
     elif [[ -d "${ENV_PREFIX}" ]]; then
       # Accept emptiness only when find itself succeeds: a missing find, a BSD
@@ -186,18 +205,6 @@ if [[ "${RECREATE}" -eq 1 ]]; then
         if [[ -z "${_find_out}" ]]; then
           _prefix_safe=1
         fi
-      fi
-    elif [[ -n "${FORCE_DELETE_PREFIX}" ]]; then
-      _force="${FORCE_DELETE_PREFIX%/}"
-      _target="${ENV_PREFIX%/}"
-      if [[ -d "${_force}" ]]; then _force="$(cd "${_force}" && pwd -P)"; fi
-      if [[ -d "${_target}" ]]; then _target="$(cd "${_target}" && pwd -P)"; fi
-      if [[ "${_force}" == "${_target}" ]]; then
-        _prefix_safe=1
-      else
-        echo "error: --force-delete-prefix names ${FORCE_DELETE_PREFIX}, not the" >&2
-        echo "       resolved prefix ${ENV_PREFIX}" >&2
-        exit 2
       fi
     fi
     if [[ "${_prefix_safe}" -ne 1 ]]; then

@@ -378,8 +378,11 @@ def upstream_deps(rec: dict, ctx=None) -> list:
             deps.append(rid_response_draft(r))
         # `register()` initializes inputs_manifest to None; `.get(k, {})` does
         # not cover an existing None, and the AttributeError used to break
-        # retry/rebuild for a registered-but-unmaterialized revise run.
-        if (rec.get("inputs_manifest") or {}).get("audit") is not None:
+        # retry/rebuild for a registered-but-unmaterialized revise run. A
+        # damaged non-object value is treated the same way (the loader reports
+        # it by name; a pure call must not crash) (F095).
+        _im = rec.get("inputs_manifest")
+        if isinstance(_im, dict) and _im.get("audit") is not None:
             deps.append(rid_audit(r))
         return deps
     if kind in ("feedback", "concerns"):
@@ -983,6 +986,14 @@ class Ctx:
                     die(f"state.json is damaged: run record {rid!r} has unknown status "
                         f"{rec.get('status')!r} (expected one of "
                         f"{', '.join(RUN_STATUSES)}).\n       {self.state_path}")
+                # `register()` initializes the field to None for a run that has
+                # not been materialized yet; only a WRONG non-null value (a
+                # list/string) is damage (F095).
+                if rec.get("inputs_manifest") is not None and not isinstance(
+                        rec.get("inputs_manifest"), dict):
+                    die(f"state.json is damaged: run record {rid!r} has a non-object "
+                        f"'inputs_manifest' ({type(rec.get('inputs_manifest')).__name__}).\n"
+                        f"       {self.state_path}")
                 if rec.get("kind") == "judge":
                     _lm = rec.get("label_map")
                     if "label_map" in rec and not (
@@ -1692,6 +1703,7 @@ def manifest_for_sources(sources: list, owner_root: Path = None) -> dict:
         # root's canonical copy (see ensure_pristine_input). The digest a run
         # records must see the SAME files the pin materializes, or pin_champion
         # dies on its own "internal inconsistency" check.
+        _gap_mark = len(gaps)
         for p in _iter_tree_files(src, follow_dir_links=True, owner_root=owner_root,
                                   gaps=gaps):
             if not p.is_file() or _is_aux_doc(p.name):
@@ -1704,6 +1716,10 @@ def manifest_for_sources(sources: list, owner_root: Path = None) -> dict:
             if is_disabled_evidence_rel(rel):
                 continue
             entries.append((prefix + rel, p))
+        # A gap is a corpus-relative path, like every file entry: unprefixed,
+        # `code/sub` and package `sub` collapsed to one identity (F077).
+        for _i in range(_gap_mark, len(gaps)):
+            gaps[_i] = prefix + gaps[_i]
     # One unreadable file (chmod 000) must not abort pin/decide: it is REPORTED
     # as changed via the sentinel instead of raising PermissionError (F22).
     digs = sha256_files([p for _k, p in entries], on_error="<unreadable>")
@@ -1747,13 +1763,19 @@ def corpus_content_set_fingerprint(sources: list, owner_root: Path = None) -> st
     `owner_root` is threaded to the walker so an evidence-area link is followed
     only when it is THIS root's canonical `<root>/non_revised/<area>` link (F27).
     """
-    overrides = corpus_source_overrides(sources)
     paths = []
     names = []
     gaps = []
+    # A source the fingerprint refuses must not contribute override keys: a
+    # symlinked later source used to suppress the real earlier file and leave
+    # an empty fingerprint (F101).
+    usable = [s if (s[0].is_dir() and not _symlinked_source_root_refused(s[0], owner_root))
+              else (Path("/nonexistent-corpus-source"), s[1], s[2]) for s in sources]
+    overrides = corpus_source_overrides(usable)
     for i, (src, prefix, excluded) in enumerate(sources):
         if not src.is_dir() or _symlinked_source_root_refused(src, owner_root):
             continue
+        _gap_mark = len(gaps)
         for p in _iter_tree_files(src, follow_dir_links=True, owner_root=owner_root,
                                   gaps=gaps):
             if not p.is_file() or _is_aux_doc(p.name) or is_bookkeeping_name(p.name):
@@ -1770,6 +1792,8 @@ def corpus_content_set_fingerprint(sources: list, owner_root: Path = None) -> st
                 continue                      # a later source provides this path
             paths.append(p)
             names.append(prefix + rel)
+        for _i in range(_gap_mark, len(gaps)):
+            gaps[_i] = prefix + gaps[_i]
     if not paths and not gaps:
         # No files at all: the corpus is MISSING (a pruned or unmaterialized
         # sandbox), not empty. Returning "" lets the callers fall back to the
@@ -2329,12 +2353,31 @@ def build_corpus_dir(ctx: Ctx, r: int, vid: str, dst: Path) -> None:
     agent's own file metadata survives into the pin, the published winner and
     the next round's base.
     """
-    for src, prefix, excluded in corpus_sources(ctx, r, vid):
-        if not src.is_dir():
-            continue
-        target = dst / prefix.rstrip("/") if prefix else dst
-        copy_into(src, target, exclude_top=excluded, skip_aux=True,
-                  strip_bookkeeping=True, root=ctx.root)
+    manifest = corpus_manifest(ctx, r, vid)
+    _unreadable = sorted(k for k, d in (manifest.get("files") or {}).items()
+                         if d == "<unreadable>")
+    _gaps = list(manifest.get("unreadable_dirs") or [])
+    if _unreadable or _gaps:
+        # copy_into would raise a raw PermissionError mid-copy (and leave a
+        # partial destination): report the damaged corpus by name and leave no
+        # half-materialized tree (F086).
+        _what = (("unreadable file(s): " + ", ".join(_unreadable[:5])) if _unreadable
+                 else "") + (("; " if _unreadable and _gaps else "")
+                             + ("unreadable directory(s): " + ", ".join(_gaps[:5]))
+                             if _gaps else "")
+        raise RuntimeError(f"cannot materialize corpus {vid} (round {r}): {_what}; "
+                           f"repair permissions on the source and retry")
+    try:
+        for src, prefix, excluded in corpus_sources(ctx, r, vid):
+            if not src.is_dir():
+                continue
+            target = dst / prefix.rstrip("/") if prefix else dst
+            copy_into(src, target, exclude_top=excluded, skip_aux=True,
+                      strip_bookkeeping=True, root=ctx.root)
+    except OSError as e:
+        rmtree_force(dst, ignore_errors=True)
+        raise RuntimeError(f"cannot materialize corpus {vid} (round {r}): {e}; the "
+                           f"partial destination was removed") from e
 
 
 def corpus_files_for_view(ctx: Ctx, r: int, vid: str) -> list:
@@ -4264,8 +4307,14 @@ def _judge_image_bytes(raw: bytes, ext: str):
 
 
 def _judge_view_omission(notes) -> bool:
+    # "metadata left as is" / "not sanitized" is a NAMED anonymity gap: the
+    # sanitizer could not remove the metadata, so the file must be omitted
+    # instead of copied into a blinded view (F076). EPS was the case that
+    # reached this path and is now omitted like an unreadable SVG/RTF.
     return any("unreadable source" in note or "provide a metadata-free" in note
-               or "no anonymizing transform" in note for note in notes)
+               or "no anonymizing transform" in note
+               or "metadata left as is" in note or "metadata left as-is" in note
+               or "is not sanitized" in note for note in notes)
 
 
 def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
@@ -5454,29 +5503,37 @@ def attempt_history_lines(ctx: Ctx, indent: str = "  ", limit: int = 40) -> list
     return out
 
 
-def archive_stale_marker(sb: Path, rid: str) -> list:
+def archive_stale_marker(sb: Path, rid: str, kind: str = "") -> list:
     """Move any pre-existing completion signal aside before a fresh attempt, so
     a crashed retry can never be scored on the previous attempt's marker.
 
     Both the agent marker and (for judge runs) scores.json are archived: a
     half-written sheet from an earlier attempt must not be able to masquerade
-    as the new attempt's result.
+    as the new attempt's result. `kind` extends the sweep to the stage's own
+    OUTPUT directory (`revised/`, `audit/`, ...): a marker written there by the
+    previous attempt was adopted as the new attempt's completion (F085).
     """
     logs = sb.parent / LOGS_DIRNAME
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     failures = []
-    for rel, tag in ((MARKER_FILE, "prev_marker"), (SCORES_FILE, "prev_scores")):
-        p = sb / rel
-        if not p.exists():
-            continue
-        logs.mkdir(parents=True, exist_ok=True)
-        try:
-            shutil.move(str(p), str(unique_path(logs / f"{rid}.{tag}.{stamp}.json")))
-        except OSError:
+    dirs = signal_search_dirs(sb, kind) if kind else [sb]
+    names = signal_names_of(kind) if kind else (MARKER_FILE, SCORES_FILE)
+    for rel in names:
+        tag = "prev_marker" if rel == MARKER_FILE else "prev_scores"
+        for d in dirs:
+            p = d / rel
+            if not p.exists():
+                continue
+            _tag = tag if d == sb else tag + "_" + d.name
+            logs.mkdir(parents=True, exist_ok=True)
             try:
-                p.unlink()
-            except OSError as e:
-                failures.append(f"{rel}: {e}")
+                shutil.move(str(p), str(unique_path(
+                    logs / f"{rid}.{_tag}.{stamp}.json")))
+            except OSError:
+                try:
+                    p.unlink()
+                except OSError as e:
+                    failures.append(f"{rel}: {e}")
     return failures
 
 
@@ -8635,20 +8692,48 @@ def scientific_cell_value(text: str):
     `$2.00\\times10^{-4}$` is 2e-4 and `<2.2\\times10^{-16}` is 2.2e-16, not the
     mantissas 2.0 and 2.2. Reading only the mantissa turned a consistent p/CI
     row into a PKG-12 conflict (17 false rows on the 2026-11-30 run). A plain
-    `2.2e-16` is already one token for `NUMBER_CELL_RE`.
+    `2.2e-16` is already one token for `NUMBER_CELL_RE`. A bare `10^{-4}` (no
+    `\\times`) and a typographic minus in the exponent are the same number; both
+    used to fall back to the mantissa (10.0 / 2.2). A leading math `$` is
+    stripped so the documented spelling reaches the number (F133).
     """
-    m = re.match(NUMBER_CELL_RE, str(text or ""))
+    s = str(text or "").strip()
+    if s.startswith("$"):
+        s = s[1:].lstrip()
+    m = re.match(NUMBER_CELL_RE, s)
     if not m:
         return None
     try:
         value = float(m.group(0))
     except ValueError:
         return None
+    tail = m.group(0)
+    exponent = None
+    bare_base = False
     exp = re.match(r"\s*(?:\\times|×)\s*10\s*\^?\s*\{?\s*([+-]?\d+)\s*\}?",
-                   str(text)[m.end():])
+                   _normalize_math_minus(s[m.end():]))
     if exp:
-        value *= 10.0 ** int(exp.group(1))
+        exponent = int(exp.group(1))
+    elif tail.strip() == "10":
+        # `10^{-4}`: the exponent attaches to the base without `\times`, so
+        # the cell is 10**-4, not 10*10**-4 (F010).
+        bare = re.match(r"\s*\^\s*\{?\s*([+-]?\d+)\s*\}?",
+                        _normalize_math_minus(s[m.end():]))
+        if bare:
+            exponent = int(bare.group(1))
+            bare_base = True
+    if exponent is not None:
+        try:
+            value = (10.0 ** exponent) if bare_base else value * (10.0 ** exponent)
+        except OverflowError:
+            # A hostile/typo'd exponent must fail the ROW, not the whole scan.
+            return None
     return value
+
+
+def _normalize_math_minus(text: str) -> str:
+    """Map the Unicode minus/dash variants in an exponent to ASCII `-`."""
+    return str(text).replace("\u2212", "-").replace("\u2013", "-").replace("\u2014", "-")
 
 
 def p_cell_upper_bound(text: str):
@@ -8657,9 +8742,10 @@ def p_cell_upper_bound(text: str):
     The FULL token is read, including the `\\times10^{-n}` tail, so `p < 0.10`
     stays 0.10 while `p < 5e-4` is 0.0005.
     """
-    m = re.search(r"(?:<=|≤|<)\s*\$?\s*"
+    m = re.search(r"(?:<=|≤|<|\\le(?:q)?)\s*\$?\s*"
                   r"((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
-                  r"(?:\s*(?:\\times|×)\s*10\s*\^?\s*\{?\s*[+-]?\d+\s*\}?)?)",
+                  r"(?:\s*(?:\\times|×)\s*10\s*)?"
+                  r"(?:\s*\^\s*\{?\s*[+-]?\d+\s*\}?)?)",
                   str(text or ""))
     return scientific_cell_value(m.group(1)) if m else None
 
@@ -8670,7 +8756,9 @@ def p_cell_upper_bound(text: str):
 # the finding is about a `raw_data/` row does not make the row itself an
 # evidence-only defect.
 EVIDENCE_AREA_SCAN_RULES = frozenset({
-    "PKG-12", "PKG-14", "PKG-15", "PKG-16", "PKG-25",
+    # PKG-11 assesses the sibling header it names, exactly like PKG-12/15;
+    # omitting it left a raw_data/ header finding blocking readiness (F039).
+    "PKG-11", "PKG-12", "PKG-14", "PKG-15", "PKG-16", "PKG-25",
 })
 
 
@@ -8688,17 +8776,20 @@ def mark_evidence_only_advisory(findings: list) -> int:
     """
     n = 0
     for f in findings or []:
-        if f.get("advisory"):
-            continue
         if str(f.get("rule") or "") not in EVIDENCE_AREA_SCAN_RULES:
             continue
         doc = str(f.get("document") or "")
-        if doc and is_evidence_rel(doc):
+        if not (doc and is_evidence_rel(doc)):
+            continue
+        # Count the row even when a coverage-gap builder already marked it
+        # advisory: `evidence_only_findings` must not report 0 for an
+        # evidence-area gap (F129). The advisory flag itself is unchanged.
+        f["evidence_only"] = True
+        n += 1
+        if not f.get("advisory"):
             f["advisory"] = True
-            f["evidence_only"] = True
             f["detail"] = ("evidence-only (not part of the submission set): "
                            + str(f.get("detail") or ""))
-            n += 1
     return n
 
 
@@ -8711,6 +8802,8 @@ def parse_p_cell(cell: str):
     # The prefix may spell the label out (`p-value`, `P value`); stripping only
     # a bare p/P left the remainder unparsed, so the whole PKG-12 check skipped
     # every table that used the standard p-value spelling (F12).
+    # `\le`/`\leq`/`\ge`/`\geq` are the LaTeX spellings of the same bounds
+    # (F050); without them the whole cell yielded None and PKG-12 skipped it.
     t = re.sub(r"^\$?(?:p|P)?\$?(?:[- ]?[Vv]alue)?\s*"
-               r"(?:=|<=|>=|<|>|≤|≥)?\s*", "", t)
+               r"(?:=|<=|>=|<|>|≤|≥|\\le(?:q)?|\\ge(?:q)?)?\s*", "", t)
     return scientific_cell_value(t)

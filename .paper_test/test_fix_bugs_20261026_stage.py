@@ -487,7 +487,7 @@ def test_f093_dangling_symlink():
     print("\n== F-093: a dangling symlink is not contained ==")
     import shutil
     if not shutil.which("node"):
-        check("node unavailable: containment check skipped", True)
+        print("[skip] F-093: node unavailable; containment check not exercised")
         return
     script = """
 import { containsPath, allowedRoots } from './mcp-docx-compare/containment.mjs';

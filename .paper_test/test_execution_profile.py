@@ -67,7 +67,7 @@ GOLDEN = {
     "audit": "1545fe6d1814d831",
     "revise": "1567cac7ba3f5834",
     "integrate": "0d022eba981f6469",
-    "rewrite": "75b7187c6152451a",
+    "rewrite": "4f600187ce16e92b",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     "judge": "837b4263798b696d",

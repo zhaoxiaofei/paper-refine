@@ -471,21 +471,6 @@ def asset_dir_digest(base_dir: Path, name: str):
         return "<unreadable>"
 
 
-def module_manifest(base_dir: Path) -> dict:
-    """{name: sha256} for the driver's sibling modules and frozen asset dirs."""
-    out = {}
-    for name in PIPELINE_MODULE_FILES:
-        q = Path(base_dir) / name
-        try:
-            out[name] = sha256_file(q) if q.is_file() else None
-        except OSError:
-            out[name] = None
-    for name in (PIPELINE_ASSET_DIRS + PIPELINE_VENUE_ASSET_DIRS
-                 + PIPELINE_SKILL_ASSET_DIRS):
-        out[name] = asset_dir_digest(base_dir, name)
-    return out
-
-
 def copy_asset_dirs(src_dir, dst_dir, names=None) -> list:
     """Copy the ordered parts/skills directories, atomically and without bytecode.
 
@@ -699,7 +684,9 @@ def root_pipeline_staleness(ctx: Ctx, *, compare_origin: bool = True) -> dict:
             continue
         recorded_hash = out["recorded_modules"].get(name)
         frozen_hash = out["frozen_modules"].get(name)
-        if recorded_hash and recorded_hash != frozen_hash:
+        if recorded_hash == "<unreadable>" or frozen_hash == "<unreadable>":
+            out["recorded_module_diffs"].append(name)
+        elif recorded_hash and recorded_hash != frozen_hash:
             out["recorded_module_diffs"].append(name)
     if not compare_origin:
         out["maintained_path"] = origin_path or None
@@ -1956,21 +1943,6 @@ _FSYNC_UNSUPPORTED_ERRNOS = frozenset(
     if e is not None)
 
 
-def _fsync_dir(path: Path) -> None:
-    """Make a directory entry durable (the rename in an atomic write)."""
-    try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError as e:
-        if e.errno not in _FSYNC_UNSUPPORTED_ERRNOS:
-            raise
-    finally:
-        os.close(fd)
-
-
 def _atomic_write_bytes(tmp: Path, dst: Path, write, binary: bool = False,
                         encoding: str = "utf-8", newline=None,
                         fsync: bool = True, mode: int = None) -> None:
@@ -2009,12 +1981,24 @@ def _atomic_write_bytes(tmp: Path, dst: Path, write, binary: bool = False,
                     # abort before the replace (F110).
                     if e.errno not in _FSYNC_UNSUPPORTED_ERRNOS:
                         raise
-        _refuse_symlinked_parent(dst)
-        os.replace(tmp, dst)
-        if fsync:
-            # The temporary's bytes are durable, but the rename that names them
-            # is not until the PARENT directory is fsynced (F111).
-            _fsync_dir(dst.parent)
+            # Prove the PATH still names the inode just written WHILE the fd is
+            # open, then install: the old code closed the fd and renamed by path
+            # with no re-proof, so a same-user writer could unlink/replace the
+            # visible temp after the reservation check and have its bytes
+            # installed (F003).
+            _written = os.fstat(f.fileno())
+            _now = os.lstat(tmp)
+            if ((_now.st_dev, _now.st_ino) != (_written.st_dev, _written.st_ino)
+                    or _now.st_nlink != 1):
+                raise OSError(
+                    f"refusing to install a REPLACED temporary: {tmp} no longer names "
+                    f"the inode that was written")
+            _refuse_symlinked_parent(dst)
+            os.replace(tmp, dst)
+            if fsync:
+                # The temporary's bytes are durable, but the rename that names
+                # them is not until the PARENT directory is fsynced (F111).
+                _fsync_dir(dst.parent)
     except BaseException:
         try:
             tmp.unlink()
@@ -2178,7 +2162,6 @@ def write_csv_atomic(path, fields, rows) -> Path:
 
     _atomic_write_bytes(tmp, path, do, newline="")
     return path
-
 
 
 def read_json(path: Path, revive: bool = True, lenient: bool = False):
@@ -2840,6 +2823,10 @@ def caption_gate(info) -> tuple:
     """
     if not info:
         return True, "captions: not verified (no scan recorded)"
+    if info.get("error"):
+        # A crashed scan is not a clean zero: report it as unverified (F081).
+        return True, (f"captions: not verified -- the scan failed "
+                      f"({info['error']})")
 
     def with_gaps(text: str) -> str:
         """Name an unreadable subtree: "no captions" is not "nothing readable"."""
@@ -2868,6 +2855,10 @@ def caption_gate(info) -> tuple:
         return False, with_gaps(note)
     elif not info.get("checked"):
         note = "captions: no extractable captions found"
+        if info.get("unparsed"):
+            note += (f"; {len(info['unparsed'])} file(s) could not be parsed, so their "
+                     f"legends were NOT verified: "
+                     + ", ".join(str(x) for x in info["unparsed"][:4]))
     else:
         note = f"captions: {info.get('count', 0)} within the suggested {limit}-word limit"
     n_susp = int(info.get("suspected_count") or 0)
@@ -3395,8 +3386,6 @@ def _cover_letter_row(lines: list, doc: str, limits: dict = None, profile=None) 
                      + pref_clause
                      + (f"; TOTAL content {total_words} words against the operator's "
                         f"{total_max}-word cap" if total_max is not None else ""))}
-
-
 
 
 def length_note(info) -> str:
@@ -4336,6 +4325,8 @@ def format_note(info) -> str:
         return "not verified (no formatting scan recorded)"
     if info.get("unavailable"):
         return f"not verified ({info['unavailable']})"
+    if info.get("error"):
+        return f"not verified -- the formatting scan failed ({info['error']})"
     if mod is not None and hasattr(mod, "format_note"):
         return mod.format_note(info)
     rows = info.get("rows") or []
@@ -5253,6 +5244,12 @@ def _email_addresses_in_sources(sources, evidence: bool = False) -> tuple:
             for text in texts:
                 for m in EMAIL_ADDRESS_RE.finditer(text or ""):
                     addr = _clean_email_address(m.group(1))
+                    if len(m.group(1)) > 320:
+                        # A 5,000-character "domain" is not a contact address;
+                        # it must not reach the near-correction DP (F079).
+                        gaps.append(f"{prefix + rel}: an address-shaped token over the "
+                                    f"320-character ceiling was NOT compared")
+                        continue
                     if addr and not _email_is_asset_filename(addr):
                         found.setdefault(addr.casefold(), addr)
         # `--revision-mode` also accepts a legacy `.doc`, and LibreOffice/Word
@@ -5386,41 +5383,6 @@ def _email_verification_rows(pkg: Path) -> tuple:
             "checked_at": checked_at, "evidence": evidence,
         })
     return records, problems
-
-
-def _edit_distance_at_most(left: str, right: str, limit: int = 2) -> bool:
-    """Whether two short strings differ by at most `limit` edits (banded).
-
-    Used for a one-or-two-character correction of an e-mail DOMAIN, where the
-    local part is identical: `uni-leipzig.dde` vs `uni-leipzig.de` is one insertion.
-    """
-    a, b = str(left or ""), str(right or "")
-    if abs(len(a) - len(b)) > limit:
-        return False
-    prev = list(range(len(b) + 1))
-    for i, ca in enumerate(a, 1):
-        cur = [i]
-        for j, cb in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
-        if min(cur) > limit:
-            return False
-        prev = cur
-    return prev[-1] <= limit
-
-
-def _email_is_near_correction(removed: str, delivered: str) -> bool:
-    """Whether `delivered` is a small correction of `removed`, not another person.
-
-    The same local part and a domain within two edits. A corrected address
-    (`user@uni-leipzig.dde` replaced by the in-corpus `user@uni-leipzig.de`) used to be
-    reported as a REMOVED contact fact -- "never remove it to resolve a finding"
-    -- although the revision had done exactly the right thing.
-    """
-    r_local, _, r_dom = str(removed or "").casefold().partition("@")
-    d_local, _, d_dom = str(delivered or "").casefold().partition("@")
-    if not r_dom or not d_dom or not r_local or r_local != d_local:
-        return False
-    return _edit_distance_at_most(r_dom, d_dom, 2)
 
 
 def email_address_change_problems(before_sources, after_sources, pkg: Path,
@@ -5862,7 +5824,9 @@ def _template_ledger_exceptions(ledger: Path) -> tuple:
             continue
         try:
             data = json.loads(raw)
-        except ValueError as e:
+        except (ValueError, RecursionError, MemoryError) as e:
+            # Deeply nested JSON raises RecursionError (not ValueError) and
+            # escaped the whole postcheck as a traceback (F035).
             problems.append(f"the machine-readable exceptions block does not parse as JSON: {e}")
             continue
         rows = data if isinstance(data, list) else (
@@ -6666,6 +6630,16 @@ def rebuild_package_from_templates(templates: dict, src: Path, dest: Path,
     for p in template_package_files(src):
         target = dest / p.relative_to(src)
         target.parent.mkdir(parents=True, exist_ok=True)
+        _rel = p.relative_to(src).as_posix()
+        if is_evidence_rel(_rel):
+            # raw_data/ and the feedback areas are READ-ONLY evidence (Rule 2/
+            # Rule 14): restyling a DOCX there changed the bytes of a file the
+            # pipeline does not own (F017).
+            shutil.copy2(p, target)
+            files.append({"file": _rel, "kind": "copied", "ok": True,
+                          "note": "read-only evidence area: copied byte-for-byte, "
+                                  "never restyled"})
+            continue
         if p.suffix.lower() != ".docx":
             shutil.copy2(p, target)
             files.append({"file": p.relative_to(src).as_posix(), "kind": "copied"})
@@ -7735,6 +7709,10 @@ def data_table_texts(sources: list, limit: int = TABLE_INVENTORY_LIMIT,
                 continue
             if "work" in rel.split("/")[:-1]:
                 continue
+            if evidence_area_of(rel) in (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR):
+                # Review feedback is an input, not evidence of a fact: its table
+                # may not "prove" a manuscript number (F082).
+                continue
             ext = p.suffix.lower()
             # A gzipped data table (`.tsv.gz`/`.csv.gz`) is a data table: its
             # suffix is `.gz`, so the old test skipped it silently and numbers
@@ -8741,6 +8719,9 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
                          f"`{r.get('reference')}` | "
                          + (", ".join(f"`{x}`" for x in (r.get("resolves_to") or [])) or "—")
                          + " |")
+    elif sref.get("error"):
+        lines.append(f"(the PKG-2 dangling-reference scan could NOT run: "
+                     f"{sref['error']} -- this is a coverage gap, not a clean result)")
     else:
         lines.append("(no dangling reference in a to-be-submitted file)")
     # PLACEHOLDER FILES: named so no role reads one as evidence (see the block
@@ -9996,5 +9977,3 @@ def is_non_manuscript_rel(rel: str) -> bool:
     if _COVER_WORD_RE.search(base):
         return False
     return is_journal_feedback_name(base)
-
-

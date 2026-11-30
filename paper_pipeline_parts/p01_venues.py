@@ -1893,6 +1893,10 @@ def official_template_files(venue_id, root=None, profiles_dir=None,
                 latex["sample"] = p
         elif p.suffix.lower() == ".cls":
             latex.setdefault("cls", []).append(p)
+        elif p.suffix.lower() == ".sty":
+            # A custom class/style package the venue's sample needs; it was
+            # never staged, so the LaTeX package could not be built (F047).
+            latex.setdefault("sty", []).append(p)
         elif p.suffix.lower() == ".bst":
             latex.setdefault("bst", []).append(p)
     # Prefer a file that literally calls itself the template for the main role.
@@ -1990,7 +1994,11 @@ def extract_official_template(path: Path) -> dict:
                                else MD_ABSTRACT_RE.search(text))
         out["statements"] = [label for label, pat in VENUE_STATEMENT_PATTERNS if pat.search(text)]
         return out
-    if suffix in VENUE_EXEMPLAR_DOCX_SUFFIXES:
+    # A .dotx is the same OOXML package as .docx: the official-support
+    # discovery admits it, so the extractor must parse it too -- otherwise a
+    # .dotx-only official directory produced a `skipped` record instead of the
+    # venue's Word skeleton (F047).
+    if suffix in VENUE_EXEMPLAR_DOCX_SUFFIXES or suffix == ".dotx":
         parsed = _docx_exemplar_text(path)
         if parsed is None:
             return {"skipped": "docx text could not be extracted (paper_docx_format.py missing "
@@ -2668,8 +2676,14 @@ def _is_exemplar_metadata_file(p: Path) -> bool:
     return p.stem.strip().lower() in _EXEMPLAR_METADATA_STEMS
 
 
-def _exemplar_files(dirp: Path) -> list:
-    """Every supported MANUSCRIPT/TEMPLATE exemplar file under one corpus dir."""
+def _exemplar_files(dirp: Path, include_official_support: bool = False) -> list:
+    """Every supported MANUSCRIPT/TEMPLATE exemplar file under one corpus dir.
+
+    `include_official_support` admits the journal's own template/class files
+    (`.dotx`, `.cls`, `.sty`, `.bst`) from a `<venue>.official/` dir: without
+    them the authoritative skeleton was never derived from the very files
+    README calls authoritative (F047).
+    """
     out = []
     for p in sorted(dirp.rglob("*")):
         if not p.is_file():
@@ -2679,6 +2693,8 @@ def _exemplar_files(dirp: Path) -> list:
             continue
         suf = p.suffix.lower()
         if suf in VENUE_EXEMPLAR_TEXT_SUFFIXES or suf in VENUE_EXEMPLAR_DOCX_SUFFIXES:
+            out.append(p)
+        elif include_official_support and suf in (".dotx", ".cls", ".sty", ".bst"):
             out.append(p)
     return out
 
@@ -3174,7 +3190,7 @@ def build_venue_templates(venue_id, root=None, profiles_dir=None, exemplar_dir=N
     off_files = []
     off_archives = []
     for d in off_dirs:
-        off_files.extend(_exemplar_files(d))
+        off_files.extend(_exemplar_files(d, include_official_support=True))
         off_archives.extend(p for p in sorted(d.rglob("*.zip")) if p.is_file())
     off_records, off_skipped = [], []
     # The pack builder has no selected run type: use the profile's DEFAULT type
@@ -3656,9 +3672,32 @@ def _snapshot_profile(cfg: dict, venue_id: str, root=None, problems: list = None
                                 "image_dpi", "style_limits",
                                 "foreign_container_headings", "page_budget")
                     if k not in snapshot)
-    # The lookup runs even when no venue-level key is missing: a per-type
-    # counting block is inherited independently of the venue-level one.
-    inherited = _inherited_display_rules(venue_id, root, missing, problems=problems)
+    # A PER-TYPE counting block is inherited independently of the venue-level
+    # keys; the lookup only needs to run when one of the two is actually
+    # missing. A complete snapshot with a readable profile must not be reported
+    # as an inheritance failure just because the file was removed (F020).
+    _needs_type_counting = any(
+        isinstance(entry, dict) and entry.get("counting") is None
+        for entry in (snapshot.get("article_types") or []))
+    # Inheritance from the profile FILE is a best effort for an older snapshot.
+    # A file that was deleted/moved later must not turn a usable recorded
+    # snapshot into a --strict-venue failure: the README promises the snapshot
+    # wins. The lookup still fills what it can when the file IS readable; its
+    # failure is not a snapshot problem (F020).
+    # An inheritance failure is reported when the profile FILE exists but is
+    # unreadable (an operator-facing damage, F195); a file that was deleted or
+    # moved later must not fail a usable recorded snapshot (F020).
+    _profile_file_present = False
+    try:
+        _profile_file_present = bool(
+            root is not None
+            and (Path(root) / "venue_profiles" / f"{venue_id}.json").is_file())
+    except (OSError, TypeError):
+        _profile_file_present = False
+    inherited = (_inherited_display_rules(
+                     venue_id, root, missing,
+                     problems=problems if (_profile_file_present or root is None) else [])
+                 if (missing or _needs_type_counting) else {})
     if inherited:
         inherited = dict(inherited)
         type_counting = inherited.pop("_type_counting", None)

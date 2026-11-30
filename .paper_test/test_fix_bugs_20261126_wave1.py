@@ -256,8 +256,6 @@ def test_png_and_gap_gates():
           == ["X-001"])
     check("F044 the row's own prose disposition passes",
           pp.discovery_ledger_missing("X-001: PORTED -- changed\n", ["X-001"]) == [])
-    check("F050 `row 1` is not a named issue class",
-          not pp._discovery_rows) if False else None
     gap = d / "guided_review" / "round2"
     gap.mkdir(parents=True)
     (gap / "gap_table.md").write_text(

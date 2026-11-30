@@ -912,16 +912,25 @@ def findings_from_sandbox(sb: Path, audit=None) -> list:
         fj = read_json(sb / rel, revive=False, lenient=True)   # agent-written
         if not isinstance(fj, dict):
             continue
-        for f in fj.get("findings") or []:
+        # A non-list `findings` member is a MALFORMED review document, not an
+        # iterable: `for f in 5` raised TypeError out of every finding reader
+        # and the dispatcher retried a deterministic failure (F018).
+        rows = fj.get("findings")
+        if not isinstance(rows, list):
+            continue
+        for f in rows:
             if isinstance(f, dict):
                 out.append(f)
     if not audit:
         return out
+    dispositions = audit.get("dispositions") if isinstance(audit, dict) else None
     drops = {str(d.get("id") or "").strip()
-             for d in (audit.get("dispositions") or []) if isinstance(d, dict)
+             for d in (dispositions if isinstance(dispositions, list) else [])
+             if isinstance(d, dict)
              and str(d.get("verdict") or "").strip().lower() == "drop"}
     kept = [f for f in out if str(f.get("id") or "").strip() not in drops]
-    kept += [f for f in (audit.get("adds") or []) if isinstance(f, dict)]
+    adds = audit.get("adds") if isinstance(audit, dict) else None
+    kept += [f for f in (adds if isinstance(adds, list) else []) if isinstance(f, dict)]
     return kept
 
 
@@ -1035,7 +1044,9 @@ def discovery_findings_of(dirp: Path) -> list:
     data = read_json(dirp / "findings_extra.json", revive=False, lenient=True)
     rows = data.get("findings") if isinstance(data, dict) else None
     out, seen = [], set()
-    for f in rows or ():
+    if not isinstance(rows, list):
+        return out               # a non-list `findings` is malformed, not iterable (F018)
+    for f in rows:
         if not isinstance(f, dict):
             continue
         fid = str(f.get("id") or "").strip()
@@ -1451,9 +1462,8 @@ def round_writing_remaining(ctx: Ctx, r: int):
         archive = ctx.reports_dir / f"round{int(r)}_review"
         for name in ("findings.json", "findings_extra.json"):
             data = read_json(archive / name, revive=False, lenient=True)
-            if isinstance(data, dict):
-                findings.extend(f for f in data.get("findings") or []
-                                if isinstance(f, dict))
+            if isinstance(data, dict) and isinstance(data.get("findings"), list):
+                findings.extend(f for f in data["findings"] if isinstance(f, dict))
     if not findings:
         return None
     return _category2_count(findings)
@@ -1654,6 +1664,17 @@ def revision_ledger_problems(pkg: Path, frozen_ids: list, frozen_total,
                   "`clarification` / `manual-required` / `not-found-in-source` / "
                   "`dropped-by-audit`, and the final edit outcome belongs in "
                   "`final_status`")
+        bad_final = _ledger_rows_with_bad_final(ledger, frozen_ids)
+        if bad_final:
+            _detail = "; ".join(
+                f"{i}: {why}" for i, why in sorted(bad_final.items())[:6])
+            errs.append(
+                f"{pkg_rel} records an invalid final status for "
+                f"{len(bad_final)} finding id(s): {_detail}"
+                + (" ..." if len(bad_final) > 6 else "")
+                + " -- the final-status vocabulary is `fixed` / `fixed-with-caveat` / "
+                  "`placeholder-inserted` / `discarded` / `clarification` / "
+                  "`manual-required`, and a finding the audit dropped is `discarded`")
         no_explanation = _ledger_rows_without_explanation(ledger, frozen_ids)
         if no_explanation:
             _detail = "; ".join(
@@ -1952,7 +1973,12 @@ def _ledger_rows_without_explanation(ledger, wanted=()) -> dict:
                     # so only the non-string types are rejected.
                     for key in keys:
                         value = node.get(key)
-                        if isinstance(value, str) and value.strip():
+                        # Non-empty is not enough: `rationale: x`/`evidence: ok`
+                        # recorded no re-check at all (F061). A one-character
+                        # placeholder or a generic/no-work filler is not an
+                        # explanation.
+                        if isinstance(value, str) and value.strip() \
+                                and not _audit_text_is_thin(value):
                             return True
                     return False
 
@@ -2008,6 +2034,56 @@ def _ledger_rows_without_reverification(ledger, wanted=()) -> set:
                         bad.add(rid)
                 elif has_final:
                     bad.add(rid)
+            for key, value in node.items():
+                if isinstance(value, (dict, list, tuple)):
+                    visit(value, depth + 1,
+                          key.strip() if isinstance(key, str) else "")
+        elif isinstance(node, (list, tuple)):
+            for item in node:
+                if isinstance(item, (dict, list, tuple)):
+                    # Carry the finding-id key through a list of rows (F34).
+                    visit(item, depth + 1, keyed_id)
+
+    visit(ledger, 0)
+    return bad
+
+
+def _ledger_rows_with_bad_final(ledger, wanted=()) -> dict:
+    """{finding id: problem} for explicit final statuses outside the vocabulary.
+
+    `_ledger_final_status` fails closed ("" for `not fixed`), but the ledger
+    gate never asked it: the row was still disposed by its R1 verdict, so an
+    unknown final outcome passed silently (F062). A `dropped-by-audit` row also
+    must record `discarded`; `fixed` contradicts the audit that removed the
+    finding.
+    """
+    want = {str(w).strip() for w in (wanted or ()) if str(w).strip()}
+    bad = {}
+
+    def visit(node, depth: int, keyed_id: str = ""):
+        if depth > LEDGER_SCAN_DEPTH:
+            return
+        if isinstance(node, dict):
+            rid = ledger_row_id(node) or keyed_id
+            if (not want or rid in want) and _ledger_row_verdict(node):
+                raw_verdict = " ".join(
+                    str(node.get("verdict") or "").split()).lower()
+                explicit_final = any(
+                    str(node.get(k) or "").strip()
+                    for k in ("final_status", "final status", "status", "disposition"))
+                final = _ledger_final_status(node)
+                if explicit_final and not final:
+                    value = next(
+                        str(node.get(k) or "").strip()
+                        for k in ("final_status", "final status", "status", "disposition")
+                        if str(node.get(k) or "").strip())
+                    bad[rid] = (f"final status {value!r} is not one of fixed/"
+                                f"fixed-with-caveat/placeholder-inserted/discarded/"
+                                f"clarification/manual-required")
+                elif re.match(r"dropped[\s_-]*by[\s_-]*audit", raw_verdict) \
+                        and final and final != "discarded":
+                    bad[rid] = (f"a dropped-by-audit row records final status {final!r}; "
+                                f"a finding removed by the audit is `discarded`")
             for key, value in node.items():
                 if isinstance(value, (dict, list, tuple)):
                     visit(value, depth + 1,
@@ -2270,8 +2346,17 @@ def _coverage_reason_named(reason, allow_negated: bool = False) -> bool:
     # it records that no work happened, not a named reason (F03).
     if _nowork_token_is_reason(reason):
         return False
+    # A NEGATED no-work clause is the opposite of a no-work record: "no rows
+    # skipped / nothing deferred / no work was skipped" states that the sweep
+    # covered everything. Drop those clauses before the bare `skipped/...`
+    # alternative can veto a valid clean basis (F097).
+    _nowork_checked = re.sub(
+        r"(?i)\b(?:no|none|zero|nothing|not)\b(?:[\s,]+\w+){0,3}?\s+"
+        r"(?:rows?|items?|findings?|pages?|entries?|cases?)?\s*"
+        r"(?:skipped|deferred|postponed|omitted|pending|not\s+attempted)\b",
+        " ", reason)
     if not allow_negated and (_COVERAGE_NEGATED_CHECK_RE.search(reason)
-                              or _COVERAGE_NOWORK_RE.search(reason)):
+                              or _COVERAGE_NOWORK_RE.search(_nowork_checked)):
         return False
     # A tail built only from generic approval/placeholder words names nothing:
     # `lorem ipsum dolor sit amet`, `all good` and `no problems` used to pass
@@ -2914,6 +2999,19 @@ def check_visual_artifact(path: Path, label: str, errs: list, warns: list,
         return
     text = _raw.lower()
     if not visual_tools_available():
+        # No renderer means the pass was IMPOSSIBLE. An artifact that still
+        # claims a full visual inspection is false evidence, not a partial
+        # pass: it must error (and state that the pages were NOT visually
+        # verified / hand the step to the author), not merely warn (F024).
+        _claims_inspection = re.search(
+            r"(?i)\b(?:visually\s+inspected|visually\s+verified|"
+            r"inspected\s+(?:all|every)\s+pages?|all\s+pages?\s+(?:look|were\s+checked|"
+            r"were\s+inspected)|converted\s+every\s+document)\b", text)
+        if _claims_inspection and "not visually verified" not in text:
+            errs.append(f"{label} claims a visual inspection, but no PDF renderer is "
+                        f"available on this machine, so no page could have been looked at. "
+                        f"State explicitly that the pages were NOT visually verified and "
+                        f"hand the rendering step to the author")
         warns.append(f"{label}: no PDF renderer was detected on this machine, so the visual "
                      f"pass can only be partial; confirm the artifact's limitation note")
     elif render_roots:
@@ -4239,6 +4337,25 @@ def check_review_contract(ctx: Ctx, sb: Path, fj, errs: list, warns: list,
                         f"findings)")
         if empty:
             errs.append(f"{FINDINGS_REL} carries {empty} finding(s) without an id")
+        # The union is the frozen list the audit/revise stages consume:
+        # findings_from_sandbox concatenates findings.json and
+        # findings_extra.json, and frozen_finding_ids then dedups by id -- so
+        # one id reused across the two namespaces silently collapses two
+        # findings into one and one audit row disposes both (F037). The per-file
+        # duplicate test above never saw the union.
+        _extra = read_json(sb / "guided_review" / "round2" / "findings_extra.json",
+                           revive=False, lenient=True)
+        if isinstance(_extra, dict) and isinstance(_extra.get("findings"), list):
+            _main = {i for i in ids if i}
+            cross = sorted({str(f.get("id") or "").strip()
+                            for f in _extra["findings"] if isinstance(f, dict)}
+                           & _main)
+            if cross:
+                errs.append(
+                    f"{FINDINGS_REL} and guided_review/round2/findings_extra.json "
+                    f"reuse finding id(s) {', '.join(cross[:6])}: the frozen union "
+                    f"treats them as one finding and one audit row disposes both -- "
+                    f"give the discovery rows their own X-* namespace")
         # The review's row shape is the SAME contract the cold-start review's findings are
         # held to: a finding needs location, check, evidence, explanation, a
         # category 0-5 and one of the four severity rungs. Without this loop a
@@ -4663,10 +4780,9 @@ def m1b_rows_disposed(m1_md: str) -> bool:
 # different term of art, a generated rendering), so those markers are what the
 # coverage row has to name.
 _M1B_REASON_RE = re.compile(
-    r"(?i)\b(?:because|since|reason|different|distinct|quoted|title|titles|expansion|"
-    r"expanded|expansion|defining|defined|legitimate|bibliograph|"
-    r"reference|references|not\s+a\s+finding|no\s+finding|"
-    r"intentional|verbatim|species|gene|proper\s+name|rendering|"
+    r"(?i)\b(?:because|since|reason|quoted|title|titles|expansion|"
+    r"expanded|expansion|defining|defined|bibliograph|"
+    r"reference|references|verbatim|species|gene|proper\s+name|rendering|"
     r"different\s+term|term\s+of\s+art|quoted\s+title|generated\s+rendering)\b")
 
 
@@ -6805,8 +6921,27 @@ COVER_LETTER_OVERRIDE_CITE_RE = re.compile(
     r"https?://|venue_template/|\.docx\b|\.dotx\b|author guidelines|"
     r"author instructions|instructions to authors|guide[ -]?lines", re.I)
 COVER_LETTER_OVERRIDE_REQUIRE_RE = re.compile(
-    r"\b(?:requires?|required|mandates?|mandatory|specif(?:y|ies|ied)|instructs?|"
+    r"\b(?:requires?|required|mandates?|mandatory|must|shall|has\s+to|needs?\s+to|"
+    r"specif(?:y|ies|ied)|instructs?|"
     r"states?|says|asks? for|calls for|directs?)\b", re.I)
+# A journal quote that DENIES the requirement is the opposite of an override:
+# `the author guidelines do NOT require this formatting` contains the substring
+# `require`, so the old two-substring test accepted it (F005).
+COVER_LETTER_OVERRIDE_NEGATED_RE = re.compile(
+    r"\b(?:not|no|never|none|without|does\s+not|do\s+not|did\s+not|"
+    r"doesn['\u2019]t|don['\u2019]t|isn['\u2019]t|aren['\u2019]t|does\s+not|"
+    r"fails?\s+to)\b[^.;\n]{0,50}?"
+    r"\b(?:requires?|required|mandates?|mandatory|must|shall|has\s+to|needs?\s+to|"
+    r"specif(?:y|ies|ied)|instructs?|asks?\s+for|calls?\s+for|directs?)\b", re.I)
+
+
+def _cover_letter_override_quoted(text: str) -> bool:
+    """True when the text cites a source that AFFIRMATIVELY requires the format."""
+    text = str(text or "")
+    if not (COVER_LETTER_OVERRIDE_CITE_RE.search(text)
+            and COVER_LETTER_OVERRIDE_REQUIRE_RE.search(text)):
+        return False
+    return not COVER_LETTER_OVERRIDE_NEGATED_RE.search(text)
 # An affirmative closure is not a fixed five-word vocabulary: a real run closed
 # the row with "As is -- the letter follows the manuscript template's styles"
 # and bypassed the journal-override requirement entirely (F018). The common
@@ -6828,6 +6963,18 @@ FMT_CL1_FREEFORM_LEAD_RE = re.compile(
 FMT_CL1_UNDISPOSED_RE = re.compile(
     r"(?i)\b(?:not\s+(?:reviewed|considered|checked|examined|disposed)|"
     r"no\s+consideration|nothing\s+(?:was\s+)?considered|n/?a)\b")
+# "noted" / "FMT-CL1 appears in the target's cover letter" mentions the rule but
+# does not CONSIDER it: the judge must say whether the compared versions carry
+# the formatting and how it weighs in the formatting tier. An arbitrary
+# disposition used to fall through both the undisposed test and the OK test and
+# pass (F041).
+FMT_CL1_CONSIDERATION_RE = re.compile(
+    r"(?i)\b(?:defect|deviation|non-?complian(?:t|ce)|compliant|carries|carried|"
+    r"affected|present|found|raised|reported|fixed|reformatted|remediat(?:ed|ion)|"
+    r"penal(?:ty|ized)|lost|loses)\b")
+FMT_CL1_TIER_RE = re.compile(
+    r"(?i)\b(?:format(?:ting)?|tier|minor|major|fatal|critical|severity|weight|weighs|"
+    r"template|FMT-[A-Z0-9]+|F-\d+|X-\d+)\b")
 
 
 def _split_table_cells(text: str) -> list:
@@ -7075,15 +7222,29 @@ def parse_markdown_table(path: Path) -> list:
 
 
 def _names_check_or_finding(cell: str) -> bool:
-    """Does a disposition name the row's rule, a check id, or a finding id?"""
-    # Case-insensitive on purpose: the callers compare LOWERCASED dispositions
-    # (the boilerplate counter normalizes them), and `fmt-t9c` names the rule
-    # just as well as `FMT-T9c`.
-    # J5 is part of the frozen set (and of the review's coverage contract): the
-    # J[1-4] range made a repeated architecture verdict that cites only J5 read
-    # as unreferenced boilerplate.
-    return bool(re.search(r"(FMT-[A-Z0-9]+|M\d{1,2}\b|J[1-5]\b|F-\d+|X-\d+|AU-\d+|R-\d+)",
-                          str(cell or ""), re.I))
+    """Does a disposition name the row's rule, a check id, or a finding id?
+
+    A bare `M1`/`J2` is NOT a named check: in a biology manuscript "M1
+    macrophages" and "J2 polarization" are ordinary prose, so the old
+    any-token match let one templated sentence close every row (F069). An
+    M/J id counts only in a check-id position (followed by punctuation/end, or
+    preceded by a check/rule word); the rule/finding namespaces are unambiguous.
+    """
+    text = str(cell or "")
+    if re.search(r"(FMT-[A-Z0-9]+|F-\d+|X-\d+|AU-\d+|R-\d+)", text, re.I):
+        return True
+    # A check id that OPENS the disposition names it whatever the following
+    # prose is (`J5 architecture pass: OK ...`); the mid-sentence M1-macrophage
+    # prose F069 reports is not at the start.
+    if re.match(r"\s*(?:M\d{1,2}|J[1-5])\b", text, re.I):
+        return True
+    if re.search(r"\b(?:check|rule|sweep|finding|row)\s*(?:id\s*)?[:#]?\s*"
+                 r"(?:M\d{1,2}|J[1-5])\b", text, re.I):
+        return True
+    # `M12,` `(J5)` `M3:` and a trailing `M7` are check-id positions; a token
+    # followed by a plain lowercase word is prose ("M1 macrophages").
+    return bool(re.search(
+        r"(?<![\w])(?:M\d{1,2}|J[1-5])(?=\s*(?:$|[^A-Za-z0-9\s]))", text, re.I))
 
 
 # A bare closure word is a verdict with no reason: the disposition bar requires
@@ -7211,7 +7372,13 @@ def disposition_artifact_problems(rows: list, widths=None, header_width: int = 0
     by_skel = {}
     for r in filled:
         skel = _skeleton(str(r.get(key) or ""))
-        if len(skel) >= 40:
+        # The old 40-character floor let a SHORT template through: 25 rows
+        # saying `OK — see section N for the reason` (or only `noted N`) are one
+        # sentence with the number changed, and neither the exact-text nor the
+        # 40+-character skeleton test fired (F068). Any skeleton with a content
+        # word is a candidate; the group-size/share thresholds below still
+        # require a real boilerplate pattern.
+        if re.search(r"[a-z]{2,}", skel):
             by_skel.setdefault(skel, []).append(r)
     for skel, same in sorted(by_skel.items(), key=lambda kv: -len(kv[1]))[:2]:
         n = len(same)
@@ -7248,8 +7415,7 @@ def disposition_artifact_problems(rows: list, widths=None, header_width: int = 0
         disp = str(r.get(key) or "").strip()
         if not COVER_LETTER_OK_CLOSE_RE.match(disp):
             continue
-        if COVER_LETTER_OVERRIDE_CITE_RE.search(disp) \
-                and COVER_LETTER_OVERRIDE_REQUIRE_RE.search(disp):
+        if _cover_letter_override_quoted(disp):
             continue
         where = str(r.get("location") or r.get("#") or "").strip()
         problems.append(
@@ -7555,9 +7721,20 @@ def judge_cover_letter_artifact_problems(sb: Path, target_rows: list) -> list:
                 f"versions carry it and how it weighs in the formatting tier")
             continue
         if not COVER_LETTER_OK_CLOSE_RE.match(text):
+            # A non-OK closure is a consideration only when it actually says
+            # that the formatting is a defect/deviation and how it weighs (or
+            # names the finding id it raised). `noted` and a bare mention do
+            # not consider anything (F041).
+            if not (FMT_CL1_CONSIDERATION_RE.search(text)
+                    and FMT_CL1_TIER_RE.search(text)) \
+                    and not re.search(r"\b(?:F|X|AU|R)-\d+\b", text):
+                problems.append(
+                    f"{rel}: the FMT-CL1 line records no consideration of the target's "
+                    f"cover letter (only a mention of the rule id): state whether the "
+                    f"compared versions carry the formatting and how it weighs in the "
+                    f"formatting tier, or raise the formatting-tier finding")
             continue
-        if COVER_LETTER_OVERRIDE_CITE_RE.search(text) \
-                and COVER_LETTER_OVERRIDE_REQUIRE_RE.search(text):
+        if _cover_letter_override_quoted(text):
             continue
         problems.append(
             f"{rel}: the FMT-CL1 row is closed with OK but quotes no journal override -- "
@@ -7687,6 +7864,12 @@ def review_seeded_row_pins(ctx: Ctx, base: Path) -> dict:
         (ev.get("lengths") or {}).get("rows") or [], "M19")
     add("artifacts/M8_terms.md", ["document", "term", "count"],
         (ev.get("terms") or {}).get("rows") or [], "M8")
+    # M20 was the one seeded table without an identity pin: the gate counted
+    # rule ids, so deleting the code-seeded row and emitting an invented row
+    # with the same rule id passed (F045). The three identity cells are the
+    # rendered seed's stable columns.
+    add("artifacts/M20_formatting.md", ["rule", "location", "evidence"],
+        (ev.get("format") or {}).get("rows") or [], "M20")
     add("artifacts/OUTLINE.md", ["document", "heading", "paragraph"],
         (ev.get("outline") or {}).get("rows") or [], "OUTLINE")
     add("artifacts/PLACEHOLDERS.md", ["document", "paragraph", "class", "payload"],
@@ -9659,247 +9842,4 @@ def audit_coverage_problems(audit, frozen_findings=None, sb=None) -> list:
             f"{len(missing)} coverage row(s) are missing: the audit must re-derive every "
             f"M1-M36 / J1-J5 check and record it (missing: {', '.join(missing[:8])}"
             + (" ..." if len(missing) > 8 else "") + ")")
-    return problems
-
-
-def _audit_drop_locator_problem(fid: str, evid: str, base_dir) -> str:
-    """Why a short `file:line` drop evidence does not resolve, or "".
-
-    `base_dir=None` preserves the pure-function contract used by callers that
-    have no sandbox; the authoritative postcheck passes base/ and resolves it.
-    """
-    if base_dir is None:
-        return ""
-    _m = re.fullmatch(r"([\w./\-]+):(\d+)(?:-(\d+))?", str(evid or "").strip())
-    if _m is None:
-        return ""
-    rel = _m.group(1)
-    if rel.startswith("base/"):
-        rel = rel[5:]
-    # The locator must stay inside the base the audit examined: `../outside.md`
-    # and an absolute path name readable host files that are not the base, so a
-    # fabricated location could satisfy the gate (F089).
-    if Path(rel).is_absolute() or ".." in Path(rel).parts:
-        return f"{fid}: the locator {evid!r} escapes base/"
-    base_real = Path(base_dir).resolve()
-    try:
-        target = (base_real / rel).resolve()
-        target.relative_to(base_real)
-    except (OSError, RuntimeError, ValueError):
-        return f"{fid}: the locator {evid!r} resolves outside base/"
-    start, end = int(_m.group(2)), int(_m.group(3) or _m.group(2))
-    if not target.is_file():
-        return f"{fid}: the locator {evid!r} names no file in base/"
-    text = read_text_bounded(target)
-    line_count = len(text.splitlines()) if text is not None else 0
-    if text is None:
-        return f"{fid}: the locator {evid!r} names an unreadable/oversize file in base/"
-    if start < 1 or end < start or end > line_count:
-        return (f"{fid}: the locator {evid!r} is outside base/{rel} "
-                f"({line_count} line(s))")
-    return ""
-
-
-def audit_drop_locator_problems(audit, base_dir) -> list:
-    out = []
-    for row in (audit or {}).get("dispositions") or []:
-        if isinstance(row, dict) and str(row.get("verdict") or "").strip() == "drop":
-            problem = _audit_drop_locator_problem(
-                str(row.get("id") or ""), str(row.get("evidence") or ""), base_dir)
-            if problem:
-                out.append(problem + "; a drop's evidence must resolve against the base "
-                                  "the audit examined")
-    return out
-
-
-def audit_artifact_problems(audit, frozen_ids, expected_round=None, base_dir=None) -> list:
-    """Every problem that makes an `audit/audit.json` unusable (pure, testable).
-
-    The contract is deliberately about DISPOSITIONS, not opinions: every frozen
-    id appears exactly once as confirm/drop, a drop carries a reason AND
-    evidence (so a human can re-open it), and an added finding has the same
-    shape as a review finding.  A drop that says "cannot tell" is not allowed:
-    an undecidable finding must be confirmed, because dropping it would hide it
-    from the reviser.
-    """
-    problems = []
-    if not isinstance(audit, dict):
-        return ["audit/audit.json does not parse as a JSON object"]
-    frozen = [str(i).strip() for i in (frozen_ids or []) if str(i).strip()]
-    disp = audit.get("dispositions")
-    if not isinstance(disp, list):
-        problems.append("audit/audit.json has no 'dispositions' list "
-                        "(one row per frozen finding id: confirm or drop)")
-        disp = []
-    seen = {}
-    drop_evidence = {}
-    for i, row in enumerate(disp):
-        if not isinstance(row, dict):
-            problems.append(f"dispositions[{i}] is not an object")
-            continue
-        fid = str(row.get("id") or "").strip()
-        verdict = str(row.get("verdict") or "").strip().lower()
-        reason = str(row.get("reason") or "").strip()
-        evid = str(row.get("evidence") or "").strip()
-        if not fid:
-            problems.append(f"dispositions[{i}] has no id")
-            continue
-        if fid in seen:
-            problems.append(f"{fid} appears twice in dispositions")
-        seen[fid] = verdict
-        if verdict not in AUDIT_VERDICTS:
-            problems.append(f"{fid}: verdict {verdict!r} is not confirm|drop")
-            continue
-        if verdict == "confirm":
-            # The prompt's disposition schema carries reason/evidence for EVERY
-            # row. A confirm with neither gave the reviser an upheld finding
-            # and the operator no basis to re-check (F93-20261126). The bar is
-            # deliberately the non-filler gate, not the drop's 20/40-character
-            # prose bar: a confirm legitimately quotes a short verbatim span.
-            if not reason:
-                problems.append(f"{fid}: a confirm needs a `reason` (why the finding "
-                                f"is upheld) the human can re-check")
-            elif _reason_is_generic_filler(reason) or _nowork_token_is_reason(reason):
-                problems.append(f"{fid}: the confirm reason names no basis (filler or a "
-                                f"no-work token); state what the auditor re-derived")
-            if not evid:
-                problems.append(f"{fid}: a confirm needs `evidence` (the verbatim text "
-                                f"or file:line the auditor re-opened)")
-            _sev = str(row.get("severity_after") or "").strip()
-            if _sev and _sev.lower() not in AUDIT_SEVERITIES:
-                problems.append(f"{fid}: severity_after {_sev!r} is not "
-                                f"Critical|Major|Minor|Fatal")
-        if verdict == "drop":
-            if len(reason) < 20:
-                problems.append(f"{fid}: a drop needs a reason (>=20 characters) the human "
-                                f"can re-check")
-            # A no-work sentence does not refute the finding (F09). A named
-            # reason that merely mentions the word and cites a location is a
-            # real refutation basis (R06).
-            elif _nowork_token_is_reason(reason):
-                problems.append(f"{fid}: a drop reason must refute the finding, not record "
-                                f"that no work was done")
-            # The prompt allows `the verbatim text, or the file:line derivation`;
-            # a precise short locator (`base/main.md:12`) is the documented form
-            # and must not fail the prose-length bar (F027).
-            _locator = re.fullmatch(r"([\w./\-]+):(\d+)(?:-(\d+))?", evid)
-            _locator_error = _audit_drop_locator_problem(fid, evid, base_dir)
-            if _locator_error:
-                problems.append(_locator_error + "; a drop's evidence must resolve against "
-                                "the base the audit examined")
-            elif len(evid) < 40 and _locator is None:
-                problems.append(f"{fid}: a drop needs EVIDENCE (>=40 characters: the verbatim "
-                                f"text, or the file:line derivation, that refutes the finding)")
-            else:
-                drop_evidence[fid] = evid
-    # A drop's evidence must be about THAT finding. Length alone let the same
-    # sentence close the whole frozen list ("the quoted text does not appear at
-    # the cited location") without any per-row re-check; the review-side
-    # disposition checker has the same boilerplate rule (this audit side did
-    # not). Grouping identical evidence is the exact test the finding names.
-    by_evidence = {}
-    for fid, evid in drop_evidence.items():
-        key = re.sub(r"\s+", " ", evid.strip().lower())
-        # A boilerplate sentence whose ONLY per-row difference is the finding
-        # ids it names is still the same evidence; strip id tokens before
-        # grouping so reordering them cannot defeat the duplicate test (F055).
-        key = re.sub(r"\b[a-z]{1,3}[-_]?\d{1,4}\b", " ", key)
-        key = re.sub(r"\s+", " ", key).strip()
-        by_evidence.setdefault(key, []).append(fid)
-    for text, ids in sorted(by_evidence.items()):
-        if len(ids) < 2:
-            continue
-        # The id LIST is not a per-row re-check: a boilerplate sentence that
-        # names every id still says the same thing about all of them (F077).
-        problems.append(
-            f"{len(ids)} drop(s) reuse the SAME evidence ({_quote(text, 160)}) for "
-            f"{', '.join(ids[:4])}{' ...' if len(ids) > 4 else ''}: each drop claims its own "
-            f"re-check, so quote that finding's text or the file:line that refutes it")
-    missing = [i for i in frozen if i not in seen]
-    if missing:
-        problems.append(f"{len(missing)} frozen finding id(s) are neither confirmed nor dropped "
-                        f"(silence is not a disposition): {', '.join(missing[:6])}"
-                        + (" ..." if len(missing) > 6 else ""))
-    # An EMPTY frozen list is a legitimate review result, and any disposition id
-    # is then fabricated: the old `frozen and ...` guard disabled this check
-    # exactly when it mattered most.
-    unknown = [i for i in seen if i not in frozen]
-    if unknown:
-        problems.append(f"dispositions name {len(unknown)} id(s) that are not in the frozen "
-                        f"review: {', '.join(unknown[:6])}")
-    adds = audit.get("adds")
-    if adds is None:
-        adds = []
-    # The counts block calls len(adds): guard the list FIRST (F059/R05).
-    if not isinstance(adds, list):
-        problems.append("audit/audit.json 'adds' is not a list")
-        adds = []
-    # F059: round/counts/notes are schema fields; their VALUES are checked when
-    # present and their PRESENCE is required only when the expected round is known.
-    if "round" in audit:
-        if not isinstance(audit.get("round"), int) or isinstance(audit.get("round"), bool):
-            problems.append("audit/audit.json 'round' must be an integer")
-        elif expected_round is not None and audit.get("round") != int(expected_round):
-            problems.append(f"audit/audit.json 'round' is {audit.get('round')!r}, not this "
-                            f"run's round {int(expected_round)}")
-    elif expected_round is not None:
-        problems.append("audit/audit.json has no 'round': the audit must name the round it "
-                        "disposes")
-    if "notes" in audit and not str(audit.get("notes") or "").strip():
-        problems.append("audit/audit.json 'notes' is empty; the prompt requires a note")
-    elif "notes" not in audit and expected_round is not None:
-        problems.append("audit/audit.json has no 'notes': the prompt requires a note")
-    _conf = sum(1 for v in seen.values() if v == "confirm")
-    _drop = sum(1 for v in seen.values() if v == "drop")
-    if "counts" in audit:
-        _counts = audit.get("counts")
-        if not isinstance(_counts, dict):
-            problems.append("audit/audit.json 'counts' must be an object")
-        else:
-            _want_counts = {"confirmed": _conf, "dropped": _drop, "added": len(adds)}
-            for _k, _want in _want_counts.items():
-                _got = _counts.get(_k)
-                if not isinstance(_got, int) or isinstance(_got, bool) or _got < 0:
-                    problems.append(f"audit/audit.json counts.{_k} must be a non-negative "
-                                    f"integer")
-                elif _got != _want:
-                    problems.append(f"audit/audit.json counts.{_k} is {_got}, but the "
-                                    f"dispositions/adds record {_want}")
-    elif expected_round is not None:
-        problems.append("audit/audit.json has no 'counts': the prompt requires counts")
-    if adds:
-        # AGENTS Rule 1: the AUDIT disposes the frozen findings and GENERATES
-        # NO NEW FINDINGS. An observation the auditor cannot dispose belongs in
-        # audit/UNRESOLVED.md, not in an AU-* row the revisers would act on.
-        problems.append(
-            f"the review auditor generated {len(adds)} new finding(s) (AU-*); the audit "
-            "contract is disposition-only -- record unresolved observations in "
-            "audit/UNRESOLVED.md instead")
-    seen_add = set()
-    for i, row in enumerate(adds):
-        if not isinstance(row, dict):
-            # The `dispositions` loop above already reports a non-object row
-            # instead of dereferencing it; this loop read `row.get(...)`
-            # unconditionally and crashed cmd_selfcheck with an AttributeError.
-            problems.append(f"adds[{i}] is not an object")
-            continue
-        aid = str(row.get("id") or "").strip()
-        if not AUDIT_ID_RE.match(aid):
-            problems.append(f"adds[{i}] id {aid!r} is not AU-<n>")
-            aid = aid or f"adds[{i}]"
-        if aid in seen_add:
-            problems.append(f"added finding {aid} appears twice")
-        seen_add.add(aid)
-        for field, minimum in (("location", 3), ("evidence", 8), ("problem", 20)):
-            if len(str(row.get(field) or "").strip()) < minimum:
-                problems.append(f"{aid}: '{field}' is missing or too short")
-        if str(row.get("severity") or "").strip().lower() not in AUDIT_SEVERITIES:
-            problems.append(f"{aid}: severity must be Critical|Major|Minor|Fatal")
-        cat = row.get("category")
-        if isinstance(cat, str) and cat.strip().isdigit():
-            cat = int(cat.strip())
-        if not isinstance(cat, int) or not 0 <= cat <= 5:
-            problems.append(f"{aid}: category must be an integer 0-5")
-        if not str(row.get("check") or "").strip():
-            problems.append(f"{aid}: the check id (M1-M36/J1-J5) is missing")
     return problems
