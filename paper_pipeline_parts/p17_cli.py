@@ -2114,8 +2114,16 @@ def trend_rows(roots: list) -> tuple:
             continue
         src = (dj.get("config") or {}).get("source")
         rounds = dj.get("rounds") or []
+        if not isinstance(rounds, list):
+            # A structurally malformed decision must be a named gap, not an
+            # AttributeError out of the read-only report (F52).
+            rounds = []
         for r in rounds:
+            if not isinstance(r, dict):
+                continue
             sel = r.get("selection") or {}
+            if not isinstance(sel, dict):
+                sel = {}
             rep = sel.get("champion_rep") or sel.get("champion") or r.get("stored_champion")
             st = (r.get("stats") or {}).get(rep) or {}
             census = ((r.get("issue_census") or {}).get(rep) or {})
@@ -2277,21 +2285,20 @@ def agent_session_plan(ctx: Ctx, only=None) -> list:
     _tpl_entry = None
     if journal_mode_of(ctx) in (JOURNAL_MODE_TRANSFER, JOURNAL_MODE_INIT) \
             and not template_stage_record(ctx):
-        _tpl_templates = venue_word_templates(ctx)
-        _tpl_mode = journal_mode_of(ctx)
-        _tpl_has_docx = any(p.suffix.lower() == ".docx"
-                            for p in template_package_files(ctx.pristine))
-        if _tpl_has_docx and (_tpl_templates or _tpl_mode == JOURNAL_MODE_INIT):
-            _tpl_entry = {
-                "id": TEMPLATE_REWRITE_DIRNAME,
-                "session": "conform",
-                "stage": "conform",
-                "label": "template-first stage",
-                "agent": True,
-                "status": (ctx.run(TEMPLATE_REWRITE_DIRNAME) or {}).get(
-                    "status") or "planned",
-                "deps": [],
-            }
+        # `run` calls _ensure_template_stage_for_run for BOTH modes regardless
+        # of --only, and the stage also runs without an official template or a
+        # .docx source (guideline/convention fallback). Listing it only for a
+        # .docx + template undercounted the dry run (F50).
+        _tpl_entry = {
+            "id": TEMPLATE_REWRITE_DIRNAME,
+            "session": "conform",
+            "stage": "conform",
+            "label": "template-first stage",
+            "agent": True,
+            "status": (ctx.run(TEMPLATE_REWRITE_DIRNAME) or {}).get(
+                "status") or "planned",
+            "deps": [],
+        }
     for r in range(1, ctx.rounds_count() + 1):
         rec = ctx.round_rec(r)
         if only is not None and (not only.covers_round(r) or not only.selects_round(ctx, r)):

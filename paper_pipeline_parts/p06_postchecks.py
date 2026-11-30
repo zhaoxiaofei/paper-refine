@@ -2007,6 +2007,29 @@ LEDGER_REVERIFY_RE = re.compile(
     r"not[\s_-]*found[\s_-]*in[\s_-]*source|dropped[\s_-]*by[\s_-]*audit)\b")
 
 
+def _ledger_row_reverify_verdict(row) -> str:
+    """The row's R1 re-verification verdict, or "" (never a final-status token).
+
+    The A1 ledger has two independent columns, and `status` is a documented
+    synonym for the R1 column while `final_status` is the final outcome.
+    `_ledger_row_verdict` deliberately searches `final_status` first so a
+    one-column row can carry its outcome there, but using it for the
+    re-verification gate consumed that final token as the R1 verdict: a row
+    written as `{"status": "confirmed", "final_status": "fixed"}` was reported
+    as having no re-verification verdict (F10). Look for the R1 vocabulary
+    itself across every verdict alias, so a final-status column can never
+    shadow the real verdict.
+    """
+    for key in LEDGER_VERDICT_FIELDS:
+        val = re.sub(r"\s+", " ", str((row or {}).get(key) or "").strip())
+        if not val:
+            continue
+        m = LEDGER_REVERIFY_RE.match(val)
+        if m:
+            return re.sub(r"[\s_]+", "-", m.group(1).lower())
+    return ""
+
+
 def _ledger_rows_without_reverification(ledger, wanted=()) -> set:
     """Finding ids whose row records a disposition but no R1 re-verification.
 
@@ -2026,13 +2049,16 @@ def _ledger_rows_without_reverification(ledger, wanted=()) -> set:
         if isinstance(node, dict):
             rid = ledger_row_id(node) or keyed_id
             if not want or rid in want:
-                raw_verdict = " ".join(str(node.get("verdict") or "").split())
-                has_final = any(str(node.get(k) or "").strip() for k in
-                                ("final_status", "final status", "status", "disposition"))
-                if raw_verdict:
-                    if not LEDGER_REVERIFY_RE.match(raw_verdict):
-                        bad.add(rid)
-                elif has_final:
+                # An R1 token in ANY documented verdict alias is the
+                # re-verification verdict. A row that ALSO records its final
+                # outcome must not have that outcome read as the R1 verdict
+                # (F10): a legitimate `status`/`final_status` pair was flagged
+                # as missing the re-check.
+                row_verdict = _ledger_row_reverify_verdict(node)
+                has_disposition = any(
+                    str(node.get(k) or "").strip()
+                    for k in LEDGER_VERDICT_FIELDS + ("final status",))
+                if not row_verdict and has_disposition:
                     bad.add(rid)
             for key, value in node.items():
                 if isinstance(value, (dict, list, tuple)):
@@ -2065,17 +2091,24 @@ def _ledger_rows_with_bad_final(ledger, wanted=()) -> dict:
             return
         if isinstance(node, dict):
             rid = ledger_row_id(node) or keyed_id
-            if (not want or rid in want) and _ledger_row_verdict(node):
-                raw_verdict = " ".join(
-                    str(node.get("verdict") or "").split()).lower()
-                explicit_final = any(
-                    str(node.get(k) or "").strip()
-                    for k in ("final_status", "final status", "status", "disposition"))
-                final = _ledger_final_status(node)
+            raw_verdict = _ledger_row_reverify_verdict(node)
+            if (not want or rid in want) and raw_verdict:
+                # The final-status columns are the ones that do NOT carry an R1
+                # token: a row spelling its verdict in `status` used to have
+                # that column excluded by whichever field
+                # `_ledger_row_verdict` happened to pick, while the real
+                # `final_status` was then judged as the verdict and both
+                # columns were rejected (F10).
+                final_fields = tuple(
+                    k for k in ("final_status", "final status", "status", "disposition")
+                    if str(node.get(k) or "").strip()
+                    and not _ledger_row_reverify_verdict({k: node.get(k)}))
+                explicit_final = bool(final_fields)
+                final = _ledger_final_status({k: node.get(k) for k in final_fields})
                 if explicit_final and not final:
                     value = next(
                         str(node.get(k) or "").strip()
-                        for k in ("final_status", "final status", "status", "disposition")
+                        for k in final_fields
                         if str(node.get(k) or "").strip())
                     bad[rid] = (f"final status {value!r} is not one of fixed/"
                                 f"fixed-with-caveat/placeholder-inserted/discarded/"
@@ -2275,6 +2308,27 @@ _COVERAGE_NOWORK_RE = re.compile(
     r"|\b(?:work|check|sweep|pass|review|audit|scan)\s+(?:was|were|is|are)\s+"
     r"(?:not\s+(?:done|performed|run|completed)|skipped|deferred)\b"
     r"|\b(?:could|can)\s+not\s+(?:check|verify|review|examine|inspect)\s+anything\b)")
+
+
+def _nowork_claims_stripped(text: str) -> str:
+    """Drop NEGATED no-work clauses ("no rows were skipped") from `text`.
+
+    A negated clause is the opposite of a no-work record. The strip used to
+    require the verb within three words of the negator, so an ordinary copula
+    (`none of the checks were deferred`, `not a single row was skipped`) still
+    hit `_COVERAGE_NOWORK_RE` and rejected a valid clean basis (F08). ONE
+    implementation now feeds both the clean-basis path and the count form, so
+    the two readers cannot disagree about the same wording (F09).
+    """
+    return re.sub(
+        r"(?i)\b(?:no|none|zero|nothing|not)\b"
+        r"(?:\s+of)?(?:\s+(?:the|a|an|any|these|those|all|our|its|their))?"
+        r"(?:[\s,]+\w+){0,3}?\s*"
+        r"(?:rows?|items?|findings?|pages?|entries?|cases?|checks?)?\s*"
+        r"(?:was|were|is|are|be|been)?\s*"
+        r"(?:skipped|deferred|postponed|omitted|pending|not\s+attempted)\b",
+        " ", str(text or ""))
+
 # A no-work token is never a named reason: `unable -- pending` and
 # `clean -- basis: no work done` say the sweep did not run. This is checked for
 # `unable` rows too, which the negated-check test deliberately skips (F03).
@@ -2350,11 +2404,7 @@ def _coverage_reason_named(reason, allow_negated: bool = False) -> bool:
     # skipped / nothing deferred / no work was skipped" states that the sweep
     # covered everything. Drop those clauses before the bare `skipped/...`
     # alternative can veto a valid clean basis (F097).
-    _nowork_checked = re.sub(
-        r"(?i)\b(?:no|none|zero|nothing|not)\b(?:[\s,]+\w+){0,3}?\s+"
-        r"(?:rows?|items?|findings?|pages?|entries?|cases?)?\s*"
-        r"(?:skipped|deferred|postponed|omitted|pending|not\s+attempted)\b",
-        " ", reason)
+    _nowork_checked = _nowork_claims_stripped(reason)
     if not allow_negated and (_COVERAGE_NEGATED_CHECK_RE.search(reason)
                               or _COVERAGE_NOWORK_RE.search(_nowork_checked)):
         return False
@@ -2401,7 +2451,7 @@ def _coverage_disposition_ok(value) -> bool:
                 return False
         if _COVERAGE_NEGATED_CHECK_RE.search(_tail) \
                 or _COVERAGE_COUNT_NEGATED_RE.search(_tail) \
-                or _COVERAGE_NOWORK_RE.search(_tail) \
+                or _COVERAGE_NOWORK_RE.search(_nowork_claims_stripped(_tail)) \
                 or _nowork_token_is_reason(_tail) \
                 or re.search(
                     r"(?i)^[\s;:,.-]*(?:see\s+(?:above|below|here|there|prior|previous|"
@@ -3811,9 +3861,12 @@ def cross_namespace_duplicate_notes(sb: Path, fj) -> list:
                       revive=False, lenient=True)
     if not isinstance(extra, dict):
         return []
-    xrows = [f for f in (extra.get("findings") or [])
+    xrows = [f for f in ((extra.get("findings")
+                          if isinstance(extra.get("findings"), list) else []))
              if isinstance(f, dict) and f.get("id")]
-    frows = [f for f in ((fj or {}).get("findings") or [])
+    _frozen_findings = ((fj or {}).get("findings")
+                        if isinstance((fj or {}).get("findings"), list) else [])
+    frows = [f for f in _frozen_findings
              if isinstance(f, dict) and f.get("id")]
     notes = []
     for x in xrows:
@@ -8586,8 +8639,12 @@ def _repair_path_writable(rel: Path, kind: str) -> bool:
     if not parts:
         return False
     name = parts[-1].lower()
-    if name in (MARKER_FILE.lower(), REPAIR_PROMPT_FILE.lower()) or name.startswith("_agent.log"):
-        return True                          # the completion marker / our own transcript
+    if len(parts) == 1 and (name in (MARKER_FILE.lower(), REPAIR_PROMPT_FILE.lower())
+                            or name.startswith("_agent.log")):
+        # The completion marker and the repair transcript live at the sandbox
+        # TOP LEVEL only. Matching the basename let `base/_pipeline_done.json`
+        # and `non_revised/_agent.log` be declared writable (F11).
+        return True
     # `manual_steps.md` is a BOOKKEEPING name, allowed by the package branch
     # below only INSIDE the stage's own output directory (`is_bookkeeping_name`
     # matches it). It used to be allowed here by BASENAME for rewrite/revise/
@@ -8836,8 +8893,8 @@ def _repair_guard_files(sb: Path, kind: str) -> dict:
             continue
         if _repair_path_writable(rel, kind):
             continue                          # inside the repair's own scope
-        if p.name.startswith("_agent.log"):
-            continue                          # the session's transcript
+        if len(parts) == 1 and p.name.startswith("_agent.log"):
+            continue                          # the session's TOP-LEVEL transcript
         try:
             out[rel.as_posix()] = sha256_file(p)
         except OSError:
@@ -8958,8 +9015,16 @@ def _repair_writable_files(sb: Path, kind: str) -> list:
             out.append(p)
     return out
 def _is_repair_plumbing(rel) -> bool:
-    """The orchestrator's own repair-session files (never 'the stage's writing')."""
-    name = Path(str(rel)).name
+    """The orchestrator's own repair-session files (never 'the stage's writing').
+
+    These live at the sandbox TOP LEVEL only, exactly like `_repair_path_writable`
+    (F11): exempting the basename anywhere let a nested `_agent.log` bypass both
+    the guard hash set and the created-file check.
+    """
+    parts = tuple(x for x in Path(str(rel)).parts if x)
+    if len(parts) != 1:
+        return False
+    name = parts[0]
     return name == REPAIR_PROMPT_FILE or name.startswith("_agent.log")
 def _repair_row_identity_problems(sb: Path, guard: dict) -> list:
     """The review profile's structural guard: every table's row identity."""

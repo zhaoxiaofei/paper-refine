@@ -84,7 +84,9 @@ def test_compile_rejects_non_pdf():
     check("F035 the reason names the signature problem",
           "PDF" in (bad.get("error") or ""), repr(bad.get("error")))
 
-    make_fake_latexmk(bin_dir, "printf '%%PDF-1.4\\n%%%%EOF\\n' > \"$out\"\nexit 0\n")
+    # F33 (2026-12-01): a signature-only stub is NOT a render, so the accepted
+    # fixture must carry a PDF body between the header and the %%EOF trailer.
+    make_fake_latexmk(bin_dir, "printf '%%PDF-1.4\\n1 0 obj\\n<<>>\\nendobj\\n%%%%EOF\\n' > \"$out\"\nexit 0\n")
     os.environ["PATH"] = str(bin_dir) + os.pathsep + old_path
     try:
         good = pp.compile_latex_pdf(pkg, "main.tex", tmp / "good.pdf")

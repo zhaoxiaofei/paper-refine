@@ -129,10 +129,23 @@ PDF_TMPDIR="$(mktemp -d -- "${PDF}.tmp.XXXXXX")" || {
     exit 1
 }
 PDF_TMP="$PDF_TMPDIR/out.pdf"
+# Install the EXIT cleanup as soon as the private directory exists: the path
+# conversions below can fail under `set -e`, and a trap installed after them
+# never ran, leaking the temp directory (F40).
+_cleanup_partial() {
+    local rc=$?
+    if [[ $rc -ne 0 ]]; then
+        rm -f -- "$PDF_TMP"
+    fi
+    rm -rf -- "$PDF_TMPDIR"
+}
+trap _cleanup_partial EXIT
 if command -v wslpath >/dev/null 2>&1; then
-    PDF_TMP_WIN="$(wslpath -w "$PDF_TMP")"
+    PDF_TMP_WIN="$(wslpath -w "$PDF_TMP")" || {
+        echo "Error: could not convert $PDF_TMP to a Windows path" >&2; exit 1; }
 else
-    PDF_TMP_WIN="$(cygpath -w "$PDF_TMP")"
+    PDF_TMP_WIN="$(cygpath -w "$PDF_TMP")" || {
+        echo "Error: could not convert $PDF_TMP to a Windows path" >&2; exit 1; }
 fi
 # F133: on WSL every process here is process.platform 'linux'; the Node runner
 # can only SIGKILL the Unix process group, which does not reach a Windows
@@ -148,14 +161,6 @@ if [[ -n "${DOCX_MCP_WINDOWS_PID_FILE:-}" ]]; then
     fi
 fi
 PIDFILE_WIN_PS="${PIDFILE_WIN//\'/\'\'}"
-_cleanup_partial() {
-    local rc=$?
-    if [[ $rc -ne 0 ]]; then
-        rm -f -- "$PDF_TMP"
-    fi
-    rm -rf -- "$PDF_TMPDIR"
-}
-trap _cleanup_partial EXIT
 
 # Escape the path for a PowerShell single-quoted string: a quote inside such a
 # string is written twice. (Interpolating it raw terminated the string early and

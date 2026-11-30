@@ -122,6 +122,11 @@ HYPHEN_VERB_FOLLOWERS = frozenset({
     "appears", "rose", "fell", "grew", "grows", "led", "leads", "made", "makes",
     "took", "takes", "gave", "gives", "found", "finds", "drove", "held", "kept",
     "left", "met", "ran", "runs", "came", "comes", "went", "goes", "stood", "stands",
+    # Ordinary third-person finite verbs that make the preceding compound the
+    # SUBJECT ("the copy number increases"), not an attributive noun (F46).
+    "increases", "decreases", "changes", "improves", "declines", "rises", "drops",
+    "correlates", "exceeds", "reaches", "measures", "indicates", "suggests",
+    "demonstrates", "reveals", "confirms", "matches", "depends", "determines",
 })
 
 
@@ -852,6 +857,9 @@ _SINGLE_LETTER_INITIAL_PRECEDERS = frozenset(" ".join((
     "by and or for from of to in on at as with without via per than vs versus",
     "see cite cited cites said says wrote written report reports reported",
     "author authors editor editors dr prof mr mrs ms",
+    # Ordinary copulas/verbs that introduce a person's middle initial:
+    # "This is J. Smith", "the coauthor was J. Smith" (F42).
+    "is was were be been named called",
 )).split())
 # A capitalized word before a one-letter token is a PERSON NAME ("John F.",
 # "Robert J."), not any capitalized word: an ordinary capitalized label

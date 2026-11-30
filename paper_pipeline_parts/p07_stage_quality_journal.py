@@ -358,7 +358,9 @@ def integration_ledger_report(out: Path, donors: list, expect_both_levels: bool)
     has_verdict_column = any("verdict" in r for r in rows)
     for r in rows:
         size = " ".join(str(r.get("size") or "").split()).strip().lower()
-        sizes[size] += 1
+        _size_token = next((tok for tok in INTEGRATION_LEDGER_SIZES
+                            if re.match(r"^" + re.escape(tok) + r"\b", size)), "")
+        sizes[_size_token or size] += 1
         donor = str(r.get("donor") or "").strip()
         if donor:
             seen_donors.add(donor)
@@ -535,7 +537,10 @@ def _frozen_review_findings(sb: Path) -> list:
     for rel in (FINDINGS_REL, "guided_review/round2/findings_extra.json"):
         fj = read_json(sb / rel, revive=False, lenient=True)      # agent-written
         if isinstance(fj, dict):
-            for f in fj.get("findings") or []:
+            _findings = fj.get("findings")
+            if not isinstance(_findings, list):
+                continue
+            for f in _findings:
                 if isinstance(f, dict):
                     out.append(f)
     return out
@@ -3170,13 +3175,9 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
     # package postcheck the nested chain runs after its repair.
     # The repair's own completion marker is checked by the package postcheck
     # below against THIS repair run (rule 13: every stage has its own marker),
-    # not against the parent revise run. A missing marker still gets the neutral
-    # fallback, so a legacy/partial sandbox is judged on its bytes.
-    marker = sb / MARKER_FILE
-    if not marker.is_file() or marker.is_symlink():
-        write_bytes_atomic(marker, b'{"status": "complete", "stage": "revise", '
-                                  b'"summary": {}, '
-                                  b'"generated_by": "linear-chain-repair"}\n')
+    # not against the parent revise run. A missing marker is a failed attempt:
+    # fabricating a `complete` marker recorded a repair that never finished as
+    # complete (F29).
     parent = ctx.run(rid_for_fresh(r, revise_vid(_chain_index(rec)))) or {}
     check = dict(parent)
     check["sandbox"] = str(sb.relative_to(ctx.root))
@@ -5244,7 +5245,12 @@ def journal_review_coverage_problems(ctx: Ctx, rec: dict, sb: Path, fj: dict) ->
         errs.append(f"{GUIDED_REVIEW_DIR}/concerns_reconciled.json does not parse as a JSON "
                     f"object or a list of rows")
         return errs
-    got_rows = [x for x in (data.get("rows") or []) if isinstance(x, dict)]
+    raw_rows = data.get("rows")
+    if raw_rows is not None and not isinstance(raw_rows, list):
+        errs.append(f"{GUIDED_REVIEW_DIR}/concerns_reconciled.json `rows` is not a list "
+                    f"of rows")
+        return errs
+    got_rows = [x for x in (raw_rows or []) if isinstance(x, dict)]
     got = [str(x.get("id") or "") for x in got_rows]
     # "one row per concern id" is this function's own contract: two rows for the
     # same id (the classic contradictory pair) were invisible to the set
@@ -5469,7 +5475,7 @@ def concerns_finding_list_problems(sb: Path, data: dict) -> tuple:
             cat = f.get("category")
             if isinstance(cat, str) and cat.strip().isdigit():
                 cat = int(cat.strip())
-            if not isinstance(cat, int) or cat != 0:
+            if isinstance(cat, bool) or not isinstance(cat, int) or cat != 0:
                 errs.append(f"finding {f.get('id')!r}: category {f.get('category')!r} must be "
                             f"0 (the scoped finding schema's category)")
             status = str(f.get("status") or "").strip()
@@ -8622,6 +8628,9 @@ def postcheck_response(ctx: Ctx, rec: dict):
                     f"machine-readable map)")
         errs.extend(input_mismatches(ctx, rec))
         return (not errs), errs, warns, None
+    if data.get("rows") is not None and not isinstance(data.get("rows"), list):
+        errs.append(f"{JOURNAL_RESPONSE_MAP_REL} `rows` is not a list of rows")
+        return (not errs), errs, warns, None
     rows = [x for x in (data.get("rows") or []) if isinstance(x, dict)]
     got = [str(x.get("id") or "") for x in rows]
     want = list(ledger_rows)
@@ -9735,7 +9744,7 @@ STAGE_DELIVERABLES = {
                              f"{REWRITTEN_DIR}/MANUAL_STEPS.md")},
     "revise": {"required": ("revised/revision_report.json",),
                "expected": (f"{REVISED_DIR}/REVISION_REPORT.md", f"{REVISED_DIR}/CHANGELOG.md",
-                            f"{REVISED_DIR}/DIFF_LEDGER.md", f"{REVISED_DIR}/MANUAL_STEPS.md",
+                            f"{REVISED_DIR}/MANUAL_STEPS.md",
                             VISUAL_ARTIFACT_REVISED)},
     "integrate": {"required": (INTEGRATION_LEDGER_REL,),
                   "expected": (f"{INTEGRATED_DIR}/revision_report.json",

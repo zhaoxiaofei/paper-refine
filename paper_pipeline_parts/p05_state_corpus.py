@@ -2226,6 +2226,7 @@ def apply_revision_token_to_dir(dirp: Path) -> dict:
                     "error": f"the tokenized name {rel} already exists"}
     # Two-phase rename: a destination may itself be another source name.
     staged = {}
+    moved = []
     try:
         for i, rel in enumerate(sorted(sources)):
             src = dirp / rel
@@ -2235,10 +2236,18 @@ def apply_revision_token_to_dir(dirp: Path) -> dict:
             os.replace(src, tmp)
             staged[rel] = tmp
         for rel, new_rel in renames.items():
-            os.replace(staged.pop(rel), dirp / new_rel)
+            # Do NOT pop before the replace succeeds: a failed move would lose
+            # the staged entry and the restore loop below could not put it back.
+            os.replace(staged[rel], dirp / new_rel)
+            del staged[rel]
+            moved.append((rel, new_rel))
     except OSError as e:
-        # Put back anything still staged; a partial naming pass must not be
-        # mistaken for a complete package.
+        # Put back anything still staged AND every destination already moved:
+        # leaving those renamed while returning `ok=False, renames:{}` claimed
+        # nothing was applied (F63).
+        for rel, new_rel in reversed(moved):
+            with contextlib.suppress(OSError):
+                os.replace(dirp / new_rel, dirp / rel)
         for rel, tmp in staged.items():
             with contextlib.suppress(OSError):
                 os.replace(tmp, dirp / rel)
@@ -2275,7 +2284,7 @@ def _record_revision_token(rec: dict, dirp: Path, warns: list,
         warns.append(f"revision token could not be computed: {e}")
         return
     rec["revision_token"] = info
-    if info.get("token") and info.get("hex_tokens") and not info.get("consistent"):
+    if info.get("token") and info.get("doc_hex_tokens") and not info.get("consistent"):
         if pipeline_changed:
             msg = (f"revision token: filename token(s) {info['tokens_seen']} vs the "
                    f"content-derived token {info['token']} -- the orchestrator's OWN format "
@@ -8746,7 +8755,7 @@ def p_cell_upper_bound(text: str):
                   r"((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
                   r"(?:\s*(?:\\times|×)\s*10\s*)?"
                   r"(?:\s*\^\s*\{?\s*[+-]?\d+\s*\}?)?)",
-                  str(text or ""))
+                  _normalize_math_minus(str(text or "")))
     return scientific_cell_value(m.group(1)) if m else None
 
 

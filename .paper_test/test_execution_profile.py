@@ -65,12 +65,16 @@ GOLDEN = {
     "review_scoped": "0f161af3a10fd01a",
     "cold_start_review": "25b1452f8f10b07c",
     "audit": "1545fe6d1814d831",
-    "revise": "1567cac7ba3f5834",
+    # Regenerated for the F31 deliberate prompt change: the revise expected set
+    # no longer names revised/DIFF_LEDGER.md.
+    "revise": "19886b785c5a9a80",
     "integrate": "0d022eba981f6469",
     "rewrite": "4f600187ce16e92b",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
-    "judge": "837b4263798b696d",
+    # Regenerated for the F30 deliberate prompt change: the judge contract uses
+    # the JUDGE_CONTRACT_VERSION placeholder instead of a literal `v4`.
+    "judge": "2bf65aec45acac5f",
     # Regenerated for the deliberate prompt change that gives the two chain
     # stages the same PREVIOUS-ATTEMPT-FAILED block every other retried stage
     # already carries (they were re-running blind after a rejected attempt).

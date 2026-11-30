@@ -3163,7 +3163,7 @@ def build_venue_templates(venue_id, root=None, profiles_dir=None, exemplar_dir=N
         # outside the profile store (F78). Refuse it exactly as the profile
         # loader refuses it.
         die(f"build-venue-templates: invalid venue id {venue_id!r}: letters, digits, "
-            f"'.', '_', '+', '-' only")
+            f"'.', '_', '+', '-' only", code=2)
     src_dirs = []
     if exemplar_dir:
         src_dirs = [Path(exemplar_dir)]

@@ -17,6 +17,7 @@ prints which interface it used on success, and exits with
 Usage: paper_redlines_adapter.py BASE.docx REVISED.docx OUT.docx
 """
 
+import contextlib
 import os
 import shutil
 import sys
@@ -179,6 +180,10 @@ def main(argv):
         try:
             os.replace(stage, out)
         except OSError as exc:                                      # noqa: BLE001
+            # Do not leave the reserved stage file behind on a failed rename
+            # (F59): the rest of the adapter has a finally for the same reason.
+            with contextlib.suppress(OSError):
+                os.unlink(stage)
             fail("cannot write output %s: %s" % (out, exc), 6)
 
     real = None

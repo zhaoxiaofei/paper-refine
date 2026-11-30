@@ -415,11 +415,13 @@ def archive_review_outputs(ctx: Ctx, r: int) -> Path:
     if frozen_review_is_synthesized(ctx):
         try:
             dst.mkdir(parents=True, exist_ok=True)
-            write_json_atomic(dst / "findings.json", _frozen_review_doc(r))
+            _gap = (BOTH_REVIEWS_OFF_GAP if cold_start_review_of(ctx) == "off"
+                    else GUIDED_REVIEW_GAP)
+            write_json_atomic(dst / "findings.json", _frozen_review_doc(r, _gap))
             write_json_atomic(dst / "findings_extra.json",
                               {"findings": list(cold_start_findings_rows(ctx, r) or []),
                                "source": "cold_start_review", "guided_review": "off",
-                               "named_gap": GUIDED_REVIEW_GAP})
+                               "named_gap": _gap})
         except OSError as exc:
             failures.append(f"synthesized review: {exc}")
     # The COLD-START REVIEW session's deliverables are archived beside the review's, so a

@@ -325,16 +325,13 @@ def journal_needs_response(ctx=None) -> bool:
     return bool(journal_mode_info(ctx).get("response"))
 
 
-def submit_code_of(ctx=None) -> bool:
-    """Whether the analysis-code area is part of the submission.
+def submit_code_value(raw, strict: bool = True) -> bool:
+    """Parse one recorded `submit_code` value (`on`/`off` or a JSON boolean).
 
-    `submit_code` is recorded at setup (`on`/`off`) and flipped on an existing
-    root with `set-submit-code`. A root without the key -- every root created
-    before this policy existed -- behaves as `off`: `code/` is revision content
-    whose files a stage may revise and the judges evaluate, but the submission
-    copy strips it, and a to-be-submitted file may not refer into it.
+    ONE parser for every reader (setup, the ctx-free response pre-flight and
+    `submit_code_of`): `bool("off")` is True, so the recorded string spelling
+    must never be coerced with `bool()` (F02).
     """
-    raw = ((getattr(ctx, "cfg", None) if ctx is not None else None) or {}).get("submit_code")
     if isinstance(raw, bool):
         # A hand-edited config that carries the JSON boolean, not the string.
         return raw
@@ -347,8 +344,23 @@ def submit_code_of(ctx=None) -> bool:
     if text in ("off", "false", "no", "0"):
         return False
     # A typo must not silently strip (or ship) the code area.
-    die(f"submit_code records {raw!r}, which is not one of on/off; fix "
-        f"pipeline_config.json or run `set-submit-code on|off`", code=2)
+    if strict:
+        die(f"submit_code records {raw!r}, which is not one of on/off; fix "
+            f"pipeline_config.json or run `set-submit-code on|off`", code=2)
+    return False
+
+
+def submit_code_of(ctx=None) -> bool:
+    """Whether the analysis-code area is part of the submission.
+
+    `submit_code` is recorded at setup (`on`/`off`) and flipped on an existing
+    root with `set-submit-code`. A root without the key -- every root created
+    before this policy existed -- behaves as `off`: `code/` is revision content
+    whose files a stage may revise and the judges evaluate, but the submission
+    copy strips it, and a to-be-submitted file may not refer into it.
+    """
+    raw = ((getattr(ctx, "cfg", None) if ctx is not None else None) or {}).get("submit_code")
+    return submit_code_value(raw)
 
 
 def submission_not_carried_areas(ctx) -> list:
@@ -541,11 +553,11 @@ def review_feedback_files_in(dirp: Path, area_name: str) -> list:
             continue
         if not stat.S_ISREG(st.st_mode) or is_bookkeeping_name(p.name):
             continue
-        if area_name == LLM_FEEDBACK_DIR and is_non_submitted_readme_name(p.name):
-            # The LLM-feedback area is the review, but an author README (never
-            # submitted, rule 9) is explanatory material, not reviewer prose:
-            # ingesting it fed operator notes to the concern session as if a
-            # reviewer had written them (F119).
+        if is_non_submitted_readme_name(p.name):
+            # An author README (never submitted, rule 9) is explanatory
+            # material, not reviewer prose, in EITHER feedback area: ingesting
+            # it fed operator notes to the concern session as if a reviewer had
+            # written them (F28/F119).
             continue
         label = p.relative_to(Path(dirp)).as_posix()
         if area_name == HUMAN_FEEDBACK_DIR and is_original_submission_rel(label):
@@ -2782,7 +2794,10 @@ def _content_edit_enabled(ctx, kind: str, default: bool = True) -> bool:
             return not truthy
         if truthy:
             return True
-        return text not in _CONTENT_EDIT_OFF
+        # Only an explicit ON spelling enables a content-edit kind; every other
+        # value -- including an unrecognised typo such as `of` for `off` --
+        # stays OFF, as `content_edit_flag` documents (F26).
+        return False
     return bool(default)
 
 
@@ -7736,8 +7751,15 @@ def _binomial_tail_p(k: int, n: int) -> float:
 
 def vs_original_rule_of(ctx) -> str:
     raw = str((getattr(ctx, "cfg", None) or {}).get("vs_original_rule")
-              or VS_ORIGINAL_RULE).strip().lower()
-    return raw if raw in ("median", "sign") else VS_ORIGINAL_RULE
+              or "").strip().lower()
+    if not raw:
+        return VS_ORIGINAL_RULE
+    if raw in ("median", "sign"):
+        return raw
+    # A hand-edited typo must not silently switch the anti-regression rule
+    # (F27); report the bad config instead of defaulting to median.
+    die(f"vs_original_rule records {raw!r}, which is not one of median/sign; fix "
+        f"pipeline_config.json", code=2)
 
 
 def anti_regression_verdict(ctx, vid: str, vs, vs_vals: list, rule: str = None):

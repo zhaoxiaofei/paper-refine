@@ -1493,8 +1493,9 @@ def _unlink_fields(xml: str) -> tuple:
                 field_edits.append((r0, r1, ""))
         # `w:fldSimple` carries no fldChar/instrText runs: remove only its
         # tags, so the result runs stay as plain text.
-        for m in re.finditer(r"<w:fldSimple\b[^>]*/>|<w:fldSimple\b[^>]*>|"
-                             r"</w:fldSimple\s*>", chunk):
+        for m in re.finditer(r"<w:fldSimple\b" + _XML_ATTRIBUTES + r"/>"
+                             r"|<w:fldSimple\b" + _XML_ATTRIBUTES + r">"
+                             r"|</w:fldSimple\s*>", chunk):
             field_edits.append((s + m.start(), s + m.end(), ""))
         if field_edits:
             edits.extend(field_edits)
@@ -1688,7 +1689,7 @@ def fix_document(xml: str, styles: dict, policy: dict,
             if span is None:
                 continue
             at = plist[i][0] + span[0]
-            replacement = f'<w:pStyle w:val="{majority}"/>' if majority else ""
+            replacement = f'<w:pStyle w:val="{_xml_attr_value(majority)}"/>' if majority else ""
             edits.append((at, at + (span[1] - span[0]), replacement))
             n += 1
     if edits:
@@ -7414,11 +7415,18 @@ def cmd_fix(args) -> int:
     if problem:
         log(f"error: cannot read {src}: {problem}")
         return 2
+    # `--out` is a write destination exactly like `--json`: the fixer stages a
+    # temp beside it and os.replace()s into it, so a symlinked parent redirects
+    # the fixed manuscript outside the package (F43).
+    problem = _output_path_problem(out, [src, args.policy])
+    if problem:
+        log(f"error: refusing to write --out: {problem}")
+        return 2
     if args.json:
         # `--json` is the same kind of destination as `--out`: writing the
         # report over the input (or over the just-fixed output) destroys it
         # while the command exits 0. Refuse before doing any work.
-        problem = _output_path_problem(Path(args.json), [src, out])
+        problem = _output_path_problem(Path(args.json), [src, out, args.policy])
         if problem:
             log(f"error: refusing to write --json: {problem}")
             return 2
@@ -7426,7 +7434,11 @@ def cmd_fix(args) -> int:
     if not rep.get("verified"):
         log(f"error: {rep.get('error') or 'the fix could not be verified'}")
         if args.json:
-            write_json(args.json, rep)
+            problem = _write_report(args.json, rep,
+                                    protected=[src, out, args.policy])
+            if problem:
+                log(f"error: could not write --json: {problem}")
+                return 2
         return 1
     v = rep["verified"]
     # `ok: false` is a FAILURE (exit 1): the summary line must not read as a
@@ -7456,14 +7468,17 @@ def cmd_fix(args) -> int:
         print(f"  [gap] the local Zotero refresh was REFUSED, so this copy keeps the "
               f"authored numbering: {_skip}")
     if args.json:
-        write_json(args.json, rep)
+        problem = _write_report(args.json, rep, protected=[src, out, args.policy])
+        if problem:
+            log(f"error: could not write --json: {problem}")
+            return 2
     return 0 if rep["ok"] else 1
 
 
 def cmd_check_pdf(args) -> int:
     policy = load_policy(args.policy)
     if args.json:
-        problem = _output_path_problem(Path(args.json), [Path(args.pdf)])
+        problem = _output_path_problem(Path(args.json), [Path(args.pdf), args.policy])
         if problem:
             log(f"error: refusing to write --json: {problem}")
             return 2
@@ -7482,7 +7497,10 @@ def cmd_check_pdf(args) -> int:
         print(f"{args.pdf}: {res['pages']} page(s); blank pages: "
               f"{res['blank_pages'] or 'none'}")
     if args.json:
-        write_json(args.json, res)
+        problem = _write_report(args.json, res, protected=[Path(args.pdf), args.policy])
+        if problem:
+            log(f"error: could not write --json: {problem}")
+            return 2
     return 0 if res["ok"] is True else 1
 
 
@@ -7661,10 +7679,16 @@ def cmd_zotero_refresh(args) -> int:
     copy).
     """
     policy = load_policy(args.policy)
+    if args.out:
+        problem = _output_path_problem(Path(args.out),
+                                       [Path(args.file), args.policy])
+        if problem:
+            log(f"error: refusing to write --out: {problem}")
+            return 2
     if args.json:
         problem = _output_path_problem(
             Path(args.json),
-            [Path(args.file)] + ([Path(args.out)] if args.out else []))
+            [Path(args.file)] + ([Path(args.out)] if args.out else []) + [args.policy])
         if problem:
             log(f"error: refusing to write --json: {problem}")
             return 2
@@ -7682,7 +7706,11 @@ def cmd_zotero_refresh(args) -> int:
                 tmp.unlink()
             print(f"  no change: {rep.get('error') or 'the fixer refused the chain'}")
             if args.json:
-                write_json(args.json, rep)
+                problem = _write_report(args.json, rep,
+                                        protected=[Path(args.file), args.policy])
+                if problem:
+                    log(f"error: could not write --json: {problem}")
+                    return 2
             return 1
         try:
             os.replace(tmp, dst)
@@ -7698,7 +7726,11 @@ def cmd_zotero_refresh(args) -> int:
         for line in rep.get("changes") or []:
             print(f"  [refresh] {line}")
         if args.json:
-            write_json(args.json, rep)
+            problem = _write_report(args.json, rep,
+                                    protected=[Path(args.file), args.policy])
+            if problem:
+                log(f"error: could not write --json: {problem}")
+                return 2
         return 0
     res = None
     try:
@@ -7710,9 +7742,15 @@ def cmd_zotero_refresh(args) -> int:
         # (an unsupported compression method or a malformed part used to escape).
         print(f"  no change: unreadable DOCX ({type(e).__name__}: {e})")
         if args.json:
-            write_json(args.json, {"source": str(Path(args.file)), "ok": False,
-                                   "error": f"unreadable DOCX ({type(e).__name__}: {e})",
-                                   "changes": []})
+            problem = _write_report(
+                args.json,
+                {"source": str(Path(args.file)), "ok": False,
+                 "error": f"unreadable DOCX ({type(e).__name__}: {e})",
+                 "changes": []},
+                protected=[Path(args.file), args.policy])
+            if problem:
+                log(f"error: could not write --json: {problem}")
+                return 2
         return 1
     for line in res.get("changes") or []:
         print(f"  [refresh] {line}")
@@ -7723,7 +7761,11 @@ def cmd_zotero_refresh(args) -> int:
     if not res.get("changed"):
         print(f"  no change: {res.get('skip') or 'nothing to repair'}")
     if args.json:
-        write_json(args.json, res)
+        problem = _write_report(args.json, res,
+                                protected=[Path(args.file), args.policy])
+        if problem:
+            log(f"error: could not write --json: {problem}")
+            return 2
     # The docstring's contract: the repair runs only when every field resolves and
     # the result passes the FMT-Z checks; otherwise the reason is printed and the
     # exit status is 1. `ok=True, changed=False` with a recorded skip reason IS

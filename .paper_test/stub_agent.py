@@ -1296,6 +1296,15 @@ def _revision_repair_stub(sb: Path) -> int:
                        "files": [str(row.get("file"))],
                        "basis": "stub"})
     write_json(sb / "revised" / "REPAIR_LEDGER.json", {"rows": ledger})
+    # The bounded-repair prompt requires the repair run's own completion marker;
+    # F29 removed the postcheck's fabricated fallback, so a stub repair that
+    # writes only the ledger now (correctly) fails as an unfinished attempt.
+    name = sb.name
+    m = re.search(r"r(\d+)_", name)
+    round_no = int(m.group(1)) if m else 1
+    write_json(sb / "_pipeline_done.json", {
+        "stage": "revision_repair", "run_id": name, "round": round_no,
+        "status": "complete", "summary": {}})
     return 0
 
 

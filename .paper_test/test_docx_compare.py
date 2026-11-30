@@ -83,7 +83,9 @@ def make_docx(path: Path, paras: list) -> None:
 STUB_SERVER = r'''#!/usr/bin/env python3
 """Minimal stdio MCP server used by the tests: answers initialize/tools/call.
 
-DOCXCMP_STUB_MODE=write (default) writes a valid .docx at outputPath;
+DOCXCMP_STUB_MODE=write (default) writes a valid tracked-changes .docx at
+outputPath whose body reproduces the revised document (the F34 gate rejects a
+zero-markup copy of an input);
 DOCXCMP_STUB_MODE=none writes nothing but reports success (the caller must
 reject it: success means "a readable OOXML file exists");
 DOCXCMP_STUB_MODE=error answers the tool call with isError."""
@@ -98,10 +100,20 @@ def send(obj):
     sys.stdout.flush()
 
 
-def write_docx(path):
+def write_docx(path, original=None, revised=None):
     ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
-    doc = ('<?xml version="1.0" encoding="UTF-8"?><w:document ' + ns + '><w:body>'
-           '<w:p><w:r><w:t>stub word compare</w:t></w:r></w:p></w:body></w:document>')
+    if revised and os.path.isfile(revised):
+        with zipfile.ZipFile(revised) as src:
+            doc = src.read("word/document.xml").decode("utf-8")
+        # A real tracked-changes document: the body is the revised text (so the
+        # F34 body check passes) and every run is an insertion (so the same
+        # gate sees real w:ins markup, not an unmarked copy of an input).
+        doc = doc.replace("<w:r>", '<w:ins w:id="1" w:author="stub" '
+                                   'w:date="2026-01-01T00:00:00Z"><w:r>')
+        doc = doc.replace("</w:r>", "</w:r></w:ins>")
+    else:
+        doc = ('<?xml version="1.0" encoding="UTF-8"?><w:document ' + ns + '><w:body>'
+               '<w:p><w:r><w:t>stub word compare</w:t></w:r></w:p></w:body></w:document>')
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("[Content_Types].xml",
@@ -129,7 +141,8 @@ for line in sys.stdin:
                              "content": [{"type": "text", "text": "stub compare failed"}]}})
         else:
             if mode == "write":
-                write_docx(args["outputPath"])
+                write_docx(args["outputPath"], args.get("originalPath"),
+                           args.get("revisedPath"))
             send({"jsonrpc": "2.0", "id": msg["id"],
                   "result": {"content": [{"type": "text", "text": "ok"}]}})
     # notifications (no id) need no answer

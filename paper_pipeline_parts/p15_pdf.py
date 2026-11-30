@@ -44,6 +44,34 @@ _TEX_INLINE_VERB_RE = re.compile(
     r"\\(?:verb|lstinline)\*?(?:\[[^\]]*\])?(?P<delim>[^\sA-Za-z]).*?(?P=delim)")
 
 
+def _strip_tex_if_false(text: str) -> str:
+    """Remove `\\iffalse ... \\fi` dead branches (nested `\\if...` aware).
+
+    A `\\documentclass` inside a disabled branch is not a compile root: treating
+    it as one produced a spurious failed PDF row (F41).
+    """
+    out, pos, depth = [], 0, 0
+    for m in re.finditer(r"\\(iffalse|if[a-zA-Z@]*|fi)(?![A-Za-z@])", text):
+        tok = m.group(1)
+        if depth == 0:
+            if tok == "iffalse":
+                out.append(text[pos:m.start()])
+                pos = m.start()
+                depth = 1
+            continue
+        if tok == "fi":
+            depth -= 1
+            if depth == 0:
+                pos = m.end()
+        elif tok.startswith("if"):
+            depth += 1
+    if depth:
+        # An unterminated false branch runs to EOF: nothing after it compiles.
+        return "".join(out)
+    out.append(text[pos:])
+    return "".join(out)
+
+
 def latex_root_documents(dirp: Path, gaps: list = None) -> list:
     """Relative paths of the `.tex`/`.ltx` files that are a COMPILE ROOT.
 
@@ -89,6 +117,7 @@ def latex_root_documents(dirp: Path, gaps: list = None) -> list:
         # environments and inline \verb/\lstinline too, or a fragment whose
         # only `\documentclass` sits in one is compiled standalone (R08).
         _visible = strip_tex_comment(head)
+        _visible = _strip_tex_if_false(_visible)
         _visible = _TEX_NONCOMPILED_ENV_RE.sub("", _visible)
         _visible = _TEX_INLINE_VERB_RE.sub("", _visible)
         if re.search(r"\\documentclass\b", _visible):
@@ -207,6 +236,14 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
     # path: the manifest says ok=False, but the persistent tree would still
     # serve stale bytes (F260). This must run BEFORE the tool check too: with no
     # latexmk the old PDF used to stay at the recorded render path.
+    # A symlinked `pdfs/<label>` directory redirected the unlink and the copy
+    # outside --root (F32). Validate the whole parent chain before touching it.
+    try:
+        _refuse_symlinked_parent(out_pdf)
+    except (OSError, RuntimeError, ValueError) as e:            # noqa: BLE001
+        return {"ok": False, "tool": None,
+                "error": f"refusing to write the render: {e}",
+                "skipped_links": []}
     with contextlib.suppress(OSError):
         Path(out_pdf).unlink()
     exe = shutil.which("latexmk")
@@ -221,8 +258,17 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
                          + ", ".join(links[:6])
                          + (f" and {len(links) - 6} more" if len(links) > 6 else "")
                          + ": a linked source can pull outside content into the PDF"}
-    work = Path(tempfile.mkdtemp(prefix="paper_pdf_"))
+    work = None
     skipped_links: list = []
+    try:
+        work = Path(tempfile.mkdtemp(prefix="paper_pdf_"))
+    except OSError as e:
+        # The function documents "never raises": a read-only/full TMPDIR is a
+        # recorded compile failure, not an exception out of the render pass
+        # (F39).
+        return {"ok": False, "tool": None,
+                "error": f"{type(e).__name__}: {e}",
+                "skipped_links": skipped_links}
     try:
         shutil.copytree(pkg, work, dirs_exist_ok=True,
                         # Name-based, not glob-based: the tracking token space is
@@ -285,7 +331,8 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
             elif pdf.stat().st_size <= 0:
                 sig_problem = "latexmk wrote an empty PDF"
             else:
-                sig_problem = pdf_signature_problem(pdf) or ""
+                sig_problem = (pdf_signature_problem(pdf)
+                               or _render_output_body_problem(pdf) or "")
         ok = bool(proc_rc == 0 and not sig_problem)
         distill = None
         if ok:
@@ -722,7 +769,8 @@ def _reuse_pdf_record(previous: dict, label: str, rel: str, digest: str,
             and cached_digest is not None and out_pdf.stat().st_size > 0
             and rec.get("out_sha256")
             and rec.get("out_sha256") == cached_digest
-            and not pdf_signature_problem(out_pdf)):
+            and not pdf_signature_problem(out_pdf)
+            and not _render_output_body_problem(out_pdf)):
         fresh = dict(rec)
         fresh["cached"] = True
         return fresh

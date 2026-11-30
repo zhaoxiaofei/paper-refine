@@ -2929,7 +2929,7 @@ either direction. A wording difference that is WORSE on a named item is NOT cosm
 the named prose items; "different" is not "worse", and "style" is not an excuse for an unscored
 decline.
 
-=== GRADED BASIS -- every score must be CHECKABLE (judge contract v4) ===
+=== GRADED BASIS -- every score must be CHECKABLE (judge contract v@@JUDGE_CONTRACT_VERSION@@) ===
 
 An integer with nothing behind it is not evidence, so every comparison also carries the defect
 class it is about and the concrete items that support it. The orchestrator checks the arithmetic,
@@ -2965,7 +2965,7 @@ A SPECULATIVE AI-CONTENT ROW (the standing exemption's "possible AI-generated" c
 on its own. A non-zero score therefore needs at least one item on its side that is not such a row,
 and the |3|/|4| rungs need their MAJOR/CRITICAL/FATAL backing from a row that is not such a row.
 
-THE INTEGER IS DERIVED FROM THOSE ROWS, LEXICOGRAPHICALLY (contract v4). The six tiers are compared
+THE INTEGER IS DERIVED FROM THOSE ROWS, LEXICOGRAPHICALLY (contract v@@JUDGE_CONTRACT_VERSION@@). The six tiers are compared
 IN THEIR PRIORITY ORDER (correctness > preservation > completeness > consistency > writing >
 formatting) and the FIRST tier whose net is not zero DECIDES the comparison: its sign decides, its
 magnitude is |net| bounded by the rung its OWN deciding rows can back, and every lower tier is then
@@ -4667,6 +4667,7 @@ def judge_prompt(sandbox: Path, run_id: str, r: int, target_id: str, judge_index
             .replace("@@TARGET_ID@@", target_id)
             .replace("@@JUDGE_INDEX@@", str(int(judge_index)))
             .replace("@@JUDGE_TOTAL@@", str(int(judge_total)))
+            .replace("@@JUDGE_CONTRACT_VERSION@@", str(JUDGE_CONTRACT_VERSION))
             .replace("@@K_OPPONENTS@@", str(len(opponent_labels)))
             .replace("@@OPPONENT_LABELS@@", labels)
             .replace("@@SOURCE_HIERARCHY@@", SOURCE_HIERARCHY)

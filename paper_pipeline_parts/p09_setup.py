@@ -41,6 +41,26 @@ def _setup_round_arg(args, key: str):
     return DEFAULTS[key] if raw is None else raw
 
 
+def _interrupted_setup_marker(root: Path, marker: Path) -> bool:
+    """True only for a root THIS pipeline's interrupted setup left behind.
+
+    A bare file named `_setup_in_progress` used to authorise `rmtree_force` of
+    any non-empty directory without state.json (F48). Require the exact payload
+    setup writes AND a partial-root shape setup creates (`runs/`, `reports/`,
+    `non_revised/` or `pipeline_config.json`).
+    """
+    try:
+        text = read_text_bounded(marker)
+    except OSError:
+        return False
+    if text is None or not re.match(r"^setup started \S+", text.strip()):
+        return False
+    root = Path(root)
+    return ((root / "pipeline_config.json").is_file()
+            or any((root / name).is_dir()
+                   for name in ("non_revised", "runs", "reports")))
+
+
 def cmd_setup(args) -> None:
     rounds = int(args.rounds)
     # The venue is resolved BEFORE anything is created, so an unknown venue id
@@ -689,7 +709,8 @@ def cmd_setup(args) -> None:
         # disposable: a setup that hit a transient I/O error while hashing or
         # scanning the fresh copy used to leave it behind, and the operator then
         # had to delete it by hand before re-running the same command.
-        if marker.is_file() and not (root / "state.json").is_file():
+        if (marker.is_file() and not (root / "state.json").is_file()
+                and _interrupted_setup_marker(root, marker)):
             print(f"[setup] {root} holds an INTERRUPTED setup (see {SETUP_MARKER}, no "
                   f"state.json yet); starting over from the source")
             rmtree_force(root)
@@ -1594,18 +1615,24 @@ def cmd_set_venue(args) -> None:
     ctx = Ctx(_venue_command_root(args, "set-venue"),
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load()
+    profile_payload = None
+    profile_source = None
     if not venue_arg and profile_file:
         # The documented `set-venue --profile FILE` installs-and-selects the
         # profile described by the file's own `id`, exactly like
         # `setup --venue-profile`. The old code demanded a separate venue id and
         # rejected the documented invocation (F084).
         _pf = Path(profile_file).expanduser()
+        if _pf.is_symlink():
+            die(f"--profile {profile_file!r} is a symlink; refusing to read bytes that "
+                f"can change between validation and installation", code=2)
         if not _pf.is_file():
             die(f"--profile {profile_file!r} is not a readable file", code=2)
         try:
             _pdata = json.loads(_pf.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
             die(f"--profile {profile_file!r} is not readable JSON: {e}", code=2)
+        profile_payload, profile_source = _pdata, _pf
         try:
             _prof = VenueProfile(_pdata, origin="profile file", path=_pf)
         except VenueProfileError as e:
@@ -1637,12 +1664,20 @@ def cmd_set_venue(args) -> None:
     installed = None
     if profile_file:
         src = Path(profile_file).expanduser()
-        if not src.is_file():
-            die(f"--profile {profile_file!r} is not a readable file", code=2)
-        try:
-            data = json.loads(src.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            die(f"--profile {profile_file!r} is not readable JSON: {e}", code=2)
+        if profile_source is not None and src == profile_source:
+            # Reuse the bytes validated above: re-reading the path could install
+            # a different profile (a symlink or a concurrent writer) (F53).
+            data = profile_payload
+        else:
+            if src.is_symlink():
+                die(f"--profile {profile_file!r} is a symlink; refusing to read bytes "
+                    f"that can change between validation and installation", code=2)
+            if not src.is_file():
+                die(f"--profile {profile_file!r} is not a readable file", code=2)
+            try:
+                data = json.loads(src.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e:
+                die(f"--profile {profile_file!r} is not readable JSON: {e}", code=2)
         declared = str((data or {}).get("id") or "").strip().lower() \
             if isinstance(data, dict) else ""
         if declared and declared != venue_arg:
@@ -3001,6 +3036,19 @@ def cmd_build_venue_templates(args) -> None:
     vid = str(getattr(args, "venue", None) or "").strip().lower()
     if not vid:
         die("build-venue-templates needs --venue <id>", code=2)
+    _pd = getattr(args, "profiles_dir", None)
+    if _pd:
+        # add-venue refuses a symlinked --profiles-dir before resolving it;
+        # build-venue-templates writes `<dir>/<venue>.templates/` and must apply
+        # the same gate (F57).
+        _dest = Path(_pd).expanduser()
+        if _dest.is_symlink():
+            die(f"build-venue-templates: refusing symlinked --profiles-dir {_dest}: "
+                f"writes would land outside the named venue store", code=1)
+        try:
+            _refuse_symlinked_parent(_dest)
+        except OSError as e:
+            die(f"build-venue-templates: {e}", code=1)
     report = build_venue_templates(vid, root=getattr(args, "root", None),
                                    profiles_dir=getattr(args, "profiles_dir", None),
                                    exemplar_dir=getattr(args, "exemplars", None))
@@ -3399,10 +3447,13 @@ def cmd_set_cold_start_review(args) -> None:
         die("cold_start_review is fixed off in a concern-scoped revision mode "
             f"({journal_mode_of(ctx)}): the cold-start review is a general discovery pass and "
             "its findings are not reviewer concerns", code=2)
-    if mode_arg == "off" and not guided_review_enabled(ctx):
+    if mode_arg == "off" and not guided_review_enabled(ctx) \
+            and cold_start_review_of(ctx) != "off":
         # `--no-guided-review` leaves the cold-start review as the round's ONLY
         # finding source; turning it off here would leave the plan with none
-        # (setup already refuses the same combination) (F05).
+        # (setup already refuses the same combination) (F05). A root that is
+        # ALREADY both-reviews-off is idempotent, not a new loss of coverage
+        # (F49).
         die("cold_start_review cannot be turned off on a --no-guided-review root: the "
             "cold-start review is the round's only finding source. Turn the guided review "
             "back on first, or start a fresh root with both policies as intended", code=2)
@@ -3740,8 +3791,8 @@ def cmd_adopt_sweep(args) -> None:
     standalone review prompt's appendix to it (validate_skill.py's D10).
     """
     src = _adopt_sweep_source(getattr(args, "proposals", ""))
-    if not src.is_file():
-        die(f"--proposals {src} is not a file", code=2)
+    if src.is_symlink() or not src.is_file():
+        die(f"--proposals {src} is not a regular file", code=2)
     sweeps = (Path(str(args.sweeps)).expanduser() if getattr(args, "sweeps", None) else
               Path(__file__).resolve().parent / "paper-skills" / "paper-review"
               / "references" / "sweeps.md")
@@ -3762,10 +3813,13 @@ def cmd_adopt_sweep(args) -> None:
     if not sweeps.is_file():
         die(f"the target sweeps.md {sweeps} does not exist (pass --sweeps PATH)", code=2)
     try:
-        text = src.read_text(encoding="utf-8", errors="replace")
-        cur = sweeps.read_text(encoding="utf-8", errors="replace")
+        text = read_text_bounded(src)
+        cur = read_text_bounded(sweeps)
     except OSError as e:                                          # noqa: BLE001
         die(f"could not read {src} / {sweeps}: {e}", code=2)
+    if text is None or cur is None:
+        die(f"could not read {src} / {sweeps}: a symlink/non-regular file or over the "
+            f"byte budget", code=2)
     proposals, problems = parse_sweep_proposals(text)
     if not proposals:
         if DISCOVERY_NO_PROPOSAL_RE.search(text):
@@ -4858,8 +4912,10 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
     if _agent_override:
         _shown_cmd = " ".join(Path(str(x)).name for x in _agent_override[:2])[:90]
         _agent_shown = f"{agent_label} [preset label; runs {_shown_cmd}]"
-    print(f"[run] jobs={_jobs} timeout={timeout or 'none'}s "
-          f"judge-timeout={judge_timeout or 'none'}s {retry_note} "
+    _timeout_shown = f"{timeout}s" if timeout else "none"
+    _judge_timeout_shown = f"{judge_timeout}s" if judge_timeout else "none"
+    print(f"[run] jobs={_jobs} timeout={_timeout_shown} "
+          f"judge-timeout={_judge_timeout_shown} {retry_note} "
           f"rounds={ctx.rounds_count()} judges/version={judges_config_note(ctx)} "
           f"integrators={integrators_config_note(ctx)} "
           f"champion-select={champion_select_of(ctx)} "

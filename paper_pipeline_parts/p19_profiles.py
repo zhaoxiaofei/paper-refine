@@ -508,7 +508,7 @@ def page_stage_prompt(sandbox, text: str, blocks, stage: str,
 # guided review did not run.
 # ---------------------------------------------------------------------------
 
-def _frozen_review_doc(r: int) -> dict:
+def _frozen_review_doc(r: int, gap: str = GUIDED_REVIEW_GAP) -> dict:
     """The `guided_review/findings.json` the downstream contracts read, gap declared."""
     coverage = []
     # The synthesized view is what the AUDITOR reads, and `audit_coverage_problems`
@@ -517,13 +517,13 @@ def _frozen_review_doc(r: int) -> dict:
     # drifting apart (F02).
     for cid in AUDIT_COVERAGE_CHECKS:
         coverage.append({"check": cid,
-                         "disposition": f"unable — {GUIDED_REVIEW_GAP}",
+                         "disposition": f"unable — {gap}",
                          "detail": "no guided-review session ran this round"})
     return {
         "round": int(r),
         "submission_dir": "base",
         "guided_review": "off",
-        "named_gap": GUIDED_REVIEW_GAP,
+        "named_gap": gap,
         "findings": [],
         "coverage": coverage,
     }
@@ -611,11 +611,15 @@ def synthesize_frozen_review(ctx, r: int, sb) -> dict:
         rows = []
     target = safe_mkdir(sb / GUIDED_REVIEW_DIR)
     safe_mkdir(target / "round2")
-    write_json_atomic(sb / FINDINGS_REL, _frozen_review_doc(r))
+    # The gap text describes what actually ran: a both-reviews-off root must not
+    # claim the cold-start review is its discovery source (F25).
+    gap = (BOTH_REVIEWS_OFF_GAP if cold_start_review_of(ctx) == "off"
+           else GUIDED_REVIEW_GAP)
+    write_json_atomic(sb / FINDINGS_REL, _frozen_review_doc(r, gap))
     rows_md = _cold_start_findings_md(rows, level=1)
     write_text_atomic(sb / GUIDED_REVIEW_DIR / "findings.md",
                       "# Frozen finding list — cold-start review only\n\n"
-                      f"{GUIDED_REVIEW_GAP}\n\n"
+                      f"{gap}\n\n"
                       f"The {len(rows)} X-9xx row(s) below are the cold-start review's "
                       f"findings (the same rows are in "
                       f"`guided_review/round2/findings_extra.json`).\n\n"
@@ -623,11 +627,11 @@ def synthesize_frozen_review(ctx, r: int, sb) -> dict:
     discovery_json = f"{GUIDED_REVIEW_DIR}/round2/findings_extra.json"
     write_json_atomic(sb / discovery_json,
                       {"findings": rows, "source": "cold_start_review",
-                       "guided_review": "off", "named_gap": GUIDED_REVIEW_GAP})
+                       "guided_review": "off", "named_gap": gap})
     write_text_atomic(sb / f"{GUIDED_REVIEW_DIR}/round2/findings_extra.md",
-                      "# Discovery list (cold-start review)\n\n" + GUIDED_REVIEW_GAP
+                      "# Discovery list (cold-start review)\n\n" + gap
                       + "\n\n" + rows_md + "\n")
-    return {"rows": len(rows), "named_gap": GUIDED_REVIEW_GAP}
+    return {"rows": len(rows), "named_gap": gap}
 
 
 def frozen_review_is_synthesized(ctx) -> bool:

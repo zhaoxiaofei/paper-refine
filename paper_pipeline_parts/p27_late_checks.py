@@ -269,7 +269,7 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
         # staging of the original feedback against the evidence area, the
         # pristine copies) stays in `postcheck_feedback`/`postcheck_concerns`.
         data = journal_ledger_problems(None, sb, errs, warns,
-                                       require_seed=(kind == "feedback"))
+                                       require_seed=(kind in ("feedback", "concerns")))
         if kind == "feedback":
             errs.extend(feedback_files_problems(sb))
         else:

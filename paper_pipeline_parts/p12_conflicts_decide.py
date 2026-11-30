@@ -1681,7 +1681,7 @@ def _p_reports_significant(cell: str, parsed=None, strict: bool = False) -> bool
     _bound = p_cell_upper_bound(text)
     if _bound is not None:
         return _bound <= 0.05
-    if re.search(r"(?:>=|≥|>)\s*\$?\s*\d", text):
+    if re.search(r"(?:>=|≥|>|\\ge(?:q)?)\s*\$?\s*\d", text):
         return False
     value = _parse_p(text) if parsed is None else parsed
     if value is None:

@@ -2861,6 +2861,10 @@ def caption_gate(info) -> tuple:
                      + ", ".join(str(x) for x in info["unparsed"][:4]))
     else:
         note = f"captions: {info.get('count', 0)} within the suggested {limit}-word limit"
+        if info.get("unparsed"):
+            note += (f"; {len(info['unparsed'])} file(s) could not be parsed, so their "
+                     f"legends were NOT verified: "
+                     + ", ".join(str(x) for x in info["unparsed"][:4]))
     n_susp = int(info.get("suspected_count") or 0)
     if n_susp:
         note += (f"; {n_susp} figure-like line(s) were NOT recognised as captions "

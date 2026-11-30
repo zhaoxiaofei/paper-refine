@@ -1566,7 +1566,7 @@ def _run_with_override(run: str, element: str, tag: str) -> str:
     """`run` with `element` spliced into its rPr (created when absent)."""
     rpr = rpr_of(run)
     if rpr is None:
-        head_end = run.find(">") + 1
+        head_end = _tag_end(run, 0) + 1
         return run[:head_end] + f"<w:rPr>{element}</w:rPr>" + run[head_end:]
     return run.replace(rpr, _rpr_splice(rpr, element, tag), 1)
 
@@ -1666,7 +1666,7 @@ def merged_caption_paragraph(parts: list, styles: dict) -> str | None:
 
 def _caption_para_split(para: str):
     """(head, pPr, content) of one paragraph, or None when the shape is unusual."""
-    head_end = para.find(">") + 1
+    head_end = _tag_end(para, 0) + 1
     if head_end <= 0:
         return None
     head, inner = para[:head_end], para[head_end:]
@@ -3723,7 +3723,7 @@ def figure_text_size_rows(docx_path: Path, policy: dict = None) -> list:
             seen = set()
             for idx, (_p0, _p1, para) in enumerate(paragraphs(xml)):
                 for m in re.finditer(
-                        r"<w:(?:drawing|pict)(?=[\s/>]).*?</w:(?:drawing|pict)>",
+                        r"<w:(?:drawing|pict)(?=[\s/>]).*?</w:(?:drawing|pict)\s*>",
                         para, re.S):
                     block = m.group(0)
                     rid = _relationship_id(block, _rprefixes)

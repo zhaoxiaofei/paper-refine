@@ -364,7 +364,8 @@ _WEAK_DEFECT_BASIS_RE = re.compile(
     r"(?i)^(?:see\s+(?:the\s+)?(?:above|below|here|there|prior|previous|report|"
     r"details?|file|source|sheet|document|artifact|paper)|"
     r"as\s+(?:discussed|above|before|noted|stated)|ditto|ibid(?:\.|em)?|"
-    r"the\s+(?:text|paper|document|file|source|data)\s+says?(?:\s+so)?|"
+    r"the\s+(?:text|paper|document|file|source|data|letter|response|map|ledger|"
+    r"table|section)\s+says?(?:\s+so)?|"
     r"it\s+says?\s+so)[.!]?$")
 
 
@@ -1336,7 +1337,8 @@ def response_planned_change_paths(letter: str) -> dict:
             candidate = candidate.strip("<>`'\"")
             if candidate.startswith("base/"):
                 candidate = candidate[5:]
-            candidate = candidate.lstrip("./")
+            if candidate.startswith("./"):
+                candidate = candidate[2:]
             if candidate and not candidate.startswith(("http:", "https:")):
                 paths.append(candidate)
             else:
@@ -2287,7 +2289,8 @@ def response_local_problems(sb: Path, target: Path = None,
             _root = sb.parent.parent if sb.parent.name == "runs" else sb.parent
             _cfg = read_json(_root / "pipeline_config.json", revive=False,
                              lenient=True)
-            submit_code = bool((_cfg or {}).get("submit_code"))
+            submit_code = submit_code_value((_cfg or {}).get("submit_code"),
+                                            strict=False)
         except Exception:                                            # noqa: BLE001
             submit_code = False
     md = sb / JOURNAL_RESPONSE_MD_REL
@@ -2308,6 +2311,9 @@ def response_local_problems(sb: Path, target: Path = None,
     if not isinstance(data, dict):
         errs.append(f"{JOURNAL_RESPONSE_MAP_REL} is missing/unparsable (the letter's "
                     f"machine-readable map)")
+        return errs
+    if data.get("rows") is not None and not isinstance(data.get("rows"), list):
+        errs.append(f"{JOURNAL_RESPONSE_MAP_REL} `rows` is not a list of rows")
         return errs
     rows = [x for x in (data.get("rows") or []) if isinstance(x, dict)]
     target = Path(target) if target is not None else sb / "target"

@@ -157,7 +157,19 @@ OUTPUT_TMPDIR="$(mktemp -d -- "${OUTPUT}.tmp.XXXXXX")" || {
     exit 1
 }
 OUTPUT_TMP="$OUTPUT_TMPDIR/out.docx"
-OUTPUT_TMP_WIN="$(win_path "$OUTPUT_TMP")"
+# Install the EXIT cleanup as soon as the private directory exists: the
+# conversions below can fail under `set -e`, and a trap installed after them
+# never ran, leaking the temp directory (F40).
+_cleanup_partial() {
+    local rc=$?
+    if [[ $rc -ne 0 ]]; then
+        rm -f -- "$OUTPUT_TMP"
+    fi
+    rm -rf -- "$OUTPUT_TMPDIR"
+}
+trap _cleanup_partial EXIT
+OUTPUT_TMP_WIN="$(win_path "$OUTPUT_TMP")" || {
+    echo "Error: could not convert $OUTPUT_TMP to a Windows path" >&2; exit 1; }
 OUTPUT_TMP_WIN_PS="$(ps_escape "$OUTPUT_TMP_WIN")"
 # F133: on WSL every process here is process.platform 'linux'; the Node runner
 # can only SIGKILL the Unix process group, which does not reach a Windows
@@ -169,14 +181,6 @@ if [[ -n "${DOCX_MCP_WINDOWS_PID_FILE:-}" ]]; then
     PIDFILE_WIN="$(win_path "$DOCX_MCP_WINDOWS_PID_FILE")"
 fi
 PIDFILE_WIN_PS="$(ps_escape "$PIDFILE_WIN")"
-_cleanup_partial() {
-    local rc=$?
-    if [[ $rc -ne 0 ]]; then
-        rm -f -- "$OUTPUT_TMP"
-    fi
-    rm -rf -- "$OUTPUT_TMPDIR"
-}
-trap _cleanup_partial EXIT
 
 PS_SCRIPT=$(cat <<EOF
 \$ErrorActionPreference = 'Stop'

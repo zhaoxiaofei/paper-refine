@@ -687,6 +687,15 @@ def _find_quality_selection(ctx: Ctx, run_id: str):
     _refuse_symlinked_read_parent(quality / "CHAIN.json")
     chain = _write_read_json(quality / "CHAIN.json")
     outputs = {**WRITE_ARTIFACTS, "revise": REVISED_DIR}
+    if not isinstance(chain, dict):
+        raise ValueError(f"the quality record for {run_id} has invalid writer metadata")
+    _missing = [k for k in ("id", "kind", "output", "round", "verify_only", "repair")
+                if k not in chain]
+    if _missing:
+        # A partial agent-authored CHAIN.json crashed with a bare KeyError in
+        # `_run_selected_quality` (F19); report it as invalid metadata instead.
+        raise ValueError(f"the quality record for {run_id} is incomplete (missing "
+                         f"{', '.join(_missing)})")
     if (chain.get("id") != parent_id or chain.get("kind") not in outputs
             or chain.get("output") != outputs[chain["kind"]]):
         raise ValueError(f"the quality record for {run_id} has invalid writer metadata")

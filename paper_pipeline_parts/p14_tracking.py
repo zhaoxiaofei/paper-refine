@@ -190,7 +190,10 @@ def tracking_baselines(ctx: Ctx, r: int, vid: str) -> list:
     out = [(TRACK_TOKEN_ORIGINAL, [(ctx.pristine, "", ())],
             "the pre-conformed original (non_revised/)")]
     token, prev_sources, note = tracking_previous_baseline(ctx, r, vid)
-    if token and any(src.is_dir() for src, _p, _e in prev_sources):
+    if token:
+        # Append the derived-from baseline even when its corpus is missing: the
+        # per-entry path records an explicit `no base corpus` skipped row, so
+        # the manifest does not read as a complete tracking run (F36).
         out.append((token, prev_sources, note))
     return out
 
@@ -1617,22 +1620,23 @@ def tracking_readme(manifest: dict) -> str:
          "never change a score, a ranking or a champion.", "",
          "| round | version | baseline | pair | tool | result |", "|---|---|---|---|---|---|"]
     for v in manifest["versions"]:
-        for c in v["comparisons"]:
+        for c in v.get("comparisons") or []:
             result = ("tracked" if c.get("ok") and c.get("tool")
                       else "LOGGING FALLBACK" if c.get("ok")
                       else "skipped (tool=none)" if c.get("skipped") else "FAILED")
-            L.append(f"| {v['round']} | {v['version']} | {c['baseline']} | "
-                     f"`{_md_cell(c['base_rel'], 80)}` -> `{_md_cell(c['revised_rel'], 80)}` | "
+            L.append(f"| {v.get('round')} | {v.get('version')} | {c.get('baseline')} | "
+                     f"`{_md_cell(c.get('base_rel'), 80)}` -> `{_md_cell(c.get('revised_rel'), 80)}` | "
                      f"{_md_cell(c.get('tool') or '-')} | {result} |")
-    warn_rows = [(v["round"], v["version"], c) for v in manifest["versions"]
-                 for c in v["comparisons"] if c.get("warning")]
+    warn_rows = [(v.get("round"), v.get("version"), c) for v in manifest["versions"]
+                 for c in v.get("comparisons") or [] if c.get("warning")]
     if warn_rows:
         L += ["", "## Caveats", ""]
         for r, vid, c in warn_rows:
-            L.append(f"- r{r} {vid} `{_md_cell(c['revised_rel'], 80)}` ({c['baseline']}): "
-                     f"{_md_cell(c['warning'], 240)}")
-    skipped = [(v["round"], v["version"], s) for v in manifest["versions"]
-               for s in v["skipped"]]
+            L.append(f"- r{r} {vid} `{_md_cell(c.get('revised_rel'), 80)}` "
+                     f"({c.get('baseline')}): "
+                     f"{_md_cell(c.get('warning'), 240)}")
+    skipped = [(v.get("round"), v.get("version"), s) for v in manifest["versions"]
+               for s in v.get("skipped") or []]
     L += ["", "## Skipped", ""]
     if not skipped:
         L.append("- (none)")
@@ -1642,7 +1646,7 @@ def tracking_readme(manifest: dict) -> str:
         # injected extra Markdown lines (F019). Escape path and reason alike.
         L.append(f"- r{r} {vid}: "
                  f"{_md_cell(s.get('base_rel') or s.get('revised_rel') or '', 80)} "
-                 f"({_md_cell(s.get('baseline'))}) -- {_md_cell(s['reason'], 240)}")
+                 f"({_md_cell(s.get('baseline'))}) -- {_md_cell(s.get('reason'), 240)}")
     L += ["", "## Notes", ""] + [f"- {n}" for n in manifest.get("notes") or []]
     L.append("")
     return "\n".join(L)

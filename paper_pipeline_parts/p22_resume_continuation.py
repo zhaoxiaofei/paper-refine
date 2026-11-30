@@ -589,6 +589,10 @@ def _audit_drop_locator_problem(fid: str, evid: str, base_dir) -> str:
     if _m is None:
         return ""
     rel = _m.group(1)
+    if rel.isdigit():
+        # A bare `HH:MM` time or `3:1` ratio is a verbatim quote, not a
+        # `file:line` locator: a locator's file part is not all digits.
+        return ""
     if rel.startswith("base/"):
         rel = rel[5:]
     # The locator must stay inside the base the audit examined: `../outside.md`
@@ -656,11 +660,27 @@ def _audit_dissent_only(reason: str) -> bool:
                 or re.search(r"(?i)\b(?:because|since|as\s+shown|the\s+text|line\s+\d+)", text))
 
 
-def _audit_text_is_thin(text: str) -> bool:
-    """True for a one-character/placeholder explanation cell (F025)."""
+def _audit_text_is_thin(text: str, allow_short: bool = False) -> bool:
+    """True for a one-character/placeholder explanation cell (F025).
+
+    `allow_short` is for a CONFIRM's evidence, where the prompt permits a short
+    verbatim quote or table cell (`n=3`, `12`, `p=1`); the >=3-alphanumeric bar
+    stays for prose reasons (F55).
+    """
     raw = str(text or "").strip()
-    if len(re.findall(r"[A-Za-z0-9]", raw)) < 3:
-        return True
+    alnum = len(re.findall(r"[A-Za-z0-9]", raw))
+    if alnum < 3:
+        if not allow_short:
+            return True
+        # Even a short quote must carry a character and must not be a bare
+        # placeholder/approval token.
+        if alnum < 1:
+            return True
+        if re.fullmatch(
+                r"(?i)(?:x+|xx+|ok|okay|tbd|todo|n/?a|na|none|null|nil|"
+                r"see\s+above|as\s+above|ditto|ibid)[.!]?", raw):
+            return True
+        return False
     return _reason_is_generic_filler(raw) or _nowork_token_is_reason(raw)
 
 
@@ -719,7 +739,7 @@ def audit_artifact_problems(audit, frozen_ids, expected_round=None, base_dir=Non
             if not evid:
                 problems.append(f"{fid}: a confirm needs `evidence` (the verbatim text "
                                 f"or file:line the auditor re-opened)")
-            elif _audit_text_is_thin(evid):
+            elif _audit_text_is_thin(evid, allow_short=True):
                 problems.append(f"{fid}: the confirm evidence is a placeholder; quote the "
                                 f"verbatim text or the file:line the auditor re-opened")
             else:

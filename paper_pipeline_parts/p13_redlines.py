@@ -658,6 +658,27 @@ class _ReplaceFallback(Exception):
     """The paragraph cannot be rewritten piecewise: use whole-paragraph markup."""
 
 
+_RPR_RSID_RE = re.compile(r'\s(?:[A-Za-z0-9_]+:)?rsid[A-Za-z]*="[^"]*"')
+
+
+def _rpr_signature(atom) -> str:
+    """A run's formatting, ignoring per-save rsid bookkeeping."""
+    return _RPR_RSID_RE.sub("", str((atom or {}).get("rpr") or ""))
+
+
+def _char_rpr_signature(spans: list, start: int, end: int):
+    """Per-character rPr of `text[start:end]`, or None when a gap exists."""
+    sig, pos = [], start
+    while pos < end:
+        span = next((sp for sp in spans if sp[0] <= pos < sp[1]), None)
+        if span is None:
+            return None
+        count = min(end, span[1]) - pos
+        sig.extend([_rpr_signature(span[2])] * count)
+        pos += count
+    return sig
+
+
 def _emit_text(out: list, text: str, spans: list, marks: list, start: int, end: int,
                mode: str, counter: list, ts: str) -> None:
     """Append `text[start:end]` to `out`, as tracked changes of `mode`.
@@ -887,6 +908,15 @@ def _replace_para(bp, rp, counter: list, ts: str):
         for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
                 None, base_words, rev_words, autojunk=False).get_opcodes():
             if tag == "equal":
+                # Equal words emitted from the revised stream carried the
+                # revised rPr with no change record, so reject-all restored
+                # the base TEXT but kept the revised FORMATTING (F61). When the
+                # two streams disagree on an equal range's run formatting,
+                # fall back to paragraph-level del+ins, which preserves both
+                # sides' formatting.
+                if (_char_rpr_signature(base_spans, base_off[i1], base_off[i2])
+                        != _char_rpr_signature(rev_spans, rev_off[j1], rev_off[j2])):
+                    raise _ReplaceFallback()
                 _emit_text(out, rev_text, rev_spans, rev_marks,
                            rev_off[j1], rev_off[j2], "eq", counter, ts)
             elif tag == "insert":
@@ -1476,7 +1506,18 @@ def redline_one_pair(tool: str, cmd_template: list, base: Path, revised: Path,
                               "ok": False, "detail": str(e)[:300]}],
                 "validated_ooxml": False, "validation_detail": "no output",
                 "warning": None}
-    out.parent.mkdir(parents=True, exist_ok=True)      # external tools need the directory
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)  # external tools need the directory
+    except OSError as e:
+        # A regular FILE in the parent chain is not a symlink, so the guard
+        # above passes and `mkdir` raised NotADirectoryError out of a function
+        # documented never to raise (F35). Report it as a failed attempt.
+        return {"ok": False, "tool": None,
+                "attempts": [{"backend": "output-guard", "cmd": [], "rc": None,
+                              "ok": False,
+                              "detail": f"the output directory is blocked: {e}"[:300]}],
+                "validated_ooxml": False, "validation_detail": "no output",
+                "warning": None}
 
     # OUT must never be one of the INPUTS: drop_stale_out() unlinks it before
     # the first backend, so an operator typo or a caller deriving OUT from an
@@ -1650,6 +1691,18 @@ def redline_one_pair(tool: str, cmd_template: list, base: Path, revised: Path,
                               f"change: an unmarked copy of the {copied} document is not "
                               "a tracked-changes document")
             continue
+        if fidelity.get("under_marked") and not copied:
+            # Zero own markup for a pair whose words really differ is not a
+            # tracked redline. The old gate rejected only an exact copy of an
+            # input, so an empty/partial body was announced as tracked (F34).
+            _out_texts = _docx_body_paragraph_texts(out)
+            if _out_texts != _docx_body_paragraph_texts(revised):
+                last["ok"] = False
+                last["detail"] = (
+                    "the backend wrote a readable .docx with no w:ins/w:del markup "
+                    f"for {fidelity['minimal_words']} word(s) of real change, and its "
+                    "body does not reproduce the revised paragraph text")
+                continue
         if fidelity["over_marked"]:
             _over = (f"over-marked redline: "
                      f"{fidelity.get('own_marked_words', fidelity['marked_words'])} "
@@ -1781,23 +1834,23 @@ def redline_readme(manifest: dict) -> str:
          "| round | version | source | pair | basis | tool | result |",
          "|---|---|---|---|---|---|---|"]
     for v in manifest["versions"]:
-        for c in v["comparisons"]:
+        for c in v.get("comparisons") or []:
             _result = ("skipped (tool=none)" if c.get("skipped")
-                       else ("ok" if c["ok"] else "FAILED"))
-            L.append(f"| {v['round']} | {v['version']} | {c['source']} | "
-                     f"{_md_code(c['base_rel'])} -> {_md_code(c['revised_rel'])} | "
-                     f"{_md_table_cell(c['basis'])} | {c['tool'] or '-'} | "
+                       else ("ok" if c.get("ok") else "FAILED"))
+            L.append(f"| {v.get('round')} | {v.get('version')} | {c.get('source')} | "
+                     f"{_md_code(c.get('base_rel'))} -> {_md_code(c.get('revised_rel'))} | "
+                     f"{_md_table_cell(c.get('basis'))} | {c.get('tool') or '-'} | "
                      f"{_result} |")
     L += ["", "`ok` means the backend exited 0 AND the file it wrote is a readable OOXML package "
               "(a zip whose `word/document.xml` parses) -- a text dump, a truncated zip or a "
               "marker file is reported as FAILED.", ""]
-    warn_rows = [(v["round"], v["version"], c) for v in manifest["versions"]
-                 for c in v["comparisons"] if c.get("warning")]
+    warn_rows = [(v.get("round"), v.get("version"), c) for v in manifest["versions"]
+                 for c in v.get("comparisons") or [] if c.get("warning")]
     if warn_rows:
         L += ["## Caveats on files that were still written", ""]
         for r, vid, c in warn_rows:
-            L.append(f"- r{r} {vid} {_md_code(c['revised_rel'])} ({c['tool']}): "
-                     f"{_md_table_cell(c['warning'])}")
+            L.append(f"- r{r} {vid} {_md_code(c.get('revised_rel'))} ({c.get('tool')}): "
+                     f"{_md_table_cell(c.get('warning'))}")
         L.append("")
     if manifest["notes"]:
         L += ["", "## Notes", ""] + [f"- {n}" for n in manifest["notes"]]
@@ -1808,7 +1861,7 @@ def redline_readme(manifest: dict) -> str:
     for r, vid, s in skipped:
         L.append(f"- r{r} {vid}: "
                  f"{_md_code(s.get('base_rel') or s.get('revised_rel') or s.get('source'))} "
-                 f"-- {_md_table_cell(s['reason'])}")
+                 f"-- {_md_table_cell(s.get('reason'))}")
     L.append("")
     return "\n".join(L)
 
@@ -2056,23 +2109,34 @@ def _cmd_redline_locked(ctx: Ctx, args) -> None:
           f"versions={versions or 'all candidates of each round'}")
     manifest = run_redlines(ctx, rounds=rounds, versions=versions, tool=args.tool,
                             redline_cmd=cmd_template)
-    ok_n = sum(1 for v in manifest["versions"] for c in v["comparisons"] if c["ok"])
-    fail_n = sum(1 for v in manifest["versions"] for c in v["comparisons"]
-                 if not c["ok"] and not c.get("skipped"))
     # A requested version that was never materialized produces ZERO comparison
     # rows, so fail_n stayed 0 and `redline --version w99` printed "0 failed"
     # and exited 0 -- an operator could not tell a real run from one that did
     # nothing (F034). The version must exist in at least one selected round.
-    selected_rounds = set(rounds or range(1, ctx.rounds_count() + 1))
+    selected_rounds = set(rounds) if rounds is not None else None
+
+    def _selected(v):
+        # Without --round every stored row is part of the run's view (including
+        # a legacy row that carries no `round`); with --round only that round.
+        return selected_rounds is None or v.get("round") in selected_rounds
+
+    # The manifest ACCUMULATES across invocations, so a `--round 2` run must not
+    # report (or exit 4 for) a stored failure from another round (F37).
+    ok_n = sum(1 for v in manifest["versions"] if _selected(v)
+               for c in v["comparisons"] if c["ok"])
+    fail_n = sum(1 for v in manifest["versions"] if _selected(v)
+                 for c in v["comparisons"] if not c["ok"] and not c.get("skipped"))
     have_versions = {(v.get("round"), str(v.get("version")))
                      for v in manifest["versions"]
-                     if v.get("round") in selected_rounds
+                     if _selected(v)
                      and str(v.get("status") or "") != "not materialized"}
     missing_versions = ([vid for vid in versions
                          if not any(ver == vid for _r, ver in have_versions)]
                         if versions is not None else [])
-    skip_n = sum(1 for v in manifest["versions"] for c in v["comparisons"] if c.get("skipped"))
-    warn_n = sum(1 for v in manifest["versions"] for c in v["comparisons"] if c.get("warning"))
+    skip_n = sum(1 for v in manifest["versions"] if _selected(v)
+                 for c in v["comparisons"] if c.get("skipped"))
+    warn_n = sum(1 for v in manifest["versions"] if _selected(v)
+                 for c in v["comparisons"] if c.get("warning"))
     print(f"[redline] {ok_n} tracked-changes docx written, {fail_n} failed"
           + (f", {skip_n} skipped (tool=none)" if skip_n else "")
           + (f", {warn_n} with caveats (see README)" if warn_n else ""))
