@@ -1728,17 +1728,17 @@ def _increment_counter_name(name: str):
     The counter is normally the second dash-separated word
     ("cnb-11-3-suppAll-i.tex" -> "cnb-12-3-suppAll-i.tex"). A submit-prefixed
     name may put its project label before the counter
-    ("submit-cnb-11-..."), so when the SECOND word is not an integer, the THIRD
-    word is used instead ("submit-cnb-12-..."). Nothing is renamed when neither
-    candidate is an integer, so ordinary names and a trailing identity number
-    are left exactly as they are.
+    ("submit-cnb-11-..."), so when the SECOND word is not a POSITIVE integer,
+    the THIRD word is used instead ("submit-cnb-12-..."). Nothing is renamed
+    when neither candidate is a positive integer: a zero value, an empty field
+    and a non-numeric label are all left exactly as they are.
     """
     stem = Path(name).stem
     suffix = name[len(stem):]
     parts = stem.split("-")
     index = None
     for candidate in (1, 2):
-        if candidate < len(parts) and re.fullmatch(r"\d+", parts[candidate] or ""):
+        if candidate < len(parts) and re.fullmatch(r"0*[1-9]\d*", parts[candidate] or ""):
             index = candidate
             break
     if index is None:

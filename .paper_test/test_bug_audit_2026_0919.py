@@ -275,6 +275,15 @@ def test_c08_counter_renames():
           "submit-cnb-12-3-supp.tex" in rtext
           and "submit-cnb-12-3-supp.bib" in rtext
           and "submit-cnb-11-" not in rtext, rtext)
+    zeros = scratch("paper_audit_counter_zero_")
+    write(zeros / "cnb-0-x.txt", "A\n")
+    write(zeros / "cnb-00-x.txt", "B\n")
+    write(zeros / "submit-cnb-0-x.txt", "C\n")
+    zinfo = nb._increment_final_clean_counters(zeros)
+    check("C08 a zero or non-positive counter field is never incremented",
+          zinfo["renamed"] == 0
+          and sorted(p.name for p in zeros.iterdir())
+          == sorted(["cnb-00-x.txt", "cnb-0-x.txt", "submit-cnb-0-x.txt"]), str(zinfo))
 
 
 # =====================================================================
