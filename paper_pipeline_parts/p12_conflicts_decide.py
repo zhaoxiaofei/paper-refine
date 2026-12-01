@@ -2347,6 +2347,44 @@ RANK_CLAIM_RE = re.compile(
     r"highest\s+(?:average|mean)\s+([^.;]{3,160})")
 
 
+_UNIT_CLAIM_RE = re.compile(
+    r"(?i)\b(?:units?|complete[-\s]?block|mcb|multiple[-\s]comparisons?)\b")
+
+
+def _mcb_claim_supported(tables: list, metric_words: set, claimed: str) -> bool:
+    """Does a shipped unit-level (MCB) table put `claimed` first on the metric?
+
+    The swarm grid is one row per DATASET; the MCB table is one row per METHOD
+    over pooled units and carries `mean`/`rank_position`. A claim explicitly
+    about "the 13 complete-block units" must be checked against the unit-level
+    producer, not the dataset grid (the 2026-12-01 PKG-18 false blocker).
+    """
+    claimed_key = re.sub(r"[^a-z0-9]+", "", str(claimed or "").lower())
+    for _rel, header, body in tables:
+        mi, me, mv = header.index("method"), header.index("metric"), header.index("mean")
+        by_metric = {}
+        for row in body:
+            if len(row) <= max(mi, me, mv):
+                continue
+            try:
+                val = float(str(row[mv]).strip())
+            except ValueError:
+                continue
+            by_metric.setdefault(str(row[me]).strip(), {})[
+                str(row[mi]).strip().lower()] = val
+        for met, means in by_metric.items():
+            words = {w for w in re.findall(r"[a-z0-9]{3,}", met.lower())}
+            if len(words & metric_words) < 2:
+                continue
+            if claimed_key not in {re.sub(r"[^a-z0-9]+", "", m) for m in means}:
+                continue
+            claimed_mean = max(v for m, v in means.items()
+                               if re.sub(r"[^a-z0-9]+", "", m) == claimed_key)
+            if claimed_mean >= max(means.values()) - 1e-9:
+                return True
+    return False
+
+
 def scan_ranking_claim_conflicts(root: Path, texts=None, limit: int = 12) -> list:
     """PKG-18: a prose "X gave the highest average <metric>" vs a shipped grid.
 
@@ -2360,6 +2398,7 @@ def scan_ranking_claim_conflicts(root: Path, texts=None, limit: int = 12) -> lis
     root = Path(root)
     docs = _package_document_texts(root, texts)
     grids = []
+    mcb_tables = []
     gaps = []
     for p in sorted(_iter_tree_files(root)):
         if not p.is_file() or p.suffix.lower() != ".tsv":
@@ -2370,13 +2409,15 @@ def scan_ranking_claim_conflicts(root: Path, texts=None, limit: int = 12) -> lis
         if not header:
             continue
         header = [h.strip() for h in header]
-        if not {"method", "metric", "dataset", "mean"}.issubset(header):
-            continue
         try:
             rel = p.relative_to(root).as_posix()
         except ValueError:
             continue
-        grids.append((rel, header, body))
+        if {"method", "metric", "dataset", "mean"}.issubset(header):
+            grids.append((rel, header, body))
+        elif {"method", "metric", "mean"}.issubset(header) and "dataset" not in header:
+            # A unit-level (MCB) producer: one row per METHOD over pooled units.
+            mcb_tables.append((rel, header, body))
     if not grids or not docs:
         return _with_table_gaps([], gaps, "PKG-18", limit)
     rows = []
@@ -2450,6 +2491,18 @@ def scan_ranking_claim_conflicts(root: Path, texts=None, limit: int = 12) -> lis
                 top_method, top_mean = max(means.items(), key=lambda kv: kv[1])
                 if claimed_mean >= top_mean - 1e-9:
                     continue
+                # The claim may be about POOLED UNITS (the MCB table), while
+                # this grid is one row per DATASET. If a shipped unit-level
+                # producer supports the claim, the text is not contradicted --
+                # the two producers simply aggregate differently.
+                _unit_claim = bool(_UNIT_CLAIM_RE.search(context))
+                # Only a UNIT-level claim may be resolved by the unit-level
+                # producer. A dataset-grid claim must stay a contradiction even
+                # when an unrelated MCB table happens to rank the same method
+                # first (a blanket suppression would hide real text/grid
+                # disagreements).
+                if _unit_claim and _mcb_claim_supported(mcb_tables, metric_words, claimed):
+                    continue
                 claim_key = (claimed, re.sub(r"[^a-z0-9]+", " ", m.group(2).lower()).strip(),
                              best_metric)
                 if claim_key in seen:
@@ -2457,7 +2510,7 @@ def scan_ranking_claim_conflicts(root: Path, texts=None, limit: int = 12) -> lis
                 seen.add(claim_key)
                 rows.append({
                     "rule": "PKG-18", "severity": "medium", "fix": "manual",
-                    "advisory": bool(cites_figure),
+                    "advisory": bool(cites_figure or _unit_claim),
                     "file": rel, "line": 1,
                     "reference": f"{m.group(1).strip()} / {best_metric}",
                     "detail": (f"the text says {m.group(1).strip()!r} gave the highest average "
@@ -2469,8 +2522,12 @@ def scan_ranking_claim_conflicts(root: Path, texts=None, limit: int = 12) -> lis
                                   "so the claim cannot be checked against the package -- name "
                                   "the surface and ship its numbers."
                                   if cites_figure else
-                                  " Correct the sentence or the grid; do not leave two shipped "
-                                  "surfaces disagreeing about the ranking.")),
+                                  (" The claim is about pooled units (MCB) and this grid is "
+                                   "one row per dataset; compare it with the unit-level table "
+                                   "before treating the two as a contradiction."
+                                   if _unit_claim else
+                                   " Correct the sentence or the grid; do not leave two shipped "
+                                   "surfaces disagreeing about the ranking."))),
                 })
                 if len(rows) >= limit:
                     return _with_table_gaps(rows, gaps, "PKG-18", limit)
@@ -6098,6 +6155,18 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
                 existing_from=tmp / AUTHOR_TO_COMPLETE_README)
             if _hreadme:
                 hygiene["handoff_readme"] = _hreadme
+            # The delivered CSV is a machine-readable view of the SAME table:
+            # generate it from the final, de-duplicated checklist (the earlier
+            # sibling CSV was written from the 30-row stage table before the
+            # ledger rows were merged, so it disagreed with the 56-row README).
+            try:
+                _hm = write_final_manual_csv(
+                    ctx, ctx.root / FINAL_CLEAN_AUTHOR_README_NAME,
+                    review_finding_index(ctx, final.get("round")))
+                if _hm.get("path") or _hm.get("rows"):
+                    hygiene["handoff_todo_csv"] = _hm
+            except Exception as e:                                    # noqa: BLE001
+                hygiene["handoff_todo_csv"] = {"error": f"{type(e).__name__}: {e}"}
         except Exception as e:                                        # noqa: BLE001
             hygiene["handoff_readme"] = {"error": f"{type(e).__name__}: {e}"}
     # A filled XFA form cannot be FLATTENED offline (that needs Acrobat), but
@@ -6793,6 +6862,7 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
     coverage = {str(r.get("id")): r for r in _open_item_rows(report)}
     findings = {str(f.get("id")): f
                 for f in _open_item_rows(report.get("findings") if isinstance(report, dict) else [])}
+    frozen = review_finding_index(ctx, (final or {}).get("round"))
     audit = read_json(sb / "audit" / "audit.json", revive=False, lenient=True)
     if audit is None:
         audit = {}
@@ -6818,13 +6888,17 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
             row.get("final_status") or row.get("status")
             or row.get("verdict") or "").strip().lower()
         f = findings.get(fid) or {}
+        fz = frozen.get(fid) or {}
         item = {"id": fid, "status": status,
-                "check": f.get("check") or row.get("check"),
-                "severity": f.get("severity") or row.get("severity"),
-                "category": f.get("category"),
-                "location": f.get("location") or row.get("location"),
+                "check": f.get("check") or row.get("check") or fz.get("check"),
+                "severity": (f.get("severity") or row.get("severity")
+                             or fz.get("severity")),
+                "category": (f.get("category") if f.get("category") is not None
+                             else fz.get("category")),
+                "location": f.get("location") or row.get("location") or fz.get("location"),
                 "evidence": (row.get("evidence") or f.get("rationale")
-                             or f.get("evidence") or f.get("explanation"))}
+                             or f.get("evidence") or f.get("explanation")
+                             or fz.get("evidence"))}
         if status in OPEN_ITEM_STATUSES:
             info["items"].append(item)
         elif status == "discarded":
@@ -6848,15 +6922,19 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
         if m:
             info["manual_steps_items"] = int(m.group(1))
         else:
-            # The sibling count must agree with the pipeline's own
-            # count_manual_steps(): a plain bullet is one hand-off item,
-            # not zero.
-            _n = count_manual_steps(steps)
-            if _n is None or _n < 0:
-                info["manual_steps_unreadable"] = True
-                info["manual_steps_items"] = 0
+            # The classified table IS the inventory: its data rows are the
+            # items. Prose bullets (a "Detail notes" section) are notes, not
+            # extra items -- counting them made a 56-row checklist report 59.
+            _tbl, _ = manual_todo_rows_from_text(text)
+            if _tbl:
+                info["manual_steps_items"] = len(_tbl)
             else:
-                info["manual_steps_items"] = int(_n)
+                _n = count_manual_steps(steps)
+                if _n is None or _n < 0:
+                    info["manual_steps_unreadable"] = True
+                    info["manual_steps_items"] = 0
+                else:
+                    info["manual_steps_items"] = int(_n)
     csvp = outdir / MANUAL_TODO_CSV_NAME
     # A planted symlink must not be parsed/republished as the agent's TODO
     # inventory (F23).
@@ -6865,36 +6943,16 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
             info["manual_todo_csv"] = csvp.relative_to(ctx.root).as_posix()
         except ValueError:
             info["manual_todo_csv"] = str(csvp)
+    # A defect the bounded repair fixed ONLY in a{k}r is still present in a{k}
+    # when a{k} is the champion: put the confirmed plan row on the author's
+    # list (no duplication by id).
+    _champ = str((final or {}).get("champion")
+                 or ((final or {}).get("stored") or {}).get("champion") or "")
+    _seen_ids = {str(it.get("id")) for it in info["items"] if isinstance(it, dict)}
+    for it in carried_repair_items(ctx, (final or {}).get("round"), _champ, frozen):
+        if str(it.get("id")) not in _seen_ids:
+            info["items"].append(it)
     return info
-
-
-def open_items_text(open_items: dict, limit: int = None) -> str:
-    """The hand-off list as one text block (the MANUAL_STEPS file, else the rows).
-
-    The sibling file is a STATUS document, not a console excerpt: it carries
-    EVERY open item. A fixed 40-item cap silently dropped the tail while the
-    header still reported the full count.
-    """
-    oi = open_items or {}
-    if oi.get("manual_steps_text"):
-        return oi["manual_steps_text"].rstrip() + "\n"
-    L = []
-    for it in ((oi.get("items") or [])[:limit] if limit else (oi.get("items") or [])):
-        L.append(f"* {it.get('id')} [{it.get('status')}] "
-                 f"{it.get('check') or ''} {it.get('severity') or ''}".rstrip())
-        if it.get("location"):
-            L.append(f"  *Where*: {it['location']}")
-        if it.get("evidence"):
-            L.append(f"  *Evidence*: {it['evidence']}")
-    for it in ((oi.get("discarded") or [])[:limit] if limit else
-               (oi.get("discarded") or [])):
-        L.append(f"* {it.get('id')} [DISCARDED, not supported by the round's auditor] "
-                 f"{it.get('check') or ''} {it.get('severity') or ''}".rstrip())
-        if it.get("location"):
-            L.append(f"  *Where*: {it['location']}")
-        if it.get("evidence"):
-            L.append(f"  *Evidence*: {it['evidence']}")
-    return "\n".join(L) + ("\n" if L else "")
 
 
 def write_open_items_sibling(ctx: Ctx, open_items: dict) -> dict:
@@ -7039,8 +7097,9 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict) -> dict:
         todo_csv = str(c)
         try:
             with open(p, "a", encoding="utf-8") as f:
-                f.write(f"\nThe classified 4-column TODO index is the sibling "
-                        f"`{FINAL_CLEAN_TODO_CSV_NAME}` (derived from the table above).\n")
+                f.write(f"\nThe classified TODO index is the sibling "
+                        f"`{FINAL_CLEAN_TODO_CSV_NAME}` (same `T-` ids; it also carries "
+                        f"each item's authoritative `severity` and its `scope`).\n")
         except OSError:
             pass
     else:
@@ -7165,7 +7224,11 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                                f"it). Supply each item in the documents, then update or delete the "
                                f"README")})
         if _sibling_authoritative:
-            _rows = count_manual_steps(_handoff_path)
+            # The classified table is the inventory; prose notes below it are
+            # not items (the 2026-12-01 checklist reported 59 for 56 rows + 3
+            # "Detail notes" bullets).
+            _tbl_rows, _ = manual_todo_rows_from_text(read_text_bounded(_handoff_path) or "")
+            _rows = len(_tbl_rows) if _tbl_rows else count_manual_steps(_handoff_path)
             findings.append({
                 "rule": "AUTH-2", "document": _handoff_path.name,
                 "detail": (f"the package's author-to-complete checklist is the SIBLING "
@@ -7174,6 +7237,27 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                            f"item(s). It is outside the judged directory so publication can "
                            f"preserve the champion digest; supply each item and delete the "
                            f"checklist when it is empty")})
+    # SUB-1: mixed 7-hex version tokens across the SUBMITTED set. The token is
+    # a package id, so a rebuilt derived PDF that keeps the source token (the
+    # 2026-12-01 SI PDF was rebuilt with 0.027 but stayed `a1bb00b`) makes the
+    # journal package ambiguous. Advisory, because a read-only submitted PDF
+    # the revision did not regenerate legitimately keeps its source token --
+    # but the author must see which file carries which token.
+    _pkg_raw = str((final_clean or {}).get("path") or "").strip()
+    _pkg_dir = Path(_pkg_raw) if _pkg_raw else None
+    if _pkg_dir is not None and _pkg_dir.is_dir():
+        _tok_map = submitted_filename_tokens(_pkg_dir)
+        if len(_tok_map) > 1:
+            _detail = "; ".join(f"{tok}: {', '.join(rels)}"
+                                for tok, rels in sorted(_tok_map.items()))
+            findings.append({
+                "rule": "SUB-1", "advisory": True, "document": "",
+                "detail": ("the submitted set carries more than one 7-hex version token, so "
+                           "the journal package does not read as one version: "
+                           + _detail
+                           + ". Rename a rebuilt derived PDF to the package token; a "
+                             "read-only file you did not regenerate keeps its source token "
+                             "and must be identified as such")})
     handoff = hyg.get("handoff_readme") or {}
     if handoff.get("error"):
         findings.append({
@@ -7764,9 +7848,12 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
             _winner_ok = False
     _pin_digest_recorded = bool(pin.get("digest"))
     if _winner_ok and _pin_digest_recorded:
-        L.append(f"The same content is published for review at "
-                 f"`{_winner_rel}/` directly under the pipeline root; every round's winner "
-                 f"lives in its own `round<R>_winner/` directory, and each one is "
+        L.append(f"The same CORPUS is published for review at "
+                 f"`{_winner_rel}/` directly under the pipeline root (the directory also "
+                 f"carries the difference-tracking auxiliaries `*.tracking-*` the round "
+                 f"close writes beside it; those are excluded from the corpus digest). "
+                 f"Every round's winner "
+                 f"lives in its own `round<R>_winner/` directory, and each one's corpus is "
                  f"digest-verified against its pin by `run`/`decide`.")
     else:
         _why = ("the winner directory is MISSING or is not a real directory"
@@ -8415,7 +8502,8 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
     L.append("")
     history = attempt_history_lines(ctx, indent="", limit=10)
     if history:
-        L.append(f"**Failed attempts ({len(history)} recorded).** Every attempt is kept: the "
+        L.append(f"**Failed attempts ({failed_attempt_total(ctx)} recorded).** "
+                 f"Every attempt is kept: the "
                  f"run table above shows the LAST one only, so a run that failed twice would "
                  f"otherwise report a single failure. The full history is in state.json "
                  f"(`attempts_log`, one entry per attempt: errors, warnings, the decision-artifact "
@@ -9011,11 +9099,19 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             elif _da.get("used"):
                 print(f"[decide] round {r} WARNING: the LLM defect audit produced no "
                       f"verdict ({_da.get('reason')}); no audited files were written")
+                # A default-ON diagnostic that could not run is a SKIPPED CHECK,
+                # not a console line: the report/decision must say the panel's
+                # defect rows were never independently verified. It is not a
+                # certification gate (the ranking never reads the audit).
+                problems.append(defect_audit_failure_note(r, _da))
             else:
                 print(f"[decide] round {r} note: the LLM defect audit is off "
                       f"({_da.get('reason')})")
         except Exception as e:                                       # noqa: BLE001
             print(f"[decide] round {r} WARNING: the LLM defect audit failed: {e}")
+            problems.append(
+                f"round {r}: the LLM defect audit failed ({type(e).__name__}: {e}); "
+                f"the defect rows were NOT independently verified (TP/FP)")
         # Cross-judge conflicts: flag every contradiction between the round's
         # independent judge sessions as a REQUIRED MANUAL CHECK.  The mechanical
         # pass always runs; the LLM pass is OFF by default and runs only for an

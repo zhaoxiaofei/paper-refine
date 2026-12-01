@@ -6903,13 +6903,13 @@ def stats_floor_rows(paras: list) -> list:
     """FMT-ST1: a Holm-adjusted p below the floor implied by its family size.
 
     For a two-sided Wilcoxon signed-rank test on n pairs the smallest attainable
-    p is 2/2^n; in a family of m tests the smallest Holm-adjusted p is
-    m * 2/2^n.  The CNB Table S3 caption says one 19-test family, its n=9 rows
-    print 0.030 (the 8-test floor) and its n=21 rows print 1.81e-5 (the 19-test
-    floor): the same table uses two families.  The parser is conservative --
-    it only runs when the text says "single pooled family" and at least five
-    rows parse -- so it does not flag a table whose family is described
-    differently.
+    RAW p is 2/2^n. A Holm-adjusted p is only ever >= its raw p, so the floor
+    for ONE row is 2/2^n — NOT m * 2/2^n. The older rule multiplied by the
+    family size and treated the n=9 rows as if they were the smallest p in the
+    family: it reported a 0.0742 "floor" for Table S3 and flagged valid rows
+    (the 2026-11-30/12-01 finding was retracted by the review audit). The
+    parser is conservative -- it only runs when the text says "single pooled
+    family" and at least five rows parse.
     """
     text = "\n".join(str(p or "") for p in (paras or ()))
     if not re.search(r"single\s+pooled\s+family", text, re.I):
@@ -6954,20 +6954,21 @@ def stats_floor_rows(paras: list) -> list:
         stated = re.search(r"(?i)\bfamily\s+of\s+(\d{1,3})\b", text)
     family = int(stated.group(1)) if stated else len(parsed)
     for n, p, line in parsed:
-        floor = family * 2.0 / (2 ** n)
-        # A table rounds its adjusted p (1.81e-5 vs the exact 1.812e-5); a 2%
-        # relative tolerance accepts the rounded floor and still catches the
-        # 0.030-vs-0.074 n=9 case.
+        # The smallest attainable raw p for n pairs; a Holm-adjusted p cannot
+        # be below it. The family size does not raise this row-level floor.
+        floor = 2.0 / (2 ** n)
+        # A table rounds its p (1.81e-5 vs the exact 1.812e-5); a 2% relative
+        # tolerance accepts the rounding.
         if p < floor - max(1e-12, floor * 0.02):
             rows.append({
                 "rule": "FMT-ST1", "severity": "high", "document": "-",
                 "location": "table caption/rows",
-                "evidence": (f"n={n}, p={p:.3g}; the {family}-test family's "
-                             f"smallest Holm p is {floor:.3g} ({line!r})"),
-                "detail": ("the reported adjusted p is below the floor its own family "
-                           "allows. Either the caption's family size is wrong (the n=9 "
-                           "rows look like an 8-test family) or the p values were not "
-                           "adjusted as stated; do not hand-edit a single p"),
+                "evidence": (f"n={n}, p={p:.3g}; the smallest attainable raw p for "
+                             f"{n} pairs is {floor:.3g} ({line!r})"),
+                "detail": ("the reported p is below the smallest value its own test "
+                           "can produce (the caption states a Holm-adjusted family of "
+                           f"{family}); check the row's n or the p, do not hand-edit "
+                           "a single p"),
                 "fix": "manual", "protected": False, "tier": tier_of("FMT-ST1")})
     return rows
 

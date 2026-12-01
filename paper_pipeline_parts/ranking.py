@@ -420,6 +420,27 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
     # pipeline hands to the author, so ranking on it would reward under-reporting.
     rows.sort(key=champion_sort_key)
     champ_row = rows[0]
+    # DIAGNOSTIC, never a ranking input: when the defect census puts a version
+    # first whose panel MEDIAN is below the runner-up's, the lead came from the
+    # mention counts, not from the judges' scores. That is the signature of a
+    # single session's omitted (or extra) row -- the 2026-12-01 a2/a2r round,
+    # where the two packages differ by one word and a2's own judge did not file
+    # the row a2r's own judge did. The key stays exactly as pre-registered; the
+    # report tells the operator to read the two packages by hand.
+    _panel_override = None
+    if len(rows) >= 2:
+        _lead, _second = rows[0], rows[1]
+        _lm, _sm = _lead.get("median"), _second.get("median")
+        if _lm is not None and _sm is not None and _lm < _sm:
+            _panel_override = {
+                "census_leader": _lead["id"], "census_leader_median": _lm,
+                "panel_favoured": _second["id"], "panel_favoured_median": _sm,
+                "note": ("the ordered defect census leads the key and put "
+                         f"{_lead['id']} first (median {_lm}), while {_second['id']} "
+                         f"has the higher panel median ({_sm}); the difference is a "
+                         "mention count, not a score. Read both packages by hand "
+                         "before accepting the champion.")}
+            trace.append("DIAGNOSTIC (never a ranking input): " + _panel_override["note"])
     base_row = next((t for t in rows if t["is_base"]), None)
     # The incumbent's identity and statistics are a property of "the field has
     # an incumbent", not of the incumbent being eligible. A base with an
@@ -470,6 +491,7 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
     return {"champion": champ_row["id"], "champion_rep": champ_row["rep"],
             "base_rep": base_rep, "eligible": [cid for cid, _row in eligible],
             "ranking": rows, "trace": trace,
+            "census_overrides_panel": _panel_override,
             "tiebreak": {"floor": floor, "cells_used": prefix_cells,
                          "cell_order": cell_names[:prefix_cells],
                          "cells_total": len(cell_names)}}

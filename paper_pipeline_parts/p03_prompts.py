@@ -1652,6 +1652,9 @@ Explicit requirements that override skill defaults where they conflict:
      Table-S2.csv, suppNote-2.tex) is NOT a version token: it stays part of the name, and you never
      shift a numbered family or renumber its siblings. Never mutate a letter or digit in the middle
      of a name (a real failure mode: manuscript.md -> "manuscripu.md").
+     A DERIVED PDF YOU REBUILD from an edited source is a SUBMITTED file: rename it to the same
+     token too ("suppAll-<old>.pdf" -> "suppAll-<token>.pdf"). A read-only PDF you did not
+     regenerate keeps the source token; never rename it -- the readiness report names it.
      Repoint every LaTeX
      \\input/\\include/\\includegraphics/\\addbibresource/
      \\bibliography reference and any build script/Makefile to the new names, and record the rename
@@ -4981,6 +4984,9 @@ document filename (and to its `.tracking-*`/`.logging-*` auxiliaries) after the 
 document: the applied-change audit pairs the old and new names by the token-less document
 identity, but a stale duplicate, a renamed non-token file, or a rename that carries a different
 document still fails. Never use a rename to add, remove or substitute a document.
+A DERIVED PDF you REBUILD from an edited source is submitted content: rename it to the new token
+too ("suppAll-<old>.pdf" -> "suppAll-<token>.pdf") and record the rename in your ledger. A read-only
+PDF you did not regenerate keeps its source token.
 Applying the token is FILENAME-ONLY. Do not rewrite a document's content to follow the new names:
 `\\input{}`/`\\addbibresource{}`/`\\includegraphics{}` cross-references, a tracking auxiliary's body and
 any other in-file reference are CONTENT, and a content change outside a confirmed row fails the

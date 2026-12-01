@@ -1524,6 +1524,18 @@ def is_repaired_vid(vid) -> bool:
     return bool(isinstance(vid, str) and REPAIRED_VID_RE.match(vid))
 
 
+def repaired_from_vid(vid) -> str:
+    """The pre-repair version a repaired candidate was derived from (a2r -> a2).
+
+    The repaired package is a new ARTIFACT (rule 7), but its difference baseline
+    is the bytes the bounded repair edited -- the pre-repair revised package --
+    not the round base. Returning "" for a non-repaired id keeps the caller's
+    arm logic unchanged.
+    """
+    m = REPAIRED_VID_RE.match(str(vid or ""))
+    return f"a{m.group(1)}" if m else ""
+
+
 def integrate_vid(k) -> str:
     """Version id of the k-th integrated candidate ("i1", "i2", ...)."""
     return f"i{int(k)}"
@@ -5217,6 +5229,25 @@ MANUAL_TODO_CSV_NAME = "MANUAL_TODO.csv"
 MANUAL_TODO_COLUMNS = ("TODO item ID", "importance", "author_action", "description")
 MANUAL_TODO_MAX_BYTES = 8 * 1024 * 1024
 MANUAL_IMPORTANCES = ("fatal", "critical", "major", "minor")
+# The DELIVERED (sibling) CSV beside `final_clean_version.author_to_complete.md`.
+# It mirrors the README's classified rows and adds the two columns the author
+# needs to triage: the authoritative severity (the frozen finding's rung, never
+# the agent's re-rating) and the scope/type of the work (which surface and which
+# kind of edit). `severity` replaces the agent table's `importance` column.
+MANUAL_TODO_CSV_COLUMNS = ("TODO item ID", "severity", "scope", "author_action",
+                           "description")
+MANUAL_TODO_SCOPES = (
+    "reporting-summary-field",
+    "figure-redraw",
+    "bibliography-field",
+    "source-data-regeneration",
+    "manuscript-wording",
+    "manuscript-structure",
+    "git-history",
+    "author-confirmation",
+    "unknown",
+)
+
 MANUAL_ACTIONS = (
     "CONFIRM/REJECT correction made by LLMs",
     "MANUALLY DO/DO_NOT correct with LLMs-recommended corrections provided",
@@ -5232,6 +5263,94 @@ MANUAL_TODO_APPLIED_STATUSES = ("fixed", "fixed-with-caveat", "placeholder-inser
 # digits, no redundant leading zero (T-0001 would sit in the same numeric slot
 # as T-001 in the one id space) and never T-000.
 MANUAL_TODO_ID_RE = re.compile(r"^T-(?:0(?!00)\d{2}|[1-9]\d{2,})$")
+
+# A finding id as a classified row carries it: the ledger row starts with it
+# (`F-002 [manual-required; ...]`) and the agent's table row ends with it
+# (`... (F-002)`). Matching only these two canonical positions keeps a finding
+# id merely MENTIONED in prose (for example a commit message quoting F-005)
+# from stealing another row's identity.
+_ROW_LEADING_FINDING_RE = re.compile(r"^\s*([FX]-\d{3})\b")
+_ROW_TRAILING_FINDING_RE = re.compile(r"\(([FX]-\d{3})\)\s*[.;:]?\s*$")
+
+
+def row_finding_id(text) -> str:
+    """The finding id a classified row names, or "" (canonical positions only)."""
+    text = str(text or "")
+    m = _ROW_LEADING_FINDING_RE.match(text)
+    if m:
+        return m.group(1).upper()
+    m = _ROW_TRAILING_FINDING_RE.search(text)
+    return m.group(1).upper() if m else ""
+
+
+def manual_scope_of(finding: dict = None, action: str = "") -> str:
+    """Which surface/kind of author work one item is (the CSV's `scope`).
+
+    Derived from the frozen finding's location/check, never invented: an
+    unrecognised surface is `unknown`, so a new class shows up as a gap instead
+    of being silently mis-typed. A row with no surface at all (a ledger item
+    whose finding carries no `location`) can only be the author's own
+    confirm/reject decision, so it is `author-confirmation`.
+    """
+    f = finding or {}
+    loc = str(f.get("location") or "").lower()
+    check = str(f.get("check") or "").lower()
+    if not loc:
+        # No surface at all: the only work the row can describe is the author's
+        # confirm/reject decision.
+        return "author-confirmation"
+    if "reporting-summary" in loc or "nr-reporting" in loc:
+        return "reporting-summary-field"
+    if ("word/media" in loc or "figure" in loc or "fig." in loc or "figures" in loc
+            or check.startswith("fmt-im")):
+        return "figure-redraw"
+    if ("reference" in loc or "bibliograph" in loc or "zotero" in loc
+            or re.search(r"\brefs?\b", loc)):
+        return "bibliography-field"
+    if "raw_data" in loc or "source_data" in loc:
+        return "source-data-regeneration"
+    if "commit" in loc or "git " in loc or "repository" in loc:
+        return "git-history"
+    if "coverletter" in loc or "cover letter" in loc:
+        return "manuscript-wording"
+    if ("maintext" in loc or "supp1scrnabench" in loc or "suppfigs" in loc
+            or "suppall" in loc or ".docx" in loc or ".tex" in loc):
+        # A reorder is structure, not wording (F-026's class).
+        if "fmt-z" in check or "order" in loc or "structure" in loc:
+            return "manuscript-structure"
+        return "manuscript-wording"
+    return "unknown"
+
+
+def manual_todo_csv_rows(rows: list, findings: dict = None) -> list:
+    """The delivered CSV rows: the README inventory plus severity and scope.
+
+    `rows` are the four-column classified rows. `findings` maps a finding id to
+    the FROZEN finding (its `severity`/`location`/`check`); the agent table's
+    `importance` is used only when no frozen finding is available, so the CSV
+    cannot silently re-rate a finding. One row per item; the finding id is
+    carried in the description exactly as the README prints it.
+    """
+    out = []
+    for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        desc = str(r.get(MANUAL_TODO_COLUMNS[3]) or r.get("description") or "").strip()
+        fid = row_finding_id(desc)
+        finding = (findings or {}).get(fid) if fid else None
+        importance = str(r.get(MANUAL_TODO_COLUMNS[1]) or r.get("importance") or "").strip()
+        sev = str((finding or {}).get("severity") or importance).strip()
+        sev = sev.lower() if sev.lower() in MANUAL_IMPORTANCES else "major"
+        action = str(r.get(MANUAL_TODO_COLUMNS[2]) or r.get("action") or "").strip()
+        out.append({
+            MANUAL_TODO_CSV_COLUMNS[0]: str(
+                r.get(MANUAL_TODO_COLUMNS[0]) or r.get("id") or "").strip(),
+            MANUAL_TODO_CSV_COLUMNS[1]: sev,
+            MANUAL_TODO_CSV_COLUMNS[2]: manual_scope_of(finding, action),
+            MANUAL_TODO_CSV_COLUMNS[3]: action,
+            MANUAL_TODO_CSV_COLUMNS[4]: desc,
+        })
+    return out
 
 
 def _manual_md_cells(line: str) -> list:
@@ -5953,7 +6072,13 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
     rows = list(dict.fromkeys(r for r in rows if r))
     target = Path(target_path) if target_path is not None \
         else root / AUTHOR_TO_COMPLETE_README
-    if not target.is_file() and not rows and not problems:
+    # `existing` is the text the merge STARTS from: the target's own text when
+    # it exists, else the stage checklist (`existing_from`). The write decision
+    # must compare against the TARGET, not that start text: a first publish to
+    # a live sibling whose merged text equals the stage text was skipped as
+    # "unchanged" and the sibling was never created (the overloaded `existing`).
+    target_was_there = target.is_file()
+    if not target_was_there and not rows and not problems:
         return {}
     existing = ""
     stage_text = ""
@@ -6029,9 +6154,45 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
         key = _handoff_description_key(description, payload_index)
         if key and key in by_key:
             matched_keys.add(key)
+    # A finding id is the item's EXACT identity. The fuzzy description key
+    # above misses a ledger row (`F-002 [manual-required; ...] loc: quote`)
+    # against the agent's own row (`... (F-002)`), so the same 26 items were
+    # appended a second time as T-031..T-056 beside their T-001..T-030 rows.
+    ext_by_fid = {}
+    for er in ext_struct:
+        _fid = row_finding_id(er.get("description"))
+        if _fid and _fid not in ext_by_fid:
+            ext_by_fid[_fid] = er
+    # Only a CLASSIFIED table row carries a finding identity and an action.
+    # A legacy bullet that merely mentions `(F-002)` must not suppress the
+    # managed row (its action cannot be upgraded), so the id set comes from the
+    # parsed table, not from every external description.
+    ext_finding_ids = set(ext_by_fid)
+    id_upgrades = {}
     managed_now = []
     seen = set()
     for row in rows:
+        fid = row_finding_id(row)
+        if fid and fid in ext_finding_ids:
+            # Keep the external row (one row per item), but a STRONGER action
+            # from the ledger must still replace the weaker one: a
+            # `fixed-with-caveat` row is CONFIRM/REJECT, not "no LLM
+            # corrections". The old description-key upgrade cannot see an
+            # id-only match, so record the upgrade here.
+            er = ext_by_fid.get(fid)
+            item = next((it for it in by_key.values() if it["row"] == row), None)
+            if (er is not None and item is not None
+                    and _handoff_action_rank(item["action"])
+                    < _handoff_action_rank(er.get("action"))):
+                _rid = str(er.get("id") or "")
+                if _rid:
+                    id_upgrades[_rid] = {
+                        MANUAL_TODO_COLUMNS[0]: _rid,
+                        MANUAL_TODO_COLUMNS[1]: str(er.get("importance") or "major"),
+                        MANUAL_TODO_COLUMNS[2]: item["action"],
+                        MANUAL_TODO_COLUMNS[3]: row,
+                    }
+            continue
         key = next((k for k, item in by_key.items() if item["row"] == row), ())
         if key and key in matched_keys:
             continue
@@ -6057,6 +6218,11 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
                 MANUAL_TODO_COLUMNS[2]: src["action"],
                 MANUAL_TODO_COLUMNS[3]: src["row"],
             })
+    for _rid, _rowd in id_upgrades.items():
+        if _rid in upgrade_ids:
+            continue
+        upgrade_ids.add(_rid)
+        upgrade_rows.append(_rowd)
     base = external.strip()
     if not base:
         base = AUTHOR_TO_COMPLETE_README_HEADER.strip()
@@ -6109,7 +6275,8 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
             pieces.append(AUTHOR_TO_COMPLETE_MANAGED_BEGIN + "\n" + table + "\n"
                           + AUTHOR_TO_COMPLETE_MANAGED_END)
     text = "\n\n".join(pieces).rstrip() + "\n"
-    action = "unchanged" if existing == text else ("updated" if existing else "created")
+    action = ("unchanged" if target_was_there and existing == text
+              else ("updated" if target_was_there else "created"))
     if action != "unchanged":
         write_text_atomic(target, text)
     if problems:

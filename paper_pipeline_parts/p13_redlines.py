@@ -1905,6 +1905,8 @@ def run_redlines(ctx: Ctx, rounds=None, versions=None, tool: str = "auto",
     manifest = {"generated": utcnow(), "pipeline_root": str(ctx.root), "tool": tool,
                 "redline_cmd": redline_cmd,
                 "sources": {"from-base": "the round's own base (runs/r<R>_a1/base/)",
+                            "from-prerepair": ("a repaired candidate's pre-repair package "
+                                               "(a{k}r vs a{k})"),
                             "from-original": "the pristine original (non_revised/)",
                             "from-setup-source": (str(src_setup) if source_sources else
                                                   "MISSING/UNVERIFIED -- used non_revised/ "
@@ -1931,10 +1933,25 @@ def run_redlines(ctx: Ctx, rounds=None, versions=None, tool: str = "auto",
                 continue
             entry = {"round": r, "version": vid, "out_dir": f"{REDLINE_DIRNAME}/r{r}_{vid}/",
                      "comparisons": [], "skipped": []}
-            sources = [("from-base", corpus_sources(ctx, r, A1_ID), None),
-                       ("from-original", [(ctx.pristine, "", ())], None),
-                       ("from-setup-source", source_sources or [(ctx.pristine, "", ())],
-                        None if source_sources else "setup source path missing; used non_revised")]
+            if is_repaired_vid(vid):
+                # The repair's OWN delta is against the bytes it EDITED (the
+                # pre-repair package). It still tracks the round base and the
+                # pristine/setup source like every other candidate: in round r>1
+                # `a1` is the previous champion, NOT the pristine original.
+                _prev = repaired_from_vid(vid)
+                sources = [("from-prerepair", corpus_sources(ctx, r, _prev),
+                            f"the pre-repair revised package ({_prev})"),
+                           ("from-base", corpus_sources(ctx, r, A1_ID), None),
+                           ("from-original", [(ctx.pristine, "", ())], None),
+                           ("from-setup-source", source_sources or [(ctx.pristine, "", ())],
+                            None if source_sources
+                            else "setup source path missing; used non_revised")]
+            else:
+                sources = [("from-base", corpus_sources(ctx, r, A1_ID), None),
+                           ("from-original", [(ctx.pristine, "", ())], None),
+                           ("from-setup-source", source_sources or [(ctx.pristine, "", ())],
+                            None if source_sources
+                            else "setup source path missing; used non_revised")]
             for label, base_sources, note in sources:
                 if not any(s.is_dir() for s, _p, _e in base_sources):
                     entry["skipped"].append({"source": label, "reason": "no base corpus"})

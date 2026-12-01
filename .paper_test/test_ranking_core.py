@@ -292,8 +292,29 @@ def test_no_shadowing():
           not dups, "; ".join(dups[:8]))
 
 
+
+def test_census_panel_diagnostic():
+    # The census leads the key; the panel median is only a tie-break. When the
+    # two disagree, the report must say so (never change the key): the
+    # 2026-12-01 a2/a2r round crowned a version whose median was 1 vs 2.
+    stats = {"a2": stat(median=2.0), "w1": stat(median=0.0)}
+    census = {"a2": census_row({("minor", "writing"): 1}), "w1": census_row()}
+    sel = run_rank(stats, ["a2", "w1"], base_rep="a2", census=census, floor=10)
+    diag = sel.get("census_overrides_panel")
+    check("a census-led winner with a lower panel median is DIAGNOSED, not hidden",
+          sel["champion"] == "w1" and isinstance(diag, dict)
+          and diag.get("panel_favoured") == "a2"
+          and diag.get("census_leader") == "w1",
+          str(sel.get("champion")) + " " + str(diag))
+    sel2 = run_rank(stats, ["a2", "w1"], base_rep="a2",
+                    census={"a2": census_row(), "w1": census_row()}, floor=10)
+    check("no diagnostic when the census and the panel agree",
+          sel2.get("census_overrides_panel") is None, str(sel2.get("census_overrides_panel")))
+
+
 def main() -> int:
     test_contract()
+    test_census_panel_diagnostic()
     test_semantics()
     test_adapter()
     test_no_shadowing()

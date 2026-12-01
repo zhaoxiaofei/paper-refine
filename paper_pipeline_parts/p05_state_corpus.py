@@ -4112,7 +4112,19 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
                     data = new_data
                     changed += 1
     else:
-        notes.append("no uncompressed PDF /Info dictionary found; metadata was left as is")
+        # A PDF 1.5+ file keeps its /Info in a compressed object stream; there
+        # is no in-place value to blank. Only a file that actually carries
+        # metadata-looking bytes (or an object stream that could hide them) is
+        # unsafe: a genuinely metadata-free PDF must stay in the view instead of
+        # being dropped for the absence of a dictionary it never had.
+        _meta_like = re.search(
+            rb"/(?:Author|Creator|Producer|Title|Subject|Keywords|Metadata)\b", data)
+        if _meta_like or b"/ObjStm" in data:
+            notes.append("no uncompressed PDF /Info dictionary found (compressed/unparsable "
+                         "object stream); metadata could not be blanked in place")
+        else:
+            notes.append("no PDF /Info dictionary found; the file carries no document "
+                         "metadata")
     # /ID is in the trailer/xref at the END of the file, but a LINEARIZED PDF
     # also carries its ID in the first-page hint at the head. Blank every /ID
     # array outside a stream body (a literal in a content stream is text, not
@@ -5445,6 +5457,18 @@ def keep_failed_sandboxes(ctx: Ctx, manual: bool = False) -> list:
     if kept:
         ctx.save_state()
     return kept
+
+
+def failed_attempt_total(ctx: Ctx) -> int:
+    """How many FAILED attempts the runs retain (an attempt count, not lines).
+
+    `attempt_history_lines` returns several LINES per attempt (a header, the
+    attempt row, and a kept/transcript row), so `len(...)` counted lines and a
+    report with two retried stages said "6 recorded" (this run). The count is
+    the number of `attempts_log` entries whose `ok` is false.
+    """
+    return sum(1 for rec in ctx.runs()
+               for h in (rec.get("attempts_log") or []) if not h.get("ok"))
 
 
 def attempt_history_lines(ctx: Ctx, indent: str = "  ", limit: int = 40) -> list:

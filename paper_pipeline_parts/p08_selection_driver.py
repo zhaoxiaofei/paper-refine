@@ -3407,6 +3407,17 @@ def _repair_identity_rel(rel: str) -> str:
     return _repair_identity_stem(text)
 
 
+def _repair_stem_family(rel: str) -> str:
+    """Token-less DOCUMENT FAMILY of a path (extension dropped): suppAll.tex == suppAll.pdf.
+
+    A derived render (a compiled PDF) shares its editable source's token-less
+    stem family, which is what lets a confirmed `.tex` row authorize the PDF the
+    repair rebuilds from it.
+    """
+    p = Path(_repair_identity_rel(rel))
+    return (p.with_suffix("") if p.suffix else p).as_posix()
+
+
 def _repair_token_move_ok(src: str, dst: str, package_token: str = "") -> bool:
     """May a bounded repair move `src` to `dst` as a token-only rename?
 
@@ -4408,6 +4419,30 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
             rel = strip_leading_dot_slash(str(row.get("file") or ""))
             if rel:
                 allowed.add(_post_rel(rel))
+    # A DERIVED RENDER OF A CONFIRMED SOURCE is bookkeeping, not an unplanned
+    # edit: a repair that fixes a `.tex` caption legitimately rebuilds the
+    # compiled PDF, but the plan row names the `.tex`, so the rebuilt PDF used
+    # to fail this audit -- and the retry then skipped the rebuild, leaving a
+    # stale PDF that contradicted its source (the 2026-12-01 RP-002 repair).
+    # Only a PDF whose token-less stem family names a CONFIRMED editable row is
+    # admitted; it may be rebuilt, never deleted.
+    _derived_render_ok = set()
+    for row in rows:
+        if row["id"] not in confirmed_ids:
+            continue
+        _src = _post_rel(strip_leading_dot_slash(str(row.get("file") or "")))
+        if Path(_src).suffix.lower() not in (".tex", ".ltx", ".docx", ".doc"):
+            continue
+        _fam = _repair_stem_family(_src)
+        if not _fam:
+            continue
+        for rel in after:
+            if rel in allowed or _repair_bookkeeping_rel(rel):
+                continue
+            if Path(rel).suffix.lower() not in (".pdf",):
+                continue
+            if _repair_stem_family(rel) == _fam:
+                _derived_render_ok.add(rel)
     # The ledger quotes must describe THIS plan row: a plan for `n = 10 -> 20`
     # cannot be discharged by quoting an unrelated `7 -> 9` edit in the same
     # document (F-069/F-16). The binding applies to a CHANGED file too; it used
@@ -4498,6 +4533,12 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
         # The old prefix match let one row ("figures") legitimize arbitrary
         # edits across the whole subtree.
         if rel in allowed:
+            continue
+        if rel in _derived_render_ok:
+            # A derived render may be rebuilt, never removed.
+            if before_view.get(rel) is not None and after.get(rel) is None:
+                bad.setdefault(rel, "the derived render of a confirmed row was "
+                                    "deleted; a rebuild is an edit, not a removal")
             continue
         src = pre_for_post.get(rel)
         if src and src != rel:

@@ -165,6 +165,19 @@ def tracking_previous_baseline(ctx: Ctx, r: int, vid: str) -> tuple:
                  champion), so a copy against itself would say nothing.
     """
     arm = arm_of_vid(vid)
+    if is_repaired_vid(vid):
+        # A repaired candidate is a new artifact whose PREVIOUS version is the
+        # pre-repair revised package (`a{k}`), not the round base. Labeling it
+        # `a1` compared the repair and the whole revision against the same base
+        # twice, so the one-word repair delta was invisible and the two copies
+        # were byte-identical (2026-12-01 run).
+        prev = repaired_from_vid(vid)
+        if not prev:
+            return "", [], ("the repaired version id carries no pre-repair id: the "
+                            "comparison baseline is UNKNOWN and was skipped")
+        return prev, corpus_sources(ctx, r, prev), (
+            f"the pre-repair revised package (`{prev}`: the bytes the bounded repair "
+            f"edited; the repair delta is this comparison)")
     if arm == "integrate":
         rec = ctx.run(rid_for_fresh(r, vid)) or {}
         self_id = str(rec.get("self_id") or "")
@@ -191,6 +204,16 @@ def tracking_baselines(ctx: Ctx, r: int, vid: str) -> list:
             "the pre-conformed original (non_revised/)")]
     token, prev_sources, note = tracking_previous_baseline(ctx, r, vid)
     if token:
+        # A repaired candidate also carries the ROUND BASE: in round r>1 that is
+        # the previous champion (`a1`), a different corpus from the pristine
+        # original, and the user rule is "the most recent previous version AND
+        # the base". It is appended BEFORE the pre-repair baseline so the
+        # manifest's `previous_baseline` still names the version the repair was
+        # derived from. In round 1 `a1` is byte-identical to `original`, so the
+        # duplicate comparison is skipped.
+        if is_repaired_vid(vid) and int(r) > 1:
+            out.append((A1_ID, corpus_sources(ctx, r, A1_ID),
+                        "the round base (a1: the pinned champion of the previous round)"))
         # Append the derived-from baseline even when its corpus is missing: the
         # per-entry path records an explicit `no base corpus` skipped row, so
         # the manifest does not read as a complete tracking run (F36).
@@ -1363,6 +1386,20 @@ def compile_tracking_pdfs(ctx: Ctx, entry: dict, *, quiet: bool = False) -> None
         if not distill.get("ok") and not quiet:
             print(f"  [track] PDF WARNING: {c.get('revised_rel')} vs {token}: "
                   f"not distilled ({distill.get('error') or distill.get('skipped')})")
+        # Backstop for the pathological 391 MB tracking render: even when gs
+        # cannot run, a >128 MB AUXILIARY is reported by name (it is never
+        # submission content, so this warns instead of failing the round).
+        try:
+            _pdf_bytes = out_pdf.stat().st_size
+        except OSError:
+            _pdf_bytes = 0
+        if _pdf_bytes >= TRACKING_PDF_HARD_MAX_BYTES:
+            c["pdf_oversize_bytes"] = _pdf_bytes
+            if not quiet:
+                print(f"  [track] PDF WARNING: {c.get('revised_rel')} vs {token}: "
+                      f"the tracking PDF is {_pdf_bytes / (1024 * 1024):.0f} MB "
+                      f"(>= {TRACKING_PDF_HARD_MAX_BYTES // (1024 * 1024)} MB); "
+                      f"it is auxiliary and must not be submitted")
         c["pdf_in_package"] = out_pdf.relative_to(ctx.root).as_posix()
         try:
             # Bind the row to the PDF's BYTES: existence alone made a truncated

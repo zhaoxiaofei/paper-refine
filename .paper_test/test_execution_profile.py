@@ -67,7 +67,9 @@ GOLDEN = {
     "audit": "1545fe6d1814d831",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
     # no longer names revised/DIFF_LEDGER.md.
-    "revise": "19886b785c5a9a80",
+    # Regenerated 2026-12-01: a rebuilt derived PDF must carry the package
+    # token (the SI PDF was rebuilt but kept the source `a1bb00b` name).
+    "revise": "1abdb50c6c869072",
     "integrate": "0d022eba981f6469",
     "rewrite": "4f600187ce16e92b",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
@@ -89,7 +91,8 @@ GOLDEN = {
     # the marker names the repair run explicitly and a token rename is
     # documented as bookkeeping, not an unplanned edit. Regenerated again for
     # the same 2026-11-30 format-clean/filename-only repair contract.
-    "revision_repair": "486e71a7f5da8ab1",
+    # Regenerated 2026-12-01 for the same derived-PDF token rule.
+    "revision_repair": "3acecbfacee3a4bb",
     "repair_verify": "2c33a2500b2542f4",
     "feedback": "b1f68ec1000aeef6",
     "concerns": "351bfb14ad0ab594",

@@ -534,3 +534,228 @@ def revision_verify_warnings(ctx: Ctx, round_no=None) -> list:
         for w in (rec.get("repair_verify") or {}).get("warnings") or []:
             out.append(f"{rec.get('id')}: {w}")
     return out
+
+
+# ---------------------------------------------------------------------
+# Readiness / hand-off helpers
+# Moved out of p12 (2026-12-01) so no maintained part exceeds the
+# 10,000-line cap; they are part of the same loaded module.
+# ---------------------------------------------------------------------
+
+def submitted_filename_tokens(root: Path) -> dict:
+    """{7-hex token: [submitted rel paths]} for the package's submitted set.
+
+    The submitted set is the package's own declaration (README glob) when one is
+    honoured; `.docx`/`.doc`/`.pdf` names are the files the journal receives. A
+    rebuilt derived PDF must carry the package token, but a read-only PDF the
+    revision did not regenerate keeps its source token -- the readiness row
+    names both instead of pretending the set is uniformly named.
+    """
+    # `Path("")` is `.`: an empty/absent package path must return nothing, or
+    # the scan walks the operator's whole CWD (the 2026-12-01 handoff test hung
+    # on exactly that).
+    if not str(root or "").strip():
+        return {}
+    root = Path(root)
+    if not root.is_dir():
+        return {}
+    decl, is_submitted = declared_submission_filter(root)
+    if not decl.get("declared"):
+        # Without a declared submitted set "every carried file" is a scan
+        # convention, not the journal package: a raw_data/figure PDF's old
+        # token would be reported as a mixed submission that does not exist.
+        return {}
+    out = {}
+    for p in sorted(_iter_tree_files(root)):
+        if not p.is_file() or p.suffix.lower() not in (".doc", ".docx", ".pdf"):
+            continue
+        try:
+            rel = p.relative_to(root).as_posix()
+        except ValueError:
+            continue
+        if not is_submitted(rel):
+            continue
+        m = DOC_TOKEN_RE.search(p.stem)
+        if m and DOCHASH_HEX7_RE.match(m.group(0)[1:]):
+            tok = m.group(0)[1:]
+            out.setdefault(tok, []).append(rel)
+    return out
+
+
+def defect_audit_failure_note(r, res) -> str:
+    """The decision problem for a defect audit that produced no verdict.
+
+    The audit never feeds the ranking, so this is a REPORTED skipped check (the
+    issue census is unconfirmed), not a certification blocker.
+    """
+    res = res if isinstance(res, dict) else {}
+    rows = res.get("rows") or res.get("unverified") or 0
+    return (f"round {r}: the LLM defect audit produced no verdict "
+            f"({res.get('reason') or 'no reason recorded'}); {rows} defect row(s) were "
+            f"NOT independently verified (TP/FP), so the issue census is unconfirmed")
+
+
+def review_finding_index(ctx: Ctx, r) -> dict:
+    """{finding id: frozen finding} from the round's archived review.
+
+    The revision ledger records the verdict and the evidence, but not the
+    finding's own severity/category/location. Those are frozen in
+    `reports/round<r>_review/findings.json` (+ the cold-start `findings_extra`),
+    so the delivered open items must join them here instead of reporting
+    `severity: None` for every author item (the 2026-12-01 run did exactly
+    that).
+    """
+    out = {}
+    try:
+        rn = int(r)
+    except (TypeError, ValueError):
+        return out
+    d = ctx.reports_dir / f"round{rn}_review"
+    for name in ("findings.json", "findings_extra.json"):
+        doc = read_json(d / name, revive=False, lenient=True)
+        rows = (doc.get("findings") if isinstance(doc, dict) else doc) or []
+        for f in rows:
+            if isinstance(f, dict) and f.get("id"):
+                out.setdefault(str(f["id"]), f)
+    return out
+
+
+def carried_repair_items(ctx: Ctx, r, champion: str, frozen: dict = None) -> list:
+    """Bounded-repair plan rows the pre-repair CHAMPION still carries.
+
+    When `a{k}` wins and `a{k}r` is the repaired arm, a row the revision audit
+    confirmed (and the repair applied only to `a{k}r`) is a defect the delivered
+    package still has. `collect_open_review_items` reads only the champion's own
+    ledger, so that row vanished from the author list -- the 2026-12-01 champion
+    shipped the confirmed `dataset` singular with no RP-002 row anywhere. The
+    plan/ledger are the repair chain's own records; a missing one is skipped
+    (the repair may not have run), never invented.
+    """
+    if not champion or is_repaired_vid(champion):
+        return []
+    repaired = f"{champion}r"
+    if not is_repaired_vid(repaired):
+        return []
+    try:
+        # `rid_revision_audit` is 1-based over revise arms: a2 -> j=1.
+        j = int(str(champion)[1:]) - 1
+    except (TypeError, ValueError):
+        return []
+    if j < 1:
+        return []
+    try:
+        rn = int(r)
+    except (TypeError, ValueError):
+        return []
+    audit_sb = ctx.runs_dir / rid_revision_audit(rn, j)
+    repair_sb = ctx.runs_dir / rid_revision_repair(rn, j)
+    plan = read_json(audit_sb / "revision_audit" / "REPAIR_PLAN.json",
+                     revive=False, lenient=True)
+    ledger = None
+    for rel in (REPAIR_POST_DIR, REVISED_DIR):
+        ledger = read_json(repair_sb / rel / "REPAIR_LEDGER.json",
+                           revive=False, lenient=True)
+        if isinstance(ledger, dict):
+            break
+    plan_rows = (plan.get("rows") if isinstance(plan, dict) else None) or []
+    ledger_rows = (ledger.get("rows") if isinstance(ledger, dict) else None) or []
+    confirmed = {str(x.get("id")) for x in ledger_rows
+                 if isinstance(x, dict) and str(x.get("verdict") or "").lower() == "confirmed"}
+    out = []
+    for row in plan_rows:
+        if not isinstance(row, dict) or str(row.get("id")) not in confirmed:
+            continue
+        rel = str(row.get("file") or "")
+        if not rel or _repair_bookkeeping_rel(rel):
+            continue
+        # A repair row that edits the package's own hand-off/declaration file
+        # is bookkeeping, not a manuscript fix: the author's checklist already
+        # describes that work, and re-adding it as a defect would be circular.
+        if rel.rsplit("/", 1)[-1].lower() in (AUTHOR_TO_COMPLETE_README.lower(),
+                                             "readme.md"):
+            continue
+        fids = [x for x in re.split(r"[|,\s]+", str(row.get("finding") or ""))
+                if re.match(r"^[FX]-\d{3}$", x or "")]
+        sev = next((str((frozen or {}).get(fid, {}).get("severity") or "").strip()
+                    for fid in fids if (frozen or {}).get(fid, {}).get("severity")), "")
+        out.append({
+            "id": str(row["id"]), "status": "manual-required",
+            "check": f"confirmed repair row ({', '.join(fids) or 'no finding id'})",
+            "severity": sev or None,
+            "category": None, "location": rel,
+            "evidence": (f"the revision audit confirmed this row and the bounded repair "
+                         f"applied it only in `{repaired}`; the champion `{champion}` "
+                         f"still carries the pre-repair text: "
+                         f"{str(row.get('wrong') or '')!r} -> "
+                         f"{str(row.get('correct') or '')!r}"
+                         + (f" ({fids[0]})" if fids else "")),
+        })
+    return out
+
+
+def write_final_manual_csv(ctx: Ctx, readme_path: Path, findings: dict = None) -> dict:
+    """Write the DELIVERED CSV beside the author checklist (same rows, +2 columns).
+
+    The checklist is the ONE classified inventory: `final_clean_version.
+    author_to_complete.md` after the publisher merged the stage rows and the
+    revision-ledger items (de-duplicated by finding id). This reads THAT table
+    and writes the sibling CSV with the authoritative severity and the scope of
+    each item, so the two files cannot describe different work. The package's
+    own four-column `MANUAL_TODO.csv` stays the in-package record; this sibling
+    is the delivered index and is never submitted.
+    """
+    readme_path = Path(readme_path)
+    csv_path = ctx.root / FINAL_CLEAN_TODO_CSV_NAME
+    rows = []
+    problems = []
+    text = read_text_bounded(readme_path) if readme_path.is_file() else None
+    if text:
+        rows, problems = manual_todo_rows_from_text(text)
+    if not rows:
+        if csv_path.is_file():
+            csv_path.unlink()
+        return {"path": None, "rows": 0, "problems": problems}
+    out = manual_todo_csv_rows(rows, findings or {})
+    write_csv_atomic(csv_path, list(MANUAL_TODO_CSV_COLUMNS), out)
+    # The README must name its machine-readable twin, or an author reading the
+    # checklist never learns the CSV exists.
+    try:
+        pointer = (f"\nThe machine-readable index of this checklist is the sibling "
+                   f"`{FINAL_CLEAN_TODO_CSV_NAME}` (same `T-` ids; adds the authoritative "
+                   f"`severity` and the `scope` of each item).\n")
+        current = read_text_bounded(readme_path) or ""
+        if FINAL_CLEAN_TODO_CSV_NAME not in current:
+            with open(readme_path, "a", encoding="utf-8") as f:
+                f.write(pointer)
+    except OSError:
+        pass
+    return {"path": str(csv_path), "rows": len(out), "problems": problems}
+
+
+def open_items_text(open_items: dict, limit: int = None) -> str:
+    """The hand-off list as one text block (the MANUAL_STEPS file, else the rows).
+
+    The sibling file is a STATUS document, not a console excerpt: it carries
+    EVERY open item. A fixed 40-item cap silently dropped the tail while the
+    header still reported the full count.
+    """
+    oi = open_items or {}
+    if oi.get("manual_steps_text"):
+        return oi["manual_steps_text"].rstrip() + "\n"
+    L = []
+    for it in ((oi.get("items") or [])[:limit] if limit else (oi.get("items") or [])):
+        L.append(f"* {it.get('id')} [{it.get('status')}] "
+                 f"{it.get('check') or ''} {it.get('severity') or ''}".rstrip())
+        if it.get("location"):
+            L.append(f"  *Where*: {it['location']}")
+        if it.get("evidence"):
+            L.append(f"  *Evidence*: {it['evidence']}")
+    for it in ((oi.get("discarded") or [])[:limit] if limit else
+               (oi.get("discarded") or [])):
+        L.append(f"* {it.get('id')} [DISCARDED, not supported by the round's auditor] "
+                 f"{it.get('check') or ''} {it.get('severity') or ''}".rstrip())
+        if it.get("location"):
+            L.append(f"  *Where*: {it['location']}")
+        if it.get("evidence"):
+            L.append(f"  *Evidence*: {it['evidence']}")
+    return "\n".join(L) + ("\n" if L else "")

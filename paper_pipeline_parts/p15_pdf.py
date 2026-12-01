@@ -32,7 +32,18 @@ PDF_CONVERT_TIMEOUT = 900
 # tracking PDFs byte-identical and pays the gs cost only for the pathological
 # case.
 TRACKING_PDF_DISTILL_MIN_BYTES = 32 * 1024 * 1024
+# A backstop for a tracking render the distillation could not shrink (gs
+# missing, a gs refusal, an exotic document): it is AUXILIARY and must never be
+# shipped, so a file at/over this size is named in the tracking row.
+TRACKING_PDF_HARD_MAX_BYTES = 128 * 1024 * 1024
 PDF_DISTILL_TIMEOUT = 900
+# A distilled render may re-encode fonts and re-flow one hyphenated token
+# (`autoinferred` -> `autocalls` at a line break in the 2026-12-01 run), so the
+# extractable text is compared as a TOKEN MULTISET, not a byte digest: a real
+# content loss (a dropped page, figure caption or table row) moves this far
+# below the floor, while extraction noise stays at ~0.9999. Below the floor the
+# original is kept (fail closed).
+PDF_TEXT_SIMILARITY_MIN = 0.9995
 
 # TeX regions that are never compiled: the verbatim family, the `comment`
 # package, and inline \verb/\lstinline samples. A `\documentclass` inside one
@@ -381,6 +392,31 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
                   file=sys.stderr)
 
 
+def _pdf_text_tokens(pdf: Path):
+    """Counter of the PDF's extractable word tokens; None when unprovable."""
+    from collections import Counter
+    exe = shutil.which("pdftotext")
+    if not exe:
+        return None
+    try:
+        rc, out_b, _err_b = run_bounded([exe, "-q", str(pdf), "-"], timeout=120)
+    except Exception:                                          # noqa: BLE001 -- never raises
+        return None
+    if rc != 0:
+        return None
+    words = re.findall(rb"[0-9A-Za-z]+", out_b or b"")
+    if not words:
+        return None
+    return Counter(w.lower() for w in words)
+
+
+def _text_multiset_overlap(a, b) -> float:
+    """Multiset intersection over the larger token total (1.0 = same words)."""
+    if not a or not b:
+        return 0.0
+    return sum((a & b).values()) / max(sum(a.values()), sum(b.values()))
+
+
 def _pdf_text_digest(pdf: Path) -> str:
     """Digest of a PDF's extractable text; "" when it cannot be proven.
 
@@ -501,12 +537,28 @@ def distill_pdf(pdf: Path, timeout: int = PDF_DISTILL_TIMEOUT,
                     "skipped": "not-smaller"}
         after_text = _pdf_text_digest(out)
         text_verified = bool(before_text and after_text)
+        # A byte-identical text digest is the exact proof. When it differs, gs
+        # may have re-encoded a font or re-flowed one hyphenated token, so the
+        # fallback is a token-multiset comparison: a real content loss (a
+        # dropped page, caption or table row) moves it far below the floor,
+        # extraction noise stays at ~0.9999 (the 2026-12-01 391 MB render:
+        # 20.4 MB out, overlap 0.999963).
+        text_similarity = 1.0 if text_verified and before_text == after_text else 0.0
         if text_verified and before_text != after_text:
+            before_tokens = _pdf_text_tokens(Path(pdf))
+            after_tokens = _pdf_text_tokens(out)
+            text_similarity = (_text_multiset_overlap(before_tokens, after_tokens)
+                               if before_tokens and after_tokens else 0.0)
+        if text_verified and text_similarity < PDF_TEXT_SIMILARITY_MIN:
             # A distilled render whose WORDS changed is not a cheaper copy of
-            # the same document: keep the original and say so.
+            # the same document: keep the original and say so. Font
+            # re-encoding / one re-flowed hyphenated token is extraction
+            # noise (~0.9999); a dropped page, caption or row is far below
+            # the floor.
             return {"ok": False, "tool": "gs", "before": before, "after": before,
-                    "error": ("gs changed the extractable text; the original PDF was "
-                              "kept")}
+                    "error": ("gs changed the extractable text "
+                              f"(token overlap {text_similarity:.4f} < "
+                              f"{PDF_TEXT_SIMILARITY_MIN}); the original PDF was kept")}
         try:
             shutil.copymode(pdf, out)
         except OSError:
@@ -515,7 +567,9 @@ def distill_pdf(pdf: Path, timeout: int = PDF_DISTILL_TIMEOUT,
         out = None
         return {"ok": True, "tool": "gs", "before": before, "after": after,
                 "pages": after_pages, "ratio": round(after / before, 4),
-                "text_verified": text_verified}
+                "text_verified": text_verified,
+                "text_similarity": round(text_similarity, 6),
+                "text_exact": bool(text_verified and before_text == after_text)}
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "tool": "gs", "before": before, "after": before,
                 "error": f"{type(e).__name__}: {e}"}

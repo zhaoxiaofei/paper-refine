@@ -143,8 +143,12 @@ def test_stats_floor():
         "SeCNV 2022            none       21             0.032   0.64   [0.22, 0.91]",
     ]
     rows = fmt.stats_floor_rows(lines)
-    check("stats: n=9 p=0.030 below the 19-test floor is FMT-ST1",
-          any("n=9" in r["evidence"] and "0.0742" in r["evidence"] for r in rows))
+    # 2026-12-01: the old rule multiplied the attainable floor by the FAMILY
+    # size and treated the n=9 rows as the family's smallest p, so a valid
+    # 0.030 was reported as below a 0.0742 "floor". The row-level floor is the
+    # smallest RAW p for its n (2/2^9 = 0.0039); 0.030 is valid.
+    check("stats: n=9 p=0.030 is above the attainable 2/2^9 floor, not FMT-ST1",
+          rows == [], str(rows))
     check("stats: the rounded 1.81e-5 n=21 row is not flagged",
           not any("n=21" in r["evidence"] for r in rows))
 
@@ -184,8 +188,14 @@ def test_helm_family_parser():
         "SeCNV 2022 & none & 21 & 0.032 & 0.64 & [0.22, 0.91]",
     ]
     rows = fmt.stats_floor_rows(lines)
-    check("stats: LaTeX rows are parsed", bool(rows) and any(
-        "n=9" in r["evidence"] for r in rows))
+    # The n=9 rows print 0.030, above the attainable raw floor 2/2^9; the old
+    # family-multiplied floor wrongly flagged them (2026-12-01 correction).
+    check("stats: LaTeX rows are parsed and a valid n=9 p is not flagged",
+          rows == [], str(rows))
+    impossible = list(lines)
+    impossible[1] = "CHISEL 2021 & 10 & 9 & \\textbf{0.001} & 1.00 & [1.00, 1.00]"
+    check("stats: a LaTeX n=9 p below 2/2^9 IS flagged",
+          any("n=9" in r["evidence"] for r in fmt.stats_floor_rows(impossible)))
 
 
 def test_figure_labels():

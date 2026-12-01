@@ -446,10 +446,15 @@ def test_c082_stats_family_column() -> None:
     rows19 = [caption + "Method 19 9 0.030 1.00\n" * 5]
     rows10 = [caption + "Method 10 9 0.030 1.00\n" * 5]
     got = f.stats_floor_rows(rows19)
-    check("C082 a 19-test family is parsed and flagged", len(got) == 5,
-          f"{len(got)} row(s)")
+    # A valid n=9 p is NOT below the attainable floor 2/2^9: the family size no
+    # longer multiplies the row-level floor (2026-12-01 correction).
+    check("C082 a 19-test family is parsed and a valid n=9 p is not flagged",
+          got == [], f"{len(got)} row(s)")
+    bad = [caption + "Method 19 9 0.001 1.00\n" * 5]
+    check("C082 a p below 2/2^9 IS flagged",
+          len(f.stats_floor_rows(bad)) == 5)
     check("C082 the 10-column table keeps producing the same rows",
-          len(f.stats_floor_rows(rows10)) == 5)
+          len(f.stats_floor_rows(rows10)) == 0)
 
 
 # ---------------------------------------------------------------------------

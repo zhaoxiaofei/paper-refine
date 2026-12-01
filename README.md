@@ -304,8 +304,14 @@ action is one of:
 
 The orchestrator derives `MANUAL_TODO.csv` from that table in the package (four
 columns, same values) and publishes the sibling
-`final_clean_version.manual_todo.csv`; a prose-only manual item is not
-classified.
+`final_clean_version.manual_todo.csv`. The sibling mirrors the SAME classified
+rows (one row per item, de-duplicated by finding id) and adds the two columns an
+author needs to triage: `severity` (the FROZEN finding's rung -- `fatal`,
+`critical`, `major` or `minor`, never the agent's re-rating) and `scope` (the
+surface/kind of work: `reporting-summary-field`, `figure-redraw`,
+`bibliography-field`, `source-data-regeneration`, `manuscript-wording`,
+`manuscript-structure`, `git-history`, `author-confirmation`, `unknown`). A
+prose-only manual item is not classified.
 
 **What the submission actually carries is the package's own declaration.** Many
 packages ship the operator's `README*.md` stating the submitted set as a glob
@@ -1896,6 +1902,7 @@ The file name NAMES THE BASELINE the copy was compared against -- no
 | `<name>.tracking-original.ext` | vs the pre-conformed original (`non_revised/`, the copy `setup --source` made) |
 | `<name>.tracking-a1.ext` | vs the round base `a1` -- for round r > 1 that is the pinned champion of round r-1 (published as `round<r-1>_winner/`) |
 | `<name>.tracking-w<k>.ext` / `<name>.tracking-a<k>.ext` | vs the k-th rewritten / reviewed-and-revised candidate -- the base an integration run reworked (its own `self/` member) |
+| `<name>.tracking-a<k>r.ext` | a repaired candidate `a<k>r` vs its PRE-REPAIR package `a<k>` -- the bytes the bounded repair edited, so the repair delta itself is the comparison |
 | `<name>.tracking-winner<r>.ext` | vs the published winner of round r (a winner from round 2 on) |
 | `<name>.tracking-<token>.pdf` | the compiled marked-up PDF of a tracking `.tex` root, built from the rewired tracking sources (the clean PDF when the pair is byte-identical) |
 | `<name>.logging-<token>.ext` | the readable before/after log written instead when that comparison FAILED (never a file that only looks like tracked changes) |
@@ -1912,7 +1919,8 @@ fails) does the chain fall back to `python-redlines[docxodus]`, `docx-trackdiff`
 an operator-supplied `--redline-cmd`, and the built-in OOXML writer. `.tex`/
 `.bib` pairs go through `latexdiff --no-label`. A pair whose bytes are identical
 gets an unmarked copy, never a fake diff. The `redlines/` tree is still written
-(`run_redlines`: from-base / from-original / from-setup-source); the tracking
+(`run_redlines`: from-base / from-prerepair for a repaired candidate /
+from-original / from-setup-source); the tracking
 pass REUSES the redline it already produced for the same pair instead of driving
 Word twice (the reuse is gated on the pair's two content digests, so a redline of
 the same file name but of different bytes is never presented as this pair's
@@ -2684,7 +2692,7 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 | rewrite | 105 KB | 61 KB | 42% |
 | judge | 105 KB | 74 KB | 29% |
 | revision_audit | 42 KB | 20 KB | 53% |
-| revision_repair | 43 KB | 17 KB | 60% |
+| revision_repair | 43 KB | 17 KB | 59% |
 
 The profile is recorded at `setup` and frozen into the root (rule 11): a `medium` root's
 `pipeline_config.json` carries `execution_profile: medium`, and the parts directory that rendered
@@ -3966,7 +3974,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 328 suites (a few
+any failure. They are independent, so run them in parallel — 329 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash
