@@ -6700,6 +6700,18 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
             or row.get("verdict") or "").strip().lower()
         f = findings.get(fid) or {}
         fz = frozen.get(fid) or {}
+        _evidence = (row.get("evidence") or f.get("rationale")
+                      or f.get("evidence") or f.get("explanation")
+                      or fz.get("evidence"))
+        # The revision ledger's `rationale` is where a raw-data recomputation is
+        # recorded; carrying it into the author item preserves the evidence the
+        # author must confirm (the item keeps its normal CONFIRM/REJECT action).
+        _rationale = str(row.get("rationale") or "")
+        if (_rationale and re.search(r"\braw[_ -]?data\b|\bsource[_ -]?data\b",
+                                     _rationale, re.I)
+                and _rationale not in str(_evidence or "")):
+            _evidence = (f"{_evidence} Rationale: {_rationale}"
+                         if _evidence else _rationale)
         item = {"id": fid, "status": status,
                 "check": f.get("check") or row.get("check") or fz.get("check"),
                 "severity": (f.get("severity") or row.get("severity")
@@ -6707,9 +6719,7 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
                 "category": (f.get("category") if f.get("category") is not None
                              else fz.get("category")),
                 "location": f.get("location") or row.get("location") or fz.get("location"),
-                "evidence": (row.get("evidence") or f.get("rationale")
-                             or f.get("evidence") or f.get("explanation")
-                             or fz.get("evidence"))}
+                "evidence": _evidence}
         if status in OPEN_ITEM_STATUSES:
             info["items"].append(item)
         elif status == "discarded":

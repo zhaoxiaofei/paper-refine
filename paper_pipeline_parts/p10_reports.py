@@ -537,9 +537,9 @@ def submitted_filename_tokens(root: Path) -> dict:
     """{7-hex token: [submitted rel paths]} for the package's submitted set.
 
     The submitted set is the filename-prefix rule (`submit*` files); a legacy
-    package may still declare its set with a README glob. When one is
-    honoured; `.docx`/`.doc`/`.pdf` names are the files the journal receives. A
-    rebuilt derived PDF must carry the package token, but a read-only PDF the
+    package may still declare its set with a README glob. Any submitted file
+    type can ship, so every submitted name is scanned for the 7-hex token. A
+    rebuilt derived PDF must carry the package token, but a read-only file the
     revision did not regenerate keeps its source token -- the readiness row
     names both instead of pretending the set is uniformly named.
     """
@@ -559,7 +559,7 @@ def submitted_filename_tokens(root: Path) -> dict:
         return {}
     out = {}
     for p in sorted(_iter_tree_files(root)):
-        if not p.is_file() or p.suffix.lower() not in (".doc", ".docx", ".pdf"):
+        if not p.is_file():
             continue
         try:
             rel = p.relative_to(root).as_posix()
@@ -632,8 +632,6 @@ def carried_repair_items(ctx: Ctx, r, champion: str, frozen: dict = None) -> lis
         # `rid_revision_audit` is 1-based over revise arms: a2 -> j=1.
         j = int(str(champion)[1:]) - 1
     except (TypeError, ValueError):
-        return []
-    if j < 1:
         return []
     try:
         rn = int(r)
