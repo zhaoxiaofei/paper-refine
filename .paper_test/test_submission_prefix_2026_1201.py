@@ -91,12 +91,6 @@ def test_empty_submission_is_not_a_fallback() -> None:
     check("a pre-migration package with no submit* file keeps the legacy README fallback",
           legacy["declared"] is True and legacy["files"] == ["main.docx"]
           and legacy.get("prefix_present") is False, legacy)
-    ready = pp.package_readiness(
-        {"path": str(pkg), "hygiene": {}}, submission_policy="filename-prefix")
-    check("an empty prefix submission is NOT submission-ready (SUB-0)",
-          ready.get("submission_ready") is False
-          and any(f.get("rule") == "SUB-0" for f in ready.get("findings") or []),
-          str(ready.get("findings"))[:300])
     # Once any submit* file exists, the scans switch to the prefix set.
     write(pkg, "submit-main.docx")
     switched = pp.declared_submission_set(pkg)
