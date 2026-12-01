@@ -5995,6 +5995,19 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # publication that has already verified its digests.
     try:
         open_items = collect_open_review_items(ctx, final)
+        # RAW-DATA STATISTICS RECONCILIATION: the stored table is authoritative
+        # for CITATION, but a recomputation from the per-unit source can reveal
+        # a stale/wrong p-value. The result is an honest AUTHOR TODO item; the
+        # read-only raw_data table is never edited.
+        try:
+            _stats_items = stats_reconciliation_items(ctx, tmp)
+        except Exception as _stats_exc:                              # noqa: BLE001
+            _stats_items = []
+            print(f"[decide] WARNING: raw-data statistics reconciliation could not run "
+                  f"({type(_stats_exc).__name__}: {_stats_exc})")
+        if _stats_items:
+            open_items.setdefault("items", []).extend(_stats_items)
+            open_items["stats_reconciliation"] = _stats_items
         open_items["sibling"] = write_open_items_sibling(
             ctx, open_items,
             findings=review_finding_index(ctx, (final or {}).get("round")))
@@ -7002,6 +7015,12 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                                "the submission is EMPTY. Rename the intended documents (for "
                                "example `submit-main.docx`, `submit-supp.pdf`) and re-run; the "
                                "pipeline never renames a source file.")})
+    for _stat in ((final_clean or {}).get("open_items") or {}).get(
+            "stats_reconciliation") or []:
+        findings.append({
+            "rule": "STAT-1", "advisory": True,
+            "document": str(_stat.get("location") or ""),
+            "detail": str(_stat.get("evidence") or "")})
     _atc = _atc_mode(author_to_complete)
     for it in ((residuals or {}).get("items") or []):
         it = str(it)

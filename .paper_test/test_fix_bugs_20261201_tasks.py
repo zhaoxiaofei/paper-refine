@@ -217,8 +217,68 @@ def test_t05_table_s3_floor():
           len(fmt.stats_floor_rows(bad)) == 6, str(fmt.stats_floor_rows(bad))[:200])
 
 
+def test_t06_stats_reconciliation():
+    """A stored p-value that disagrees with a source-table recomputation is a TODO.
+
+    `raw_data/` stays authoritative for citation, but the pipeline re-derives
+    the caption's exact Wilcoxon + single-pooled-family Holm and reports a
+    mismatch to the authors instead of silently trusting the stored table.
+    """
+    root = scratch("t06_stats_")
+    raw = root / "raw_data"
+    (raw / "source_data").mkdir(parents=True)
+    header = "dataset\tmethod\tmax_cn\tpct_within\tfailed\n"
+    lines = [header]
+    for i in range(1, 10):
+        lines.append(f"d{i}\tginkgo|10\t10\t95\tFalse\n")
+        for tool in ("chisel", "scyn", "secnv", "flcna", "hmmcopy"):
+            lines.append(f"d{i}\t{tool}|10\t10\t80\tFalse\n")
+    (raw / "source_data" / "units.tsv").write_text("".join(lines), encoding="utf-8")
+    rows = "\n".join(
+        f"{tool.title()} 2021 & 10 & 9 & \\textbf{{0.030}} & 1.00 & [1.00, 1.00] \\\\"
+        for tool in ("chisel", "scyn", "secnv", "flcna", "hmmcopy"))
+    (raw / "stats.tex").write_text(
+        "\\caption{Pairwise comparison against the reference method (Ginkgo with per-segment CNs capped at 10): $p$ is the two-sided Wilcoxon signed-rank test, "
+        "Holm--Bonferroni-adjusted within the single pooled family.}\n"
+        "\\begin{tabular}{llrrrr}\n" + rows + "\n\\end{tabular}\n",
+        encoding="utf-8")
+    ctx = _Ctx(root)
+    items = pp.stats_reconciliation_items(ctx, root)
+    check("T06 a stored p that disagrees with the source-table recomputation is a TODO item",
+          len(items) == 1 and items[0]["status"] == "manual-required"
+          and items[0]["severity"] == "Major" and "chisel|10" in items[0]["evidence"]
+          and "stored p=0.03" in items[0]["evidence"], str(items)[:600])
+    check("T06 the item names the source table and the unedited raw_data",
+          "source_data/units.tsv" in items[0]["evidence"]
+          and "was not edited" in items[0]["evidence"], str(items[0]))
+    todo = root / "README-AUTHOR-TO-COMPLETE.md"
+    pp.write_published_handoff_readme(
+        root, {"items": list(items)}, target_path=todo)
+    todo_text = todo.read_text(encoding="utf-8") if todo.is_file() else ""
+    check("T06 the disagreement reaches the author TODO markdown",
+          "statistics recomputation" in todo_text
+          and "stored p=0.03" in todo_text and "T-001" in todo_text,
+          todo_text[:400])
+
+    # A stored value that MATCHES the recomputation is not a TODO item.
+    ok = scratch("t06_stats_ok_")
+    (ok / "raw_data" / "source_data").mkdir(parents=True)
+    (ok / "raw_data" / "source_data" / "units.tsv").write_text("".join(lines), encoding="utf-8")
+    ok_rows = "\n".join(
+        f"{tool.title()} 2021 & 10 & 9 & \\textbf{{0.0195}} & 1.00 & [1.00, 1.00] \\\\"
+        for tool in ("chisel", "scyn", "secnv", "flcna", "hmmcopy"))
+    (ok / "raw_data" / "stats.tex").write_text(
+        "\\caption{Pairwise comparison against the reference method (Ginkgo with per-segment CNs capped at 10): $p$ is the two-sided Wilcoxon signed-rank test, "
+        "Holm--Bonferroni-adjusted within the single pooled family.}\n"
+        "\\begin{tabular}{llrrrr}\n" + ok_rows + "\n\\end{tabular}\n",
+        encoding="utf-8")
+    check("T06 an agreeing stored p is not reported",
+          pp.stats_reconciliation_items(_Ctx(ok), ok) == [], "")
+
+
 def main() -> int:
     test_t01_nested_removed()
+    test_t06_stats_reconciliation()
     test_t02_guideline_overrides()
     test_t03_delivered_csv_columns_all_modes()
     test_t04_pdf_regeneration()

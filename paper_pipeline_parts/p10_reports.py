@@ -5,6 +5,11 @@
 # the single-file source.
 from __future__ import annotations
 
+import csv
+import io
+import re
+import statistics
+
 # =====================================================================
 # REPORTS / STATUS
 # =====================================================================
@@ -751,3 +756,317 @@ def open_items_text(open_items: dict, limit: int = None) -> str:
         if it.get("evidence"):
             L.append(f"  *Evidence*: {it['evidence']}")
     return "\n".join(L) + ("\n" if L else "")
+
+
+# ---------------------------------------------------------------------
+# RAW-DATA STATISTICS RECONCILIATION (2026-12-01)
+#
+# `raw_data/` is authoritative, but a table STORED there can still be stale or
+# computed with a different family/test. For a table whose caption states a
+# two-sided Wilcoxon signed-rank test and a single pooled Holm family, the
+# pipeline re-derives the p-values from the per-unit source table and reports
+# any row whose stored p disagrees. The result is an AUTHOR TODO item, never an
+# edit of the read-only table: the authors must verify the analysis code.
+# ---------------------------------------------------------------------
+STATS_RECONCILIATION_ID = "STAT-1"
+
+
+def _stats_number(token):
+    """A p-value cell as a float (`\\textbf{0.030}`, `$1.81\\times10^{-5}$`)."""
+    text = str(token or "").strip()
+    text = re.sub(r"\\textbf\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}", r"\1", text)
+    text = text.replace("$", "").replace("\\!", "").strip()
+    value = scientific_cell_value(text)
+    if value is not None:
+        return value
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _stats_midranks(values):
+    order = sorted(range(len(values)), key=lambda i: abs(values[i]))
+    ranks = [0.0] * len(values)
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and abs(values[order[j + 1]]) == abs(values[order[i]]):
+            j += 1
+        avg = (i + 1 + j + 1) / 2.0
+        for k in range(i, j + 1):
+            ranks[order[k]] = avg
+        i = j + 1
+    return ranks
+
+
+def _stats_wilcoxon_p(diffs):
+    """Exact two-sided Wilcoxon signed-rank p (mid-ranks, sign-flip null)."""
+    diffs = [float(x) for x in diffs if x != 0]
+    n = len(diffs)
+    if n < 5 or n > 24:
+        # A tiny sample is not testable; a huge one is beyond the exact DP and
+        # is skipped rather than approximated (a false precision claim).
+        return None
+    ranks = _stats_midranks(diffs)
+    doubled = [int(round(r * 2)) for r in ranks]
+    # DP over the doubled rank sum: counts of sign assignments.
+    dp = {0: 1}
+    for r in doubled:
+        nxt = dict(dp)
+        for total, count in dp.items():
+            nxt[total + r] = nxt.get(total + r, 0) + count
+        dp = nxt
+    observed = sum(r for r, d in zip(doubled, diffs) if d > 0)
+    denom = 2 ** n
+    ge = sum(count for total, count in dp.items() if total >= observed)
+    le = sum(count for total, count in dp.items() if total <= observed)
+    return min(1.0, 2.0 * min(ge, le) / denom)
+
+
+def _stats_holm(pvalues):
+    """Holm-adjusted p-values in the input order (capped at 1)."""
+    order = sorted((p, i) for i, p in enumerate(pvalues))
+    m = len(order)
+    out = [0.0] * m
+    previous = 0.0
+    for rank, (p, i) in enumerate(order):
+        adjusted = min(1.0, (m - rank) * p)
+        previous = max(previous, adjusted)
+        out[i] = previous
+    return out
+
+
+def _stats_method_key(label):
+    """The caller token: `CHISEL 2021` / `chisel|10` -> `chisel`."""
+    text = re.sub(r"\b(?:19|20)\d{2}\b", "", str(label or "")).strip().lower()
+    return (re.split(r"[\s|/]+", text) or [""])[0]
+
+
+def _stats_cap(value):
+    """Canonical cap spelling: `10.0` -> `10`, `none`/empty/`inf` -> `inf`."""
+    cap = str(value or "").strip().lower()
+    if cap in ("", "inf", "none", "uncapped"):
+        return "inf"
+    try:
+        return str(int(float(cap)))
+    except (TypeError, ValueError):
+        return cap
+
+
+def _stats_caption_reference(caption: str):
+    """(tool, cap) from `reference method (Ginkgo ... capped at 10)`, or None."""
+    m = re.search(r"reference\s+method\s*\(([^)]*)\)", caption or "", re.I)
+    if not m:
+        return None
+    phrase = m.group(1).lower()
+    tool = _stats_method_key(phrase)
+    if not tool:
+        return None
+    cap = "10" if re.search(r"\bcapped\s+at\s+10\b", phrase) else "inf"
+    return tool, cap
+
+
+def _stats_tex_rows(text: str) -> list:
+    """Rows `(tool, cap, n, stored_p)` of a pairwise Wilcoxon/Holm .tex table."""
+    rows = []
+    for line in str(text or "").splitlines():
+        if "&" not in line:
+            continue
+        cells = [c.strip() for c in line.strip().rstrip("\\").split("&")]
+        if len(cells) < 4:
+            continue
+        capability = cells[1].strip().lower()
+        if capability not in ("10", "none"):
+            continue
+        try:
+            n = int(re.sub(r"[^0-9]", "", cells[2]) or 0)
+        except ValueError:
+            continue
+        p = _stats_number(cells[3])
+        if p is None or n < 5:
+            continue
+        tool = _stats_method_key(cells[0])
+        if not tool:
+            continue
+        rows.append((tool, "inf" if capability == "none" else "10", n, p))
+    return rows
+
+
+def _stats_source_table(raw_root: Path, stats_rows: list):
+    """(path, unit_column, metric_column, values) for a matching per-unit TSV."""
+    wanted = {f"{tool}|{cap}" for tool, cap, _n, _p in stats_rows}
+    best = None
+    for path in sorted(raw_root.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in (".tsv", ".csv"):
+            continue
+        try:
+            text = read_text_bounded(path, limit=16 * 1024 * 1024)
+        except OSError:
+            continue
+        if not text or "\t" not in text.splitlines()[0] and "," not in text.splitlines()[0]:
+            continue
+        reader = csv.DictReader(io.StringIO(text),
+                                delimiter="\t" if "\t" in text.splitlines()[0] else ",")
+        fields = [str(f) for f in (reader.fieldnames or [])]
+        low = {f.lower(): f for f in fields}
+        method_field = next((low[k] for k in ("method", "tool", "caller") if k in low), None)
+        unit_field = next((low[k] for k in ("dataset", "sample", "donor", "unit",
+                                            "patient", "cell_line", "material")
+                           if k in low), None)
+        if not method_field or not unit_field:
+            continue
+        data_rows = list(reader)
+        numeric = []
+        for field in fields:
+            if field in (method_field, unit_field):
+                continue
+            vals = []
+            ok = True
+            for row in data_rows:
+                raw = str(row.get(field) or "").strip()
+                if not raw:
+                    continue
+                try:
+                    vals.append(float(raw))
+                except ValueError:
+                    ok = False
+                    break
+            if ok and len(vals) >= 5:
+                numeric.append(field)
+        if not numeric:
+            continue
+        metric_field = next((f for f in numeric
+                             if re.search(r"pct|percent|accuracy|score|median", f, re.I)),
+                            None)
+        if metric_field is None:
+            continue
+        # The table's method labels must resolve in this source, or it is not
+        # the producer of that stats table.
+        available = set()
+        for row in data_rows:
+            tool = _stats_method_key(row.get(method_field))
+            cap = _stats_cap(row.get("max_cn") or row.get("cn_cap"))
+            if tool:
+                available.add(f"{tool}|{cap}")
+        score = len(wanted & available)
+        if "pooled" in path.name.lower():
+            # The caption says "all panels pooled": prefer the pooled per-unit
+            # table over a per-panel sibling with the same method labels.
+            score += 5
+        if score < 2:
+            continue
+        if best is None or score > best[0]:
+            best = (score, path, unit_field, metric_field)
+    if best is None:
+        return None
+    _, path, unit_field, metric_field = best
+    return path, unit_field, metric_field
+
+
+def stats_reconciliation_items(ctx, package_root=None) -> list:
+    """AUTHOR TODO rows for stored stats tables that disagree with raw data.
+
+    Conservative: it only runs for a table whose caption says a two-sided
+    Wilcoxon signed-rank test with a single pooled Holm family, and only when a
+    per-unit source table with the same method labels is carried beside it. A
+    mismatch is a WARNING to the authors, never an edit: `raw_data/` stays
+    byte-identical, and the champion/manuscript is not changed.
+    """
+    root = Path(package_root) if package_root is not None else getattr(ctx, "pristine", None)
+    if root is None:
+        return []
+    raw_root = root / "raw_data" if (root / "raw_data").is_dir() else root
+    if not raw_root.is_dir():
+        return []
+    items = []
+    index = 0
+    for stats_path in sorted(raw_root.rglob("*.tex")):
+        try:
+            text = read_text_bounded(stats_path, limit=4 * 1024 * 1024) or ""
+        except OSError:
+            continue
+        low = text.lower()
+        if not ("wilcoxon" in low and "holm" in low and "single pooled family" in low):
+            continue
+        caption_match = re.search(r"\\caption(?:of\{[^}]*\})?\{?(.*?)\n", text, re.S)
+        caption = caption_match.group(1) if caption_match else text
+        reference = _stats_caption_reference(caption)
+        if reference is None:
+            continue
+        rows = _stats_tex_rows(text)
+        if len(rows) < 5:
+            continue
+        source = _stats_source_table(raw_root, rows)
+        if source is None:
+            continue
+        source_path, unit_field, metric_field = source
+        try:
+            source_text = read_text_bounded(source_path, limit=32 * 1024 * 1024) or ""
+            reader = csv.DictReader(
+                io.StringIO(source_text),
+                delimiter="\t" if "\t" in source_text.splitlines()[0] else ",")
+            grouped = {}
+            for row in reader:
+                if str(row.get("failed") or "").strip().lower() in ("true", "1", "yes"):
+                    continue
+                try:
+                    value = float(str(row.get(metric_field) or "").strip())
+                except (TypeError, ValueError):
+                    continue
+                unit = str(row.get(unit_field) or "").strip()
+                method = _stats_method_key(row.get("method") or row.get("tool")
+                                           or row.get("caller"))
+                cap = _stats_cap(row.get("max_cn") or row.get("cn_cap"))
+                if unit and method:
+                    grouped.setdefault((method, cap), {}).setdefault(unit, []).append(value)
+        except (OSError, UnicodeError):
+            continue
+        ref_key = reference
+        ref_units = grouped.get(ref_key) or {}
+        if not ref_units:
+            continue
+        units = sorted({u for _k, vals in grouped.items() for u in vals})
+        recomputed = []
+        for tool, cap, n, stored in rows:
+            method_units = grouped.get((tool, cap)) or {}
+            diffs = []
+            for unit in units:
+                if unit in ref_units and unit in method_units:
+                    diffs.append(statistics.median(ref_units[unit])
+                                 - statistics.median(method_units[unit]))
+            p = _stats_wilcoxon_p(diffs) if len(diffs) >= 5 else None
+            recomputed.append((tool, cap, len(diffs), stored, p))
+        raw_ps = [x[4] for x in recomputed if x[4] is not None]
+        if len(raw_ps) < 5:
+            continue
+        adjusted_iter = iter(_stats_holm(raw_ps))
+        mismatches = []
+        for tool, cap, n, stored, raw_p in recomputed:
+            if raw_p is None:
+                continue
+            adjusted = next(adjusted_iter)
+            tolerance = max(0.0005, abs(stored) * 0.02)
+            if abs(stored - adjusted) > tolerance:
+                mismatches.append((f"{tool}|{cap}", n, stored, adjusted))
+        if not mismatches:
+            continue
+        index += 1
+        first = mismatches[0]
+        items.append({
+            "id": f"{STATS_RECONCILIATION_ID}-{index}",
+            "status": "manual-required",
+            "check": "statistics recomputation",
+            "severity": "Major",
+            "location": stats_path.relative_to(raw_root).as_posix(),
+            "evidence": (
+                f"{len(mismatches)} of {len(rows)} stored p-value(s) disagree with a "
+                f"recomputation from `{source_path.relative_to(raw_root).as_posix()}` "
+                f"using the caption's two-sided Wilcoxon signed-rank test and a single "
+                f"pooled Holm family of {len(rows)}. First: {first[0]} (n={first[1]}) "
+                f"stored p={first[2]:g}, recomputed p={first[3]:g}. The stored table "
+                f"may use a different multiplicity family or tie handling; the authors "
+                f"must verify the statistics code before citing these p-values. "
+                f"`raw_data/` was not edited."),
+        })
+    return items

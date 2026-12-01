@@ -36,10 +36,15 @@ author-owned fact, or a deliberate policy decision left to the operator.
   directives suppress or downgrade gated findings; malformed lines are recorded, never
   silently dropped.
 
-## Resolved by the raw-data hierarchy: Table S3
+## Table S3: the author must verify the stored statistics table
 
-The `raw_data` producer is authoritative, so the five n=9 Table S3 rows are **correct
-as printed (0.027)** and need no author action:
+The manuscript's 0.027 value is the one a recomputation from the per-unit source gives,
+but the **stored statistics table** in `raw_data/` still prints 0.030/0.032. The pipeline
+now recomputes the caption's two-sided Wilcoxon + single-pooled-family Holm and reports
+the disagreement as an author TODO item (T-020), because the stored table may have been
+generated with a different multiplicity family or tie handling. The manuscript value is
+not changed by the pipeline; the authors must verify their statistics code and regenerate
+the stored table. For reference:
 
 - Recomputing from `raw_data/source_data/Fig3_ploidy_pooled_units.tsv` (per-sample
   medians, reference = Ginkgo CapAt10) with a tie-aware exact two-sided Wilcoxon and
@@ -76,6 +81,8 @@ as printed (0.027)** and need no author action:
 | T-018 | minor | author-confirmation | MANUALLY DO/DO_NOT correct without any LLMs-recommended corrections | External checkers that encode the OLD FMT-ST1 (family x 2/2^n floor) or the old PKG-18 dataset-grid arithmetic must be updated to the per-row floor and unit-level producer rules; the pipeline intentionally contradicts the old expectations. |
 
 | T-019 | critical | author-confirmation | MANUALLY DO/DO_NOT correct without any LLMs-recommended corrections | Rename the intended submission files in the `--source` package so their names start with `submit` (e.g. `submit-main.docx`, `submit-supp.pdf`). Under the new filename-prefix policy only `submit*` files are submitted; every other file is carried but not submitted, and `journal_submission/` refuses an empty set. The pipeline never renames a source file. |
+
+| T-020 | major | source-data-regeneration | MANUALLY DO/DO_NOT correct with LLMs-recommended corrections provided | Verify and regenerate `raw_data/bench-results-26-07-15-updated.ploidy-plots.pooled.stats.pairwise.tex`: it stores CHISEL/SCYN/scAbsolute-none p=0.030/0.032, but a recomputation from `raw_data/source_data/Fig3_ploidy_pooled_units.tsv` under the caption's two-sided Wilcoxon + single-pooled-family Holm gives 0.0273 (and several other rows disagree). Confirm the multiplicity family/tie handling in the authors' statistics code and regenerate the stored table; the manuscript's 0.027 is the recomputed value and was not changed. |
 
 ## Stale run root status (reported, not modified)
 
