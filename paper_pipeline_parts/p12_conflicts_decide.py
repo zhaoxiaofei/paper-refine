@@ -535,7 +535,8 @@ def declared_submission_set(root: Path) -> dict:
         return prefix
     legacy = legacy_declared_submission_set(root)
     # A prefix-named file that is ONLY in an evidence/bookkeeping area does not
-    # blind the scans; the assembly still refuses the empty submission.
+    # blind the scans: the submission is empty, and readiness reports that
+    # separately (`SUB-0`). The assembly still refuses it.
     legacy["prefix_present"] = bool(prefix.get("prefix_present"))
     legacy["prefix"] = SUBMISSION_FILE_PREFIX
     legacy["policy"] = legacy.get("policy") or "legacy-readme-fallback"
@@ -6965,7 +6966,7 @@ def _handoff_readme_items(final_clean: dict) -> dict:
 
 def package_readiness(final_clean: dict, residuals: dict = None,
                       author_to_complete: str = DEFAULT_AUTHOR_TO_COMPLETE,
-                      lengths: dict = None) -> dict:
+                      lengths: dict = None, submission_policy: str = None) -> dict:
     """The published package's own findings, as a readiness verdict.
 
     Certification answers "did the pipeline's process hold?"; readiness
@@ -6999,6 +7000,18 @@ def package_readiness(final_clean: dict, residuals: dict = None,
             "rule": "PUB-1", "document": "",
             "detail": (f"no final_clean_version package was published ({_skip_reason}); "
                        f"there is no package to assess for submission readiness")})
+    elif submission_policy == "filename-prefix":
+        _pkg_path = str((final_clean or {}).get("path") or "").strip()
+        if _pkg_path and Path(_pkg_path).is_dir():
+            _prefix = prefix_submission_set(Path(_pkg_path))
+            if not _prefix.get("files"):
+                findings.append({
+                    "rule": "SUB-0", "document": "",
+                    "detail": ("the filename-prefix submission policy submits only file names "
+                               "starting with `submit`, and the published package carries none: "
+                               "the submission is EMPTY. Rename the intended documents (for "
+                               "example `submit-main.docx`, `submit-supp.pdf`) and re-run; the "
+                               "pipeline never renames a source file.")})
     _atc = _atc_mode(author_to_complete)
     for it in ((residuals or {}).get("items") or []):
         it = str(it)
@@ -9381,7 +9394,9 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     readiness = package_readiness(
         final_clean, residuals=residuals,
         author_to_complete=author_to_complete_mode_of(ctx),
-        lengths=published_lengths)
+        lengths=published_lengths,
+        submission_policy=(str(ctx.cfg.get("submission_policy"))
+                          if ctx.cfg.get("submission_policy") else None))
     readiness = apply_guideline_to_readiness(ctx, readiness)
     gate_problems.extend(readiness_gate_problems(readiness,
                                                  bool(getattr(args, "require_ready", False))))
