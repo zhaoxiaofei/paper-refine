@@ -355,7 +355,7 @@ def test_package_scan_false_results() -> None:
 
 
 def test_declared_submission_set() -> None:
-    print("\n== C20: submitted-set declarations ==")
+    print("\n== C20: the submitted set is the `submit*` prefix ==")
     root = scratch("serial_c20_")
     (root / "README.md").write_text(
         "Only files matching `ms-*.docx` will be submitted. "
@@ -368,30 +368,35 @@ def test_declared_submission_set() -> None:
     )
     write_docx(root / "ms-1.docx", ["m"])
     write_docx(root / "paper-1.docx", ["p"])
+    write_docx(root / "submit-ms-1.docx", ["sm"])
+    write_docx(root / "submit-paper-1.docx", ["sp"])
     (root / "fig-1.png").write_bytes(b"x")
     (root / "debug.log").write_text("log", encoding="utf-8")
     declared = pp.declared_submission_set(root)
     files = set(declared.get("files") or [])
-    check("C20 every submission declaration contributes, and unrelated globs do not",
-          files == {"ms-1.docx", "paper-1.docx"}, json.dumps(declared)[:700])
+    check("C20 only the `submit*` files are submitted; the README globs are ignored",
+          files == {"submit-ms-1.docx", "submit-paper-1.docx"}
+          and declared.get("readme") is None, json.dumps(declared)[:700])
     after = scratch("serial_c20_after_")
     write_docx(after / "paper-1.docx", ["p"])
+    write_docx(after / "submit-paper-1.docx", ["sp"])
     (after / "README.md").write_text(
         "The following files will be submitted: `paper-*.docx`.\n",
         encoding="utf-8")
     declared_after = pp.declared_submission_set(after)
-    check("C20 a glob after the declaration hint is parsed",
+    check("C20 the README hint does not change the prefix set",
           declared_after.get("declared") is True
-          and declared_after.get("files") == ["paper-1.docx"],
+          and declared_after.get("files") == ["submit-paper-1.docx"],
           json.dumps(declared_after)[:500])
     unparsed = scratch("serial_c20_unparsed_")
     write_docx(unparsed / "paper-1.docx", ["p"])
     (unparsed / "README.md").write_text(
         "Only paper-1.docx will be submitted.\n", encoding="utf-8")
     unparsed_decl = pp.declared_submission_set(unparsed)
-    check("C20 an unparseable declaration is named instead of silently ignored",
+    empty = pp.prefix_submission_set(unparsed)
+    check("C20 an empty prefix set is named instead of silently ignored",
           unparsed_decl.get("declared") is False
-          and "no parseable pattern" in str(unparsed_decl.get("ignored_reason")),
+          and empty.get("files") == [] and "EMPTY" in str(empty.get("ignored_reason")),
           json.dumps(unparsed_decl)[:400])
 
 

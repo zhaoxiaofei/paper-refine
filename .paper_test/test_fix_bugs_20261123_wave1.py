@@ -621,8 +621,7 @@ def t_f24():
 
 def t_f25():
     truthy(pipe._extglob_to_regex("[0-9].docx") is not None)
-    src = (WS / "paper_pipeline_parts/p12_conflicts_decide.py").read_text()
-    truthy('or "[" in token' in src)
+    truthy(pipe._extglob_to_regex("[0-9].docx").match("1.docx") is not None)
 
 
 def t_f27():

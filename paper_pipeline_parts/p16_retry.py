@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 16/28 of the pipeline -- executed by the
+# Part 16/29 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -202,9 +202,7 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
             archived = ctx.reports_dir / "write_quality" / f"{rid}.json"
             write_json_atomic(archived, quality)
             rec["write_quality_pruned"] = quality.get("artifact_digest")
-        elif (rec and rec.get("kind") == "revise"
-              and (revision_chain_of(ctx) == "linear"
-                   or not revision_chain_enabled(ctx))):
+        elif rec and rec.get("kind") == "revise":
             # The linear arm has no generic write_quality record: its independent
             # check is the chain's verification run. Archive that verdict so a
             # later decide can replay the pruning without a missing artifact.
@@ -218,19 +216,18 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
             # the terminal audit here before the archive can stand in for the
             # removed bytes.
             _audits_ok = True
-            if revision_chain_of(ctx) == "linear":
-                for v in round_repaired_ids(_m, _n):
-                    _match = re.match(r"a(\d+)r\b", str(v))
-                    _j = int(_match.group(1)) - 1 if _match else 0
-                    if (ctx.run(rid_revision_audit(rnd, _j)) or {}).get(
-                            "status") != "done":
-                        _audits_ok = False
-                        break
+            for v in round_repaired_ids(_m, _n):
+                _match = re.match(r"a(\d+)r\b", str(v))
+                _j = int(_match.group(1)) - 1 if _match else 0
+                if (ctx.run(rid_revision_audit(rnd, _j)) or {}).get(
+                        "status") != "done":
+                    _audits_ok = False
+                    break
             if _audits_ok and not required_writer_problem(ctx, rec):
                 archived = ctx.reports_dir / "write_quality" / f"{rid}.json"
                 write_json_atomic(archived, {
                     "status": "done", "role": "revise", "linear_chain": chain,
-                    "audit_status": "done" if revision_chain_of(ctx) == "linear" else "",
+                    "audit_status": "done",
                     "artifact_digest": rec.get("corpus_digest")})
                 rec["write_quality_pruned"] = rec.get("corpus_digest")
         if rmtree_force(sb, ignore_errors=True):

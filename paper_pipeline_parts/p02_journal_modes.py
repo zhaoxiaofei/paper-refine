@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 02/28 of the pipeline -- executed by the
+# Part 02/29 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -351,16 +351,17 @@ def submit_code_value(raw, strict: bool = True) -> bool:
 
 
 def submit_code_of(ctx=None) -> bool:
-    """Whether the analysis-code area is part of the submission.
+    """Whether the analysis-code area is part of the submission (always False).
 
-    `submit_code` is recorded at setup (`on`/`off`) and flipped on an existing
-    root with `set-submit-code`. A root without the key -- every root created
-    before this policy existed -- behaves as `off`: `code/` is revision content
-    whose files a stage may revise and the judges evaluate, but the submission
-    copy strips it, and a to-be-submitted file may not refer into it.
+    The filename-prefix submission policy is the ONE rule: only a file whose
+    NAME starts with `submit` is submitted. `code/` is not submission content,
+    so `submit_code` is a LEGACY recorded preference with no effect -- even
+    `submit_code: on` cannot make `code/analysis.py` (no prefix) ship. The value
+    is still validated, so a typo raises instead of silently stripping.
     """
     raw = ((getattr(ctx, "cfg", None) if ctx is not None else None) or {}).get("submit_code")
-    return submit_code_value(raw)
+    submit_code_value(raw)          # validate; the result no longer selects a mode
+    return False
 
 
 def submission_not_carried_areas(ctx) -> list:
@@ -1212,7 +1213,12 @@ BOOKKEEPING_FILES = ("changelog.md", "manual_steps.md", "manual_todo.csv", "revi
                      # the champion pin or the content fingerprint -- a stray
                      # bookkeeping file would otherwise date a package or make
                      # two copies of the same content look different.
-                     "_pipeline_done.json", "scores.json")
+                     "_pipeline_done.json", "scores.json",
+                     # The manual-override DATA file (top level of the source /
+                     # non_revised). It is pipeline instruction, never
+                     # manuscript content: it must not reach a judge view, a
+                     # pin, a winner or a published package.
+                     "paper-refine-guideline.md")
 
 # Bookkeeping the pipeline (or the skills it drives) mandates inside the
 # submission directory. The agent that writes a version also writes these files,
@@ -2973,7 +2979,12 @@ def is_review_audit_kind(kind) -> bool:
     return str(kind) in REVIEW_AUDIT_KINDS
 
 
-REVISION_CHAIN_MODES = ("linear", "nested")
+# The post-revise chain has ONE shape: three separate runs (revision_audit,
+# revision_repair, repair_verify). The old in-place `nested` escape was removed:
+# it shared the revise attempt's sandbox and budget, so its audit/repair were
+# not independent runs and the repaired bytes could not form a second `a{k}r`
+# candidate. Any other configured value is refused at startup.
+REVISION_CHAIN_MODES = ("linear",)
 DEFAULT_REVISION_CHAIN = "linear"
 
 
@@ -2990,19 +3001,22 @@ def revision_chain_enabled(ctx) -> bool:
 
 
 def revision_chain_of(ctx) -> str:
-    """Where the post-revise chain runs.
+    """Where the post-revise chain runs: always the linear chain.
 
-    `linear` (the default): `revision_audit`, `revision_repair` and
-    `repair_verify` are RUNS of their own, each with a sandbox and its own
-    retry, and the repaired package is a second candidate (`a{k}r`).
-    `nested` keeps the previous behaviour (the chain runs inside the revise
-    attempt and replaces `revised/`) as a diagnostic escape.
+    `linear` is the ONLY supported shape: `revision_audit`, `revision_repair`
+    and `repair_verify` are RUNS of their own, each with a sandbox and its own
+    retry, and the repaired package is a second candidate (`a{k}r`). The old
+    `nested` mode (the chain ran inside the revise attempt and replaced
+    `revised/`) was removed; a config that still records it is refused rather
+    than silently treated as linear.
     """
     v = str((getattr(ctx, "cfg", None) or {}).get("revision_chain",
                                                    DEFAULT_REVISION_CHAIN) or "").strip().lower()
     if v and v not in REVISION_CHAIN_MODES:
         die(f"pipeline_config.json records revision_chain {v!r}, which is not one of "
-            f"{', '.join(REVISION_CHAIN_MODES)}.")
+            f"{', '.join(REVISION_CHAIN_MODES)}. The non-linear `nested` repair "
+            f"chain was removed; re-create this root with "
+            f"`revision_chain: linear` or run `setup` again.")
     return v or DEFAULT_REVISION_CHAIN
 
 
@@ -7379,9 +7393,13 @@ def derived_outputs_rule(profile=None) -> str:
     editable SOURCES: the orchestrator strips every derived output whose source is in the package
     -- the build by-products themselves, a compiled ".bbl" beside its ".bib", and a compiled PDF
     beside the ".docx"/".doc"/".tex"/".ltx" it was rendered from -- so compile or render the
-    source yourself if you want a PDF. A derived file with no source in the package is kept (with
-    no ".bib" shipped, a ".bbl" is the only copy of the reference list). Their absence is never a
-    defect and their content is never evidence about how or when a package was made.
+    source yourself if you want a PDF. The same rule covers a PDF the orchestrator OMITTED from
+    the view because its identifying metadata could not be blanked: its editable source is still
+    present, so REGENERATE (render) that PDF yourself before scoring. Never score the absence of
+    a compiled PDF, and never infer anything from the file set. A derived file with no source in
+    the package is kept (with no ".bib" shipped, a ".bbl" is the only copy of the reference
+    list). Their absence is never a defect and their content is never evidence about how or when
+    a package was made.
   * A build by-product that no longer matches its source (a .aux/.bbl still naming the pre-rename
     file, a .log from an earlier build) is a packaging note: report it in your reason, never score
     it as a correctness/preservation/completeness/consistency defect, and never let it decide a

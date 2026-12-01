@@ -279,7 +279,7 @@ def test_submission_tripwire_message():
     root.mkdir()
     target = tmp / "src"
     (target / "code").mkdir(parents=True)
-    (target / "manuscript.txt").write_text("Methods\n", encoding="utf-8")
+    (target / "submit-manuscript.txt").write_text("Methods\n", encoding="utf-8")
     (target / "code" / "analysis.py").write_text("print(1)\n", encoding="utf-8")
     ctx = types.SimpleNamespace(root=root, cfg={}, state={}, rounds_count=lambda: 0)
     real = nb.rmtree_force

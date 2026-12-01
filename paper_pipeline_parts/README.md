@@ -37,6 +37,7 @@ it executes is a real Python file (each carries
 | `p25_write_quality.py` | mandatory independent audits, bounded repairs and exact-byte acceptance for response, conformity and venue-profile authors; final revision verification |
 | `p26_recovery.py` | shared five-tier diagnostic severity, recovery records and `--fail-tier`; writes `<resolved --root>/RECOVERY.md` and the incremental `.recovery/` journal (engine: `agent-common/agent_common/recovery.py`) |
 | `p27_late_checks.py` | sandbox self-check implementation and PKG-1 internal-artifact checks |
+| `p28_guideline.py` | `PAPER-REFINE-GUIDELINE.md` (source root) manual overrides (`ignore:`/`tolerate:`), the readiness gate and the final-clean open-item helpers (split out to keep `p04`/`p12` under 10,000 lines) |
 
 `ranking.py` and `decision_report.py` are **not** executed parts: the loader
 imports them on demand with `_load_pipeline_module` (`p02_journal_modes.py`

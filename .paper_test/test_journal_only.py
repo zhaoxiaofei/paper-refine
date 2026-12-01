@@ -58,7 +58,7 @@ def build_source(root: Path) -> Path:
     src = root / "src"
     (src / "raw_data").mkdir(parents=True)
     (src / "human_review_feedback").mkdir(parents=True)
-    (src / "manuscript.txt").write_text(
+    (src / "submit-manuscript.txt").write_text(
         "Abstract\nWe used scRNA-seq to profile the cells.\n\n"
         "Introduction\nscRNA-seq was performed once and the claims follow.\n", encoding="utf-8")
     (src / "human_review_feedback" / "reviewer_comments.txt").write_text(
@@ -160,7 +160,7 @@ def test_only_in_transfer_mode():
     r = run_root(root)
     check("a plain run finishes the chain and assembles the package",
           r.returncode == 0 and (root / "journal_submission").is_dir()
-          and (root / "journal_submission" / "manuscript.txt").is_file(),
+          and (root / "journal_submission" / "submit-manuscript.txt").is_file(),
           f"rc={r.returncode} {(r.stdout + r.stderr)[-220:]!r}")
 
 

@@ -226,13 +226,13 @@ def test_publication() -> None:
     pkg = root / "pkg"
     (pkg / "figures").mkdir(parents=True)
     write(pkg / "README.md", "Only `manuscript-*.md` will be submitted.\n")
-    write(pkg / "manuscript-1.md", "# Results\n\nSee figures/fig1.png for the effect.\n")
+    write(pkg / "submit-manuscript-1.md", "# Results\n\nSee figures/fig1.png for the effect.\n")
     (pkg / "figures" / "fig1.png").write_bytes(b"png")
     dst = pp.publish_journal_submission(ctx_for(root), pkg, "test")
     rec = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
     check("F180 the shipped document no longer names the excluded figure",
-          "fig1.png" not in (dst / "manuscript-1.md").read_text(encoding="utf-8"),
-          (dst / "manuscript-1.md").read_text(encoding="utf-8"))
+          "fig1.png" not in (dst / "submit-manuscript-1.md").read_text(encoding="utf-8"),
+          (dst / "submit-manuscript-1.md").read_text(encoding="utf-8"))
     check("F180 the removal is recorded as a PKG-2 removal, not PKG-3",
           rec.get("removed_dangling_references")
           and not rec.get("unresolvable_references"), str(rec.get("unresolvable_references")))
@@ -241,7 +241,7 @@ def test_publication() -> None:
     outside = scratch("f181out")
     pkg = root / "pkg"
     pkg.mkdir()
-    write(pkg / "main.md", "# Main\n\nText.\n")
+    write(pkg / "submit-main.md", "# Main\n\nText.\n")
     write(outside / "RESPONSE_TO_REVIEWERS.md", "# Response\n\nsecret\n")
     write(outside / "response_map.json", '{"rows": []}')
     sb = root / "runs" / "r1_response"
@@ -268,7 +268,7 @@ def test_publication() -> None:
     root = scratch("f182")
     pkg = root / "pkg"
     pkg.mkdir()
-    write(pkg / "main.tex", "The data are in raw_data/tables.tsv.\n")
+    write(pkg / "submit-main.tex", "The data are in raw_data/tables.tsv.\n")
     real = pp.strip_dangling_references_in_dir
 
     def boom(*a, **k):

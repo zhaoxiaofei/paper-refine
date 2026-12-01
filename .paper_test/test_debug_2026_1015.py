@@ -637,7 +637,7 @@ def test_scoped_winner_is_published_atomically():
     names = sorted(p.name for p in stale.iterdir()) if stale.is_dir() else []
     check("P16 the stale file is NOT part of the published winner",
           "STALE_FROM_A_CRASH.txt" not in names, str(names))
-    check("P16 the published corpus is there", "manuscript.txt" in names, str(names))
+    check("P16 the published corpus is there", "submit-manuscript.txt" in names, str(names))
     check("P16 no .tmp staging directory is left behind",
           not (root / "round1_winner.tmp").exists())
 

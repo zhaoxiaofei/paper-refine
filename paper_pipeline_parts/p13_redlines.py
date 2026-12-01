@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 13/28 of the pipeline -- executed by the
+# Part 13/29 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -1939,8 +1939,11 @@ def run_redlines(ctx: Ctx, rounds=None, versions=None, tool: str = "auto",
                 # pristine/setup source like every other candidate: in round r>1
                 # `a1` is the previous champion, NOT the pristine original.
                 _prev = repaired_from_vid(vid)
-                sources = [("from-prerepair", corpus_sources(ctx, r, _prev),
-                            f"the pre-repair revised package ({_prev})"),
+                # The third tuple element is a FAILURE note, not a caption: a
+                # non-None value SKIPS the comparison (see the loop below), so a
+                # descriptive string here silently skipped the repaired
+                # candidate's own `a{k}r vs a{k}` redline in every round.
+                sources = [("from-prerepair", corpus_sources(ctx, r, _prev), None),
                            ("from-base", corpus_sources(ctx, r, A1_ID), None),
                            ("from-original", [(ctx.pristine, "", ())], None),
                            ("from-setup-source", source_sources or [(ctx.pristine, "", ())],

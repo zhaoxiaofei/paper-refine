@@ -59,24 +59,31 @@ FAILS = []
 # Regenerated again when the self-check fallbacks stopped offering the
 # maintained checkout (rule 11): the four review prompts' fallback prose now
 # names only the ROOT's frozen copy and the harness's mount of it.
+# Regenerated 2026-12-01 for the deliberate judge/review prompt change: an
+# un-anonymizable PDF is omitted from a judge view and the judge regenerates it
+# from the editable source that remains in the view. The derived-outputs block
+# is shared by the review, audit, rewrite and judge prompts, so those hashes
+# moved with it. Regenerated again when the cold-start prompt's obligations
+# candidate list stopped naming a README declaration and named the `submit*`
+# submission set instead.
 GOLDEN = {
-    "review": "b96fef3c4799af9a",
-    "review_split_a": "264069a799161110",
-    "review_scoped": "0f161af3a10fd01a",
-    "cold_start_review": "25b1452f8f10b07c",
-    "audit": "1545fe6d1814d831",
+    "review": "729518834e025022",
+    "review_split_a": "11b71fe6e9b9ff0f",
+    "review_scoped": "27446d1327fff6fc",
+    "cold_start_review": "6f61a830c0974ae1",
+    "audit": "97ee379e7525d591",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
     # no longer names revised/DIFF_LEDGER.md.
     # Regenerated 2026-12-01: a rebuilt derived PDF must carry the package
     # token (the SI PDF was rebuilt but kept the source `a1bb00b` name).
     "revise": "1abdb50c6c869072",
     "integrate": "0d022eba981f6469",
-    "rewrite": "4f600187ce16e92b",
+    "rewrite": "1666e5f5f3171212",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses
     # the JUDGE_CONTRACT_VERSION placeholder instead of a literal `v4`.
-    "judge": "2bf65aec45acac5f",
+    "judge": "088a1e9d1b91b592",
     # Regenerated for the deliberate prompt change that gives the two chain
     # stages the same PREVIOUS-ATTEMPT-FAILED block every other retried stage
     # already carries (they were re-running blind after a rejected attempt).

@@ -1,0 +1,640 @@
+# -*- coding: utf-8 -*-
+# Part 28/29 of the pipeline -- executed by the loader, in order, in the
+# loader's own module globals.
+#
+# Manual overrides: `PAPER-REFINE-GUIDELINE.md` at the source package root.
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+
+# ---------------------------------------------------------------------
+# PAPER-REFINE-GUIDELINE.md — operator/author manual overrides
+#
+# The source package root (the parent of `raw_data/`) may carry one special
+# file, `PAPER-REFINE-GUIDELINE.md`, holding explicit manual-override instructions
+# (for example "tolerate FMT-ST1", "ignore conflict-of-interest"). It is DATA,
+# not manuscript prose and not a revised surface. The parser is deliberately
+# small and strict: an unknown directive is a recorded problem, never a silent
+# no-op, and a directive only DOWNGRADES a reported item -- it never changes the
+# ranking key, a digest, a pin, or a read-only input.
+# ---------------------------------------------------------------------
+PAPER_REFINE_GUIDELINE_NAME = "PAPER-REFINE-GUIDELINE.md"
+PAPER_REFINE_GUIDELINE_MAX_BYTES = 256 * 1024
+GUIDELINE_ACTIONS = ("ignore", "tolerate")
+PAPER_REFINE_GUIDELINE_TEMPLATE = """# PAPER-REFINE-GUIDELINE.md
+#
+# Manual overrides for this run. One directive per line; `#` starts a comment.
+#
+#   ignore: F-002
+#   tolerate: FMT-ST1
+#   ignore: conflict-of-interest
+#
+# A target is a finding id (F-002), a check/rule code (FMT-ST1, PKG-18, M32) or
+# a class (conflict-of-interest, anonymity, word-count, formatting, statistics).
+# `tolerate` keeps the item reported but advisory; `ignore` removes it from the
+# gate. This file is DATA: it never changes the ranking key, a pin, a digest or a
+# read-only input. The pipeline creates this commented template at setup when no
+# guideline exists and never renames or edits a source file.
+"""
+_GUIDELINE_TARGET_ID_RE = re.compile(r"^[FX]-\d{3,}$", re.I)
+_GUIDELINE_TARGET_CHECK_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)*\d+[a-z]?$")
+# Class aliases the guideline may name instead of one id/check. They are the
+# classes the pipeline already reports; a class is matched against the item's
+# rule/code/kind/detail text, never invented.
+GUIDELINE_CLASS_ALIASES = {
+    "conflict-of-interest": ("conflict of interest", "conflict-of-interest", "conflicted",
+                             "competing interest", "coi"),
+    "anonymity": ("anonymity", "anonymized", "anonymised", "blinding", "judge view"),
+    "word-count": ("word count", "word-count", "fmt-m19", "over the cap", "over-limit"),
+    "formatting": ("fmt-", "formatting"),
+    "statistics": ("p-value", "p value", "statistic", "wilcoxon", "holm", "fmt-st1"),
+}
+
+
+def _guideline_dirs(ctx) -> list:
+    """Where the guideline lives: the source package root (parent of raw_data/).
+
+    `setup` copies the source to `<root>/non_revised/`, so the primary location
+    is `non_revised/PAPER-REFINE-GUIDELINE.md`. A root-level copy and the legacy
+    `raw_data/` location are accepted after it, so a hand-placed file is still
+    found without changing the documented location.
+    """
+    seen, out = set(), []
+
+    def add(path):
+        try:
+            p = Path(path)
+        except TypeError:
+            return
+        key = str(p)
+        if key not in seen:
+            seen.add(key)
+            out.append(p)
+
+    pristine = getattr(ctx, "pristine", None)
+    if pristine:
+        add(Path(pristine))                    # the source package root
+    root = getattr(ctx, "root", None)
+    if root:
+        add(Path(root))                        # setup root (hand-placed)
+    # Legacy: the pre-2026-12-01 location inside the read-only raw_data area.
+    if pristine:
+        add(Path(pristine) / "raw_data")
+    return out
+
+
+def parse_paper_refine_guideline(text: str) -> dict:
+    """Parse the guideline's directive lines; unknown forms are problems.
+
+    Grammar (one directive per line, `#` starts a comment, a leading `-`/`*`
+    bullet is optional)::
+
+        - ignore: F-002
+        - tolerate: FMT-ST1
+        - ignore: conflict-of-interest
+        # a `tolerate` item is still reported, only never gated
+    """
+    directives, problems = [], []
+    for lineno, raw in enumerate(str(text or "").splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        m = re.match(r"^[-*]?\s*(ignore|tolerate)\s*[:=]?\s+(.+)$", line, re.I)
+        if not m:
+            problems.append(f"line {lineno}: not an `ignore:`/`tolerate:` directive: "
+                            f"{raw.strip()[:160]}")
+            continue
+        action = m.group(1).lower()
+        body = m.group(2).strip()
+        # The target is the first token; the rest is the human reason.
+        parts = body.split(None, 1)
+        target = parts[0].strip().strip(",;")
+        reason = parts[1].strip() if len(parts) > 1 else ""
+        kind = ""
+        if _GUIDELINE_TARGET_ID_RE.match(target):
+            kind, target = "finding", target.upper()
+        elif target.lower() in GUIDELINE_CLASS_ALIASES:
+            kind, target = "class", target.lower()
+        elif _GUIDELINE_TARGET_CHECK_RE.match(target):
+            kind, target = "check", target.upper()
+        else:
+            problems.append(f"line {lineno}: unknown target {target!r}; use a finding id "
+                            f"(F-002), a check/rule code (FMT-ST1, PKG-18, M32) or a "
+                            f"class ({', '.join(sorted(GUIDELINE_CLASS_ALIASES))})")
+            continue
+        directives.append({"action": action, "target": target, "target_kind": kind,
+                           "reason": reason, "line": lineno})
+    return {"directives": directives, "problems": problems}
+
+
+def load_paper_refine_guideline(ctx) -> dict:
+    """Read `PAPER-REFINE-GUIDELINE.md` from the source root (never required)."""
+    for base in _guideline_dirs(ctx):
+        p = base / PAPER_REFINE_GUIDELINE_NAME
+        try:
+            if p.is_symlink() or not p.is_file():
+                continue
+            if p.stat().st_size > PAPER_REFINE_GUIDELINE_MAX_BYTES:
+                return {"found": True, "path": str(p), "text": "", "directives": [],
+                        "problems": [f"{p}: the guideline is larger than "
+                                     f"{PAPER_REFINE_GUIDELINE_MAX_BYTES} bytes; it was "
+                                     f"not read"]}
+        except OSError as exc:
+            return {"found": True, "path": str(p), "text": "", "directives": [],
+                    "problems": [f"{p}: the guideline could not be read ({exc})"]}
+        text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES) or ""
+        parsed = parse_paper_refine_guideline(text)
+        return {"found": True, "path": str(p), "text": text,
+                "directives": parsed["directives"], "problems": parsed["problems"]}
+    return {"found": False, "path": None, "text": "", "directives": [], "problems": []}
+
+
+def guideline_matches(target: str, kind: str, *texts) -> bool:
+    """Does one override target name this item?"""
+    target = str(target or "").strip()
+    if not target:
+        return False
+    hay = "\n".join(str(t or "") for t in texts).lower()
+    if kind in ("finding", "check"):
+        # An exact token, so `M3` does not match `M32`.
+        return re.search(r"(?<![A-Za-z0-9])" + re.escape(target.lower())
+                         + r"(?![A-Za-z0-9])", hay) is not None
+    if kind == "class":
+        needles = GUIDELINE_CLASS_ALIASES.get(target, (target,))
+        return any(n in hay for n in needles)
+    return False
+
+
+def guideline_action_for(ctx, *texts) -> dict:
+    """The first matching directive for these item texts, or {}."""
+    gl = load_paper_refine_guideline(ctx)
+    for d in gl.get("directives") or ():
+        if guideline_matches(d["target"], d["target_kind"], *texts):
+            return d
+    return {}
+
+
+def apply_guideline_to_residuals(ctx, residuals: dict) -> dict:
+    """Downgrade/remove gated residuals the guideline overrides.
+
+    `tolerate` moves the item to the advisory list (still printed); `ignore`
+    removes it from both. The applied directive is recorded under
+    `residuals["guideline_overrides"]`, so the decision says exactly which
+    instruction suppressed which item.
+    """
+    if not isinstance(residuals, dict):
+        return residuals
+    directives = load_paper_refine_guideline(ctx).get("directives") or []
+    if not directives:
+        return residuals
+    kept_gating, kept_advisory, applied, ignored = [], [], [], set()
+    for item in residuals.get("gating") or []:
+        d = guideline_action_for(ctx, item)
+        if d:
+            applied.append({"item": str(item)[:300], "action": d["action"],
+                            "target": d["target"], "line": d["line"]})
+            if d["action"] == "tolerate":
+                kept_advisory.append(item)
+            else:
+                ignored.add(item)
+            continue
+        kept_gating.append(item)
+    for item in residuals.get("advisory") or []:
+        d = guideline_action_for(ctx, item)
+        if d:
+            applied.append({"item": str(item)[:300], "action": d["action"],
+                            "target": d["target"], "line": d["line"]})
+            if d["action"] == "ignore":
+                ignored.add(item)
+                continue
+        kept_advisory.append(item)
+    residuals["gating"] = kept_gating
+    residuals["advisory"] = kept_advisory
+    residuals["items"] = [x for x in (residuals.get("items") or []) if x not in ignored]
+    residuals["count"] = len(residuals["items"])
+    residuals["gating_count"] = len(kept_gating)
+    residuals["advisory_count"] = len(kept_advisory)
+    if applied:
+        residuals["guideline_overrides"] = applied
+    return residuals
+
+
+def apply_guideline_to_readiness(ctx, readiness: dict) -> dict:
+    """Apply the guideline to package readiness findings.
+
+    `tolerate` makes a finding ADVISORY (reported, never gated); `ignore`
+    removes it from the findings list (and therefore from the gate) while the
+    applied directive is recorded. The `--require-ready` gate is unchanged:
+    it still blocks on every remaining non-advisory finding.
+    """
+    if not isinstance(readiness, dict):
+        return readiness
+    directives = load_paper_refine_guideline(ctx).get("directives") or []
+    if not directives:
+        return readiness
+    kept, applied = [], []
+    for f in readiness.get("findings") or []:
+        d = guideline_action_for(ctx, f.get("rule"), f.get("detail"), f.get("document"))
+        if d:
+            applied.append({"rule": f.get("rule"), "document": f.get("document"),
+                            "action": d["action"], "target": d["target"],
+                            "line": d["line"]})
+            if d["action"] == "tolerate":
+                f = dict(f)
+                f["advisory"] = True
+                f["guideline_override"] = d["target"]
+                kept.append(f)
+            continue
+        kept.append(f)
+    readiness["findings"] = kept
+    if applied:
+        blocking = [f for f in kept if not f.get("advisory")]
+        readiness["guideline_overrides"] = applied
+        readiness["blocking_findings"] = len(blocking)
+        readiness["advisory_findings"] = len(kept) - len(blocking)
+        # The verdict was computed BEFORE the override: a tolerated finding is
+        # advisory now, so `submission_ready` must be recomputed or the status
+        # readme keeps saying NOT READY while every blocker is tolerated.
+        readiness["submission_ready"] = not blocking
+    return readiness
+
+
+def apply_guideline_to_gate_problems(ctx, problems: list) -> list:
+    """Remove gate blockers the guideline tolerates/ignores; record the override.
+
+    Blocker strings are the pipeline's own prose; matching a target against
+    their text is the same rule the readiness findings use. `tolerate` and
+    `ignore` both stop the item from gating, but the returned list keeps a
+    one-line marker so a reader of decision.json sees that an override ran.
+    """
+    if not isinstance(problems, list):
+        return problems
+    directives = load_paper_refine_guideline(ctx).get("directives") or []
+    if not directives:
+        return problems
+    kept, applied = [], []
+    for p in problems:
+        d = guideline_action_for(ctx, p)
+        if d:
+            applied.append({"item": str(p)[:300], "action": d["action"],
+                            "target": d["target"], "line": d["line"]})
+            continue
+        kept.append(p)
+    if applied:
+        # NEVER append a marker to `problems`: the caller passes the returned
+        # list to `decide_certification`, and ANY non-empty list is a blocker.
+        # A tolerated/ignored item must stop gating; record the suppression on
+        # the root state (decision.json reports it) instead of re-gating it.
+        state = getattr(ctx, "state", None)
+        if isinstance(state, dict):
+            state.setdefault("guideline_gate_overrides", []).extend(applied)
+    return kept
+
+def readiness_gate_problems(readiness: dict, require_ready: bool) -> list:
+    """The `--require-ready` gate: package findings as decision blockers."""
+    if not require_ready or (readiness or {}).get("submission_ready"):
+        return []
+    findings = (readiness or {}).get("findings") or []
+    # Only non-advisory findings gate; naming an advisory ("reported, never
+    # gated") rule as the refusal reason, and counting it in the total, made
+    # the message describe a different decision than the one computed.
+    blocking = [f for f in findings if not f.get("advisory")]
+    if not blocking:
+        return []
+    return [f"{len(blocking)} package-level finding(s) in the published package "
+            f"(--require-ready): "
+            + "; ".join(f"{f.get('rule')} on {f.get('document') or '(package)'}"
+                        for f in blocking[:4])]
+
+
+
+def champion_producing_run(ctx: Ctx, final: dict) -> dict:
+    """The run record that produced the champion (its ledger is the source).
+
+    Resolved from the pin, which records `produced_by_run` when the champion is
+    a fresh arm (a rewrites/revise/integrate run). A champion that IS the round
+    base or the pristine original has no producing run: its open items are the
+    ones its own frozen review filed, which `collect_residuals` already carries.
+    """
+    stored = (final or {}).get("stored") or {}
+    pin = (final or {}).get("pin") or {}
+    rec = find_pin(ctx, stored.get("pin_id")) or pin or {}
+    rid = rec.get("produced_by_run") if isinstance(rec, dict) else None
+    run = (ctx.state.get("runs") or {}).get(rid) if rid else None
+    return run or {}
+
+
+
+def _open_item_rows(value) -> list:
+    """Row dicts from ANY revision-ledger shape the contract accepts.
+
+    A bare list of rows, rows under a synonym key (`coverage`, `rows`,
+    `findings`, `ledger`, ...) and a mapping keyed by finding id are all legal;
+    `revision_ledger_problems()` accepts them, so this reader must too.
+    """
+    rows = []
+
+    row_keys = ("id", "check", "verdict", "final_status", "status")
+
+    def looks_like_row(v: dict) -> bool:
+        # A mapping keyed by finding id plus a top-level metadata key
+        # ({"status": "complete", "F-001": {...}}) carries row-key names but is
+        # a MAPPING: treating it as one row consumed the ledger and all F-* rows
+        # disappeared. An explicit id/check always makes it a row; otherwise a
+        # row key is trusted only when no value is itself a per-id row dict.
+        if "id" in v or "check" in v:
+            return True
+        if any(isinstance(item, dict) and str(key) not in row_keys
+               for key, item in v.items()):
+            return False
+        return any(k in v for k in row_keys)
+
+    def take(v) -> None:
+        if isinstance(v, list):
+            rows.extend(r for r in v if isinstance(r, dict))
+        elif isinstance(v, dict):
+            if looks_like_row(v):
+                rows.append(v)
+            else:
+                for key, item in v.items():
+                    if isinstance(item, dict):
+                        row = dict(item)
+                        row.setdefault("id", key)
+                        rows.append(row)
+
+    if isinstance(value, list):
+        take(value)
+    elif isinstance(value, dict):
+        # ONE row container is the ledger: `coverage` is the status table and
+        # `findings` is metadata for the same ids. Merging both made the
+        # metadata rows overwrite the status rows (every item then looked
+        # un-statused), so stop at the first container that yields rows.
+        for key in ("coverage", "rows", "findings", "ledger", "coverage_table",
+                    "items", "results"):
+            if key in value:
+                take(value[key])
+                if rows:
+                    break
+        if not rows:
+            take(value)
+    return [r for r in rows if str(r.get("id") or "").strip()]
+
+
+# ---- the legacy README-declaration scan fallback -------------------------
+def _declared_manuscript_documents(files) -> list:
+    """Package files that can actually be the submitted manuscript.
+
+    The declaration's plausibility used to be "at least one declared file has a
+    manuscript suffix", and `.txt` is one: `Only logs/*.txt will be submitted`
+    was honoured while the real `main.docx` was carried-but-not-submitted and
+    then unlinked from the journal submission (F144). A file counts only when
+    its role is `main` (not cover/supplementary), it is not bookkeeping/aux/
+    README/evidence, and it is either a strong document format or a `.md`/`.txt`
+    outside a log/scratch bucket.
+    """
+    out = []
+    for rel in files:
+        p = Path(str(rel))
+        ext = p.suffix.lower()
+        if ext not in MANUSCRIPT_DOC_EXTS:
+            continue
+        if docx_document_role(p.name) != "main":
+            continue
+        if (is_non_manuscript_rel(str(rel)) or is_bookkeeping_name(p.name)
+                or _is_aux_doc(p.name) or is_non_shippable_name(p.name)
+                or _DECLARED_FIGURE_NAME_RE.search(p.name)):
+            continue
+        if ext in _STRONG_MANUSCRIPT_DOC_EXTS:
+            out.append(str(rel))
+        elif not _NON_DOCUMENT_DIR_RE.search(str(rel).replace("\\", "/")):
+            out.append(str(rel))
+    return out
+
+
+def legacy_declared_submission_set(root: Path) -> dict:
+    """LEGACY scan fallback: the submitted-file set the package README declares.
+
+    Used ONLY for a pre-migration package that carries no `submit*` file. The
+    submission ASSEMBLY never calls this reader: `prefix_submission_set` is the
+    submission rule, and it refuses an empty set. This fallback keeps the old
+    README-declaration scan behavior so a legacy root stays readable.
+
+    Returns {"declared": bool, "patterns": [...], "files": [rel paths],
+    "carried_not_submitted": [rel paths], "ignored_reason": str|None,
+    "readme": rel path|None}. `files` are package-relative paths matching the
+    declared extglob patterns; everything else the package carries is NOT part
+    of the submission (the operator's rule), which is what the submission-surface
+    scans then use.
+    """
+    root = Path(root)
+    out = {"declared": False, "patterns": [], "files": [], "carried_not_submitted": [],
+           "ignored_reason": None, "readme": None}
+    if not root.is_dir():
+        return out
+    # EVERY readme is a candidate, and every declaration contributes. A later
+    # `README_SUBMISSION.md` must be able to add a pattern the general README
+    # does not mention.
+    readmes = []
+    try:
+        candidates = sorted(p for p in root.iterdir()
+                            if p.is_file() and is_non_submitted_readme_name(p.name)
+                            and not is_author_to_complete_readme_name(p.name))
+    except OSError:
+        return out
+
+    def declaration_patterns(text: str) -> list:
+        """Globs attached to a "will be submitted" statement.
+
+        Earlier code took every backtick glob in the first matching README, so
+        an unrelated example (`fig-*.png`, `*.log`) changed the submitted set.
+        Walk the sentence that carries the declaration and the immediately
+        following pattern lines; stop at the next prose line. The glob may sit
+        before OR after the hint (`Only `ms-*.docx` will be submitted` and
+        `The following will be submitted: `ms-*.docx`` are both declarations).
+        """
+        def globs_in(fragment: str) -> list:
+            out = [
+                token.strip()
+                for token_match in re.finditer(r"`([^`\n]{2,200})`", fragment)
+                for token in (token_match.group(1),)
+                # A `[0-9]` class is a valid glob too; the token prefilter
+                # omitted brackets so the declaration was rejected (F25).
+                if ("*" in token or "?" in token or "@(" in token or "[" in token)
+                and _extglob_to_regex(token.strip()) is not None
+            ]
+            # A fenced block carries BARE glob lines (`ms-*.docx`), and a
+            # bullet may put its description after the glob. Accept the first
+            # whitespace-delimited token when it is a valid glob.
+            bare = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", str(fragment or "")).strip()
+            tok = bare.split()[0].strip(",;") if bare.split() else ""
+            if tok and "`" not in tok \
+                    and ("*" in tok or "?" in tok or "@(" in tok or "[" in tok) \
+                    and _extglob_to_regex(tok) is not None and tok not in out:
+                out.append(tok)
+            return out
+
+        found = []
+        for match in SUBMISSION_DECLARATION_HINT_RE.finditer(text):
+            line_start = text.rfind("\n", 0, match.start()) + 1
+            lines = text[line_start:].splitlines()[:24]
+            if not lines:
+                continue
+            first = lines[0]
+            local_start = match.start() - line_start
+            # A pattern's own dot (`ms-*.docx`) is inside backticks and is not
+            # the end of the declaration sentence.
+            in_quote = [False] * len(first)
+            quoted = False
+            for pos, char in enumerate(first):
+                in_quote[pos] = quoted
+                if char == "`":
+                    quoted = not quoted
+            sent_start = max(
+                [pos for pos in range(local_start)
+                 if not in_quote[pos] and first[pos] in ".!?"] or [-1]) + 1
+            sent_end_candidates = [
+                pos for pos in range(local_start, len(first))
+                if not in_quote[pos] and first[pos] in ".!?"
+            ]
+            sent_end = min(sent_end_candidates) if sent_end_candidates else len(first)
+            found.extend(globs_in(first[sent_start:sent_end]))
+            # The patterns may sit in a code block / next paragraph after a short
+            # lead-in ("... will be submitted to the venue/journal:"). Allow a
+            # bounded lead-in before the first glob, then stop at the first prose
+            # line AFTER a glob (an unrelated example must not widen the set).
+            # Per-HINT state: a glob found by an EARLIER declaration must not
+            # make this hint start as if it already had one, or its following
+            # lines are absorbed until an unrelated example glob (F223).
+            sent_globs = globs_in(first[sent_start:sent_end])
+            seen_glob = bool(sent_globs)
+            lead = 0
+            for raw in lines[1:]:
+                line = raw.strip()
+                if line.startswith("```") or line.startswith("~~~"):
+                    continue
+                # A bullet whose glob comes FIRST and whose description follows
+                # is a pattern line, not the unrelated-example prose the guard
+                # below is meant to stop (F127).
+                _glob_first = bool(re.match(r"^\s*(?:[-*+]|\d+[.)])\s*`", raw))
+                # A BARE glob line (a fenced block) is a pattern even though it
+                # has no backticks; the prose guard only rejects a prose line
+                # that merely CONTAINS a backticked example.
+                _bare_glob = "`" not in line and bool(globs_in(line))
+                if not seen_glob and not _glob_first and not _bare_glob:
+                    # A prose sentence carrying an inline example glob
+                    # ("Unrelated examples: `fig-*.png`") is not a pattern block
+                    # of this declaration: stop before absorbing it (F223).
+                    _prose_only = re.sub(r"`[^`]*`", "", line).strip()
+                    if _prose_only and not line.endswith(":") \
+                            and re.search(r"[A-Za-z]{3,}", _prose_only):
+                        break
+                globs = globs_in(line)
+                if globs:
+                    seen_glob = True
+                    found.extend(globs)
+                    continue
+                if not line or re.fullmatch(r"(?:or|and)[.:]?", line, re.I):
+                    continue
+                if not seen_glob and lead < 3 and (
+                        line.endswith(":") or line.endswith(".") or line.endswith("/")):
+                    lead += 1
+                    continue
+                if not seen_glob and lead < 3 and not ("`" in line):
+                    lead += 1
+                    continue
+                break
+        return found
+
+    patterns = []
+    hint_readmes = []
+    untrusted_readmes = []
+    for p in candidates:
+        if not _declaration_readme_from_author(root, p):
+            # A README created or changed by the session under review cannot
+            # narrow the submitted set (F23). The declaration is ignored; every
+            # carried file counts as submitted, which fails SAFE for the
+            # content/format gates.
+            untrusted_readmes.append(p.relative_to(root).as_posix())
+            continue
+        candidate_text = read_text_bounded(p)
+        if candidate_text is None:
+            continue
+        if SUBMISSION_DECLARATION_HINT_RE.search(candidate_text):
+            hint_readmes.append(p)
+        found = declaration_patterns(candidate_text)
+        if found:
+            if p not in readmes:
+                readmes.append(p)
+            for token in found:
+                if token not in patterns:
+                    patterns.append(token)
+    if untrusted_readmes:
+        out["untrusted_readmes"] = untrusted_readmes
+    if not readmes:
+        if hint_readmes:
+            out["readme"] = hint_readmes[0].relative_to(root).as_posix()
+            out["readmes"] = [p.relative_to(root).as_posix() for p in hint_readmes]
+            out["ignored_reason"] = (
+                f"{out['readme']} names a submission rule but carries no parseable pattern")
+        elif untrusted_readmes:
+            out["ignored_reason"] = (
+                f"the submission declaration in {untrusted_readmes[0]} was ignored: the file "
+                f"is not the author's byte-identical copy (it was created or changed by the "
+                f"session), so it cannot narrow the submitted set")
+        return out
+    out["readme"] = readmes[0].relative_to(root).as_posix()
+    out["readmes"] = [p.relative_to(root).as_posix() for p in readmes]
+    if not patterns:
+        out["ignored_reason"] = (f"{out['readme']} names a submission rule but carries no "
+                                 f"parseable pattern")
+        return out
+    res = [_extglob_to_regex(p) for p in patterns]
+    carried, declared = [], []
+    for q in sorted(root.rglob("*")):
+        # A FILE symlink is not package content: rglob does not follow directory
+        # links, but it does return a symlinked file, whose outside target would
+        # then be reported as a submitted document the package does not carry.
+        if not q.is_file() or q.is_symlink():
+            continue
+        rel = q.relative_to(root).as_posix()
+        # Match the RELATIVE path only. `*` is translated to `[^/]*`, so a
+        # basename fallback re-widened the declared set to a same-named file in
+        # any directory (drafts/ms-old.docx, raw_data/old.docx).
+        if any(rx.match(rel) for rx in res):
+            declared.append(rel)
+        else:
+            carried.append(rel)
+    if not declared:
+        out["ignored_reason"] = (f"the declared pattern(s) {patterns} match no file in the "
+                                 f"package")
+        out["patterns"] = patterns
+        return out
+    if not any(Path(f).suffix.lower() in MANUSCRIPT_DOC_EXTS for f in declared):
+        out["ignored_reason"] = (f"the declared pattern(s) {patterns} match no manuscript "
+                                 f"document ({len(declared)} file(s) matched)")
+        out["patterns"] = patterns
+        return out
+    # Plausibility is not the SUFFIX alone: the declared set must still name a
+    # manuscript the package actually carries. A declaration whose only match
+    # is `logs/*.txt` would exclude `main.docx` and make the assembly unlink it
+    # (F144), so it is ignored instead (every carried file then counts as
+    # submitted, the fail-safe direction).
+    manuscript_docs = _declared_manuscript_documents(declared + carried)
+    strong_docs = [r for r in manuscript_docs
+                   if Path(r).suffix.lower() in _STRONG_MANUSCRIPT_DOC_EXTS]
+    candidates = strong_docs or manuscript_docs
+    declared_set = set(declared)
+    if not any(r in declared_set for r in candidates):
+        out["ignored_reason"] = (
+            f"the declared pattern(s) {patterns} exclude every manuscript document the "
+            f"package carries ({len(candidates)} candidate(s)); a declaration that drops "
+            f"the manuscript is not applied")
+        out["patterns"] = patterns
+        return out
+    out.update(declared=True, patterns=patterns, files=declared,
+               carried_not_submitted=carried)
+    return out
+
+

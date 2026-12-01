@@ -74,7 +74,7 @@ def build_source(root: Path, with_code: bool = False) -> Path:
         # publish_journal_submission / `set-submit-code`).
         (src / "code").mkdir(parents=True)
         (src / "code" / "analysis.py").write_text("print('analysis')\n", encoding="utf-8")
-    (src / "manuscript.txt").write_text(
+    (src / "submit-manuscript.txt").write_text(
         "Abstract\nWe used scRNA-seq to profile the cells.\n\n"
         "Introduction\nscRNA-seq was performed once and the claims follow.\n", encoding="utf-8")
     # The real editors'/reviewers' comments live in their own area now; the file
@@ -147,7 +147,7 @@ def test_response_postcheck_verifies_its_input_manifest():
     rec = ctx.run("r1_response")
     ok, errs, _w, _x = nb.postcheck_response(ctx, rec)
     check("J11 the pristine response attempt passes", ok, str(errs)[:200])
-    victim = ctx.sandbox_of(rec) / "target" / "manuscript.txt"
+    victim = ctx.sandbox_of(rec) / "target" / "submit-manuscript.txt"
     check("J11 the response sandbox carries the staged target/", victim.is_file(), str(victim))
     victim.write_text("TAMPERED BY THE LETTER SESSION\n", encoding="utf-8")
     check("J11 input_mismatches names the rewritten target/",
@@ -186,7 +186,7 @@ def test_integrator_reset_reaches_the_response_letter():
     ctx.load()
     i1 = ctx.sandbox_of(ctx.run("r1_i1"))
     donor = sorted(p.name for p in (i1 / "others").iterdir() if p.name != "a1")[0]
-    target = i1 / "others" / donor / "manuscript.txt"
+    target = i1 / "others" / donor / "submit-manuscript.txt"
     target.write_text(target.read_text(encoding="utf-8") + "\nTAMPER\n", encoding="utf-8")
     reset = nb.revalidate_round_inputs(ctx, 1)
     check("J10 the tampered integrator resets",
@@ -220,12 +220,12 @@ def test_scoped_prune_keeps_a_published_winner():
     check("J12 the winner is published under --root",
           rec.get("winner_dir") == "round1_winner"
           and (root / "round1_winner").is_dir()
-          and (root / "round1_winner" / "manuscript.txt").is_file(),
+          and (root / "round1_winner" / "submit-manuscript.txt").is_file(),
           str(rec.get("winner_dir")))
     r = run_cli("prune", "--root", str(root), "--yes", "--keep-latest", "0")
     check("J12 prune completes", r.returncode == 0, r.stdout[-200:])
     check("J12 the published winner survives the prune",
-          (root / "round1_winner" / "manuscript.txt").is_file())
+          (root / "round1_winner" / "submit-manuscript.txt").is_file())
     r = run_cli("run", "--root", str(root),
                 "--agent-cmd", json.dumps([sys.executable, str(STUB)]),
                 "--timeout", "300", "--retries", "0")
@@ -350,8 +350,8 @@ def test_init_manual_conform_stage_reentry():
     def setup_init_root(base: Path, text: str) -> Path:
         src = base / "src"
         (src / "raw_data").mkdir(parents=True)
-        (src / "manuscript.txt").write_text("Abstract\n" + text + "\n", encoding="utf-8")
-        make_docx(src / "mainText.docx", text)
+        (src / "submit-manuscript.txt").write_text("Abstract\n" + text + "\n", encoding="utf-8")
+        make_docx(src / "submit-mainText.docx", text)
         root = base / "root"
         r = run_cli("setup", "--source", str(src), "--root", str(root), "--rounds", "1",
                     "--rewrites", "0", "--revises", "1", "--judges", "1", "--venue", "generic",
@@ -374,13 +374,13 @@ def test_init_manual_conform_stage_reentry():
                  "--retries", "0")
     check("C01 re-entering an UNFILLED manual session checks it and keeps the operator's work",
           r2.returncode != 0 and marker.is_file()
-          and (sb / "source" / "mainText.docx").is_file()
+          and (sb / "source" / "submit-mainText.docx").is_file()
           and not (json.loads((root / "state.json").read_text(encoding="utf-8"))
                    .get("template_stage")),
           (r2.stdout + r2.stderr)[-200:])
     # The operator fills out/: carry the staged source into it and record the
     # ledger the postcheck requires.
-    shutil.copy(sb / "source" / "mainText.docx", sb / "out" / "mainText.docx")
+    shutil.copy(sb / "source" / "submit-mainText.docx", sb / "out" / "submit-mainText.docx")
     (sb / "out" / "REPLACEMENT_LEDGER.md").write_text("# ledger: no parity exceptions\n",
                                                       encoding="utf-8")
     blocked = run_cli("run", "--root", str(root), "--only", "conform", "--manual",
@@ -425,7 +425,7 @@ def test_init_manual_conform_stage_reentry():
     r7 = run_cli("conform", "--root", str(root2), "--agent", "manual", "--force")
     staged = root2 / "template_rewrite" / "source"
     check("C01 --force re-stages from the root's input, never an emptied source/",
-          r7.returncode == 0 and (staged / "mainText.docx").is_file(),
+          r7.returncode == 0 and (staged / "submit-mainText.docx").is_file(),
           str(sorted(p.relative_to(staged).as_posix()
                      for p in staged.rglob("*") if p.is_file())))
 
@@ -446,7 +446,7 @@ def test_j1_narrative():
           and rec.get("scoped") is True, str(rec)[:300])
     files = submission_files(root)
     check("J1 the submission carries the manuscript and the response letter",
-          "manuscript.txt" in files and "RESPONSE_TO_REVIEWERS.md" in files
+          "submit-manuscript.txt" in files and "RESPONSE_TO_REVIEWERS.md" in files
           and "response_map.json" in files, str(files))
     check("J1 the submission excludes the raw-data evidence area",
           not any(f.startswith(("raw_data/", "raw_data/", "human_review_feedback/",
@@ -510,18 +510,18 @@ def test_j1_narrative():
     # J9: marked-up copies ship BESIDE the clean documents, never over them.
     red = root / "redlines" / "r1_a2" / "from-original"
     red.mkdir(parents=True, exist_ok=True)
-    (red / "manuscript.txt").write_text("marked copy", encoding="utf-8")
+    (red / "submit-manuscript.txt").write_text("marked copy", encoding="utf-8")
     target1, label1 = nb.journal_final_target(ctx1)
     nb.publish_journal_submission(ctx1, target1, label1,
                                   response_dir=ctx1.sandbox_of(ctx1.run("r1_response")))
     sub = root / "journal_submission"
     check("J9 the marked copy ships under tracked_changes/",
-          (sub / "tracked_changes" / "manuscript.txt").is_file())
+          (sub / "tracked_changes" / "submit-manuscript.txt").is_file())
     check("J9 the clean document is not overwritten by the marked copy",
-          (sub / "manuscript.txt").read_text(encoding="utf-8") != "marked copy")
+          (sub / "submit-manuscript.txt").read_text(encoding="utf-8") != "marked copy")
     check("J9 the manifest names the marked copies",
           json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
-          ["marked_changes"] == ["tracked_changes/manuscript.txt"])
+          ["marked_changes"] == ["tracked_changes/submit-manuscript.txt"])
 
     print()
 
@@ -532,7 +532,7 @@ def test_j2_narrative():
     root = setup_and_run(tmp, "minor")
     files = submission_files(root)
     check("J2 the minor revision assembles the same shape of submission",
-          "manuscript.txt" in files and "RESPONSE_TO_REVIEWERS.md" in files
+          "submit-manuscript.txt" in files and "RESPONSE_TO_REVIEWERS.md" in files
           and not any(f.startswith("raw_data/") for f in files), str(files))
     check("J2 the mode is recorded",
           json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
@@ -600,10 +600,10 @@ def test_j5_narrative():
     sb = tmp / "runs" / "r1_a2_revise"
     (sb / "base").mkdir(parents=True)
     (sb / "revised").mkdir(parents=True)
-    (sb / "base" / "manuscript.txt").write_text("original text\n", encoding="utf-8")
-    (sb / "revised" / "manuscript.txt").write_text("revised text\n", encoding="utf-8")
+    (sb / "base" / "submit-manuscript.txt").write_text("original text\n", encoding="utf-8")
+    (sb / "revised" / "submit-manuscript.txt").write_text("revised text\n", encoding="utf-8")
     (sb / "revised" / "revision_report.json").write_text(
-        json.dumps([{"id": "C1", "verdict": "confirmed", "final_status": "fixed", "files": ["manuscript.txt"]}]),
+        json.dumps([{"id": "C1", "verdict": "confirmed", "final_status": "fixed", "files": ["submit-manuscript.txt"]}]),
         encoding="utf-8")
     errs = nb.scoped_scope_problems(None, sb, sb / "revised")
     check("J5 a named change passes the scope guard", not errs, str(errs))
@@ -616,10 +616,10 @@ def test_j5_narrative():
           any("added" in e for e in errs), str(errs))
     # A version-token rename is the same document, not add + delete.
     (sb / "revised" / "other.txt").unlink()
-    (sb / "revised" / "manuscript.txt").unlink()
-    (sb / "revised" / "manuscript-9b2c7e4.txt").write_text("revised text\n", encoding="utf-8")
+    (sb / "revised" / "submit-manuscript.txt").unlink()
+    (sb / "revised" / "submit-manuscript-9b2c7e4.txt").write_text("revised text\n", encoding="utf-8")
     (sb / "revised" / "revision_report.json").write_text(
-        json.dumps([{"id": "C1", "files": ["manuscript-9b2c7e4.txt"]}]), encoding="utf-8")
+        json.dumps([{"id": "C1", "files": ["submit-manuscript-9b2c7e4.txt"]}]), encoding="utf-8")
     errs = nb.scoped_scope_problems(None, sb, sb / "revised")
     check("J5 a version-token rename is not add+delete and passes when named",
           not errs, str(errs))
@@ -709,10 +709,10 @@ def test_j6b_narrative():
     tmp = scratch("paper_jr_init_")
     src = tmp / "src"
     (src / "raw_data").mkdir(parents=True)
-    (src / "manuscript.txt").write_text(
+    (src / "submit-manuscript.txt").write_text(
         "Abstract\nWe used scRNA-seq to profile the cells.\n\n"
         "Introduction\nscRNA-seq was performed once and the claims follow.\n", encoding="utf-8")
-    with zipfile.ZipFile(src / "mainText.docx", "w") as z:
+    with zipfile.ZipFile(src / "submit-mainText.docx", "w") as z:
         z.writestr("word/document.xml",
                    '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/'
                    'wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Introduction</w:t></w:r>'

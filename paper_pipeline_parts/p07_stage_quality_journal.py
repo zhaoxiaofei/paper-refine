@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 07/28 of the pipeline -- executed by the
+# Part 07/29 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -1103,7 +1103,7 @@ def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
         elif int(summ[key]) < 0:
             warns.append(f"marker summary.{key}={summ[key]} is NEGATIVE; it is ignored for the "
                          f"tie-break and must be corrected in the final report")
-    # The nested bounded-repair package check reuses the PARENT's revision
+    # The bounded-repair package check reuses the PARENT's revision
     # record, whose self-reported counts were already cross-checked when that
     # stage passed. Re-checking them here flagged the repair with the parent's
     # "critical_remaining=0 vs 1 frozen Critical" warning even though the
@@ -3172,7 +3172,7 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
     # before this package postcheck would make every file-identity check race a
     # naming pass. The token is applied after acceptance, below.
     # The repaired bytes must still be a valid revise package: run the SAME
-    # package postcheck the nested chain runs after its repair.
+    # package postcheck the linear repair run performs after its repair.
     # The repair's own completion marker is checked by the package postcheck
     # below against THIS repair run (rule 13: every stage has its own marker),
     # not against the parent revise run. A missing marker is a failed attempt:
@@ -9191,7 +9191,17 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     # recorded reason, and everything dropped is listed in the manifest. The
     # pipeline-ADDED submission documents (the response letter, the marked-up
     # copies) are placed AFTER this filter and are never dropped by it.
-    decl = declared_submission_set(target)
+    decl = prefix_submission_set(target)
+    # The prefix policy is ABSOLUTE: a package with no `submit*` file has an
+    # EMPTY submission, not a legacy "submit everything" package. Refuse before
+    # copying anything and name the rename the operator must do (the pipeline
+    # never renames a source file).
+    if target.is_dir() and not decl.get("files"):
+        die(f"the submission policy submits only file names starting with "
+            f"{SUBMISSION_FILE_PREFIX!r}, and this package carries none: the submission "
+            f"would be EMPTY. Rename the intended documents in the --source directory "
+            f"(for example submit-main.docx, submit-supp.pdf) and re-run; the pipeline "
+            f"does not rename source files. ({decl.get('ignored_reason') or ''})")
     dropped_by_declaration = []
     copy_into(target, stage, exclude_top=("work",), skip_aux=True,
               strip_bookkeeping=True, root=ctx.root)
@@ -9325,6 +9335,14 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     # or base pin that predates the stage-side sweep must not hand a `.pyc`, a
     # `.DS_Store` or a `:Zone.Identifier` stub to the journal. This is a derived
     # copy (the pin keeps its judged bytes), so the sweep is legal here.
+    # The declaration filter runs before the README sweep, so a README it
+    # dropped is still a README exclusion: keep the manifest's own
+    # `readme_files_excluded` view complete (the same file may also appear in
+    # `not_submitted_by_declaration`, which is the prefix-level record).
+    for _rel in dropped_by_declaration:
+        if (is_non_submitted_readme_name(Path(_rel).name)
+                and _rel not in readme_dropped):
+            readme_dropped.append(_rel)
     non_shippable_dropped = strip_non_shippable_files_in_dir(stage).get("removed") or []
     # A crashed PKG-2 engine is not a clean scan: record and print the failure
     # instead of publishing a copy that was never repaired with no trace (F182).
@@ -9341,7 +9359,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
         die(f"the assembled {final_dst.name}/ would be EMPTY: every carried file was "
             f"excluded as non-submitted (README/owner/non-shippable sweep, the "
             f"declaration filter, or the stripped evidence/code areas)"
-            + (f"; the README declared only {decl.get('patterns')!r}" if decl.get("declared")
+            + (f"; the submission pattern is {decl.get('patterns')!r}" if decl.get("declared")
                else "")
             + f". Nothing was published; the previous {final_dst.name}/ is unchanged.")
     # Build the record now, but do NOT publish it yet: a failed swap would
@@ -9395,14 +9413,15 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
               + (" …" if len(word_owner_dropped) > 6 else ""))
     if dropped_by_declaration:
         print(f"[journal] {len(dropped_by_declaration)} carried file(s) are NOT submitted: the "
-              f"package's own `{(decl.get('readme') or 'README')}` declares only "
-              + " / ".join(f"`{p}`" for p in decl.get("patterns") or [])
+              f"submission rule submits only file names starting with "
+              f"`{decl.get('prefix') or SUBMISSION_FILE_PREFIX}` "
+              + f"({', '.join(f'`{p}`' for p in decl.get('patterns') or [])})"
               + f" (every one is listed in the manifest as `not_submitted_by_declaration`); e.g. "
               + ", ".join(f"`{r}`" for r in dropped_by_declaration[:6])
               + (" …" if len(dropped_by_declaration) > 6 else ""))
     elif decl.get("ignored_reason"):
-        print(f"[journal] NOTE: the package's README declares a submission rule that was IGNORED "
-              f"({decl['ignored_reason']}); the copy keeps the pipeline's own submission model.")
+        print(f"[journal] NOTE: the submission prefix rule left the set EMPTY "
+              f"({decl['ignored_reason']}); nothing was copied from it.")
     if dangling:
         print(f"[journal] {len(dangling)} reference(s) in the to-be-submitted files point into "
               f"an area this submission does NOT carry and could NOT be removed mechanically "

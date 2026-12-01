@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""The filename-prefix submission policy (2026-12-01, compatibility-breaking).
+
+Only a file whose NAME starts with `submit` is submitted. A file without the
+prefix (a plain `main.docx`, a `.tex` source, a figure asset, a README) is
+carried but NOT submitted. The assembly refuses an empty submission; the
+internal scans keep their documented all-files fallback only for a legacy
+package that carries no `submit*` file at all.
+
+Run:  python3 .paper_test/test_submission_prefix_2026_1201.py
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
+FAILS = []
+TMPDIRS = []
+
+
+def check(name, cond, detail=""):
+    print(f"[{'ok ' if cond else 'FAIL'}] {name}" + (f"  -- {detail}" if detail else ""))
+    if not cond:
+        FAILS.append(name)
+
+
+def scratch(prefix: str) -> Path:
+    tmp = Path(tempfile.mkdtemp(prefix=prefix))
+    TMPDIRS.append(tmp)
+    return tmp
+
+
+spec = importlib.util.spec_from_file_location("paper_prefix", WS / "paper_pipeline.py")
+pp = importlib.util.module_from_spec(spec)
+sys.modules["paper_prefix"] = pp
+spec.loader.exec_module(pp)
+
+
+def write(root: Path, rel: str, text: str = "x") -> Path:
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def test_prefix_set() -> None:
+    pkg = scratch("prefix_set_")
+    for rel in ("submit-main.docx", "submit-supp.pdf", "submit-notes.md",
+                "main.docx", "cover.md", "README.md",
+                "raw_data/submit-data.tsv", "code/submit-code.py",
+                "work/submit-scratch.md"):
+        write(pkg, rel)
+    write(pkg, "README.md",
+          "# Submission\n\nOnly files matching `main.*` will be submitted.\n")
+    decl = pp.prefix_submission_set(pkg)
+    check("the submission set is exactly the top-level `submit*` content",
+          decl["declared"] is True
+          and decl["files"] == ["submit-main.docx", "submit-notes.md", "submit-supp.pdf"],
+          json.dumps(decl)[:400])
+    check("a `submit*` file inside raw_data/, code/ or work/ is NOT submitted",
+          not any(f.startswith(("raw_data/", "code/", "work/")) for f in decl["files"]),
+          str(decl["files"]))
+    check("the old README glob is ignored",
+          decl.get("readme") is None and decl.get("patterns") == ["submit*"], str(decl.get("patterns")))
+    check("every other carried file is listed as not submitted",
+          set(decl["carried_not_submitted"]) >=
+          {"README.md", "main.docx", "cover.md", "raw_data/submit-data.tsv",
+           "code/submit-code.py", "work/submit-scratch.md"},
+          str(sorted(decl["carried_not_submitted"])))
+    _decl, is_sub = pp.declared_submission_filter(pkg)
+    check("the filter admits only the prefix files",
+          is_sub("submit-main.docx") is True and is_sub("main.docx") is False
+          and is_sub("raw_data/submit-data.tsv") is False)
+
+
+def test_empty_submission_is_not_a_fallback() -> None:
+    pkg = scratch("prefix_empty_")
+    write(pkg, "main.docx")
+    write(pkg, "README.md", "Only `main.*` will be submitted.\n")
+    prefix = pp.prefix_submission_set(pkg)
+    check("the assembly reader reports an EMPTY submission, with a reason",
+          prefix["declared"] is True and prefix["files"] == []
+          and "EMPTY" in (prefix.get("ignored_reason") or ""), json.dumps(prefix)[:300])
+    legacy = pp.declared_submission_set(pkg)
+    check("a pre-migration package with no submit* file keeps the legacy README fallback",
+          legacy["declared"] is True and legacy["files"] == ["main.docx"]
+          and legacy.get("prefix_present") is False, legacy)
+    ready = pp.package_readiness(
+        {"path": str(pkg), "hygiene": {}}, submission_policy="filename-prefix")
+    check("an empty prefix submission is NOT submission-ready (SUB-0)",
+          ready.get("submission_ready") is False
+          and any(f.get("rule") == "SUB-0" for f in ready.get("findings") or []),
+          str(ready.get("findings"))[:300])
+    # Once any submit* file exists, the scans switch to the prefix set.
+    write(pkg, "submit-main.docx")
+    switched = pp.declared_submission_set(pkg)
+    check("the first `submit*` file activates the prefix rule for the scans",
+          switched["declared"] is True and switched["files"] == ["submit-main.docx"],
+          json.dumps(switched)[:300])
+
+
+def test_assembly_ships_only_prefix() -> None:
+    root = scratch("prefix_asm_")
+    (root / "reports").mkdir()
+    (root / "journal_submission").mkdir()
+    write(root, "journal_submission/previous.txt", "previous\n")
+    candidate = root / "candidate"
+    write(candidate, "submit-main.md", "# Title\n\nSubmitted body.\n")
+    write(candidate, "main.docx", "not submitted\n")
+    write(candidate, "README.md", "Only `main.docx` will be submitted.\n")
+    ctx = pp.Ctx(root)
+    ctx.cfg = {"revision_mode": "continue"}
+    ctx.state = {"runs": {}, "rounds": {}, "pinned": []}
+    out = pp.publish_journal_submission(ctx, candidate, "prefix-test")
+    shipped = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+    rec = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
+    check("the assembled submission carries only the `submit*` file",
+          shipped == ["submit-main.md"], str(shipped))
+    check("the manifest records the prefix rule and the dropped file",
+          rec.get("declared_submission_patterns") == ["submit*"]
+          and set(rec.get("not_submitted_by_declaration") or []) ==
+          {"README.md", "main.docx"}, json.dumps(rec)[:300])
+
+
+def test_empty_assembly_refuses() -> None:
+    root = scratch("prefix_asm_empty_")
+    (root / "reports").mkdir()
+    candidate = root / "candidate"
+    write(candidate, "main.docx", "not submitted\n")
+    ctx = pp.Ctx(root)
+    ctx.cfg = {"revision_mode": "continue"}
+    ctx.state = {"runs": {}, "rounds": {}, "pinned": []}
+    try:
+        pp.publish_journal_submission(ctx, candidate, "empty-test")
+        raised = ""
+    except SystemExit as exc:
+        raised = str(exc.code)
+    check("the assembly refuses an empty prefix submission", bool(raised), raised)
+
+
+def test_setup_creates_the_template() -> None:
+    tmp = scratch("prefix_setup_")
+    src = tmp / "source"
+    write(src, "submit-main.md", "# Title\n\nBody.\n")
+    write(src, "raw_data/data.tsv", "a\n1\n")
+    root = tmp / "root"
+    r = subprocess.run(
+        [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+         "--source", str(src), "--root", str(root), "--rounds", "1",
+         "--venue", "generic"],
+        capture_output=True, text=True, timeout=300)
+    check("setup succeeds on a source with a submit* document",
+          r.returncode == 0, (r.stdout + r.stderr)[-300:])
+    if r.returncode == 0:
+        template = root / "non_revised" / pp.PAPER_REFINE_GUIDELINE_NAME
+        check("setup creates the guideline template in non_revised/",
+              template.is_file() and "ignore:" in template.read_text(encoding="utf-8"),
+              str(template))
+        ctx = pp.Ctx(root)
+        gl = pp.load_paper_refine_guideline(ctx)
+        check("the created template is read from non_revised/",
+              gl.get("found") and str(gl.get("path", "")).endswith(
+                  "non_revised/" + pp.PAPER_REFINE_GUIDELINE_NAME),
+              str(gl.get("path")))
+        cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
+        check("setup records the filename-prefix submission policy",
+              cfg.get("submission_policy") == "filename-prefix"
+              and cfg.get("submission_prefix") == "submit", json.dumps(cfg)[:300])
+
+
+def cleanup() -> None:
+    for tmp in TMPDIRS:
+        for p in sorted(tmp.rglob("*"), reverse=True):
+            try:
+                os.chmod(p, 0o755)
+            except OSError:
+                pass
+        try:
+            os.chmod(tmp, 0o755)
+        except OSError:
+            pass
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main() -> int:
+    try:
+        test_prefix_set()
+        test_empty_submission_is_not_a_fallback()
+        test_assembly_ships_only_prefix()
+        test_empty_assembly_refuses()
+        test_setup_creates_the_template()
+    finally:
+        cleanup()
+    print()
+    if FAILS:
+        print(f"FAILED: {len(FAILS)} check(s): {FAILS}")
+        return 1
+    print("ALL SUBMISSION-PREFIX CHECKS PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

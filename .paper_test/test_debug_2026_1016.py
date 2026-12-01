@@ -409,7 +409,7 @@ def test_publish_reports_the_served_bytes():
 
 def test_declared_submission_readmes():
     print()
-    print("== D9: the package's own declaration is found ==")
+    print("== D9: the submitted set is the `submit*` prefix; READMEs cannot declare it ==")
     decl = ("# What will be submitted\n\nOnly files matching `*.@(docx|pdf)` will be "
             "submitted to the venue.\n")
     pkg = scratch("paper_decl_sibling_")
@@ -417,18 +417,23 @@ def test_declared_submission_readmes():
     write(pkg / "notes.txt", "internal\n")
     write(pkg / "README.md", "# Package notes\n\nHow to rebuild this package.\n")
     write(pkg / "README_SUBMISSION.md", decl)
+    base = pp.declared_submission_set(pkg)
+    check("D9 a package with no submit* file keeps the legacy README fallback",
+          base["declared"] is True and base["files"] == ["paper.docx"]
+          and base.get("prefix_present") is False, json.dumps(base)[:220])
+    make_docx(pkg / "submit-paper.docx", ["Title"])
     res = pp.declared_submission_set(pkg)
-    check("D9 a non-declaring README.md does not hide README_SUBMISSION.md",
-          res["declared"] is True and res["readme"] == "README_SUBMISSION.md"
-          and res["files"] == ["paper.docx"],
+    check("D9 only the submit* document is submitted; both READMEs are ignored",
+          res["declared"] is True and res["readme"] is None
+          and res["files"] == ["submit-paper.docx"],
           json.dumps({k: v for k, v in res.items() if k != "carried_not_submitted"})[:220])
     low = scratch("paper_decl_lower_")
     make_docx(low / "paper.docx", ["Title"])
     write(low / "readme.md", decl)
-    res2 = pp.declared_submission_set(low)
-    check("D9 a lowercase readme.md declaring the set is honoured",
-          res2["declared"] is True and res2["readme"] == "readme.md",
-          json.dumps({k: v for k, v in res2.items() if k != "carried_not_submitted"})[:220])
+    check("D9 a lowercase readme.md is honoured by the legacy fallback",
+          pp.declared_submission_set(low)["declared"] is True
+          and pp.declared_submission_set(low).get("readme") == "readme.md",
+          json.dumps(pp.declared_submission_set(low))[:220])
 
 
 # =====================================================================

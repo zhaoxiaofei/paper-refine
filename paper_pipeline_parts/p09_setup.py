@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 09/28 of the pipeline -- executed by the
+# Part 09/29 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -1096,7 +1096,8 @@ def cmd_setup(args) -> None:
         # The formatter owns a working corpus. The pristine source remains
         # the evidence used for source integrity and reviewer comparisons.
         working = root / "working_original"
-        copy_into(ctx.pristine, working, root=root)
+        copy_into(ctx.pristine, working,
+                  exclude_top=(PAPER_REFINE_GUIDELINE_NAME,), root=root)
         setup_warns = []
         format_fix_report = normalize_formatting_in_dir(
             working, pre_judge_format_policy(ctx), "original", warns=setup_warns,
@@ -1108,6 +1109,25 @@ def cmd_setup(args) -> None:
             original = working
         else:
             rmtree_force(working)
+    # The manual-override file lives at the SOURCE PACKAGE ROOT (the parent of
+    # raw_data/), and setup materializes that tree as non_revised/. When the
+    # operator did not supply one, create a commented template there so the
+    # directives are discoverable. It is created AFTER `source_manifest_raw`, so
+    # the operator-source comparison still describes the operator's own bytes;
+    # `source_manifest` (below) includes it, so pristine integrity covers it.
+    _guideline_path = ctx.pristine / PAPER_REFINE_GUIDELINE_NAME
+    if not _guideline_path.exists() and not _guideline_path.is_symlink():
+        try:
+            write_text_atomic(_guideline_path, PAPER_REFINE_GUIDELINE_TEMPLATE)
+            try:
+                os.chmod(_guideline_path, 0o444)
+            except OSError:
+                pass
+            print(f"[setup] manual overrides:        created a commented template at "
+                  f"{_guideline_path.relative_to(root).as_posix()}")
+        except OSError as _gl_exc:
+            print(f"[setup] WARNING: could not create the manual-override template at "
+                  f"{_guideline_path}: {_gl_exc}")
     # The original's VERSION digest uses the same corpus rule as every other
     # version digest (`manifest_for_sources`: the tracking auxiliaries and the
     # bookkeeping-named files are not corpus content). Recording the whole-tree
@@ -1139,6 +1159,46 @@ def cmd_setup(args) -> None:
         [(ctx.pristine, "", ())])
     ctx.state["original_format"] = scan_format_in_sources(
         [(ctx.pristine, "", ())], policy=ctx.cfg.get("format_policy"))
+    # The optional manual-override file at the source root is DATA: record that
+    # setup saw it (path, digest, parsed directives and any refused line) so every
+    # later command reads the SAME instructions the root was created with, and
+    # an unreviewed edit of the guideline is visible.
+    # The submission policy: only file names starting with `submit` are
+    # submitted. Recorded in the config so every later command (and a reader of
+    # the root) sees the rule the corpus was set up under; the package itself
+    # is scanned for the prefix so setup can warn before a run.
+    ctx.cfg["submission_policy"] = "filename-prefix"
+    ctx.cfg["submission_prefix"] = SUBMISSION_FILE_PREFIX
+    _ss = prefix_submission_set(ctx.pristine)
+    if _ss.get("files"):
+        print(f"[setup] submission policy:       filename prefix "
+              f"{SUBMISSION_FILE_PREFIX!r} ({len(_ss['files'])} file(s) submitted: "
+              f"{', '.join(_ss['files'][:4])}"
+              + (f" ... +{len(_ss['files']) - 4}" if len(_ss["files"]) > 4 else "") + ")")
+    else:
+        if _ss.get("prefix_present"):
+            _why = (f"the only file name(s) starting with {SUBMISSION_FILE_PREFIX!r} are in a "
+                    f"non-submission area or are bookkeeping/auxiliary")
+        else:
+            _why = f"NO file in the source starts with {SUBMISSION_FILE_PREFIX!r}"
+        print(f"[setup] WARNING: submission policy: filename prefix "
+              f"{SUBMISSION_FILE_PREFIX!r}, but {_why}. The submission will be EMPTY "
+              f"until the intended documents are renamed (the pipeline never renames a "
+              f"source file).")
+    _gl = load_paper_refine_guideline(ctx)
+    if _gl.get("found"):
+        try:
+            _gl_digest = sha256_files([Path(_gl["path"])])[0]
+        except OSError:
+            _gl_digest = ""
+        ctx.cfg["paper_refine_guideline"] = {
+            "path": _gl.get("path"), "sha256": _gl_digest,
+            "directives": _gl.get("directives") or [],
+            "problems": _gl.get("problems") or []}
+        for _p in _gl.get("problems") or ():
+            print(f"[setup] WARNING: {PAPER_REFINE_GUIDELINE_NAME}: {_p}")
+        print(f"[setup] manual overrides:        {len(_gl.get('directives') or [])} "
+              f"directive(s) from {_gl.get('path')}")
     # The config lives in pipeline_config.json (and is mirrored into state.json so
     # the state file is self-describing, as the run-record contract requires).
     ctx.state["config"] = ctx.cfg
@@ -3474,17 +3534,12 @@ def cmd_set_cold_start_review(args) -> None:
 
 
 def cmd_set_submit_code(args) -> None:
-    """Set (or show) whether the analysis-code area is part of the submission.
+    """Show or record the LEGACY `submit_code` preference.
 
-    "off" (the default, and the behaviour of every root created before this
-    policy existed) strips `code/` from `journal_submission/` exactly like the
-    evidence areas and rejects a response letter that cites a `code/` path;
-    "on" submits the area instead (the copy carries `code/`, and citing it is
-    legal). The area stays revision CONTENT either way -- a stage may revise it
-    and the judges evaluate it -- and flipping the policy can never change a
-    pin, a score or a champion: it only decides what the NEXT assembly of
-    `journal_submission/` carries (a plain `run` re-assembles it once the
-    revision is complete).
+    The filename-prefix submission policy submits only file names starting with
+    `submit`; `code/` is not submission content, so `submit_code` is recorded but
+    has no effect on the assembly or a response letter's citations. The command
+    remains for old roots and for a visible record of the retired preference.
     """
     ctx = Ctx(_venue_command_root(args, "set-submit-code"),
               strict_venue=bool(getattr(args, "strict_venue", False)))
@@ -3495,10 +3550,10 @@ def cmd_set_submit_code(args) -> None:
     # silently discard the operand and exit 0.
     show = not mode_arg
     if show:
-        print(f"[set-submit-code] code/ in the submission: "
-              f"{'on' if submit_code_of(ctx) else 'off'} "
-              f"(off strips the analysis-code area from journal_submission/ and refuses a "
-              f"response letter that cites it; on ships it)")
+        print(f"[set-submit-code] code/ in the submission: off "
+              f"(LEGACY preference {ctx.cfg.get('submit_code') or 'unset'}; the "
+              f"filename-prefix policy submits only file names starting with `submit`, "
+              f"so code/ is not submitted)")
         return
     if mode_arg not in SUBMIT_CODE_MODES:
         die(f"set-submit-code needs one of {', '.join(SUBMIT_CODE_MODES)} (got {mode_arg!r})",
@@ -3507,12 +3562,9 @@ def cmd_set_submit_code(args) -> None:
     with ctx.lock("set-submit-code"):
         ctx.cfg["submit_code"] = mode_arg
         _save_root_config(ctx, "set-submit-code", detail=mode_arg)
-    detail = ("`code/` ships in the submission package and a response letter may cite it"
-              if mode_arg == "on" else
-              "`code/` is stripped from the submission package and a response letter may not "
-              "cite it")
-    print(f"[set-submit-code] code/ in the submission: {mode_arg} ({detail}; the next plain "
-          f"`run` re-assembles journal_submission/ once the revision is complete)")
+    print(f"[set-submit-code] recorded the legacy preference submit_code={mode_arg}; "
+          f"the filename-prefix policy submits only file names starting with `submit`, "
+          f"so code/ is NOT submitted and a response letter may not cite it")
 
 
 def cmd_set_author_to_complete(args) -> None:

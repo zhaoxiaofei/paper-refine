@@ -675,7 +675,7 @@ def test_r03_failed_swap_keeps_old_record() -> None:
     (root / "reports").mkdir()
     target = root / "pkg"
     target.mkdir()
-    (target / "manuscript.txt").write_text("NEW PACKAGE\n", encoding="utf-8")
+    (target / "submit-manuscript.txt").write_text("NEW PACKAGE\n", encoding="utf-8")
     dst = root / "journal_submission"
     dst.mkdir()
     (dst / "keep.txt").write_text("old valid package\n", encoding="utf-8")
@@ -727,11 +727,11 @@ def test_r03_failed_swap_keeps_old_record() -> None:
     # The success path still publishes the new package AND the new record.
     pp.publish_journal_submission(ctx, target, "x")
     check("R03 a successful swap publishes the new package",
-          (dst / "manuscript.txt").is_file())
+          (dst / "submit-manuscript.txt").is_file())
     record = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
     record_files = (record.get("manifest") or {}).get("files") or {}
     check("R03 a successful swap publishes the matching new record",
-          sorted(record_files) == ["manuscript.txt"],
+          sorted(record_files) == ["submit-manuscript.txt"],
           json.dumps(record.get("manifest"))[:300])
 
 

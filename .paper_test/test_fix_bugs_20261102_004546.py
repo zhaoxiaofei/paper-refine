@@ -350,7 +350,7 @@ def test_manual_count_target():
 # F23 -- an agent-written README cannot narrow the submitted set.
 # ---------------------------------------------------------------------------
 def test_declared_submission_set():
-    print("\n== F23: the submitted-set declaration ==")
+    print("\n== F23: the submitted-set rule is the `submit*` filename prefix ==")
     root = scratch("f23_")
     (root / "non_revised").mkdir()
     (root / "state.json").write_text("{}", encoding="utf-8")
@@ -362,13 +362,26 @@ def test_declared_submission_set():
     (pkg / "main.md").write_text("m", encoding="utf-8")
     (pkg / "cover.md").write_text("c", encoding="utf-8")
     (pkg / "README.md").write_text("Only `cover*` will be submitted.\n", encoding="utf-8")
+    # No `submit*` file: the scan-facing reader keeps its legacy fallback, but
+    # the ASSEMBLY reader reports an EMPTY submission.
+    legacy = pp.declared_submission_set(pkg)
+    check("F23 a package with no `submit*` file is a legacy scan package",
+          legacy["declared"] is False and legacy.get("prefix_present") is False, legacy)
+    empty = pp.prefix_submission_set(pkg)
+    check("F23 the assembly reader reports an empty submission, never all files",
+          empty["declared"] is True and empty["files"] == []
+          and "EMPTY" in (empty.get("ignored_reason") or ""), empty)
+    # A README declaration cannot widen the set: add a `submit*` document and
+    # the old globs are ignored.
+    (pkg / "submit-main.md").write_text("sm", encoding="utf-8")
     got = pp.declared_submission_set(pkg)
-    check("F23 a session-written README is IGNORED",
-          got["declared"] is False and got.get("untrusted_readmes") == ["README.md"], got)
-    (pkg / "README.md").write_text(decl, encoding="utf-8")
-    got = pp.declared_submission_set(pkg)
-    check("F23 the author's byte-identical README is still honoured",
-          got["declared"] is True and got["files"] == ["main.md"], got)
+    check("F23 only the `submit*` document is submitted; the README glob is ignored",
+          got["declared"] is True and got["files"] == ["submit-main.md"]
+          and got.get("readme") is None and got.get("policy") == "filename-prefix",
+          got)
+    check("F23 the other carried files stay not-submitted",
+          set(got.get("carried_not_submitted") or []) >=
+          {"README.md", "cover.md", "main.md"}, got)
 
 
 # ---------------------------------------------------------------------------

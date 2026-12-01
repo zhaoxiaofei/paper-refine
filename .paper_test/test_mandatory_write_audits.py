@@ -251,7 +251,7 @@ class WriteAuditTests(unittest.TestCase):
 
     def test_guideline_conform_preserves_source_content_and_evidence(self):
         source = self.sb / "source"
-        (source / "manuscript.md").write_text("Original scientific claim.\n")
+        (source / "submit-manuscript.md").write_text("Original scientific claim.\n")
         (source / "raw_data").mkdir()
         (source / "raw_data" / "data.csv").write_text("n\n20\n")
         out = self.sb / "out"
@@ -259,9 +259,9 @@ class WriteAuditTests(unittest.TestCase):
         shutil.copytree(source, out)
         (out / "REPLACEMENT_LEDGER.md").write_text('```json\n{"exceptions": []}\n```')
         self.assertTrue(pp.guideline_conform_postcheck(self.sb, source)["ok"])
-        (out / "manuscript.md").write_text("Invented scientific claim.\n")
+        (out / "submit-manuscript.md").write_text("Invented scientific claim.\n")
         self.assertFalse(pp.guideline_conform_postcheck(self.sb, source)["ok"])
-        (out / "manuscript.md").write_text("Original scientific claim.\n")
+        (out / "submit-manuscript.md").write_text("Original scientific claim.\n")
         (out / "raw_data" / "data.csv").write_text("n\n99\n")
         self.assertFalse(pp.guideline_conform_postcheck(self.sb, source)["ok"])
 
@@ -285,7 +285,7 @@ class ScopedWorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source, root = Path(tmp) / "source", Path(tmp) / "root"
             source.mkdir()
-            (source / "manuscript.md").write_text("Abstract\nAn unchanged scientific claim.\n")
+            (source / "submit-manuscript.md").write_text("Abstract\nAn unchanged scientific claim.\n")
             def cli(*args):
                 result = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"),
                                          *map(str, args)], capture_output=True, text=True, timeout=90)
@@ -306,7 +306,7 @@ class ScopedWorkflowTests(unittest.TestCase):
                 with self.subTest(mode=mode, suffix=suffix), tempfile.TemporaryDirectory() as tmp:
                     source, root = Path(tmp) / "source", Path(tmp) / "root"
                     (source / "human_review_feedback").mkdir(parents=True)
-                    (source / ("manuscript" + suffix)).write_text("Original scientific claim.\n")
+                    (source / ("submit-manuscript" + suffix)).write_text("Original scientific claim.\n")
                     (source / "human_review_feedback" / "review.txt").write_text(
                         "Reviewer 1:\n1. Clarify the methods.\n")
                     command = [sys.executable, str(WS / "paper_pipeline.py")]
@@ -322,7 +322,7 @@ class ScopedWorkflowTests(unittest.TestCase):
                     self.assertTrue(state["template_stage"]["ok"])
                     quality = json.loads((root / "template_rewrite" / "write_quality" / "RESULT.json").read_text())
                     self.assertEqual(quality["status"], "done")
-                    self.assertEqual((root / "template_rewrite" / "out" / ("manuscript" + suffix)).read_text(),
+                    self.assertEqual((root / "template_rewrite" / "out" / ("submit-manuscript" + suffix)).read_text(),
                                      "Original scientific claim.\n")
                     self.assertNotIn("r1_guided_review", state["runs"])
 
@@ -331,7 +331,7 @@ class ScopedWorkflowTests(unittest.TestCase):
         for area in ("human_review_feedback", "llm_review_feedback"):
             (source / area).mkdir(parents=True, exist_ok=True)
             (source / area / "review.txt").write_text("Reviewer 1:\n1. Clarify the methods.\n")
-        (source / "manuscript.md").write_text("Original scientific claim.\n")
+        (source / "submit-manuscript.md").write_text("Original scientific claim.\n")
         result = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
             "--source", str(source), "--root", str(root), "--revision-mode", mode,
             "--venue", "generic", "--rounds", "1", "--rewrites", "0", "--integrators", "0", *extra],
@@ -375,7 +375,7 @@ class ScopedWorkflowTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as stopped:
                 pp._cmd_run_locked(ctx, args)
             self.assertEqual(stopped.exception.code, 3)
-            output = ctx.root / "template_rewrite" / "out" / "manuscript.md"
+            output = ctx.root / "template_rewrite" / "out" / "submit-manuscript.md"
             before = output.read_bytes()
             ctx.cfg["journal"] = "A different destination journal"
             with self.assertRaises(SystemExit) as stopped:
@@ -423,7 +423,7 @@ class ScopedWorkflowTests(unittest.TestCase):
                 root = Path(tmp) / "root"
                 src = Path(tmp) / "source"
                 (src / "human_review_feedback").mkdir(parents=True)
-                (src / "manuscript.md").write_text("Abstract\nThe manuscript describes a study.\n")
+                (src / "submit-manuscript.md").write_text("Abstract\nThe manuscript describes a study.\n")
                 (src / "human_review_feedback" / "review.txt").write_text(
                     "Reviewer 1:\n1. Clarify the methods in the manuscript.\n")
                 def cli(*args):

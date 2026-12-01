@@ -418,9 +418,10 @@ def test_scoped_chain_is_enabled():
     print("== scoped revision chain ==")
     p08 = (WS / "paper_pipeline_parts" / "p08_selection_driver.py").read_text("utf-8")
     p09 = (WS / "paper_pipeline_parts" / "p09_setup.py").read_text("utf-8")
+    p05 = (WS / "paper_pipeline_parts" / "p05_state_corpus.py").read_text("utf-8")
     check("the scoped revision audit is no longer skipped",
           "the general revision audit is not staged" not in p08
-          and "journal_revision_audit_block(ctx)" in p08)
+          and "journal_revision_audit_block(ctx)" in p05)
     check("setup no longer forces revision_audit off for a scoped mode",
           'forced.append("revision_audit=off' not in p09
           and 'ctx.cfg["revision_audit"] = "off"' not in p09)

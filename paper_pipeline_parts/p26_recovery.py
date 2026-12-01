@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 26/28 of the pipeline -- executed by the loader, in order, in the
+# Part 26/29 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals.
 #
 # Shared severity tiers, recovery records and the ``--fail-tier`` policy for
@@ -35,6 +35,11 @@ RECOVERY_CATEGORIES = {
     "RUN_NOTE": (
         _shared.TIER_INFO,
         "record the note and continue the requested command.",
+    ),
+    "RANKING_DISAGREEMENT": (
+        _shared.TIER_WARNING,
+        "report the disagreement prominently and continue the decision; the "
+        "pre-registered ranking key is unchanged and no past pin is re-ranked.",
     ),
     "RETRY_ATTEMPT": (
         _shared.TIER_WARNING,

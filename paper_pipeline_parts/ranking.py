@@ -200,6 +200,94 @@ def champion_sort_key(row: dict) -> tuple:
                str(row.get("digest") or "~")))
 
 
+RANKING_DIMENSIONS = ("defect_count", "median", "mean")
+
+
+def _defect_sort_value(row):
+    """The defect-count component of a standalone ranking (missing = +inf)."""
+    total = row.get("defect_prefix_total")
+    census = row.get("defect_prefix_census")
+    if total is None or census is None:
+        return (10 ** 9, (10 ** 9,))
+    return (int(total), tuple(int(x) for x in census))
+
+
+def _median_key(row):
+    med = row.get("median")
+    return -(med if med is not None else -99.0)
+
+
+def _mean_key(row):
+    mean = row.get("mean")
+    return -(mean if mean is not None else -99.0)
+
+
+def _digest_key(row):
+    return str(row.get("digest") or "~")
+
+
+def _iqr_key(row):
+    iqr = row.get("iqr")
+    return (iqr if iqr is not None else 99.0)
+
+
+def ranking_orders(rows: list) -> dict:
+    """The three single-dimension orders of the SAME ranked rows.
+
+    `defect_count` orders by the adaptive-prefix defect count (the ordered
+    census breaks its ties, then median/mean/IQR/digest), `median` by the panel
+    median and `mean` by the panel mean. Every order is total and deterministic
+    (a missing statistic sorts as the worst value), so two orders can be
+    compared directly. These orders are REPORTING/DIAGNOSTIC only: the
+    pre-registered champion key (`champion_sort_key`) is unchanged.
+    """
+    out = {}
+    for dim in RANKING_DIMENSIONS:
+        if dim == "defect_count":
+            key = lambda r: (_defect_sort_value(r), _median_key(r), _mean_key(r),
+                             _iqr_key(r), _digest_key(r))
+        elif dim == "median":
+            key = lambda r: (_median_key(r), _mean_key(r), _defect_sort_value(r),
+                             _iqr_key(r), _digest_key(r))
+        else:
+            key = lambda r: (_mean_key(r), _median_key(r), _defect_sort_value(r),
+                             _iqr_key(r), _digest_key(r))
+        out[dim] = [str(r.get("id")) for r in sorted(rows, key=key)]
+    return out
+
+
+def ranking_disagreements(rows: list) -> list:
+    """Every pair of the three single-dimension orders that disagrees.
+
+    The task is a REPORT, never a gate: a census-led winner beside a
+    panel-median-led winner is the signature the operator must read by hand
+    (the 2026-12-01 a2/a2r round). Returning the orders and the first differing
+    position makes the warning auditable. One version cannot disagree with
+    itself, so fewer than two ranked rows yields no warning.
+    """
+    orders = ranking_orders(rows)
+    warnings = []
+    dims = list(RANKING_DIMENSIONS)
+    for i, a in enumerate(dims):
+        for b in dims[i + 1:]:
+            if orders[a] == orders[b]:
+                continue
+            pos = next(k for k, (x, y) in enumerate(zip(orders[a], orders[b])) if x != y)
+            warnings.append({
+                "dimensions": [a, b],
+                "orders": {a: list(orders[a]), b: list(orders[b])},
+                "first_difference": pos,
+                "note": ("the ranking by " + a.replace("_", " ") + " ("
+                         + " > ".join(orders[a]) + ") and the ranking by "
+                         + b.replace("_", " ") + " (" + " > ".join(orders[b])
+                         + ") disagree at position " + str(pos + 1)
+                         + "; the pre-registered key is unchanged -- read the "
+                         "packages and the panel's sheets by hand before accepting "
+                         "the champion"),
+            })
+    return warnings
+
+
 def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
                    floor: int, round_no: int, representatives: dict = None) -> dict:
     """Rank the round's candidates from RECORDED inputs only (Rule 6's purity).
@@ -335,7 +423,7 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
         # freeze the floor the ranking used, and the member table rendered '-'
         # for every defects@K cell (F212).
         return {"champion": A1_ID, "champion_rep": base_rep, "eligible": [], "ranking": [],
-                "trace": trace,
+                "trace": trace, "ranking_warnings": [], "ranking_orders": {},
                 "tiebreak": {"floor": floor, "cells_used": 0, "cell_order": [],
                              "cells_total": len(tiebreak_cell_names())}}
     rows = []
@@ -420,6 +508,15 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
     # pipeline hands to the author, so ranking on it would reward under-reporting.
     rows.sort(key=champion_sort_key)
     champ_row = rows[0]
+    # Three single-dimension rankings (defect count, median, mean) are reported
+    # beside the pre-registered key. A pair that disagrees is a SEVERE WARNING,
+    # never a ranking input and never a fatal error: the operator must read the
+    # packages by hand (the 2026-12-01 a2/a2r round is the canonical case, where
+    # a single omitted judge row put the pre-repair arm first on defects while
+    # the panel's median preferred the repaired arm).
+    _ranking_warnings = ranking_disagreements(rows)
+    for _w in _ranking_warnings:
+        trace.append("SEVERE WARNING (non-fatal): " + _w["note"])
     # DIAGNOSTIC, never a ranking input: when the defect census puts a version
     # first whose panel MEDIAN is below the runner-up's, the lead came from the
     # mention counts, not from the judges' scores. That is the signature of a
@@ -491,6 +588,8 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
     return {"champion": champ_row["id"], "champion_rep": champ_row["rep"],
             "base_rep": base_rep, "eligible": [cid for cid, _row in eligible],
             "ranking": rows, "trace": trace,
+            "ranking_warnings": _ranking_warnings,
+            "ranking_orders": ranking_orders(rows),
             "census_overrides_panel": _panel_override,
             "tiebreak": {"floor": floor, "cells_used": prefix_cells,
                          "cell_order": cell_names[:prefix_cells],

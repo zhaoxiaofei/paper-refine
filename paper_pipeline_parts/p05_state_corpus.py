@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 05/28 of the pipeline -- executed by the
+# Part 05/29 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -4443,6 +4443,45 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
                   "or a plain-text source)"]
 
 
+_PDF_SOURCE_EXTS = (".tex", ".ltx", ".docx", ".doc", ".md", ".rst", ".txt")
+
+
+def _doc_content_key(rel: str) -> str:
+    """Document identity ignoring the version token AND the file extension."""
+    key = _doc_rename_key(rel)
+    p = Path(key)
+    parent = p.parent.as_posix()
+    prefix = "" if parent in (".", "") else parent + "/"
+    return prefix + p.stem.lower()
+
+
+def _pdf_regeneration_sources(files: list, omitted: dict) -> dict:
+    """{omitted PDF rel: editable source rel} for the judge to re-render.
+
+    A PDF whose identifying metadata cannot be blanked is omitted from the
+    judge view (its bytes cannot be made anonymous). The judge is told to
+    regenerate a compiled PDF from its editable source rather than score its
+    absence, so record the source when the same document is still in the view.
+    A PDF with no source is omitted with the ordinary named gap: nothing can
+    regenerate it.
+    """
+    by_key = {}
+    for rel, _src in files or ():
+        if rel in (omitted or {}):
+            continue
+        if Path(rel).suffix.lower() not in _PDF_SOURCE_EXTS:
+            continue
+        by_key.setdefault(_doc_content_key(rel), rel)
+    out = {}
+    for rel in (omitted or {}):
+        if Path(rel).suffix.lower() != ".pdf":
+            continue
+        source = by_key.get(_doc_content_key(rel))
+        if source:
+            out[rel] = source
+    return out
+
+
 def _view_plan(files: list, r: int, vid: str, view_seed: str) -> tuple:
     """(file_map, surviving_files, omitted) for one judge view.
 
@@ -4559,9 +4598,21 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
     file_map, survivors, omitted = _view_plan(files, r, vid, view_seed)
     dst.mkdir(parents=True, exist_ok=True)
     _transform_warnings = []
+    # An un-anonymizable PDF whose editable source is still in the view is a
+    # REGENERATION target, not a lost file: the judge renders the PDF itself
+    # (the judge prompt says so) and the source carries every byte that is
+    # scored. Only a PDF with no source remains an ordinary named gap.
+    _regen = _pdf_regeneration_sources(files, omitted)
+    _regen_notes = {}
+    for rel in sorted(_regen):
+        _regen_notes[rel] = (
+            f"{rel}: metadata could not be blanked; omitted from the judge view -- "
+            f"the judge regenerates it from the editable source {_regen[rel]}"[:400])
     for rel, _omitted_notes in sorted(omitted.items()):
         # A file the plan omitted is a named gap. It is not in file_map, so no
         # reference was rewritten to a name the view does not carry (F01/F62).
+        if rel in _regen:
+            continue
         _why = (_omitted_notes[-1] if _omitted_notes
                 else "the file cannot be made anonymous")
         _transform_warnings.append(
@@ -4618,12 +4669,22 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
             state["view_transform_warnings"] = gaps
         else:
             gaps.pop(key, None)
+        _regen_state = state.get("view_regenerate_pdfs") or {}
+        if _regen_notes:
+            _regen_state[key] = dict(_regen_notes)
+            state["view_regenerate_pdfs"] = _regen_state
+        else:
+            _regen_state.pop(key, None)
         if changed and hasattr(ctx, "save_state"):
             ctx.save_state()
     if _transform_warnings:
         print("  [judge-view] WARNING: %d file(s) could not be fully sanitized in %s/%s "
               "(recorded in state.json view_transform_warnings)"
               % (len(_transform_warnings), vid, key))
+    if _regen_notes:
+        print("  [judge-view] %d un-anonymizable PDF(s) omitted in %s/%s; their editable "
+              "source stays in the view and the judge regenerates them"
+              % (len(_regen_notes), vid, key))
     for sub in [dst, *sorted(dst.rglob("*"))]:
         if sub.is_dir():
             try:
@@ -5625,7 +5686,11 @@ def materialize_a1(ctx: Ctx, r: int) -> dict:
         # CHANGELOG the corpus rule strips).
         rmtree_force(base)
     if not base.exists():
-        copy_into(src_dir, base, root=ctx.root)
+        # The manual-override file is DATA at the source root, not manuscript
+        # content: it is read from non_revised/ but must never enter a version
+        # package (a stage could otherwise edit it as if it were a document).
+        copy_into(src_dir, base, exclude_top=(PAPER_REFINE_GUIDELINE_NAME,),
+                  root=ctx.root)
     # The pristine input is materialized with the read-only evidence areas
     # SYMLINKED to the root's canonical copy (see ensure_pristine_input); the
     # helper is idempotent and repairs a partial or tampered copy itself.
@@ -6086,7 +6151,8 @@ def cold_start_obligation_rows(root: Path, limit: int = 200, area_names=None) ->
 
     Three families, each derived from the corpus's own declarations -- nothing
     here reads a checklist or a rule the venue did not state:
-      * `submitted set` -- the package's own README declares a glob (when it
+      * `submitted set` -- the filename-prefix rule (`submit*` files), or a
+        legacy package's README glob (when it
         does); every other carried file is named as NOT submitted, so a
         document that cites one is a completeness defect rather than a nuance;
       * `cited display item` -- a figure/table label a submitted document cites,
@@ -6298,7 +6364,7 @@ def seed_cold_start_surfaces(ctx: Ctx, sb: Path, r: int) -> dict:
         "# OBLIGATIONS — seeded CANDIDATE list (what THIS submission promises)\n\n"
         "Completeness runs in TWO directions. The other two lists point at what the corpus SAYS "
         "(claims, producers); this one points at what the corpus OWES its own reader — the "
-        "submitted set its README declares, the display items the documents cite, and the file "
+        "submitted set (`submit*` files), the display items the documents cite, and the file "
         "names they write. A row whose `resolves` column is 'no' is not automatically a finding "
         "(the author may have decided deliberately), but it MUST be disposed in `coverage.md`: "
         "either a finding, or a one-line statement of why the omission is intended. A submission "
@@ -7730,7 +7796,7 @@ def build_field(ctx: Ctx, r: int) -> tuple:
 # Each step is an ordinary run: its own sandbox (a copy of its predecessor's
 # package), its own prompt, its own postcheck and its own retry. The arm's
 # `revised/` is never edited by a later step, so the un-repaired package stays
-# a candidate. `nested` keeps the old in-place chain as a diagnostic escape.
+# a candidate. The old in-place `nested` chain was removed.
 def _chain_index(rec: dict) -> int:
     """The revise-arm index j a chain run serves (from its run id)."""
     m = re.search(r"_a(\d+)(?:r)?_(?:audit|repair|verify)$", str(rec.get("id") or ""))
@@ -8702,6 +8768,14 @@ def record_anonymity_gaps(ctx: Ctx, certification: dict) -> None:
     judge-view file kept its metadata (F-002).
     """
     gaps = getattr(ctx, "state", {}).get("view_transform_warnings") or {}
+    regen = getattr(ctx, "state", {}).get("view_regenerate_pdfs") or {}
+    if isinstance(regen, dict) and regen:
+        certification["regenerated_pdfs"] = {
+            str(k): list(v or []) for k, v in regen.items()} if isinstance(regen, dict) else {}
+        certification["notes"] = list(certification.get("notes") or []) + [
+            f"judge view: {len(regen)} un-anonymizable PDF(s) were omitted and the "
+            f"judge regenerates each from the editable source that remains in the "
+            f"view (see `regenerated_pdfs`)"]
     if not isinstance(gaps, dict) or not gaps:
         return
     certification["anonymity_gaps"] = {
@@ -8799,7 +8873,8 @@ def mark_evidence_only_advisory(findings: list) -> int:
     """Downgrade scan findings that name a READ-ONLY EVIDENCE-area file.
 
     The evidence areas (`raw_data/`, the review-feedback dirs) are not in the
-    submitted set: the package's own README declares only its submission globs.
+    submitted set: the filename-prefix rule submits only `submit*` files (a legacy
+    package may still declare its globs in its README).
     A defect there can still matter, so the row is KEPT and reported among the
     advisory items; it is not a package-level blocker, because nothing in that
     tree is uploaded. On the cnb-to36 2026-11-30 run 41 of 80 blockers pointed

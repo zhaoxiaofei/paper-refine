@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 10/28 of the pipeline -- executed by the
+# Part 10/29 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -483,15 +483,6 @@ def named_gaps(ctx: Ctx) -> list:
     if not revision_chain_enabled(ctx):
         gaps.append("post-revise chain disabled at setup (--no-revision-audit): revision "
                     "arms were accepted without the independent audit/repair/verification")
-    elif revision_chain_of(ctx) == "nested":
-        # A hand-set `revision_chain: nested` is the diagnostic escape: the audit,
-        # repair and verification run inside the revise attempt (one sandbox, one
-        # budget) and the repaired bytes replace `revised/`, so there is no second
-        # `a{k}r` candidate -- a deliberate deviation from rule 1/1C/13.
-        gaps.append("revision_chain: nested (hand-configured diagnostic escape): the revision "
-                    "audit, bounded repair and verification ran inside the revise attempt, "
-                    "sharing its sandbox and attempt budget, and the repaired bytes replaced "
-                    "revised/ instead of forming a second a{k}r candidate")
     # The PLAN's scope, not the raw config list: a recorded round's contract wins
     # over a later config edit (see round_review_scope).
     if (not journal_is_scoped(ctx) and cold_start_review_of(ctx) == "off"
@@ -545,7 +536,8 @@ def revision_verify_warnings(ctx: Ctx, round_no=None) -> list:
 def submitted_filename_tokens(root: Path) -> dict:
     """{7-hex token: [submitted rel paths]} for the package's submitted set.
 
-    The submitted set is the package's own declaration (README glob) when one is
+    The submitted set is the filename-prefix rule (`submit*` files); a legacy
+    package may still declare its set with a README glob. When one is
     honoured; `.docx`/`.doc`/`.pdf` names are the files the journal receives. A
     rebuilt derived PDF must carry the package token, but a read-only PDF the
     revision did not regenerate keeps its source token -- the readiness row

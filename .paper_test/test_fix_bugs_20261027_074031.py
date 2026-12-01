@@ -1034,12 +1034,11 @@ def test_f06_audit_readonly_areas():
         def log(self, *a, **k):
             pass
 
-    old = {
-        "_run_aux_session": pp._run_aux_session,
-        "revision_audit_of": pp.revision_audit_of,
-        "journal_is_scoped": pp.journal_is_scoped,
-        "round_is_done": pp.round_is_done,
-    }
+    # The linear chain validates the audit through `revision_audit_result`
+    # (the nested in-place executor was removed on 2026-12-01). Snapshot the
+    # read-only areas, let the fake session tamper with guided_review/, then
+    # validate the SAME way the linear `postcheck_revision_audit` does.
+    before = pp.revision_audit_readonly_snapshot(sb)
 
     def fake_session(_sb, _rec, _cmd, _timeout, _prompt, _log):
         # The audit edits a read-only area (guided_review/) but writes a valid,
@@ -1050,17 +1049,12 @@ def test_f06_audit_readonly_areas():
                                                                 encoding="utf-8")
         return {"rc": 0, "dur": 1.0, "error": ""}
 
-    try:
-        pp._run_aux_session = fake_session
-        pp.revision_audit_of = lambda ctx: "on"
-        pp.journal_is_scoped = lambda ctx: False
-        pp.round_is_done = lambda ctx, r: False
-        pp.run_revision_chain(C(), rec, [], 10)
-    finally:
-        pp._run_aux_session = old["_run_aux_session"]
-        pp.revision_audit_of = old["revision_audit_of"]
-        pp.journal_is_scoped = old["journal_is_scoped"]
-        pp.round_is_done = old["round_is_done"]
+    (sb / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(
+        pp.deletion_audit_markdown([]), encoding="utf-8")
+    fake_session(sb, rec, [], 10, "PROMPT.md", "_revision_audit.log")
+    res = {"rc": 0, "dur": 1.0, "error": ""}
+    audit = pp.revision_audit_result(rec, sb, res, before, [])
+    rec["revision_audit"] = audit
     audit = rec.get("revision_audit") or {}
     check("an audit that edits guided_review/ fails", audit.get("status") == "failed", audit)
     check("the failure names the modified area", "review" in str(audit.get("error") or ""),

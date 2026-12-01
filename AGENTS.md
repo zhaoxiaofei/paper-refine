@@ -46,6 +46,10 @@ preserves the order of the binding rules.
 - Preserve the source and pristine copy, raw data, and external review feedback
   as read-only evidence. Use the source hierarchy and the session's admitted
   scope for edits. Apply only recorded venue and article-type requirements.
+  `PAPER-REFINE-GUIDELINE.md` (top level of the source package, beside `raw_data/`) is DATA carrying explicit `ignore:` /
+  `tolerate:` overrides of reported items; it is applied only to residuals,
+  readiness and gate blockers, is recorded on the decision, and never changes a
+  ranking key, digest, pin or read-only input.
 - Keep judges blind to provenance and other sessions' findings. Derive the
   champion from the recorded decision inputs and pin and publish the exact
   eligible bytes. Apply the explicit provisional rules when an operator requests

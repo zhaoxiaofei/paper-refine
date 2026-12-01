@@ -564,7 +564,7 @@ def test_fact_bearing_pointer_is_held():
 def test_journal_publish_requires_resolvable_paths():
     root = scratch("pkg2_blocked_")
     target = root / "candidate"
-    write(target / "manuscript.tex", "\\input{code/methods.tex}\n")
+    write(target / "submit-manuscript.tex", "\\input{code/methods.tex}\n")
     write(target / "code" / "methods.tex", "Methods text.\n")
     previous = root / "journal_submission" / "previous.tex"
     write(previous, "Previous accepted version.\n")

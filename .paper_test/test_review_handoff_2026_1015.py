@@ -473,57 +473,65 @@ DECL = ("# What will be submitted\n\n"
 
 def test_declared_submission_set():
     print()
-    print("== the package's own README declares the submitted set ==")
+    print("== the submission set is the `submit*` filename prefix ==")
     pkg = scratch("paper_decl_")
-    make_docx(pkg / "neo-2-mainText-abcdef0.docx", [
+    make_docx(pkg / "submit-2-mainText-abcdef0.docx", [
         "A title",
         "Methods. The per-figure numbers are in supplementary_source_files/table.tsv and the "
         "generators in analysis_notes.py.",
         "See also the compiled supplement."])
     write(pkg / "supplementary_source_files" / "table.tsv", "a\tb\n1\t2\n")
     write(pkg / "code" / "analysis_notes.py", "print()\n")
+    # A source WITHOUT the prefix is carried but NOT submitted.
     write(pkg / "neo-9-suppSource-abcdef0.tex",
           "The supplement is rebuilt from supplementary_source_files/table.tsv beside this file.\n")
     write(pkg / "README.md", DECL)
     decl = pp.declared_submission_set(pkg)
-    check("the declaration is read from the package's own README",
-          decl["declared"] and decl["readme"] == "README.md"
-          and decl["files"] == ["neo-2-mainText-abcdef0.docx"],
+    check("the submitted set is the `submit*` prefix, not the README declaration",
+          decl["declared"] and decl["readme"] is None
+          and decl["files"] == ["submit-2-mainText-abcdef0.docx"]
+          and decl.get("policy") == "filename-prefix",
           json.dumps({k: v for k, v in decl.items() if k != "carried_not_submitted"})[:240])
     check("everything else the package carries is listed as not submitted",
           set(decl["carried_not_submitted"]) >=
           {"README.md", "supplementary_source_files/table.tsv", "code/analysis_notes.py",
            "neo-9-suppSource-abcdef0.tex"},
           str(sorted(decl["carried_not_submitted"])))
+    # The ASSEMBLY reader always applies the prefix, even before any scan
+    # activates it.
+    prefix = pp.prefix_submission_set(pkg)
+    check("the assembly reader applies the prefix unconditionally",
+          prefix["files"] == ["submit-2-mainText-abcdef0.docx"]
+          and prefix.get("prefix_present") is True, json.dumps(prefix)[:240])
     rows = pp.non_submitted_reference_rows(pkg, ["code", "raw_data"])
     refs = sorted(r["reference"] for r in rows)
-    check("a submitted document pointing at a carried-but-not-declared file is a PKG-2 row",
+    check("a submitted document pointing at a carried-but-not-submitted file is a PKG-2 row",
           "supplementary_source_files/table.tsv" in refs, json.dumps(refs))
-    check("the row's advice names the declaration",
-          any("package's own README declares only" in str(r.get("detail"))
+    check("the row's advice names the submission prefix",
+          any("starting with `submit`" in str(r.get("detail"))
               for r in rows if "supplementary_source_files" in str(r.get("reference"))),
-          json.dumps([r.get("detail") for r in rows])[:200])
+          json.dumps([r.get("detail") for r in rows])[:240])
     check("a NON-submitted source file's own pointers are not rows (the 2026-10-15 MS1 case)",
           all("suppSource" not in str(r.get("file")) for r in rows),
           json.dumps([(r.get("file"), r.get("reference")) for r in rows])[:240])
-    # An implausible declaration must be IGNORED, never applied silently.
+    # An EMPTY submission is a fact, not a fallback to every carried file.
     bad = scratch("paper_decl_bad_")
     make_docx(bad / "main.docx", ["Title"])
     write(bad / "README.md",
-          "# What will be submitted\n\nOnly files matching `nothing-*.xyz` will be submitted.\n")
-    bd = pp.declared_submission_set(bad)
-    check("a declaration matching nothing is ignored WITH a reason",
-          bd["declared"] is False and bd["ignored_reason"]
-          and "match no file" in bd["ignored_reason"], json.dumps(bd)[:200])
+          "# What will be submitted\n\nOnly files matching `main*` will be submitted.\n")
+    bd = pp.prefix_submission_set(bad)
+    check("the assembly reader refuses an empty prefix set WITH a reason",
+          bd["declared"] is True and bd["files"] == [] and bd["ignored_reason"]
+          and "EMPTY" in bd["ignored_reason"], json.dumps(bd)[:240])
     _decl, is_sub = pp.declared_submission_filter(bad)
-    check("the scans fall back to the pipeline's own model",
-          is_sub("main.docx") is True and is_sub("anything/else.txt") is True)
-    # The journal-submission ASSEMBLY is narrowed to the declared set too: what it
-    # copies is what ships, and a `.tex` source or figure asset the journal never
+    check("a legacy package with no submit* file keeps the README scan fallback",
+          is_sub("main.docx") is True and is_sub("anything/else.txt") is False)
+    # The journal-submission ASSEMBLY is narrowed to the prefix: what it copies
+    # is what ships, and a `.tex` source or figure asset the journal never
     # receives must not sit in the submission folder pretending to.
     root = make_root_with_revision("paper_decl_asm_")
     winner = root / "round1_winner"
-    make_docx(winner / "neo-2-mainText-abcdef0.docx", ["Title", "Body"])
+    make_docx(winner / "submit-2-mainText-abcdef0.docx", ["Title", "Body"])
     write(winner / "neo-9-suppSource-abcdef0.tex", "source\n")
     write(winner / "README.md", DECL)
     ctx = pp.Ctx(root)
@@ -531,12 +539,12 @@ def test_declared_submission_set():
     out = pp.publish_journal_submission(ctx, winner, "test-label")
     shipped = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
     man = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
-    check("the journal submission carries only the declared files",
-          shipped == ["neo-2-mainText-abcdef0.docx"], str(shipped))
-    check("the manifest names what the declaration kept out",
+    check("the journal submission carries only the `submit*` files",
+          shipped == ["submit-2-mainText-abcdef0.docx"], str(shipped))
+    check("the manifest names what the prefix kept out",
           set(man.get("not_submitted_by_declaration") or []) ==
           {"README.md", "neo-9-suppSource-abcdef0.tex"}
-          and man.get("declared_submission_patterns"), json.dumps(
+          and man.get("declared_submission_patterns") == ["submit*"], json.dumps(
               man.get("not_submitted_by_declaration")))
 
 

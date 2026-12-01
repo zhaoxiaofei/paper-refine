@@ -1,7 +1,9 @@
 # Linear revision chain with dual candidates
 
-Status: implemented (2026-11-28). Default: `linear`. Escape: `revision_chain:
-nested` in `pipeline_config.json` keeps the previous in-place chain.
+Status: implemented (2026-11-28). `linear` is the ONLY supported shape. The old
+`revision_chain: nested` escape was removed: a config that still records it is
+refused at startup (the chain must be independent runs, not an in-place edit of
+the revise attempt).
 
 ## What changed
 

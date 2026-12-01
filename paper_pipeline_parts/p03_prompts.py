@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 03/28 of the pipeline -- executed by the
+# Part 03/29 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -4224,7 +4224,7 @@ Layout (paths relative to the sandbox root):
   cold_start_review/PRODUCERS.md — seeded CANDIDATE list (the corpus's data tables with their columns
                            and row counts, and its code files). A starting point, NOT the scope.
   cold_start_review/OBLIGATIONS.md — seeded CANDIDATE list (what THIS submission promises: the
-                           submitted set its README declares, the display items the documents
+                           filename-prefix submitted set (`submit*` files), the display items the documents
                            cite, the file names they write, and where each one resolves). A
                            starting point, NOT the scope.
 
@@ -4263,8 +4263,8 @@ Layout (paths relative to the sandbox root):
    asks whether it holds. That is HALF the work: a submission can be wrong by carrying LESS than
    it promises, and no page looks broken when it does. Before you finish, run the other
    direction on the submission's own declarations (`OBLIGATIONS.md` is the CANDIDATE list):
-     * the submitted set the package's README declares vs the files the documents actually
-       depend on — does a submitted document cite, quote or cross-reference something the
+     * the filename-prefix submitted set (`submit*` files) vs the files the documents
+       actually depend on — does a submitted document cite, quote or cross-reference something the
        submission will not carry (a supplementary file, a table, a figure, an analysis script, a
        data deposit)? Is every item the text CITES present, and does every item present MATCH
        what the text says about it (label, number, caption)?

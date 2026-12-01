@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 27/28 of the pipeline -- executed by the loader, in order, in the
+# Part 27/29 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals. Imports and names defined by earlier parts are
 # therefore in scope exactly as they were before the source-layout split.
 #
@@ -77,8 +77,8 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                      f"judge signal)")
     elif kind == "revision_audit":
         # The revision audit's contract is its plan, not a root completion
-        # marker (the nested chain's revise attempt owns that signal; the linear
-        # postcheck judges REPAIR_PLAN.json). A pre-flight that demanded a
+        # marker (the revise run owns that signal; the linear postcheck judges
+        # REPAIR_PLAN.json). A pre-flight that demanded a
         # marker would reject a compliant sandbox and contradict PR151-013.
         warns.append(f"{MARKER_FILE} is not owed by this stage; its plan is the "
                      f"acceptance contract")

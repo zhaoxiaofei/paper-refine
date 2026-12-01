@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 04/28 of the pipeline -- executed by the
+# Part 04/29 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -7363,6 +7363,7 @@ def code_side_evidence(ctx: Ctx, corpus_dir: Path, label: str, sources: list = N
         _decl = declared_submission_set(corpus_dir)
         evidence["submission_declaration"] = {
             "readme": _decl.get("readme"), "patterns": _decl.get("patterns") or [],
+            "policy": _decl.get("policy"), "prefix": _decl.get("prefix"),
             "declared": bool(_decl.get("declared")),
             "ignored_reason": _decl.get("ignored_reason"),
             "submitted_files": (_decl.get("files") or [])[:60],
@@ -7626,7 +7627,11 @@ def evidence_pack_summary(ev: dict) -> str:
               f"{_n(ev.get('display_provenance'))}"
             + f"; PKG-6/7/8/9 self-contradiction(s) "
               f"{_n(ev.get('contradictions'))}"
-            + (f"; submitted set from the package README "
+            + (f"; submitted set from the filename prefix `submit*` "
+               f"{(ev.get('submission_declaration') or {}).get('submitted_count')}"
+               if (ev.get("submission_declaration") or {}).get("policy") == "filename-prefix"
+               else
+               f"; submitted set from the package README "
                f"{(ev.get('submission_declaration') or {}).get('submitted_count')}"
                if (ev.get("submission_declaration") or {}).get("declared") else "")
             + (f"; FMT-TP1 title-page gap(s) "
@@ -8857,21 +8862,27 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
             lines.append(f"(the check could not run: {contr.get('error')})")
     decl_ev = ev.get("submission_declaration") or {}
     if decl_ev.get("declared"):
+        if decl_ev.get("policy") == "filename-prefix":
+            _how = ("The filename-prefix submission rule submits only file names starting "
+                    "with `submit`: ")
+        else:
+            _how = (f"The package's own `{decl_ev.get('readme')}` declares the submitted "
+                    "set: ")
         lines += ["",
                   "## What the submission actually carries", "",
-                  f"The package's own `{decl_ev.get('readme')}` declares the submitted set: "
+                  _how
                   + " / ".join(f"`{p}`" for p in decl_ev.get("patterns") or [])
                   + f" -- {decl_ev.get('submitted_count')} submitted file(s), "
                   f"{decl_ev.get('not_submitted_count')} carried-but-NOT-submitted. Every "
                   "reference judgement above was made against THAT set: a file this package "
-                  "carries but the declaration excludes is unreachable for the reader.", ""]
+                  "carries but the submission does not is unreachable for the reader.", ""]
         if decl_ev.get("submitted_files"):
             for f in decl_ev["submitted_files"][:40]:
                 lines.append(f"- `{f}`")
     elif decl_ev.get("ignored_reason"):
         lines += ["",
                   "## What the submission actually carries", "",
-                  f"The package's own README declares a submission rule that was IGNORED: "
+                  f"The submission-set declaration was IGNORED: "
                   f"{decl_ev['ignored_reason']}. The scans fell back to the pipeline's own model "
                   f"(the corpus minus the evidence areas, `code/` and the author's READMEs).", ""]
     lines += ["",
@@ -9966,6 +9977,10 @@ def is_non_manuscript_rel(rel: str) -> bool:
     if is_evidence_rel(rel):
         return True
     base = str(rel or "").replace("\\", "/").rsplit("/", 1)[-1]
+    if base == "PAPER-REFINE-GUIDELINE.md":
+        # The manual-override file is DATA, not manuscript prose: it is never a
+        # caption, a length, a placeholder or a submission document.
+        return True
     if is_non_submitted_readme_name(base):
         # An author README is documentation, not a submission document: its
         # headings and "Figure 1" prose must not satisfy a template requirement

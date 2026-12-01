@@ -1,4 +1,4 @@
-# Part 25/28 of the pipeline -- executed by the loader in its own globals.
+# Part 25/29 of the pipeline -- executed by the loader in its own globals.
 # Mandatory independent quality gates for non-revision LLM authors.
 #
 # Revision arms use the existing, separately enforced revision-audit chain.
@@ -642,33 +642,15 @@ def required_writer_problem(ctx, rec: dict) -> str:
         return ""
     sb = ctx.sandbox_of(rec)
     if rec.get("kind") == "revise":
-        if revision_chain_of(ctx) == "linear" or not revision_chain_enabled(ctx):
-            # The chain is three separate runs now: the arm itself is accepted
-            # by its own postcheck, and the repaired candidate carries its own
-            # verification. Neither is this run's bookkeeping.
-            if sb.exists():
-                return ""
-            # A pruned arm replays its archived record (see `prune`).
-            return ("" if (ctx.reports_dir / "write_quality" / f"{rec['id']}.json").is_file()
-                    else "missing revised artifact")
-        if (rec.get("revision_audit") or {}).get("status") != "done":
-            return "mandatory independent revision audit is incomplete"
-        if rec.get("revision_chain") != "complete":
-            return "mandatory revision audit/repair/verification chain is incomplete"
-        if not sb.exists():
-            # Only the explicit prune operation may replace live byte checks
-            # with its archived acceptance record. Arbitrary missing output or
-            # a legacy skipped audit never qualifies.
-            quality = rec.get("write_quality") or {}
-            try:
-                archived = _write_read_json(ctx.reports_dir / "write_quality" / f"{rec['id']}.json")
-                if (quality.get("status") == "done" and quality.get("artifact_digest")
-                        and rec.get("write_quality_pruned") == quality["artifact_digest"]
-                        and archived == quality):
-                    return ""
-            except (OSError, ValueError, TypeError):
-                pass
-            return "missing revised artifact has no archived mandatory audit"
+        # The chain is three separate runs: the arm itself is accepted by its
+        # own postcheck, and the repaired candidate carries its own
+        # verification. Neither is this run's bookkeeping, so the arm has no
+        # generic write_quality record to require here.
+        if sb.exists():
+            return ""
+        # A pruned arm replays its archived record (see `prune`).
+        return ("" if (ctx.reports_dir / "write_quality" / f"{rec['id']}.json").is_file()
+                else "missing revised artifact")
     return write_quality_problem(sb, rec["kind"], rec)
 
 

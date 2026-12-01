@@ -246,9 +246,9 @@ def test_publication_sibling():
               pp.FINAL_CLEAN_TODO_CSV_NAME), out)
     if csvp.is_file():
         text = csvp.read_text(encoding="utf-8")
-        check("the published CSV is the same four columns",
+        check("the published delivered CSV is the five-column index",
               text.splitlines()[0]
-              == "TODO item ID,importance,author_action,description", text)
+              == "TODO item ID,severity,scope,author_action,description", text)
 
     empty_ctx = type("C", (), {"root": scratch("manual_todo_pub_empty_")})()
     stale = empty_ctx.root / pp.FINAL_CLEAN_TODO_CSV_NAME

@@ -135,9 +135,9 @@ def test_response_repair():
 
 def test_prompt_contracts():
     print("== prompt/document contracts ==")
-    p08 = source("paper_pipeline_parts/p08_selection_driver.py")
+    p05 = source("paper_pipeline_parts/p05_state_corpus.py")
     check("F004 the concern-scoped audit block is passed to the prompt",
-          "journal_block=_journal_audit_block" in p08)
+          "journal_block=(journal_revision_audit_block(ctx)" in p05)
     p24 = source("paper_pipeline_parts/p24_deliverable_audits.py")
     check("F005 the response prompts do not call the ledger human-only",
           "REPAIRED human concern ledger" not in p24

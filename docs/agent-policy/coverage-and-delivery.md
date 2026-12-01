@@ -110,8 +110,11 @@ gate retains its own effect. A skipped integrity check is reported as skipped. P
 labelled and are never presented as a signed answer.
 
 **Readiness is judged on what is submitted.** `final_clean_version.readme.md` lists the
-package-level findings the submission still owes, and the submitted set is the one the package's
-own README declares. A package self-consistency finding that names a file in a READ-ONLY EVIDENCE area (the pristine
+package-level findings the submission still owes, and the submitted set is every carried file
+whose NAME starts with `submit` (the filename-prefix policy; a README declaration cannot widen
+or narrow it, and a package with no such file has an empty submission that the assembly refuses).
+For a pre-migration package with no `submit*` file the internal scans keep the documented
+all-files fallback, but the assembly never does. A package self-consistency finding that names a file in a READ-ONLY EVIDENCE area (the pristine
 `raw_data/` or a review-feedback directory) is real and stays in the report, but it is ADVISORY:
 that file is not uploaded, so it cannot gate "submission-ready" beside the findings that name a
 submitted document. The count of evidence-only findings is recorded (`readiness.evidence_only_findings`)

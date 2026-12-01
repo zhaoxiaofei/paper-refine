@@ -115,9 +115,9 @@ still has its own sandbox, attempts and postcheck.
   never satisfies a descendant's postcheck. The order is base -> rewrites, guided review A/B and
   cold-start review -> review audit -> revise -> revision audit -> bounded repair -> verification ->
   integration of the whole pool -> judge wave -> round decision -> the next round's base from this
-  round's pin; the `deps_settled` edge into integration lets integration use available repaired donors once the chain settles. A
-  hand-set `revision_chain: nested` runs that chain inside the revise attempt instead, recorded as a
-  named gap.
+  round's pin; the `deps_settled` edge into integration lets integration use available repaired donors once the chain settles. There is
+  no in-place (nested) chain: `revision_chain` accepts only `linear`, and any other value is
+  refused at startup.
 * **One blinded stage.** The judge is the exception to the previous-failure block: rule 4 blinds it,
   so its retry is told nothing about a previous attempt, an arm or the round — the messages it would
   be handed can name the round, and the archive they point at records it. The other stages' retries

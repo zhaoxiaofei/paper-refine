@@ -10,9 +10,9 @@ area. The rules follow, and this suite pins them:
   * a to-be-submitted document -- the response-to-reviewers letter -- must not
     cite a `code/` path in `changes`/`new_data` (`postcheck_response`), while
     the round's own champion corpus still carries the code;
-  * the switch (`setup --submit-code on` / `set-submit-code on`) submits the
-    area instead: the re-assembled copy carries `code/`, the manifest says so,
-    and the same citation passes;
+  * under the filename-prefix policy a root created by `setup` never submits
+    `code/`: `submit_code` is a legacy preference with no effect, and the
+    re-assembled copy neither carries the area nor accepts a code citation;
   * a shipped file that still refers into a stripped area is REPORTED (PKG-2,
     `journal_submission.json.non_submitted_references`), never rewritten and
     never a failure -- and the report disappears once the area ships;
@@ -58,7 +58,7 @@ def test_submission_excludes_code():
     lib.check("SC1 the submission excludes the code/ area",
               not any(f.startswith("code/") for f in files), str(files))
     lib.check("SC1 the to-be-submitted set still carries the documents and the letter",
-              "manuscript.txt" in files and "RESPONSE_TO_REVIEWERS.md" in files
+              "submit-manuscript.txt" in files and "RESPONSE_TO_REVIEWERS.md" in files
               and "response_map.json" in files, str(files))
     sub_manifest = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
     lib.check("SC1 the manifest records the absence of raw_data/ AND code/",
@@ -122,8 +122,9 @@ def test_submit_code_switch():
     lib.check("SC3 `set-submit-code` shows the policy", r.returncode == 0
               and "code/ in the submission: off" in r.stdout, r.stdout[-200:])
     r = lib.run_cli("set-submit-code", "on", "--root", str(root))
-    lib.check("SC3 `set-submit-code on` is accepted", r.returncode == 0
-              and "code/ in the submission: on" in r.stdout, (r.stdout + r.stderr)[-200:])
+    lib.check("SC3 `set-submit-code on` records the legacy preference with no effect",
+              r.returncode == 0 and "recorded the legacy preference submit_code=on" in r.stdout
+              and "code/ is NOT submitted" in r.stdout, (r.stdout + r.stderr)[-200:])
     ctx = nb.Ctx(root)
     ctx.load()
     lib.check("SC3 the recorded config carries the policy",
@@ -133,11 +134,12 @@ def test_submit_code_switch():
     nb.publish_journal_submission(ctx, target, label,
                                   response_dir=ctx.sandbox_of(ctx.run("r1_response")))
     files = lib.submission_files(root)
-    lib.check("SC3 the re-assembled submission carries the code/ area",
-              "code/analysis.py" in files, str(files))
+    lib.check("SC3 under the prefix rule the submission does NOT carry code/",
+              "code/analysis.py" not in files and not any(f.startswith("code/") for f in files),
+              str(files))
     sub_manifest = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
-    lib.check("SC3 the manifest records code_included True",
-              sub_manifest.get("code_included") is True
+    lib.check("SC3 the manifest records code_included False",
+              sub_manifest.get("code_included") is False
               and sub_manifest.get("raw_data_included") is False, str(sub_manifest)[:200])
     rec = ctx.run("r1_response")
     map_path = ctx.sandbox_of(rec) / nb.JOURNAL_RESPONSE_MAP_REL
@@ -152,19 +154,21 @@ def test_submit_code_switch():
     data["rows"][0]["status"] = "addressed"
     nb.write_json_atomic(map_path, data)
     ok, errs, _w, _x = nb.postcheck_response(ctx, rec)
-    lib.check("SC3 with the policy on, the same citation PASSES the letter",
-              ok, str(errs)[:300])
+    lib.check("SC3 under the prefix rule the code citation FAILS even with the policy on",
+              not ok and any("code/" in e for e in errs), str(errs)[:300])
     prompt = nb.response_prompt(ctx, ctx.sandbox_of(rec), 1, "the final package",
                                 {"concerns": []})
-    lib.check("SC3 with the policy on, the prompt allows a code citation",
-              "ships with this submission" in prompt
-              and "`code/` is NOT part of the submission" not in prompt)
+    lib.check("SC3 the prompt still says code/ is NOT part of the submission",
+              "`code/` is NOT part of the submission" in prompt
+              and "ships with this submission" not in prompt)
     r = lib.run_cli("set-submit-code", "off", "--root", str(root))
-    lib.check("SC3 the policy flips back off", r.returncode == 0
-              and "code/ in the submission: off" in r.stdout, r.stdout[-200:])
+    lib.check("SC3 the policy flips back off (legacy preference recorded)",
+              r.returncode == 0
+              and "recorded the legacy preference submit_code=off" in r.stdout,
+              r.stdout[-200:])
     ctx.load()
     ok2, errs2, _w2, _x2 = nb.postcheck_response(ctx, rec)
-    lib.check("SC3 with the policy off again, the same citation fails again",
+    lib.check("SC3 with the policy off the same citation still fails",
               not ok2 and any("points into code/" in e for e in errs2), str(errs2)[:300])
     # The same switch at setup time.
     src2 = lib.build_source(tmp / "src2", with_code=True)
@@ -216,9 +220,9 @@ def test_dangling_reference_report():
     # removal is recorded verbatim (never silent).
     root = lib.setup_and_run(
         tmp / "e2e", "major", with_code=True,
-        extra_source_files={"notes.md": "Methods\nWe ran code/analysis.py for Figure 1.\n"
+        extra_source_files={"submit-notes.md": "Methods\nWe ran code/analysis.py for Figure 1.\n"
                                         "The benchmark is described in the main text.\n",
-                            "data_note.md": "The data live in raw_data/tables.tsv.\n"})
+                            "submit-data_note.md": "The data live in raw_data/tables.tsv.\n"})
     sub_manifest = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
     refs = sub_manifest.get("non_submitted_references") or []
     # The removal runs in the stage postcheck (before the package is pinned) and
@@ -229,16 +233,16 @@ def test_dangling_reference_report():
     removed = [x for s in strips for x in (s.get("files") or [])]
     removed += sub_manifest.get("removed_dangling_references") or []
     lib.check("SC4 the REMOVED pointer is recorded verbatim in the run record",
-              any(r.get("file") == "notes.md"
+              any(r.get("file") == "submit-notes.md"
                   and any("code/analysis.py" in s for s in (r.get("removed")
                                                             or r.get("sentences") or []))
                   for r in removed), str(removed)[:400])
     lib.check("SC4 the read-only input's pointer is removed too",
-              any(r.get("file") == "data_note.md"
+              any(r.get("file") == "submit-data_note.md"
                   and any("raw_data/tables.tsv" in s for s in (r.get("removed")
                                                                or r.get("sentences") or []))
                   for r in removed), str(removed)[:400])
-    shipped = (root / "journal_submission" / "notes.md").read_text(encoding="utf-8")
+    shipped = (root / "journal_submission" / "submit-notes.md").read_text(encoding="utf-8")
     lib.check("SC4 the shipped document no longer carries the pointer",
               "code/analysis.py" not in shipped, shipped[:200])
     lib.check("SC4 the removal keeps the sentences around it",
@@ -256,8 +260,8 @@ def test_dangling_reference_report():
     nb.publish_journal_submission(ctx, target, label,
                                   response_dir=ctx.sandbox_of(ctx.run("r1_response")))
     sub_manifest = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
-    lib.check("SC4 with `submit_code: on` the code reference is no finding",
-              sub_manifest.get("code_included") is True
+    lib.check("SC4 under the prefix rule code/ is never included",
+              sub_manifest.get("code_included") is False
               and not any(str(r.get("reference") or "").startswith("code/")
                           for r in (sub_manifest.get("non_submitted_references") or [])),
               str(sub_manifest.get("non_submitted_references"))[:300])
@@ -280,13 +284,13 @@ def test_readme_files_are_never_submitted():
         extra_source_files={
             "README.md": "# author working notes\nrun code/analysis.py\n",
             "docs/README-dev.txt": "developer notes\n",
-            "notes.md": "Methods\nSee README.md for how the pipeline ran.\n"
+            "submit-notes.md": "Methods\nSee README.md for how the pipeline ran.\n"
                         "Mirror: https://github.com/team/repo/README.md\n"})
     files = lib.submission_files(root)
     lib.check("SC5 the submission drops every README*.md/.txt file (any depth)",
               not any(nb.is_non_submitted_readme_name(Path(f).name) for f in files), str(files))
     lib.check("SC5 the other documents still ship",
-              "manuscript.txt" in files and "notes.md" in files, str(files))
+              "submit-manuscript.txt" in files and "submit-notes.md" in files, str(files))
     sub_manifest = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
     # The package's own hand-off README (`author_to_complete: readme`, the
     # default) is generated by the revision postcheck from the stub's
@@ -297,13 +301,13 @@ def test_readme_files_are_never_submitted():
               == ["README-AUTHOR-TO-COMPLETE.md", "README.md", "docs/README-dev.txt"],
               str(sub_manifest.get("readme_files_excluded")))
     refs = sub_manifest.get("non_submitted_references") or []
-    shipped_notes = (root / "journal_submission" / "notes.md").read_text(encoding="utf-8")
+    shipped_notes = (root / "journal_submission" / "submit-notes.md").read_text(encoding="utf-8")
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
     removed = [x for r in (state.get("runs") or {}).values()
                for x in ((r.get("reference_strip") or {}).get("files") or [])]
     removed += sub_manifest.get("removed_dangling_references") or []
     lib.check("SC5 a shipped README reference is REMOVED (PKG-2, bare)",
-              any(r.get("file") == "notes.md"
+              any(r.get("file") == "submit-notes.md"
                   and any("README.md" in s for s in (r.get("removed")
                                                      or r.get("sentences") or []))
                   for r in removed)
@@ -345,8 +349,8 @@ def test_readme_files_are_never_submitted():
     nb.publish_journal_submission(ctx, target, label,
                                   response_dir=ctx.sandbox_of(ctx.run("r1_response")))
     files = lib.submission_files(root)
-    lib.check("SC5 `submit_code: on` still does not ship a README",
-              "code/analysis.py" in files
+    lib.check("SC5 `submit_code: on` still ships neither code/ nor a README",
+              not any(f.startswith("code/") for f in files)
               and not any(nb.is_non_submitted_readme_name(Path(f).name) for f in files),
               str(files))
 

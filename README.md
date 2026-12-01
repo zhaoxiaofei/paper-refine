@@ -313,19 +313,20 @@ surface/kind of work: `reporting-summary-field`, `figure-redraw`,
 `manuscript-structure`, `git-history`, `author-confirmation`, `unknown`). A
 prose-only manual item is not classified.
 
-**What the submission actually carries is the package's own declaration.** Many
-packages ship the operator's `README*.md` stating the submitted set as a glob
-(`cnb-*-[0-9a-f]{7}.@(docx|pdf)`, plus `figures/*.png` in one of them) and adding
-"Submitted files must not refer to any non-submitted files". When that
-declaration is present and plausible (it matches at least one manuscript
-document), the submission-surface scans use it as the definition of "ships":
-only its files are read as submission documents, every other carried file (a
-`.tex`/`.bib` source, a `supplementary_source_files/…` asset) counts as
-not-submitted, and the same set narrows what `journal_submission/` copies. A
-declaration that matches nothing is ignored WITH a reason — a mis-parsed glob
-must never turn every scan into "clean" — and the honoured declaration is
-recorded in the status readme, `journal_submission.json` and every session's
-evidence pack.
+**What the submission actually carries is the filename prefix (2026-12-01,
+compatibility-breaking).** A file is submitted only when its NAME starts with
+`submit` (`submit-main.docx`, `submit-supp.pdf`, …). Every other carried file —
+a `.tex`/`.bib` source, a `supplementary_source_files/…` asset, a plain
+`main.docx`, a README — is NOT submitted, and `journal_submission/` copies only
+the `submit*` set. The old README glob declaration is IGNORED: it can neither
+widen nor narrow the set. A package with no `submit*` file has an EMPTY
+submission, and the assembly refuses with a message naming the rename the
+operator must do; the pipeline never renames a source file. Setup records the
+policy (`submission_policy: filename-prefix`, `submission_prefix: submit`) and
+warns when the source carries no `submit*` file. For a pre-migration package
+that carries none, the internal scans keep their documented all-files fallback
+so a legacy root stays readable, but the ASSEMBLY never falls back: only
+`submit*` bytes can ship.
 
 ## Everyday commands
 
@@ -1582,6 +1583,21 @@ python paper_pipeline.py run --root ./paper_rounds --no-tolerate-fail
 A submission directory may carry **read-only evidence areas** beside its
 manuscript files:
 
+* **`PAPER-REFINE-GUIDELINE.md`** — an optional manual-override file at the
+  TOP LEVEL of the source package (the parent of `raw_data/`, which `setup`
+  materializes as `non_revised/`). It holds one directive per line:
+  `ignore: <target>` removes a target from the gated findings and
+  `tolerate: <target>` keeps it reported but advisory, where a target is a
+  finding id (`F-002`), a check/rule code (`FMT-ST1`, `PKG-18`, `M32`) or a
+  class (`conflict-of-interest`, `anonymity`, `word-count`, `formatting`,
+  `statistics`). When the source carries none, `setup` creates a commented
+  template in `non_revised/` (the pipeline never renames or edits a source
+  file). Setup records the file's digest, directives and any refused line in
+  `pipeline_config.json`; `decide` applies them to residuals/readiness/gate
+  blockers and records every applied override in `decision.json` and the
+  decision report. It is DATA: it never changes the ranking key, a pin, a digest
+  or a read-only input, and an unknown directive is a recorded problem rather
+  than a silent no-op.
 * **`raw_data/`** — factual evidence (measurements, tables, figures' source
   data, protocols, notes). The stages READ it to check facts; it is never
   treated as the manuscript, a cover letter or supplementary information. It is
@@ -1837,7 +1853,7 @@ because they need a judgment the code cannot make.
   distinct 7-hex token on editable documents also fails the producing stage's
   postcheck. At publication the author checklist is rebuilt from current open
   items in a marked block, so resolved rows cannot linger; markers outside the
-  declared submitted set do not become author work.
+  `submit*` submission set do not become author work.
 
 A published package over the venue's relaxed M19 cap (or the configured
 cover-letter total cap) is also a blocking readiness finding (`FMT-M19`) even
@@ -2502,9 +2518,7 @@ identity value is the same kind of fact: two spellings of one address whose
 domains differ by at most two characters are a typo, the package's own
 authoritative identity statement decides which is right, and a pair that is
 genuinely two people is recorded `manual-required` instead. A bounded repair
-that breaks its own contract never publishes the rejected bytes. In the nested chain, `revised/` is
-restored from `revised_prerepair/` before the final postcheck, and the arm
-fails when that baseline is missing, stale or tampered with. In the linear
+that breaks its own contract never publishes the rejected bytes: in the linear
 chain the accepted repair is moved from `revised/` to `revised_postrepair/`
 and every editable manuscript document is re-tokenized to the post-repair content token;
 `revised_prerepair/` keeps the audited pre-repair bytes and its old token, so
@@ -2529,8 +2543,8 @@ runs for that round. A specific run ID selects just that session.
 * it is given the corpus and NOTHING else — no `guided_review/`, no finding list, no sweeps; its sandbox
   carries only `base/`, `non_revised/` and three seeded CANDIDATE inventories
   (`cold_start_review/CLAIM_SURFACES.md`, `cold_start_review/PRODUCERS.md` and — since 2026-10-16 —
-  `cold_start_review/OBLIGATIONS.md`, what THIS submission promises: the submitted set its own README
-  declares, the display items the documents cite, the file names they write, and where each one
+  `cold_start_review/OBLIGATIONS.md`, what THIS submission promises: the `submit*` filename
+  submission set, the display items the documents cite, the file names they write, and where each one
   resolves), which it is told are starting points, not a scope;
 * it surveys the submission documents, the evidence areas (`raw_data/`, `code/`), the relations
   between them and the packaging itself (the checklist's discovery discipline: expected-but-absent,
@@ -2556,7 +2570,7 @@ runs for that round. A specific run ID selects just that session.
 * its report carries a `checked` inventory (every area examined, with candidate/finding counts)
   and `cold_start_review/coverage.md`, so a zero-finding pass is an examined corpus and not an unrun
   one. **The completeness direction is mandatory and its rows must be disposed** (2026-10-16):
-  the declared submitted set against what the documents depend on, the venue's recorded structure
+  the `submit*` submitted set against what the documents depend on, the venue's recorded structure
   against the sections the manuscript carries, and the submission's own promises (sections it
   announces, denominators its statistics name, hashes and dates its front matter pins). A short
   report has to be JUSTIFIED with positive evidence, area by area — "the surfaces look
@@ -2686,7 +2700,7 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 |---|---|---|---|
 | review | 126 KB | 55 KB | 56% |
 | cold_start_review | 63 KB | 27 KB | 56% |
-| audit | 91 KB | 48 KB | 47% |
+| audit | 92 KB | 48 KB | 47% |
 | revise | 124 KB | 69 KB | 44% |
 | integrate | 114 KB | 61 KB | 46% |
 | rewrite | 105 KB | 61 KB | 42% |
@@ -3974,7 +3988,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 329 suites (a few
+any failure. They are independent, so run them in parallel — 332 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

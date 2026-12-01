@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 08/28 of the pipeline -- executed by the
+# Part 08/29 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -4837,8 +4837,7 @@ def revision_audit_result(rec: dict, sb: Path, res: dict, readonly_before: dict,
                           deleted_rows: list) -> dict:
     """Validate one revision-audit session's plan; the shared audit disposition.
 
-    Used by the nested chain and by the linear `revision_audit` run's postcheck,
-    so both paths apply the SAME plan/literal/deletion/read-only checks.
+    Used by the linear `revision_audit` run's postcheck, so the plan/literal/deletion/read-only checks.
     """
     rows = _revision_plan_rows(sb)
     _plan_literal = repair_plan_literal_problems(sb, rows or [])
@@ -4891,10 +4890,9 @@ def revision_audit_result(rec: dict, sb: Path, res: dict, readonly_before: dict,
 def revision_repair_result(rec: dict, sb: Path, rows: list, res: dict) -> dict:
     """Validate one bounded repair session against its audited plan.
 
-    Shared by the nested chain and the linear `revision_repair` run's postcheck:
-    the ledger, the confirmed-row scope and the pre-repair baseline are checked
-    the same way in both paths, so a linear run cannot publish bytes the nested
-    chain would have rejected.
+    Used by the linear `revision_repair` run's postcheck: the ledger, the
+    confirmed-row scope and the pre-repair baseline are checked on the repaired
+    candidate's own bytes.
     """
     repair_rec = {"status": "failed", "rows": len(rows),
                   "duration": round(res.get("dur") or 0.0, 1),
@@ -4953,395 +4951,6 @@ def revision_repair_result(rec: dict, sb: Path, rows: list, res: dict) -> dict:
     elif repair_rec["status"] == "done":
         repair_rec["ledger"] = counts
     return repair_rec
-
-
-def run_revision_chain(ctx, rec: dict, cmd: list, timeout: int) -> None:
-    """Revision audit -> (non-empty plan) -> one bounded repair pass.
-
-    Runs after the revise stage's own postcheck has passed, in the SAME sandbox:
-    the audit reads `base/` and `revised/` and writes only
-    `revision_audit/REPAIR_PLAN.json`; the repair session re-validates every row,
-    edits `revised/` only, and the stage's own postcheck is re-run on the final
-    package. Empty plans need no repair. Independent final verification binds
-    acceptance to the exact final bytes, including in major/minor modes, whose
-    audit and repair stay inside the admitted concerns and edit regressions.
-    Already judged/consumed artifacts are never mutated retroactively; legacy
-    missing audits block downstream acceptance until the round is retried.
-    """
-    if rec.get("kind") != "revise":
-        return
-    _prev_audit = rec.get("revision_audit") or {}
-    if (_prev_audit.get("status") == "skipped"
-            and "manual mode" in str(_prev_audit.get("reason") or "")):
-        # The manual-mode skip is NOT terminal: its own message tells the
-        # operator to re-run with an agent command. Keeping the record made
-        # that re-run a no-op, leaving the revision permanently unaudited.
-        rec.pop("revision_audit", None)
-        rec.pop("revision_chain", None)
-        ctx.save_state()
-        _prev_audit = {}
-    if _prev_audit.get("status") == "skipped":
-        rec.pop("revision_audit", None)
-        rec.pop("revision_chain", None)
-        _prev_audit = {}
-    if _prev_audit.get("status") == "done":
-        if int(_prev_audit.get("rows") or 0) == 0:
-            finish_revision_verification(ctx, rec, cmd, timeout)
-            return
-        _repair_rec = rec.get("revision_repair") or {}
-        if _repair_rec.get("status") in ("done", "failed"):
-            # The repair finished (or failed) before a crash but the chain's own
-            # postcheck may not have run: finish it now, once. A failed repair
-            # blocks acceptance even when the files look structurally valid.
-            # The independent final verifier must still pass on resumed bytes.
-            # The stage postcheck decides whether the package is valid, but a
-            # FAILED repair's package must be the audited pre-repair one, never the
-            # rejected edits. `revision_chain` is the done marker, so a crash during
-            # this postcheck is retried instead of re-auditing.
-            if _repair_rec.get("status") == "failed" and not _repair_rec.get("rolled_back"):
-                # The crash may have landed between recording the failure and
-                # restoring the audited bytes. Postchecking the rejected edits
-                # would let them become the arm's candidate (rule 5), so finish
-                # the rollback first -- and refuse to touch a snapshot whose
-                # digest no longer matches (it may have been tampered with).
-                if _repair_rec.get("rollback_unsafe"):
-                    rec["status"] = "failed"
-                    rec["last_failure_kind"] = "revision-chain"
-                    rec["last_error"] = (
-                        "the failed bounded repair's baseline is untrusted; refusing to "
-                        "postcheck the rejected edits")
-                    ctx.save_state()
-                    print(f"  [revision-audit] {rec['id']}: FAILED — {rec['last_error']}")
-                    return
-                _sb = ctx.sandbox_of(rec)
-                _pre = _sb / "revised_prerepair"
-                _expected_pre = rec.get("revision_prerepair_digest")
-                _actual_pre = (manifest_digest(
-                    hash_manifest(_pre, on_error="<unreadable>", follow_dir_links=True))
-                    if _pre.is_dir() and not _pre.is_symlink() else "")
-                if not _expected_pre or _actual_pre != _expected_pre:
-                    rec["status"] = "failed"
-                    rec["last_failure_kind"] = "revision-chain"
-                    rec["last_error"] = (
-                        "the failed bounded repair's baseline revised_prerepair/ cannot be "
-                        "trusted (digest missing or changed); refusing to postcheck the "
-                        "rejected edits")
-                    ctx.save_state()
-                    print(f"  [revision-audit] {rec['id']}: FAILED — {rec['last_error']}")
-                    return
-                _rollback_error = _restore_revised_from_prerepair(_sb)
-                _repair_rec["rolled_back"] = not _rollback_error
-                if _rollback_error:
-                    _repair_rec["rollback_error"] = _rollback_error
-                    rec["status"] = "failed"
-                    rec["last_failure_kind"] = "revision-chain"
-                    rec["last_error"] = (f"the rejected repair's edits could not be rolled "
-                                         f"back ({_rollback_error}); refusing to postcheck them")
-                    ctx.save_state()
-                    print(f"  [revision-audit] {rec['id']}: FAILED — {rec['last_error']}")
-                    return
-            postcheck(ctx, rec, source="revision-audit")
-            if rec.get("status") == "done" and (rec.get("revision_repair") or {}).get("status") == "done":
-                finish_revision_verification(ctx, rec, cmd, timeout)
-            else:
-                rec["status"] = "failed"
-                rec["revision_chain"] = "failed"
-                ctx.save_state()
-            return
-        # Audit done, repair unfinished: the interrupted pass may have left
-        # PARTIAL edits in revised/. The pre-repair snapshot is the only trusted
-        # baseline; restore it before re-auditing rather than deleting the
-        # rollback image and auditing (and accepting) the half-edited package.
-        _sb = ctx.sandbox_of(rec)
-        _pre = _sb / "revised_prerepair"
-        if _pre.is_dir() and not _pre.is_symlink():
-            _expected_pre = rec.get("revision_prerepair_digest")
-            _actual_pre = manifest_digest(
-                hash_manifest(_pre, on_error="<unreadable>", follow_dir_links=True))
-            if not _expected_pre or _actual_pre != _expected_pre:
-                rec["status"] = "failed"
-                rec["last_error"] = ("the interrupted repair's baseline "
-                                     "revised_prerepair/ cannot be trusted (digest missing or "
-                                     "changed); refusing to re-audit the partially edited package")
-                ctx.save_state()
-                print(f"  [revision-audit] {rec['id']}: FAILED — {rec['last_error']}")
-                return
-            _restore_error = _restore_revised_from_prerepair(_sb)
-            if _restore_error:
-                # Never delete the only live copy before the snapshot is
-                # staged: a copy error used to destroy revised/ and abort the
-                # invocation (F059).
-                rec["status"] = "failed"
-                rec["last_failure_kind"] = "revision-chain"
-                rec["last_error"] = ("the interrupted repair's package could not be "
-                                     "restored: " + _restore_error)
-                ctx.save_state()
-                print(f"  [revision-audit] {rec['id']}: FAILED — {rec['last_error']}")
-                return
-        elif rec.get("revision_prerepair_digest"):
-            rec["status"] = "failed"
-            rec["last_failure_kind"] = "revision-chain"
-            rec["last_error"] = ("the interrupted repair's baseline revised_prerepair/ is "
-                                 "missing; refusing to re-audit a partially edited package")
-            ctx.save_state()
-            print(f"  [revision-audit] {rec['id']}: FAILED — {rec['last_error']}")
-            return
-        for _rel in ("revision_audit/REPAIR_PLAN.json", "revision_audit/REPAIR_PLAN.md",
-                     "revised/REPAIR_LEDGER.json", "revised/REPAIR_LEDGER.md"):
-            (_sb / _rel).unlink(missing_ok=True)
-        rmtree_force(_pre, ignore_errors=True)
-        rec.pop("revision_audit", None)
-        rec.pop("revision_repair", None)
-        rec.pop("revision_chain", None)
-        ctx.save_state()
-    elif _prev_audit:
-        # A previous FAILED audit is likewise resumable: its record must not
-        # suppress the retry.
-        rec.pop("revision_audit", None)
-        rec.pop("revision_chain", None)
-        ctx.save_state()
-    r = int(rec.get("round") or 0)
-    if r and round_is_done(ctx, r):
-        record_revision_chain_skip(
-            ctx, rec, "the round is already decided; a judged candidate is never changed")
-        return
-    # A concern-scoped revision IS audited: its object is the revision's own
-    # delta plus the REPAIRED human-concern findings, so it needs no general
-    # review. The prompt gains a scoped block below; the bounded repair stays
-    # inside the admitted concerns because `postcheck_revise` re-runs the scope
-    # guard after it.
-    _downstream = [x["id"] for x in ctx.runs(round_no=r)
-                   if x.get("status") == "done" and x.get("kind") in ("integrate", "judge")]
-    if _downstream:
-        record_revision_chain_skip(
-            ctx, rec, "integration/judge run(s) already consumed revised/ this round ("
-                      + ", ".join(_downstream[:4]) + "); their bytes are not changed after "
-                      "the fact -- retry the round if the audit is required")
-        return
-    sb = ctx.sandbox_of(rec)
-    if not sb.is_dir() or not (sb / REVISED_DIR).is_dir():
-        record_revision_chain_skip(
-            ctx, rec, "the revise sandbox (or revised/) is no longer on disk; nothing to audit")
-        return
-    # A fresh audit must not inherit a previous attempt's plan, ledger or
-    # pre-repair snapshot: the auditor's own artifacts are inputs to the repair,
-    # and a stale file made an interrupted chain look complete.
-    (sb / "revision_audit").mkdir(parents=True, exist_ok=True)
-    for _rel in ("revision_audit/REPAIR_PLAN.json", "revision_audit/REPAIR_PLAN.md",
-                 "revision_audit/DELETED_PARAGRAPHS.md",
-                 "revised/REPAIR_LEDGER.json", "revised/REPAIR_LEDGER.md"):
-        (sb / _rel).unlink(missing_ok=True)
-    # `shutil.rmtree(..., ignore_errors=True)` refuses a SYMLINK and suppresses
-    # the refusal, so a planted `revised_prerepair -> /outside` survived the
-    # reset; rmtree_force unlinks the link itself and never descends it (F12).
-    rmtree_force(sb / "revised_prerepair")
-    # Seed the deletion audit from base -> revised. The auditor must dispose
-    # every row: a deleted paragraph that carried a fact is exactly the
-    # "FACT REMOVED" class this stage exists to catch, and leaving the seed
-    # blank fails the attempt instead of silently certifying the deletion.
-    # A deletion the PIPELINE made (the PKG-2 dangling-reference strip) is not a
-    # revision defect: the auditor must not be asked to dispose it, and a repair
-    # row that restored it would reintroduce the dangling reference. Exempt
-    # exactly the recorded (document, sentence) removals, including the rest of
-    # a paragraph that also survives.
-    _deleted_skipped = []
-    _deleted_rows = deletion_audit_rows(
-        sb / "base", sb / REVISED_DIR,
-        exempt_removed=pipeline_removed_sentences(rec, with_document=True),
-        skipped=_deleted_skipped)
-    if _deleted_skipped:
-        # A submitted file the audit could not read is not an empty document:
-        # seeding no row for it makes a corrupt DOCX read as "nothing was
-        # deleted", so fail the attempt instead of certifying a partial audit.
-        rec["status"] = "failed"
-        rec["last_error"] = (
-            "the deletion audit could not read submitted file(s): "
-            + ", ".join(sorted(set(_deleted_skipped))[:6])
-            + (" ..." if len(set(_deleted_skipped)) > 6 else "")
-            + "; the audit seed would be incomplete -- repair or remove them")[:600]
-        ctx.save_state()
-        print(f"  [revision-audit] {rec['id']}: FAILED — {rec['last_error'][:240]}")
-        return
-    write_text_atomic(sb / "revision_audit" / "DELETED_PARAGRAPHS.md",
-                      deletion_audit_markdown(_deleted_rows))
-    _audit_ins, _audit_del = content_edit_policy_allowed(ctx, rec)
-    _audit_prefer = prefer_rewrite_allowed(ctx, rec)
-    _audit_removable = soft_deletions_allowed(ctx, rec)
-    _journal_audit_block = (journal_revision_audit_block(ctx)
-                            if journal_is_scoped(ctx) else "")
-    # A retried audit is told what its previous attempt was rejected for: the
-    # templated-disposition and dropped-row messages are the feedback that fixes
-    # them, and this stage had been re-running blind.
-    _audit_note = prior_failure_block(rec, sb)
-    write_text_atomic(sb / REVISION_AUDIT_PROMPT_FILE,
-                      revision_audit_prompt(sb, rec["id"], r,
-                                            execution_profile=execution_profile_of(ctx),
-                                            insertions_allowed=_audit_ins,
-                                            deletions_allowed=_audit_del,
-                                            prefer_rewrite=_audit_prefer,
-                                            soft_deletions=_audit_removable,
-                                            author_to_complete=author_to_complete_mode_of(ctx),
-                                            journal_block=_journal_audit_block,
-                                            prior_failure=_audit_note))
-    if journal_is_scoped(ctx):
-        scope = ("\nMANDATORY CONCERN-SCOPED AUDIT: this is a major/minor revision. "
-                 "Read concerns/JF_concerns.json and the JF findings. Verify every admitted "
-                 "concern's resolution, authorized edit scope, factual preservation and "
-                 "regressions introduced by those edits. Do not re-review unrelated content, "
-                 "expand the admitted concerns or plan an unrelated repair.\n")
-        prompt_path = sb / REVISION_AUDIT_PROMPT_FILE
-        write_text_atomic(prompt_path, scope + prompt_path.read_text(encoding="utf-8"))
-    # The revision audit is documented READ-ONLY on every input its prompt
-    # names -- base/, revised/, guided_review/, audit/, raw_data/ and code/ -- and may
-    # write only revision_audit/REPAIR_PLAN.json. Snapshot each area so a
-    # session that edits the manuscript (or the frozen findings/base it audits
-    # against) is caught instead of being silently accepted.
-    # The renamed area, by CONSTANT: a hard-coded "review" silently stopped
-    # matching the sandbox's guided_review/ directory, so an audit could edit
-    # the frozen review and still pass.
-    readonly_before = revision_audit_readonly_snapshot(sb)
-    print(f"  [revision-audit] {rec['id']}: auditing the revised package")
-    res = _run_aux_session(sb, rec, cmd, timeout, REVISION_AUDIT_PROMPT_FILE,
-                           "_revision_audit.log")
-    (sb / REVISION_AUDIT_PROMPT_FILE).unlink(missing_ok=True)
-    audit_rec = revision_audit_result(rec, sb, res, readonly_before, _deleted_rows)
-    rows = _revision_plan_rows(sb)
-    rec["revision_audit"] = audit_rec
-    ctx.save_state()
-    if audit_rec["status"] != "done":
-        # The audit is part of the accepted revision: a failed audit must fail
-        # the ATTEMPT, not leave the already-`done` revise record standing for
-        # `decide` to certify. The retry rebuilds the revise sandbox and re-runs
-        # the whole chain.
-        rec["status"] = "failed"
-        rec["last_failure_kind"] = "revision-chain"
-        rec["last_error"] = (f"revision audit failed: {audit_rec['error']}")[:600]
-        ctx.save_state()
-        print(f"  [revision-audit] {rec['id']}: FAILED — {audit_rec['error'][:240]}")
-        return
-    print(f"  [revision-audit] {rec['id']}: {len(rows)} confirmed repair row(s)")
-    if not rows:
-        finish_revision_verification(ctx, rec, cmd, timeout)
-        return
-    # Preserve the audited bytes: the repair produces the final revised version.
-    _snapshot_error = _snapshot_revised_prerepair(sb)
-    if _snapshot_error:
-        rec["status"] = "failed"
-        rec["last_failure_kind"] = "revision-chain"
-        rec["last_error"] = (f"the pre-repair snapshot could not be taken: "
-                             f"{_snapshot_error}")[:600]
-        ctx.save_state()
-        print(f"  [revision-audit] {rec['id']}: FAILED — {rec['last_error'][:240]}")
-        return
-    pre = sb / "revised_prerepair"
-    # The snapshot lives inside the agent-writable sandbox. Keep its digest in
-    # the run record (outside the sandbox) so a repair cannot rewrite BOTH the
-    # baseline and the package to make the pre/post guard see no change (F07).
-    rec["revision_prerepair_digest"] = manifest_digest(
-        hash_manifest(pre, on_error="<unreadable>", follow_dir_links=True))
-    ctx.save_state()
-    _edit_ins, _edit_del = content_edit_policy_allowed(ctx, rec)
-    _edit_prefer = prefer_rewrite_allowed(ctx, rec)
-    _edit_removable = soft_deletions_allowed(ctx, rec)
-    write_text_atomic(sb / REVISION_REPAIR_PROMPT_FILE,
-                      revision_repair_prompt(sb, rec["id"], r, len(rows),
-                                             execution_profile=execution_profile_of(ctx),
-                                             insertions_allowed=_edit_ins,
-                                             deletions_allowed=_edit_del,
-                                             prefer_rewrite=_edit_prefer,
-                                             soft_deletions=_edit_removable,
-                                             author_to_complete=author_to_complete_mode_of(ctx),
-                                             prior_failure=prior_failure_block(rec, sb)))
-    if journal_is_scoped(ctx):
-        prompt_path = sb / REVISION_REPAIR_PROMPT_FILE
-        write_text_atomic(prompt_path,
-                          "MANDATORY SCOPE: repair only admitted JF concern resolutions and "
-                          "regressions introduced by their edits; never expand the concern "
-                          "ledger or edit unrelated content.\n" +
-                          prompt_path.read_text(encoding="utf-8"))
-    print(f"  [revision-repair] {rec['id']}: one bounded repair pass")
-    res2 = _run_aux_session(sb, rec, cmd, timeout, REVISION_REPAIR_PROMPT_FILE,
-                            "_revision_repair.log")
-    (sb / REVISION_REPAIR_PROMPT_FILE).unlink(missing_ok=True)
-    repair_rec = revision_repair_result(rec, sb, rows, res2)
-    rec["revision_repair"] = repair_rec
-    ctx.save_state()
-    if repair_rec["status"] != "done":
-        # A repair that broke its contract leaves edited bytes behind: restore
-        # the audited pre-repair package so the rejected edits are never
-        # published (rule 5). The arm still FAILS -- residual defects and a
-        # failed repair block acceptance (AGENTS.md Rule 1C) -- and when the
-        # baseline is tampered with or missing the rejected bytes cannot be
-        # told apart from valid ones, so nothing is restored either.
-        if not repair_rec.get("rollback_unsafe"):
-            _rollback_error = _restore_revised_from_prerepair(sb)
-            repair_rec["rolled_back"] = not _rollback_error
-            if _rollback_error:
-                repair_rec["rollback_error"] = _rollback_error
-                print(f"  [revision-repair] {rec['id']}: the rejected edits could not be "
-                      f"rolled back ({_rollback_error})")
-        rec["status"] = "failed"
-        rec["revision_chain"] = "failed"
-        rec["last_error"] = "mandatory bounded repair failed: " + str(repair_rec["error"])
-        ctx.save_state()
-        print(f"  [revision-repair] {rec['id']}: FAILED — {repair_rec['error'][:240]}")
-        return
-    # The repaired BYTES are checked under the names the auditor saw; the token
-    # is applied only after the package postcheck accepts them. The nested chain
-    # keeps the arm in `revised/` (there is no separate a{k}r run), but the same
-    # stale-token rule applies.
-    postcheck(ctx, rec, source="revision-audit")
-    if rec.get("status") == "done":
-        _tok = apply_revision_token_to_dir(sb / REVISED_DIR)
-        if not _tok.get("ok"):
-            _tok_error = str(_tok.get("error") or "the post-repair token could not be applied")
-            rec["status"] = "failed"
-            rec["revision_chain"] = "failed"
-            rec["last_error"] = _tok_error
-            ctx.save_state()
-            print(f"  [revision-repair] {rec['id']}: FAILED — {_tok_error[:240]}")
-            return
-        rec["revision_token"] = revision_token_for_dir(sb / REVISED_DIR)
-        _repair_rec = rec.get("revision_repair")
-        if isinstance(_repair_rec, dict):
-            _repair_rec["revision_token"] = rec["revision_token"]
-        if rec["revision_token"].get("consistent"):
-            _pc = rec.get("postcheck") or {}
-            _pc["warnings"] = [w for w in (_pc.get("warnings") or [])
-                               if "revision token" not in w]
-        _plan_error = _retarget_repair_plan(sb, str(rec["revision_token"].get("token") or ""))
-        if _plan_error:
-            rec["status"] = "failed"
-            rec["revision_chain"] = "failed"
-            rec["last_error"] = _plan_error
-            ctx.save_state()
-            print(f"  [revision-repair] {rec['id']}: FAILED — {_plan_error[:240]}")
-            return
-        finish_revision_verification(ctx, rec, cmd, timeout)
-    else:
-        rec["revision_chain"] = "failed"
-        ctx.save_state()
-
-
-def finish_revision_verification(ctx, rec: dict, cmd: list, timeout: int) -> None:
-    """Independent read-only verification; never another repair loop."""
-    try:
-        audit_write_output(ctx.sandbox_of(rec), rec, cmd, timeout,
-                           output_rel=REVISED_DIR, verify_only=True)
-        rec["revision_chain"] = "complete"
-    except (OSError, ValueError, TypeError) as exc:
-        rec["status"] = "failed"
-        rec["revision_chain"] = "failed"
-        rec["last_error"] = str(exc)[:600]
-        # The pipeline's own read-only verification failed; no agent process
-        # died. Name the failure and record the attempt so the console shows it
-        # and the recovery is a retry, not a "process failed" re-verify or a
-        # continuation of the author (2026-11-28, r1_a2_revise).
-        rec["last_failure_kind"] = "verification"
-        record_attempt(ctx, rec, False, [rec["last_error"]], [], source="verification")
-        print_failure(rec["id"], [rec["last_error"]],
-                      note="the independent revision verification failed", ctx=ctx)
-    ctx.save_state()
 
 
 def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
@@ -5674,17 +5283,10 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 if rid in running.values() or rid in failed_hard:
                     continue
                 if is_done(rid):
-                    # A revise run accepted in an earlier invocation (or before
-                    # the chain ran) still owes the post-revise chain. It is NOT
-                    # launched again, so the plan's `is_done` short-circuit is
-                    # the only place that can finish it.
-                    if e.get("kind") == "revise":
-                        rec = ctx.run(rid)
-                        if rec and (revision_chain_of(ctx) == "nested" and revision_chain_enabled(ctx) and revision_chain_pending(rec)):
-                            run_revision_chain(ctx, rec, cmd, timeout)
-                            rec = ctx.run(rid)
-                            if rec["status"] != "done":
-                                register_failure(rid, rec)
+                    # A done run is never re-launched. The linear chain's
+                    # audit/repair/verify are ordinary plan entries, so a done
+                    # revise owes them through `prepare()`, not through an
+                    # in-place escape here.
                     continue
                 if now < not_before[rid]:
                     continue
@@ -5707,9 +5309,6 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     bump_stage_attempt(rec)
                     postcheck(ctx, rec, source="recheck (marker already on disk)")
                     ctx.save_state()
-                    if rec["status"] == "done" and (revision_chain_of(ctx) == "nested" and revision_chain_enabled(ctx) and revision_chain_pending(rec)):
-                        run_revision_chain(ctx, rec, cmd, timeout)
-                        rec = ctx.run(rid)
                     if rec["status"] != "done":
                         problems = repairable_artifact_failure(ctx, rec)
                         if problems and len(running) < max(1, int(jobs)) \
@@ -5794,9 +5393,6 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     # attempt, exactly like one the agent produced itself.
                     finish_repair_session(ctx, ctx.run(rid), repair, res)
                     rec = ctx.run(rid)
-                    if rec["status"] == "done" and (revision_chain_of(ctx) == "nested" and revision_chain_enabled(ctx) and revision_chain_pending(rec)):
-                        run_revision_chain(ctx, rec, cmd, timeout)
-                        rec = ctx.run(rid)
                     if rec["status"] != "done":
                         register_failure(rid, rec)
                     continue
@@ -5806,20 +5402,11 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     # attempt like any other, and the retry policy decides next.
                     finish_resume_session(ctx, ctx.run(rid), resume, res)
                     rec = ctx.run(rid)
-                    if rec["status"] == "done" and (revision_chain_of(ctx) == "nested" and revision_chain_enabled(ctx) and revision_chain_pending(rec)):
-                        run_revision_chain(ctx, rec, cmd, timeout)
-                        rec = ctx.run(rid)
                     if rec["status"] != "done":
                         register_failure(rid, rec)
                     continue
                 apply_results(ctx, {rid: res})
                 rec = ctx.run(rid)
-                if rec["status"] == "done" and (revision_chain_of(ctx) == "nested" and revision_chain_enabled(ctx) and revision_chain_pending(rec)):
-                    # The chain records its own skip when the audit is off (or
-                    # the round is already decided), so the decision is visible
-                    # in the run record.
-                    run_revision_chain(ctx, rec, cmd, timeout)
-                    rec = ctx.run(rid)
                 if rec["status"] == "done":
                     continue
                 # A deterministic credential/auth refusal must not get a
@@ -5852,9 +5439,6 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                             print(f"  [{TOLERATED_FAIL_STATUS}] {rid}: re-verified after a "
                                   f"process-level failure; the trial is used "
                                   f"(PROVISIONAL, never certified)")
-                        if (revision_chain_of(ctx) == "nested" and revision_chain_enabled(ctx) and revision_chain_pending(rec)):
-                            run_revision_chain(ctx, rec, cmd, timeout)
-                            rec = ctx.run(rid)
                         if rec["status"] == "done":
                             continue
                 # ... then a repairable artifact-quality failure before the retry

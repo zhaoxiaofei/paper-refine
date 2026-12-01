@@ -312,9 +312,37 @@ def test_census_panel_diagnostic():
           sel2.get("census_overrides_panel") is None, str(sel2.get("census_overrides_panel")))
 
 
+def test_ranking_disagreement_warning():
+    # The three single-dimension orders are REPORTED beside the pre-registered
+    # key. When the census puts one version first and the panel median puts the
+    # other first, the disagreement is a SEVERE WARNING, never a fatal error and
+    # never a ranking input.
+    stats = {"a2": stat(median=2.0), "w1": stat(median=0.0)}
+    census = {"a2": census_row({("minor", "writing"): 1}), "w1": census_row()}
+    sel = run_rank(stats, ["a2", "w1"], base_rep="a2", census=census, floor=10)
+    warns = sel.get("ranking_warnings") or []
+    check("a census-vs-panel disagreement is a SEVERE WARNING, not a failure",
+          len(warns) >= 1
+          and any(w.get("dimensions") == ["defect_count", "median"] for w in warns)
+          and any("SEVERE WARNING" in ln for ln in sel["trace"]),
+          str(warns))
+    check("the warning carries both orders and the first differing position",
+          all(w.get("orders") and isinstance(w.get("first_difference"), int)
+              for w in warns), str(warns))
+    same = run_rank(stats, ["a2", "w1"], base_rep="a2",
+                    census={"a2": census_row(), "w1": census_row()}, floor=10)
+    check("no warning when every single-dimension order agrees",
+          not (same.get("ranking_warnings") or []), str(same.get("ranking_warnings")))
+    one = run_rank({"a2": stat()}, ["a2"], base_rep="a2",
+                   census={"a2": census_row()}, floor=10)
+    check("a one-row field cannot disagree with itself",
+          not (one.get("ranking_warnings") or []), str(one.get("ranking_warnings")))
+
+
 def main() -> int:
     test_contract()
     test_census_panel_diagnostic()
+    test_ranking_disagreement_warning()
     test_semantics()
     test_adapter()
     test_no_shadowing()

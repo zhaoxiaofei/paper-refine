@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 12/28 of the pipeline -- executed by the
+# Part 12/29 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -427,254 +427,120 @@ _DECLARED_FIGURE_NAME_RE = re.compile(
     r"(?:fig(?:ure)?\.?[ _-]?)[S]?\d")
 
 
-def _declared_manuscript_documents(files) -> list:
-    """Package files that can actually be the submitted manuscript.
+# ---- the submission policy: filename prefix (2026-12-01) -------------------
+# BREAKING, by operator request: in the `--source` package (and therefore in
+# every corpus/pin/winner derived from it) ONLY files whose NAME starts with
+# `submit` are submitted. Every other carried file is corpus/evidence content
+# and is stripped from `journal_submission/`. The rule replaces the package
+# README's glob declaration: a README can no longer widen or narrow the
+# submitted set. The operator renames the intended files (for example
+# `submit-main.docx`, `submit-supp.pdf`) before the run; the pipeline never
+# renames a source file.
+SUBMISSION_FILE_PREFIX = "submit"
 
-    The declaration's plausibility used to be "at least one declared file has a
-    manuscript suffix", and `.txt` is one: `Only logs/*.txt will be submitted`
-    was honoured while the real `main.docx` was carried-but-not-submitted and
-    then unlinked from the journal submission (F144). A file counts only when
-    its role is `main` (not cover/supplementary), it is not bookkeeping/aux/
-    README/evidence, and it is either a strong document format or a `.md`/`.txt`
-    outside a log/scratch bucket.
+
+def _submission_prefix_name(name: str) -> bool:
+    """Is this FILE NAME in the submitted family? (literal prefix, case-exact)."""
+    return str(name or "").startswith(SUBMISSION_FILE_PREFIX)
+
+
+def _submission_not_content_area(rel: str) -> bool:
+    """A `submit*` file inside an evidence/code/scratch AREA is not submitted."""
+    parts = Path(str(rel or "")).parts[:-1]
+    if any(part in EVIDENCE_DIRNAMES for part in parts):
+        return True
+    if any(part == CODE_DIR for part in parts):
+        return True
+    if any(part == "work" for part in parts):
+        return True
+    return False
+
+
+def prefix_submission_set(root: Path) -> dict:
+    """The submitted-file set: every file whose name starts with `submit`.
+
+    Returns {"declared": bool, "patterns": ["submit*"], "files": [...],
+    "carried_not_submitted": [...], "ignored_reason": str|None, "readme": None,
+    "policy": "filename-prefix", "prefix": "submit"}.
+
+    `declared` is True for a readable package even when `files` is empty: the
+    ABSENCE of a `submit*` file means the submission is EMPTY, never that every
+    carried file becomes submitted. Callers that must refuse an empty
+    submission do so explicitly (`publish_journal_submission`).
     """
-    out = []
-    for rel in files:
-        p = Path(str(rel))
-        ext = p.suffix.lower()
-        if ext not in MANUSCRIPT_DOC_EXTS:
+    root = Path(root)
+    out = {"declared": True, "patterns": [f"{SUBMISSION_FILE_PREFIX}*"], "files": [],
+           "carried_not_submitted": [], "ignored_reason": None, "readme": None,
+           "policy": "filename-prefix", "prefix": SUBMISSION_FILE_PREFIX}
+    if not root.is_dir():
+        out["declared"] = False
+        return out
+    carried, submitted, prefix_present = [], [], False
+    try:
+        entries = sorted(root.rglob("*"))
+    except OSError as exc:
+        out["declared"] = False
+        out["ignored_reason"] = f"the package could not be walked ({exc})"
+        return out
+    for q in entries:
+        try:
+            if not q.is_file() or q.is_symlink():
+                continue
+        except OSError:
             continue
-        if docx_document_role(p.name) != "main":
+        rel = q.relative_to(root).as_posix()
+        carried.append(rel)
+        name = q.name
+        if not _submission_prefix_name(name):
             continue
-        if (is_non_manuscript_rel(str(rel)) or is_bookkeeping_name(p.name)
-                or _is_aux_doc(p.name) or is_non_shippable_name(p.name)
-                or _DECLARED_FIGURE_NAME_RE.search(p.name)):
+        prefix_present = True
+        # A prefix alone is not enough: a `submit*` file inside an evidence,
+        # code or scratch AREA is still not submission content.
+        if _submission_not_content_area(rel):
             continue
-        if ext in _STRONG_MANUSCRIPT_DOC_EXTS:
-            out.append(str(rel))
-        elif not _NON_DOCUMENT_DIR_RE.search(str(rel).replace("\\", "/")):
-            out.append(str(rel))
+        if (is_non_manuscript_rel(rel) or is_bookkeeping_name(name)
+                or _is_aux_doc(name) or is_non_shippable_name(name)):
+            continue
+        submitted.append(rel)
+    out["files"] = submitted
+    out["prefix_present"] = prefix_present
+    _submitted = set(submitted)
+    out["carried_not_submitted"] = [rel for rel in carried if rel not in _submitted]
+    if not submitted:
+        if prefix_present:
+            out["ignored_reason"] = (
+                f"the only file name(s) starting with {SUBMISSION_FILE_PREFIX!r} are in a "
+                f"non-submission area or are bookkeeping/auxiliary; the submission is "
+                f"EMPTY ({len(carried)} carried file(s) are all non-submitted)")
+        else:
+            out["ignored_reason"] = (
+                f"no file name starts with {SUBMISSION_FILE_PREFIX!r}; the submission is "
+                f"EMPTY ({len(carried)} carried file(s) are all non-submitted)")
     return out
 
 
 def declared_submission_set(root: Path) -> dict:
-    """The submitted-file set the PACKAGE'S OWN README declares ({} when none).
+    """The set the scans see: the prefix set once the package uses it.
 
-    Returns {"declared": bool, "patterns": [...], "files": [rel paths],
-    "carried_not_submitted": [rel paths], "ignored_reason": str|None,
-    "readme": rel path|None}. `files` are package-relative paths matching the
-    declared extglob patterns; everything else the package carries is NOT part
-    of the submission (the operator's rule), which is what the submission-surface
-    scans then use.
+    The submission ASSEMBLY always uses `prefix_submission_set` (it must refuse
+    an empty submission). This scan-facing reader activates the prefix rule as
+    soon as the package carries a VALID `submit*` submission file; a package
+    with none is a pre-migration corpus, so the scans keep the documented legacy fallback
+    (`legacy_declared_submission_set`: the old README declaration, else every
+    carried file). That keeps a legacy root readable while the submission itself
+    can never silently include a non-`submit*` file.
     """
-    root = Path(root)
-    out = {"declared": False, "patterns": [], "files": [], "carried_not_submitted": [],
-           "ignored_reason": None, "readme": None}
-    if not root.is_dir():
-        return out
-    # EVERY readme is a candidate, and every declaration contributes. A later
-    # `README_SUBMISSION.md` must be able to add a pattern the general README
-    # does not mention.
-    readmes = []
-    try:
-        candidates = sorted(p for p in root.iterdir()
-                            if p.is_file() and is_non_submitted_readme_name(p.name)
-                            and not is_author_to_complete_readme_name(p.name))
-    except OSError:
-        return out
-
-    def declaration_patterns(text: str) -> list:
-        """Globs attached to a "will be submitted" statement.
-
-        Earlier code took every backtick glob in the first matching README, so
-        an unrelated example (`fig-*.png`, `*.log`) changed the submitted set.
-        Walk the sentence that carries the declaration and the immediately
-        following pattern lines; stop at the next prose line. The glob may sit
-        before OR after the hint (`Only `ms-*.docx` will be submitted` and
-        `The following will be submitted: `ms-*.docx`` are both declarations).
-        """
-        def globs_in(fragment: str) -> list:
-            out = [
-                token.strip()
-                for token_match in re.finditer(r"`([^`\n]{2,200})`", fragment)
-                for token in (token_match.group(1),)
-                # A `[0-9]` class is a valid glob too; the token prefilter
-                # omitted brackets so the declaration was rejected (F25).
-                if ("*" in token or "?" in token or "@(" in token or "[" in token)
-                and _extglob_to_regex(token.strip()) is not None
-            ]
-            # A fenced block carries BARE glob lines (`ms-*.docx`), and a
-            # bullet may put its description after the glob. Accept the first
-            # whitespace-delimited token when it is a valid glob.
-            bare = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", str(fragment or "")).strip()
-            tok = bare.split()[0].strip(",;") if bare.split() else ""
-            if tok and "`" not in tok \
-                    and ("*" in tok or "?" in tok or "@(" in tok or "[" in tok) \
-                    and _extglob_to_regex(tok) is not None and tok not in out:
-                out.append(tok)
-            return out
-
-        found = []
-        for match in SUBMISSION_DECLARATION_HINT_RE.finditer(text):
-            line_start = text.rfind("\n", 0, match.start()) + 1
-            lines = text[line_start:].splitlines()[:24]
-            if not lines:
-                continue
-            first = lines[0]
-            local_start = match.start() - line_start
-            # A pattern's own dot (`ms-*.docx`) is inside backticks and is not
-            # the end of the declaration sentence.
-            in_quote = [False] * len(first)
-            quoted = False
-            for pos, char in enumerate(first):
-                in_quote[pos] = quoted
-                if char == "`":
-                    quoted = not quoted
-            sent_start = max(
-                [pos for pos in range(local_start)
-                 if not in_quote[pos] and first[pos] in ".!?"] or [-1]) + 1
-            sent_end_candidates = [
-                pos for pos in range(local_start, len(first))
-                if not in_quote[pos] and first[pos] in ".!?"
-            ]
-            sent_end = min(sent_end_candidates) if sent_end_candidates else len(first)
-            found.extend(globs_in(first[sent_start:sent_end]))
-            # The patterns may sit in a code block / next paragraph after a short
-            # lead-in ("... will be submitted to the venue/journal:"). Allow a
-            # bounded lead-in before the first glob, then stop at the first prose
-            # line AFTER a glob (an unrelated example must not widen the set).
-            # Per-HINT state: a glob found by an EARLIER declaration must not
-            # make this hint start as if it already had one, or its following
-            # lines are absorbed until an unrelated example glob (F223).
-            sent_globs = globs_in(first[sent_start:sent_end])
-            seen_glob = bool(sent_globs)
-            lead = 0
-            for raw in lines[1:]:
-                line = raw.strip()
-                if line.startswith("```") or line.startswith("~~~"):
-                    continue
-                # A bullet whose glob comes FIRST and whose description follows
-                # is a pattern line, not the unrelated-example prose the guard
-                # below is meant to stop (F127).
-                _glob_first = bool(re.match(r"^\s*(?:[-*+]|\d+[.)])\s*`", raw))
-                # A BARE glob line (a fenced block) is a pattern even though it
-                # has no backticks; the prose guard only rejects a prose line
-                # that merely CONTAINS a backticked example.
-                _bare_glob = "`" not in line and bool(globs_in(line))
-                if not seen_glob and not _glob_first and not _bare_glob:
-                    # A prose sentence carrying an inline example glob
-                    # ("Unrelated examples: `fig-*.png`") is not a pattern block
-                    # of this declaration: stop before absorbing it (F223).
-                    _prose_only = re.sub(r"`[^`]*`", "", line).strip()
-                    if _prose_only and not line.endswith(":") \
-                            and re.search(r"[A-Za-z]{3,}", _prose_only):
-                        break
-                globs = globs_in(line)
-                if globs:
-                    seen_glob = True
-                    found.extend(globs)
-                    continue
-                if not line or re.fullmatch(r"(?:or|and)[.:]?", line, re.I):
-                    continue
-                if not seen_glob and lead < 3 and (
-                        line.endswith(":") or line.endswith(".") or line.endswith("/")):
-                    lead += 1
-                    continue
-                if not seen_glob and lead < 3 and not ("`" in line):
-                    lead += 1
-                    continue
-                break
-        return found
-
-    patterns = []
-    hint_readmes = []
-    untrusted_readmes = []
-    for p in candidates:
-        if not _declaration_readme_from_author(root, p):
-            # A README created or changed by the session under review cannot
-            # narrow the submitted set (F23). The declaration is ignored; every
-            # carried file counts as submitted, which fails SAFE for the
-            # content/format gates.
-            untrusted_readmes.append(p.relative_to(root).as_posix())
-            continue
-        candidate_text = read_text_bounded(p)
-        if candidate_text is None:
-            continue
-        if SUBMISSION_DECLARATION_HINT_RE.search(candidate_text):
-            hint_readmes.append(p)
-        found = declaration_patterns(candidate_text)
-        if found:
-            if p not in readmes:
-                readmes.append(p)
-            for token in found:
-                if token not in patterns:
-                    patterns.append(token)
-    if untrusted_readmes:
-        out["untrusted_readmes"] = untrusted_readmes
-    if not readmes:
-        if hint_readmes:
-            out["readme"] = hint_readmes[0].relative_to(root).as_posix()
-            out["readmes"] = [p.relative_to(root).as_posix() for p in hint_readmes]
-            out["ignored_reason"] = (
-                f"{out['readme']} names a submission rule but carries no parseable pattern")
-        elif untrusted_readmes:
-            out["ignored_reason"] = (
-                f"the submission declaration in {untrusted_readmes[0]} was ignored: the file "
-                f"is not the author's byte-identical copy (it was created or changed by the "
-                f"session), so it cannot narrow the submitted set")
-        return out
-    out["readme"] = readmes[0].relative_to(root).as_posix()
-    out["readmes"] = [p.relative_to(root).as_posix() for p in readmes]
-    if not patterns:
-        out["ignored_reason"] = (f"{out['readme']} names a submission rule but carries no "
-                                 f"parseable pattern")
-        return out
-    res = [_extglob_to_regex(p) for p in patterns]
-    carried, declared = [], []
-    for q in sorted(root.rglob("*")):
-        # A FILE symlink is not package content: rglob does not follow directory
-        # links, but it does return a symlinked file, whose outside target would
-        # then be reported as a submitted document the package does not carry.
-        if not q.is_file() or q.is_symlink():
-            continue
-        rel = q.relative_to(root).as_posix()
-        # Match the RELATIVE path only. `*` is translated to `[^/]*`, so a
-        # basename fallback re-widened the declared set to a same-named file in
-        # any directory (drafts/ms-old.docx, raw_data/old.docx).
-        if any(rx.match(rel) for rx in res):
-            declared.append(rel)
-        else:
-            carried.append(rel)
-    if not declared:
-        out["ignored_reason"] = (f"the declared pattern(s) {patterns} match no file in the "
-                                 f"package")
-        out["patterns"] = patterns
-        return out
-    if not any(Path(f).suffix.lower() in MANUSCRIPT_DOC_EXTS for f in declared):
-        out["ignored_reason"] = (f"the declared pattern(s) {patterns} match no manuscript "
-                                 f"document ({len(declared)} file(s) matched)")
-        out["patterns"] = patterns
-        return out
-    # Plausibility is not the SUFFIX alone: the declared set must still name a
-    # manuscript the package actually carries. A declaration whose only match
-    # is `logs/*.txt` would exclude `main.docx` and make the assembly unlink it
-    # (F144), so it is ignored instead (every carried file then counts as
-    # submitted, the fail-safe direction).
-    manuscript_docs = _declared_manuscript_documents(declared + carried)
-    strong_docs = [r for r in manuscript_docs
-                   if Path(r).suffix.lower() in _STRONG_MANUSCRIPT_DOC_EXTS]
-    candidates = strong_docs or manuscript_docs
-    declared_set = set(declared)
-    if not any(r in declared_set for r in candidates):
-        out["ignored_reason"] = (
-            f"the declared pattern(s) {patterns} exclude every manuscript document the "
-            f"package carries ({len(candidates)} candidate(s)); a declaration that drops "
-            f"the manuscript is not applied")
-        out["patterns"] = patterns
-        return out
-    out.update(declared=True, patterns=patterns, files=declared,
-               carried_not_submitted=carried)
-    return out
+    prefix = prefix_submission_set(root)
+    if prefix.get("files"):
+        return prefix
+    legacy = legacy_declared_submission_set(root)
+    # A prefix-named file that is ONLY in an evidence/bookkeeping area does not
+    # blind the scans: the submission is empty, and readiness reports that
+    # separately (`SUB-0`). The assembly still refuses it.
+    legacy["prefix_present"] = bool(prefix.get("prefix_present"))
+    legacy["prefix"] = SUBMISSION_FILE_PREFIX
+    legacy["policy"] = legacy.get("policy") or "legacy-readme-fallback"
+    return legacy
 
 
 def declared_submission_filter(root: Path):
@@ -3497,8 +3363,8 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
             continue
         rel = p.relative_to(root).as_posix()
         if not is_submitted(rel):
-            # The package's own README declares the submitted set; a file it
-            # excludes is not a submission document, so its own pointers are the
+            # The submission set (prefix, or a legacy README declaration) excludes
+            # this file, so it is not a submission document, so its own pointers are the
             # author's business -- exactly like a file inside `code/`. Without
             # this the non-submitted `.tex`/`.bib` sources were scanned as if the
             # journal would receive them.
@@ -3764,7 +3630,8 @@ def _pkg2_hint(ref: str, area_set: set, declared_patterns=()) -> str:
     actually carries a bare name (`code/jf_supplement_analysis.py`), so one
     function covers both shapes -- and the prose spelling of an area itself
     ("code directory", "raw_data/"), where the area word is the first token.
-    When the package's own README declares a submission pattern, the row says so:
+    When the submission set (prefix, or a legacy README pattern) excludes a
+    carried file, the row says so:
     the file exists in the package but is not part of the submission.
     """
     parts = [q for q in re.split(r"[/\\\s]", str(ref))
@@ -3782,10 +3649,14 @@ def _pkg2_hint(ref: str, area_set: set, declared_patterns=()) -> str:
     if is_bookkeeping_name(base) or _is_aux_doc(base) or is_word_owner_name(base):
         return (" (it is one of the pipeline's own by-product files, which never ship)")
     if declared_patterns:
-        # Nothing in the standing model explains it: the package's own README
-        # does. This is the 2026-10-15 gap -- a `.tex`/`.bib` source, a
-        # `supplementary_source_files/…` asset or any other carried file the
-        # declared submission set leaves out.
+        if tuple(declared_patterns) == (f"{SUBMISSION_FILE_PREFIX}*",):
+            # The filename-prefix rule: a `.tex`/`.bib` source, a
+            # `supplementary_source_files/…` asset or any other carried file
+            # whose name does not start with the prefix is not submitted.
+            return (" (the submission rule submits only file names starting with "
+                    f"`{SUBMISSION_FILE_PREFIX}`; this file is carried by the package but is "
+                    "NOT part of that set)")
+        # A LEGACY package: the old README declaration is what excludes it.
         return (f" (the package's own README declares only "
                 f"{' / '.join(f'`{p}`' for p in declared_patterns[:2])} as submitted; this "
                 f"file is carried by the package but is NOT part of that set)")
@@ -6098,7 +5969,9 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # declaration the scoped scans above already used (or the reason it was
     # ignored). Recorded so the status document states the set the judgements were
     # made against instead of leaving the operator to infer it.
-    hygiene["submission_declaration"] = declared_submission_set(tmp)
+    # Report the ACTUAL submission set (the prefix rule), not the scan-facing
+    # fallback: the assembly can only ever ship `submit*` files.
+    hygiene["submission_declaration"] = prefix_submission_set(tmp)
     # Title-page facts the recorded rule set cannot check (a rule the venue did
     # not state is COUNTED AND NAMED, never invented): the content type this run
     # is configured for, when the title page does not print it.
@@ -6122,7 +5995,9 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # publication that has already verified its digests.
     try:
         open_items = collect_open_review_items(ctx, final)
-        open_items["sibling"] = write_open_items_sibling(ctx, open_items)
+        open_items["sibling"] = write_open_items_sibling(
+            ctx, open_items,
+            findings=review_finding_index(ctx, (final or {}).get("round")))
     except Exception as e:                                            # noqa: BLE001
         open_items = {"error": f"{type(e).__name__}: {e}", "items": [], "discarded": [],
                       "statuses": {}, "sibling": None}
@@ -6386,7 +6261,14 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
             L.append(f"  - `{r.get('file')}` line {_row.get('line')}: "
                      f"{str(_row.get('evidence'))[:160]}")
     decl = hygiene.get("submission_declaration") or {}
-    if decl.get("declared"):
+    if decl.get("policy") == "filename-prefix":
+        L.append(f"- the SUBMITTED SET is the filename-prefix set: file names starting "
+                 f"with `{decl.get('prefix') or SUBMISSION_FILE_PREFIX}` "
+                 f"({decl.get('submitted_count', len(decl.get('files') or []))} file(s); every "
+                 f"submission-surface check above was made against that set -- the other "
+                 f"{len(decl.get('carried_not_submitted') or [])} carried file(s) are not part "
+                 f"of the submission)")
+    elif decl.get("declared"):
         L.append(f"- the SUBMITTED SET comes from the package's own `{decl.get('readme')}`: "
                  + " / ".join(f"`{p}`" for p in decl.get("patterns") or [])
                  + f" ({decl.get('submitted_count', len(decl.get('files') or []))} file(s); every "
@@ -6394,7 +6276,7 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
                    f"{len(decl.get('carried_not_submitted') or [])} carried file(s) are not part "
                    f"of the submission)")
     elif decl.get("ignored_reason"):
-        L.append(f"- the package's own README declares a submission rule that was IGNORED "
+        L.append(f"- the submission-set declaration was IGNORED "
                  f"({decl['ignored_reason']}); the submission-surface checks used the pipeline's "
                  f"own model (the corpus minus the evidence areas, `code/` and the author's "
                  f"READMEs)")
@@ -6703,77 +6585,6 @@ FINAL_CLEAN_TODO_CSV_NAME = "final_clean_version.manual_todo.csv"
 MANUAL_STEPS_COUNT_RE = re.compile(r"\((\d+)\s+hand-off items?")
 
 
-def champion_producing_run(ctx: Ctx, final: dict) -> dict:
-    """The run record that produced the champion (its ledger is the source).
-
-    Resolved from the pin, which records `produced_by_run` when the champion is
-    a fresh arm (a rewrites/revise/integrate run). A champion that IS the round
-    base or the pristine original has no producing run: its open items are the
-    ones its own frozen review filed, which `collect_residuals` already carries.
-    """
-    stored = (final or {}).get("stored") or {}
-    pin = (final or {}).get("pin") or {}
-    rec = find_pin(ctx, stored.get("pin_id")) or pin or {}
-    rid = rec.get("produced_by_run") if isinstance(rec, dict) else None
-    run = (ctx.state.get("runs") or {}).get(rid) if rid else None
-    return run or {}
-
-
-def _open_item_rows(value) -> list:
-    """Row dicts from ANY revision-ledger shape the contract accepts.
-
-    A bare list of rows, rows under a synonym key (`coverage`, `rows`,
-    `findings`, `ledger`, ...) and a mapping keyed by finding id are all legal;
-    `revision_ledger_problems()` accepts them, so this reader must too.
-    """
-    rows = []
-
-    row_keys = ("id", "check", "verdict", "final_status", "status")
-
-    def looks_like_row(v: dict) -> bool:
-        # A mapping keyed by finding id plus a top-level metadata key
-        # ({"status": "complete", "F-001": {...}}) carries row-key names but is
-        # a MAPPING: treating it as one row consumed the ledger and all F-* rows
-        # disappeared. An explicit id/check always makes it a row; otherwise a
-        # row key is trusted only when no value is itself a per-id row dict.
-        if "id" in v or "check" in v:
-            return True
-        if any(isinstance(item, dict) and str(key) not in row_keys
-               for key, item in v.items()):
-            return False
-        return any(k in v for k in row_keys)
-
-    def take(v) -> None:
-        if isinstance(v, list):
-            rows.extend(r for r in v if isinstance(r, dict))
-        elif isinstance(v, dict):
-            if looks_like_row(v):
-                rows.append(v)
-            else:
-                for key, item in v.items():
-                    if isinstance(item, dict):
-                        row = dict(item)
-                        row.setdefault("id", key)
-                        rows.append(row)
-
-    if isinstance(value, list):
-        take(value)
-    elif isinstance(value, dict):
-        # ONE row container is the ledger: `coverage` is the status table and
-        # `findings` is metadata for the same ids. Merging both made the
-        # metadata rows overwrite the status rows (every item then looked
-        # un-statused), so stop at the first container that yields rows.
-        for key in ("coverage", "rows", "findings", "ledger", "coverage_table",
-                    "items", "results"):
-            if key in value:
-                take(value[key])
-                if rows:
-                    break
-        if not rows:
-            take(value)
-    return [r for r in rows if str(r.get("id") or "").strip()]
-
-
 def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
     """The champion's open review items + its own hand-off list.
 
@@ -6955,16 +6766,21 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
     return info
 
 
-def write_open_items_sibling(ctx: Ctx, open_items: dict) -> dict:
+def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) -> dict:
     """Write `<root>/final_clean_version.manual_steps.md` (a SIBLING, never inside).
 
     A sibling is the pipeline's own rule for status documents: anything written
     INSIDE the published directory would become manuscript content in the next
     run. When the producing stage left no `MANUAL_STEPS.md`, the ledger's own
     open rows are written instead, so the item list is never empty-by-omission.
-    The four-column classified TODO table and its CSV index are carried the same
-    way; the package's generated `MANUAL_TODO.csv` is preferred because it
-    merges the manual list and the readme-mode hand-off table.
+    The classified TODO table and its CSV index are carried the same way. The
+    DELIVERED index is always the five-column
+    (`TODO item ID | severity | scope | author_action | description`) file: the
+    authoritative severity and the scope are derived here even when the
+    author-to-complete policy is not `readme`, so every mode ships the same
+    machine-readable checklist. The package's own four-column
+    `MANUAL_TODO.csv` remains the in-package record and is the preferred source
+    because it merges the manual list and the hand-off table.
     """
     oi = open_items or {}
     body = open_items_text(oi)
@@ -7028,6 +6844,10 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict) -> dict:
     for row in body_dicts:
         merged[row.get(MANUAL_TODO_COLUMNS[0])] = row
     csv_rows = list(merged.values())
+    # The DELIVERED index adds the authoritative severity and the scope in
+    # EVERY mode, not only under `author_to_complete: readme` (where the
+    # publisher's `write_final_manual_csv` ran and rewrote the same sibling).
+    delivered_rows = manual_todo_csv_rows(csv_rows, findings or {})
     body_ids = {r.get(MANUAL_TODO_COLUMNS[0]) for r in body_dicts}
     extra_rows = [r for r in csv_rows if r.get(MANUAL_TODO_COLUMNS[0]) not in body_ids]
     if extra_rows:
@@ -7057,7 +6877,7 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict) -> dict:
     # views of the same hand-off list; the header must not say 0 when the table
     # carries rows.
     n_items = max(len(oi.get("items") or []),
-                  int(oi.get("manual_steps_items") or 0), len(csv_rows))
+                  int(oi.get("manual_steps_items") or 0), len(delivered_rows))
     head = [f"# Open items handed to the author — {ctx.root.name}",
             "",
             f"Generated: {utcnow()}  |  pipeline root: `{ctx.root}`  |  "
@@ -7071,9 +6891,9 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict) -> dict:
             f"Open item(s): {n_items}"
             + (f"; unsupported discard(s): {len(oi.get('discarded') or [])}"
                if oi.get("discarded") else ""),
-            f"Classified TODO row(s): {len(csv_rows)}"
-            + (f"; {n_items - len(csv_rows)} open item(s) have no classified TODO row -- add "
-               f"them to the table/MANUAL_TODO.csv" if n_items > len(csv_rows) else ""),
+            f"Classified TODO row(s): {len(delivered_rows)}"
+            + (f"; {n_items - len(delivered_rows)} open item(s) have no classified TODO row -- add "
+               f"them to the table/MANUAL_TODO.csv" if n_items > len(delivered_rows) else ""),
             ]
     all_problems = list(body_problems) + csv_problems
     if all_problems:
@@ -7092,8 +6912,8 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict) -> dict:
     p = ctx.root / FINAL_CLEAN_STEPS_NAME
     write_text_atomic(p, "\n".join(head) + body)
     c = ctx.root / FINAL_CLEAN_TODO_CSV_NAME
-    if csv_rows:
-        write_csv_atomic(c, list(MANUAL_TODO_COLUMNS), csv_rows)
+    if delivered_rows:
+        write_csv_atomic(c, list(MANUAL_TODO_CSV_COLUMNS), delivered_rows)
         todo_csv = str(c)
         try:
             with open(p, "a", encoding="utf-8") as f:
@@ -7136,7 +6956,7 @@ def _handoff_readme_items(final_clean: dict) -> dict:
 
 def package_readiness(final_clean: dict, residuals: dict = None,
                       author_to_complete: str = DEFAULT_AUTHOR_TO_COMPLETE,
-                      lengths: dict = None) -> dict:
+                      lengths: dict = None, submission_policy: str = None) -> dict:
     """The published package's own findings, as a readiness verdict.
 
     Certification answers "did the pipeline's process hold?"; readiness
@@ -7170,6 +6990,18 @@ def package_readiness(final_clean: dict, residuals: dict = None,
             "rule": "PUB-1", "document": "",
             "detail": (f"no final_clean_version package was published ({_skip_reason}); "
                        f"there is no package to assess for submission readiness")})
+    elif submission_policy == "filename-prefix":
+        _pkg_path = str((final_clean or {}).get("path") or "").strip()
+        if _pkg_path and Path(_pkg_path).is_dir():
+            _prefix = prefix_submission_set(Path(_pkg_path))
+            if not _prefix.get("files"):
+                findings.append({
+                    "rule": "SUB-0", "document": "",
+                    "detail": ("the filename-prefix submission policy submits only file names "
+                               "starting with `submit`, and the published package carries none: "
+                               "the submission is EMPTY. Rename the intended documents (for "
+                               "example `submit-main.docx`, `submit-supp.pdf`) and re-run; the "
+                               "pipeline never renames a source file.")})
     _atc = _atc_mode(author_to_complete)
     for it in ((residuals or {}).get("items") or []):
         it = str(it)
@@ -7553,23 +7385,6 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                            "list": (oi.get("items") or []) + (oi.get("discarded") or [])}}
 
 
-def readiness_gate_problems(readiness: dict, require_ready: bool) -> list:
-    """The `--require-ready` gate: package findings as decision blockers."""
-    if not require_ready or (readiness or {}).get("submission_ready"):
-        return []
-    findings = (readiness or {}).get("findings") or []
-    # Only non-advisory findings gate; naming an advisory ("reported, never
-    # gated") rule as the refusal reason, and counting it in the total, made
-    # the message describe a different decision than the one computed.
-    blocking = [f for f in findings if not f.get("advisory")]
-    if not blocking:
-        return []
-    return [f"{len(blocking)} package-level finding(s) in the published package "
-            f"(--require-ready): "
-            + "; ".join(f"{f.get('rule')} on {f.get('document') or '(package)'}"
-                        for f in blocking[:4])]
-
-
 def collect_residuals(ctx: Ctx) -> dict:
     """Residual items the pipeline itself recorded on its runs.
 
@@ -7819,6 +7634,7 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
     # a report rebuilt by hand -- gets a readable report instead of the
     # UnboundLocalError the 2026-10-15 hand-off work hit (2026-10-15).
     r, agg, stored, plan = 0, {}, {}, {}
+    sel = {}
     config_line = (f"Config: rounds={ctx.rounds_count()} judges/version={judges_config_note(ctx)} "
                    f"integrators/round={integrators_config_note(ctx)} "
                    f"| source: `{ctx.cfg.get('source')}`")
@@ -8322,6 +8138,18 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
              "`critical_remaining`/`writing_remaining` values are reported and cross-checked but "
              "are NOT ranking inputs.")
     L.append("")
+    _rw = list((sel or {}).get("ranking_warnings") or ())
+    if _rw:
+        L.append("**SEVERE WARNING (non-fatal) — the single-dimension rankings "
+                 "disagree.** The champion is still decided by the pre-registered "
+                 "`defect-prefix-census -> median -> mean -> IQR -> digest` key, but "
+                 "the same field ordered by defect count, by median and by mean does "
+                 "not agree with itself. Read the packages and the panel's sheets by "
+                 "hand before accepting the champion:")
+        L.append("")
+        for _w in _rw:
+            L.append(f"- {_w['note']}")
+        L.append("")
     L.append(f"**Anti-regression gate.** `vs_original` is the median of the directed scores "
              f"involving the pinned original (own + negated received). A version is ineligible to "
              f"win when `vs_original < {VS_ORIGINAL_TOLERANCE:g}` (tolerance 0; see the code "
@@ -8513,6 +8341,24 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                  f"`record.json`) until `prune` reclaims that round.")
         L.append("")
         L.extend(history)
+        L.append("")
+    _gl = load_paper_refine_guideline(ctx)
+    if _gl.get("found"):
+        L.append("## 4b. Manual overrides (`PAPER-REFINE-GUIDELINE.md`)")
+        L.append("")
+        L.append(f"The operator/author file `{_gl.get('path')}` was read as DATA. A "
+                 f"`tolerate` target is still reported but no longer gates; an `ignore` "
+                 f"target is removed from the gated findings. The ranking key, the pin "
+                 f"and every read-only input are unchanged.")
+        L.append("")
+        for _d in _gl.get("directives") or ():
+            L.append(f"- `{_d['action']}` **{_d['target']}** ({_d['target_kind']})")
+        for _p in _gl.get("problems") or ():
+            L.append(f"- IGNORED DIRECTIVE: {_p}")
+        for _a in ((getattr(ctx, "state", {}) or {}).get(
+                "guideline_gate_overrides") or []):
+            L.append(f"- APPLIED: `{_a.get('action')}` {_a.get('target')} -- "
+                     f"{str(_a.get('item') or '')[:200]}")
         L.append("")
     L.append("## 5. Human gate (nothing is auto-submitted)")
     L.append("")
@@ -9179,6 +9025,20 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         # it into the decision's selection, exactly as the auto branch does, or
         # decision.json loses the tolerated run names (F112).
         sel = selection_with_tolerated(sel, rrec)
+        # SEVERE WARNING, never a fatal error: three single-dimension orders
+        # (defect count, median, mean) are reported beside the pre-registered
+        # key. A pair that disagrees means the champion's lead depends on which
+        # measurement is read; the decision continues, the warning is recorded
+        # on the round and printed, and the report asks the operator to read
+        # the packages by hand.
+        _rw = list(sel.get("ranking_warnings") or [])
+        if _rw:
+            rrec["ranking_warnings"] = _rw
+            _panel_gaps_dirty = True
+            for _w in _rw:
+                print(f"[decide] round {r}: SEVERE WARNING (non-fatal): {_w['note']}")
+        elif rrec.pop("ranking_warnings", None) is not None:
+            _panel_gaps_dirty = True
         mismatch = None
         if sel["champion"] != rrec.get("champion"):
             mismatch = (f"recomputed champion {sel['champion']!r} != stored champion "
@@ -9457,6 +9317,14 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # unfilled, or unsourced numbers in the abstract/legends. Always recorded;
     # `--residual-gate` makes them decision problems.
     residuals = collect_residuals(ctx)
+    if isinstance(getattr(ctx, "state", None), dict):
+        # One decide's applied gate overrides, not every past invocation's.
+        ctx.state.pop("guideline_gate_overrides", None)
+    # `PAPER-REFINE-GUIDELINE.md` at the source root is the operator/author's
+    # explicit manual-override file: a matching `tolerate` downgrades a residual to
+    # advisory, `ignore` removes it from the gate. The applied directive is
+    # recorded, never silent.
+    residuals = apply_guideline_to_residuals(ctx, residuals)
     # The two opt-out gates are collected here so the CERTIFICATION verdict (and
     # the status readme) carries them. They no longer gate the clean copy itself
     # (2026-10-01: the directory is generated whenever a champion/pin exists,
@@ -9513,9 +9381,13 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                                           args, "unlink_zotero_fields", False)),
                                       residuals=residuals)
     published_lengths = final_clean.get("lengths") or win_lengths
-    readiness = package_readiness(final_clean, residuals=residuals,
-                                  author_to_complete=author_to_complete_mode_of(ctx),
-                                  lengths=published_lengths)
+    readiness = package_readiness(
+        final_clean, residuals=residuals,
+        author_to_complete=author_to_complete_mode_of(ctx),
+        lengths=published_lengths,
+        submission_policy=(str(ctx.cfg.get("submission_policy"))
+                          if ctx.cfg.get("submission_policy") else None))
+    readiness = apply_guideline_to_readiness(ctx, readiness)
     gate_problems.extend(readiness_gate_problems(readiness,
                                                  bool(getattr(args, "require_ready", False))))
     if incomplete_rounds and not _stop_applies:
@@ -9531,6 +9403,13 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # certified, and its readme must say what is missing. The zip's `ok:false`
     # used to be recorded in `final_clean` and then ignored here.
     gate_problems.extend(final_clean_publication_problems(final_clean))
+    # Apply the guideline ONCE to the fully assembled blocker list: a
+    # `tolerate` or `ignore` target that reached a gate up to here stops gating
+    # (the override is recorded on the decision), and nothing about the ranking,
+    # the pin or the read-only evidence changes. This runs BEFORE `problems` is
+    # derived from `gate_problems`, so the machine-readable blocker list and the
+    # certification verdict cannot disagree about the same override.
+    gate_problems = apply_guideline_to_gate_problems(ctx, gate_problems)
     # F022: `problems` is the top-level machine-readable blocker list. The
     # readiness/incomplete-round/publication blockers were appended only to
     # `gate_problems`, so decision.json could show `problems: []` beside
@@ -9651,6 +9530,13 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         "residual_gate": bool(getattr(args, "residual_gate", DEFAULT_RESIDUAL_GATE)),
         "residuals": residuals,
         "readiness": readiness,
+        # The manual-override file is DATA beside raw_data. Recording its
+        # directives (and any line the parser refused) makes every suppression
+        # auditable after the fact; it never changes the ranking or the pin.
+        "paper_refine_guideline": {
+            k: v for k, v in load_paper_refine_guideline(ctx).items() if k != "text"},
+        "guideline_gate_overrides": list(
+            (getattr(ctx, "state", {}) or {}).get("guideline_gate_overrides") or []),
         # The score model must document the ranking THIS decision re-derived:
         # a re-derived past round ranks under its RECORDED floor/dedup mode, so
         # reading today's config here contradicted the decision it describes
