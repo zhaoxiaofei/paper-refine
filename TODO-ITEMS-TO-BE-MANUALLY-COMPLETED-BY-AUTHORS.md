@@ -36,21 +36,26 @@ author-owned fact, or a deliberate policy decision left to the operator.
   directives suppress or downgrade gated findings; malformed lines are recorded, never
   silently dropped.
 
-## Resolved by the raw-data hierarchy: Table S3
+## Table S3 p-values: `raw_data` is authoritative, but the stored table must be confirmed
 
-The `raw_data` producer is authoritative, so the five n=9 Table S3 rows are **correct
-as printed (0.027)** and need no author action:
+The `raw_data` producer is authoritative. The five n=9 Table S3 rows are **consistent
+with the raw-data source** as printed (0.027), so the manuscript table needs no edit:
 
 - Recomputing from `raw_data/source_data/Fig3_ploidy_pooled_units.tsv` (per-sample
   medians, reference = Ginkgo CapAt10) with a tie-aware exact two-sided Wilcoxon and
   Holm over the caption's 19-test family gives raw p = 0.003906 for CHISEL CapAt10;
   it is the 13th of 19 adjusted rows, so Holm x7 = **0.027344** (printed 0.027 for CHISEL,
   scAbsolute and SCYN). The same procedure reproduces the Copynumber row (1.81e-5).
-- The 0.030 in `bench-results-26-07-15-updated.plots.stats.mcb.tex` is the stale derived
-  table, not the data; it was adjusted as an 8-test family (8 x 0.003906 = 0.03125).
-  The often-quoted 0.031 is that 8-test value, not a 19-test Holm value.
+- The **stored derived table** `bench-results-26-07-15-updated.ploidy-plots.pooled.stats.pairwise.tex`
+  says 0.030/0.032 for those rows: it was adjusted as an 8-test family
+  (8 x 0.003906 = 0.03125), not the caption's single 19-test family. That table is
+  therefore **inconsistent with its own caption and source data**, even though the
+  manuscript's 0.027 is the raw-data-derived value.
+- T-020 asks the authors to confirm the raw_data results and regenerate or annotate
+  the stale stored table. The pipeline does not edit read-only `raw_data/`.
 - `FMT-ST1` now uses the per-row floor 2/2^n (not family x 2/2^n), so 0.027 is accepted
-  and an impossible value below 0.0039 is still flagged. No table edit is required.
+  and an impossible value below 0.0039 is still flagged. No table edit is required
+  for the manuscript itself.
 
 ## Manual todo (five columns; same rows as the CSV)
 
@@ -76,6 +81,7 @@ as printed (0.027)** and need no author action:
 | T-018 | minor | author-confirmation | MANUALLY DO/DO_NOT correct without any LLMs-recommended corrections | External checkers that encode the OLD FMT-ST1 (family x 2/2^n floor) or the old PKG-18 dataset-grid arithmetic must be updated to the per-row floor and unit-level producer rules; the pipeline intentionally contradicts the old expectations. |
 
 | T-019 | critical | author-confirmation | MANUALLY DO/DO_NOT correct without any LLMs-recommended corrections | Rename the intended submission files in the `--source` package so their names start with `submit` (e.g. `submit-main.docx`, `submit-supp.pdf`). Under the new filename-prefix policy only `submit*` files are submitted; every other file is carried but not submitted, and `journal_submission/` refuses an empty set. The pipeline never renames a source file. |
+| T-020 | major | source-data-regeneration | MANUALLY DO/DO_NOT correct without any LLMs-recommended corrections | Confirm that the raw_data results are correct. `raw_data/source_data/Fig3_ploidy_pooled_units.tsv` recomputes 0.027344 for the n=9 Table S3 rows (manuscript printed 0.027; this is the authoritative value), while the stored derived table `raw_data/bench-results-26-07-15-updated.ploidy-plots.pooled.stats.pairwise.tex` prints 0.030/0.032 because it used an 8-test family instead of the caption's single 19-test family. Do NOT change the manuscript's 0.027; confirm the raw-data derivation and regenerate or annotate the stale stored table so the raw-data tree does not contradict itself. |
 
 ## Stale run root status (reported, not modified)
 
@@ -90,7 +96,7 @@ forbids silently re-ranking a past decision under new rules.
 
 ## Author-owned facts (read-only to the pipeline)
 
-- Table S3: RESOLVED above; no action.
+- Table S3 p-values: raw_data is authoritative and the manuscript's 0.027 is the raw-data-derived value; T-020 asks the authors to confirm the raw_data result and fix the stale stored table.
 - Reporting Summary F-002/F-003: re-export the read-only PDF.
 - Raw-data regeneration: F-028, X-905, X-913/914/918.
 - Artwork 450 dpi / 5 pt: source artwork absent from the corpus.

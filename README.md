@@ -2212,7 +2212,9 @@ sentence-local rule missed. These rules now enumerate them; the tests are in
   paper's conclusion and one enumeration with several connectives.
 * **`FMT-ST1`** parses a table's n/p rows and caption family (PDF layout and
   LaTeX), computes the attainable Wilcoxon minimum and the Holm floor, and flags
-  a p below it (the CNB Table S3 case).
+  a p below it. The CNB Table S3 0.027 is the raw-data-derived value and is
+  accepted; its stored derived table's 0.030 is an author-confirmation item, not
+  a floor violation.
 * **`FMT-SR1`** finds an unanswered Reporting Summary field (the CNB "Eukaryotic
   cell lines" field).
 * **`J6-CONTRADICTION` / `FMT-AV4`** compare submitted surfaces: held-out vs
