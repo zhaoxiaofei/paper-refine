@@ -2213,12 +2213,6 @@ sentence-local rule missed. These rules now enumerate them; the tests are in
 * **`FMT-ST1`** parses a table's n/p rows and caption family (PDF layout and
   LaTeX), computes the attainable Wilcoxon minimum and the Holm floor, and flags
   a p below it (the CNB Table S3 case).
-* **`STAT-1`** re-derives a stored statistics table from the per-unit source
-  table beside it (two-sided Wilcoxon signed-rank, Holm across the caption's
-  stated family) and, when a row's p disagrees, writes an **AUTHOR TODO item**
-  naming the stored and recomputed values. `raw_data/` stays authoritative and
-  byte-identical; the author verifies the statistics code and regenerates the
-  stored table.
 * **`FMT-SR1`** finds an unanswered Reporting Summary field (the CNB "Eukaryotic
   cell lines" field).
 * **`J6-CONTRADICTION` / `FMT-AV4`** compare submitted surfaces: held-out vs
