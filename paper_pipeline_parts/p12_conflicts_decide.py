@@ -5835,15 +5835,20 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         # digest as `pin_digest` made the report claim an unverified identity.
         pin_digest = None
     # The delivered tree is the judged tree. Everything below SCANS that tree;
-    # none of the scans is allowed to rewrite it. A delivery cleanup here would
-    # make final_clean_version_<root>/ (and the next round's --source) a cousin of the
-    # bytes the panel scored, contradicting AGENTS.md rule 5.
+    # none of the scans is allowed to rewrite it. The generation counter is the
+    # one deliberate exception: it runs on the pipeline's OWN copy, after the
+    # pin digest above was verified, so the next --source reads `cnb-N+1`.
+    counter = _increment_final_clean_counters(tmp)
+    if counter.get("collisions"):
+        rmtree_force(tmp, ignore_errors=True)
+        return _skip("filenames collide after the +1 increment (nothing was "
+                     "published): " + "; ".join(counter["collisions"][:4]))
     hygiene = {"removed": [], "kept_bbl": [], "raw_data_untouched": 0,
                "removed_word_owner_files": [], "removed_platform_junk": [],
                "removed_bytecode_cache": [],
-               "publication_bytes": "pin-identical (no post-judgment rewrite)"}
+               "publication_bytes": "counter-incremented after the pin check "
+                                    "(names/references repointed; scored content unchanged)"}
     hygiene["held_internal_readme_notes"] = []
-    counter = {"renamed": 0, "raw_data_untouched": 0, "collisions": []}
     # Build by-products are REPORTED below, never removed here. If they should
     # not ship, the stage that produced the version must remove them before the
     # pin is taken; publication cannot clean a judged corpus.
@@ -6267,9 +6272,13 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         for _row in _pkg2_gap[:8]:
             L.append(f"  - `{_row.get('file')}`: {_row.get('detail')}")
     if _pkg2:
+        _renamed_n = int((final_clean or {}).get("renamed") or 0)
+        _pub_rule = ("publication incremented the generation counter and repointed "
+                     "references (scored content unchanged)"
+                     if _renamed_n else
+                     "publication preserves the scored digest")
         L.append(f"- **{len(_pkg2)} dangling reference(s) (PKG-2) remain in the judged "
-                 f"bytes** -- publication preserves the scored digest, so the author must "
-                 f"repair these before upload:")
+                 f"bytes** -- {_pub_rule}, so the author must repair these before upload:")
         for _row in _pkg2[:12]:
             L.append(f"  - `{_row.get('file')}` line {_row.get('line')}: "
                      f"`{_row.get('reference')}` -- {_row.get('detail')}")
@@ -7736,10 +7745,18 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
     L.append("")
     if final_clean and final_clean.get("path"):
         _pin_digest = final_clean.get("pin_digest")
-        _identity = (f"the copy is byte-identical to the pin `{str(_pin_digest)[:16]}…`"
-                     if _pin_digest else
-                     "the pin record carries no digest, so byte-identity to a pin was NOT "
-                     "verified")
+        _renamed_n = int(final_clean.get("renamed") or 0)
+        if _renamed_n:
+            _identity = (f"the copy carries the +1 generation counter ({_renamed_n} file(s) "
+                         f"renamed and references repointed); the pin `{str(_pin_digest)[:16]}…` "
+                         f"records the pre-increment scored bytes" if _pin_digest else
+                         "the copy carries the +1 generation counter, but the pin record "
+                         "carries no digest, so byte-identity to a pin was NOT verified")
+        else:
+            _identity = (f"the copy is byte-identical to the pin `{str(_pin_digest)[:16]}…`"
+                         if _pin_digest else
+                         "the pin record carries no digest, so byte-identity to a pin was NOT "
+                         "verified")
         L.append(f"**Clean version for a new round:** `{final_clean['path']}` "
                  f"({final_clean['files']} file(s), digest `{str(final_clean['digest'])[:16]}…`; "
                  f"{_identity}). "

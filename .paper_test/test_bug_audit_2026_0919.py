@@ -254,6 +254,27 @@ def test_c08_counter_renames():
           cinfo["renamed"] == 0 and len(cinfo["collisions"]) == 1
           and sorted(p.name for p in clash.iterdir()) == ["cnb-011-x.txt", "cnb-11-x.txt"],
           str(cinfo))
+    sub = scratch("paper_audit_counter_submit_")
+    write(sub / "submit-cnb-11-x.txt", "A\n")
+    write(sub / "submitCNB-11-x.txt", "B\n")
+    sinfo = nb._increment_final_clean_counters(sub)
+    check("C08 a submit-prefixed name falls back to the third field for its counter",
+          sinfo["renamed"] == 2
+          and (sub / "submit-cnb-12-x.txt").read_text() == "A\n"
+          and (sub / "submitCNB-12-x.txt").read_text() == "B\n",
+          str(sorted(p.name for p in sub.iterdir())))
+    refs = scratch("paper_audit_counter_refs_")
+    write(refs / "submit-cnb-11-2-main.tex",
+          "\\input{submit-cnb-11-3-supp.tex}\n"
+          "\\addbibresource{submit-cnb-11-3-supp.bib}\n")
+    write(refs / "submit-cnb-11-3-supp.tex", "supp\n")
+    write(refs / "submit-cnb-11-3-supp.bib", "@article{x}\n")
+    nb._increment_final_clean_counters(refs)
+    rtext = (refs / "submit-cnb-12-2-main.tex").read_text()
+    check("C08 the increment repoints submit-prefixed LaTeX references",
+          "submit-cnb-12-3-supp.tex" in rtext
+          and "submit-cnb-12-3-supp.bib" in rtext
+          and "submit-cnb-11-" not in rtext, rtext)
 
 
 # =====================================================================
