@@ -1210,13 +1210,41 @@ LATEX_MASK_PATTERNS = (
     r"\\(?:ref|eqref|cref|Cref|label|bibitem|nocite)\{[^{}]*\}",
     r"\$[^$]*\$",
     r"\\\([^)]*\\\)",
-    r"\\begin\{tabular\}.*?\\end\{tabular\}",
-    r"\\begin\{pgfplotstable\}.*?\\end\{pgfplotstable\}",
 )
 LATEX_UNIT_RE = re.compile(
     r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)[~\s]*(?:\\,\s*)?(?:\\text\{)?"
     r"(?:\\%|%|percent|fold|×|kbp|kb|Mbp|Mb|Gbp|Gb|bp|µm|um|nm|mm|cm|mL|µL|uL|ng|"
     r"µg|ug|mg|h\b|min\b|s\b|ms\b|°C|mM|µM|uM|nM|pM|mol|GB|MB|GHz)")
+
+
+def _mask_generated_latex_tables(text: str) -> str:
+    """Blank tabular/pgfplotstable bodies with a linear find loop.
+
+    The lazy `\\begin{tabular}.*?\\end{tabular}` pattern rescanned to EOF for
+    every unmatched opener; a generated table is never nested, so find each
+    matching end once.
+    """
+    text = str(text or "")
+    for env in ("tabular", "pgfplotstable"):
+        begin = "\\begin{" + env + "}"
+        end = "\\end{" + env + "}"
+        out, pos = [], 0
+        while True:
+            start = text.find(begin, pos)
+            if start < 0:
+                out.append(text[pos:])
+                break
+            stop = text.find(end, start + len(begin))
+            out.append(text[pos:start])
+            if stop < 0:
+                out.append(" " * (len(text) - start))
+                pos = len(text)
+                break
+            stop += len(end)
+            out.append(" " * (stop - start))
+            pos = stop
+        text = "".join(out)
+    return text
 
 
 def latex_number_rows(text: str) -> list:
@@ -1230,6 +1258,7 @@ def latex_number_rows(text: str) -> list:
     """
     rows = []
     masked = text
+    masked = _mask_generated_latex_tables(masked)
     for pat in LATEX_MASK_PATTERNS:
         masked = re.sub(pat, lambda m: " " * len(m.group(0)), masked, flags=re.S)
     units = list(LATEX_UNIT_RE.finditer(masked))

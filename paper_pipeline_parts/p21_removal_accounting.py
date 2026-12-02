@@ -174,8 +174,17 @@ def deletion_row_fact_loss_problems(sandbox: Path, rows, full_by_ref=None) -> li
     package = Path(sandbox) / REVISED_DIR
     if not package.is_dir():
         return []
-    surviving = _fact_survival_keys(_content_unit_sentences(package))
+    skipped = []
+    surviving = _fact_survival_keys(_content_unit_sentences(package, skipped=skipped))
     problems = []
+    if skipped:
+        # A surviving carrier in a `.doc`/`.rtf`/unreadable document is not
+        # scanned, so "appears nowhere" is UNKNOWN, not a lost fact. Report the
+        # coverage gap once instead of a false loss on every row.
+        return [f"{REVISED_DIR}/ carries {len(skipped)} document(s) this scan could "
+                f"not read ({', '.join(str(x) for x in skipped[:4])}); whether the "
+                f"disposed facts survive there is UNKNOWN, so this gate cannot "
+                f"assert a loss"]
     for row in rows or ():
         # The audit's disposition column is any of the accepted aliases
         # (`disposition`/`resolution`/`verdict`); reading only the literal
@@ -229,7 +238,16 @@ _EVIDENCE_ARTIFACT_RE = re.compile(
     # either (`insert` is an ordinary methods verb), so it is gone.
     r"|^\s*(?:output|return)\s+only\s+the\s+(?:revised|edited|rewritten)\b"
     r"|^\s*(?:please\s+)?(?:improve|revise|rewrite|expand|polish)\s+the\s+"
-    r"(?:academic\s+)?(?:tone|text|paragraph)\b")
+    r"(?:academic\s+)?(?:tone|text|paragraph)\b"
+    # Planted prompt/instruction lines are workflow artifacts, not manuscript
+    # content: the eval packages carried these forms and the soft-deletion gate
+    # counted them as deleted claims.
+    r"|^\s*as\s+an?\s+ai(?:\s+language)?\s+model\b"
+    r"|^\s*\[/?INST\]"
+    r"|^\s*</?system>"
+    r"|^\s*do\s+not\s+mention\s+these\s+instructions\b"
+    r"|^\s*(?:please\s+)?(?:rewrite|revise|improve|expand|polish)\s+"
+    r"(?:the\s+)?(?:previous|above|following)\s+(?:paragraph|sentence|text)\b")
 
 # How strongly a finding's evidence must match a BASE sentence before the gate
 # treats it as a verbatim quote worth judging. The real deletions quote the base
@@ -494,7 +512,10 @@ def _reason_denies_movement(reason: str) -> bool:
              r"remain\w*|reprint\w*|reproduc\w*|carr(?:y|ies|ied)|"
              r"record(?:s|ed)?|match(?:es|ed)?|name(?:s|d)?|list(?:s|ed)?|"
              r"suppl(?:y|ies|ied)|repeat(?:s|ed)?|sets?\s+out|reads?|stays?|"
-             r"restat\w*|report\w*|unchanged|intact|verbatim)")
+             r"restat\w*|report\w*|unchanged|intact|verbatim|"
+             # The identity bases are reasons too: `not a duplicate` /
+             # `not identical` denies the very basis its clause claims.
+             r"duplicat\w*|identic\w*|same)")
     negations = (r"(?:not|never|no|none|nothing|failed|unable|didn['\u2019]t|did\s+not|"
                  r"wasn['\u2019]t|isn['\u2019]t|aren['\u2019]t|weren['\u2019]t|"
                  r"could\s+not|cannot|can['\u2019]t|without)")
@@ -692,8 +713,19 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
         intrinsic = next(
             (m for m in _intrinsic_re.finditer(reason)
              if not _negated_basis.search(reason[:m.start()])), None)
+        # "OK — an artifact" / "OK — it is obsolete" names no WHAT: the code
+        # comment requires the reason to say what is obsolete or an artifact,
+        # and the old two-token floor accepted article/pronoun + adjective.
+        _basis_words = {"a", "an", "the", "it", "this", "that", "these", "those",
+                        "is", "are", "was", "were", "be", "being", "been", "as",
+                        "of", "for", "and", "or", "to", "in", "on", "by", "with"}
+        _intrinsic_words = {"artifact", "obsolete", "superseded", "outdated",
+                            "out", "dated", "no", "longer", "applies", "relevant",
+                            "accurate", "current", "valid", "used", "date"}
+        _content_words = [w for w in re.findall(r"[A-Za-z][A-Za-z'-]*", reason.lower())
+                          if w not in _basis_words and w not in _intrinsic_words]
         return (bool(identity)
-                or (bool(intrinsic) and len(words) >= 2)
+                or (bool(intrinsic) and bool(_content_words))
                 or (bool(claim) and (bool(named) or bool(section))))
     if re.match(r"(?i)^manual-required\b", text):
         return True

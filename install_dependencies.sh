@@ -407,6 +407,13 @@ install_repo() {
     else
         note "cloning $name -> $dest"
         if ! run git clone --depth 1 --branch "$ref" "$url" "$dest"; then
+            # `--strict-external` promises a reproducible checkout: silently
+            # cloning the default branch would record a commit the caller did
+            # not ask for, while the run still exits 0.
+            if [ "$STRICT_EXTERNAL" = 1 ]; then
+                fail_step "could not clone external ref: $name/$ref"
+                return 1
+            fi
             warn "shallow clone of $name/$ref failed; retrying the default branch"
             if ! run git clone --depth 1 "$url" "$dest"; then
                 warn "could not clone $name from $url"

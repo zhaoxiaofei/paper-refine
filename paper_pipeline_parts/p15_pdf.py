@@ -404,7 +404,15 @@ def _pdf_text_tokens(pdf: Path):
         return None
     if rc != 0:
         return None
-    words = re.findall(rb"[0-9A-Za-z]+", out_b or b"")
+    # Unicode word tokens, not ASCII only: two different Cyrillic/CJK texts
+    # shared the same ASCII token ("2024"), so a distill that lost all
+    # non-Latin text looked identical; a pure non-Latin PDF yielded no tokens
+    # and could never be distilled.
+    try:
+        text = (out_b or b"").decode("utf-8", "replace")
+    except (UnicodeDecodeError, AttributeError):
+        return None
+    words = re.findall(r"[^\W_]+", text, re.UNICODE)
     if not words:
         return None
     return Counter(w.lower() for w in words)
@@ -724,8 +732,8 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
                 res = compile_latex_pdf(src, rel, out_pdf, link_evidence=True, compact=True)
                 rec = {"rel": rel, "kind": "latex", "out": out_pdf.relative_to(ctx.root).as_posix(),
                        "sha256": digest,
-                       "out_sha256": (sha256_file(out_pdf)
-                                      if bool(res.get("ok")) and out_pdf.is_file() else ""),
+                       "out_sha256": (_pdf_out_digest(out_pdf)
+                                      if bool(res.get("ok")) else ""),
                        "ok": bool(res.get("ok")), "tool": res.get("tool"),
                        "pages": res.get("pages") or 0, "error": res.get("error")}
                 if res.get("pdf_distill") is not None:
@@ -742,6 +750,17 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
         out_pdf = _docx_pdf_target(out_dir, docx.stem, latex_targets,
                                    docx_defaults, chosen)
         chosen.add(out_pdf.resolve())
+        # The LaTeX branch refuses a symlinked parent (F32); the DOCX branch
+        # passed `out_dir` straight to the converter, so `pdfs/<label>` could be
+        # a link and the render landed outside --root. Validate the same chain
+        # BEFORE reusing or writing anything.
+        try:
+            _refuse_symlinked_parent(out_pdf)
+        except (OSError, RuntimeError, ValueError) as e:        # noqa: BLE001
+            docs.append({"rel": rel, "kind": "docx", "out": "", "sha256": f["digest"],
+                         "out_sha256": "", "ok": False, "tool": None, "pages": 0,
+                         "error": f"refusing to write the render: {e}"})
+            continue
         rec = _reuse_pdf_record(previous, label, rel, f["digest"], out_pdf, "docx")
         if rec is None:
             with contextlib.suppress(OSError):
@@ -785,8 +804,8 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
             rec = {"rel": rel, "kind": "docx",
                    "out": out_pdf.relative_to(ctx.root).as_posix(),
                    "sha256": f["digest"],
-                   "out_sha256": (sha256_file(out_pdf)
-                                  if bool(res.get("ok")) and out_pdf.is_file() else ""),
+                   "out_sha256": (_pdf_out_digest(out_pdf)
+                                  if bool(res.get("ok")) else ""),
                    "ok": bool(res.get("ok")),
                    "tool": res.get("tool"), "pages": res.get("pages") or 0,
                    "error": res.get("error"), "fallbacks": res.get("fallbacks")}
@@ -799,6 +818,19 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
                      "sha256": "", "out_sha256": "", "ok": False, "tool": None,
                      "pages": 0, "error": _line})
     return docs
+
+
+def _pdf_out_digest(path: Path) -> str:
+    """The output digest, or "" when it cannot be read.
+
+    `render_pdf_set` promises it never raises: an output parent that became a
+    symlink/unreadable (or a converter that raced the read) must be recorded as
+    a failed document, not abort the whole PDF pass.
+    """
+    try:
+        return sha256_file(path) if Path(path).is_file() else ""
+    except (OSError, RuntimeError, ValueError):
+        return ""
 
 
 def _reuse_pdf_record(previous: dict, label: str, rel: str, digest: str,
@@ -935,9 +967,21 @@ def pdf_summary(manifest: dict, rounds=None) -> None:
     # An EXPLICIT empty list means NO rounds (the documented contract of
     # run_pdf_conversion); collapsing it to None summarised every set (F024).
     rounds = None if rounds is None else {int(r) for r in rounds}
-    sets = [s for s in manifest["sets"]
-            if rounds is None or int(s.get("round") or 0) in rounds]
-    docs = [d for s in sets for d in s["documents"]]
+
+    def _round_of(entry):
+        try:
+            return int(entry.get("round") or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    # A stored/hand-edited set may omit `documents` or carry a non-numeric
+    # `round`; the summary is an audit aid and must degrade to an empty set,
+    # never raise KeyError/ValueError out of `track`.
+    sets = [s for s in (manifest.get("sets") or [])
+            if isinstance(s, dict)
+            and (rounds is None or _round_of(s) in rounds)]
+    docs = [d for s in sets for d in (s.get("documents") or [])
+            if isinstance(d, dict)]
     ok_n = sum(1 for d in docs if d.get("ok"))
     bad_n = len(docs) - ok_n
     root = Path(str(manifest.get("pipeline_root") or "."))

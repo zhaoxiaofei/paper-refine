@@ -208,21 +208,33 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
             # later decide can replay the pruning without a missing artifact.
             rnd = int(rec.get("round") or 0)
             _m, _n = round_counts(ctx, rnd)
-            chain = {v: (ctx.run(rid_for_fresh(rnd, v)) or {}).get("repair_verify")
-                     for v in round_repaired_ids(_m, _n)}
+            # `repair_verify` lives on the verify run, not on the repair run:
+            # reading it from `rid_for_fresh(..., v)` always archived null and
+            # dropped the verifier's rows/warnings from the replay.
+            chain = {}
+            for v in round_repaired_ids(_m, _n):
+                _match = re.match(r"a(\d+)r\b", str(v))
+                _j = int(_match.group(1)) - 1 if _match else 0
+                chain[v] = {
+                    "repair": (ctx.run(rid_for_fresh(rnd, v)) or {}).get("repair_verify"),
+                    "verify": (ctx.run(rid_repair_verify(rnd, _j)) or {}).get(
+                        "repair_verify"),
+                }
             # The linear branch of `required_writer_problem` is empty for ANY
             # existing sandbox, so prune used to archive a synthetic "done"
             # record for an arm whose mandatory audit never completed. Require
             # the terminal audit here before the archive can stand in for the
-            # removed bytes.
+            # removed bytes -- unless the chain is DISABLED at setup, where no
+            # audit run exists and the arm's own done record is the evidence.
             _audits_ok = True
-            for v in round_repaired_ids(_m, _n):
-                _match = re.match(r"a(\d+)r\b", str(v))
-                _j = int(_match.group(1)) - 1 if _match else 0
-                if (ctx.run(rid_revision_audit(rnd, _j)) or {}).get(
-                        "status") != "done":
-                    _audits_ok = False
-                    break
+            if revision_chain_enabled(ctx):
+                for v in round_repaired_ids(_m, _n):
+                    _match = re.match(r"a(\d+)r\b", str(v))
+                    _j = int(_match.group(1)) - 1 if _match else 0
+                    if (ctx.run(rid_revision_audit(rnd, _j)) or {}).get(
+                            "status") != "done":
+                        _audits_ok = False
+                        break
             if _audits_ok and not required_writer_problem(ctx, rec):
                 archived = ctx.reports_dir / "write_quality" / f"{rid}.json"
                 write_json_atomic(archived, {

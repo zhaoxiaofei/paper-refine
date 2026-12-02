@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 import itertools
+import math
 
 
 A1_ID = "a1"
@@ -118,8 +119,14 @@ def _census_row_measured(row) -> bool:
 
 
 def _is_ranking_number(value) -> bool:
-    """A real numeric panel statistic (not bool, not a numeric string)."""
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    """A real finite numeric panel statistic (not bool, not a numeric string).
+
+    `NaN`/`±Infinity` are JSON numbers but not rankings: `-inf` sorts first and
+    `NaN` makes every comparison false (the champion became input-order
+    dependent), so they are unusable evidence like any missing statistic.
+    """
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value))
 
 
 def issue_matrix_and_cumulative(census, versions) -> tuple:
@@ -193,6 +200,12 @@ def champion_sort_key(row: dict) -> tuple:
         # with one minor and lets the digest decide (Rule 6 forbids it; F184).
         census = (10 ** 9,)
     med, mean, iqr = row.get("median"), row.get("mean"), row.get("iqr")
+    # Fail closed for a non-finite/typed statistic: the sort key is also called
+    # directly by tests and legacy callers, not only through the eligibility
+    # filter above.
+    med = med if _is_ranking_number(med) else None
+    mean = mean if _is_ranking_number(mean) else None
+    iqr = iqr if _is_ranking_number(iqr) else None
     return (tuple(int(x) for x in census)
             + (-(med if med is not None else -99.0),)
             + (-(mean if mean is not None else -99.0),
@@ -344,6 +357,12 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
                      f"(same content, different file names), so only {rep!r}'s bytes were "
                      f"scored: {cid!r} is not eligible to win, and that content competes "
                      f"under {rep!r}")
+        # And it must actually COMPETE under `rep`: the trace said so, but the
+        # representative was never appended unless it was itself a candidate or
+        # the base, so a deduplicated candidate whose rep is a pin/original
+        # could never win.
+        if rep != base_rep and all(c != rep for c, _rid, _b in contenders):
+            contenders.append((rep, rep, False))
     if base_rep and base_rep not in stats:
         # The round's base member has no panel row (a trimmed/legacy state): it
         # cannot compete, and subscripting it would abort the whole decision.
@@ -379,8 +398,12 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
                          f"against the original) -> ineligible")
             continue
         if not is_base and not st.get("anti_regression_ok"):
-            trace.append(f"{label}: anti-regression gate FAILED (vs_original median "
-                         f"{st.get('vs_original')!r} < {VS_ORIGINAL_TOLERANCE:g}) -> ineligible")
+            # The recorded stats say the configured rule rejected the version;
+            # they do not say WHICH rule (median or sign). Printing "median < 0"
+            # for a sign-rule failure was wrong evidence.
+            trace.append(f"{label}: anti-regression gate FAILED (the configured "
+                         f"vs-original rule rejected this version; recorded value "
+                         f"{st.get('vs_original')!r}) -> ineligible")
             continue
         if not str(st.get("digest") or "").strip():
             # Rule 5: a candidate's identity is its content digest. A row with

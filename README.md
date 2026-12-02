@@ -324,9 +324,10 @@ submission, and the assembly refuses with a message naming the rename the
 operator must do; the pipeline never renames a source file. Setup records the
 policy (`submission_policy: filename-prefix`, `submission_prefix: submit`) and
 warns when the source carries no `submit*` file. For a pre-migration package
-that carries none, the internal scans keep their documented all-files fallback
-so a legacy root stays readable, but the ASSEMBLY never falls back: only
-`submit*` bytes can ship.
+that carries none, the internal scans keep the legacy README-declaration
+fallback (and, when no README declares a set, every carried file), so a legacy
+root stays readable; but the ASSEMBLY never falls back: only `submit*` bytes
+can ship.
 
 ## Everyday commands
 
@@ -343,7 +344,7 @@ so a legacy root stays readable, but the ASSEMBLY never falls back: only
 | `set-revision-mode continue\|init\|transfer\|resubmit\|major\|minor\|llm` | switch the revision mode (`llm` is option 5) |
 | `set-champion-select judge\|revise\|integrate` | how a future round's champion is chosen: the panel (default), or the no-judge auto-promotion of the revised / integrated revised submission (PROVISIONAL; see the champion-selection section) |
 | `set-tiebreak-defect-floor N` / `set-dedup-mode off\|location` | calibration of the selection key |
-| `set-submit-code off\|on` | whether `code/` is part of the submission (`off`, the default: revision content the stages revise and the judges evaluate, but stripped from `journal_submission/` like `raw_data/`, and not citeable by the response letter; `on`: the submission carries it and the letter may cite it) |
+| `set-submit-code off\|on` | records the LEGACY preference; it does not change the filename-prefix submission. `code/` is revision content the stages revise and the judges evaluate, but it never ships (`journal_submission/` strips it like `raw_data/`) and the response letter may not cite it |
 | `retry --run ID` / `retry --runs SELECTION` / `prune --keep-latest N` | reset one session, or the same subset `run --only` would drive / reclaim disk from old sandboxes |
 | `redline --root ROOT` / `track --root ROOT` | (re)write the tracked-changes `.docx` tree / the difference-tracking copies (`*.tracking-*`) plus the persistent PDF renders |
 | `--zotero off\|read\|edit\|apply` (`setup`; default `edit`) | the Zotero policy every stage prompt repeats: the stage tries the `zot` CLI first, then the Zotero MCP service, and the Zotero skill only as the fallback when both are unavailable; `off` = the run policy forbids all Zotero tooling and every stage prompt says so; the pipeline does NOT uninstall the operator's MCP registration or skill, so a machine that must be incapable of Zotero access should install with `install_dependencies.sh --no-zotero-mcp --no-external`, `read` = resolve citations read-only, `edit` = the revised copy may add/edit/delete citation fields (the library stays read-only), `apply` = as `edit` plus the one allowed library write through the `zot` CLI. Whichever mode is set, the code-side field-continuity gate fails a stage that drops, unlinks or malforms a live field |
@@ -361,7 +362,7 @@ so a legacy root stays readable, but the ASSEMBLY never falls back: only
 
 | code | meaning |
 |---|---|
-| 0 | success (`decide`: certified decision; `run`: every configured round complete) |
+| 0 | success (`decide`: certified decision, or a deliberately provisional one without `--require-complete`; `run`: every configured round complete) |
 | 1 | a run failed / the process hit an error |
 | 2 | nothing to decide yet, or a usage error |
 | 3 | a round is incomplete (progress saved; resume with `run`); with `--tolerate-fail` a stage that exhausted its retries and had a usable trial is a `TOLERATED_FAIL` warning and `run` exits 0 instead |
@@ -646,8 +647,9 @@ How each mode runs:
   REPAIR` applies only confirmed defects to `response/` (never to the
   manuscript) before `journal_submission/` is assembled.
 * **The four journal modes** finish by assembling `<root>/journal_submission/`: the final
-  package minus `raw_data/` and — unless `--submit-code on` /
-  `set-submit-code on` asks for it — the analysis-code area (`code/`), minus
+  package minus `raw_data/` and the analysis-code area (`code/`; the legacy
+  `--submit-code on`/`set-submit-code on` value is recorded but the
+  filename-prefix policy still strips it), minus
   every `README*.md`/`README*.txt` file (the author's own documentation, never
   submitted), minus the pipeline's bookkeeping and revision auxiliaries (plus
   the response letter when the mode requires one), with
@@ -1099,10 +1101,10 @@ removed; OFF by default — see "Content-edit policy" below),
 `--cold-start-review {on,off}`
 (the independent discovery session; ON by default, `--no-cold-start-review` turns it off,
 `set-cold-start-review off` flips an existing root), `--submit-code {off,on}`
-(whether the analysis-code area `code/` is part of the submission; OFF by
-default -- the area is revision content the stages revise and the judges
-evaluate, but the journal submission strips it like `raw_data/` and the
-response letter may not cite it; `set-submit-code on` flips an existing root),
+(a LEGACY recorded preference: OFF by default, and `on` no longer changes the
+submission -- `code/` is revision content the stages revise and the judges
+evaluate, but the filename-prefix policy strips it like `raw_data/` and the
+response letter may not cite it),
 `--placeholder-lookup {off,online}`
 (resolve searchable hand-off markers before the sessions run),
 `--strict-artifacts [on|fix|off]` (what a boilerplate or unfilled decision table
@@ -1277,7 +1279,10 @@ The selection items are comma-separated and combine as a **union**:
   `w2`), `integrator1` (only `i1`), `reviser1` (only `a2`, the first revise arm
   — the pipeline numbers its revise arms from `a2`, because `a1` is the round's
   base copy), `reviewer` (guided-review session A; `guided_review_b` is session B
-  under `--review-split`) and `audit`. A round-qualified `r1_w2` / `2:w2` (also
+  under `--review-split`, whose values are `off` (default), `phases` (mechanical
+  sweeps vs judgment+discovery) or `aspects` (content/scientific vs
+  packaging/compliance); a formatting-writing-scope round runs a single review
+  regardless) and `audit`. A round-qualified `r1_w2` / `2:w2` (also
   `2:rewriter2`) restricts it to that round; a bare `w2` applies to every round
   that has it. A round-qualified arm is read as the pipeline's OWN id, so
   `r1_a2` and the printed run id `r1_a2_revise` both mean the a2 arm (`r1_reviser2`
@@ -1353,9 +1358,11 @@ python paper_pipeline.py agents --root ./paper_rounds --json          # machine-
 
 Per round it lists the base copy `a1` (no agent), each `w<k>`, the guided review
 (`r1_guided_review`, plus `r1_guided_review_b` with `--review-split`), the
-`audit`, each revise arm
-`a<k>` and each integration arm `i<k>` the round's mask selected, then every
-judge session `judge_<token>_j<k>` with the version it judges. The producing
+cold-start review (`r1_cold_start_review`, on by default), the `audit`, each
+revise arm `a<k>` together with its linear-chain sessions
+(`r1_a<k>_audit`, `r1_a<k>r_repair`, `r1_a<k>r_verify`), and each integration
+arm `i<k>` the round's mask selected, then every judge session
+`judge_<token>_j<k>` with the version it judges. The producing
 names are exact; for round 2 and later the base candidate is the earlier round's
 pin (`r1_w2`), the member the judge wave actually scores, next to the fresh `a1`
 copy that the field deduplication drops. The judge id is the **salted
@@ -1639,11 +1646,10 @@ the actual `code_included`, and a to-be-submitted document may not refer into
 it: a response-to-reviewers letter whose `changes`/`new_data` cites a `code/`
 path fails its postcheck (`code/` is not a submission document — the fix is
 described in the response text, and the submission document that carries it is
-cited instead). `setup --submit-code on` (or `set-submit-code on` on an
-existing root) submits the area instead: the copy then carries `code/` and the
-letter may cite it like any other package file. The policy only decides what
-the next assembly of `journal_submission/` carries — it never touches a pin, a
-score or a champion. The author's own documentation is never submitted either:
+cited instead). The legacy `setup --submit-code on` / `set-submit-code on`
+value is recorded but does NOT submit the area: under the filename-prefix
+policy the copy still strips `code/` and the letter may not cite it. The value
+never touches a pin, a score or a champion. The author's own documentation is never submitted either:
 **every file whose name matches `README*.md` or `README*.txt`, at any depth, is
 dropped from the submission copy** (it stays in the corpus, the pin and the
 published winner — it is treated like `code/` for submission purposes, with no
@@ -1918,7 +1924,7 @@ The file name NAMES THE BASELINE the copy was compared against -- no
 | `<name>.tracking-original.ext` | vs the pre-conformed original (`non_revised/`, the copy `setup --source` made) |
 | `<name>.tracking-a1.ext` | vs the round base `a1` -- for round r > 1 that is the pinned champion of round r-1 (published as `round<r-1>_winner/`) |
 | `<name>.tracking-w<k>.ext` / `<name>.tracking-a<k>.ext` | vs the k-th rewritten / reviewed-and-revised candidate -- the base an integration run reworked (its own `self/` member) |
-| `<name>.tracking-a<k>r.ext` | a repaired candidate `a<k>r` vs its PRE-REPAIR package `a<k>` -- the bytes the bounded repair edited, so the repair delta itself is the comparison |
+| `<name>.tracking-a<k>.ext` (in the repaired arm's package) | a repaired candidate `a<k>r` vs its PRE-REPAIR package `a<k>` -- the bytes the bounded repair edited, so the repair delta itself is the comparison (the baseline token is `a<k>`, never `a<k>r`) |
 | `<name>.tracking-winner<r>.ext` | vs the published winner of round r (a winner from round 2 on) |
 | `<name>.tracking-<token>.pdf` | the compiled marked-up PDF of a tracking `.tex` root, built from the rewired tracking sources (the clean PDF when the pair is byte-identical) |
 | `<name>.logging-<token>.ext` | the readable before/after log written instead when that comparison FAILED (never a file that only looks like tracked changes) |
@@ -3990,7 +3996,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 332 suites (a few
+any failure. They are independent, so run them in parallel — 334 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

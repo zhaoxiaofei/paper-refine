@@ -86,7 +86,7 @@ def test_concern_audit():
     sb = sandbox()
     ids = ["R1-1", "R1-2"]
     good = {"rows": audit_rows(ids),
-            "coverage": [{"file": "editor.txt", "examined": 2, "defects": 0, "note": "read"}]}
+            "coverage": [{"file": "editor.txt", "examined": 2, "defects": 0, "note": "read the staged file"}]}
     check("a complete confirmed audit passes",
           nb.concern_audit_artifact_problems(good, ids, sb) == [],
           str(nb.concern_audit_artifact_problems(good, ids, sb)))
@@ -210,9 +210,9 @@ def test_response_audit_repair():
                       "reason": "stub reason with enough words",
                       "evidence": "stub evidence"} for i in ids],
             "coverage": [{"file": "response/RESPONSE_TO_REVIEWERS.md", "examined": 1,
-                          "defects": 0, "note": "read"},
+                          "defects": 0, "note": "read the staged file"},
                          {"file": "response/response_map.json", "examined": 1,
-                          "defects": 0, "note": "read"}]}
+                          "defects": 0, "note": "read the staged file"}]}
     check("a complete response audit passes",
           nb.response_audit_artifact_problems(good, ids, sb) == [],
           str(nb.response_audit_artifact_problems(good, ids, sb)))

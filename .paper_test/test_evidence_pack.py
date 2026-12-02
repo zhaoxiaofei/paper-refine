@@ -276,7 +276,11 @@ def test_stub_round_sessions():
     make_text_corpus(src)
     root = tmp / "root"
     setup = cli("setup", "--source", str(src), "--root", str(root), "--rounds", "1",
-                "--rewrites", "1", "--revises", "1", "--judges", "1")
+                "--rewrites", "1", "--revises", "1", "--judges", "1",
+                # This suite tests the evidence packs, not the post-revise chain:
+                # disable the chain so `--only judge` is not (correctly) blocked
+                # by the F101 gate for a still-pending audit/repair/verify.
+                "--no-revision-audit")
     check("setup succeeds", setup.returncode == 0, (setup.stdout + setup.stderr)[-200:])
     p = run_only(root, "rewrite")
     check("--only rewrite seeds the rewrite session's pack",

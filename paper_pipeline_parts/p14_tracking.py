@@ -1546,8 +1546,18 @@ def track_one_pair(ctx: Ctx, r: int, vid: str, token: str, ext: str, pair: dict,
              "detail": "the two documents are byte-identical; the copy carries no marks"}]}
     elif ext == ".docx":
         reused = _reusable_redline(index, r, vid, reuse_source, pair)
-        reused_path = (ctx.root / str(reused.get("out"))) if reused.get("out") else None
-        if reused.get("ok") and reused_path and reused_path.is_file():
+        # The reused manifest is state on disk, not a trusted path: an `out`
+        # of `../outside/x.docx` or an absolute path used to be copied into the
+        # tracking tree and announced as a Word redline. Resolve it under the
+        # root and require a readable OOXML document before reuse.
+        reused_path = (contained_under_or_none(ctx.root, reused.get("out"))
+                       if reused.get("out") else None)
+        reusable = False
+        if (reused.get("ok") and reused_path is not None
+                and reused_path.is_file() and not reused_path.is_symlink()):
+            ok_docx, _detail = docx_is_readable(reused_path)
+            reusable = bool(ok_docx)
+        if reusable:
             persist_out.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(reused_path, persist_out)
             res = {"ok": True, "tool": f"{reused.get('tool')} (reused from {REDLINE_DIRNAME}/)",

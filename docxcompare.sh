@@ -121,18 +121,21 @@ win_path() {
 }
 
 # Never let the output BE one of the inputs: the stale-output cleanup below
-# would delete the very file Word is about to read. The comparison is
-# case-insensitive because the real destination is a Windows filesystem, where
-# "REPORT.docx" and "report.docx" are the same file (docx2pdf.sh learned the
-# same lesson for its derived PDF path).
+# would delete the very file Word is about to read. Two EXISTING paths are the
+# same file when they share device+inode; that also covers a Windows filesystem,
+# where the shell resolves "REPORT.docx" to "report.docx". Lower-casing the
+# strings unconditionally refused a legal distinct `BASE.docx` on ext4. A path
+# that does not exist yet cannot be one of the (existing) inputs.
 if command -v realpath >/dev/null 2>&1; then
     OUTPUT_ABS="$(realpath -m -- "$OUTPUT" 2>/dev/null || printf '%s' "$OUTPUT")"
 else
     OUTPUT_ABS="$OUTPUT"
 fi
-lc() { printf '%s' "${1,,}"; }
-if [[ "$(lc "$OUTPUT_ABS")" == "$(lc "$ORIG_REAL")" \
-   || "$(lc "$OUTPUT_ABS")" == "$(lc "$REVISED_REAL")" ]]; then
+same_file() {
+    [[ -e "$1" && -e "$2" && "$1" -ef "$2" ]]
+}
+if same_file "$OUTPUT_ABS" "$ORIG_REAL" \
+   || same_file "$OUTPUT_ABS" "$REVISED_REAL"; then
     echo "Error: refusing to overwrite an input file: $OUTPUT" >&2
     exit 2
 fi
@@ -156,6 +159,11 @@ OUTPUT_TMPDIR="$(mktemp -d -- "${OUTPUT}.tmp.XXXXXX")" || {
     echo "Error: could not create a private temp directory beside $OUTPUT" >&2
     exit 1
 }
+# The MCP runner SIGKILLs the process group on a timeout, so this EXIT trap
+# cannot run. Record the directory for the runner to remove (F21).
+if [[ -n "${DOCX_MCP_TEMP_RECORD:-}" ]]; then
+    printf '%s\n' "$OUTPUT_TMPDIR" > "$DOCX_MCP_TEMP_RECORD" || true
+fi
 OUTPUT_TMP="$OUTPUT_TMPDIR/out.docx"
 # Install the EXIT cleanup as soon as the private directory exists: the
 # conversions below can fail under `set -e`, and a trap installed after them

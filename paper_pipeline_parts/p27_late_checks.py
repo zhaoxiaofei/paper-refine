@@ -279,6 +279,32 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
             ferrs, fwarns, _counts = concerns_finding_list_problems(sb, data)
             errs.extend(ferrs)
             warns.extend(fwarns)
+    elif kind in ("concern_audit", "response_audit"):
+        # These two stages were in SELFCHECK_STAGES, but the dispatcher only
+        # checked their marker and "JSON parses": an audit artifact the
+        # postcheck hard-fails (a `maybe` verdict, no coverage rows) passed the
+        # pre-flight and the session was told the paperwork was ready.
+        # Only validate the audit ARTIFACT when it exists: the prompt-render
+        # preview calls the pre-flight on an empty sandbox, and adding
+        # missing-seed/coverage lines there would change every frozen prompt
+        # golden (rule 12). A genuinely missing artifact is already an error in
+        # the deliverables loop above.
+        if kind == "concern_audit":
+            if (sb / CONCERN_AUDIT_JSON_REL).is_file():
+                cdata = journal_ledger_problems(None, sb, errs, warns, require_seed=True)
+                cids = [str(x.get("id")) for x in (cdata.get("concerns") or [])
+                        if isinstance(x, dict) and str(x.get("id") or "")]
+                caudit = read_json(sb / CONCERN_AUDIT_JSON_REL, revive=False, lenient=True)
+                errs.extend(concern_audit_artifact_problems(caudit, cids, sb))
+        else:
+            if (sb / RESPONSE_AUDIT_JSON_REL).is_file():
+                rdata = read_json(sb / JOURNAL_RESPONSE_MAP_REL, revive=False, lenient=True)
+                rrows = []
+                if isinstance(rdata, dict) and isinstance(rdata.get("rows"), list):
+                    rrows = [x for x in rdata["rows"] if isinstance(x, dict)]
+                rids = [str(x.get("id")) for x in rrows if str(x.get("id") or "")]
+                raudit = read_json(sb / RESPONSE_AUDIT_JSON_REL, revive=False, lenient=True)
+                errs.extend(response_audit_artifact_problems(raudit, rids, sb))
     elif kind == "response":
         # The same sandbox-local detectors the response postcheck runs (F184):
         # a missing concern block, an invented change file or a letter claim the
@@ -289,7 +315,12 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
         # pre-flight PASS was followed by a postcheck FAIL.
         _resp_map = read_json(sb / JOURNAL_RESPONSE_MAP_REL, revive=False, lenient=True)
         if isinstance(_resp_map, dict):
-            _resp_rows = [x for x in (_resp_map.get("rows") or []) if isinstance(x, dict)]
+            _raw_rows = _resp_map.get("rows")
+            if _raw_rows is not None and not isinstance(_raw_rows, list):
+                errs.append(f"{JOURNAL_RESPONSE_MAP_REL} `rows` is not a list of rows")
+                _resp_rows = []
+            else:
+                _resp_rows = [x for x in (_raw_rows or []) if isinstance(x, dict)]
             errs.extend(_response_change_span_problems(sb, sb / "target", _resp_rows))
     elif kind in ("rewrite", "revise", "integrate"):
         pkg = output_dir_of(rec)

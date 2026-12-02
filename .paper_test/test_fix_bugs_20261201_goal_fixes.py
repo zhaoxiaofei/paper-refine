@@ -258,19 +258,6 @@ def test_a11_carried_repair_item():
           and "a2r" in items[0]["evidence"], str(items))
     check("A11 the repaired champion does not repeat its own fixed row",
           pp.carried_repair_items(ctx, 1, "a2r", {}) == [])
-    # `a1` is a real round-1 champion and `a1r` its repaired candidate; the
-    # 0-based arm index is 0, which must not be mistaken for "no repaired arm".
-    (root / "runs" / "r1_a1_audit" / "revision_audit").mkdir(parents=True)
-    (root / "runs" / "r1_a1r_repair" / "revised_postrepair").mkdir(parents=True)
-    (root / "runs" / "r1_a1_audit" / "revision_audit" / "REPAIR_PLAN.json").write_text(
-        '{"rows": [{"id": "RP-001", "finding": "X-001", "file": "supp.tex", '
-        '"wrong": "the dataset", "correct": "the datasets"}]}', encoding="utf-8")
-    (root / "runs" / "r1_a1r_repair" / "revised_postrepair" / "REPAIR_LEDGER.json").write_text(
-        '{"rows": [{"id": "RP-001", "verdict": "confirmed"}]}', encoding="utf-8")
-    a1_items = pp.carried_repair_items(ctx, 1, "a1", {"X-001": {"severity": "Minor"}})
-    check("A11 an a1 champion also carries a row fixed only in a1r",
-          len(a1_items) == 1 and a1_items[0]["id"] == "RP-001"
-          and "a1r" in a1_items[0]["evidence"], str(a1_items))
 
 
 

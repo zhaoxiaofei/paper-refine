@@ -492,6 +492,20 @@ def copy_asset_dirs(src_dir, dst_dir, names=None) -> list:
         # share (and one must never delete) the other's half-built tree.
         tmp = dst.with_name(f"{dst.name}.copy-tmp-{os.getpid()}-{time.time_ns()}")
         backup = None
+        # `shutil.copytree(symlinks=False)` MATERIALIZED a link's outside target
+        # into the root, while the recorded source digest skipped the link -- so
+        # the manifest did not describe the root and the copied bytes were never
+        # hashed. An asset tree is maintained code and carries no links: refuse
+        # instead of freezing bytes from outside the checkout.
+        try:
+            links = [p.relative_to(src).as_posix() for p in src.rglob("*")
+                     if p.is_symlink()]
+        except OSError:
+            links = []
+        if links:
+            raise RuntimeError(
+                f"refusing to freeze asset directory {name!r}: it carries "
+                f"{len(links)} symlink(s) ({', '.join(links[:5])})")
         try:
             # `.add-venue/` is the add-venue stage's own hidden scratch tree
             # (prompts, transcript, logs, completion marker). It lives beside
@@ -1252,6 +1266,20 @@ def _iter_tree_files(root: Path, follow_dir_links: bool = False,
     """
     if not root.is_dir():
         return []
+    if root.is_symlink():
+        # A directory that is ITSELF a link is not the tree the caller named:
+        # following it let a caption/length/e-mail scan read and report files
+        # outside the run root. The one legal root link is the canonical
+        # evidence area, reached only with the same containment proof
+        # `hash_manifest` applies.
+        evidence_root = _write_anchor_for(root) or _enclosing_run_root(root)
+        ok = bool(evidence_root and is_canonical_evidence_link(root, evidence_root))
+        if not ok and evidence_root is None and is_evidence_rel(root.name):
+            ok = _evidence_link_shape_ok(root)
+        if not ok:
+            if gaps is not None:
+                gaps.append(root.name)
+            return []
     if follow_dir_links and owner_root is None:
         owner_root = _enclosing_run_root(root)   # p00 (loaded before p01's PRISTINE_DIR)
     out = []
@@ -2214,9 +2242,15 @@ def read_json(path: Path, revive: bool = True, lenient: bool = False):
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
-        # An invalid byte makes this an unreadable/malformed agent deliverable,
-        # not a crash out of every command that reads it (F12).
-        return None
+        # An agent on Windows may write a complete UTF-16LE/BE JSON answer
+        # ("Save as UTF-16"). That is readable JSON, not a malformed deliverable;
+        # a genuinely invalid UTF-8 byte string still returns None below.
+        if not _looks_like_utf16(raw):
+            return None
+        try:
+            text = _decode_text_source(raw)
+        except (UnicodeDecodeError, ValueError):
+            return None
     obj = _json_from_text(text, lenient)
     if obj is None:
         return None
@@ -2227,31 +2261,6 @@ def read_json(path: Path, revive: bool = True, lenient: bool = False):
         # level: report it as malformed instead of letting RecursionError out
         # (F13).
         return None
-
-
-def _decode_text_source(raw: bytes, errors: str = "replace") -> str:
-    """Decode a text artifact, honouring a BOM and BOM-less UTF-16.
-
-    `raw.decode("utf-8", "replace")` turned a Windows 'Save as text' UTF-16LE
-    file into NUL-separated mojibake: every heading test failed, the length
-    scan put the source in `skipped`, and no coverage gap was reported (F113).
-    UTF-8 bytes never contain a NUL, so a NUL pattern is a safe signal here;
-    the ratio test keeps an incidental NUL in a binary-ish "text" file on the
-    UTF-8-with-replacement path.
-    """
-    if raw.startswith(b"\xef\xbb\xbf"):
-        return raw[3:].decode("utf-8", errors)
-    if raw.startswith(b"\xff\xfe") or raw.startswith(b"\xfe\xff"):
-        return raw.decode("utf-16", errors)
-    if b"\x00" in raw and len(raw) >= 2:
-        even_nul = raw[0::2].count(0)
-        odd_nul = raw[1::2].count(0)
-        quarter = len(raw) // 4
-        if odd_nul > quarter and even_nul <= quarter:
-            return raw.decode("utf-16-le", errors)
-        if even_nul > quarter and odd_nul <= quarter:
-            return raw.decode("utf-16-be", errors)
-    return raw.decode("utf-8", errors)
 
 
 def read_text_bounded(path: Path, errors: str = "replace", limit: int = None):
@@ -2702,6 +2711,7 @@ def scan_captions_in_sources(sources: list, limit=None) -> dict:
     limit = DEFAULT_CAPTION_LIMIT if limit is None else max(0, int(limit))
     overrides = corpus_source_overrides(sources)
     captions, unparsed, docs, suspects = [], [], set(), []
+    parsed_stems = set()
     unreadable = []
     for i, (src, prefix, excluded) in enumerate(sources):
         if not src.is_dir():
@@ -2770,6 +2780,20 @@ def scan_captions_in_sources(sources: list, limit=None) -> dict:
                 units = _caption_units_from_lines(lines)
                 suspects.extend(_caption_suspects(lines))
             elif ext in CAPTION_UNPARSED_EXTS:
+                # A PDF rendering of a source the scan already read (and whose
+                # legends are counted) is not a second unparsed document; the
+                # real package reported 10 such PDFs as "unparsed" beside their
+                # parsed .tex sources.
+                if ext == ".pdf":
+                    _stem = p.with_suffix("")
+                    _editable = (CAPTION_TEX_EXTS + CAPTION_TEXT_EXTS
+                                 + CAPTION_DOCX_EXTS)
+                    if str(Path(doc).with_suffix("")) in parsed_stems or any(
+                            _stem.with_suffix(e).is_file() for e in _editable):
+                        # The rendered PDF is not a second source: its editable
+                        # sibling was (or will be) scanned once. If that sibling
+                        # is unparsed, its own gap is recorded.
+                        continue
                 unparsed.append(doc)
                 continue
             else:
@@ -2777,6 +2801,7 @@ def scan_captions_in_sources(sources: list, limit=None) -> dict:
             if units is None:
                 unparsed.append(doc)
                 continue
+            parsed_stems.add(str(Path(doc).with_suffix("")))
             if units:
                 docs.add(doc)
             for label, text in units:
@@ -2999,16 +3024,6 @@ def _tex_brace_delta(text: str) -> int:
 # Display-math environments: the twin of count_words.TEX_MATH_ENV. Their
 # `\begin`/`\end` tokens were stripped but the BODY was counted as the authors'
 # prose, drifting a .tex count upward against the venue cap.
-TEX_MATH_ENV_RE = re.compile(
-    r"\\begin\s*\{(equation\*?|align\*?|alignat\*?|eqnarray\*?|gather\*?|multline\*?|"
-    r"displaymath|math|split|flalign\*?)\}[\s\S]*?\\end\s*\{\1\}", re.M)
-
-
-def blank_math_environments(text: str) -> str:
-    """`text` without the bodies of display-math environments (newlines kept)."""
-    return TEX_MATH_ENV_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text or "")
-
-
 def _tex_split_group(text: str):
     """(inside, after) for the rest of a ``{...}`` group whose ``{`` was consumed.
 
@@ -5449,22 +5464,6 @@ def email_address_change_problems(before_sources, after_sources, pkg: Path,
     return errs, warns
 
 
-_XML_COMMENT_RE = re.compile(r"<!--(?:[^-]|-(?!->))*-->", re.S)
-
-
-def _mask_xml_comments(xml: str) -> str:
-    """`xml` with every XML comment blanked, length preserved.
-
-    A commented-out element is dead markup: reading it as live style usage,
-    definition, header/footer reference or proofing marker produced a false
-    positive on a package whose real content was clean (F66/F67/F89).
-    """
-    if not xml:
-        return xml or ""
-    return _XML_COMMENT_RE.sub(
-        lambda m: re.sub(r"[^\n]", " ", m.group(0)), xml)
-
-
 def _docx_hf_signature(path: Path) -> dict:
     """What header/footer furniture one DOCX actually carries.
 
@@ -7135,6 +7134,15 @@ def _seed_write(path: Path, text: str) -> bool:
     # seed with an unhandled OSError (F002).
     safe_mkdir(path.parent)
     tmp = tmp_path_for(path)
+
+    # A report row may carry a file NAME Python decoded with surrogateescape
+    # (an agent created an invalid-UTF-8 name). One such row must not abort the
+    # whole seed: write the surrogate as its reversible `\udcXX` escape and keep
+    # the ledger. A normal string is byte-identical to before.
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        text = text.encode("utf-8", "backslashreplace").decode("utf-8")
 
     def do(f) -> None:
         f.write(text)
@@ -9154,23 +9162,6 @@ def tracking_aux_suffix(token: str, ext: str, fallback: bool = False) -> str:
     if ext not in TRACKING_EXTS + (TRACKING_PDF_EXT,):
         raise ValueError(f"unknown tracking extension: {ext!r}")
     return f".{'logging' if fallback else 'tracking'}-{tok}{ext}"
-
-
-def _doc_key(rel: str) -> str:
-    p = Path(rel)
-    stem = DOC_TOKEN_RE.sub("", p.stem)
-    # The stage's content token is not the only renameable part. A package
-    # produced from `mainText-FrontiersTemplate-zotero-<old>` may correctly
-    # become `mainText-<new>`; pairing only the token-stripped stem made the
-    # first look lost and the second look invented, so recovery restored the
-    # superseded copy and every retry recreated the same two-token package.
-    prev = None
-    while prev != stem:
-        prev = stem
-        stem = DOC_PROVENANCE_SUFFIX_RE.sub("", stem)
-    parent = p.parent.as_posix()
-    prefix = "" if parent in (".", "") else parent + "/"
-    return prefix + stem.lower() + p.suffix.lower()
 
 
 def _doc_rename_key(rel: str) -> str:

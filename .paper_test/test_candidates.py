@@ -474,7 +474,11 @@ def test_c2b_interrupted_setup_can_be_restarted():
     # simulate the interrupted run: the partial copy plus setup's own marker
     write(root / "non_revised" / "junk.md", "half-written copy\n")
     write(root / "paper_pipeline.py", "# copied\n")
-    write(root / np.SETUP_MARKER, "setup started 2026-09-20 21:04:18\n")
+    # A real interrupted setup leaves the marker AND its random owner record;
+    # a bare copied marker no longer authorises rmtree (F48).
+    write(root / np.SETUP_OWNER, "0123456789abcdef0123456789abcdef\n")
+    write(root / np.SETUP_MARKER,
+          "setup started 2026-09-20 21:04:18 token 0123456789abcdef0123456789abcdef\n")
     proc = subprocess.run([sys.executable, str(NP_PATH), "setup", "--source", str(src),
                            "--root", str(root), "--rounds", "1", "--judges", "1"],
                           capture_output=True, text=True)
@@ -485,7 +489,8 @@ def test_c2b_interrupted_setup_can_be_restarted():
           and not (root / "non_revised" / "junk.md").exists(),
           f"rc={proc.returncode} tail={out.strip()[-200:]!r}")
     check("C2b the marker is gone once the root is usable",
-          not (root / np.SETUP_MARKER).exists())
+          not (root / np.SETUP_MARKER).exists()
+          and not (root / np.SETUP_OWNER).exists())
     # a completed root (or any root we did not create) is still protected
     proc2 = subprocess.run([sys.executable, str(NP_PATH), "setup", "--source", str(src),
                             "--root", str(root), "--rounds", "1", "--judges", "1"],

@@ -68,6 +68,14 @@ function windowsPidPath(outputPath) {
        + Math.random().toString(36).slice(2);
 }
 
+// The wrapper records its private `<output>.tmp.*` directory here so the
+// runner can remove it after a SIGKILL, which cannot run the shell's EXIT trap.
+function tempRecordPath(outputPath) {
+  if (!outputPath) return '';
+  return `${outputPath}.mcptmp-${process.pid}-${Date.now().toString(36)}-`
+       + Math.random().toString(36).slice(2);
+}
+
 serveStdio(() => {
   const server = new McpServer({ name: 'docx-converter', version: '1.0.0' });
 
@@ -184,10 +192,12 @@ serveStdio(() => {
       // described a 300 s caller that no longer exists (F043/F15). 870 s leaves
       // the caller 30 s to receive the server's own timeout report.
       const windowsPidFile = windowsPidPath(finalPdf);
+      const tempRecordFile = tempRecordPath(finalPdf);
       const run = () => runFile(CONVERTER,
                                   finalPdf ? [spawnPath, finalPdf] : [spawnPath],
                                   { timeout: 870_000, maxBuffer: 4 * 1024 * 1024,
-                                    windowsPidFile });
+                                    windowsPidFile, tempRecordFile,
+                                    tempOutputPath: finalPdf });
       const previous = inFlight.get(key) ?? Promise.resolve();
       const next = previous.catch(() => {}).then(run);
       inFlight.set(key, next);
@@ -251,6 +261,9 @@ serveStdio(() => {
       } finally {
         if (windowsPidFile && !keepWindowsPidFile) {
           try { rmSync(windowsPidFile, { force: true }); } catch { /* gone */ }
+        }
+        if (tempRecordFile) {
+          try { rmSync(tempRecordFile, { force: true }); } catch { /* gone */ }
         }
         if (stagingDir) rmSync(stagingDir, { recursive: true, force: true });
         if (inFlight.get(key) === next) inFlight.delete(key);

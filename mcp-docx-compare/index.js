@@ -81,6 +81,14 @@ function windowsPidPath(outputPath) {
        + Math.random().toString(36).slice(2);
 }
 
+// The wrapper records its private `<output>.tmp.*` directory here so the
+// runner can remove it after a SIGKILL, which cannot run the shell's EXIT trap.
+function tempRecordPath(outputPath) {
+  if (!outputPath) return '';
+  return `${outputPath}.mcptmp-${process.pid}-${Date.now().toString(36)}-`
+       + Math.random().toString(36).slice(2);
+}
+
 serveStdio(() => {
   const server = new McpServer({ name: 'docx-compare', version: '1.0.0' });
 
@@ -243,9 +251,11 @@ serveStdio(() => {
       // server first and skip runFile's WSL taskkill/diagnostics (F043).
       // 870 s leaves 30 s for staging and for the server's own report.
       const windowsPidFile = windowsPidPath(spawnOutput);
+      const tempRecordFile = tempRecordPath(spawnOutput);
       const run = () => runFile(COMPARER, argv,
                                   { timeout: 870_000, maxBuffer: 4 * 1024 * 1024,
-                                    windowsPidFile });
+                                    windowsPidFile, tempRecordFile,
+                                    tempOutputPath: spawnOutput });
       // Key on the REAL destination, not the random staging directory: two
       // revised files that share a basename derive the same redline path, and
       // two concurrent calls for the same input pair must still serialize.
@@ -314,6 +324,9 @@ serveStdio(() => {
       } finally {
         if (windowsPidFile && !keepWindowsPidFile) {
           try { rmSync(windowsPidFile, { force: true }); } catch { /* gone */ }
+        }
+        if (tempRecordFile) {
+          try { rmSync(tempRecordFile, { force: true }); } catch { /* gone */ }
         }
         if (stagingDir) rmSync(stagingDir, { recursive: true, force: true });
         if (inFlight.get(key) === next) inFlight.delete(key);

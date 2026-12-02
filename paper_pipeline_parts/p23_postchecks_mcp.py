@@ -263,15 +263,22 @@ def mcp_convert_docx_to_pdf(spec: dict, docx: Path, timeout: float = 300) -> dic
     rep = mcp_stdio_tool_call(spec, DOCX_MCP_TOOL, {"docxPath": str(docx)}, timeout=timeout)
     if not rep.get("ok"):
         return rep
-    result = rep.get("result") or {}
+    result = rep.get("result")
+    if not isinstance(result, dict):
+        # A truthy non-object result (a list/string) is a protocol violation:
+        # `.get` used to raise AttributeError and abort the render fallback.
+        return {"ok": False,
+                "error": f"the MCP tool returned a non-object result "
+                         f"({type(result).__name__}); no PDF was produced"}
     if result.get("isError"):
         text = " ".join(str(c.get("text") or "") for c in result.get("content") or []
                         if isinstance(c, dict))
         return {"ok": False, "error": f"the MCP tool reported an error: {text[:200]}"}
     pdf = Path(docx).with_suffix(".pdf")
-    if not pdf.is_file() or pdf.stat().st_size == 0:
+    if pdf.is_symlink() or not pdf.is_file() or pdf.stat().st_size == 0:
         return {"ok": False,
-                "error": f"the MCP tool returned success but wrote no PDF next to {Path(docx).name}"}
+                "error": f"the MCP tool returned success but wrote no regular PDF next to "
+                         f"{Path(docx).name}"}
     return {"ok": True, "pdf": pdf}
 
 
@@ -312,14 +319,23 @@ def mcp_compare_docx(spec: dict, base: Path, revised: Path, out: Path,
                                "outputPath": str(out)}, timeout=timeout)
     if not rep.get("ok"):
         return {"ok": False, "error": rep.get("error")}
-    result = rep.get("result") or {}
+    result = rep.get("result")
+    if not isinstance(result, dict):
+        return {"ok": False,
+                "error": f"the MCP tool returned a non-object result "
+                         f"({type(result).__name__}); no redline was produced"}
     if result.get("isError"):
         text = " ".join(str(c.get("text") or "") for c in result.get("content") or []
                         if isinstance(c, dict))
         return {"ok": False, "error": f"the MCP tool reported an error: {text[:300]}"}
-    if not out.is_file() or out.stat().st_size == 0:
+    if out.is_symlink() or not out.is_file() or out.stat().st_size == 0:
         return {"ok": False,
-                "error": f"the MCP tool returned success but wrote no output at {out}"}
+                "error": f"the MCP tool returned success but wrote no regular output at {out}"}
+    ok_docx, detail = docx_is_readable(out)
+    if not ok_docx:
+        return {"ok": False,
+                "error": f"the MCP tool returned success but {out} is not a readable "
+                         f"DOCX ({detail})"}
     return {"ok": True}
 
 

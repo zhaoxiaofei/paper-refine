@@ -16,8 +16,11 @@ from __future__ import annotations
 # (F16). Do not add a duplicate in this part.
 
 def _tbl(rows: list, header: list) -> str:
-    rows = [[str(c) for c in r] for r in rows]
-    header = [str(h) for h in header]
+    # A cell carrying a pipe or a newline (an agent error, a warning) used to
+    # split the Markdown row/table. `md_table_cell` is the repository's one
+    # cell encoder; apply it BEFORE measuring widths so the borders match.
+    rows = [[md_table_cell(c) for c in r] for r in rows]
+    header = [md_table_cell(h) for h in header]
     widths = [max(len(r[i]) for r in [header] + rows) for i in range(len(header))]
     sep = "-+-".join("-" * w for w in widths)
     lines = [" | ".join(h.ljust(w) for h, w in zip(header, widths)), sep]
@@ -504,6 +507,12 @@ def named_gaps(ctx: Ctx) -> list:
             and cold_start_review_of(ctx) == "off"):
         gaps.append("no review source was staged (--no-guided-review --no-cold-start-review): "
                     "the round ran rewrite/integration candidates only, with no revision pipeline")
+    elif (not journal_is_scoped(ctx) and not guided_review_enabled(ctx)
+            and cold_start_review_of(ctx) != "off"):
+        # The guided review is the round's general checklist pass. With only the
+        # cold-start review on, that class coverage is still a NAMED gap: the
+        # decision must not read as if both review sources ran.
+        gaps.append(GUIDED_REVIEW_GAP)
     gaps.extend(deliverable_audit_gaps(ctx))
     return gaps
 
@@ -702,11 +711,37 @@ def write_final_manual_csv(ctx: Ctx, readme_path: Path, findings: dict = None) -
     if text:
         rows, problems = manual_todo_rows_from_text(text)
     if not rows:
-        if csv_path.is_file():
-            csv_path.unlink()
-        return {"path": None, "rows": 0, "problems": problems}
+        # The README is the authoritative inventory and it carries no classified
+        # table. The earlier `write_open_items_sibling` already wrote a valid CSV
+        # from the package's own MANUAL_TODO.csv; deleting it here destroyed that
+        # inventory. Keep it and record why it could not be refreshed.
+        problems = list(problems) + [
+            "the author checklist carries no classified TODO table; the existing "
+            "sibling CSV was kept unchanged"]
+        return {"path": str(csv_path) if csv_path.is_file() else None,
+                "rows": 0, "problems": problems}
     out = manual_todo_csv_rows(rows, findings or {})
     write_csv_atomic(csv_path, list(MANUAL_TODO_CSV_COLUMNS), out)
+    # Keep the sibling manual-steps header's classified-row count in step with
+    # the CSV this call just rewrote: the header was written by
+    # `write_open_items_sibling` BEFORE the README merge added ledger rows.
+    try:
+        steps = ctx.root / FINAL_CLEAN_STEPS_NAME
+        if steps.is_file():
+            current = read_text_bounded(steps)
+            if current:
+                m_open = re.search(r"Open item\(s\):\s*(\d+)", current)
+                n_items = int(m_open.group(1)) if m_open else len(out)
+                line = (f"Classified TODO row(s): {len(out)}"
+                        + (f"; {n_items - len(out)} open item(s) have no classified TODO "
+                           f"row -- add them to the table/MANUAL_TODO.csv"
+                           if n_items > len(out) else ""))
+                new_text, n = re.subn(
+                    r"(?m)^Classified TODO row\(s\):.*$", line, current, count=1)
+                if n and new_text != current:
+                    write_text_atomic(steps, new_text)
+    except (OSError, ValueError):
+        pass
     # The README must name its machine-readable twin, or an author reading the
     # checklist never learns the CSV exists.
     try:

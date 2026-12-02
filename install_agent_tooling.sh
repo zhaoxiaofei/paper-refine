@@ -679,8 +679,8 @@ codex_mcp_state_toml() {
         }
         if (fields.command === undefined) { console.log("unreadable"); process.exit(0); }
         const args = fields.args;
-        const ok = fields.command === command && Array.isArray(args)
-            && args.length === 1 && args[0] === script;
+        const ok = fields.command === command && fields.enabled !== false
+            && Array.isArray(args) && args.length === 1 && args[0] === script;
         console.log(ok ? "ok" : "stale");
     ' "$config" "$1" "$2" "$3"
 }
@@ -878,8 +878,13 @@ if command -v claude >/dev/null 2>&1; then claude_cli=$(command -v claude); fi
 claude_mcp_state() {
     local out
     out=$("$claude_cli" mcp get "$1" 2>/dev/null) || { echo missing; return; }
-    if printf '%s\n' "$out" | grep -Fq "Command: $2" \
-        && printf '%s\n' "$out" | grep -Fq "Args: $3"; then
+    # Exact field lines after trimming the CLI's indentation: a substring grep
+    # accepted `/usr/bin/nodejs` for `/usr/bin/node` and `index.js.old` for
+    # `index.js`, so a stale row was reported current and never repointed. The
+    # real CLI indents these lines (`  Command: ...`), so compare the trimmed
+    # text exactly.
+    if printf '%s\n' "$out" | sed 's/^[[:space:]]*//' | grep -Fxq "Command: $2" \
+        && printf '%s\n' "$out" | sed 's/^[[:space:]]*//' | grep -Fxq "Args: $3"; then
         echo ok
     else
         echo stale

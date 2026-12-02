@@ -6,7 +6,8 @@
 // process can then overwrite the output while a retry is using it. Spawning in
 // a new process group lets the timeout kill the group, not just the wrapper.
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync, rmSync } from 'node:fs';
+import * as path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
 /** True on WSL (Linux userland, Windows interop), where the POSIX group kill
@@ -161,6 +162,33 @@ export function killProcessTree(child, options = {}) {
   }
 }
 
+
+/** Remove the private `<output>.tmp.*` directory the wrapper recorded, if it
+ * still exists and still has the expected shape. SIGKILL cannot run the shell's
+ * EXIT trap, so the runner is the only party left to clean it up (F21). */
+function cleanupRecordedTemp(recordFile, outputPath) {
+  if (!recordFile || !outputPath) return;
+  let recorded = '';
+  try {
+    recorded = readFileSync(recordFile, 'utf8').trim();
+  } catch {
+    return;
+  }
+  if (!recorded) return;
+  try {
+    const dir = path.dirname(outputPath);
+    const base = path.basename(outputPath);
+    if (path.dirname(recorded) !== dir
+        || !path.basename(recorded).startsWith(`${base}.tmp.`)) {
+      return;                       // never remove a path the wrapper did not own
+    }
+    if (lstatSync(recorded).isDirectory()) {
+      rmSync(recorded, { recursive: true, force: true });
+    }
+  } catch { /* already gone, or not a directory */ }
+}
+
+
 const _ACTIVE_CHILDREN = new Set();
 
 
@@ -171,22 +199,27 @@ export function killAllChildren() {
   for (const child of [..._ACTIVE_CHILDREN]) {
     try {
       const opts = child._killOptions || {};
-      (child._killTree || killProcessTree)(child, opts);
+      const result = (child._killTree || killProcessTree)(child, opts);
+      // A failed kill may leave the child alive and still writing; do not race
+      // it by deleting the temp directory underneath it (F21).
+      if (!result || !result.error) {
+        cleanupRecordedTemp(opts.tempRecordFile, opts.tempOutputPath);
+      }
     } catch { /* best effort */ }
   }
 }
 
 export function runFile(file, args, options = {}) {
   const { timeout = 0, maxBuffer = 4 * 1024 * 1024, killGraceMs = 5000,
-    killTree = killProcessTree, windowsPidFile = '', ...spawnOptions } = options;
+    killTree = killProcessTree, windowsPidFile = '', tempRecordFile = '',
+    tempOutputPath = '', ...spawnOptions } = options;
   const detached = process.platform !== 'win32';
   // The wrapper records its Windows pids here; the timeout path reads the same
   // path back. The caller places the file beside the output (a path both WSL
   // and Windows can write) and removes it after the run.
-  const env = windowsPidFile
-    ? { ...(spawnOptions.env || process.env),
-        DOCX_MCP_WINDOWS_PID_FILE: windowsPidFile }
-    : spawnOptions.env;
+  const env = { ...(spawnOptions.env || process.env) };
+  if (windowsPidFile) env.DOCX_MCP_WINDOWS_PID_FILE = windowsPidFile;
+  if (tempRecordFile) env.DOCX_MCP_TEMP_RECORD = tempRecordFile;
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, {
       ...spawnOptions,
@@ -196,7 +229,7 @@ export function runFile(file, args, options = {}) {
     });
     if (windowsPidFile) child.windowsPidFile = windowsPidFile;
     _ACTIVE_CHILDREN.add(child);
-    child._killOptions = { detached, windowsPidFile };
+    child._killOptions = { detached, windowsPidFile, tempRecordFile, tempOutputPath };
     child._killTree = killTree;
     let stdout = '';
     let stderr = '';
@@ -295,6 +328,10 @@ export function runFile(file, args, options = {}) {
       _ACTIVE_CHILDREN.delete(child);
       if (timer) clearTimeout(timer);
       if (graceTimer) clearTimeout(graceTimer);
+      // A confirmed tree kill means the wrapper can no longer run its EXIT
+      // trap; remove the private temp directory it recorded (F21). A failed
+      // kill is left alone so a surviving child is not raced.
+      if (!treeKillError) cleanupRecordedTemp(tempRecordFile, tempOutputPath);
       // A grace-timer settle means the tree kill was not confirmed and the
       // child may still be running: no 'close' event will ever come to release
       // its two pipe fds, so every failed kill leaked fds (and the child) in

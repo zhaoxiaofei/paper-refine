@@ -39,7 +39,13 @@ PAPER_REFINE_GUIDELINE_TEMPLATE = """# PAPER-REFINE-GUIDELINE.md
 # guideline exists and never renames or edits a source file.
 """
 _GUIDELINE_TARGET_ID_RE = re.compile(r"^[FX]-\d{3,}$", re.I)
-_GUIDELINE_TARGET_CHECK_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)*\d+[a-z]?$")
+# A single digit after the separator is a real rule code (`PKG-1`, `AUTH-1`,
+# `SUB-0`, `REV-1`): the old `(?:[-_][A-Z0-9]+)*\d+` let the repeated group
+# consume the only digit, so those targets were rejected as unknown while
+# `PKG-18` matched. The optional separator before the final digit run carries
+# that shape; finding ids stay case-insensitive like the ID pattern above.
+_GUIDELINE_TARGET_CHECK_RE = re.compile(
+    r"^[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)*[-_]?\d+[a-z]?$", re.I)
 # Class aliases the guideline may name instead of one id/check. They are the
 # classes the pipeline already reports; a class is matched against the item's
 # rule/code/kind/detail text, never invented.
@@ -57,9 +63,9 @@ def _guideline_dirs(ctx) -> list:
     """Where the guideline lives: the source package root (parent of raw_data/).
 
     `setup` copies the source to `<root>/non_revised/`, so the primary location
-    is `non_revised/PAPER-REFINE-GUIDELINE.md`. A root-level copy and the legacy
-    `raw_data/` location are accepted after it, so a hand-placed file is still
-    found without changing the documented location.
+    is `non_revised/PAPER-REFINE-GUIDELINE.md`. The legacy `raw_data/` location
+    is accepted after it; a copy at the operator root is NOT (the binding policy
+    names only the source package root).
     """
     seen, out = set(), []
 
@@ -76,12 +82,12 @@ def _guideline_dirs(ctx) -> list:
     pristine = getattr(ctx, "pristine", None)
     if pristine:
         add(Path(pristine))                    # the source package root
-    root = getattr(ctx, "root", None)
-    if root:
-        add(Path(root))                        # setup root (hand-placed)
     # Legacy: the pre-2026-12-01 location inside the read-only raw_data area.
     if pristine:
         add(Path(pristine) / "raw_data")
+    # A copy at the OPERATOR root is deliberately not read: the binding policy
+    # names only the source package root (the parent of `raw_data/`), so a file
+    # beside `pipeline_config.json` must not suppress a reported item.
     return out
 
 
@@ -131,23 +137,34 @@ def parse_paper_refine_guideline(text: str) -> dict:
 
 def load_paper_refine_guideline(ctx) -> dict:
     """Read `PAPER-REFINE-GUIDELINE.md` from the source root (never required)."""
+    ignored = []
     for base in _guideline_dirs(ctx):
         p = base / PAPER_REFINE_GUIDELINE_NAME
         try:
-            if p.is_symlink() or not p.is_file():
+            if p.is_symlink():
+                # A symlinked directive file is a recorded problem, not a silent
+                # absence: the file is DATA and a link is not an accepted source
+                # (an unreadable directive must never read as "no overrides").
+                ignored.append(f"{p}: the guideline is a symlink; it was not read")
+                continue
+            if not p.is_file():
                 continue
             if p.stat().st_size > PAPER_REFINE_GUIDELINE_MAX_BYTES:
                 return {"found": True, "path": str(p), "text": "", "directives": [],
-                        "problems": [f"{p}: the guideline is larger than "
-                                     f"{PAPER_REFINE_GUIDELINE_MAX_BYTES} bytes; it was "
-                                     f"not read"]}
+                        "problems": ignored + [f"{p}: the guideline is larger than "
+                                               f"{PAPER_REFINE_GUIDELINE_MAX_BYTES} "
+                                               f"bytes; it was not read"]}
         except OSError as exc:
             return {"found": True, "path": str(p), "text": "", "directives": [],
-                    "problems": [f"{p}: the guideline could not be read ({exc})"]}
+                    "problems": ignored + [f"{p}: the guideline could not be read ({exc})"]}
         text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES) or ""
         parsed = parse_paper_refine_guideline(text)
         return {"found": True, "path": str(p), "text": text,
-                "directives": parsed["directives"], "problems": parsed["problems"]}
+                "directives": parsed["directives"],
+                "problems": ignored + parsed["problems"]}
+    if ignored:
+        return {"found": True, "path": None, "text": "", "directives": [],
+                "problems": ignored}
     return {"found": False, "path": None, "text": "", "directives": [], "problems": []}
 
 
@@ -163,17 +180,50 @@ def guideline_matches(target: str, kind: str, *texts) -> bool:
                          + r"(?![A-Za-z0-9])", hay) is not None
     if kind == "class":
         needles = GUIDELINE_CLASS_ALIASES.get(target, (target,))
-        return any(n in hay for n in needles)
+        for n in needles:
+            # Short single-word aliases (`coi`, `holm`) are ordinary substrings
+            # of other words: `coincide` contains `coi` and `Stockholm` contains
+            # `holm`, so an unrelated finding was silently overridden. Match
+            # those with token boundaries; phrases and prefixes (`fmt-`) keep
+            # their deliberate substring semantics.
+            if re.fullmatch(r"[a-z]{1,4}", str(n or "")):
+                if re.search(r"(?<![A-Za-z0-9])" + re.escape(n)
+                             + r"(?![A-Za-z0-9])", hay):
+                    return True
+            elif n in hay:
+                return True
+        return False
     return False
+
+
+def _first_guideline_match(directives, *texts) -> dict:
+    """The first directive in an already-loaded list that names these texts."""
+    for d in directives or ():
+        if guideline_matches(d["target"], d["target_kind"], *texts):
+            return d
+    return {}
 
 
 def guideline_action_for(ctx, *texts) -> dict:
     """The first matching directive for these item texts, or {}."""
     gl = load_paper_refine_guideline(ctx)
-    for d in gl.get("directives") or ():
-        if guideline_matches(d["target"], d["target_kind"], *texts):
-            return d
-    return {}
+    return _first_guideline_match(gl.get("directives") or (), *texts)
+
+
+def _record_applied_guideline(ctx, applied) -> None:
+    """Record an applied directive on the root state (decision.json/report)."""
+    state = getattr(ctx, "state", None)
+    if not isinstance(state, dict) or not applied:
+        return
+    bucket = state.setdefault("guideline_gate_overrides", [])
+    seen = {(str(a.get("item") or a.get("rule") or ""), str(a.get("target")),
+             a.get("line")) for a in bucket}
+    for a in applied:
+        key = (str(a.get("item") or a.get("rule") or ""), str(a.get("target")),
+               a.get("line"))
+        if key not in seen:
+            bucket.append(a)
+            seen.add(key)
 
 
 def apply_guideline_to_residuals(ctx, residuals: dict) -> dict:
@@ -191,7 +241,7 @@ def apply_guideline_to_residuals(ctx, residuals: dict) -> dict:
         return residuals
     kept_gating, kept_advisory, applied, ignored = [], [], [], set()
     for item in residuals.get("gating") or []:
-        d = guideline_action_for(ctx, item)
+        d = _first_guideline_match(directives, item)
         if d:
             applied.append({"item": str(item)[:300], "action": d["action"],
                             "target": d["target"], "line": d["line"]})
@@ -202,7 +252,7 @@ def apply_guideline_to_residuals(ctx, residuals: dict) -> dict:
             continue
         kept_gating.append(item)
     for item in residuals.get("advisory") or []:
-        d = guideline_action_for(ctx, item)
+        d = _first_guideline_match(directives, item)
         if d:
             applied.append({"item": str(item)[:300], "action": d["action"],
                             "target": d["target"], "line": d["line"]})
@@ -218,6 +268,7 @@ def apply_guideline_to_residuals(ctx, residuals: dict) -> dict:
     residuals["advisory_count"] = len(kept_advisory)
     if applied:
         residuals["guideline_overrides"] = applied
+        _record_applied_guideline(ctx, applied)
     return residuals
 
 
@@ -236,7 +287,12 @@ def apply_guideline_to_readiness(ctx, readiness: dict) -> dict:
         return readiness
     kept, applied = [], []
     for f in readiness.get("findings") or []:
-        d = guideline_action_for(ctx, f.get("rule"), f.get("detail"), f.get("document"))
+        # A REV-1/REV-2 readiness row carries the finding id in `item` and the
+        # rule/status in `check`/`status`; the matcher used to pass only
+        # rule/detail/document, so `ignore: F-002` never named its own row.
+        d = _first_guideline_match(directives, f.get("rule"), f.get("detail"),
+                                   f.get("document"), f.get("item"), f.get("check"),
+                                   f.get("status"))
         if d:
             applied.append({"rule": f.get("rule"), "document": f.get("document"),
                             "action": d["action"], "target": d["target"],
@@ -254,10 +310,15 @@ def apply_guideline_to_readiness(ctx, readiness: dict) -> dict:
         readiness["guideline_overrides"] = applied
         readiness["blocking_findings"] = len(blocking)
         readiness["advisory_findings"] = len(kept) - len(blocking)
+        # The count was computed BEFORE the override; an ignored evidence-only
+        # row otherwise stayed in `evidence_only_findings` beside a findings
+        # list that no longer contains it.
+        readiness["evidence_only_findings"] = mark_evidence_only_advisory(kept)
         # The verdict was computed BEFORE the override: a tolerated finding is
         # advisory now, so `submission_ready` must be recomputed or the status
         # readme keeps saying NOT READY while every blocker is tolerated.
         readiness["submission_ready"] = not blocking
+        _record_applied_guideline(ctx, applied)
     return readiness
 
 
@@ -276,7 +337,7 @@ def apply_guideline_to_gate_problems(ctx, problems: list) -> list:
         return problems
     kept, applied = [], []
     for p in problems:
-        d = guideline_action_for(ctx, p)
+        d = _first_guideline_match(directives, p)
         if d:
             applied.append({"item": str(p)[:300], "action": d["action"],
                             "target": d["target"], "line": d["line"]})
@@ -289,7 +350,14 @@ def apply_guideline_to_gate_problems(ctx, problems: list) -> list:
         # the root state (decision.json reports it) instead of re-gating it.
         state = getattr(ctx, "state", None)
         if isinstance(state, dict):
-            state.setdefault("guideline_gate_overrides", []).extend(applied)
+            bucket = state.setdefault("guideline_gate_overrides", [])
+            seen = {(str(a.get("item")), str(a.get("target")), a.get("line"))
+                    for a in bucket}
+            for a in applied:
+                key = (str(a.get("item")), str(a.get("target")), a.get("line"))
+                if key not in seen:
+                    bucket.append(a)
+                    seen.add(key)
     return kept
 
 def readiness_gate_problems(readiness: dict, require_ready: bool) -> list:

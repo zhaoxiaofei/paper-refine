@@ -462,7 +462,7 @@ def test_response_audit_and_repair() -> None:
     check("an appended replacement does not excuse the wrong claim",
           any("still present" in e for e in errs), str(errs)[:200])
     check("a coverage `examined` boolean is refused",
-          bool(pp._coverage_problems([{"file": "f.txt", "examined": True, "note": "x"}],
+          bool(pp._coverage_problems([{"file": "f.txt", "examined": True, "note": "checked the staged file"}],
                                      [], "audit.json")))
 
 

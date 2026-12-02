@@ -227,24 +227,27 @@ class PaperRecovery:
             fallback_directory=self.fallback_dir,
             filename=RECOVERY_JOURNAL_FILENAME,
         )
-        # `setup` must not write into a root it has not yet validated (a
-        # non-empty directory is a valid refusal case). It starts on the
-        # fallback report and moves to the root report only in bind_root(),
-        # after setup has created a real root.
         # `persist=False` means "do not write into the root" for the WHOLE
         # session, not only for bind_root(): the report was still aimed at
         # `<root>/RECOVERY.md`, so start()/finalize() mutated the root anyway
         # (F102). Only the fallback copy exists in that mode.
-        if self.command == "setup" or not persist or defer_root:
-            self.report = _shared.MarkdownReport(
-                self.fallback_dir / RECOVERY_REPORT_FILENAME,
-                title="Recovery report (fallback)",
-            )
-        else:
+        # A report at the root is allowed only when the target already proves it
+        # is a pipeline root. A random existing directory passed as --root (the
+        # documented `bind=True` default) must stay on the fallback, never receive
+        # `RECOVERY.md`.
+        looks_like_root = ((self.root / "pipeline_config.json").is_file()
+                           or (self.root / "state.json").is_file())
+        if (self.command != "setup" and persist and not defer_root
+                and looks_like_root):
             self.report = _shared.MarkdownReport(
                 self.root / RECOVERY_REPORT_FILENAME,
                 fallback_path=self.fallback_dir / RECOVERY_REPORT_FILENAME,
                 title="Recovery report",
+            )
+        else:
+            self.report = _shared.MarkdownReport(
+                self.fallback_dir / RECOVERY_REPORT_FILENAME,
+                title="Recovery report (fallback)",
             )
         self.controller = _shared.RecoveryController(
             run_id=self.run_id,
@@ -302,6 +305,10 @@ class PaperRecovery:
         if not looks_like_root:
             return False
         previous = self.journal.records()
+        # `start()` writes a fresh started_at; the invocation actually began on
+        # the fallback journal, so preserve that original instant across the
+        # bind instead of reporting the bind time as the start.
+        original_started = self._started_at()
         primary = self.root / RECOVERY_STATE_DIRNAME
         self.journal = _shared.RecoveryJournal(
             primary,
@@ -319,6 +326,16 @@ class PaperRecovery:
                 "resumed_from_fallback": str(self.fallback_dir),
             }
         )
+        if original_started:
+            try:
+                manifest = json.loads(self.journal.run_path.read_text(encoding="utf-8"))
+                manifest["started_at"] = original_started
+                _shared._atomic_write_text(
+                    self.journal.run_path,
+                    json.dumps(manifest, indent=2, sort_keys=True))
+                self.journal._started_at = original_started
+            except (OSError, ValueError):
+                pass
         existing = {str(item.get("event_id")) for item in self.journal.records()}
         for record in previous:
             if str(record.get("event_id")) not in existing:
@@ -351,6 +368,10 @@ class PaperRecovery:
         )
         if not setup_failed:
             self.bind_root()
+        # A completed invocation exited 0: the README promises each run records
+        # its exit status, but a success path used to leave `exit_code: null`.
+        if exit_code is None and str(status).split()[0] in ("completed", "ok", "success"):
+            exit_code = 0
         self.journal.finalize(status, summary=self.controller.summary(), exit_code=exit_code)
         self.finalized = True
         self._refresh(status, exit_code=exit_code)
@@ -422,6 +443,13 @@ class PaperRecovery:
     def _records(self):
         merged = {}
         for record in self.journal.records():
+            # One journal file accumulates every run in this root. A run
+            # section must show ITS OWN events; the earlier code merged the
+            # whole journal, so each new RECOVERY.md section re-listed every
+            # previous run's warnings (and counts).
+            rid = record.get("run_id")
+            if rid and str(rid) != str(self.run_id):
+                continue
             merged[str(record.get("event_id") or len(merged))] = record
         for record in self.controller.records:
             merged.setdefault(record.event_id, record.to_dict())
@@ -641,11 +669,19 @@ def finish_recovery(status, *, exit_code=None, quiet=False):
             pass
         if not session._bound:
             try:
-                print(
-                    "[recovery] the resolved --root was not a directory; the report "
-                    "was written to the documented fallback (shown above).",
-                    file=sys.stderr,
-                )
+                if not Path(session.root).is_dir():
+                    print(
+                        "[recovery] the resolved --root was not a directory; the report "
+                        "was written to the documented fallback (shown above).",
+                        file=sys.stderr,
+                    )
+                else:
+                    print(
+                        "[recovery] the resolved --root is not a pipeline root (no "
+                        "pipeline_config.json/state.json); the report was written to the "
+                        "documented fallback (shown above).",
+                        file=sys.stderr,
+                    )
             except Exception:
                 pass
     return paths
@@ -676,7 +712,7 @@ def note_command_refusal(message, code, *, fail_tier=None):
     )
 
 
-def note_run_verdict(command, code):
+def note_run_verdict(command, code, *, message=None, outputs=None):
     """Record a command that finished its work but stopped on a non-certified verdict.
 
     Example: ``decide`` exits 5 after writing its report because the decision
@@ -685,19 +721,22 @@ def note_run_verdict(command, code):
     Counterexample: a usage error or ``die()`` refusal is not a run verdict;
     that path is ``note_command_refusal``.
     """
+    detail = str(message).strip() if message else (
+        "the command completed with non-certified verdict exit status %s" % code)
     return record_recovery(
         "RUN_VERDICT",
         "command %s" % command,
-        "the command completed with non-certified verdict exit status %s" % code,
+        detail,
         recovery_action="keep the written outputs and report the verdict; a later "
         "invocation may change the outcome after the named problems are addressed",
         outcome="degraded",
-        affected_outputs=["%s" % (getattr(_RECOVERY_SESSION, "root", "the output root"))],
+        affected_outputs=list(outputs or [
+            "%s" % (getattr(_RECOVERY_SESSION, "root", "the output root"))]),
         validation="the command's own report/decision is authoritative; this record does "
         "not certify it",
         remaining_uncertainty="whether the reported problems can be resolved",
         human_review=True,
         output_effects="the command wrote its outputs, but they are not a certified "
         "answer; read its verdict report before downstream use",
-        failure="non-certified verdict exit status %s" % code,
+        failure="%s (non-certified verdict exit status %s)" % (detail, code),
     )

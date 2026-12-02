@@ -453,6 +453,11 @@ def _submission_not_content_area(rel: str) -> bool:
         return True
     if any(part == "work" for part in parts):
         return True
+    # A previous publication tree is pipeline-owned derived output, not source
+    # content: copying it into the new submission produced
+    # `journal_submission/journal_submission/...`.
+    if any(part == JOURNAL_SUBMISSION_DIR for part in parts):
+        return True
     return False
 
 
@@ -476,6 +481,7 @@ def prefix_submission_set(root: Path) -> dict:
         out["declared"] = False
         return out
     carried, submitted, prefix_present = [], [], False
+    refused_symlinks = []
     try:
         entries = sorted(root.rglob("*"))
     except OSError as exc:
@@ -484,7 +490,18 @@ def prefix_submission_set(root: Path) -> dict:
         return out
     for q in entries:
         try:
-            if not q.is_file() or q.is_symlink():
+            is_link = q.is_symlink()
+            if is_link:
+                # Record the entry even though it cannot be submitted: skipping
+                # it before `carried` made the package claim "no file name
+                # starts with submit" while a `submit-*.docx` link sat there.
+                link_rel = q.relative_to(root).as_posix()
+                carried.append(link_rel)
+                if _submission_prefix_name(q.name):
+                    prefix_present = True
+                    refused_symlinks.append(link_rel)
+                continue
+            if not q.is_file():
                 continue
         except OSError:
             continue
@@ -498,16 +515,24 @@ def prefix_submission_set(root: Path) -> dict:
         # code or scratch AREA is still not submission content.
         if _submission_not_content_area(rel):
             continue
-        if (is_non_manuscript_rel(rel) or is_bookkeeping_name(name)
-                or _is_aux_doc(name) or is_non_shippable_name(name)):
+        if (is_bookkeeping_name(name) or _is_aux_doc(name)
+                or is_non_shippable_name(name)):
             continue
         submitted.append(rel)
     out["files"] = submitted
     out["prefix_present"] = prefix_present
+    if refused_symlinks:
+        out["refused_symlinks"] = refused_symlinks
     _submitted = set(submitted)
     out["carried_not_submitted"] = [rel for rel in carried if rel not in _submitted]
     if not submitted:
-        if prefix_present:
+        if refused_symlinks and not [r for r in carried if _submission_prefix_name(
+                Path(r).name) and r not in refused_symlinks]:
+            out["ignored_reason"] = (
+                f"the only file name(s) starting with {SUBMISSION_FILE_PREFIX!r} are "
+                f"symlinks, which are refused as submission content; the submission is "
+                f"EMPTY ({len(carried)} carried file(s) are all non-submitted)")
+        elif prefix_present:
             out["ignored_reason"] = (
                 f"the only file name(s) starting with {SUBMISSION_FILE_PREFIX!r} are in a "
                 f"non-submission area or are bookkeeping/auxiliary; the submission is "
@@ -525,10 +550,10 @@ def declared_submission_set(root: Path) -> dict:
     The submission ASSEMBLY always uses `prefix_submission_set` (it must refuse
     an empty submission). This scan-facing reader activates the prefix rule as
     soon as the package carries a VALID `submit*` submission file; a package
-    with none is a pre-migration corpus, so the scans keep the documented legacy fallback
-    (`legacy_declared_submission_set`: the old README declaration, else every
-    carried file). That keeps a legacy root readable while the submission itself
-    can never silently include a non-`submit*` file.
+    with none is a pre-migration corpus, so the scans keep the documented legacy
+    fallback (the old README declaration, else every carried file). That keeps a
+    legacy root readable while the submission itself can never silently include
+    a non-`submit*` file.
     """
     prefix = prefix_submission_set(root)
     if prefix.get("files"):
@@ -6096,7 +6121,14 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # delivered a package the archive silently differed from (F098).
     _dst_links = ([q for q in dst.rglob("*") if q.is_symlink()]
                   if dst.is_dir() else [])
-    if dst.is_dir() and not _dst_links and corpus_dir_manifest(dst) == manifest:
+    _full_manifest = hash_manifest(tmp)
+    if (dst.is_dir() and not _dst_links
+            and corpus_dir_manifest(dst) == manifest
+            # `corpus_dir_manifest` filters bookkeeping/aux files, so a
+            # CHANGELOG/revision_report left in the published directory was
+            # invisible and the archive shipped it. The full manifest makes an
+            # extra file force a republish.
+            and hash_manifest(dst) == _full_manifest):
         rmtree_force(tmp, ignore_errors=True)
         return dict(_meta, path=str(dst), digest=final_digest, pin_digest=pin_digest,
                     files=manifest["count"], renamed=counter["renamed"],
@@ -6577,7 +6609,7 @@ def final_clean_publication_problems(final_clean: dict) -> list:
 # MANUAL_STEPS file is copied to a SIBLING of the published directory
 # (`final_clean_version.manual_steps.md` -- never inside it, which would make it
 # manuscript content in the next run), and the decision report prints both.
-OPEN_ITEM_STATUSES = ("manual-required", "fixed-with-caveat", "unresolved")
+OPEN_ITEM_STATUSES = ("manual-required", "fixed-with-caveat", "unresolved", "unknown")
 STAGE_REPORT_NAMES = ("revision_report.json", "integration_report.json")
 FINAL_CLEAN_STEPS_NAME = "final_clean_version.manual_steps.md"
 FINAL_CLEAN_TODO_CSV_NAME = "final_clean_version.manual_todo.csv"
@@ -6638,28 +6670,30 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
         return info
     outdir = sb / output_dir_of(rec)
     report = None
-    unreadable = None
+    unreadables = []
     for name in STAGE_REPORT_NAMES:
         cand = outdir / name
         if cand.is_file():
             report = read_json(cand, revive=False, lenient=True)
             if report is not None:
                 # An EMPTY report ({}) is a legitimate "no items"; only a
-                # value that could not be parsed is unknown evidence.
+                # value that could not be parsed is unknown evidence. Do NOT
+                # clear an earlier UNREADABLE report here: a later valid empty
+                # report used to mask the corrupt earlier ledger.
                 if report:
                     break
-                unreadable = None
                 continue
-            unreadable = cand
+            unreadables.append(cand)
         elif cand.exists() or cand.is_symlink():
             # A directory/dangling symlink at a report name is not "no open
             # items": it is unknown evidence and must fail closed (F047).
-            unreadable = cand
-    if unreadable is not None and not report:
+            unreadables.append(cand)
+    if unreadables and not report:
         # A corrupt ledger is NOT "no open items": `report = report or {}`
         # silently dropped every manual-required/fixed-with-caveat item and the
         # package was reported submission-ready (F099). Fail closed, exactly
         # like the missing-sandbox branch.
+        unreadable = unreadables[0]
         info["error"] = (f"the champion's {unreadable.name} is corrupt or unreadable "
                          f"({unreadable.relative_to(ctx.root).as_posix()}); the open author "
                          f"items it records are UNKNOWN")
@@ -6695,9 +6729,20 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
         # uses: `Manual-Required` passed that gate but never became an open
         # item because this test compared the raw cell to lowercase tokens
         # (F24).
-        status = _ledger_final_status(row) or str(
-            row.get("final_status") or row.get("status")
-            or row.get("verdict") or "").strip().lower()
+        status = _ledger_final_status(row)
+        if not status:
+            # `_ledger_final_status` deliberately returns "" for a PRESENT but
+            # non-vocabulary final-status cell. Falling back to the raw cell
+            # made `not fixed` a status that is neither open nor `discarded`, so
+            # the row silently vanished from readiness. Fail closed: it is an
+            # UNKNOWN open outcome for the author, never a clean one.
+            # Only a FINAL-status column (never the re-verification `verdict`)
+            # can be an unrecognised outcome: `verdict: confirmed` carries no
+            # final status at all and is not an open author item.
+            _raw_status = str(row.get("final_status") or row.get("status")
+                              or "").strip()
+            if _raw_status:
+                status = "unknown"
         f = findings.get(fid) or {}
         fz = frozen.get(fid) or {}
         _evidence = (row.get("evidence") or f.get("rationale")
@@ -8944,7 +8989,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                 ctx.state.get("defect_audit") or {})
             _da = write_round_defect_audit(
                 ctx, r, agg=agg, agent_cmd=_dcmd,
-                timeout=getattr(args, "timeout", None))
+                timeout=getattr(args, "timeout", None), source=_dsrc)
             if _da.get("used") and _da.get("ok"):
                 _dst = " (reused)" if _da.get("reused") else ""
                 print(f"[decide] round {r} LLM defect audit{_dst}: "
@@ -8959,6 +9004,12 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                 # not a console line: the report/decision must say the panel's
                 # defect rows were never independently verified. It is not a
                 # certification gate (the ranking never reads the audit).
+                problems.append(defect_audit_failure_note(r, _da))
+            elif _da.get("skipped"):
+                # An unavailable backend is a SKIPPED check, not an explicit
+                # opt-out: record it in the decision like a failed audit.
+                print(f"[decide] round {r} WARNING: the LLM defect audit is "
+                      f"unavailable ({_da.get('reason')})")
                 problems.append(defect_audit_failure_note(r, _da))
             else:
                 print(f"[decide] round {r} note: the LLM defect audit is off "
@@ -9163,6 +9214,19 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             recover_stage_incident("ARTIFACT_INCOMPLETE", "no-round publication status", e,
                                    action="preserve any earlier decision reports",
                                    effect="final_clean_version.readme.md may be missing or stale")
+        # This is a normal no-round verdict, not a refusal: the command wrote
+        # decision.json, DECISION_REPORT.md and the status readme.  Tell main()
+        # so the recovery journal does not label it COMMAND_REFUSED/blocked
+        # (F67).
+        global LAST_VERDICT
+        LAST_VERDICT = {
+            "command": "decide", "code": 2,
+            "message": "No completed rounds yet; nothing to decide.",
+            "outputs": [
+                str(ctx.reports_dir / "decision.json"),
+                str(ctx.reports_dir / "DECISION_REPORT.md"),
+            ],
+        }
         sys.exit(2)
     final = rounds_data[-1]
     # A bounded repair that failed leaves its confirmed repair-plan rows
@@ -9395,8 +9459,11 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         final_clean, residuals=residuals,
         author_to_complete=author_to_complete_mode_of(ctx),
         lengths=published_lengths,
+        # A pre-migration root has no recorded `submission_policy` key, but the
+        # PUBLISHER always applies the filename-prefix rule. Reading the absent
+        # key as "no policy" reported an empty submission as ready.
         submission_policy=(str(ctx.cfg.get("submission_policy"))
-                          if ctx.cfg.get("submission_policy") else None))
+                          if ctx.cfg.get("submission_policy") else "filename-prefix"))
     readiness = apply_guideline_to_readiness(ctx, readiness)
     gate_problems.extend(readiness_gate_problems(readiness,
                                                  bool(getattr(args, "require_ready", False))))
@@ -9420,6 +9487,12 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # derived from `gate_problems`, so the machine-readable blocker list and the
     # certification verdict cannot disagree about the same override.
     gate_problems = apply_guideline_to_gate_problems(ctx, gate_problems)
+    # `problems` already carried the individual `formatting:` lines copied from
+    # `format_problems` BEFORE the override above removed only the aggregate
+    # gate string, so `ignore: formatting` left the blockers in decision.json
+    # while certification became clean. Apply the SAME override to the final
+    # machine-readable list.
+    problems = apply_guideline_to_gate_problems(ctx, problems)
     # F022: `problems` is the top-level machine-readable blocker list. The
     # readiness/incomplete-round/publication blockers were appended only to
     # `gate_problems`, so decision.json could show `problems: []` beside

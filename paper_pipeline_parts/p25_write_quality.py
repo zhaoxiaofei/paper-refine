@@ -171,6 +171,29 @@ def _write_mandate(kind: str) -> str:
     }[kind]
 
 
+#: Process-local key for write-quality receipts.  A receipt lives in the
+#: agent-writable sandbox, so its `status: done` cannot be trusted on shape
+#: alone: a stage could pre-create the receipt and an empty session tree with
+#: the matching digest and skip the independent auditor (F09).  The key never
+#: leaves this process, so a receipt from another process is not reused (the
+#: audit simply runs again).
+_WRITE_RECEIPT_KEY = secrets.token_bytes(32)
+_WRITE_RECEIPT_MAC = "_pipeline_receipt_mac"
+
+
+def _write_receipt_mac(receipt: dict) -> str:
+    body = {k: v for k, v in receipt.items() if k != _WRITE_RECEIPT_MAC}
+    payload = json.dumps(body, sort_keys=True, ensure_ascii=True,
+                         separators=(",", ":")).encode("utf-8")
+    return hmac.new(_WRITE_RECEIPT_KEY, payload, hashlib.sha256).hexdigest()
+
+
+def _write_receipt_authentic(receipt: dict) -> bool:
+    mac = receipt.get(_WRITE_RECEIPT_MAC)
+    return (isinstance(mac, str) and bool(mac)
+            and hmac.compare_digest(mac, _write_receipt_mac(receipt)))
+
+
 def _quality_stage_receipt(session: Path) -> Path:
     return session.parent / f"{session.name}.json"
 
@@ -186,6 +209,10 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
     previous = read_json(receipt, revive=False, lenient=True) or {}
     if not isinstance(previous, dict):
         raise ValueError(f"malformed quality receipt: {receipt}")
+    if previous and not _write_receipt_authentic(previous):
+        # Agent-writable sandbox: an unauthenticated receipt is data, not the
+        # orchestrator's record. Ignore its claims and run the audit (F09).
+        previous = {}
     auxiliary = {"id": f"{parent['id']}_{stage}", "kind": stage,
                  "round": parent.get("round", 0), "status": "running"}
     if (previous.get("status") == "done" and session.is_dir()
@@ -233,9 +260,11 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
                 metadata["log"] = str(archived / Path(metadata["log"]).name)
             attempts.append(metadata)
             write_json_atomic(archived / "attempt.json", metadata)
-            write_json_atomic(receipt, {**previous, "id": auxiliary["id"],
-                                        "status": "failed", "attempts": attempts,
-                                        "last_error": auxiliary["last_error"]})
+            failed = {**previous, "id": auxiliary["id"],
+                      "status": "failed", "attempts": attempts,
+                      "last_error": auxiliary["last_error"]}
+            failed[_WRITE_RECEIPT_MAC] = _write_receipt_mac(failed)
+            write_json_atomic(receipt, failed)
             exhausted = attempt == max_attempts
             recover_stage_incident(
                 "RETRY_EXHAUSTED" if exhausted else "RETRY_ATTEMPT", auxiliary["id"],
@@ -253,9 +282,11 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
             continue
         attempts.append({**metadata, "sandbox": session.name})
         metadata = {"id": auxiliary["id"], **metadata, "attempts": attempts}
-        write_json_atomic(receipt, {**previous, "id": auxiliary["id"], "status": "done",
-                                    "attempts": attempts, "checked": checked,
-                                    "metadata": metadata, "output_digest": output_digest})
+        saved = {**previous, "id": auxiliary["id"], "status": "done",
+                 "attempts": attempts, "checked": checked,
+                 "metadata": metadata, "output_digest": output_digest}
+        saved[_WRITE_RECEIPT_MAC] = _write_receipt_mac(saved)
+        write_json_atomic(receipt, saved)
         return checked, metadata
 
 
@@ -335,8 +366,13 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
     for item in data["rows"]:
         if not isinstance(item, dict) or item.get("id") not in plan or item["id"] in ledger:
             raise ValueError("unknown, duplicate or malformed repair ledger row")
-        if item.get("verdict") not in ("confirmed", "rejected") or not str(item.get("reason") or "").strip():
+        if item.get("verdict") not in ("confirmed", "rejected"):
             raise ValueError("every repair requires a revalidation verdict and evidence")
+        # "Re-runnable evidence", not merely a non-empty cell: `reason: "x"`
+        # discharged a repair with no evidence at all.
+        if not _defect_basis_ok(item.get("reason")):
+            raise ValueError("every repair requires a revalidation verdict and "
+                             "re-runnable evidence (a one-word reason is not evidence)")
         if item["verdict"] == "confirmed" and any(not isinstance(item.get(k), str)
                                                    for k in ("before", "after")):
             raise ValueError("confirmed repairs require exact before/after quotes")
@@ -374,6 +410,10 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
                  if r["wrong"] and r["correct"]]
         if pairs and _repair_plan_pairs_cover(pre, after, rel, pairs):
             raise ValueError(f"repair did not apply the described wrong/correct changes: {rel}")
+        pure_rows = [(r["wrong"], r["correct"], r.get("location")) for r in group]
+        pure_problem = _repair_pure_rows_cover(pre, after, rel, pure_rows)
+        if pure_problem:
+            raise ValueError(f"repair changed text outside its plan: {rel}: {pure_problem}")
         for r in group:
             item = ledger[r["id"]]
             for field, quote in (("wrong", "before"), ("correct", "after")):
@@ -648,9 +688,22 @@ def required_writer_problem(ctx, rec: dict) -> str:
         # generic write_quality record to require here.
         if sb.exists():
             return ""
-        # A pruned arm replays its archived record (see `prune`).
-        return ("" if (ctx.reports_dir / "write_quality" / f"{rec['id']}.json").is_file()
-                else "missing revised artifact")
+        # A pruned arm replays its archived record (see `prune`). It is a
+        # quality RECORD, not a filename: an empty object or `status: failed`
+        # used to pass as an audited arm.
+        archived = ctx.reports_dir / "write_quality" / f"{rec['id']}.json"
+        if not archived.is_file():
+            return "missing revised artifact"
+        data = read_json(archived, revive=False, lenient=True)
+        if not isinstance(data, dict):
+            return "the archived write-quality record is not a JSON object"
+        if str(data.get("status") or "") != "done":
+            return f"the archived write-quality record says status {data.get('status')!r}"
+        if str(data.get("role") or "") not in ("", "revise"):
+            return f"the archived write-quality record names role {data.get('role')!r}"
+        if not str(data.get("artifact_digest") or ""):
+            return "the archived write-quality record carries no artifact digest"
+        return ""
     return write_quality_problem(sb, rec["kind"], rec)
 
 

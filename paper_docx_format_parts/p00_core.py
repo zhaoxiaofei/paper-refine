@@ -434,6 +434,14 @@ def write_json(path, obj) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(obj, indent=2, ensure_ascii=False)
+    try:
+        payload.encode("utf-8")
+    except UnicodeEncodeError:
+        # A filename decoded with surrogateescape cannot be encoded as raw
+        # UTF-8; `ensure_ascii=True` turns the lone surrogate into a valid JSON
+        # escape (`\udcff`), so `scan --json` writes its report instead of
+        # dying with a traceback (the pipeline's own writer already did this).
+        payload = json.dumps(obj, indent=2, ensure_ascii=True)
     fd, tmp = tempfile.mkstemp(prefix="." + p.name + ".", suffix=".tmp",
                                dir=str(p.parent))
     try:

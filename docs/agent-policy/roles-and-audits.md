@@ -22,7 +22,7 @@ role that owns it.
   review artifact) and files any defensible defect class under the recorded rules (rule 3) as X-9xx.
   Its X-9xx rows join the reviewer's in the frozen list for the auditor's disposition; its
   independence from the checklist is the point.
-* REVIEW AUDIT (the stage `review-audit`; formerly `audit`) — disposes every frozen finding
+* REVIEW AUDIT (the stage `review_audit`, the value `selfcheck --stage` accepts; formerly `audit`) — disposes every frozen finding
   (confirm, or drop with evidence: silence is not allowed) and attacks boilerplate closures and
   coverage gaps. It GENERATES NO NEW FINDINGS. A gap record (`unable — <gap>`, rule 1's
   guided-review-off case) is a coverage row, not a finding: the auditor does not confirm or drop it,
@@ -142,8 +142,9 @@ role that owns it.
 The general round's order is rule 13's DAG. The guided review is optional (`--guided-review off`):
 the cold-start review then runs alone, its X-9xx rows ARE the frozen list, and the guided review's
 whole class is a NAMED GAP — one `unable — <gap>` coverage row per check id it would have carried,
-in the synthesized `guided_review/findings.json`, the frozen view derived from it, the audit and
-revise prompts and `pipeline_config.json`. Those rows are gap records, not findings. Nothing may
+in the synthesized `guided_review/findings.json` and the frozen view derived from it. The audit and
+revise prompts and `pipeline_config.json` carry the same gap statement (the config also records the
+guided-review gap), not a per-check copy of those rows. Those rows are gap records, not findings. Nothing may
 report such a round as clean. `setup` refuses that configuration with a concern-scoped revision mode
 (which replaces the guided review with the concerns ledger), with a feedback-consuming mode (`transfer`, `resubmit`, `llm`), or with `--review-split`.
 Cold-start alone requires full scope and at least one revision arm in every round. Explicitly

@@ -257,6 +257,18 @@ ATTACHED_FULL = ATTACHED_HEAD + "\n" + ATTACHED_PHASE1 + "\n" + ATTACHED_PHASE2
 _VENUE_LITERAL_AT_AT = "\x00PIPELINE_VENUE_LITERAL_AT_AT\x00"
 
 
+def escape_prompt_data(text) -> str:
+    """Hold `@@` sequences from ANY profile-derived prompt value (F51).
+
+    Profile notes/sources are data, never template syntax. `render_venue_tokens`
+    already does this for the eight `@@VENUE_*@@` fields; every other renderer
+    that inlines profile text (captions, length notes, display rules, M19)
+    must use the same sentinel, which `restore_venue_literals` decodes once the
+    prompt is fully assembled.
+    """
+    return str(text).replace("@@", _VENUE_LITERAL_AT_AT)
+
+
 def render_venue_tokens(text: str, profile=None) -> str:
     """Fill the @@VENUE_*@@ tokens of the master-prompt prose.
 
@@ -3196,9 +3208,9 @@ def caption_rule_text(limit: int, profile=None) -> str:
     operator's proxy even on a venue that publishes one.
     """
     if int(limit) <= 0:
-        return caption_report_text(profile)
-    return caption_rule_template(profile, int(limit)).replace(
-        "@@CAPTION_LIMIT@@", str(int(limit)))
+        return escape_prompt_data(caption_report_text(profile))
+    return escape_prompt_data(caption_rule_template(profile, int(limit)).replace(
+        "@@CAPTION_LIMIT@@", str(int(limit))))
 
 
 def apply_m18(text: str, limit: int) -> str:

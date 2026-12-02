@@ -96,6 +96,10 @@ def _conflict_numbers(text, floor: float = 10.0) -> set:
     false-positive job is unchanged.
     """
     text = str(text or "")
+    # Strip finding/check ids BEFORE number extraction: `F-12` and `RP-13` are
+    # tokens, not negative numbers, and two reasons citing different ids used to
+    # manufacture a numeric contradiction.
+    text = re.sub(r"\b[A-Z]{1,4}-\d+\b", " ", text)
     out = set()
     for m in _JUDGE_CONFLICT_NUMBER_RE.finditer(text):
         raw = (m.group(1) + m.group(2)) if m.group(1) else m.group(3)

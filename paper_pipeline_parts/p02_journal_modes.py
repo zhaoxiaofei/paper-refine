@@ -371,7 +371,9 @@ def submission_not_carried_areas(ctx) -> list:
     assembly (which derives it from the copy it just stripped), the published
     package's own scan and the code-side evidence pack, so the three can never
     disagree about whether a `code/` pointer dangles: the evidence areas never
-    ship, and the analysis code ships only under `submit_code: on`.
+    ship, and the analysis code never ships either (`submit_code` is a LEGACY
+    recorded preference with no effect; the filename-prefix policy is the one
+    rule).
     """
     areas = [str(n) for n in EVIDENCE_DIRNAMES]
     if not submit_code_of(ctx):
@@ -3082,6 +3084,11 @@ def _as_profile(profile=None) -> VenueProfile:
         prof = venue_profile_of(profile, required=False)
         if prof is not None:
             return prof
+        # A root was named but its venue/article type does not resolve. Never
+        # borrow the default venue's caps: measure against the shipped no-cap
+        # profile and let the caller's own status report name the broken
+        # configuration (F50).
+        return generic_venue_profile()
     return default_venue_profile()
 
 
@@ -4027,7 +4034,7 @@ def apply_m19(text: str, profile=None) -> str:
                        ("@@M19_JUDGE_SWEEP@@", "judge"),
                        ("@@M19_INTEGRATE_RULE@@", "integrate"),
                        ("@@M19_REWRITE_RULE@@", "rewrite")):
-        text = text.replace(token, blocks[key])
+        text = text.replace(token, escape_prompt_data(blocks[key]))
     return text
 
 
@@ -4218,8 +4225,10 @@ def apply_m20(text: str, profile=None) -> str:
                          ("@@M20_REWRITE_RULE@@", M20_REWRITE_RULE)):
         text = text.replace(token, block)
     # The venue's DISPLAY rules come AFTER the blocks above (each of them carries
-    # the @@DISPLAY_RULE@@ token), so one substitution fills them all.
-    return text.replace("@@DISPLAY_RULE@@", display_rule_text(profile))
+    # the @@DISPLAY_RULE@@ token), so one substitution fills them all.  Only the
+    # profile-derived VALUE is escaped: the constant blocks legitimately carry
+    # the token this final substitution fills.
+    return text.replace("@@DISPLAY_RULE@@", escape_prompt_data(display_rule_text(profile)))
 
 
 def display_rule_text(profile=None) -> str:
@@ -6035,11 +6044,21 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
             # The published row must carry the author action the manual-TODO
             # rule assigns: an already-applied correction is CONFIRM/REJECT
             # (action 1), never the "no LLMs-recommended corrections" action.
+            # A carried row whose own payload states `wrong -> correct` already
+            # CONTAINS the LLM recommendation, so it is action 1 too, not the
+            # "without any LLMs-recommended corrections" action.
+            has_recommendation = bool(re.search(r"(?:->|\u2192)", ev))
             items.append({
                 "row": _clean_handoff_row(text),
                 "action": (MANUAL_ACTIONS[0]
                            if status.lower() in MANUAL_TODO_APPLIED_STATUSES
-                           else MANUAL_ACTIONS[2]),
+                           else (MANUAL_ACTIONS[1] if has_recommendation
+                                 else MANUAL_ACTIONS[2])),
+                # The classified table's `importance` is the finding's severity,
+                # not a constant: the sibling CSV carries the frozen severity,
+                # and a hard-coded `major` made the two files disagree.
+                "importance": (sev.lower() if sev.lower() in MANUAL_IMPORTANCES
+                               else "major"),
                 "key": _handoff_item_key(loc, ev),
             })
     markers = _handoff_marker_occurrences(root, problems=problems)
@@ -6048,6 +6067,7 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
         items.append({
             "row": f"{occ['file']}: missing {payload or 'the marked item'}",
             "action": MANUAL_ACTIONS[2],
+            "importance": "major",
             "key": _handoff_item_key(occ["file"], payload),
         })
     # A summary residual can say "N hand-off markers" while the marker text
@@ -6056,7 +6076,8 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
     for it in (residuals or {}).get("items") or []:
         if "hand-off marker" in str(it):
             items.append({"row": _clean_handoff_row(it),
-                          "action": MANUAL_ACTIONS[2], "key": ()})
+                          "action": MANUAL_ACTIONS[2], "importance": "major",
+                          "key": ()})
     # Deduplicate by the ITEM's own identity, not by the formatted row string:
     # a ledger row, a marker row and a stage table description for the same
     # missing item never render identically, so whole-string comparison wrote
@@ -6064,9 +6085,11 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
     # describe one item, the stronger action wins (applied > recommended >
     # none) and the first (most informative) row text is kept.
     rows, action_of, payload_index, by_key = [], {}, {}, {}
+    importance_of = {}
     for it in items:
         if not it["row"]:
             continue
+        importance_of.setdefault(it["row"].lower(), it.get("importance") or "major")
         key = it["key"]
         if key:
             prev = by_key.get(key)
@@ -6253,7 +6276,7 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
     next_n = max(used, default=0) + 1
     managed_rows = list(upgrade_rows) + [{
         MANUAL_TODO_COLUMNS[0]: f"T-{next_n + i:03d}",
-        MANUAL_TODO_COLUMNS[1]: "major",
+        MANUAL_TODO_COLUMNS[1]: importance_of.get(row.lower(), "major"),
         MANUAL_TODO_COLUMNS[2]: action_of.get(row.lower(), MANUAL_ACTIONS[2]),
         MANUAL_TODO_COLUMNS[3]: row,
     } for i, row in enumerate(managed_now)]

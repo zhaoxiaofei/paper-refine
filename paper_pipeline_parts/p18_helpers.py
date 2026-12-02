@@ -2784,6 +2784,11 @@ def pid_alive(pid: int) -> bool:
 #: fresh module has a defined global rather than relying on p26's import order.
 LAST_REFUSAL = None
 
+#: Set by a command that FINISHED its work and wrote outputs but stopped on a
+#: non-certified verdict (for example `decide` with no completed round).  main()
+#: reads it instead of recording a COMMAND_REFUSED (F67).
+LAST_VERDICT = None
+
 
 def die(msg: str, code: int = 1):
     # Keep the refusal message for the recovery journal: `sys.exit` alone
@@ -4538,3 +4543,126 @@ def _email_is_near_correction(removed: str, delivered: str) -> bool:
     if len(removed) > 320 or len(delivered) > 320:
         return False                    # not a valid address (RFC 5321 ceiling)
     return _edit_distance_at_most(r_dom, d_dom, 2)
+
+
+# ---- text/XML helpers moved here to keep p04 under the 10,000-line cap ----
+
+def _looks_like_utf16(raw: bytes) -> bool:
+    """True for a UTF-16 BOM or the alternating-NUL pattern of BOM-less text."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return True
+    if len(raw) < 2 or b"\x00" not in raw:
+        return False
+    even_nul = raw[0::2].count(0)
+    odd_nul = raw[1::2].count(0)
+    quarter = len(raw) // 4
+    return (odd_nul > quarter and even_nul <= quarter) or \
+           (even_nul > quarter and odd_nul <= quarter)
+
+
+
+def _decode_text_source(raw: bytes, errors: str = "replace") -> str:
+    """Decode a text artifact, honouring a BOM and BOM-less UTF-16.
+
+    `raw.decode("utf-8", "replace")` turned a Windows 'Save as text' UTF-16LE
+    file into NUL-separated mojibake: every heading test failed, the length
+    scan put the source in `skipped`, and no coverage gap was reported (F113).
+    UTF-8 bytes never contain a NUL, so a NUL pattern is a safe signal here;
+    the ratio test keeps an incidental NUL in a binary-ish "text" file on the
+    UTF-8-with-replacement path.
+    """
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return raw[3:].decode("utf-8", errors)
+    if raw.startswith(b"\xff\xfe") or raw.startswith(b"\xfe\xff"):
+        return raw.decode("utf-16", errors)
+    if b"\x00" in raw and len(raw) >= 2:
+        even_nul = raw[0::2].count(0)
+        odd_nul = raw[1::2].count(0)
+        quarter = len(raw) // 4
+        if odd_nul > quarter and even_nul <= quarter:
+            return raw.decode("utf-16-le", errors)
+        if even_nul > quarter and odd_nul <= quarter:
+            return raw.decode("utf-16-be", errors)
+    return raw.decode("utf-8", errors)
+
+
+
+TEX_MATH_ENV_RE = re.compile(
+    r"\\begin\s*\{(equation\*?|align\*?|alignat\*?|eqnarray\*?|gather\*?|multline\*?|"
+    r"displaymath|math|split|flalign\*?)\}[\s\S]*?\\end\s*\{\1\}", re.M)
+
+
+def blank_math_environments(text: str) -> str:
+    r"""`text` without the bodies of display-math environments (newlines kept).
+
+    A manual find loop: the lazy `\begin{...}.*?\end{...}` regex rescanned to
+    EOF for every unmatched opener, so 16k unclosed `\begin{equation}` took
+    15 seconds. An unclosed environment is blanked once and the scan stops.
+    """
+    text = str(text or "")
+    begin_re = re.compile(
+        r"\\begin\s*\{(equation\*?|align\*?|alignat\*?|eqnarray\*?|gather\*?|"
+        r"multline\*?|displaymath|math|split|flalign\*?)\}")
+    out, pos = [], 0
+    while True:
+        m = begin_re.search(text, pos)
+        if m is None:
+            out.append(text[pos:])
+            break
+        out.append(text[pos:m.start()])
+        env = m.group(1)
+        end_re = re.compile(r"\\end\s*\{" + re.escape(env) + r"\}")
+        em = end_re.search(text, m.end())
+        stop = len(text) if em is None else em.end()
+        out.append("\n" * text[m.start():stop].count("\n"))
+        pos = stop
+        if em is None:
+            break
+    return "".join(out)
+
+
+
+def _mask_xml_comments(xml: str) -> str:
+    """`xml` with every XML comment blanked, length preserved.
+
+    A commented-out element is dead markup: reading it as live style usage,
+    definition, header/footer reference or proofing marker produced a false
+    positive on a package whose real content was clean (F66/F67/F89).
+
+    A manual find loop, not `<!--(?:[^-]|-(?!->))*-->`: that pattern rescanned
+    to EOF for every opener when no `-->` existed, so a crafted 64 KB styles
+    part took 12 seconds (and 1 MB took tens of minutes).
+    """
+    if not xml:
+        return xml or ""
+    out, pos = [], 0
+    while True:
+        start = xml.find("<!--", pos)
+        if start < 0:
+            out.append(xml[pos:])
+            break
+        out.append(xml[pos:start])
+        end = xml.find("-->", start + 4)
+        stop = len(xml) if end < 0 else end + 3
+        # Preserve every newline so line numbers in the masked text still match.
+        out.append(re.sub(r"[^\n]", " ", xml[start:stop]))
+        pos = stop
+    return "".join(out)
+
+
+
+def _doc_key(rel: str) -> str:
+    p = Path(rel)
+    stem = DOC_TOKEN_RE.sub("", p.stem)
+    # The stage's content token is not the only renameable part. A package
+    # produced from `mainText-FrontiersTemplate-zotero-<old>` may correctly
+    # become `mainText-<new>`; pairing only the token-stripped stem made the
+    # first look lost and the second look invented, so recovery restored the
+    # superseded copy and every retry recreated the same two-token package.
+    prev = None
+    while prev != stem:
+        prev = stem
+        stem = DOC_PROVENANCE_SUFFIX_RE.sub("", stem)
+    parent = p.parent.as_posix()
+    prefix = "" if parent in (".", "") else parent + "/"
+    return prefix + stem.lower() + p.suffix.lower()

@@ -761,7 +761,8 @@ def _remove_audited_defect_reports(ctx: Ctx, r: int) -> list:
 
 def write_round_defect_audit(ctx: Ctx, r: int, agg: dict = None,
                              agent_cmd: list = None, timeout: int = None,
-                             force: bool = False, use_agent: bool = True) -> dict:
+                             force: bool = False, use_agent: bool = True,
+                             source: str = "") -> dict:
     """Audit one round's defect list and write the TP-only diagnostic family.
 
     Idempotent: a stored audit with the same input fingerprint is reused (the
@@ -792,6 +793,19 @@ def write_round_defect_audit(ctx: Ctx, r: int, agg: dict = None,
         # surface lives on `ctx.reports_dir`; a duck-typed context that carries
         # no report area (aggregation-only callers/tests) has no stale family
         # and nowhere to record one, so it still gets the disabled result.
+        # An EXPLICIT opt-out (disabled/manual/custom) and an unavailable backend
+        # both arrive here as `agent_cmd is None`; they are different outcomes
+        # and must not be recorded as "the audit is off".
+        resolved = str(source or "").strip().lower()
+        if not resolved:
+            stored = getattr(ctx, "state", None)
+            if isinstance(stored, dict) and isinstance(stored.get("defect_audit"), dict):
+                resolved = str(stored["defect_audit"].get("source") or "").strip().lower()
+        unavailable = (bool(use_agent) and resolved in
+                       ("unavailable", "unusable-env", "unresolved"))
+        audit_state = "unavailable" if unavailable else "off"
+        reason = (f"the LLM defect audit could not run: no usable agent backend "
+                  f"({resolved})" if unavailable else "the LLM defect audit is off")
         removed = []
         reports_dir = getattr(ctx, "reports_dir", None)
         if reports_dir is not None:
@@ -800,12 +814,13 @@ def write_round_defect_audit(ctx: Ctx, r: int, agg: dict = None,
             try:
                 write_json_atomic(meta_path, {
                     "run": ctx.root.name, "round": r, "generated": utcnow(),
-                    "ok": False, "used": False, "audit": "off",
-                    "reason": "the LLM defect audit is off", "rows": len(rows)})
+                    "ok": False, "used": False, "audit": audit_state,
+                    "source": resolved or None,
+                    "reason": reason, "rows": len(rows)})
             except OSError as e:                                 # noqa: BLE001
                 print(f"[defect-audit] WARNING: could not record the disabled audit at "
                       f"{meta_path}: {e}")
-        return {"used": False, "reason": "the LLM defect audit is off",
+        return {"used": False, "skipped": unavailable, "reason": reason,
                 "rows": len(rows), "removed": removed}
     if not rows:
         # An ON audit with no rows must clear a previous SUCCESS's TP-only

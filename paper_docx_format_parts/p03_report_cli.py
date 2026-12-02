@@ -911,24 +911,28 @@ def _run_text_tool(argv, timeout: int, cwd=None, data: bytes = None) -> tuple:
         except (OSError, ValueError):
             pass
         finally:
+            # Do NOT close the pipe here. `BufferedReader.close()` waits for the
+            # lock held by a reader blocked in `read()`; a grandchild that keeps
+            # the write end open after the child exits made this finally block
+            # forever.
             buffers[key] = b"".join(chunks)
-            try:
-                pipe.close()
-            except OSError:
-                pass
 
     readers = [threading.Thread(target=_pump, args=(proc.stdout, "out"), daemon=True),
                threading.Thread(target=_pump, args=(proc.stderr, "err"), daemon=True)]
     for thread in readers:
         thread.start()
-    # Feed stdin AFTER the stdout/stderr readers are running: a child that
-    # writes before it reads cannot deadlock the write.
+    # Feed stdin from a DAEMON thread: a child that never reads more than the
+    # pipe buffer made a direct `write()` block past the timeout (F39), so the
+    # timeout could never fire.
     if data is not None:
-        try:
-            proc.stdin.write(data)
-            proc.stdin.close()
-        except (OSError, ValueError):
-            pass
+        def _feed() -> None:
+            try:
+                proc.stdin.write(data)
+                proc.stdin.close()
+            except (OSError, ValueError):
+                pass
+
+        threading.Thread(target=_feed, daemon=True).start()
     timed_out = False
     try:
         proc.wait(timeout=timeout)
@@ -942,12 +946,14 @@ def _run_text_tool(argv, timeout: int, cwd=None, data: bytes = None) -> tuple:
     for thread in readers:
         thread.join(timeout=10)
     for thread, pipe in zip(readers, (proc.stdout, proc.stderr)):
-        if thread.is_alive():
+        thread.join(timeout=2)
+        if not thread.is_alive():
+            # Only a pipe whose reader has finished may be closed; closing a
+            # pipe with a live reader deadlocks on the reader's lock.
             try:
                 pipe.close()
             except OSError:
                 pass
-        thread.join(timeout=2)
     out = buffers.get("out", b"")
     err = buffers.get("err", b"")
     if over_budget.is_set() or len(out) > cap or len(err) > cap:

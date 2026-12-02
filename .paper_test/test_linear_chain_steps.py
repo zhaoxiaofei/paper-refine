@@ -115,13 +115,22 @@ def main() -> int:
         check("the pre-repair digest is recorded", bool(rrec.get("revision_prerepair_digest")))
 
         rrec["status"] = "done"
+        # The accepted-repair postcheck renames `revised/` to
+        # `revised_postrepair/` and records it as the package the verifier
+        # consumes. The old test skipped that step and materialized verify from
+        # the pre-postcheck tree, a shape the real flow never produces.
+        (repair / "revised").rename(repair / "revised_postrepair")
+        rrec["repair_package"] = "runs/r1_a2r_repair/revised_postrepair"
         ctx.save_state()
 
         # --- verify step --------------------------------------------------
         nb.materialize_repair_verify(ctx, 1, 1)
         verify = root / "runs" / "r1_a2r_verify"
         check("the verify step has the repaired package",
-              (verify / "revised" / "m.md").read_text() == "# A\n\nHello there.\n")
+              (verify / "revised_postrepair" / "m.md").read_text()
+              == "# A\n\nHello there.\n")
+        check("the verify step does NOT carry the pre-postcheck revised/ tree",
+              not (verify / "revised").exists())
         check("the verify prompt is plan-scoped",
               (verify / "PROMPT.md").read_text() == "VERIFY PROMPT")
         check("the arm's package is STILL the un-repaired candidate",

@@ -239,7 +239,7 @@ class WriteAuditTests(unittest.TestCase):
                 plan = [dict(self.plan[0], wrong=wrong, correct=correct)]
                 ledger = self.sb / "LEDGER.json"
                 pp.write_json_atomic(ledger, {"rows": [{"id": "RP-1", "verdict": "confirmed",
-                    "reason": "independently checked",
+                    "reason": "checked letter.md against the plan",
                     "before": "Unrelated sentence." if not wrong else "n = 10 Unrelated sentence.",
                     "after": "Unrelated sentence. Added statement." if not wrong else "n = 10"}]})
                 pp._write_repair_check(pre, post, plan, ledger)

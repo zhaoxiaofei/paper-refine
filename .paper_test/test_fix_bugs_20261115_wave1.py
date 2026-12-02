@@ -93,7 +93,7 @@ def test_cli_contracts() -> None:
           f"rc={res.returncode} {res.stderr[-200:]}")
     res = cli("run-decide", "--root", str(root), "--only", "w2", "--manual", "--no-wait")
     check("F19 run-decide --only does not start the decide phase",
-          res.returncode == 0 and "the decide phase is not started" in res.stdout,
+          res.returncode == 3 and not (root / "reports" / "decision.json").exists(),
           f"rc={res.returncode} {res.stdout[-200:]}")
     res = cli("setup", "--help")
     check("F20 --review-scope help no longer claims an integer/list pair",

@@ -1555,6 +1555,19 @@ def unknown_venue_message(venue_id, root=None) -> str:
             f"file in {VENUE_PROFILES_DIRNAME}/<id>{VENUE_PROFILE_SUFFIX} next to the script.")
 
 
+def generic_venue_profile() -> VenueProfile:
+    """The shipped no-cap profile: a safe fallback when a root's profile is broken.
+
+    It sets no venue-specific numbers (only the pipeline's cover-letter
+    preference), so a caller that cannot resolve the root's venue can measure
+    nothing against another venue's caps (F50).
+    """
+    try:
+        return VenueProfile(BUILTIN_VENUE_PROFILES["generic"], origin="built-in")
+    except VenueProfileError:                                 # pragma: no cover -- shipped data
+        return default_venue_profile()
+
+
 def default_venue_profile() -> VenueProfile:
     """The profile a call that has no root at hand uses (the built-in default).
 
@@ -1868,7 +1881,10 @@ def official_template_files(venue_id, root=None, profiles_dir=None,
     d = Path(dirs[0])
     word, latex = {}, {}
     for p in sorted(d.rglob("*")):
-        if not p.is_file():
+        # A symlink is not an official template: `is_file()` follows it while
+        # `sha256_file` refuses it (O_NOFOLLOW), so one planted link raised
+        # ELOOP out of the whole scan.
+        if p.is_symlink() or not p.is_file():
             continue
         low = p.name.lower()
         if p.suffix.lower() in (".docx", ".dotx"):
@@ -1902,7 +1918,8 @@ def official_template_files(venue_id, root=None, profiles_dir=None,
     # Prefer a file that literally calls itself the template for the main role.
     if not word.get("main") or "template" not in Path(word["main"]).name.lower():
         cands = [p for p in sorted(d.rglob("*"))
-                 if p.is_file() and p.suffix.lower() in (".docx", ".dotx")
+                 if p.is_file() and not p.is_symlink()
+                 and p.suffix.lower() in (".docx", ".dotx")
                  and "template" in p.name.lower()
                  and docx_document_role(p.name, manuscript_names) == "main"]
         if cands:
@@ -1910,8 +1927,11 @@ def official_template_files(venue_id, root=None, profiles_dir=None,
     files = {}
     for role, p in list(word.items()) + list(latex.items()):
         for q in (p if isinstance(p, list) else [p]):
-            if isinstance(q, Path) and q.is_file():
-                files[str(q)] = sha256_file(q)
+            if isinstance(q, Path) and q.is_file() and not q.is_symlink():
+                try:
+                    files[str(q)] = sha256_file(q)
+                except OSError:
+                    continue
     return {"official_dir": d, "word": word, "latex": latex, "sha256": files}
 
 
@@ -3721,7 +3741,17 @@ def _snapshot_profile(cfg: dict, venue_id: str, root=None, problems: list = None
                 f"the recorded venue profile snapshot in pipeline_config.json cannot be "
                 f"used: {e}; re-record it with `set-venue {venue_id}`")
         return None
-    return prof if prof.id == venue_id else None
+    if prof.id != venue_id:
+        # A snapshot whose id differs from the recorded venue is a BROKEN
+        # snapshot, not "no snapshot": returning None let the caller silently
+        # substitute whatever the on-disk profile now says (the snapshot exists
+        # precisely to freeze those bytes).
+        if problems is not None:
+            problems.append(
+                f"the recorded profile snapshot names venue {prof.id!r}, but this root's "
+                f"venue is {venue_id!r}; re-record it with `set-venue {venue_id}`")
+        return None
+    return prof
 
 
 def venue_profile_base(ctx=None):

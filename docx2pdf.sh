@@ -128,6 +128,11 @@ PDF_TMPDIR="$(mktemp -d -- "${PDF}.tmp.XXXXXX")" || {
     echo "Error: could not create a private temp directory beside $PDF" >&2
     exit 1
 }
+# The MCP runner SIGKILLs the process group on a timeout, so this EXIT trap
+# cannot run. Record the directory for the runner to remove (F21).
+if [[ -n "${DOCX_MCP_TEMP_RECORD:-}" ]]; then
+    printf '%s\n' "$PDF_TMPDIR" > "$DOCX_MCP_TEMP_RECORD" || true
+fi
 PDF_TMP="$PDF_TMPDIR/out.pdf"
 # Install the EXIT cleanup as soon as the private directory exists: the path
 # conversions below can fail under `set -e`, and a trap installed after them

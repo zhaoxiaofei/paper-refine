@@ -410,12 +410,17 @@ def page_stage_prompt(sandbox, text: str, blocks, stage: str,
     # section is written from the body a builder handed over.
     text = restore_venue_literals(text)
     blocks = [(title, restore_venue_literals(body)) for title, body in blocks]
+    # Profile notes/source lines are inlined into this prompt (and, under
+    # `medium`, into the paged file).  A note that carries the pointer syntax
+    # must NOT become a pointer or a mandatory-read line (F187/F58): neutralize
+    # the marker in the prompt AND in every block body.  The genuine pointers
+    # are inserted below, after this pass, so they are unaffected.  `high` gets
+    # the same neutralisation because it inlines the same data.
+    text = _neutralize_pointer_markers(text, ())
+    blocks = [(title, _neutralize_pointer_markers(body, ()))
+              for title, body in blocks]
     if profile != PROFILE_MEDIUM:
         return ensure_external_content_rule(CONTRADICTION_RULE + text)
-    # Profile notes/source lines are inlined into this prompt.  A note that
-    # carries the pointer syntax must NOT become a pointer (F187): neutralize
-    # the marker everywhere except inside the blocks this function moves.
-    text = _neutralize_pointer_markers(text, blocks)
     from pathlib import Path
 
     sb = Path(sandbox)

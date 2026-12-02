@@ -2,7 +2,7 @@
 //   node run-child.test.mjs
 // Needs no npm install and never starts Word/COM: the tree kill is injected.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import * as runner from './run-child.mjs';
@@ -263,6 +263,39 @@ if (typeof runner.runFile === 'function') {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+// F21: SIGKILL cannot run the shell script's EXIT trap, so the runner must
+// remove the private `<output>.tmp.*` directory the wrapper recorded.
+if (typeof runner.runFile === 'function') {
+  const dir = mkdtempSync(path.join(tmpdir(), 'run-child-tmp-'));
+  const output = path.join(dir, 'out.pdf');
+  const leaked = path.join(dir, 'out.pdf.tmp.abc123');
+  const record = path.join(dir, 'temp-record');
+  mkdirSync(leaked);
+  try {
+    await runner.runFile(
+      process.execPath,
+      ['-e', "require('fs').writeFileSync(process.env.DOCX_MCP_TEMP_RECORD, "
+             + "process.env.DOCX_MCP_TEMP_OUTPUT);"
+             + "setTimeout(() => process.exit(0), 5000);"],
+      { timeout: 80, killGraceMs: 1000, tempRecordFile: record,
+        tempOutputPath: output,
+        env: { ...process.env, DOCX_MCP_TEMP_OUTPUT: leaked } },
+    );
+    fails.push('SIGKILL temp cleanup: runFile resolved instead of timing out');
+    console.log('FAIL SIGKILL leaves no private temp directory');
+  } catch (err) {
+    if (!existsSync(leaked)) {
+      console.log('OK SIGKILL leaves no private temp directory');
+    } else {
+      fails.push('SIGKILL temp cleanup: the recorded temp directory survived');
+      console.log('FAIL SIGKILL leaves no private temp directory');
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 
 if (fails.length) {
   console.log(`\n${fails.length} run-child check(s) FAILED`);

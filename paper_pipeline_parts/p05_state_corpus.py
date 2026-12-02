@@ -4473,8 +4473,17 @@ def _pdf_regeneration_sources(files: list, omitted: dict) -> dict:
             continue
         by_key.setdefault(_doc_content_key(rel), rel)
     out = {}
-    for rel in (omitted or {}):
+    for rel, notes in (omitted or {}).items():
         if Path(rel).suffix.lower() != ".pdf":
+            continue
+        # Only a metadata-sanitization failure is regenerable. A PDF omitted
+        # because its source was unreadable or over the payload budget has no
+        # readable source to re-render; calling it "regenerated" suppressed the
+        # named gap for a file the judge never receives.
+        _meta_reason = re.compile(
+            r"(?i)metadata|/Info dictionary|object stream|compressed/unparsable|"
+            r"not sanitized|not anonym")
+        if not any(_meta_reason.search(str(n)) for n in (notes or ())):
             continue
         source = by_key.get(_doc_content_key(rel))
         if source:
@@ -4596,6 +4605,9 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
     """
     files = corpus_files_for_view(ctx, r, vid)
     file_map, survivors, omitted = _view_plan(files, r, vid, view_seed)
+    # The low-level builder records the named gaps for every omitted file and
+    # may legitimately produce an empty directory for an all-omitted corpus;
+    # the PIPELINE entry point (`ensure_judge_view`) refuses that view.
     dst.mkdir(parents=True, exist_ok=True)
     _transform_warnings = []
     # An un-anonymizable PDF whose editable source is still in the view is a
@@ -4703,6 +4715,10 @@ def ensure_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
     it does not match the current corpus.
     """
     want = expected_view_digest(ctx, r, vid, view_seed)
+    if not want:
+        raise RuntimeError(
+            f"the judge view for {vid!r} has no files: an empty view cannot be "
+            f"accepted as fresh")
     if dst.is_dir() and judge_view_digest(dst) == want:
         return False
     if dst.exists() or dst.is_symlink():
@@ -8204,8 +8220,16 @@ def reset_run_record(rec: dict) -> None:
               # content the round no longer contains" failure the reset exists to
               # stop. `resume_attempts` stays: its keys are session ids, so an
               # entry can never be charged to a session that is not running.
-              "agent_session_id"):
+              # `repair_package` names the PREVIOUS attempt's post-repair
+              # directory; a fresh sandbox has `revised/`, so keeping it made
+              # every retried repair read a ledger that no longer exists.
+              "agent_session_id", "repair_package"):
         rec.pop(k, None)
+    # A no-session-id continuation is keyed `__continue__`; the reset replaces
+    # the sandbox, so the old continuation budget must not survive `retry --run`.
+    _ra = rec.get("resume_attempts")
+    if isinstance(_ra, dict):
+        _ra.pop("__continue__", None)
 
 
 # ---------------------------------------------------------------------

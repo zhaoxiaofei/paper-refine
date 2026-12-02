@@ -296,7 +296,8 @@ def test_write_repair_and_policy():
     ledger = d / "LEDGER.json"
     (post / "new.md").write_text("The whole new file.\n", encoding="utf-8")
     ledger.write_text(json.dumps({"rows": [{"id": "RP-1", "verdict": "confirmed",
-        "reason": "checked", "before": "", "after": "The whole new file."}]}), encoding="utf-8")
+        "reason": "checked the new file", "before": "",
+        "after": "The whole new file."}]}), encoding="utf-8")
     check("F015 a new file with exactly its confirmed content passes",
           pp._write_repair_check(pre, post, plan, ledger) is None)
     (post / "new.md").write_text("The whole new file.\nArbitrary extra bytes.\n",
@@ -500,7 +501,7 @@ def test_docx_and_conflicts():
     check("F067 a bare unknown row is refused",
           "bare `unknown` row" in source("paper_pipeline_parts/p07_stage_quality_journal.py"))
     check("F068 finding evidence must be contained in the concern quote",
-          "_ev.lower() not in _quote.lower()" in source(
+          "_ev_hit = bool(_quote and _ev and re.search(" in source(
               "paper_pipeline_parts/p07_stage_quality_journal.py"))
     check("F096 `major finding` is shape-gated",
           "_is_finding_row" in source("paper_pipeline_parts/p07_stage_quality_journal.py"))

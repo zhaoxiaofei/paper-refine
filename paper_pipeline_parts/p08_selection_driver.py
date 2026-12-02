@@ -4109,6 +4109,65 @@ def _repair_plan_pairs_cover(pre: Path, cur: Path, rel: str, rows: list,
     return None
 
 
+def _repair_pure_rows_cover(pre: Path, cur: Path, rel: str, rows: list,
+                            pre_rel: str = None):
+    """Why a pure insertion/deletion row authorizes text beyond its plan, or None.
+
+    A pure row has only one side (`wrong=""` for an insertion, `correct=""` for
+    a deletion), so the ledger-quote span check alone let one planned change
+    authorize any extra bytes the repair's own self-written quote happened to
+    contain (F07).  Require every changed character on that side to lie inside
+    an occurrence of the plan's literal text; whitespace may accompany it.
+    """
+    pre_rel = pre_rel or rel
+    pre_text = ("" if not (pre / pre_rel).exists() and (cur / rel).is_file()
+                else _repair_file_text(pre / pre_rel))
+    cur_text = _repair_file_text(cur / rel)
+    if pre_text is None or cur_text is None:
+        return None
+    pre_n = _repair_text_norm(rel, pre_text)
+    cur_n = _repair_text_norm(rel, cur_text)
+    if pre_n == cur_n:
+        return None
+    opcodes = difflib.SequenceMatcher(None, pre_n, cur_n, autojunk=False).get_opcodes()
+
+    def covered(pos: int, texts: list, hay: str) -> bool:
+        return any(a <= pos < b for text in texts if text
+                   for a, b in _repair_occurrences(hay, text))
+
+    pure_ins = [_repair_text_norm(rel, c) for w, c, _loc in rows
+                if not _repair_text_norm(rel, w) and _repair_text_norm(rel, c)]
+    pure_del = [_repair_text_norm(rel, w) for w, c, _loc in rows
+                if _repair_text_norm(rel, w) and not _repair_text_norm(rel, c)]
+    mixed = any(_repair_text_norm(rel, w) and _repair_text_norm(rel, c)
+                for w, c, _loc in rows)
+    if pure_ins:
+        for tag, _i1, _i2, j1, j2 in opcodes:
+            if tag != "insert":
+                continue
+            for pos in range(j1, j2):
+                if not cur_n[pos].isspace() and not covered(pos, pure_ins, cur_n):
+                    return ("a pure-insertion row added text outside its plan's "
+                            "`correct`")
+        if not pure_del and not mixed:
+            for tag, i1, i2, _j1, _j2 in opcodes:
+                if tag in ("delete", "replace") and pre_n[i1:i2].strip():
+                    return "a pure-insertion row deleted text its plan does not authorize"
+    if pure_del:
+        for tag, i1, i2, _j1, _j2 in opcodes:
+            if tag != "delete":
+                continue
+            for pos in range(i1, i2):
+                if not pre_n[pos].isspace() and not covered(pos, pure_del, pre_n):
+                    return ("a pure-deletion row removed text outside its plan's "
+                            "`wrong`")
+        if not pure_ins and not mixed:
+            for tag, _i1, _i2, j1, j2 in opcodes:
+                if tag in ("insert", "replace") and cur_n[j1:j2].strip():
+                    return "a pure-deletion row added text its plan does not authorize"
+    return None
+
+
 # The bounded repair is documented to update its own ledger/report/changelog as
 # it applies the plan; those files are bookkeeping, not unplanned manuscript
 # edits, so the application audit below allows them. The hand-off report is
@@ -4643,6 +4702,7 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
     # schema allows prose there. Grouped per file, exactly like the ledger
     # quotes, so two confirmed rows in two paragraphs authorize each other.
     plan_pairs_by_file = {}
+    pure_rows_by_file = {}
     for rid in sorted(confirmed_ids):
         row = plan_by_id.get(rid) or {}
         plan_rel = strip_leading_dot_slash(str(row.get("file") or ""))
@@ -4659,11 +4719,13 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
         _w = _repair_text_norm(rel, row.get("wrong") or "")
         _c = _repair_text_norm(rel, row.get("correct") or "")
         # The bug this closes is a REPLACEMENT discharged by a different edit.
-        # A pure insertion/deletion has no wrong->correct pair to bind (and the
-        # insertion may legitimately add formatting around its text, e.g. a
-        # newline + marker); its existence is already covered by the no-op
-        # checks and the ledger-quote span.
+        # A pure insertion/deletion has no wrong->correct pair to bind, but it
+        # must still cover exactly the bytes it authorizes (F07); that check
+        # runs below on the same pre/post pair.
         if not (_w and _c):
+            pure_rows_by_file.setdefault(rel, []).append(
+                (str(row.get("wrong") or ""), str(row.get("correct") or ""),
+                 str(row.get("location") or "")))
             continue
         pre_n = _repair_text_norm(rel, pre_text)
         cur_n = _repair_text_norm(rel, cur_text)
@@ -4675,6 +4737,11 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
                                     pre_rel=pre_for_post.get(rel, rel)):
             bad.setdefault(rel, "the applied text is outside the plan's described "
                                 "`wrong`/`correct` change")
+    for rel, rows in sorted(pure_rows_by_file.items()):
+        if _repair_pure_rows_cover(pre, cur, rel, rows,
+                                   pre_rel=pre_for_post.get(rel, rel)):
+            bad.setdefault(rel, "a pure insertion/deletion changed text outside its "
+                                "plan's quoted `wrong`/`correct` value")
     if with_reasons:
         return dict(sorted(bad.items()))
     return sorted(bad)
@@ -4723,6 +4790,36 @@ def revision_chain_pending(rec: dict) -> bool:
                 or not rec.get("write_quality"))
     return True
 
+
+def pending_revision_chain_runs(ctx, r: int) -> list:
+    """The `done` revise runs of round `r` that still owe their chain steps.
+
+    `run --only judge` filters the plan to judge entries, so the scheduler never
+    sees the post-revise chain; the judge wave must refuse to decide/certify the
+    round while a planned chain run is missing or failed (F101).  The chain runs
+    themselves are the evidence -- the arms' `revision_chain` bookkeeping is not
+    written by every successful chain, so it cannot be the gate.  The explicit
+    `--no-revision-audit` opt-out keeps its documented meaning.
+    """
+    if not revision_chain_enabled(ctx):
+        return []
+    runs = (getattr(ctx, "state", None) or {}).get("runs", {}) or {}
+    _m, n = round_counts(ctx, r)
+    out = []
+    for j in range(1, max(0, int(n)) + 1):
+        arm = rid_for_fresh(r, revise_vid(j))
+        rec = runs.get(arm) or {}
+        if rec.get("status") != "done":
+            continue
+        problems = []
+        for rid in (rid_revision_audit(r, j), rid_revision_repair(r, j),
+                    rid_repair_verify(r, j)):
+            chain = runs.get(rid) or {}
+            if chain.get("status") not in ("done", "skipped"):
+                problems.append(rid)
+        if problems:
+            out.append(arm)
+    return sorted(out)
 
 # The attempt-identity fields `_execute_attempt_in` writes onto the run record.
 # An auxiliary session runs through the same executor, so all of them are
@@ -5020,9 +5117,14 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
         # runs on the pool even when the repaired candidate was never produced.
         # A step outside this invocation's selection is settled by construction.
         def settled(d) -> bool:
+            # A step outside this invocation's selection is settled BY
+            # CONSTRUCTION: a pending record from an earlier invocation must not
+            # block a later `--only integrate` forever.
+            if str(d) not in plan_ids:
+                return True
             rec = ctx.run(d)
             if rec is None:
-                return str(d) not in plan_ids
+                return False
             return rec.get("status") in ("done", "skipped", "failed")
         return all(settled(d) for d in e.get("deps_settled") or [])
 
@@ -5119,11 +5221,9 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
         for e in plan:
             state = prepare(e)
             if state == "done":
-                rec = ctx.run(e["id"])
-                if rec and rec.get("kind") == "revise" and not rec.get("revision_audit"):
-                    record_revision_chain_skip(
-                        ctx, rec, "manual mode: the post-revise audit/repair sessions are "
-                                  "automated; re-run that round with an agent command")
+                # The linear chain runs as its own planned entries in manual
+                # mode too; recording `revision_audit: skipped` on the revise was
+                # false and could block the later audit's own record.
                 continue
             if state == "blocked":
                 continue
@@ -5133,12 +5233,6 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 bump_stage_attempt(signal_rec)
                 postcheck(ctx, signal_rec, source="recheck (marker already on disk)")
                 ctx.save_state()
-                if signal_rec.get("status") == "done" \
-                        and signal_rec.get("kind") == "revise" \
-                        and not signal_rec.get("revision_audit"):
-                    record_revision_chain_skip(
-                        ctx, signal_rec, "manual mode: the post-revise audit/repair sessions "
-                                          "are automated; re-run that round with an agent command")
                 continue
             if state == "dirty":
                 print(f"  [manual] {e['id']}: this sandbox already contains work without a "
@@ -5155,11 +5249,6 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
             manual_run_one(ctx, ctx.run(e["id"]), poll, timeout)
             ctx.save_state()
             rec = ctx.run(e["id"])
-            if rec and rec.get("status") == "done" and rec.get("kind") == "revise" \
-                    and not rec.get("revision_audit"):
-                record_revision_chain_skip(
-                    ctx, rec, "manual mode: the post-revise audit/repair sessions are "
-                              "automated; re-run that round with an agent command")
         if nowait and any(not is_done(e["id"]) for e in plan):
             return False, True
         remaining = [e["id"] for e in plan if not finished(e["id"])]
@@ -5854,6 +5943,23 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
               f"not by a quality panel)")
         round_tracking(ctx, r, track, round_redlines(ctx, r, redline))
         return True, False
+
+    # A `done` revise still owes its mandatory post-revise audit/repair/verify.
+    # `run --only judge` filters the plan to the judge entries only, so the
+    # scheduler above never sees those chain runs; without this guard the judge
+    # wave pinned a champion and marked the round done with the chain absent,
+    # and `decide` then certified it (F101).  The explicit
+    # `--no-revision-audit` opt-out keeps its documented meaning.
+    if judge_selected:
+        pending_chain = pending_revision_chain_runs(ctx, r)
+        if pending_chain:
+            print(f"[run] r{r}: the judge wave/round decision is blocked: revise run(s) "
+                  f"{', '.join(sorted(pending_chain))} still owe the mandatory post-revise "
+                  f"audit/repair/verify chain. Run the whole round (a plain `run`, or "
+                  f"`--only <round-number>` to select every stage) before judging; nothing "
+                  f"was pinned or certified.")
+            ctx.save_state()
+            return False, False
 
     if auto_target and not judge_step:
         print(f"[run] r{r} --only {only.label()}: this selection does not ask for the "

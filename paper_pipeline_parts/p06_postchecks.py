@@ -3049,19 +3049,25 @@ def check_visual_artifact(path: Path, label: str, errs: list, warns: list,
         return
     text = _raw.lower()
     if not visual_tools_available():
-        # No renderer means the pass was IMPOSSIBLE. An artifact that still
-        # claims a full visual inspection is false evidence, not a partial
-        # pass: it must error (and state that the pages were NOT visually
-        # verified / hand the step to the author), not merely warn (F024).
-        _claims_inspection = re.search(
-            r"(?i)\b(?:visually\s+inspected|visually\s+verified|"
-            r"inspected\s+(?:all|every)\s+pages?|all\s+pages?\s+(?:look|were\s+checked|"
-            r"were\s+inspected)|converted\s+every\s+document)\b", text)
-        if _claims_inspection and "not visually verified" not in text:
-            errs.append(f"{label} claims a visual inspection, but no PDF renderer is "
-                        f"available on this machine, so no page could have been looked at. "
-                        f"State explicitly that the pages were NOT visually verified and "
-                        f"hand the rendering step to the author")
+        # No renderer means the pass was IMPOSSIBLE. The artifact must say so
+        # explicitly (and hand the step to the author); "Reviewed the manuscript.
+        # All good." is not a visual inspection, and the old narrow claim regex
+        # accepted exactly that silence with a warning (the docstring promises
+        # "Silence is not an acceptable outcome").
+        _limitation = re.search(
+            r"(?i)(?:"
+            r"not\s+visually\s+(?:inspected|verified|checked)"
+            r"|(?:rendering|visual\s+(?:inspection|check|verification))\s+"
+            r"(?:was\s+|is\s+)?(?:impossible|unavailable|not\s+possible)"
+            r"|could\s+not\s+be\s+visually\s+(?:inspected|verified)"
+            r"|(?:handed?|hand|left)\s+(?:it|this|the\s+(?:step|check|task|rendering))"
+            r"\s+to\s+the\s+author"
+            r")", text)
+        if not _limitation:
+            errs.append(f"{label} records no visual inspection and no explicit "
+                        f"limitation: no PDF renderer is available on this machine, so "
+                        f"state that the pages were NOT visually verified and hand the "
+                        f"rendering step to the author")
         warns.append(f"{label}: no PDF renderer was detected on this machine, so the visual "
                      f"pass can only be partial; confirm the artifact's limitation note")
     elif render_roots:
@@ -3318,9 +3324,32 @@ _DISCOVERY_GAP_PLACEHOLDER_WORDS = frozenset({
     "row", "rows", "item", "items", "above", "below", "same", "following"})
 
 
+def _discovery_class_text(row) -> str:
+    """The ROW'S class cell as normalized text (never the evidence/notes cells)."""
+    keys = list(row)
+    class_key = next((k for k in keys
+                      if any(w in str(k).lower()
+                             for w in ("class", "gap", "issue", "type"))),
+                     keys[0] if keys else None)
+    return " ".join(str(row.get(class_key) if class_key is not None else "").split())
+
+
+def _discovery_row_ref(row) -> str:
+    """The gap row's own id/number, when the table carries one."""
+    for key, value in (row or {}).items():
+        if str(key).strip().lower() in ("#", "id", "row", "gap row", "gap #",
+                                        "gap id", "no.", "number"):
+            text = " ".join(str(value or "").split())
+            if text:
+                return text
+    return ""
+
+
 def discovery_gap_summary(sb: Path) -> dict:
     """{rows, covered, uncovered, unmarked} of guided_review/round2/gap_table.md."""
     covered = uncovered = unmarked = 0
+    uncovered_classes = []
+    uncovered_rows = []
 
     def _names_a_class(row) -> bool:
         """A gap row must name an issue CLASS, not just a row number/placeholder.
@@ -3366,12 +3395,16 @@ def discovery_gap_summary(sb: Path) -> dict:
         # and, worse, never required a probe for those rows.
         if _DISCOVERY_UNCOVERED_RE.search(low):
             uncovered += 1
+            uncovered_classes.append(_discovery_class_text(r))
+            uncovered_rows.append({"ref": _discovery_row_ref(r),
+                                   "class": _discovery_class_text(r)})
         elif re.search(r"\bcovered\b", low):
             covered += 1
         else:
             unmarked += 1
     return {"rows": len(rows), "covered": covered, "uncovered": uncovered,
-            "unmarked": unmarked}
+            "unmarked": unmarked, "uncovered_classes": uncovered_classes,
+            "uncovered_rows": uncovered_rows}
 
 
 def discovery_probe_ids(sb: Path) -> list:
@@ -3586,6 +3619,29 @@ def discovery_contract_problems(sb: Path) -> tuple:
                 f"{gap['uncovered']} UNCOVERED gap row(s): D2 converts EVERY uncovered row "
                 f"into a concrete probe (P2-...); a row that cannot be probed is recorded as an "
                 f"analysis limitation, never silently dropped")
+        else:
+            # Counting is not pairing: two probes for unrelated classes satisfied
+            # two uncovered rows. Each uncovered class must be NAMED by a probe
+            # or limitation row.
+            probe_text = " ".join(_row_text(r).lower() for r in probe_rows)
+            unpaired = []
+            for u in gap.get("uncovered_rows") or []:
+                cls = u.get("class") or ""
+                key = " ".join(str(cls or "").split()).lower()
+                words = [w for w in re.findall(r"[a-z]{6,}", key)]
+                ref = str(u.get("ref") or "").strip()
+                ref_ok = bool(ref and re.search(
+                    r"(?<![\w.-])" + re.escape(ref.lower()) + r"(?![\w.-])",
+                    probe_text))
+                if key and key not in probe_text and not ref_ok and not (
+                        words and all(w in probe_text for w in words)):
+                    unpaired.append(cls or "(unnamed class)")
+            if unpaired:
+                errors.append(
+                    "guided_review/round2/probes.md does not name "
+                    f"{len(unpaired)} UNCOVERED gap class(es): "
+                    + "; ".join(unpaired[:4])
+                    + " -- every uncovered row needs its OWN probe/limitation row")
     if bad_probe_rows:
         errors.append(
             "guided_review/round2/probes.md has probe row(s) without a usable disposition "
@@ -7444,7 +7500,24 @@ def disposition_artifact_problems(rows: list, widths=None, header_width: int = 0
         # closure rather than a template. `any` let one id-bearing row hide a
         # 25-row boilerplate closure.
         if all(_names_check_or_finding(str(r.get(key) or "")) for r in same):
-            continue
+            # Naming an id is not enough: thirty identical `J5 architecture
+            # pass` rows are one sentence, not thirty dispositions. A real
+            # row-per-id closure also says something ROW-SPECIFIC beyond the id
+            # (the rule-specific test rows above carry their own counts); only a
+            # group whose every row is id + generic filler falls through to the
+            # boilerplate report.
+            _generic = {"ok", "okay", "pass", "passed", "passes", "fixed", "done",
+                        "checked", "check", "checks", "architecture", "the", "a",
+                        "an", "this", "that", "row", "item", "issue", "issues",
+                        "finding", "findings", "rule", "check", "no", "not",
+                        "and", "or", "with", "for", "of", "to", "is", "was"}
+            def _id_only(text: str) -> bool:
+                rest = re.sub(r"(?i)\b(?:[a-z]{1,4}-\d+|[a-z]{1,2}\d+)\b", " ", text)
+                words = [w for w in re.findall(r"[a-z]{3,}", rest.lower())
+                         if w not in _generic]
+                return len(words) < 2
+            if not all(_id_only(str(r.get(key) or "")) for r in same):
+                continue
         where = [l for l in (row_label(r) for r in same) if l][:4]
         problems.append(
             f"{n} of {len(rows)} dispositions repeat one TEMPLATE sentence "
@@ -9785,7 +9858,14 @@ def number_provenance_report(sb: Path, sources: list) -> dict:
         paras = [r[0] for r in rows]
         kinds = mod.section_kinds(paras, [r[2] for r in rows])
         for i, text in enumerate(paras):
-            if kinds[i] not in ("abstract", "legend", "front"):
+            # "front" is the author/title line and supplementary .tex source,
+            # not abstract/legend prose: counting it produced 760 of 765
+            # "unsourced" numbers (mostly ORCID fragments) on a real package.
+            if kinds[i] not in ("abstract", "legend"):
+                continue
+            # An ORCID is an identifier, never a result to prove; its digit
+            # groups were split into 0000/0002/9684/5643.
+            if re.search(r"\b\d{4}-\d{4}-\d{4}-\d{3}[\dX]\b", text):
                 continue
             for m in mod.NUMBER_RE.finditer(text):
                 num = m.group(0)

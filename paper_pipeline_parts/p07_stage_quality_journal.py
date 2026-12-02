@@ -5071,8 +5071,14 @@ def journal_ledger_problems(ctx: Ctx, sb: Path, errs: list, warns: list,
             return word in author_evidence or (len(word) >= 5
                                                and word[:5] in author_evidence)
 
-        _numbers_ok = all(re.search(rf"(?<!\d){re.escape(num)}(?!\d)", author_evidence)
-                          for num in author_numbers)
+        # A number is an attribution only when the source attaches it to the
+        # SAME role: `Reviewer 3` passed when the only `3` was "3 revisions".
+        _role_m = re.search(r"(?i)\b(reviewer|referee|editor|author)\b", str(author or ""))
+        _role = (_role_m.group(1).lower() if _role_m else "reviewer")
+        _numbers_ok = all(
+            re.search(rf"(?i)\b(?:{_role}s?|r)\s*[-#]?\s*{re.escape(num)}\b",
+                      author_evidence)
+            for num in author_numbers)
         if author and author_evidence and not _numbers_ok:
             unverified_authors.append(cid)
             warns.append(f"concern {cid}: the author {author!r} is not named anywhere in the "
@@ -5458,7 +5464,10 @@ def concerns_finding_list_problems(sb: Path, data: dict) -> tuple:
                 # ONE direction only: the finding's evidence must be the
                 # concern quote or a contiguous excerpt of it. Accepting the
                 # reverse let an agent append invented reviewer words (F068).
-                if _quote and _ev and _ev.lower() not in _quote.lower():
+                _ev_hit = bool(_quote and _ev and re.search(
+                    r"(?<![A-Za-z0-9_])" + re.escape(_ev.lower())
+                    + r"(?![A-Za-z0-9_])", _quote.lower()))
+                if _quote and _ev and not _ev_hit:
                     errs.append(f"finding {f.get('id')!r}: evidence is not the concern's "
                                 f"verbatim reviewer quote (quote the concern text or a "
                                 f"contiguous excerpt of it)")
@@ -5836,7 +5845,10 @@ def deletion_audit_rows(base: Path, revised: Path, exempt_removed=None,
             document, sentence = item[0], item[1]
             norm = _deleted_para_norm(sentence)
             if norm:
-                exempt.setdefault(str(document), Counter())[norm] += 1
+                # The revision renames every document with its own content
+                # token; key the removal by the SAME identity the surviving
+                # paragraphs use, or a token rename made the exemption miss.
+                exempt.setdefault(_doc_key(str(document)), Counter())[norm] += 1
         else:
             norm = _deleted_para_norm(item)
             if norm:
@@ -5846,7 +5858,7 @@ def deletion_audit_rows(base: Path, revised: Path, exempt_removed=None,
         norm = _deleted_para_norm(text)
         low = norm
         doc_key = _doc_key(rel)
-        removed_here = exempt.get(rel, Counter())
+        removed_here = exempt.get(doc_key, Counter())
         # Consume ONE occurrence per recorded pipeline removal: replacing every
         # occurrence made a second, session-deleted identical copy vanish too
         # (F052).
@@ -6909,7 +6921,12 @@ def _retention_rewrite_pairs(missing: list, cand_units: list,
         for cand in cand_units:
             if id(cand) in used:
                 continue
-            if cand.get("document") != base.get("document"):
+            # Compare the rename identity, not the raw path: the revision
+            # writes every document under its own content token, so an exact
+            # string comparison turned one rewrite into a deletion plus
+            # insertions.
+            if (_doc_rename_key(str(cand.get("document") or ""))
+                    != _doc_rename_key(str(base.get("document") or ""))):
                 continue
             # A table row is a STRUCTURAL unit: a row that gained or lost a
             # cell is not the same statement, however much text it keeps
@@ -8892,6 +8909,20 @@ def _pipeline_change_is_explained(base: Path, rev: Path, rel: str,
         r = read_text_bounded(rev / rel)
     except OSError:
         return False
+    if b is None:
+        # A legitimate content-token rename means the post-repair `rel` does
+        # not exist under `base/`; find the pre-rename twin by document
+        # identity before declaring the edit untraceable.
+        want = _doc_rename_key(str(rel))
+        try:
+            for q in sorted(base.rglob("*")):
+                if not q.is_file():
+                    continue
+                if _doc_rename_key(q.relative_to(base).as_posix()) == want:
+                    b = read_text_bounded(q)
+                    break
+        except OSError:
+            b = None
     if b is None or r is None:
         return False
     if b == r:
@@ -8900,7 +8931,7 @@ def _pipeline_change_is_explained(base: Path, rev: Path, rel: str,
         if not isinstance(item, (tuple, list)) or len(item) != 2:
             continue
         document, sentence = str(item[0] or ""), str(item[1] or "").strip()
-        if document != rel or not sentence:
+        if _doc_rename_key(document) != _doc_rename_key(rel) or not sentence:
             continue
         if sentence in b:
             b = b.replace(sentence, "", 1)
@@ -9205,6 +9236,12 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     dropped_by_declaration = []
     copy_into(target, stage, exclude_top=("work",), skip_aux=True,
               strip_bookkeeping=True, root=ctx.root)
+    # A previous `journal_submission/` tree inside the source is pipeline-owned
+    # derived output, never submission content: copying it nested a whole prior
+    # submission (and its manifest) inside the new one.
+    if (stage / JOURNAL_SUBMISSION_DIR).exists():
+        rmtree_force(stage / JOURNAL_SUBMISSION_DIR)
+        dropped_by_declaration.append(f"{JOURNAL_SUBMISSION_DIR}/ (previous publication tree)")
     include_code = submit_code_of(ctx)
     non_submitted = tuple(EVIDENCE_DIRNAMES) + (() if include_code else (CODE_DIR,))
     for name in non_submitted:

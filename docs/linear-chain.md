@@ -25,9 +25,12 @@ a{k}  revise          produces a{k}      a candidate as soon as its postcheck pa
   package), its own `attempts/run` retry, its own archive and postcheck.
 * The independent verification is **optional**: a step that ends without a
   product is `skipped` (recorded, with its error), never a `failed_hard` round
-  blocker. The audit and the bounded repair are **not** optional: an audit or
-  repair that exhausts its attempts leaves the round `failed_hard`, because a
-  decision that looks audited without an audit is exactly what rule 1 forbids.
+  blocker. When the chain is enabled, the audit and the bounded repair are
+  **not** optional: an audit or repair that exhausts its attempts leaves the
+  round `failed_hard`, because a decision that looks audited without an audit is
+  exactly what rule 1 forbids. The whole chain has one documented opt-out,
+  `--no-revision-audit` (`revision_audit_chain: off`), which records a named
+  coverage gap instead (see `docs/agent-policy/roles-and-audits.md`).
   A **failed** step is different from a skipped one: a failed mandatory repair
   already leaves the round incomplete, so its dependent verification stays
   **blocked**, not skipped. A later retry that succeeds can therefore still

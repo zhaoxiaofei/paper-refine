@@ -616,7 +616,11 @@ def test_only_judge_the_pinned_base():
     print("== a round-2 judge session on the PINNED base (`r1_w2`) ==")
     tmp = scratch("paper_only_pin_")
     root = make_root(tmp, rounds=2, rewrites="2,1", revises="1,1",
-                     integrators="0x5", judges="2,1")
+                     integrators="0x5", judges="2,1",
+                     # This part tests judge-session selection, not the
+                     # post-revise chain; disable it so the F101 gate does not
+                     # block round 2's judge-only selection.
+                     revision_audit="off")
     run(root, "--only", "1")
     st = state_of(root)
     pin = str((st.get("pinned") or [{}])[0].get("id") or "")

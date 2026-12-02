@@ -11,6 +11,7 @@ import difflib
 import errno
 import fnmatch
 import hashlib
+import hmac
 import io
 import itertools
 import json
@@ -20,6 +21,7 @@ import posixpath
 import queue
 import random
 import re
+import secrets
 import shlex
 import shutil
 import signal

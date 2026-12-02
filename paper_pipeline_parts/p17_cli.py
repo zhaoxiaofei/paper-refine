@@ -799,13 +799,11 @@ def build_parser() -> argparse.ArgumentParser:
                          "the response letter names it. The TARGET journal is still --journal")
     ps.add_argument("--submit-code", choices=list(SUBMIT_CODE_MODES),
                     default=DEFAULT_SUBMIT_CODE,
-                    help="whether the analysis-code area (`code/`) is part of the SUBMISSION "
-                         "(default: off). The area is revision content either way -- a stage may "
-                         "revise it and the judges evaluate it -- but with `off` the journal "
-                         "submission copy strips `code/` exactly like `raw_data/` and a "
-                         "to-be-submitted file (the response letter in particular) may not refer "
-                         "into it; with `on` the copy carries `code/` and the letter may cite it "
-                         "(`set-submit-code on` flips an existing root)")
+                    help="LEGACY recorded preference (default: off). The area is revision "
+                         "content either way -- a stage may revise it and the judges evaluate "
+                         "it -- but the filename-prefix submission policy always strips `code/` "
+                         "like `raw_data/` and a to-be-submitted file (the response letter in "
+                         "particular) may not refer into it; `on` no longer changes the copy")
     ps.add_argument("--author-to-complete", dest="author_to_complete",
                     choices=list(AUTHOR_TO_COMPLETE_MODES),
                     default=DEFAULT_AUTHOR_TO_COMPLETE,
@@ -1559,12 +1557,14 @@ def build_parser() -> argparse.ArgumentParser:
     psm.set_defaults(func=cmd_set_revision_mode)
 
     psc = sub.add_parser("set-submit-code", parents=[common],
-                         help="set (or show) whether the analysis-code area (`code/`) is part "
-                              "of the SUBMISSION: off (default -- revision content the stages "
-                              "revise and the judges evaluate, but stripped from "
-                              "journal_submission/ like raw_data/, and not citeable by the "
-                              "response letter) or on (the submission copy carries it and a "
-                              "letter may cite it)")
+                         help="show or record the LEGACY `submit_code` preference: the "
+                              "filename-prefix policy submits only file names starting with "
+                              "`submit`, so the analysis-code area (`code/`) is NEVER part of "
+                              "the submission -- it is revision content the stages revise and "
+                              "the judges evaluate, but it is stripped from "
+                              "journal_submission/ like raw_data/ and a response letter may "
+                              "not cite it; on and off are validated and recorded, and "
+                              "neither changes that rule")
     psc.add_argument("mode", nargs="?", default=None, choices=list(SUBMIT_CODE_MODES),
                      metavar="MODE",
                      help="on or off. Omit, or pass --show, to print the current policy")
@@ -1839,6 +1839,7 @@ def main() -> None:
     # `LAST_REFUSAL` is process-global; clear it so an embedded/repeated main()
     # cannot attribute an earlier command's refusal to this one.
     globals()["LAST_REFUSAL"] = None
+    globals()["LAST_VERDICT"] = None
     try:
         recovery_session = begin_recovery(args, bind=False)
     except Exception as exc:  # a recovery-start failure must not hide the command
@@ -1937,10 +1938,18 @@ def main() -> None:
     except _shared.ThresholdExceeded as exc:
         # emit() already persisted the diagnostic, its recovery record, and the
         # in-progress report; this is the deliberate threshold stop.
+        _threshold_msg = str(exc)
+        if recovery_session is None:
+            # A read-only command has no recovery session: nothing was written.
+            # Do not repeat the engine's "records were preserved" claim.
+            _threshold_msg = _threshold_msg.replace(
+                "The diagnostic and its recovery record were preserved before the stop;",
+                "This read-only command has no recovery session, so the diagnostic could "
+                "not be persisted;")
         print(
             "failure: %s\nA lower --fail-tier deliberately stops the run; the default "
-            "CRITICAL continues through every diagnostic. Recovery records were preserved."
-            % exc,
+            "CRITICAL continues through every diagnostic."
+            % _threshold_msg,
             file=sys.stderr,
         )
         recovery_status = "terminated"
@@ -1965,6 +1974,16 @@ def main() -> None:
                 # operator interrupt, not a diagnostic refusal.
                 recovery_status = "interrupted (operator)"
                 raise
+            verdict = globals().get("LAST_VERDICT") or {}
+            if verdict and int(verdict.get("code", code)) == code:
+                # The command FINISHED and wrote its outputs; this is a
+                # non-certified verdict (for example `decide` with no completed
+                # round), not a refusal (F67).
+                note_run_verdict(verdict.get("command") or str(getattr(args, "cmd", "command")),
+                                 code, message=verdict.get("message"),
+                                 outputs=verdict.get("outputs"))
+                recovery_status = "degraded"
+                raise
             refusal = globals().get("LAST_REFUSAL") or {}
             if not refusal and code == 3:
                 # Exit 3 is the run's own "incomplete round" verdict; the
@@ -1974,14 +1993,18 @@ def main() -> None:
                 raise
             try:
                 if refusal.get("message"):
-                    note_command_refusal(refusal["message"], code, fail_tier=args.fail_tier)
+                    # A refusal retains its own documented exit semantics (the
+                    # first sentence of the diagnostics policy); only a
+                    # diagnostic failure is threshold-controlled.
+                    note_command_refusal(refusal["message"], code)
                 elif code in (4, 5):
                     # Decide/redline/track verdicts: the command finished and
                     # wrote outputs, but the result is not certified.
                     note_run_verdict(str(getattr(args, "cmd", "command")), code)
                 else:
                     note_command_refusal(
-                        "the command stopped with exit status %s" % code, code
+                        "the command stopped with exit status %s" % code, code,
+                        fail_tier=getattr(args, "fail_tier", None)
                     )
             except _shared.ThresholdExceeded as threshold:
                 print(f"failure: {threshold}", file=sys.stderr)
@@ -2102,6 +2125,10 @@ def _trend_cell(value):
 def trend_rows(roots: list) -> tuple:
     """(per-round rows, per-run rows) for the trend tables, in chain order."""
     round_rows, run_rows = [], []
+
+    def _d(value):
+        return value if isinstance(value, dict) else {}
+
     for root in trend_order([str(r) for r in roots]):
         dj = trend_read_decision(root)
         if not dj:
@@ -2112,7 +2139,7 @@ def trend_rows(roots: list) -> tuple:
                              # None = the decision predates the certification block.
                              "certified": None})
             continue
-        src = (dj.get("config") or {}).get("source")
+        src = _d(dj.get("config")).get("source")
         rounds = dj.get("rounds") or []
         if not isinstance(rounds, list):
             # A structurally malformed decision must be a named gap, not an
@@ -2121,14 +2148,12 @@ def trend_rows(roots: list) -> tuple:
         for r in rounds:
             if not isinstance(r, dict):
                 continue
-            sel = r.get("selection") or {}
-            if not isinstance(sel, dict):
-                sel = {}
+            sel = _d(r.get("selection"))
             rep = sel.get("champion_rep") or sel.get("champion") or r.get("stored_champion")
-            st = (r.get("stats") or {}).get(rep) or {}
-            census = ((r.get("issue_census") or {}).get(rep) or {})
-            tiers = census.get("tiers") or {}
-            sevs = census.get("severities") or {}
+            st = _d(_d(r.get("stats")).get(rep))
+            census = _d(_d(r.get("issue_census")).get(rep))
+            tiers = _d(census.get("tiers"))
+            sevs = _d(census.get("severities"))
             row = {"run": root.name, "round": r.get("round"),
                    "champion": sel.get("champion") or r.get("stored_champion"),
                    "median": st.get("median"), "mean": st.get("mean"), "n": st.get("n"),
@@ -2144,14 +2169,14 @@ def trend_rows(roots: list) -> tuple:
             for sev in SEVERITIES:
                 row[sev] = (sevs.get(sev) or {}).get("total")
             round_rows.append(row)
-        fin = dj.get("final") or {}
-        fmt = fin.get("format") or {}
-        lengths = fin.get("lengths") or {}
+        fin = _d(dj.get("final"))
+        fmt = _d(fin.get("format"))
+        lengths = _d(fin.get("lengths"))
         last = rounds[-1] if rounds else {}
-        last_rep = ((last.get("selection") or {}).get("champion_rep")
-                    or (last.get("selection") or {}).get("champion")
+        last_rep = (_d(last.get("selection")).get("champion_rep")
+                    or _d(last.get("selection")).get("champion")
                     or last.get("stored_champion"))
-        last_stat = ((last.get("stats") or {}).get(last_rep) or {})
+        last_stat = _d(_d(last.get("stats")).get(last_rep))
         run_rows.append({
             "run": root.name, "rounds": len(rounds),
             "champion": fin.get("champion") or last.get("stored_champion"),
@@ -2163,7 +2188,7 @@ def trend_rows(roots: list) -> tuple:
             "generated": dj.get("generated"),
             # `-` for decisions written before the certification block existed:
             # the old files carry no explicit verdict, so do not imply one.
-            "certified": ((dj.get("certification") or {}).get("certified")
+            "certified": (_d(dj.get("certification")).get("certified")
                           if isinstance(dj.get("certification"), dict) else None)})
     return round_rows, run_rows
 
@@ -2235,6 +2260,15 @@ def cmd_trend(args) -> None:
     if not roots:
         roots = [getattr(args, "root", None) or DEFAULTS["root"]]
     roots = [str(Path(r).expanduser().resolve()) for r in roots]
+    if getattr(args, "strict_venue", False):
+        # `--strict-venue` is on the common parser; `trend` used to accept it
+        # and never read the configuration. Validate every existing root the
+        # same read-only way `status` does (a missing/unrecognised venue is a
+        # refusal under this flag), without creating any directory.
+        for r in roots:
+            p = Path(r)
+            if (p / "pipeline_config.json").is_file():
+                Ctx(p, strict_venue=True).load(read_only=True)
     missing = [r for r in roots if trend_read_decision(Path(r)) is None]
     for r in missing:
         print(f"[trend] note: {r} has no readable reports/decision.json "

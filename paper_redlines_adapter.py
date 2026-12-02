@@ -127,18 +127,33 @@ def try_engine_api(mod, base, revised, out):
                 cache = None
                 if use_tmp:
                     if tmp_cache is None:
-                        tmp_cache = tempfile.mkdtemp(prefix="paper-redlines-")
+                        try:
+                            tmp_cache = tempfile.mkdtemp(prefix="paper-redlines-")
+                        except OSError as exc:                      # noqa: BLE001
+                            # No usable temporary directory (read-only TMPDIR):
+                            # record the attempt and fall through to the
+                            # documented exit code, never a traceback.
+                            print("python_redlines.%s could not create a temporary "
+                                  "cache: %s" % (eng_name, exc), file=sys.stderr)
+                            continue
                     cache = tmp_cache
                 try:
                     data, _stdout, _stderr = (cls(cache) if cache else cls()).run_redline(
                         "paper-refine", base, revised)
+                except SystemExit as exc:
+                    # A backend that calls sys.exit() must not decide the
+                    # ADAPTER's exit status: `except Exception` does not catch
+                    # it, so the backend's code escaped with no message.
+                    print("python_redlines.%s exited via SystemExit(%s)"
+                          % (eng_name, exc.code), file=sys.stderr)
+                    continue
                 except Exception as exc:                            # noqa: BLE001
                     print("python_redlines.%s failed: %s" % (eng_name, exc), file=sys.stderr)
                     continue
                 if data:
-                    # `write_out` exits via fail()/SystemExit on a write error,
-                    # which `except Exception` does not catch; the finally keeps
-                    # the fallback cache from leaking on that path (F79).
+                    # `write_out` exits via fail()/SystemExit on a write error;
+                    # keep that outside the engine catch above so it still
+                    # aborts with the documented output-write code.
                     write_out(out, data)
                     if wrote(out):
                         print("python-redlines:%s.run_redline" % eng_name)

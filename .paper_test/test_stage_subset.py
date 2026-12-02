@@ -71,7 +71,10 @@ def make_root(tmp: Path) -> Path:
         encoding="utf-8")
     root = tmp / "root"
     proc = cli("setup", "--source", str(src), "--root", str(root), "--rounds", "1",
-               "--rewrites", "0", "--revises", "1", "--judges", "1")
+               "--rewrites", "0", "--revises", "1", "--judges", "1",
+               # The suite tests --only stage selection, not the post-revise chain;
+               # disable the chain so `--only judge` is not blocked by F101.
+               "--no-revision-audit")
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
     return root
 

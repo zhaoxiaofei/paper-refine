@@ -300,13 +300,18 @@ def test_modes_and_prompts():
     marker.write_text("something else\n")
     check("F48 a foreign _setup_in_progress does not authorise deletion",
           pp._interrupted_setup_marker(d, marker) is False)
+    # A bare marker (even with the old public payload) is not enough now: a
+    # random owner record must match it (F48).
     marker.write_text("setup started 2026-12-01T00:00:00Z\n")
     (d / "pipeline_config.json").write_text("{}")
+    check("F48 a marker without its owner record does not authorise deletion",
+          pp._interrupted_setup_marker(d, marker) is False)
+    pp._write_setup_marker(d, marker)
     check("F48 the real interrupted-setup shape is recognised",
           pp._interrupted_setup_marker(d, marker) is True)
     d2 = scratch("fb_f48b_")
     m2 = d2 / "_setup_in_progress"
-    m2.write_text("setup started 2026-12-01T00:00:00Z\n")
+    pp._write_setup_marker(d2, m2)
     (d2 / "reports").mkdir()
     check("F48 an interruption before the config write is still recognised",
           pp._interrupted_setup_marker(d2, m2) is True)

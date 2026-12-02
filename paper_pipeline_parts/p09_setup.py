@@ -23,9 +23,14 @@ def _freeze_runtime_bundle(src: Path, root: Path) -> list:
         copied = copy_asset_dirs(src, root)
         for name in PIPELINE_MODULE_FILES:
             _safe_restore_copy(src / name, root / name, root)
-    except OSError as exc:
+    except (OSError, RuntimeError) as exc:
+        # `copy_asset_dirs` refuses a symlinked maintained-asset tree with a
+        # RuntimeError (a predictable configuration error, not an I/O error):
+        # catching only OSError sent it to main's UNEXPECTED_EXCEPTION path and
+        # printed a traceback instead of this named setup refusal.
         die(f"cannot freeze the runtime into {root}: {exc}. "
-            "Re-run setup with the same arguments after resolving the copy error.")
+            "Re-run setup with the same arguments after resolving the source tree "
+            "or the copy error.")
     return copied
 
 
@@ -41,19 +46,47 @@ def _setup_round_arg(args, key: str):
     return DEFAULTS[key] if raw is None else raw
 
 
+#: The random per-root owner token a live setup writes beside its marker.
+SETUP_OWNER = "_setup_owner"
+
+
+def _write_setup_marker(root: Path, marker: Path) -> None:
+    """Write the interrupted-setup marker with a fresh random owner token."""
+    token = secrets.token_hex(16)
+    owner = Path(root) / SETUP_OWNER
+    try:
+        owner.write_text(token + "\n", encoding="utf-8")
+        marker.write_text(f"setup started {utcnow()} token {token}\n", encoding="utf-8")
+    except OSError:
+        # Do not leave a half marker that makes the root look non-empty while
+        # failing the ownership check on the next setup.
+        try:
+            owner.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
 def _interrupted_setup_marker(root: Path, marker: Path) -> bool:
     """True only for a root THIS pipeline's interrupted setup left behind.
 
     A bare file named `_setup_in_progress` used to authorise `rmtree_force` of
     any non-empty directory without state.json (F48). Require the exact payload
-    setup writes AND a partial-root shape setup creates (`runs/`, `reports/`,
-    `non_revised/` or `pipeline_config.json`).
+    setup writes (including the random owner token), the matching owner file
+    setup writes beside it, AND a partial-root shape setup creates (`runs/`,
+    `reports/`, `non_revised/` or `pipeline_config.json`). A stale/copied marker
+    no longer authorises deletion; only a real interrupted setup (marker plus
+    its own random owner record) does.
     """
     try:
         text = read_text_bounded(marker)
+        owner = read_text_bounded(Path(root) / SETUP_OWNER)
     except OSError:
         return False
-    if text is None or not re.match(r"^setup started \S+", text.strip()):
+    if text is None or owner is None:
+        return False
+    match = re.match(r"^setup started .*? token ([0-9a-f]{32})\s*$", text.strip())
+    if not match or not hmac.compare_digest(match.group(1), owner.strip()):
         return False
     root = Path(root)
     return ((root / "pipeline_config.json").is_file()
@@ -104,10 +137,11 @@ def cmd_setup(args) -> None:
         if pf.is_symlink():
             die(f"--venue-profile {venue_profile_file!r} is a symlink; pass the real file "
                 f"so the bytes validated here are the bytes installed", code=2)
-        try:
-            _pdata = json.loads(pf.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            die(f"--venue-profile {venue_profile_file!r} is not readable JSON: {e}", code=2)
+        _pdata = read_json(pf, revive=False)
+        if not isinstance(_pdata, (dict, list)):
+            die(f"--venue-profile {venue_profile_file!r} is not readable JSON within the "
+                f"byte budget (a BOM is accepted; an oversized/unreadable file is not)",
+                code=2)
         try:
             venue_profile = VenueProfile(_pdata, origin="profile file", path=pf)
         except VenueProfileError as e:
@@ -765,7 +799,7 @@ def cmd_setup(args) -> None:
 
     try:
         root.mkdir(parents=True, exist_ok=True)
-        marker.write_text(f"setup started {utcnow()}\n", encoding="utf-8")
+        _write_setup_marker(root, marker)
     except OSError as e:
         # The same unusable-root class the FILE check above refuses: a --root
         # whose PARENT is a file (`--root typo.txt/new`) reached mkdir and died
@@ -1217,6 +1251,7 @@ def cmd_setup(args) -> None:
     # must refuse to touch it (the interrupted-setup branch above keys on this).
     try:
         marker.unlink()
+        (root / SETUP_OWNER).unlink(missing_ok=True)
     except OSError as e:
         # Swallowing this left a marker on a COMPLETE root with nothing telling
         # the operator; the next setup's recovery branch keys on it (F183).
@@ -1291,7 +1326,7 @@ def cmd_setup(args) -> None:
         print(f"[setup] pipeline:               concerns -> revision -> "
               f"{'response -> ' if revision_mode in (JOURNAL_MODE_MAJOR, JOURNAL_MODE_MINOR) else ''}"
               f"{JOURNAL_SUBMISSION_DIR}/ (raw_data/ and README*.md/.txt never submitted; "
-              f"{'code/ submitted' if str(getattr(args, 'submit_code', DEFAULT_SUBMIT_CODE)) == 'on' else 'code/ never submitted'})")
+              f"code/ never submitted: `submit_code` is a legacy preference with no effect)")
         _jm_skip = True
     else:
         _jm_skip = False
@@ -1688,10 +1723,10 @@ def cmd_set_venue(args) -> None:
                 f"can change between validation and installation", code=2)
         if not _pf.is_file():
             die(f"--profile {profile_file!r} is not a readable file", code=2)
-        try:
-            _pdata = json.loads(_pf.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            die(f"--profile {profile_file!r} is not readable JSON: {e}", code=2)
+        _pdata = read_json(_pf, revive=False)
+        if not isinstance(_pdata, (dict, list)):
+            die(f"--profile {profile_file!r} is not readable JSON within the byte budget "
+                f"(a BOM is accepted; an oversized/unreadable file is not)", code=2)
         profile_payload, profile_source = _pdata, _pf
         try:
             _prof = VenueProfile(_pdata, origin="profile file", path=_pf)
@@ -3339,9 +3374,12 @@ def cmd_add_venue(args) -> None:
     final_profile = sb / _art_root / f"{vid}{VENUE_PROFILE_SUFFIX}"
     if not final_profile.is_file():
         die("add-venue: audited staged store has no profile; nothing was published")
+    _final_data = read_json(final_profile, revive=False)
+    if not isinstance(_final_data, (dict, list)):
+        die("add-venue: repaired profile is not a readable JSON file within the byte "
+            "budget; nothing was published")
     try:
-        VenueProfile(json.loads(final_profile.read_text(encoding="utf-8")),
-                     origin="add-venue audited", path=final_profile)
+        VenueProfile(_final_data, origin="add-venue audited", path=final_profile)
     except (OSError, ValueError, VenueProfileError) as exc:
         die("add-venue: repaired profile is invalid; nothing was published: " + str(exc))
     pub = publish_add_venue_staging(sb, dest, vid)
@@ -4161,11 +4199,12 @@ def cmd_set_revision_mode(args) -> None:
             ctx.cfg["audit"] = str(saved.get("audit") or DEFAULT_AUDIT)
             forced.append(f"audit={ctx.cfg['audit']} (restored)")
             ctx.cfg["revision_audit"] = str(saved.get("revision_audit") or "on").lower()
-            # Restore the key the chain reader uses; a saved record from before
-            # the key pair carries only the legacy spelling.
+            # Restore ONLY the key the chain reader uses. The legacy
+            # `revision_audit` spelling is documented as ignored; falling back
+            # to it let a pre-key restore record resurrect an opt-out and
+            # disable the mandatory chain.
             ctx.cfg["revision_audit_chain"] = str(
-                saved.get("revision_audit_chain") or saved.get("revision_audit")
-                or "on").lower()
+                saved.get("revision_audit_chain") or "on").lower()
             forced.append(f"revision_audit_chain={ctx.cfg['revision_audit_chain']} "
                           f"(restored)")
             _saved_cold = saved.get("cold_start_review", COLD_START_REVIEW_DEFAULT)
@@ -4431,7 +4470,10 @@ def _invocation_may_exit_zero(ctx: Ctx, rounds=None) -> bool:
     tolerated, hard = _invocation_failure_state(ctx, rounds)
     if hard:
         return False
-    return bool(tolerated) or tolerate_fail_of(ctx)
+    # An empty/incomplete invocation exits 0 only when a TOLERATED_FAIL trial
+    # was actually recorded; `--tolerate-fail` alone is a policy, not a trial,
+    # and must not convert an empty selection into a false "already complete".
+    return bool(tolerated)
 
 
 def _tolerated_invocation_note(ctx: Ctx, rounds=None) -> str:
@@ -5063,7 +5105,13 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
                 if paused:
                     print("[run] manual mode: prompts printed above; nothing was executed by the "
                           "orchestrator. Re-run `run --manual` after your agents finish.")
-                    return
+                    # No round completed: exit 3 (the documented "round
+                    # incomplete" status), not 0. A manual pause is a resumable
+                    # interruption; the general branch below does the same.
+                    record_incomplete_round(
+                        ctx, [1], detail="manual mode paused before any session ran; the "
+                                         "round is incomplete and resumable")
+                    sys.exit(3)
                 ctx.round_rec(1)["status"] = "pending"
                 ctx.save_state()
                 keep_failed_sandboxes(ctx, manual=manual)
@@ -5154,7 +5202,12 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
             if paused:
                 print("[run] manual mode: prompts printed above; nothing was executed by the "
                       "orchestrator. Re-run `run --manual` after your agents finish.")
-                return
+                # No round completed: exit 3 (the documented "round incomplete"
+                # status), not 0. A manual pause is a resumable interruption.
+                record_incomplete_round(
+                    ctx, [r], detail="manual mode paused before any session ran; the round "
+                                     "is incomplete and resumable")
+                sys.exit(3)
             # Honest state: the round is waiting again, not "active".
             ctx.round_rec(r)["status"] = "pending"
             ctx.save_state()
@@ -5294,8 +5347,17 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
             if _invocation_may_exit_zero(ctx, covered_pending):
                 print(f"[run] {TOLERATED_FAIL_STATUS}: the empty selection is an "
                       f"incomplete invocation, not a hard FAIL (exit 0).")
-            else:
-                sys.exit(3)
+                # Never fall through to "already complete": the round is still
+                # pending, and that message contradicted the summary.
+                return
+            # The CLI's exit-3 path assumes the incomplete-round event was
+            # recorded where the verdict was produced; this bare exit recorded
+            # nothing and the recovery section said "failed" with no events.
+            record_incomplete_round(
+                ctx, covered_pending,
+                detail=f"--only {getattr(args, 'only', None)!r} selected no session "
+                       f"in the round(s) that still need work")
+            sys.exit(3)
         print(f"[run] --only {getattr(args, 'only', None)!r}: round(s) "
               f"{', '.join(str(r) for r in selected) or '(none)'} of {R} are already complete -- "
               f"nothing to do in this invocation")

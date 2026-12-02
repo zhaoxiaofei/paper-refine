@@ -569,7 +569,7 @@ def test_oversized_agent_json_is_refused():
         rid = nb.rid_for_fresh(1, "a2")
         rec = ctx.register(rid, "revise", 1, f"runs/{rid}", produces="a2")
         write(ctx.sandbox_of(rec) / "revised" / "findings.json",
-              json.dumps({"findings": [{"id": "F-001", "note": "x" * 200}]}))
+              json.dumps({"findings": [{"id": "F-001", "note": "checked the staged file" * 200}]}))
         probs = nb.structured_output_problems(ctx, rec)
         check("F the structured-output check names the size limit",
               any("MiB agent-output limit" in x for x in probs), str(probs)[:160])

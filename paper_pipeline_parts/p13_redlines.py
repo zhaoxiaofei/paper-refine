@@ -1347,8 +1347,35 @@ def redline_markup_weight(docx: Path) -> dict:
         walk(root, False)
         return total
 
-    return {"ins": marked_words(base_root, "ins", "t"),
-            "del": marked_words(base_root, "del", "delText")}
+    ins = marked_words(base_root, "ins", "t") + marked_words(base_root, "moveTo", "t")
+    dele = (marked_words(base_root, "del", "delText")
+            + marked_words(base_root, "moveFrom", "delText"))
+
+    def words_in(el) -> int:
+        return len("".join(t.text or "" for t in el.iter()
+                           if t.tag in (_w("t"), _w("delText"))).split())
+
+    # Row- and cell-level tracked changes carry their mark on the PROPERTIES
+    # element (`w:trPr/w:ins`, `w:tcPr/w:cellIns|cellDel`), not on a run, so the
+    # run-only counter weighed a valid row insertion/deletion/move as 0 and the
+    # fidelity gate rejected the Word redline.
+    for tr in base_root.iter(_w("tr")):
+        trpr = tr.find(_w("trPr"))
+        if trpr is None:
+            continue
+        if trpr.find(_w("ins")) is not None:
+            ins += words_in(tr)
+        if trpr.find(_w("del")) is not None:
+            dele += words_in(tr)
+    for tc in base_root.iter(_w("tc")):
+        tcpr = tc.find(_w("tcPr"))
+        if tcpr is None:
+            continue
+        if tcpr.find(_w("cellIns")) is not None:
+            ins += words_in(tc)
+        if tcpr.find(_w("cellDel")) is not None:
+            dele += words_in(tc)
+    return {"ins": ins, "del": dele}
 
 
 def redline_minimal_weight(base: Path, revised: Path) -> dict:
@@ -2067,6 +2094,24 @@ def run_redlines(ctx: Ctx, rounds=None, versions=None, tool: str = "auto",
     _prev_versions = [v for v in
                       ((_prev.get("versions") if isinstance(_prev, dict) else None) or [])
                       if isinstance(v, dict)]
+
+    def _coerce_round(value):
+        try:
+            return int(value or 0)
+        except (TypeError, ValueError):
+            return None
+
+    # A stored row with a non-numeric `round` is malformed, not a reason to
+    # abort the whole redline pass: drop it as stale (and normalize a numeric
+    # string so the accumulation key matches the current int round).
+    _clean_prev = []
+    for v in _prev_versions:
+        round_no = _coerce_round(v.get("round"))
+        if round_no is None:
+            continue
+        v = dict(v, round=round_no, version=str(v.get("version") or ""))
+        _clean_prev.append(v)
+    _prev_versions = _clean_prev
     _prev_map = {(v.get("round"), v.get("version")): v for v in _prev_versions}
     # A "not materialized" placeholder must not REPLACE a stored entry whose
     # comparisons were really produced (a temporarily absent source dir).

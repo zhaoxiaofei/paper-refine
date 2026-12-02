@@ -334,6 +334,23 @@ def _name_matches(cell: str, names) -> bool:
     return False
 
 
+def _coverage_name_matches(cell, staged_name) -> bool:
+    """A coverage cell must name THIS staged file, not just a shared basename.
+
+    The staged name is `<area>__<file>`; a ledger may cite the flattened name,
+    the corpus label (`<area>/<file>`) or the bare basename. An unrelated path
+    ending in the same basename (`area/other/editor.txt`) is not a match.
+    """
+    low = str(cell or "").strip().lower().replace("\\", "/")
+    name = str(staged_name or "").strip().lower()
+    if not low or not name:
+        return False
+    variants = {name, name.replace("__", "/"), name.rsplit("/", 1)[-1]}
+    if "__" in name:
+        variants.add(name.rsplit("__", 1)[-1])
+    return low in variants
+
+
 def _coverage_problems(rows, required_files, rel: str) -> list:
     """Every staged human feedback file needs its own examined row."""
     errs = []
@@ -342,21 +359,37 @@ def _coverage_problems(rows, required_files, rel: str) -> list:
         return [f"{rel}: the audit carries no coverage rows; one row per human "
                 f"feedback file is required"]
     for name in required_files:
-        if not any(_name_matches(r.get("file") or r.get("area") or "", [name])
-                   for r in coverage):
+        hits = [r for r in coverage
+                if _coverage_name_matches(r.get("file") or r.get("area") or "", name)]
+        if not hits:
             errs.append(f"{rel}: no coverage row names the staged human feedback file "
                         f"{name!r}")
+        elif len(hits) > 1:
+            errs.append(f"{rel}: {len(hits)} coverage rows name the same staged file "
+                        f"{name!r}; cite each file once")
+    for r in coverage if required_files else []:
+        cell = r.get("file") or r.get("area") or ""
+        matched = [n for n in required_files if _coverage_name_matches(cell, n)]
+        if len(matched) > 1:
+            errs.append(f"{rel}: coverage row {str(cell)!r} matches "
+                        f"{len(matched)} staged files "
+                        f"({', '.join(sorted(matched))}); cite the full staged name")
+        elif not matched:
+            errs.append(f"{rel}: coverage row {str(cell)!r} does not name a staged "
+                        f"human feedback file")
     for r in coverage:
         examined = r.get("examined")
         if isinstance(examined, str) and examined.strip().isdigit():
             examined = int(examined.strip())
         # `bool` is a subclass of `int`: `examined: true/false` used to pass as
         # 1/0 and certify a malformed coverage row (F094).
-        if isinstance(examined, bool) or not isinstance(examined, int) or examined < 0:
-            errs.append(f"{rel}: a coverage row's `examined` must be a non-negative "
-                        f"integer (got {r.get('examined')!r})")
-        if not str(r.get("note") or "").strip():
-            errs.append(f"{rel}: a coverage row carries no `note` (say what was checked)")
+        if isinstance(examined, bool) or not isinstance(examined, int) or examined < 1:
+            errs.append(f"{rel}: a coverage row's `examined` must be a positive "
+                        f"integer (got {r.get('examined')!r}); a file the audit claims to "
+                        f"cover was examined at least once")
+        if not _defect_basis_ok(r.get("note")):
+            errs.append(f"{rel}: a coverage row carries no usable `note` (say what was "
+                        f"checked, not `x`)")
     return errs
 
 
@@ -566,9 +599,15 @@ def materialize_concern_audit(ctx: Ctx, r: int) -> dict:
     return rec
 
 
-def _concern_location_ids(rows) -> set:
-    """Ids whose to-fix/already-addressed location names the evidence copy."""
+def _concern_location_ids(rows, sb: Path = None) -> set:
+    """Ids whose to-fix/already-addressed location is not a file in `base/`."""
     out = set()
+    base = None
+    if sb is not None:
+        try:
+            base = (Path(sb) / "base").resolve()
+        except (OSError, RuntimeError):
+            base = None
     for row in (rows or []):
         if not isinstance(row, dict):
             continue
@@ -578,14 +617,34 @@ def _concern_location_ids(rows) -> set:
         loc = str(row.get("manuscript_location") or "")
         if re.search(r"(?i)(?:^|/)original_submission/", loc):
             out.add(str(row.get("id") or ""))
+            continue
+        if base is None or not base.is_dir() or not loc.strip():
+            continue
+        # Strip a `:line`/`:start-end` suffix, then require a path-like token
+        # that resolves to a REGULAR file inside this sandbox's base/. A prose
+        # location ("Table 1", "Methods P3") is not a path and is not checked.
+        raw = re.sub(r":\d+(?:-\d+)?\s*$", "", loc.strip()).strip()
+        if raw.startswith("base/"):
+            raw = raw[5:]
+        if not raw or "://" in raw or not re.search(r"[./\\]", raw):
+            continue
+        try:
+            target = (base / raw).resolve()
+            target.relative_to(base)
+        except (OSError, RuntimeError, ValueError):
+            out.add(str(row.get("id") or ""))
+            continue
+        if not target.is_file():
+            out.add(str(row.get("id") or ""))
     return out
 
 
-def _concern_location_problems(rows) -> list:
+def _concern_location_problems(rows, sb: Path = None) -> list:
     """A to-fix/already-addressed location must live in the CURRENT base."""
-    return [f"concern {cid!r}: a to-fix/already-addressed location names "
-            f"feedback/original_submission/ (evidence, not the current base/)"
-            for cid in sorted(_concern_location_ids(rows))]
+    return [f"concern {cid!r}: a to-fix/already-addressed location does not resolve to "
+            f"a regular file inside the current base/ (it names evidence such as "
+            f"feedback/original_submission/, escapes base/, or does not exist)"
+            for cid in sorted(_concern_location_ids(rows, sb))]
 
 
 def concern_audit_artifact_problems(audit, concern_ids, sb: Path) -> list:
@@ -619,9 +678,9 @@ def concern_audit_artifact_problems(audit, concern_ids, sb: Path) -> list:
             continue
         if not _audit_reason_ok(row.get("reason")):
             errs.append(f"concern {cid}: `reason` is empty/filler; name the evidence checked")
-        if not str(row.get("evidence") or "").strip():
-            errs.append(f"concern {cid}: `evidence` is empty (a location, verbatim quote or "
-                        f"re-runnable check)")
+        if not _defect_basis_ok(row.get("evidence")):
+            errs.append(f"concern {cid}: `evidence` is empty or a rubber stamp; name a "
+                        f"location, verbatim quote or re-runnable check")
         defects = [d for d in (row.get("defects") or []) if isinstance(d, dict)]
         _types = {str(d.get("type") or "").strip() for d in defects}
         if verdict == "dropped":
@@ -673,7 +732,7 @@ def postcheck_concern_audit(ctx: Ctx, rec: dict):
         if isinstance(audit, dict):
             _by_id = _rows_by_id(data.get("concerns"))
             _unverified = set(data.get("unverified_authors") or [])
-            _bad_loc = _concern_location_ids(data.get("concerns"))
+            _bad_loc = _concern_location_ids(data.get("concerns"), sb)
             for _r in (audit.get("rows") or []):
                 if not isinstance(_r, dict):
                     continue
@@ -1082,7 +1141,7 @@ def postcheck_concern_repair(ctx: Ctx, rec: dict):
     # The repaired ledger and finding list must satisfy the SAME contract as the
     # generated ones; the repair cannot loosen it.
     data = journal_ledger_problems(ctx, sb, errs, warns, require_seed=True)
-    errs.extend(_concern_location_problems(data.get("concerns")))
+    errs.extend(_concern_location_problems(data.get("concerns"), sb))
     for _row in (data.get("concerns") or []):
         if isinstance(_row, dict) and not str(_row.get("author") or "").strip():
             errs.append(f"concern {_row.get('id')!r}: the repaired ledger still has an empty "
@@ -1319,7 +1378,11 @@ def response_planned_change_paths(letter: str) -> dict:
     path) passed untouched (F009).
     """
     out = {}
-    for part in re.split(r"(?m)^##\s+", letter or "")[1:]:
+    # The sibling response parsers all mask fenced code first; splitting the raw
+    # letter let a `## R1-1` + `**Planned changes:**` inside a sample satisfy the
+    # draft gate for a block that carries no real plan.
+    masked = _markdown_outside_fences(letter)
+    for part in re.split(r"(?m)^##\s+", masked)[1:]:
         m = re.match(r"([A-Za-z0-9_.\-]+)", part)
         if not m:
             continue
@@ -1598,8 +1661,9 @@ def response_audit_artifact_problems(audit, concern_ids, sb: Path) -> list:
             continue
         if not _audit_reason_ok(row.get("reason")):
             errs.append(f"response {cid}: `reason` is empty/filler")
-        if not str(row.get("evidence") or "").strip():
-            errs.append(f"response {cid}: `evidence` is empty")
+        if not _defect_basis_ok(row.get("evidence")):
+            errs.append(f"response {cid}: `evidence` is empty or a rubber stamp; name a "
+                        f"location, verbatim quote or re-runnable check")
         defects = [d for d in (row.get("defects") or []) if isinstance(d, dict)]
         if verdict == "confirmed" and defects:
             errs.append(f"response {cid}: verdict 'confirmed' must carry no defects")
@@ -1941,7 +2005,10 @@ def _response_letter_parts(letter: str):
     boundaries = []
     fence = None
     for lm in re.finditer(r"(?m)^.*$", text):
-        line = lm.group(0)
+        # `.` matches the `\r` of a CRLF file, and `$` only asserts before the
+        # `\n`; without stripping it a closing fence `"```\r"` never matched and
+        # the fence stayed open, folding every later block into this one.
+        line = lm.group(0).rstrip("\r")
         m = re.match(r"[ \t]*(`{3,}|~{3,})", line)
         if fence is None:
             if m:
@@ -2280,19 +2347,15 @@ def response_local_problems(sb: Path, target: Path = None,
     The ctx-free rules below are SHARED with the postcheck (F057): a
     status:'addressed' row that cites no change, or a change into code/, an
     evidence area, bookkeeping or a README, used to pass the pre-flight and then
-    fail the postcheck. `submit_code` defaults to the recorded pipeline setting
-    read from the root beside `runs/` (the documented legacy default is off).
+    fail the postcheck. `code/` is NEVER submission content (the filename-prefix
+    policy is the one rule; see `submit_code_of`), so a legacy `submit_code`
+    argument cannot make a code citation pass.
     """
     errs = []
-    if submit_code is None:
-        try:
-            _root = sb.parent.parent if sb.parent.name == "runs" else sb.parent
-            _cfg = read_json(_root / "pipeline_config.json", revive=False,
-                             lenient=True)
-            submit_code = submit_code_value((_cfg or {}).get("submit_code"),
-                                            strict=False)
-        except Exception:                                            # noqa: BLE001
-            submit_code = False
+    # A recorded `submit_code` is a legacy preference with no effect (it is not
+    # accepted, not parsed, and cannot ship `code/`); the argument remains only
+    # so an older caller does not fail on the third positional.
+    del submit_code
     md = sb / JOURNAL_RESPONSE_MD_REL
     letter = ""
     if not md.is_file():
@@ -2316,6 +2379,13 @@ def response_local_problems(sb: Path, target: Path = None,
         errs.append(f"{JOURNAL_RESPONSE_MAP_REL} `rows` is not a list of rows")
         return errs
     rows = [x for x in (data.get("rows") or []) if isinstance(x, dict)]
+    if not rows:
+        # The authoritative postcheck already rejects a map that covers 0
+        # concerns ("covers 0 concern(s)"); the pre-flight accepted it and told
+        # the session its paperwork was ready.
+        errs.append(f"{JOURNAL_RESPONSE_MAP_REL} carries no rows: one row per concern is "
+                    f"required")
+        return errs
     target = Path(target) if target is not None else sb / "target"
     try:
         _decl = declared_submission_set(target)
@@ -2329,6 +2399,12 @@ def response_local_problems(sb: Path, target: Path = None,
         cid = str(row.get("id") or "")
         status = str(row.get("status") or "").strip()
         response = str(row.get("response") or "").strip()
+        if not cid:
+            # Every per-row check below is guarded by `if cid`, so an id-less
+            # row used to pass silently while covering no concern.
+            errs.append(f"{JOURNAL_RESPONSE_MAP_REL} carries a row with no `id`: every row "
+                        f"must name its concern")
+            continue
         if status not in ("addressed", "partially-addressed", "already-addressed", "planned",
                           "not-applicable"):
             errs.append(f"response row {cid!r}: status {status!r} is not one of addressed/"
@@ -2379,7 +2455,7 @@ def response_local_problems(sb: Path, target: Path = None,
                             f"`edit` or `remove`")
             if not f:
                 errs.append(f"response row {cid!r}: a change entry names no file")
-            elif not submit_code and is_code_rel(f):
+            elif is_code_rel(f):
                 errs.append(f"response row {cid!r}: change file {f!r} points into {CODE_DIR}/, "
                             f"which is never submitted: cite a submission document, or describe "
                             f"the code change in the response text instead")
@@ -2407,7 +2483,7 @@ def response_local_problems(sb: Path, target: Path = None,
                 errs.append(f"response row {cid!r}: change file {f!r} is not in the package's "
                             f"DECLARED submitted set")
         for f in new_data:
-            if not submit_code and is_code_rel(f):
+            if is_code_rel(f):
                 errs.append(f"response row {cid!r}: new-data file {f!r} points into "
                             f"{CODE_DIR}/, which is never submitted: cite a submission "
                             f"document")

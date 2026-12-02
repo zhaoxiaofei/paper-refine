@@ -291,6 +291,10 @@ def test_field_of_one_round_completes():
 
     np.run_round_runs = fake_run_round_runs
     np.run_redlines = lambda *a, **k: {"versions": []}
+    # This case is about a ONE-MEMBER field, not the post-revise chain: the
+    # faked scheduler registers no chain records, so disable the chain gate
+    # that (correctly) blocks judging a revision that still owes it (F101).
+    ctx.cfg["revision_audit_chain"] = "off"
     outcome, crashed = "", False
     try:
         ok, _paused = np.drive_round(ctx, r, cmd=["true"], timeout=0, jobs=1, retries=0,
