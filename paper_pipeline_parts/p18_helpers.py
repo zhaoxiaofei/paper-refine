@@ -2413,6 +2413,25 @@ def copy_into(src: Path, dst: Path, exclude_top=(), skip_aux: bool = False,
     # per file would break creating a later subdirectory, and leaving it
     # widened silently turns a read-only evidence/output directory writable.
     _dst_mode = stat.S_IMODE(dst.lstat().st_mode)
+    # `_copy2_over_readonly` widens the destination parent to let `copy2`
+    # overwrite a 0444 file, and `copytree` then re-applies the SOURCE
+    # directory mode; a retried materialization over an already-read-only
+    # sandbox left `raw-data/` writable (0555 -> 0755). Snapshot every existing
+    # destination directory and restore it after the whole copy.
+    _dst_dir_modes = {}
+    try:
+        for _dp, _dn, _fn in os.walk(dst, followlinks=False):
+            try:
+                _mode = stat.S_IMODE(os.lstat(_dp).st_mode)
+            except OSError:
+                continue
+            # Only a READ-ONLY destination mode is a contract to preserve. A
+            # writable destination still takes the SOURCE mode, so a damaged
+            # sandbox rebuild heals its evidence modes from the pristine copy.
+            if not _mode & 0o200:
+                _dst_dir_modes[Path(_dp)] = _mode
+    except OSError:
+        pass
     skipped = []
     skipped_special = []
     # A symlinked SOURCE ROOT was followed even though every entry inside it is
@@ -2498,7 +2517,16 @@ def copy_into(src: Path, dst: Path, exclude_top=(), skip_aux: bool = False,
                 # than silently dropping it from the corpus (F135).
                 skipped_special.append(str(entry))
     finally:
-        # Restore the destination's original mode (see `_dst_mode` above).
+        # Restore the destination's original mode (see `_dst_mode` above), then
+        # every directory the copy widened or restamped (F53). Deepest first so
+        # a parent restored to 0555 never blocks a child's chmod.
+        for _d, _m in sorted(_dst_dir_modes.items(),
+                             key=lambda kv: len(kv[0].parts), reverse=True):
+            try:
+                if not _d.is_symlink():
+                    os.chmod(_d, _m)
+            except OSError:
+                pass
         try:
             if not dst.is_symlink():
                 os.chmod(dst, _dst_mode)

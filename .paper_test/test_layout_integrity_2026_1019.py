@@ -180,8 +180,8 @@ def test_validation_targets_skip_scratch(tmp_path):
 def test_templated_disposition_is_boilerplate():
     rows = [{"rule": "FMT-T9c", "tier": "finding",
              "location": f"p{i}",
-             "disposition": f"outside the submitted prose - the row is inside a bibliography "
-                            f"abstract/quoted field ('token {i}'), not the authors' text"}
+             "disposition": f"outside the submitted prose - the row is inside a quoted "
+                            f"example ('token {i}'), not the authors' text"}
             for i in range(30)]
     problems = pp.disposition_artifact_problems(rows)
     assert any("TEMPLATE" in p for p in problems), problems

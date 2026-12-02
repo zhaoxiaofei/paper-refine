@@ -7891,6 +7891,13 @@ def cmd_lookup(args) -> int:
     if not queries:
         print("ERROR: give at least one query (positional or --q)", file=sys.stderr)
         return 2
+    if args.json:
+        # The only --json handler that wrote without the shared guard: a
+        # symlinked parent redirected the report outside the package (F27).
+        problem = _output_path_problem(Path(args.json), [])
+        if problem:
+            log(f"error: refusing to write --json: {problem}")
+            return 2
     results = [lookup_kind(args.kind, q, timeout=args.timeout) for q in queries]
     if args.json:
         write_json(args.json, results)

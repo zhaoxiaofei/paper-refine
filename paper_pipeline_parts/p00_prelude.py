@@ -582,6 +582,13 @@ PIPELINE_VENUE_ASSET_DIRS = ("venue_profiles",)
 # sweeps.md and the guided-review/revise prompt assets), so a root freezes them; a
 # trimmed checkout may omit the prompt assets but needs the shared word rules.
 PIPELINE_SKILL_ASSET_DIRS = ("paper-skills",)
+# Development material that lives in the maintained skills checkout but is NOT
+# a runtime asset. `README.md`/`CHANGELOG.md` describe the seeded-defect
+# benchmark and `tests/` carries its probes; freezing them into the root put
+# them in the agent's read-only /skills mount and disclosed the evaluation
+# (F02). The review/revise skill files, references, scripts and prompts still
+# ship.
+PIPELINE_SKILL_DEV_NAMES = ("README.md", "CHANGELOG.md", "tests")
 # The stage prompt's SELF-CHECK pre-flight runs the driver itself.  A jailed
 # harness can hide both the run root and the origin snapshot, so every stage
 # sandbox carries its own copy of the frozen driver and its ordered parts, at

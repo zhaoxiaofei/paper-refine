@@ -221,6 +221,10 @@ def test_publish_carries_open_items():
     winner = root / "round1_winner"
     make_docx(winner / "neo-13-2-mainText-c67dfab.docx", ["Title", "Body text."])
     write(winner / "README.md", "author notes\n")
+    # Readiness now always applies the filename-prefix policy (F38): a package
+    # with no submit* file is reported EMPTY (SUB-0) before the open-item rows
+    # this fixture exercises, so carry the submitted file a real package has.
+    write(winner / "submit-main.md", "manuscript\n")
     final = {"stored": {"winner_dir": "round1_winner", "champion": "a2", "round": 1,
                         "pin_id": "r1_a2"},
              "pin": {"id": "r1_a2"}}

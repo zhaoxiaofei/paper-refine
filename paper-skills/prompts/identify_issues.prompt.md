@@ -897,9 +897,6 @@ value). Otherwise keep it byte-identical and write the suggested value in the
 high-priority manual TODO; a pure add for new content is not a correction. The
 orchestrator fails an unverified replacement/shortening/renumbering.
 
-Validation: iteration-1 instances X-001 (cover-letter title mismatch — caught
-only by the discovery probe) and F-035 (email mismatch + example.edu domain).
-
 ## M15 — Numeric-total reconciliation sweep (validated: iteration-1)
 
 **Purpose:** prose totals must reconcile with table sums; cohort sizes must
@@ -926,10 +923,6 @@ sum | table | agrees?
 - n = statement conflicts with cohort size stated elsewhere or with table row
   count
 - sample/patient counts differ across abstract/results/legends/SI
-
-Validation: iteration-1 instances F-027 (n = 15 vs 12-patient cohort),
-F-028 (71,402 total vs table sum 72,982), F-034 (S11 = XXX placeholder cell) —
-all caught only by manual audit before this sweep existed.
 
 ## M16 — Abstract traceability sweep (validated: iteration-1)
 
@@ -958,9 +951,6 @@ occurrences elsewhere / supporting statement | traceable?
 - abstract headline claim whose scope or strength is narrower/stronger in the
   abstract than in the supporting statement it recurs in
 
-Validation: iteration-1 instance F-029 (p = 0.021 appearing only in the
-abstract).
-
 ## M17 — Anomaly-token sweep (validated: iteration-1)
 
 **Purpose:** present-but-unexpected tokens that no value-consistency check can
@@ -982,9 +972,6 @@ disposition
 - "not shown" statement without SI pointer or justification
 - species name appearing where the study design does not explain it
 - internal-review or workflow language left in submission prose
-
-Validation: iteration-1 instances X-002 (E. coli spike-in sentence in the
-Fig. 1 legend, study has no spike-in) and F-046 (TODO note in Methods).
 
 ## M18 — Figure-legend length (always enumerated; the cap is optional)
 

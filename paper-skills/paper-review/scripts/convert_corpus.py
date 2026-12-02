@@ -165,7 +165,10 @@ def is_raw_data_rel(rel_path: str) -> bool:
     to be *named* raw-data... is still a submission file.
     """
     parts = rel_path.replace("\\", "/").split("/")
-    return any(part in RAW_DATA_DIRNAMES for part in parts[:-1])
+    # Only the TOP-LEVEL area is evidence. A nested `supp/raw-data/` is ordinary
+    # submission content (setup's nested-content rule); matching any depth
+    # dropped it from the review and from the submission (F09).
+    return len(parts) > 1 and parts[0] in RAW_DATA_DIRNAMES
 
 
 def evidence_area_of(rel_path: str) -> str:
@@ -175,12 +178,14 @@ def evidence_area_of(rel_path: str) -> str:
     `llm_review_feedback/` the false-positive-filtered LLM review (siblings of
     raw-data/); every area is an input, never submission text.
     """
-    parts = rel_path.replace("\\", "/").split("/")[:-1]
-    for part in parts:
-        if part in RAW_DATA_DIRNAMES:
-            return "raw-data"
-        if part in (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR):
-            return part
+    parts = rel_path.replace("\\", "/").split("/")
+    # Top-level area only, exactly like the pipeline's evidence_area_of: a
+    # nested `supp/raw-data/` belongs to the submission (F09).
+    top = parts[0] if len(parts) > 1 else ""
+    if top in RAW_DATA_DIRNAMES:
+        return "raw-data"
+    if top in (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR):
+        return top
     return ""
 
 

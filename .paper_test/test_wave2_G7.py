@@ -184,6 +184,9 @@ def test_c120_pdf_inspector_gap():
     check("C120 the gap is advisory and not an accusation of an empty export",
           gap and gap[0].get("advisory") and "NOT evaluated" in gap[0].get("detail", ""),
           str(gap)[:300])
+    # A real package carries a submitted file; without one the filename-prefix
+    # policy reports the submission EMPTY (SUB-0, F38) before this scan.
+    (root / "submit-main.md").write_text("manuscript\n", encoding="utf-8")
     readiness = pp.package_readiness({"path": str(root),
                                      "hygiene": {"pdf_artifacts": rows}})
     check("C120 readiness stays true and nothing blocks on the un-run scan",
@@ -304,6 +307,7 @@ def test_c186_pkg2_coverage_gap():
     check("C186 the readme names the not-examined document",
           "could NOT be scanned" in txt and "main.docx" in txt,
           "\n".join(l for l in txt.splitlines() if "could NOT" in l)[:300])
+    (root / "submit-main.md").write_text("manuscript\n", encoding="utf-8")
     rd = pp.package_readiness(final)
     check("C186 readiness does not block on a scan that never ran",
           rd["submission_ready"] and rd["blocking_findings"] == 0, json.dumps(rd)[:200])

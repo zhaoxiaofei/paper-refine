@@ -7,6 +7,16 @@ import re
 # `raw-data/` is the canonical raw-data area (`setup` renames a source's
 # pre-rename `raw_data/` in the new root; post-setup there is no other spelling).
 EVIDENCE_DIRNAMES = ("raw-data", "human_review_feedback", "llm_review_feedback")
+# Feedback areas keep the historical any-depth match; only raw-data is
+# top-level-only (F09).
+_FEEDBACK_AREA_NAMES = tuple(d for d in EVIDENCE_DIRNAMES if d != "raw-data")
+# The standalone scripts accept absolute CLI paths, and the review prompts run
+# from the package/sandbox root with a fixed SUBMISSION_DIR (`./base`,
+# `./target`, `./non_revised`). A path may therefore name the submission
+# directory before the evidence area; only those two leading forms carry a
+# top-level area (R01).
+_ABS_PATH_RE = re.compile(r"^(?:/|[A-Za-z]:[/\\])")
+_SUBMISSION_DIR_NAMES = frozenset({"base", "target", "non_revised"})
 
 
 DISABLED_EVIDENCE_SUFFIXES = ("disabled", "off")
@@ -60,7 +70,24 @@ def _is_evidence_part(part: str) -> bool:
 def is_evidence(path, feedback, reply, *, science_compounds=_SCIENCE_ROLE_COMPOUND_RE):
     """Apply shared path rules, then the scanner's feedback and reply vocabulary."""
     parts = str(path).replace("\\", "/").split("/")
-    if any(_is_evidence_part(part) for part in parts[:-1]):
+    # `raw-data/` is an evidence area only at the TOP level: `supp/raw-data/`
+    # is ordinary submission content (F09). The feedback areas keep the
+    # historical any-depth match because these standalone scripts also accept an
+    # absolute file path, with no package root to resolve the first component
+    # against.
+    if len(parts) > 1 and _is_evidence_part(parts[0]):
+        return True
+    # The first F09 cut inspected only parts[0], so `count_words.py` accepted
+    # the evidence files the scripts are handed as absolute paths or below the
+    # documented SUBMISSION_DIR (`base/raw-data/...`). Restore those two
+    # leading forms; a deeper relative `supp/raw-data/` stays content (R01).
+    if _ABS_PATH_RE.match(str(path)) and any(
+            _is_evidence_part(part) for part in parts[:-1]):
+        return True
+    if (len(parts) > 2 and parts[0].lower() in _SUBMISSION_DIR_NAMES
+            and _is_evidence_part(parts[1])):
+        return True
+    if any(part in _FEEDBACK_AREA_NAMES for part in parts[:-1]):
         return True
     # The converter FLATTENS an evidence file's directory into its name
     # ("raw-data/table1.txt" -> "raw-data__table1.txt"); the two sibling

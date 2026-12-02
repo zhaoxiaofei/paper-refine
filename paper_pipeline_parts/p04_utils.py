@@ -455,12 +455,14 @@ def asset_dir_digest(base_dir: Path, name: str):
         pass
     if _walk_errors:
         return "<unreadable>"
+    _dev = set(PIPELINE_SKILL_DEV_NAMES) if name in PIPELINE_SKILL_ASSET_DIRS else set()
     try:
         paths = sorted(p for p in dirp.rglob("*")
                        if p.is_file()
                        and "__pycache__" not in p.parts
                        and ".git" not in p.parts
                        and ".add-venue" not in p.parts
+                       and not (_dev & set(p.relative_to(dirp).parts))
                        and p.suffix.lower() not in (".pyc", ".pyo"))
         digest = hashlib.sha256()
         for p in paths:
@@ -512,9 +514,13 @@ def copy_asset_dirs(src_dir, dst_dir, names=None) -> list:
             # the shared profiles in the maintained checkout, but it is never a
             # runtime asset: freezing it into every root leaked agent scratch
             # and made the asset digest depend on a previous operator run.
-            shutil.copytree(src, tmp,
-                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo",
-                                                          ".add-venue", ".git"))
+            _ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo",
+                                             ".add-venue", ".git")
+            if name in PIPELINE_SKILL_ASSET_DIRS:
+                def _ignore(dirpath, names, _base=_ignore, _dev=PIPELINE_SKILL_DEV_NAMES):
+                    return sorted(set(_base(dirpath, names))
+                                  | {n for n in names if n in _dev})
+            shutil.copytree(src, tmp, ignore=_ignore)
             if dst.exists() or dst.is_symlink():
                 # Move the live bundle aside instead of deleting it: a failed
                 # replace can then put the old tree back, so an interrupted

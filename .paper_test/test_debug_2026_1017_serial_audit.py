@@ -118,6 +118,11 @@ def test_duplicate_roles() -> None:
 def test_readiness_relaxed_cap() -> None:
     print("\n== C05: readiness uses only the relaxed cap ==")
     root = scratch("serial_c05_")
+    # Package readiness now always applies the filename-prefix submission
+    # policy (F38, 2026-12-02): a package with no submit* file is EMPTY and is
+    # reported not-ready for that reason. This fixture is about the length cap,
+    # so it carries the submitted file a real package would.
+    (root / "submit-main.docx").write_bytes(b"x")
     under = {"document": "main.docx", "section": "main text", "words": 3726,
              "relaxation": 1.25, "cap": 3750, "over_limit": False}
     ready = pp.package_readiness(

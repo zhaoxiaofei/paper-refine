@@ -5075,6 +5075,18 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
     off, or no usable trial, a still-failed run leaves the round incomplete.
     """
     plan = round_run_plan(ctx, r)
+    # Rule 13 says the stages relate by a RECORDED DAG. `round_run_plan` built
+    # the edges in memory and only `upstream_run_id` survived, so a completed
+    # root could not answer what depended on what and a replay had to
+    # reconstruct the plan from code (F49). Persist the plan's edges on the
+    # round record; `decision.json` also carries this map.
+    ctx.state.setdefault("round_run_plans", {})[str(int(r))] = [
+        {"id": str(e.get("id")), "kind": str(e.get("kind") or ""),
+         "stage": str(e.get("stage") or ""),
+         "deps": [str(d) for d in (e.get("deps") or [])],
+         "deps_settled": [str(d) for d in (e.get("deps_settled") or [])]}
+        for e in plan]
+    ctx.save_state()
     # FAIL FAST on a plan this build cannot finish. A run kind with no
     # postcheck handler or no sandbox rebuilder only shows itself when a run
     # fails -- and then it blocks the round (the 2026-09-23 audit stage: no

@@ -9188,8 +9188,8 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     submission copy strips it (and the pipeline's own bookkeeping and revision
     auxiliaries) and includes the response-to-reviewers letter when the mode
     requires one. The analysis-code area `code/` is stripped with it -- it is
-    revision content, but not part of the submission -- unless the recorded
-    `submit_code` policy is `on` (see `submit_code_of`), and the author's own
+    revision content, but never part of the submission (the legacy recorded
+    `submit_code` policy has no effect; see `submit_code_of`), and the author's own
     `README*.md` / `README*.txt` files are stripped unconditionally (they are
     the author's documentation, never manuscript content). The manifest records
     exactly what shipped, including what was dropped and why.

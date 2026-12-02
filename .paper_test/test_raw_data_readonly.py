@@ -274,9 +274,11 @@ def test_round_and_publish(root: Path, src: Path):
         check("RO3 the published package carries raw-data/", False, detail)
         return
     names = sorted(p.name for p in clean.glob("cnb-*"))
-    check("RO3 the manuscript filenames are the delivered (counter-incremented) names",
-          any(n.startswith("cnb-14-2-mainText") for n in names)
-          and any(n.startswith("cnb-14-1-coverLetter") for n in names), str(names))
+    # Publication serves the pinned judged bytes (AGENTS.md rule 5): the
+    # generation counter is preserved, never incremented (F11/F12, 2026-12-02).
+    check("RO3 the manuscript filenames are the judged (unchanged) names",
+          any(n.startswith("cnb-13-2-mainText") for n in names)
+          and any(n.startswith("cnb-13-1-coverLetter") for n in names), str(names))
     raw_names = sorted(p.name for p in (clean / "raw-data").iterdir())
     check("RO3 raw-data keeps its names (nothing is renamed inside it)",
           raw_names == sorted(p.name for p in (src / "raw_data").iterdir()), str(raw_names))

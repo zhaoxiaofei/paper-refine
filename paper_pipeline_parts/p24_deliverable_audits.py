@@ -351,10 +351,29 @@ def _coverage_name_matches(cell, staged_name) -> bool:
     return low in variants
 
 
+def _list_member(data, key: str, rel: str) -> tuple:
+    """(list, error) for a validator's collection member.
+
+    `(data.get(key) or [])` raised `TypeError: 'int' object is not iterable`
+    when an agent wrote `"rows": 5`, so a malformed artifact crashed the
+    postcheck instead of being reported and retried (F48).
+    """
+    raw = data.get(key) if isinstance(data, dict) else None
+    if raw is None:
+        return [], None
+    if not isinstance(raw, list):
+        return [], (f"{rel}: `{key}` must be a list of row objects "
+                    f"(got {type(raw).__name__})")
+    return raw, None
+
+
 def _coverage_problems(rows, required_files, rel: str) -> list:
     """Every staged human feedback file needs its own examined row."""
     errs = []
-    coverage = [r for r in (rows or []) if isinstance(r, dict)]
+    _rows, _bad = _list_member({"coverage": rows}, "coverage", rel)
+    if _bad:
+        return [_bad]
+    coverage = [r for r in _rows if isinstance(r, dict)]
     if not coverage:
         return [f"{rel}: the audit carries no coverage rows; one row per human "
                 f"feedback file is required"]
@@ -399,7 +418,9 @@ _WEAK_DEFECT_BASIS_RE = re.compile(
     r"as\s+(?:discussed|above|before|noted|stated)|ditto|ibid(?:\.|em)?|"
     r"the\s+(?:text|paper|document|file|source|data|letter|response|map|ledger|"
     r"table|section)\s+says?(?:\s+so)?|"
-    r"it\s+says?\s+so)[.!]?$")
+    r"it\s+says?\s+so|"
+    r"trust\s+me|believe\s+me|"
+    r"(?:some|any)\s+words?\s+(?:here|there))[.!]?$")
 
 
 def _defect_basis_ok(basis) -> bool:
@@ -651,7 +672,10 @@ def concern_audit_artifact_problems(audit, concern_ids, sb: Path) -> list:
     errs = []
     if not isinstance(audit, dict):
         return [f"{CONCERN_AUDIT_JSON_REL} does not parse as a JSON object"]
-    rows = [r for r in (audit.get("rows") or []) if isinstance(r, dict)]
+    _rows, _bad = _list_member(audit, "rows", CONCERN_AUDIT_JSON_REL)
+    if _bad:
+        return [_bad]
+    rows = [r for r in _rows if isinstance(r, dict)]
     if not rows:
         return [f"{CONCERN_AUDIT_JSON_REL} carries no disposition rows; one row per concern "
                 f"id is required (silence is not allowed)"]
@@ -1636,7 +1660,10 @@ def response_audit_artifact_problems(audit, concern_ids, sb: Path) -> list:
     errs = []
     if not isinstance(audit, dict):
         return [f"{RESPONSE_AUDIT_JSON_REL} does not parse as a JSON object"]
-    rows = [r for r in (audit.get("rows") or []) if isinstance(r, dict)]
+    _rows, _bad = _list_member(audit, "rows", RESPONSE_AUDIT_JSON_REL)
+    if _bad:
+        return [_bad]
+    rows = [r for r in _rows if isinstance(r, dict)]
     if not rows:
         return [f"{RESPONSE_AUDIT_JSON_REL} carries no disposition rows"]
     want = [str(x) for x in concern_ids]

@@ -5835,19 +5835,14 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         # digest as `pin_digest` made the report claim an unverified identity.
         pin_digest = None
     # The delivered tree is the judged tree. Everything below SCANS that tree;
-    # none of the scans is allowed to rewrite it. The generation counter is the
-    # one deliberate exception: it runs on the pipeline's OWN copy, after the
-    # pin digest above was verified, so the next --source reads `cnb-N+1`.
-    counter = _increment_final_clean_counters(tmp)
-    if counter.get("collisions"):
-        rmtree_force(tmp, ignore_errors=True)
-        return _skip("filenames collide after the +1 increment (nothing was "
-                     "published): " + "; ".join(counter["collisions"][:4]))
+    # none of the scans is allowed to rewrite it. Publication must serve the
+    # exact eligible bytes (AGENTS.md rule 5): a generation-counter rename after
+    # the pin check changed the delivered names/digest and returned a package
+    # that could never equal the pin.
     hygiene = {"removed": [], "kept_bbl": [], "raw_data_untouched": 0,
                "removed_word_owner_files": [], "removed_platform_junk": [],
                "removed_bytecode_cache": [],
-               "publication_bytes": "counter-incremented after the pin check "
-                                    "(names/references repointed; scored content unchanged)"}
+               "publication_bytes": "the pinned bytes, preserved through publication"}
     hygiene["held_internal_readme_notes"] = []
     # Build by-products are REPORTED below, never removed here. If they should
     # not ship, the stage that produced the version must remove them before the
@@ -6136,7 +6131,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
             and hash_manifest(dst) == _full_manifest):
         rmtree_force(tmp, ignore_errors=True)
         return dict(_meta, path=str(dst), digest=final_digest, pin_digest=pin_digest,
-                    files=manifest["count"], renamed=counter["renamed"],
+                    files=manifest["count"], renamed=0,
                     raw_data_untouched=hygiene["raw_data_untouched"],
                     modes_cleared=len(chmod_plan),
                     format_fix=format_fix, hygiene=hygiene, open_items=open_items,
@@ -6158,7 +6153,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         shutil.move(str(dst), str(aside))
     os.replace(tmp, dst)
     return dict(_meta, path=str(dst), digest=final_digest, pin_digest=pin_digest,
-                files=manifest["count"], renamed=counter["renamed"],
+                files=manifest["count"], renamed=0,
                 raw_data_untouched=hygiene["raw_data_untouched"],
                 modes_cleared=len(chmod_plan),
                 format_fix=format_fix, hygiene=hygiene, open_items=open_items,
@@ -6581,6 +6576,15 @@ def final_clean_publication_problems(final_clean: dict) -> list:
     if fc.get("skipped"):
         problems.append("the final-clean-version package was not published: "
                         + str(fc.get("skipped")))
+    # The hand-over package must BE the corpus the panel scored (rule 5): the
+    # gate never re-read the digest/pin pair, so a package mutated after the
+    # pin check could be signed as certified.
+    _digest, _pin = fc.get("digest"), fc.get("pin_digest")
+    if _digest and _pin and str(_digest) != str(_pin):
+        problems.append(
+            f"the published package digest {str(_digest)[:16]}… differs from the "
+            f"pinned judged digest {str(_pin)[:16]}…: the hand-over package is not "
+            f"the corpus the panel scored")
     archive = fc.get("zip") or {}
     if isinstance(archive, dict) and archive.get("ok") is False:
         problems.append("the final-clean-version archive was not written: "
@@ -7020,7 +7024,8 @@ def _handoff_readme_items(final_clean: dict) -> dict:
 
 def package_readiness(final_clean: dict, residuals: dict = None,
                       author_to_complete: str = DEFAULT_AUTHOR_TO_COMPLETE,
-                      lengths: dict = None, submission_policy: str = None) -> dict:
+                      lengths: dict = None,
+                      submission_policy: str = "filename-prefix") -> dict:
     """The published package's own findings, as a readiness verdict.
 
     Certification answers "did the pipeline's process hold?"; readiness
@@ -8554,7 +8559,15 @@ def cmd_sync_code(args) -> None:
             if same:
                 unchanged.append(name + "/")
                 continue
-            copy_asset_dirs(src, root, names=(name,))
+            try:
+                copy_asset_dirs(src, root, names=(name,))
+            except (OSError, RuntimeError) as exc:
+                # A symlinked maintained-asset tree is a predictable
+                # configuration error; uncaught it reached main's
+                # UNEXPECTED_EXCEPTION path as a traceback (R03 fixed setup
+                # only).
+                die(f"sync-code: cannot freeze the maintained {name}/ into {root}: "
+                    f"{exc}. Resolve the source tree or the copy error and re-run.")
             changed.append(name + "/")
         # The skills pack and the venue profiles are frozen and manifest-recorded
         # too. A trimmed checkout may legitimately omit either, so a missing
@@ -8582,7 +8595,11 @@ def cmd_sync_code(args) -> None:
             if same:
                 unchanged.append(name + "/")
                 continue
-            copy_asset_dirs(src, root, names=(name,))
+            try:
+                copy_asset_dirs(src, root, names=(name,))
+            except (OSError, RuntimeError) as exc:
+                die(f"sync-code: cannot freeze the maintained {name}/ into {root}: "
+                    f"{exc}. Resolve the source tree or the copy error and re-run.")
             changed.append(name + "/")
         ident = pipeline_identity()
         for name in unmanaged_assets:
@@ -8828,6 +8845,9 @@ def cmd_decide(args) -> None:
     if _snap:
         print(f"[decide] {_snap}")
     with ctx.lock("decide"):
+        # An upgraded root must not publish its pre-rename raw_data/ area as
+        # ordinary submission content (F18).
+        migrate_legacy_area_in_existing_root(ctx, "decide")
         _cmd_decide_locked(ctx, args)
 
 
@@ -9450,7 +9470,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     for it in residuals.get("advisory") or []:
         print(f"[decide] residual (advisory, never gated): {it}")
     # A clean, self-contained copy of the champion that can seed the NEXT
-    # pipeline run (`setup --source <root>/final-clean-version`). It is ALWAYS
+    # pipeline run (`setup --source <root>/final-clean-version_<root name>`). It is ALWAYS
     # built, certified or not (2026-10-01, operator's request): the certification
     # verdict and the reasons travel in the SIBLING `final-clean-version.readme.md`
     # (never inside the directory, which must stay byte-clean manuscript
@@ -9623,6 +9643,9 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                             "failures": list(judge_conflict_failures)},
         "certification": certification,
         "judge_provider": ctx.state.get("judge_provider") or {},
+        # The recorded dependency edges of every round's run plan (F49), so a
+        # completed root is auditable and replayable against the DAG it ran.
+        "run_dag": dict(ctx.state.get("round_run_plans") or {}),
         "stopped_early": _stopped or None,
         # Gates are reported at the TOP level as well as inside the final round's
         # `final` block: an operator reading decision.json should not have to

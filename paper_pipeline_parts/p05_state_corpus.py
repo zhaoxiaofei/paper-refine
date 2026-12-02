@@ -4291,6 +4291,10 @@ def _sanitize_svg_bytes(raw: bytes) -> tuple:
     if residual:
         notes.append("an SVG metadata element could not be stripped; inspect the "
                      "judge view for author metadata")
+        # Return the OMISSION sentinel: copied bytes would carry the author
+        # metadata into the blinded view. `_view_plan` drops a None payload
+        # whose note names a metadata gap (F50).
+        return None, notes
     return out, notes
 
 
@@ -4335,7 +4339,13 @@ def _judge_view_omission(notes) -> bool:
     return any("unreadable source" in note or "provide a metadata-free" in note
                or "no anonymizing transform" in note
                or "metadata left as is" in note or "metadata left as-is" in note
-               or "is not sanitized" in note for note in notes)
+               or "is not sanitized" in note
+               # The SVG sanitizer names this residual-metadata gap when it
+               # returns the omission sentinel; the wording was not recognized,
+               # so the raw SVG was written into the blinded view with only a
+               # warning (F50).
+               or "could not be stripped" in note
+               or "inspect the judge view" in note for note in notes)
 
 
 def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):

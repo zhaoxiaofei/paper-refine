@@ -96,19 +96,41 @@ def _interrupted_setup_marker(root: Path, marker: Path) -> bool:
 
 # ---- one-time migration of the raw-data area's pre-rename spelling ----------
 # `raw-data/` is canonical. A `--source` created before the rename may still
-# carry `raw_data/`; `setup` materializes the root's pristine copy under the
+# carry `raw_data/`; setup materializes the root's pristine copy under the
 # canonical name exactly once, so every later command, prompt and check uses
 # `raw-data/`. The operator's `--source` is never touched. Textual references
-# (`raw_data/fig.png`, `raw_data\table.tsv`, ...) are repointed in the same
-# pass so includes and scripts stay resolvable; no evidence file is edited.
+# (`raw_data/fig.png`, `raw_data\table.tsv`, `Path("raw_data")`, ...) are
+# repointed in the same pass so includes and scripts stay resolvable; no
+# evidence file is edited.
 RAW_DATA_REPOINT_RE = re.compile(r"raw_data(?=[/\\])")
+# A QUOTED bare token names the directory too: `Path("raw_data")` and
+# `p='raw_data'` are path literals, not prose. Only a quoted occurrence is
+# rewritten -- `load_raw_data()`/`raw_data = ...` identifiers and prose
+# mentions are left alone.
+RAW_DATA_REPOINT_QUOTED_RE = re.compile(r"(?<=[\"'])raw_data(?=[\"'])")
+# An external URL is an identifier, not a package path: `?file=raw_data/fig.png`
+# in a link must not be repointed (F15). Stash every URI-scheme span before the
+# substitution, exactly as the judge-view reference rewriter does.
+RAW_DATA_REPOINT_URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]+")
 RAW_DATA_REPOINT_EXTS = frozenset({
     ".tex", ".ltx", ".sty", ".cls", ".bib", ".md", ".markdown", ".rst",
     ".txt", ".sh", ".bash", ".py", ".r", ".rmd", ".rnw", ".qmd", ".m", ".jl",
-    ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".mk"})
+    ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".mk",
+    # Text formats the old allow-list skipped even though they carry path
+    # literals a script or a reader follows (F14).
+    ".csv", ".tsv", ".html", ".htm", ".xml", ".ipynb", ".sql", ".svg",
+    ".js", ".jsx", ".ts", ".tsx", ".css", ".do", ".sas", ".pl", ".php", ".go",
+    ".rs", ".java", ".c", ".h", ".cpp", ".hpp", ".rb", ".lua", ".ps1",
+    ".bat", ".cmd", ".properties", ".env", ".gitignore", ".dockerfile"})
 RAW_DATA_REPOINT_NAMES = frozenset({"Makefile", "makefile", "Dockerfile",
                                     "Snakefile"})
+# Binary containers that can carry a textual reference. When one is too large to
+# scan, record it as a coverage gap instead of silently reporting success.
+RAW_DATA_BINARY_REF_EXTS = frozenset({".docx", ".doc", ".xlsx", ".xls",
+                                      ".pptx", ".ppt", ".odt", ".ods", ".odp",
+                                      ".pdf", ".rtf", ".epub"})
 RAW_DATA_REPOINT_MAX_BYTES = 8 * 1024 * 1024
+_RAW_DATA_SCAN_CHUNK = 1024 * 1024
 
 
 def _is_top_level_raw_data_ref(text: str, i: int) -> bool:
@@ -116,32 +138,109 @@ def _is_top_level_raw_data_ref(text: str, i: int) -> bool:
 
     A nested `supp/raw_data/` is ordinary submission content and is left alone.
     `../raw_data/` and `../../raw_data/` are relative references to the area and
-    are repointed.
+    are repointed. A URL query/fragment value (`?file=...`, `#...`) is an
+    external identifier, never the local directory.
     """
     if i <= 0:
         return True
     prev = text[i - 1]
     if prev.isalnum() or prev == "_" or prev == ".":
         return False
+    if prev in "=&?#":
+        return False
     if prev not in "/\\":
         return True
     j = i - 1
     while j > 0 and text[j - 1] == ".":
         j -= 1
-    return j < i - 1                 # the separator is under a `../` prefix
+    if j < i - 1:                    # the separator is under a `../` prefix
+        return j <= 0 or text[j - 1] not in "=&?#"
+    return False
+
+
+def _repoint_raw_data_text(text: str) -> tuple:
+    """(new_text, hits) with every top-level `raw_data` reference repointed."""
+    urls = []
+
+    def _stash(m) -> str:
+        urls.append(m.group(0))
+        return "\ue000%d\ue001" % (len(urls) - 1)
+
+    stashed = RAW_DATA_REPOINT_URL_RE.sub(_stash, text)
+
+    def _repoint(m) -> str:
+        return RAW_DATA_DIR if _is_top_level_raw_data_ref(
+            m.string, m.start()) else m.group(0)
+
+    hits = sum(1 for m in RAW_DATA_REPOINT_RE.finditer(stashed)
+               if _is_top_level_raw_data_ref(stashed, m.start()))
+    hits += sum(1 for m in RAW_DATA_REPOINT_QUOTED_RE.finditer(stashed)
+                if _is_top_level_raw_data_ref(stashed, m.start()))
+    new = RAW_DATA_REPOINT_RE.sub(_repoint, stashed)
+    new = RAW_DATA_REPOINT_QUOTED_RE.sub(_repoint, new)
+    for i, url in enumerate(urls):
+        new = new.replace("\ue000%d\ue001" % i, url)
+    return new, hits
+
+
+def _file_mentions_raw_data(p: Path) -> bool:
+    """Bounded binary scan for a `raw_data` token (never raises)."""
+    try:
+        with p.open("rb") as f:
+            tail = b""
+            while True:
+                chunk = f.read(_RAW_DATA_SCAN_CHUNK)
+                if not chunk:
+                    return False
+                if b"raw_data" in tail + chunk:
+                    return True
+                tail = chunk[-8:]
+    except OSError:
+        return False
+
+
+def _container_mentions_raw_data(p: Path):
+    """True/False for an inspectable ZIP container; None when it cannot be read.
+
+    OOXML/ODF/EPUB packages are DEFLATE ZIPs, so a `raw_data/` reference in
+    word/document.xml, the shared strings or a slide XML is invisible to a raw
+    byte scan. A None result means the caller must name the file as an
+    un-inspected coverage gap instead of reporting a clean migration (R02).
+    """
+    try:
+        with zipfile.ZipFile(p) as zf:
+            for member in zf.infolist():
+                if member.is_dir():
+                    continue
+                if member.file_size > RAW_DATA_REPOINT_MAX_BYTES:
+                    return None
+                try:
+                    data = zf.read(member)
+                except (OSError, RuntimeError, zipfile.BadZipFile):
+                    return None
+                if b"raw_data" in data:
+                    return True
+    except (OSError, RuntimeError, zipfile.BadZipFile):
+        return None
+    return False
 
 
 def migrate_legacy_raw_data_area(ctx) -> dict:
     """Rename the root's pre-rename `raw_data/` area to canonical `raw-data/`.
 
-    Called by `setup` right after the pristine copy is made. Returns
-    {"migrated", "repointed_files", "repointed_refs", "unreadable"}.
-    A source that carries both spellings is refused: the root must hold exactly
-    one raw-data area, under the canonical name. A top-level entry merely NAMED
-    `raw_data` that is not a directory is ordinary content and is left alone.
+    Called by `setup` right after the pristine copy is made, and by the
+    mutating commands for a root created before the rename (F18). Returns
+    {"migrated", "repointed_files", "repointed_refs", "unreadable",
+    "binary_refs", "canonical_blocked"}.
+
+    A source that carries BOTH spellings as DIRECTORIES is refused: the root
+    must hold exactly one raw-data area, under the canonical name. A top-level
+    entry merely NAMED `raw-data` that is not a directory is ordinary content:
+    it is left alone and the legacy directory is kept under its own name with a
+    named `canonical_blocked` warning rather than clobbering that file (F45).
     """
     info = {"migrated": False, "repointed_files": [], "repointed_refs": 0,
-            "unreadable": []}
+            "unreadable": [], "binary_refs": [], "canonical_blocked": None}
     pristine = Path(ctx.pristine)
     legacy = pristine / RAW_DATA_SOURCE_LEGACY_DIR
     canonical = pristine / RAW_DATA_DIR
@@ -151,12 +250,25 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
         is_area = False
     if not is_area:
         return info
-    if canonical.exists() or canonical.is_symlink():
+    try:
+        canonical_is_dir = (canonical.is_dir()
+                            or (canonical.is_symlink() and canonical.resolve().is_dir()))
+    except OSError:
+        canonical_is_dir = False
+    if canonical_is_dir:
         # After setup only the canonical spelling may exist in the root. Two
         # evidence areas would make the corpus ambiguous, and silently dropping
         # either one is not an option (evidence is read-only).
         die(f"--source carries BOTH {RAW_DATA_SOURCE_LEGACY_DIR}/ and {RAW_DATA_DIR}/; "
             f"keep one raw-data area (the canonical {RAW_DATA_DIR}/) and re-run setup")
+    if canonical.exists() or canonical.is_symlink():
+        # A regular FILE (or a broken link) named `raw-data` is submission
+        # content, not a second evidence area: do not clobber it. Keep the
+        # legacy directory where it is and report the exact blocker.
+        info["canonical_blocked"] = (
+            f"a non-directory {RAW_DATA_DIR} is in the way; {RAW_DATA_SOURCE_LEGACY_DIR}/ "
+            f"was left under its old name")
+        return info
     try:
         with writable_parent_for_replace(legacy):
             legacy.rename(canonical)
@@ -164,10 +276,6 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
         die(f"could not rename {RAW_DATA_SOURCE_LEGACY_DIR}/ to the canonical "
             f"{RAW_DATA_DIR}/ in {pristine}: {e}")
     info["migrated"] = True
-
-    def _repoint(match) -> str:
-        return RAW_DATA_DIR if _is_top_level_raw_data_ref(
-            match.string, match.start()) else match.group(0)
 
     for p in sorted(pristine.rglob("*")):
         try:
@@ -178,11 +286,42 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
             continue
         if is_evidence_rel(rel.as_posix()):
             continue                    # evidence content is never edited
-        if p.suffix.lower() not in RAW_DATA_REPOINT_EXTS \
-                and p.name not in RAW_DATA_REPOINT_NAMES:
+        is_text = (p.suffix.lower() in RAW_DATA_REPOINT_EXTS
+                   or p.name in RAW_DATA_REPOINT_NAMES)
+        try:
+            size = p.stat().st_size
+        except OSError:
+            info["unreadable"].append(rel.as_posix())
+            continue
+        if not is_text:
+            # A .docx/.csv-style reference cannot be rewritten safely here, but
+            # it must never disappear silently: name the file (F14).
+            suffix = p.suffix.lower()
+            if size > RAW_DATA_REPOINT_MAX_BYTES:
+                # Every skipped file is a coverage gap, not just the container
+                # extensions (R02).
+                info["unreadable"].append(rel.as_posix())
+                continue
+            if suffix in RAW_DATA_BINARY_REF_EXTS:
+                # A real OOXML/ODF/EPUB package hides the token in a DEFLATE
+                # member; inspect the members before calling it clean (R02).
+                found = _container_mentions_raw_data(p)
+                if found is True:
+                    info["binary_refs"].append(rel.as_posix())
+                elif found is None:
+                    if _file_mentions_raw_data(p):
+                        info["binary_refs"].append(rel.as_posix())
+                    else:
+                        # Cannot decompress it (for example a PDF/legacy .doc):
+                        # name the un-inspected container instead of reporting a
+                        # clean migration.
+                        info["unreadable"].append(rel.as_posix())
+                continue
+            if _file_mentions_raw_data(p):
+                info["binary_refs"].append(rel.as_posix())
             continue
         try:
-            if p.stat().st_size > RAW_DATA_REPOINT_MAX_BYTES:
+            if size > RAW_DATA_REPOINT_MAX_BYTES:
                 info["unreadable"].append(rel.as_posix())
                 continue
             raw = p.read_bytes()
@@ -190,11 +329,10 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
         except (OSError, UnicodeDecodeError):
             info["unreadable"].append(rel.as_posix())
             continue
-        hits = sum(1 for m in RAW_DATA_REPOINT_RE.finditer(text)
-                   if _is_top_level_raw_data_ref(text, m.start()))
+        new_text, hits = _repoint_raw_data_text(text)
         if not hits:
             continue
-        new = RAW_DATA_REPOINT_RE.sub(_repoint, text).encode("utf-8")
+        new = new_text.encode("utf-8")
         try:
             st = p.stat()
             mode = stat.S_IMODE(st.st_mode)
@@ -223,6 +361,41 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
             os.utime(p, ns=(atime_ns, mtime_ns))
         info["repointed_files"].append(rel.as_posix())
         info["repointed_refs"] += hits
+    return info
+
+
+def report_raw_data_migration(info: dict, label: str = "setup") -> None:
+    """Print the one migration report every caller shares."""
+    if info.get("migrated"):
+        print(f"[{label}] raw-data area:          renamed {RAW_DATA_SOURCE_LEGACY_DIR}/ to the "
+              f"canonical {RAW_DATA_DIR}/ in non_revised/; repointed "
+              f"{info.get('repointed_refs', 0)} reference(s) in "
+              f"{len(info.get('repointed_files') or [])} file(s)")
+    if info.get("canonical_blocked"):
+        print(f"[{label}] WARNING: {info['canonical_blocked']}; `{RAW_DATA_SOURCE_LEGACY_DIR}/` "
+              f"is NOT under the canonical name until that entry is removed")
+    if info.get("binary_refs"):
+        _b = list(info["binary_refs"])
+        print(f"[{label}] WARNING: {len(_b)} binary/binary-container file(s) mention "
+              f"{RAW_DATA_SOURCE_LEGACY_DIR} and were NOT rewritten (a .docx/.pdf/xlsx "
+              f"reference cannot be repointed safely): " + ", ".join(_b[:5])
+              + (" ..." if len(_b) > 5 else ""))
+    if info.get("unreadable"):
+        _u = list(info["unreadable"])
+        print(f"[{label}] WARNING: {len(_u)} file(s) could not be scanned for "
+              f"{RAW_DATA_SOURCE_LEGACY_DIR}/ references (binary/undecodable/oversized): "
+              + ", ".join(_u[:5]) + (" ..." if len(_u) > 5 else ""))
+
+
+def migrate_legacy_area_in_existing_root(ctx, label: str) -> dict:
+    """Migrate a root created before the rename, before a mutating command (F18).
+
+    `setup` is not re-run on an existing root, so without this an upgraded root
+    keeps `non_revised/raw_data/`, which the canonical predicates no longer
+    recognize as evidence. Read-only commands never call this.
+    """
+    info = migrate_legacy_raw_data_area(ctx)
+    report_raw_data_migration(info, label)
     return info
 
 
@@ -1031,16 +1204,7 @@ def cmd_setup(args) -> None:
             print(f"[setup] WARNING: could not remove the partial root {root}", file=sys.stderr)
         die(f"could not copy the source {source} into the root: {e}", code=2)
     _raw_mig = migrate_legacy_raw_data_area(ctx)
-    if _raw_mig["migrated"]:
-        print(f"[setup] raw-data area:          renamed {RAW_DATA_SOURCE_LEGACY_DIR}/ to the canonical "
-              f"{RAW_DATA_DIR}/ in {ctx.pristine.name}/ (--source is untouched); repointed "
-              f"{_raw_mig['repointed_refs']} reference(s) in "
-              f"{len(_raw_mig['repointed_files'])} file(s)")
-        if _raw_mig["unreadable"]:
-            print(f"[setup] WARNING: {len(_raw_mig['unreadable'])} file(s) could not be scanned "
-                  f"for {RAW_DATA_SOURCE_LEGACY_DIR}/ references (binary/undecodable/oversized): "
-                  + ", ".join(_raw_mig["unreadable"][:5])
-                  + (" ..." if len(_raw_mig["unreadable"]) > 5 else ""))
+    report_raw_data_migration(_raw_mig, "setup")
     _mapped_feedback = []
     # Only a mode that reads a journal letter freezes it. A no-feedback mode
     # (continue/init) or llm (feedback area only) documents the flag as
@@ -4567,6 +4731,10 @@ def cmd_run(args) -> bool:
     if _snap:
         print(f"[run] {_snap}")
     with ctx.lock("run"):
+        # A root created before the raw-data rename keeps the old spelling and
+        # no later command used to normalize it (F18); do it once, under the
+        # command's lock, before any sandbox is materialized.
+        migrate_legacy_area_in_existing_root(ctx, "run")
         try:
             quality_selection = _find_quality_selection(ctx, getattr(args, "only", "") or "")
         except (OSError, ValueError, TypeError) as exc:

@@ -7493,6 +7493,13 @@ def disposition_artifact_problems(rows: list, widths=None, header_width: int = 0
         n = len(same)
         if n < DISPOSITION_BOILERPLATE_MIN_ROWS:
             continue
+        # A verdict that names a whole ROW CLASS (reference-list paragraphs,
+        # title page, metadata) is legitimately uniform. The exact-text branch
+        # already exempts it; the skeleton branch did not, so 46 reference rows
+        # that each quoted their own entry and paragraph number collapsed to
+        # one skeleton and were reported as one TEMPLATE sentence (F26).
+        if DISPOSITION_STRUCTURAL_EXEMPT_RE.search(skel):
+            continue
         if n / max(1, len(rows)) < DISPOSITION_BOILERPLATE_SHARE \
                 and n < DISPOSITION_BOILERPLATE_HARD_ROWS:
             continue

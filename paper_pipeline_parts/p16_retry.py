@@ -438,6 +438,9 @@ def cmd_retry(args) -> None:
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load()
     with ctx.lock("retry"):
+        # A retry re-materializes sandboxes from the pristine copy; migrate a
+        # pre-rename raw_data/ area first, exactly like run/decide (F18).
+        migrate_legacy_area_in_existing_root(ctx, "retry")
         _cmd_retry_locked(ctx, args)
 
 
