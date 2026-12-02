@@ -162,7 +162,7 @@ def _copy_evidence_no_follow(src_dir: Path, dst_dir: Path) -> list:
     """Copy one evidence area WITHOUT following its nested symlinks.
 
     The `symlinks=False` fallback used when a platform cannot create the
-    evidence-area link FOLLOWED every nested link inside `raw_data/` or the
+    evidence-area link FOLLOWED every nested link inside `raw-data/` or the
     feedback area, copying outside content into the LaTeX build tree and then
     into the compiled PDF -- the package's own symlink refusal, which exempts
     the evidence areas, was thus evaded. A nested link has no place in a build
@@ -235,8 +235,8 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
     difference-tracking copies in that copy: a tracking `.tex` that was rewired
     to `\input` its tracked siblings (see compile_tracking_pdfs) cannot build
     without them. `link_evidence` SYMLINKS the read-only evidence areas
-    (`raw_data/`, `human_review_feedback/`) into that copy instead
-    of dropping them: a manuscript that `\includepdf{raw_data/...}` or
+    (`raw-data/`, `human_review_feedback/`) into that copy instead
+    of dropping them: a manuscript that `\includepdf{raw-data/...}` or
     `\input`s a data fragment needs them on disk, and the areas can be huge --
     the stage sandboxes link them for the same reason. They are read-only
     inputs, never written through. `compact` runs `distill_pdf` on the build
@@ -723,7 +723,7 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
             rec = _reuse_pdf_record(previous, label, rel, digest, out_pdf, "latex")
             if rec is None:
                 # The evidence areas are read-only INPUTS the manuscript may
-                # legitimately include (`\includepdf{raw_data/...}`): they are
+                # legitimately include (`\includepdf{raw-data/...}`): they are
                 # linked into the build workspace, exactly like a stage sandbox.
                 # `compact` distils a pathological build IN the disposable copy:
                 # a persistent render is compiled from the same sources as a

@@ -563,7 +563,7 @@ def submitted_filename_tokens(root: Path) -> dict:
     decl, is_submitted = declared_submission_filter(root)
     if not decl.get("declared"):
         # Without a declared submitted set "every carried file" is a scan
-        # convention, not the journal package: a raw_data/figure PDF's old
+        # convention, not the journal package: a raw-data/figure PDF's old
         # token would be reported as a mixed submission that does not exist.
         return {}
     out = {}
@@ -695,7 +695,7 @@ def carried_repair_items(ctx: Ctx, r, champion: str, frozen: dict = None) -> lis
 def write_final_manual_csv(ctx: Ctx, readme_path: Path, findings: dict = None) -> dict:
     """Write the DELIVERED CSV beside the author checklist (same rows, +2 columns).
 
-    The checklist is the ONE classified inventory: `final_clean_version.
+    The checklist is the ONE classified inventory: `final-clean-version.
     author_to_complete.md` after the publisher merged the stage rows and the
     revision-ledger items (de-duplicated by finding id). This reads THAT table
     and writes the sibling CSV with the authoritative severity and the scope of

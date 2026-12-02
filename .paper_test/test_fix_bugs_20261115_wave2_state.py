@@ -177,15 +177,15 @@ def test_f134() -> None:
     # the fix must not drop the legitimate link.
     root2 = scratch("w2state-f134-ev-") / "root"
     root2.mkdir()
-    write(root2 / "non_revised" / "raw_data" / "d.csv", "a,b\n")
+    write(root2 / "non_revised" / "raw-data" / "d.csv", "a,b\n")
     ctx2 = pp.Ctx(root2)
     write(root2 / "runs" / "r1_w1" / "rewritten" / "ms.tex", "m\n")
-    os.symlink(root2 / "non_revised" / "raw_data",
-               root2 / "runs" / "r1_w1" / "rewritten" / "raw_data")
+    os.symlink(root2 / "non_revised" / "raw-data",
+               root2 / "runs" / "r1_w1" / "rewritten" / "raw-data")
     ctx2.state = {"runs": {"r1_w1": rec("r1_w1", "rewrite", produces="w1")}}
     man2 = pp.corpus_manifest(ctx2, 1, "w1")
     check("F134 the canonical evidence-area link is still followed",
-          "raw_data/d.csv" in man2["files"], str(sorted(man2["files"])))
+          "raw-data/d.csv" in man2["files"], str(sorted(man2["files"])))
 
 
 # ---------------------------------------------------------------------------

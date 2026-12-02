@@ -273,14 +273,14 @@ def main() -> int:
     # B1: base document replaced by a symlink to the base copy (a plausible
     # "save space" trick or a bad `cp -s`) -> repaired, run proceeds
     tmp, ctx, rec, sb = new_case()
-    # the package carries the canonical `raw_data/`; the postcheck verifies it
+    # the package carries the canonical `raw-data/`; the postcheck verifies it
     # byte-for-byte against the pristine copy.
-    doc = sb / "revised" / "raw_data" / "entire_pipeline.git-snapshot.txt"
-    tgt = sb / "base" / "raw_data" / "entire_pipeline.git-snapshot.txt"
+    doc = sb / "revised" / "raw-data" / "entire_pipeline.git-snapshot.txt"
+    tgt = sb / "base" / "raw-data" / "entire_pipeline.git-snapshot.txt"
     doc.unlink()
     doc.symlink_to(tgt)
     ok, errs, warns, crash = run_postcheck(ctx, rec)
-    doc = sb / "revised" / "raw_data" / "entire_pipeline.git-snapshot.txt"
+    doc = sb / "revised" / "raw-data" / "entire_pipeline.git-snapshot.txt"
     check("B1 symlinked document does not crash", crash is None, str(crash))
     check("B1 symlinked document is replaced by a regular file",
           doc.is_file() and not doc.is_symlink(), f"is_symlink={doc.is_symlink()}")
@@ -290,11 +290,11 @@ def main() -> int:
 
     # B2: base document replaced by a BROKEN symlink (exists() is False for it)
     tmp, ctx, rec, sb = new_case()
-    doc = sb / "revised" / "raw_data" / "entire_pipeline.git-snapshot.txt"
+    doc = sb / "revised" / "raw-data" / "entire_pipeline.git-snapshot.txt"
     doc.unlink()
     doc.symlink_to("/nonexistent/target")
     ok, errs, warns, crash = run_postcheck(ctx, rec)
-    doc = sb / "revised" / "raw_data" / "entire_pipeline.git-snapshot.txt"
+    doc = sb / "revised" / "raw-data" / "entire_pipeline.git-snapshot.txt"
     check("B2 broken symlink does not crash", crash is None, str(crash))
     check("B2 broken symlink is repaired from the base",
           doc.is_file() and not doc.is_symlink(), f"is_file={doc.is_file()}")
@@ -303,11 +303,11 @@ def main() -> int:
 
     # B3: base document replaced by an EMPTY directory -> repaired
     tmp, ctx, rec, sb = new_case()
-    doc = sb / "revised" / "raw_data" / "entire_pipeline.git-snapshot.txt"
+    doc = sb / "revised" / "raw-data" / "entire_pipeline.git-snapshot.txt"
     doc.unlink()
     doc.mkdir()
     ok, errs, warns, crash = run_postcheck(ctx, rec)
-    doc = sb / "revised" / "raw_data" / "entire_pipeline.git-snapshot.txt"
+    doc = sb / "revised" / "raw-data" / "entire_pipeline.git-snapshot.txt"
     check("B3 empty-directory placeholder does not crash", crash is None, str(crash))
     check("B3 empty-directory placeholder is repaired",
           doc.is_file() and not doc.is_dir(), f"is_dir={doc.is_dir()}")
@@ -317,15 +317,15 @@ def main() -> int:
 
     # B4: base document replaced by a NON-EMPTY directory (real work at the wrong
     # path) -> refused with an error, never silently deleted
-    doc_rel = "raw_data/entire_pipeline.git-snapshot.txt"
+    doc_rel = "raw-data/entire_pipeline.git-snapshot.txt"
     tmp = Path(tempfile.mkdtemp(prefix="paper_stoch_"))
     ctx = build_root(tmp)
     rec, sb = build_revise_sandbox(ctx, drop=(doc_rel,))
-    doc = sb / "revised" / "raw_data" / "entire_pipeline.git-snapshot.txt"
+    doc = sb / "revised" / "raw-data" / "entire_pipeline.git-snapshot.txt"
     doc.mkdir()
     (doc / "notes.md").write_text("agent scratch that must not be deleted\n")
     ok, errs, warns, crash = run_postcheck(ctx, rec)
-    doc = sb / "revised" / "raw_data" / "entire_pipeline.git-snapshot.txt"
+    doc = sb / "revised" / "raw-data" / "entire_pipeline.git-snapshot.txt"
     check("B4 non-empty directory is refused, not deleted",
           crash is None and (doc / "notes.md").is_file(), f"ok={ok}")
     check("B4 the refusal is an error naming the path",
@@ -342,7 +342,7 @@ def main() -> int:
         skip("C1 unreadable candidate file is restored", "running as root: chmod is not enforced")
     else:
         tmp, ctx, rec, sb = new_case()
-        doc = sb / "revised" / "raw_data" / "entire_pipeline.git-snapshot.txt"
+        doc = sb / "revised" / "raw-data" / "entire_pipeline.git-snapshot.txt"
         forced_chmod(doc, 0o000)
         ok, errs, warns, crash = run_postcheck(ctx, rec)
         check("C1 unreadable candidate file does not crash", crash is None, str(crash))
@@ -357,7 +357,7 @@ def main() -> int:
         skip("C2 unreadable directory fails cleanly", "running as root: chmod is not enforced")
     else:
         tmp, ctx, rec, sb = new_case()
-        d = sb / "revised" / "raw_data"
+        d = sb / "revised" / "raw-data"
         forced_chmod(d, 0o000)
         ok, errs, warns, crash = run_postcheck(ctx, rec)
         check("C2 unreadable candidate directory does not crash the orchestrator",
@@ -379,7 +379,7 @@ def main() -> int:
         a1sb.mkdir(parents=True, exist_ok=True)
         shutil.copytree(ctx.pristine, a1sb / "base", dirs_exist_ok=True)
         a1["inputs_manifest"] = {"base": nb.hash_manifest(a1sb / "base")}
-        forced_chmod(a1sb / "base" / "raw_data" / "entire_pipeline.git-snapshot.txt", 0o000)
+        forced_chmod(a1sb / "base" / "raw-data" / "entire_pipeline.git-snapshot.txt", 0o000)
         ok, errs, warns, crash = run_postcheck(ctx, a1)
         check("C3 unreadable frozen input does not crash", crash is None, str(crash))
         check("C3 the attempt fails cleanly instead", ok is False and rec is not None, f"ok={ok}")

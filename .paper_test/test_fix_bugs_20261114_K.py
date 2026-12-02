@@ -11,7 +11,7 @@ One check per finding this group confirmed AND fixed:
   F116 a note that says the prior proposal was NOT re-probed is not a disposition
   F117 the integration ledger's own `dropped -- not in force` row reconciles an id
   F118 the raw-data advisory names ADDED files too
-  F119 an existing but EMPTY pristine raw_data/ does not exempt added files
+  F119 an existing but EMPTY pristine raw-data/ does not exempt added files
   F120 a table-form / unreadable prior-audit record is not an empty handoff
   F122 FACT_VERIFICATION rejects an impossible checked_at date
   F123 a scoped review that really disposes an out-of-scope check is accepted
@@ -269,13 +269,13 @@ def test_f117_dropped_discovery_row():
 # ---------------------------------------------------------------- F118
 def test_f118_added_raw_data_file_is_reported():
     pristine = scratch("k118p_")
-    (pristine / "raw_data").mkdir(parents=True)
-    (pristine / "raw_data" / "base.tsv").write_text("a\n", encoding="utf-8")
+    (pristine / "raw-data").mkdir(parents=True)
+    (pristine / "raw-data" / "base.tsv").write_text("a\n", encoding="utf-8")
     root = scratch("k118r_")
     winner = root / "winners" / "w1"
-    (winner / "raw_data").mkdir(parents=True)
-    (winner / "raw_data" / "base.tsv").write_text("a\n", encoding="utf-8")
-    (winner / "raw_data" / "sneaked-extra.tsv").write_text("x\n", encoding="utf-8")
+    (winner / "raw-data").mkdir(parents=True)
+    (winner / "raw-data" / "base.tsv").write_text("a\n", encoding="utf-8")
+    (winner / "raw-data" / "sneaked-extra.tsv").write_text("x\n", encoding="utf-8")
 
     class Ctx:
         def __init__(self):
@@ -295,10 +295,10 @@ def test_f118_added_raw_data_file_is_reported():
 # ---------------------------------------------------------------- F119
 def test_f119_empty_pristine_raw_data_is_enforced():
     pristine = scratch("k119p_")
-    (pristine / "raw_data").mkdir(parents=True)            # exists but EMPTY
+    (pristine / "raw-data").mkdir(parents=True)            # exists but EMPTY
     cand = scratch("k119c_") / "revised"
-    (cand / "raw_data").mkdir(parents=True)
-    added = cand / "raw_data" / "agent-added.tsv"
+    (cand / "raw-data").mkdir(parents=True)
+    added = cand / "raw-data" / "agent-added.tsv"
     added.write_text("x\n", encoding="utf-8")
 
     class Ctx:
@@ -307,8 +307,8 @@ def test_f119_empty_pristine_raw_data_is_enforced():
 
     warns = []
     info = pp.enforce_readonly_raw_data(Ctx(), cand, warns)
-    check("F119 an empty pristine raw_data/ no longer exempts added files",
-          info["dropped"] == ["raw_data/agent-added.tsv"] and not added.exists(),
+    check("F119 an empty pristine raw-data/ no longer exempts added files",
+          info["dropped"] == ["raw-data/agent-added.tsv"] and not added.exists(),
           f"{info} {warns}")
     check("F119 the repair is still reported", bool(warns), str(warns)[:200])
 

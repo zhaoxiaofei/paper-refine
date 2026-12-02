@@ -215,12 +215,12 @@ def report(cert):
         "paper_pipeline_parts/decision_report.py").header_lines(
         generated="x", root="/r", version="1", config_line="c", venue_lines=[],
         certification=cert, verdict="CERTIFIED",
-        clean_readme_name="final_clean_version.readme.md",
-        clean_dirname="final_clean_version_r",
+        clean_readme_name="final-clean-version.readme.md",
+        clean_dirname="final-clean-version_r",
         integrity={"hash_checks": "verified", "pristine_ok": True,
                    "pristine_detail": "ok", "pinned_errors": []},
         pin_count=1, problems=[])
-    return " ".join(ln for ln in lines if "final_clean_version_r/" in ln)
+    return " ".join(ln for ln in lines if "final-clean-version_r/" in ln)
 
 
 check("F44 an unchanged copy is not reported as published by this decision",

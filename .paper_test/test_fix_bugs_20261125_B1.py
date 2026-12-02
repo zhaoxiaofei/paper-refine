@@ -167,9 +167,9 @@ def _decide_args(root: Path):
 
 def _setup_root(tmp: Path, rounds=1, judges=1, rewrites=1, revises=0) -> Path:
     src = tmp / "source"
-    (src / "raw_data").mkdir(parents=True, exist_ok=True)
+    (src / "raw-data").mkdir(parents=True, exist_ok=True)
     (src / "manuscript-b.md").write_text("Title\n\nAbstract\n\nwords here.\n", encoding="utf-8")
-    (src / "raw_data" / "data.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
+    (src / "raw-data" / "data.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
     root = tmp / "root"
     r = run_cli(["setup", "--source", str(src), "--root", str(root),
                  "--rounds", str(rounds), "--judges", str(judges),
@@ -373,18 +373,18 @@ def check_f097() -> None:
     print("\n== F097: PKG-14 reads a DOCX decision letter in the feedback area ==")
     base = "enzyme phosphorylation kinetics in tumour cells"
     pkg = scratch("fixbugs1125b1_f097_") / "pkg"
-    (pkg / "raw_data").mkdir(parents=True)
+    (pkg / "raw-data").mkdir(parents=True)
     write_docx(pkg / "cover_letter.docx",
                [f"Re: {base}. We confirm the manuscript is not under consideration "
                 "elsewhere."])
-    (pkg / "raw_data" / "decision.md").write_text(
+    (pkg / "raw-data" / "decision.md").write_text(
         f"NBT-A-26-12345 {base}. Decision: rejected on 2026-01-05.", encoding="utf-8")
     md_rows = [r for r in pp.scan_prior_submission_disclosure(pkg)
                if r.get("rule") == "PKG-14"]
     check("F097 the markdown-decision control still yields the PKG-14 row",
           len(md_rows) == 1, str(md_rows))
-    (pkg / "raw_data" / "decision.md").unlink()
-    write_docx(pkg / "raw_data" / "decision.docx",
+    (pkg / "raw-data" / "decision.md").unlink()
+    write_docx(pkg / "raw-data" / "decision.docx",
                [f"NBT-A-26-12345 {base}. Decision: rejected on 2026-01-05."])
     docx_rows = [r for r in pp.scan_prior_submission_disclosure(pkg)
                  if r.get("rule") == "PKG-14" and not r.get("gap")]
@@ -392,7 +392,7 @@ def check_f097() -> None:
           len(docx_rows) == 1
           and "decision.docx" in str(docx_rows[0].get("detail")), str(docx_rows))
     # An unreadable decision attachment is a named gap, never a clean scan.
-    (pkg / "raw_data" / "decision.docx").write_bytes(b"not a docx")
+    (pkg / "raw-data" / "decision.docx").write_bytes(b"not a docx")
     gap_rows = [r for r in pp.scan_prior_submission_disclosure(pkg)
                 if r.get("rule") == "PKG-14" and r.get("gap")]
     check("F097 an unreadable decision attachment is a named PKG-14 gap",

@@ -185,11 +185,11 @@ def test_repair_boundary():
 
 def setup_root(tmp: Path) -> Path:
     source = tmp / "source"
-    (source / "raw_data").mkdir(parents=True)
+    (source / "raw-data").mkdir(parents=True)
     # Deliberately tiny: the stub review's templated OUTLINE dispositions are a
     # boilerplate closure on a long document (a different, already-tested gate).
     write(source / "manuscript-b.md", "title\n")
-    write(source / "raw_data" / "data.tsv", "a\tb\n")
+    write(source / "raw-data" / "data.tsv", "a\tb\n")
     root = tmp / "root"
     subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
                     "--source", str(source), "--root", str(root), "--rounds", "1",

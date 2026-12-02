@@ -24,7 +24,7 @@ not in the code that ran. This suite pins the four fixes:
      `copy_into` never lets one into a corpus (a pin, a winner, a published
      package);
   2. `strip_non_shippable_files_in_dir` sweeps a package built before the filter
-     existed, and never touches an evidence area (`raw_data/` is byte-frozen);
+     existed, and never touches an evidence area (`raw-data/` is byte-frozen);
   3. `readme_internal_note_rows` / `hold_internal_readme_notes` recognise the
      session-written README and MOVE it out of the package (the operator keeps
      the text, the package stays clean), while both the author's own README --
@@ -104,18 +104,18 @@ RERUN_README = (
     "## Why this code ships\n"
     "\n"
     "Every number is computed from the per-candidate tables shipped in "
-    "`raw_data/hpep-v07.zip`.\n"
+    "`raw-data/hpep-v07.zip`.\n"
     "\n"
     "## Commands (in order)\n"
     "\n"
     "```bash\n"
-    "python3 code/auprc_from_shipped_tables.py --zip raw_data/hpep-v07.zip\n"
+    "python3 code/auprc_from_shipped_tables.py --zip raw-data/hpep-v07.zip\n"
     "```\n"
 )
 
 
 def make_package(root: Path) -> Path:
-    pkg = root / "final_clean_version_demo"
+    pkg = root / "final-clean-version_demo"
     write(pkg / "paper-1-mainText-abc1234.docx", "not really a docx")
     write(pkg / "README.md", AUTHOR_README)
     write(pkg / "code" / "README.md", SESSION_NOTE)
@@ -125,8 +125,8 @@ def make_package(root: Path) -> Path:
     write(pkg / "__pycache__" / "paper_docx_format.cpython-312.pyc", "bytecode")
     write(pkg / "~$paper-1-mainText-abc1234.docx", "lock")
     write(pkg / ".DS_Store", "index")
-    write(pkg / "raw_data" / "hpep-v07.zip", "zip")
-    write(pkg / "raw_data" / "note.bin:Zone.Identifier", "[ZoneTransfer]\n")
+    write(pkg / "raw-data" / "hpep-v07.zip", "zip")
+    write(pkg / "raw-data" / "note.bin:Zone.Identifier", "[ZoneTransfer]\n")
     return pkg
 
 
@@ -189,8 +189,8 @@ def test_sweep():
           "~$paper-1-mainText-abc1234.docx" in res["removed"] and ".DS_Store" in res["removed"],
           str(res))
     check("the sweep NEVER touches an evidence area",
-          "raw_data/note.bin:Zone.Identifier" in res["kept_in_evidence"]
-          and (pkg / "raw_data" / "note.bin:Zone.Identifier").is_file(), str(res))
+          "raw-data/note.bin:Zone.Identifier" in res["kept_in_evidence"]
+          and (pkg / "raw-data" / "note.bin:Zone.Identifier").is_file(), str(res))
     check("the sweep keeps the manuscript documents",
           (pkg / "paper-1-mainText-abc1234.docx").is_file()
           and (pkg / "figures" / "FigureS3.png").is_file())
@@ -335,7 +335,7 @@ def test_real_packages_are_clean_now():
     pkg = Path(os.environ.get("PAPER_REFINE_REAL_DATA",
                               Path.home() / "manuscript-postgrad-data")
                ) / "cnb-30to31-1015-1812-669237d" / \
-        "final_clean_version_cnb-30to31-1015-1812-669237d"
+        "final-clean-version_cnb-30to31-1015-1812-669237d"
     if not pkg.is_dir():
         print("skip: the CNB delivered package is not readable here")
         return
@@ -378,7 +378,7 @@ def test_delivered_packages_if_present():
         print("skip: the operator's manuscript-postgrad-data tree is not readable here")
         return
     for root_name in pkgs:
-        pkg = base / root_name / f"final_clean_version_{root_name}"
+        pkg = base / root_name / f"final-clean-version_{root_name}"
         if not pkg.is_dir():
             print(f"skip: {pkg} is not present")
             continue

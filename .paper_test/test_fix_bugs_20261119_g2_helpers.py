@@ -465,16 +465,16 @@ def test_f150_reference_correction_needs_identity():
 def test_f173_converter_follows_canonical_evidence_link():
     tmp = scratch("f173_")
     root = tmp / "root"
-    (root / "non_revised" / "raw_data").mkdir(parents=True)
+    (root / "non_revised" / "raw-data").mkdir(parents=True)
     (root / "state.json").write_text("{}", encoding="utf-8")
-    (root / "non_revised" / "raw_data" / "data.csv").write_text(
+    (root / "non_revised" / "raw-data" / "data.csv").write_text(
         "id,year\n1,2020\n", encoding="utf-8")
     (root / "non_revised" / "manuscript.md").write_text("# M\n\nText.\n",
                                                        encoding="utf-8")
     sandbox = root / "runs" / "r1_guided_review"
     sandbox.mkdir(parents=True)
     (sandbox / "manuscript.md").write_text("# M\n\nText.\n", encoding="utf-8")
-    os.symlink("../../non_revised/raw_data", sandbox / "raw_data")
+    os.symlink("../../non_revised/raw-data", sandbox / "raw-data")
     work = tmp / "work"
     r = subprocess.run([sys.executable, str(CONVERTER),
                         "--submission", str(sandbox), "--work", str(work)],
@@ -483,11 +483,11 @@ def test_f173_converter_follows_canonical_evidence_link():
         if (work / "inventory.json").is_file() else []
     ev = [(row["path"], row["area"]) for row in inv if row["area"] != "submission"]
     check("F173 the canonical symlinked evidence area is inventoried",
-          r.returncode == 0 and ev == [("raw_data/data.csv", "raw_data")],
+          r.returncode == 0 and ev == [("raw-data/data.csv", "raw-data")],
           f"rc={r.returncode} rows={ev} stderr={r.stderr[-300:]}")
     check("F173 its text goes to WORK/evidence, never WORK/corpus",
-          (work / "evidence" / "raw_data__data.csv.txt").is_file()
-          and not (work / "corpus" / "raw_data__data.csv.txt").exists())
+          (work / "evidence" / "raw-data__data.csv.txt").is_file()
+          and not (work / "corpus" / "raw-data__data.csv.txt").exists())
     # A link that is NOT the root's canonical store stays skipped: the name
     # alone never authorizes copying an arbitrary target.
     other = root / "other_store" / "raw_data"
@@ -503,7 +503,7 @@ def test_f173_converter_follows_canonical_evidence_link():
                         cwd=str(WS), capture_output=True, text=True, timeout=120)
     inv2 = json.loads((work2 / "inventory.json").read_text(encoding="utf-8")) \
         if (work2 / "inventory.json").is_file() else []
-    check("F173 a non-canonical raw_data link is still skipped",
+    check("F173 a non-canonical raw_data link is skipped (setup migrates the real one)",
           r2.returncode == 0
           and all(row["area"] == "submission" for row in inv2),
           f"rows={[(x['path'], x['area']) for x in inv2]}")

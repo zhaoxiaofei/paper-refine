@@ -1582,20 +1582,20 @@ def test_template_postcheck_evidence_and_drops():
                              "manuscript as can be seen in the Styles tab of this template.")
     pkg = tmp / "pkg"
     (pkg / "human_review_feedback" / "original_submission").mkdir(parents=True)
-    (pkg / "raw_data").mkdir()
+    (pkg / "raw-data").mkdir()
     _package_docx(pkg / "mainText.docx", "Introduction")
     # The previous journal's submission and a raw-data document: the new
     # journal's package need not re-house either (renames, dropped files).
     _package_docx(pkg / "human_review_feedback" / "original_submission" / "old_MainText.docx",
                   "A heading only the previous journal's version carried")
-    _package_docx(pkg / "raw_data" / "old_supp.docx", "Raw-data notes")
+    _package_docx(pkg / "raw-data" / "old_supp.docx", "Raw-data notes")
     sb = tmp / "session"
     (sb / "out").mkdir(parents=True)
     fmt.apply_word_template(pkg / "mainText.docx", sb / "out" / "mainText.docx", tpl)
     (sb / "out" / "REPLACEMENT_LEDGER.md").write_text("| placeholder | replacement |\n",
                                                       encoding="utf-8")
     rep = nb.template_rewrite_postcheck(sb, pkg, {"main": tpl})
-    check("evidence-area documents (human_review_feedback/, raw_data/) are not documents "
+    check("evidence-area documents (human_review_feedback/, raw-data/) are not documents "
           "to re-house, and their paragraphs are not parity sources",
           rep.get("ok") is True, str(rep.get("errors"))[:260])
 

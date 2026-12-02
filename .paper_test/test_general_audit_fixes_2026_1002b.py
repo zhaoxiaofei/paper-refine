@@ -218,7 +218,7 @@ def test_skill_docs_cover_letter_invocation():
 def test_nested_dir_symlink_in_manifest():
     tmp = scratch("pr_symlink_probe_")
     # The canonical-store shape the pipeline follows: <store>/non_revised/<area>.
-    canon = tmp / "store" / "non_revised" / "raw_data"
+    canon = tmp / "store" / "non_revised" / "raw-data"
     canon.mkdir(parents=True)
     (canon / "notes.txt").write_text("note", encoding="utf-8")
     external = tmp / "external"
@@ -227,8 +227,8 @@ def test_nested_dir_symlink_in_manifest():
     os.symlink(external, canon / "linked_dir")
     sandbox = tmp / "sandbox"
     sandbox.mkdir()
-    os.symlink(canon, sandbox / "raw_data")
-    want = {f"raw_data/{k}"
+    os.symlink(canon, sandbox / "raw-data")
+    want = {f"raw-data/{k}"
             for k in nb.hash_manifest(canon, follow_dir_links=True)["files"]}
     got = set(nb.hash_manifest(sandbox, follow_dir_links=True)["files"])
     check("the manifest follows a directory symlink nested inside the evidence link",

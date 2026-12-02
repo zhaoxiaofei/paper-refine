@@ -3423,7 +3423,7 @@ def hierarchy_seed_rows(number_rows: list, tables: list, limit: int = 200) -> li
             rows.append(dict(base, **{
                 "candidate producer": "(no shipped table column matches this sentence)",
                 "producer summary": "",
-                "seed check": "look for the producer in code/ or raw_data/ (the figure or "
+                "seed check": "look for the producer in code/ or raw-data/ (the figure or "
                               "analysis that prints this value); if it is not in the corpus, "
                               "record `unable -- producer not in the corpus`"}))
             continue

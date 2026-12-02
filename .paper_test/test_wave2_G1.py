@@ -147,17 +147,17 @@ def test_f002_evidence_link_containment():
     print("\n== C002/F002: an evidence link must resolve INSIDE its root ==")
     tmp = scratch("f002")
     outside = tmp / "outside"
-    (outside / "non_revised" / "raw_data").mkdir(parents=True)
-    (outside / "non_revised" / "raw_data" / "secret.csv").write_text("payload\n")
+    (outside / "non_revised" / "raw-data").mkdir(parents=True)
+    (outside / "non_revised" / "raw-data" / "secret.csv").write_text("payload\n")
     fake = tmp / "fake"
     (fake / "non_revised").mkdir(parents=True)
     (fake / "state.json").write_text("{}")
-    os.symlink(outside / "non_revised" / "raw_data", fake / "non_revised" / "raw_data")
-    os.symlink(outside / "non_revised" / "raw_data", fake / "raw_data")
+    os.symlink(outside / "non_revised" / "raw-data", fake / "non_revised" / "raw-data")
+    os.symlink(outside / "non_revised" / "raw-data", fake / "raw-data")
     check("C002 the planted root is found as an enclosing root",
           pp._enclosing_run_root(fake) == fake)
     check("C002 the canonical-link proof now REFUSES an outside target",
-          pp.is_canonical_evidence_link(fake / "raw_data", fake) is False)
+          pp.is_canonical_evidence_link(fake / "raw-data", fake) is False)
     files = sorted(pp.hash_manifest(fake, follow_dir_links=True)["files"])
     check("C002 the manifest no longer hashes the outside file",
           files == ["state.json"], str(files))
@@ -165,16 +165,16 @@ def test_f002_evidence_link_containment():
           sorted(pp.corpus_tree_manifest(fake)["files"]) == ["state.json"])
     # The legitimate sandbox link (to THIS root's canonical area) still follows.
     root = tmp / "root"
-    (root / "non_revised" / "raw_data").mkdir(parents=True)
+    (root / "non_revised" / "raw-data").mkdir(parents=True)
     (root / "state.json").write_text("{}")
-    (root / "non_revised" / "raw_data" / "data.csv").write_text("real\n")
+    (root / "non_revised" / "raw-data" / "data.csv").write_text("real\n")
     sb = root / "runs" / "r1" / "input"
     sb.mkdir(parents=True)
-    os.symlink(root / "non_revised" / "raw_data", sb / "raw_data")
+    os.symlink(root / "non_revised" / "raw-data", sb / "raw-data")
     check("C002 a canonical in-root evidence link is still followed",
-          pp.is_canonical_evidence_link(sb / "raw_data", root) is True
+          pp.is_canonical_evidence_link(sb / "raw-data", root) is True
           and sorted(pp.hash_manifest(sb, follow_dir_links=True)["files"])
-          == ["raw_data/data.csv"])
+          == ["raw-data/data.csv"])
 
 
 # ---------------------------------------------------------------- F003 / C003

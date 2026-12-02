@@ -122,7 +122,7 @@ journal mode is on.
 
 ## Manual overrides (`PAPER-REFINE-GUIDELINE.md`)
 
-The top level of the source package (the parent of `raw_data/`) may carry one
+The top level of the source package (the parent of `raw-data/`) may carry one
 special data file, `PAPER-REFINE-GUIDELINE.md`, whose `ignore:` / `tolerate:`
 directives let the
 operator/author explicitly dispose a reported item (`tolerate` keeps it as an

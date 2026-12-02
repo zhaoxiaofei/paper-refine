@@ -88,7 +88,7 @@ def test_guideline_targets():
     (d / "PAPER-REFINE-GUIDELINE.md").write_text("ignore: F-002\n", encoding="utf-8")
     rd = {"findings": [
         {"rule": "REV-1", "document": "main.docx", "item": "F-002", "detail": "open"},
-        {"rule": "FMT-ST1", "document": "raw_data/a", "detail": "x"},
+        {"rule": "FMT-ST1", "document": "raw-data/a", "detail": "x"},
     ], "evidence_only_findings": 1}
     out = pp.apply_guideline_to_readiness(c, rd)
     check("F28 `ignore: F-002` matches REV-1 via the item field",

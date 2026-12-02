@@ -622,9 +622,9 @@ def test_count_words_caption_separator():
 def test_count_words_flattened_evidence():
     print("\n== E2 a flattened raw-data name is never counted ==")
     tmp = tmpdir("e2")
-    (tmp / "raw_data__table1.md").write_text("Abstract\n\nlots of raw data\n", encoding="utf-8")
+    (tmp / "raw-data__table1.md").write_text("Abstract\n\nlots of raw data\n", encoding="utf-8")
     run = subprocess.run([sys.executable, str(SCRIPT_DIR / "count_words.py"),
-                          "--section", "main-text", "raw_data__table1.md"],
+                          "--section", "main-text", "raw-data__table1.md"],
                          cwd=tmp, capture_output=True, text=True, timeout=120)
     check("E2 the file is refused as evidence",
           run.returncode == 1 and "EVIDENCE" in run.stderr, run.stderr[-160:])

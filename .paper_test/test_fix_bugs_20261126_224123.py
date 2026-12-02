@@ -139,15 +139,15 @@ def t_f44():
     print("\n== F44 ==")
     t = scratch("f44")
     root = t / "root"
-    (root / "non_revised" / "raw_data").mkdir(parents=True)
+    (root / "non_revised" / "raw-data").mkdir(parents=True)
     (root / "state.json").write_text("{}", encoding="utf-8")
-    (root / "non_revised" / "raw_data" / "x.txt").write_text("hello\n", encoding="utf-8")
-    (root / "non_revised" / "raw_data" / "n.txt").write_text("nested\n", encoding="utf-8")
-    os.symlink("n.txt", root / "non_revised" / "raw_data" / "alias.txt")
+    (root / "non_revised" / "raw-data" / "x.txt").write_text("hello\n", encoding="utf-8")
+    (root / "non_revised" / "raw-data" / "n.txt").write_text("nested\n", encoding="utf-8")
+    os.symlink("n.txt", root / "non_revised" / "raw-data" / "alias.txt")
     sb = root / "runs" / "r1_revise"
     (sb / "non_revised").mkdir(parents=True)
-    os.symlink(os.path.relpath(root / "non_revised" / "raw_data", sb / "non_revised"),
-               sb / "non_revised" / "raw_data", target_is_directory=True)
+    os.symlink(os.path.relpath(root / "non_revised" / "raw-data", sb / "non_revised"),
+               sb / "non_revised" / "raw-data", target_is_directory=True)
     try:
         digest = pp._write_input_digest(sb / "non_revised")
         check("F44 the canonical evidence link with a nested alias is hashed",
@@ -155,7 +155,7 @@ def t_f44():
     except Exception as exc:  # noqa: BLE001
         check("F44 the canonical evidence link with a nested alias is hashed", False,
               f"{type(exc).__name__}: {exc}")
-    os.symlink("/etc/passwd", root / "non_revised" / "raw_data" / "bad.txt")
+    os.symlink("/etc/passwd", root / "non_revised" / "raw-data" / "bad.txt")
     try:
         pp._write_input_digest(sb / "non_revised")
         check("F44 a nested link escaping the run root is refused", False)

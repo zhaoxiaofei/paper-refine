@@ -428,7 +428,7 @@ def journal_feedback_files(ctx: Ctx) -> list:
          no name heuristic -- a Chinese-named or generically named report works);
       3. the legacy name heuristic over the whole corpus (`feedback`/`referee`/
          `reviewer`/`editor`, or a `decision`-letter/notice/email name), which
-         keeps the earlier design working when the letter lives in `raw_data/`.
+         keeps the earlier design working when the letter lives in `raw-data/`.
          A bare `decision.pdf` is not in this heuristic; name it
          `decision-letter.pdf` or pass it with `setup --journal-feedback`.
     A file the AUTHORS wrote (`response_to_reviewers.docx`, `cover_letter_to_
@@ -483,11 +483,10 @@ def journal_feedback_files(ctx: Ctx) -> list:
         rel = p.relative_to(ctx.pristine).as_posix()
         if is_original_submission_rel(rel):
             continue
-        # The fallback may still read a legacy `raw_data/` name (the dedicated
-        # area is preferred), but an INERT disabled evidence area and an
-        # author's own README are never the journal's letter. (A full
-        # is_non_manuscript_rel() filter would also drop the documented
-        # raw_data fallback.)
+        # The fallback may still pick a letter out of the raw-data area. An
+        # INERT disabled evidence area and an author's own README are never the
+        # journal's letter. (A full is_non_manuscript_rel() filter would also
+        # drop the documented raw-data fallback.)
         if is_disabled_evidence_rel(rel) or is_non_submitted_readme_name(p.name):
             continue
         if evidence_area_of(rel) == LLM_FEEDBACK_DIR:
@@ -948,18 +947,18 @@ SETUP_MARKER = "_setup_in_progress"
 WINNER_DIR_FMT = "round{r}_winner"
 # `decide` also publishes the final champion as a clean, self-contained corpus
 # that can seed a NEW pipeline run, named after the root directory that hosts
-# it: <root>/final_clean_version_<root directory name>/. It is the winner
+# it: <root>/final-clean-version_<root directory name>/. It is the winner
 # corpus byte-for-byte (no process scratch, no auxiliaries, no self-written
-# reports), so `setup --source <root>/final_clean_version_<root directory
+# reports), so `setup --source <root>/final-clean-version_<root directory
 # name>` starts from exactly the content the judges scored. It is generated on
 # every decide for which a champion/pin exists, certified or not; when no
 # winner/pin exists, the corpus is empty or the digest mismatches the pin,
-# nothing is published and the SIBLING <root>/final_clean_version.readme.md
+# nothing is published and the SIBLING <root>/final-clean-version.readme.md
 # records the skip reason. The verdict and the package's provenance live there. Nothing is written
 # INSIDE it: an added README/manifest would become manuscript content for the
 # next round. The same tree is also compressed into the SIBLING
-# <root>/final_clean_version_<root directory name>.zip; the directory is KEPT.
-FINAL_CLEAN_DIRNAME = "final_clean_version"
+# <root>/final-clean-version_<root directory name>.zip; the directory is KEPT.
+FINAL_CLEAN_DIRNAME = "final-clean-version"
 # The SIBLING status file: the directory itself stays a byte-clean manuscript
 # corpus (anything inside it would become manuscript content in the next run),
 # so the certification verdict and the package's provenance live beside it.
@@ -968,7 +967,7 @@ FINAL_CLEAN_AUTHOR_README_NAME = FINAL_CLEAN_DIRNAME + ".author_to_complete.md"
 
 
 def final_clean_dirname(root: Path) -> str:
-    """The published package's directory name: `final_clean_version_<root name>`."""
+    """The published package's directory name: `final-clean-version_<root name>`."""
     return f"{FINAL_CLEAN_DIRNAME}_{Path(root).resolve().name}"
 
 
@@ -1251,7 +1250,7 @@ BOOKKEEPING_NAME_RE = re.compile(
     # The pipeline's own MEASUREMENT artifacts (written next to a run, never
     # into a delivered package): a scan/repair report, the code-side evidence
     # pack, the PKG-2 record. They are skipped by every corpus walk AND by the
-    # PKG-2 scan itself -- an evidence JSON that names the areas ("raw_data/",
+    # PKG-2 scan itself -- an evidence JSON that names the areas ("raw-data/",
     # "code/") is not a submitted document, and reporting it as a dangling
     # reference would drown the real rows (2026-10-15).
     r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
@@ -4516,7 +4515,7 @@ HIERARCHY_RECONCILE_REVIEW = """3e. The SOURCE-HIERARCHY reconciliation (check i
    (@@SOURCE_HIERARCHY@@) is the RESOLUTION rule; M30 is its DETECTION side. For every
    operational or quantified item in the written parts -- a number, n, a parameter, a
    tool/protocol step, a sample set, a panel/axis label -- find the artifact that PRODUCED it
-   (a raw_data/ file, a code/config file's constant or the function that prints the value, the
+   (a raw-data/ file, a code/config file's constant or the function that prints the value, the
    figure/table source) and reconcile the two:
    * the orchestrator seeds guided_review/artifacts/M30_hierarchy_reconciliation.md with the rows the
      code could pair (every written number no shipped table PROVES, against its candidate
@@ -4538,7 +4537,7 @@ HIERARCHY_RECONCILE_REVIEW = """3e. The SOURCE-HIERARCHY reconciliation (check i
    Artifact: guided_review/artifacts/M30_hierarchy_reconciliation.md, with its own coverage row."""
 
 HIERARCHY_RECONCILE_AUDIT = """     * M30 source-hierarchy reconciliation: a row closed "the code/raw data is out of scope",
-       "raw_data/ is read-only" or "not in the written parts" is NOT a disposition when the
+       "raw-data/ is read-only" or "not in the written parts" is NOT a disposition when the
        corpus ships the producer and the written value disagrees with it -- that is an
        observation in `audit/UNRESOLVED.md` (`check: M30`, both sides cited). "No shipped table
        matches" is not a disposition either while the code declares the constant or the figure's
@@ -4549,11 +4548,11 @@ HIERARCHY_RECONCILE_AUDIT = """     * M30 source-hierarchy reconciliation: a row
 
 HIERARCHY_RECONCILE_REVISE = """14. SOURCE-HIERARCHY findings (M30) - resolve them by rule E12: align the WRITTEN
     side with the artifact the hierarchy names as authoritative (github code > data in
-    raw_data/ > main figures > supplementary figures > main tables > supplementary tables >
+    raw-data/ > main figures > supplementary figures > main tables > supplementary tables >
     main text > supplementary text). When the authoritative side is the CODE and the code is
     the wrong side, rule C owns the fix: a minimal code edit, the dependent numbers/figures
     become manual-required with rerun instructions (never guessed), and the package keeps the
-    code under code/. raw_data/ is READ-ONLY: a finding whose only fix is inside it is
+    code under code/. raw-data/ is READ-ONLY: a finding whose only fix is inside it is
     manual-required with the exact file and value. Record which side was authoritative and why
     in the ledger row, and re-run the code-side scan (V3) after the edit."""
 
@@ -4567,7 +4566,7 @@ HIERARCHY_RECONCILE_REWRITE = """SOURCE-HIERARCHY (check id M30, review-side): w
 HIERARCHY_RECONCILE_INTEGRATE = """SOURCE-HIERARCHY (check id M30): an M30 finding -- or an integration difference about a
    claim its own shipped code or raw data contradicts -- is resolved by aligning the written
    side with the authoritative artifact, exactly as P1 and rule C prescribe: a code fix travels
-   under code/ with its rerun note, raw_data/ is never edited, and the DIFF_LEDGER row names
+   under code/ with its rerun note, raw-data/ is never edited, and the DIFF_LEDGER row names
    which side was authoritative and why."""
 
 HIERARCHY_RECONCILE_REVISION_AUDIT = """SOURCE-HIERARCHY (check id M30): the authority order a WRONG-VALUE row is decided by is
@@ -4580,7 +4579,7 @@ HIERARCHY_RECONCILE_REVISION_AUDIT = """SOURCE-HIERARCHY (check id M30): the aut
 HIERARCHY_RECONCILE_REVISION_REPAIR = """SOURCE-HIERARCHY (check id M30): re-validate the row's claim against the standing order
    @@SOURCE_HIERARCHY@@. Code outranks raw data; raw data is READ-ONLY and outranks every editable
    surface. A row whose proposed `correct` value would move the written surface AWAY from its
-   producer is `rejected` with the contradicting evidence, not applied. Never edit raw_data/ or
+   producer is `rejected` with the contradicting evidence, not applied. Never edit raw-data/ or
    code/ here."""
 
 
@@ -4644,7 +4643,7 @@ EVIDENCE_INTEGRITY_REVIEW = """3f. The EVIDENCE-INTEGRITY sweeps M31-M36 (defini
      it (artifact: M33_availability.md), and its other half is the code-side PKG-2 rows (the
      "Submission-surface references" table in `guided_review/work/EVIDENCE_PACK.md`): a to-be-submitted
      DOCUMENT that names a file the submission does not carry -- a script under `code/`, the
-     `raw_data/` archive, one of the author's README files -- promises the reader something
+     `raw-data/` archive, one of the author's README files -- promises the reader something
      nobody can deliver. Such a sentence is REWRITTEN (name where the material really is, or
      carry the fact itself); the orchestrator REMOVES a pointer-only sentence mechanically at
      publication when the pointer is still there, but a sentence carrying a numeric fact is held
@@ -4733,7 +4732,7 @@ EVIDENCE_INTEGRITY_GENERIC = """EVIDENCE-INTEGRITY (check ids M31-M36, review-si
 
    PKG-2 is the SUBMISSION-SURFACE half of M33: a delivered document may only point at content
    the submission itself carries. A sentence naming a file the submission leaves out (a script
-   under `code/`, the `raw_data/` archive, one of the author's README files) is REWRITTEN so it
+   under `code/`, the `raw-data/` archive, one of the author's README files) is REWRITTEN so it
    names shipped content or carries the fact itself; the orchestrator's own PKG-2 rows (the
    "Submission-surface references" table in `work/EVIDENCE_PACK.md`) list them, and the
    orchestrator REMOVES a pointer-only sentence mechanically when the pointer is still there at
@@ -4778,7 +4777,7 @@ EMAIL_ADDRESS_RULE = """
         * the DOMAIN is not inferable from an affiliation, a printed name, a journal, a DOI, a
           reference list or a plausible institutional pattern;
         * an address may be corrected ONLY (a) to an address the input corpus already
-          carries VERBATIM (another submission document, `raw_data/`, the base's analysis
+          carries VERBATIM (another submission document, `raw-data/`, the base's analysis
           code), which is reconciliation to a fact, not invention; or (b) to the exact
           address a WEB-SEARCH RESULT
           for that author shows. For (b), record the query, the source URL (a real page, not a
@@ -4816,7 +4815,7 @@ SENSITIVE_FACT_RULE = """
         funding/grant number, registry/protocol/version ID, reagent/cell-line/strain/domain-specific
         identifier, or any other externally-assigned value is a FACT, not prose. It may change ONLY
         to a value the input corpus already carries VERBATIM (another submission
-        document, `raw_data/`, the base's analysis code) or an independent record verifies
+        document, `raw-data/`, the base's analysis code) or an independent record verifies
         (a web-search result, a public registry page, a Crossref/DataCite/ORCID response,
         a repository commit
         page): record `kind`, `before` (when there is one), `after`, the `query`, the http(s)
@@ -4903,7 +4902,7 @@ PLACEHOLDER_RULE = """PIPELINE HAND-OFF PLACEHOLDERS — the literal token "[AUT
       - INFERABLE TYPOS ARE CORRECTED, NOT DEFERRED: a
         typographical error whose correct form is determinable from publicly available
         information or from manuscript-associated data (the printed author list and
-        affiliations, `raw_data/`, the deposited tables, the reference list, a DOI
+        affiliations, `raw-data/`, the deposited tables, the reference list, a DOI
         resolver) is NOT `author-only` -- EXCEPT an e-mail address, which the next
         bullet governs. In a revision stage,
         correct it in the document, record the basis in CHANGELOG.md, and add ONE
@@ -5252,7 +5251,7 @@ MANUAL_TODO_CSV_NAME = "MANUAL_TODO.csv"
 MANUAL_TODO_COLUMNS = ("TODO item ID", "importance", "author_action", "description")
 MANUAL_TODO_MAX_BYTES = 8 * 1024 * 1024
 MANUAL_IMPORTANCES = ("fatal", "critical", "major", "minor")
-# The DELIVERED (sibling) CSV beside `final_clean_version.author_to_complete.md`.
+# The DELIVERED (sibling) CSV beside `final-clean-version.author_to_complete.md`.
 # It mirrors the README's classified rows and adds the two columns the author
 # needs to triage: the authoritative severity (the frozen finding's rung, never
 # the agent's re-rating) and the scope/type of the work (which surface and which
@@ -5330,7 +5329,7 @@ def manual_scope_of(finding: dict = None, action: str = "") -> str:
     if ("reference" in loc or "bibliograph" in loc or "zotero" in loc
             or re.search(r"\brefs?\b", loc)):
         return "bibliography-field"
-    if "raw_data" in loc or "source_data" in loc:
+    if "raw-data" in loc or "source_data" in loc:
         return "source-data-regeneration"
     if "commit" in loc or "git " in loc or "repository" in loc:
         return "git-history"
@@ -6353,7 +6352,7 @@ anywhere in a file you write:
       - INFERABLE TYPOS ARE CORRECTED, NOT DEFERRED: a
         typographical error whose correct form is determinable from publicly available
         information or from manuscript-associated data (the printed author list and
-        affiliations, `raw_data/`, the deposited tables, the reference list, a DOI
+        affiliations, `raw-data/`, the deposited tables, the reference list, a DOI
         resolver) is NOT `author-only` -- EXCEPT an e-mail address, which the next
         bullet governs. In a revision stage,
         correct it in the document, record the basis in CHANGELOG.md, and add ONE
@@ -6431,7 +6430,7 @@ MUST NOT APPEAR in any document or in the hand-off README:
       - INFERABLE TYPOS ARE CORRECTED, NOT DEFERRED: a
         typographical error whose correct form is determinable from publicly available
         information or from manuscript-associated data (the printed author list and
-        affiliations, `raw_data/`, the deposited tables, the reference list, a DOI
+        affiliations, `raw-data/`, the deposited tables, the reference list, a DOI
         resolver) is NOT `author-only` -- EXCEPT an e-mail address, which the next
         bullet governs. In a revision stage,
         correct it in the document, record the basis in CHANGELOG.md, and add ONE
@@ -7159,7 +7158,7 @@ RAW_DATA_READONLY_RULE = """
 
 === THE EVIDENCE AREAS ARE READ-ONLY AND ARE NEVER SUBMISSION CONTENT ===
   * The corpus carries its EVIDENCE in top-level areas, beside the submission documents:
-      - `raw_data/`: the data tables, figure/table sources and the analysis snapshot the
+      - `raw-data/`: the data tables, figure/table sources and the analysis snapshot the
         author's own scripts regenerate -- the PRODUCER side of the written claims;
       - `human_review_feedback/`: the REAL editors'/reviewers' comments from the previous
         submission (decision letters, referee reports, editor correspondence). It may also hold
@@ -7181,7 +7180,7 @@ RAW_DATA_READONLY_RULE = """
     numbers, terminology or file hygiene, and never quote it as something "the submission says".
   * Nothing in any area may be edited, regenerated, rewritten, renamed, deleted or added to.
     A package carries them BYTE-FOR-BYTE, and a document that points into them
-    (`\\input{raw_data/...}`, `\\includegraphics{raw_data/...}`) names the file that is there.
+    (`\\input{raw-data/...}`, `\\includegraphics{raw-data/...}`) names the file that is there.
   * It is CHECKED, not merely requested: the orchestrator compares every area against the
     untouched original after every package-producing session and restores the original's copy,
     file by file. A change inside them therefore never reaches the submission -- it only costs
@@ -7190,7 +7189,7 @@ RAW_DATA_READONLY_RULE = """
     data or the feedback files and none is penalized for leaving them exactly as they are. A
     "fixed" data table is not a `resolved` item and a copied feedback file is not an `added` one.
   * HOW THE EVIDENCE MAY BE USED:
-      - M30 reads `raw_data/` as the producer side of a written claim's comparison;
+      - M30 reads `raw-data/` as the producer side of a written claim's comparison;
       - every stage reads `human_review_feedback/` for what the review requires (the concern
         reconciliation and the response letter are built from it);
       - every stage reads `llm_review_feedback/` the same way, when the corpus carries it AND
@@ -7208,7 +7207,7 @@ RAW_DATA_READONLY_RULE = """
         or `not-applicable` (with the reason) -- never a `to-fix` row whose only location is
         `original_submission/`;
       - a JUDGE sees every area in its anonymized view under the labeled `evidence/` directory
-        (see the judge prompt): `raw_data/` may be used to check correctness/completeness, and
+        (see the judge prompt): `raw-data/` may be used to check correctness/completeness, and
         the two feedback areas may be used to check whether a version ADDRESSES the raised
         concerns (a concern the target fails to answer while an opponent answers it is a
         completeness difference; it is a correctness difference when the text claims to answer
@@ -7843,7 +7842,7 @@ def m18_blocks(limit: int) -> dict:
         "@@M18_INTEGRATE_RULE@@": M18_INTEGRATE_RULE_ON if on else M18_INTEGRATE_RULE_REPORT,
     }
 
-SOURCE_HIERARCHY = ("github code > data in raw_data/ > main figures > supplementary figures "
+SOURCE_HIERARCHY = ("github code > data in raw-data/ > main figures > supplementary figures "
                     "> main tables > supplementary tables > main text > supplementary text")
 
 # Artifact locations the prompts pin down and the postchecks verify.

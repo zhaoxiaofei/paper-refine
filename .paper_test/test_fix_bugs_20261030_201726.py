@@ -272,7 +272,7 @@ def test_c16_drop_boilerplate():
          "evidence": "base/main.md:12 reads 'the assay ran twice', not the quoted sentence F-001"},
         {"id": "F-002", "verdict": "drop",
          "reason": "the cited table row does not exist in the package's raw data",
-         "evidence": "raw_data/calls.csv has no row F-002 quotes ('sample 99'), checked line by line"},
+         "evidence": "raw-data/calls.csv has no row F-002 quotes ('sample 99'), checked line by line"},
         {"id": "F-003", "verdict": "drop",
          "reason": "the claimed figure label is the opposite of what the figure prints",
          "evidence": "figure 2's legend reads 'precision', while F-003 quotes 'recall' from it"},
@@ -427,7 +427,7 @@ def test_c53_new_symlink():
 # C55 -- the always-built documentation names the skip states
 # ---------------------------------------------------------------------------
 def test_c55_docs():
-    print("\n== C55: final_clean_version docs match the skip states ==")
+    print("\n== C55: final-clean-version docs match the skip states ==")
     readme = (WS / "README.md").read_text("utf-8")
     check("the README no longer promises ALWAYS built", "ALWAYS built" not in readme)
     check("the README names the no-champion skip contract",

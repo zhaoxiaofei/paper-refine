@@ -165,8 +165,8 @@ def test_feedback_and_gates() -> None:
     print("\n== F010/F015/F016/F017/F018: feedback, paths and disposition gates ==")
     d = scratch("f010_")
     (d / "README_feedback.md").write_text("author docs\n", encoding="utf-8")
-    (d / "raw_data").mkdir()
-    (d / "raw_data" / "reviewer_comments.txt").write_text("Reviewer 1\n", encoding="utf-8")
+    (d / "raw-data").mkdir()
+    (d / "raw-data" / "reviewer_comments.txt").write_text("Reviewer 1\n", encoding="utf-8")
     (d / "llm_review_feedback.disabled").mkdir()
     (d / "llm_review_feedback.disabled" / "reviewer_report.txt").write_text(
         "disabled\n", encoding="utf-8")
@@ -175,8 +175,8 @@ def test_feedback_and_gates() -> None:
     ctx.pristine = d
     ctx.root = d
     hits = [label for _p, label in pp.journal_feedback_files(ctx)]
-    check("F010 legacy raw_data feedback still works",
-          hits == ["raw_data/reviewer_comments.txt"], hits)
+    check("F010 legacy raw-data feedback still works",
+          hits == ["raw-data/reviewer_comments.txt"], hits)
     check("F010 author README / disabled evidence are not the letter",
           not any("README" in h or "disabled" in h for h in hits), hits)
 

@@ -225,16 +225,16 @@ def test_pairwise() -> None:
 def test_placeholder_selection() -> None:
     print("\n== C11: undeclared placeholder copies ==")
     root = scratch("serial_c11_")
-    area = root / "raw_data"
+    area = root / "raw-data"
     area.mkdir()
     source = area / "ACT_haplotypes.vcf"
     source.write_text("chr\tpos\n1\t1\n", encoding="utf-8")
     shutil.copy(source, area / "HG008_haplotypes.vcf")
-    report = pp.placeholder_files_report(root, area_names=["raw_data"])
+    report = pp.placeholder_files_report(root, area_names=["raw-data"])
     check("C11 neither side of an undeclared duplicate is usable evidence",
           set(report["ignored"]) == {
-              "raw_data/ACT_haplotypes.vcf",
-              "raw_data/HG008_haplotypes.vcf",
+              "raw-data/ACT_haplotypes.vcf",
+              "raw-data/HG008_haplotypes.vcf",
           },
           json.dumps(report)[:600])
 
@@ -257,9 +257,9 @@ def test_document_roles() -> None:
 def test_package_scan_false_results() -> None:
     print("\n== C13-C19: package scan precision ==")
     root = scratch("serial_c13_")
-    (root / "raw_data").mkdir()
+    (root / "raw-data").mkdir()
     (root / "other").mkdir()
-    (root / "raw_data" / "a.tsv").write_text(
+    (root / "raw-data" / "a.tsv").write_text(
         "method\tvalue\nm\t1\nm\t2\n", encoding="utf-8")
     (root / "other" / "b.tsv").write_text(
         "Method\tvalue\nm\t1\nm\t2\n", encoding="utf-8")
@@ -267,7 +267,7 @@ def test_package_scan_false_results() -> None:
           pp.scan_column_name_near_misses(root) == [])
 
     root = scratch("serial_c14_")
-    area = root / "raw_data"
+    area = root / "raw-data"
     area.mkdir()
     (area / "a_units.tsv").write_text(
         "method\tscore\nGinkgo\t1\nGinkgo\t1\nGinkgo\t1\n",
@@ -283,7 +283,7 @@ def test_package_scan_false_results() -> None:
           pp.scan_pooled_table_mismatches(root) == [])
 
     root = scratch("serial_c15_")
-    (root / "raw_data").mkdir()
+    (root / "raw-data").mkdir()
     grid = ["dataset\tmethod\tmetric\tmean"]
     for dataset in ("d1", "d2", "d3"):
         grid.extend([
@@ -291,7 +291,7 @@ def test_package_scan_false_results() -> None:
             f"{dataset}\tginkgo-uncapped\tROC-AUC\t0.90",
             f"{dataset}\tother\tROC-AUC\t0.50",
         ])
-    (root / "raw_data" / "grid.tsv").write_text(
+    (root / "raw-data" / "grid.tsv").write_text(
         "\n".join(grid) + "\n", encoding="utf-8")
     (root / "ms.md").write_text(
         "Ginkgo gave the highest average ROC-AUC.\n", encoding="utf-8")
@@ -341,8 +341,8 @@ def test_package_scan_false_results() -> None:
     check("C19 an inequality p-value parses",
           pp._parse_p("<0.001") == 0.001)
     root = scratch("serial_c19_")
-    (root / "raw_data").mkdir()
-    (root / "raw_data" / "x.plots.stats.mcb.tex").write_text(
+    (root / "raw-data").mkdir()
+    (root / "raw-data" / "x.plots.stats.mcb.tex").write_text(
         "\\captionof{table}{Small $P$ and an interval excluding 0 both mean "
         "significantly inferior.}\n"
         "\\begin{longtable}{llrrrrrrrr}\n"

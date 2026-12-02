@@ -10,7 +10,7 @@ a domain-specific identifier. The pipeline now:
 * states the rule in every stage prompt (shared D10 + the package hand-off
   block) and the revise skill;
 * lets ANY independent evidence stand: the exact value already in the read-only
-  corpus (another submission document, raw_data, the analysis code), a
+  corpus (another submission document, raw-data, the analysis code), a
   web-search result, a public registry, Crossref/DataCite/ORCID or a repository
   commit page, recorded in `work/FACT_VERIFICATION.json`;
 * FAILS a replacement, shortening or renumbering with no such evidence;
@@ -210,7 +210,7 @@ def test_gate():
           not errs and not warns, f"{errs} {warns}")
 
     base = make_pkg(tmp, "doi_base_evidence", line_for("doi", "10.1000/abc123"))
-    evidence_dir = tmp / "raw_data"
+    evidence_dir = tmp / "raw-data"
     evidence_dir.mkdir()
     (evidence_dir / "ids.csv").write_text(
         "kind,value\ndoi,10.1000/def456\n", encoding="utf-8")

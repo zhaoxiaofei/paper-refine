@@ -342,8 +342,8 @@ def test_pipeline_rules():
           and "0 = one cell only" not in status_src)
     tmp = scratch("fixbugs1027c_fp_")
     (tmp / "a.txt").write_text("body\n", encoding="utf-8")
-    (tmp / "raw_data.disabled").mkdir()
-    (tmp / "raw_data.disabled" / "x.txt").write_text("inert\n", encoding="utf-8")
+    (tmp / "raw-data.disabled").mkdir()
+    (tmp / "raw-data.disabled" / "x.txt").write_text("inert\n", encoding="utf-8")
     base = scratch("fixbugs1027c_fp2_")
     (base / "a.txt").write_text("body\n", encoding="utf-8")
     check("D-017 a disabled evidence area is inert to the fingerprint",

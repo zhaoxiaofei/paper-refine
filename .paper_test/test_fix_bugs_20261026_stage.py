@@ -653,7 +653,7 @@ def test_f188_nested_evidence_symlink():
     print("\n== F-188: a nested evidence symlink does not escape the area ==")
     d = scratch("f188_")
     base = d / "pkg"
-    area = base / "raw_data"
+    area = base / "raw-data"
     outside = d / "outside"
     outside.mkdir()
     (outside / "secret.txt").write_text("outside")
@@ -662,10 +662,10 @@ def test_f188_nested_evidence_symlink():
     os.symlink(outside, area / "sub")
     entries = pp._entries_in(area, base)
     check("only the real file is enumerated",
-          set(entries) == {"raw_data/real.csv"}, repr(entries))
-    fb = pp.feedback_area_entries(base, "raw_data")
+          set(entries) == {"raw-data/real.csv"}, repr(entries))
+    fb = pp.feedback_area_entries(base, "raw-data")
     check("the feedback-area walk has the same guard",
-          set(fb) == {"raw_data/real.csv"}, repr(fb))
+          set(fb) == {"raw-data/real.csv"}, repr(fb))
 
 
 # ---------------------------------------------------------------- F-189

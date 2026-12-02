@@ -35,7 +35,7 @@ and this round reproduced on the tree:
     as a reply (`cover_letter_response.md`): `extract_citations.py` tests the
     cover rule FIRST and five siblings do not (two lack it entirely).
   * the shipped docs and the CLI help still named the pre-rename
-    `final_clean_version/` while `decide` publishes `final_clean_version_<root
+    `final-clean-version/` while `decide` publishes `final-clean-version_<root
     name>/` (plus a sibling `.zip`): a reader following the docs looks for a
     directory that no longer exists.
 
@@ -47,6 +47,7 @@ import importlib.util
 import contextlib
 import io
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -106,10 +107,10 @@ def test_pkg2_reference_rows():
         "Read README+.md for the extra notes.\n"
         "Mirror: https://github.com/team/repo/README.md\n"
         "Query: https://example.com/get?file=README.md\n"
-        "See README.md and also raw_data/tables.tsv.\n"
+        "See README.md and also raw-data/tables.tsv.\n"
         "Both (README-dev.md) and README.md apply.\n"
         "See code/README.md here\n", encoding="utf-8")
-    rows = nb.non_submitted_reference_rows(root, ["raw_data", "llm_review_feedback"])
+    rows = nb.non_submitted_reference_rows(root, ["raw-data", "llm_review_feedback"])
     by_line: dict = {}
     for r in rows:
         by_line.setdefault(r["line"], []).append(r)
@@ -128,7 +129,7 @@ def test_pkg2_reference_rows():
     check("P1 a README name inside a URL query is not the author's file",
           refs(5) == [], str(refs(5)))
     check("P1 two references on one line are both reported",
-          sorted(refs(6)) == ["README.md", "raw_data/tables.tsv"], str(refs(6)))
+          sorted(refs(6)) == ["README.md", "raw-data/tables.tsv"], str(refs(6)))
     check("P1 two README references on one line are both reported",
           sorted(refs(7)) == ["README-dev.md", "README.md"], str(refs(7)))
     check("P1 a code/README reference names the README rule, not the code switch",
@@ -147,7 +148,7 @@ def test_pkg2_reference_rows():
         one = tmp / f"one_{name.replace('.', '_')}"
         one.mkdir()
         (one / "notes.md").write_text(f"See {name} for details\n", encoding="utf-8")
-        got = [r["reference"] for r in nb.non_submitted_reference_rows(one, ["raw_data"])]
+        got = [r["reference"] for r in nb.non_submitted_reference_rows(one, ["raw-data"])]
         check(f"P1 the stripper's own name class is reported: {name}",
               nb.is_non_submitted_readme_name(name) and got == [name], str(got))
 
@@ -617,26 +618,34 @@ def test_scan_and_validate_report_missing_paths():
 def test_docs_name_the_published_directory():
     print()
     print("== P19 the user-facing docs and CLI help name the published directory ==")
-    # `decide` publishes `final_clean_version_<root name>/` (see
-    # final_clean_dirname); a doc/help line that still spells the bare
-    # `final_clean_version/` sends the operator to a directory that does not
-    # exist. The sibling status file (`final_clean_version.readme.md`) and the
-    # suffixed name itself are not matches -- the token needs the trailing `/`.
-    stale = []
+    # `decide` publishes `final-clean-version_<root name>/` (see
+    # final_clean_dirname). The docs and CLI help must name that prefix and
+    # must no longer spell the pre-rename `final_clean_version` one.
+    stale, named = [], False
+    # The old OUTPUT prefix, not the suite's own file name
+    # (`test_final_clean_version.py` names neither a directory nor a sibling).
+    stale_re = re.compile(
+        r"final_clean_version(?:[._](?:readme|manual|author|certified|tmp|zip)|_\w)")
+
+    def _scan(where, line):
+        nonlocal named
+        if stale_re.search(line):
+            stale.append(f"{where}: {line.strip()[:100]}")
+        if "final-clean-version_" in line:
+            named = True
+
     docs = ["README.md", "AGENTS.md", ".paper_test/README.md"]
     docs.extend(p.relative_to(WS) for p in sorted((WS / "docs/agent-policy").glob("*.md")))
     for rel in docs:
         for i, line in enumerate((WS / rel).read_text(encoding="utf-8").splitlines(), 1):
-            if "final_clean_version/" in line:
-                stale.append(f"{rel}:{i}: {line.strip()[:100]}")
+            _scan(f"{rel}:{i}", line)
     for argv in (["--help"], ["decide", "--help"], ["conform", "--help"]):
         proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *argv],
                               capture_output=True, text=True, timeout=120)
         for line in (proc.stdout + proc.stderr).splitlines():
-            if "final_clean_version/" in line:
-                stale.append(f"CLI {' '.join(argv)}: {line.strip()[:100]}")
-    check("P19 nothing names the pre-rename final_clean_version/ as the published path",
-          not stale, " | ".join(stale)[:400])
+            _scan(f"CLI {' '.join(argv)}", line)
+    check("P19 the docs and CLI help name final-clean-version_<root>, not the old prefix",
+          not stale and named, " | ".join(stale)[:400] or "the new prefix is not named")
 
 
 def main() -> int:

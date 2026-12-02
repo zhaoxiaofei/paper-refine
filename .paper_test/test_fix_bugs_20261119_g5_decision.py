@@ -332,12 +332,12 @@ def test_f078_package_document_surfaces():
     (root / "extra.md").write_text("an undeclared note\n", "utf-8")
     (root / "code").mkdir()
     (root / "code" / "notes.md").write_text("code notes that look like prose\n", "utf-8")
-    (root / "raw_data").mkdir()
-    (root / "raw_data" / "evidence.md").write_text("evidence\n", "utf-8")
+    (root / "raw-data").mkdir()
+    (root / "raw-data" / "evidence.md").write_text("evidence\n", "utf-8")
     (root / "README.md").write_text("Only `main*.md` will be submitted.\n", "utf-8")
     docs = [rel for rel, _p, _t in pp._package_document_texts(root)]
     check("F078 code/ is not a manuscript surface", "code/notes.md" not in docs, str(docs))
-    check("F078 raw_data/ is not a manuscript surface", "raw_data/evidence.md" not in docs)
+    check("F078 raw-data/ is not a manuscript surface", "raw-data/evidence.md" not in docs)
     check("F078 the declared submitted set filters undeclared documents",
           docs == ["main.md"], str(docs))
     decl = pp.declared_submission_set(root)
@@ -370,13 +370,13 @@ def test_f079_training_selection():
 # ---------------------------------------------------------------------------
 def test_f080_common_dataset_means():
     root = scratch("g5_f080_")
-    (root / "raw_data").mkdir()
+    (root / "raw-data").mkdir()
     lines = ["dataset\tmethod\tmetric\tmean"]
     for i in range(1, 10):
         lines.append(f"d{i}\tother\tTumor_normal_ROC_AUC\t0.60")
     lines.append("d10\tother\tTumor_normal_ROC_AUC\t0.90")
     lines.append("d10\teasy\tTumor_normal_ROC_AUC\t0.85")
-    (root / "raw_data" / "fig5_grid.tsv").write_text("\n".join(lines) + "\n", "utf-8")
+    (root / "raw-data" / "fig5_grid.tsv").write_text("\n".join(lines) + "\n", "utf-8")
     (root / "ms.md").write_text(
         "Other gave the highest average ROC-AUC on the tumor/normal classification.\n", "utf-8")
     check("F080 a method measured on one easy dataset does not flip a correct claim",
@@ -432,18 +432,18 @@ def test_f086_placeholder_symlink():
     base = scratch("g5_f086_")
     pkg = base / "pkg"
     pkg.mkdir()
-    (base / "non_revised" / "raw_data").mkdir(parents=True)
-    (base / "non_revised" / "raw_data" / "donorA_hap.txt").write_text("AAAA", "utf-8")
-    (base / "non_revised" / "raw_data" / "donorB_phased.txt").write_text("AAAA", "utf-8")
-    (pkg / "raw_data").symlink_to(base / "non_revised" / "raw_data")
+    (base / "non_revised" / "raw-data").mkdir(parents=True)
+    (base / "non_revised" / "raw-data" / "donorA_hap.txt").write_text("AAAA", "utf-8")
+    (base / "non_revised" / "raw-data" / "donorB_phased.txt").write_text("AAAA", "utf-8")
+    (pkg / "raw-data").symlink_to(base / "non_revised" / "raw-data")
     (pkg / "README.md").write_text(
-        "Placeholder files: `raw_data/donorA_hap.txt`\n", "utf-8")
+        "Placeholder files: `raw-data/donorA_hap.txt`\n", "utf-8")
     decl = pp.declared_placeholder_paths(pkg)
     check("F086 a declared placeholder under the symlinked area is found",
-          decl.get("files") == ["raw_data/donorA_hap.txt"], str(decl))
-    copies = pp.detect_placeholder_copies(pkg, ["raw_data"])
+          decl.get("files") == ["raw-data/donorA_hap.txt"], str(decl))
+    copies = pp.detect_placeholder_copies(pkg, ["raw-data"])
     check("F086 identical-byte placeholder copies under the symlink are found",
-          len(copies) == 1 and copies[0]["duplicates"] == "raw_data/donorA_hap.txt",
+          len(copies) == 1 and copies[0]["duplicates"] == "raw-data/donorA_hap.txt",
           str(copies))
 
 

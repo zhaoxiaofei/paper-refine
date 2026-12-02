@@ -268,7 +268,7 @@ def test_publication() -> None:
     root = scratch("f182")
     pkg = root / "pkg"
     pkg.mkdir()
-    write(pkg / "submit-main.tex", "The data are in raw_data/tables.tsv.\n")
+    write(pkg / "submit-main.tex", "The data are in raw-data/tables.tsv.\n")
     real = pp.strip_dangling_references_in_dir
 
     def boom(*a, **k):
@@ -292,8 +292,8 @@ def test_publication() -> None:
     # F188 -- an empty submission is refused instead of published.
     root = scratch("f188")
     pkg = root / "pkg"
-    (pkg / "raw_data").mkdir(parents=True)
-    write(pkg / "raw_data" / "d.csv", "a\n")
+    (pkg / "raw-data").mkdir(parents=True)
+    write(pkg / "raw-data" / "d.csv", "a\n")
     try:
         pp.publish_journal_submission(ctx_for(root), pkg, "test")
         refused = False

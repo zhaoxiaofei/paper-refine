@@ -113,9 +113,9 @@ def setup_root(tmp: Path, policy: str = None, *, rounds: int = 1, judges: str = 
                rewrites: str = "1", revises: str = "1", audit: str = None,
                integrators: str = None) -> Path:
     source = tmp / "source"
-    (source / "raw_data").mkdir(parents=True)
+    (source / "raw-data").mkdir(parents=True)
     write(source / "manuscript-b.md", "title\n")
-    write(source / "raw_data" / "data.tsv", "a\tb\n")
+    write(source / "raw-data" / "data.tsv", "a\tb\n")
     root = tmp / "root"
     cmd = [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(source),
            "--root", str(root), "--rounds", str(rounds), "--judges", str(judges),

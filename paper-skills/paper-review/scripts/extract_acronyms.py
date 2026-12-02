@@ -9,7 +9,7 @@ acronym-like token, and builds the ACRONYM INVENTORY artifact:
                                     AFTER its first use in the same context
   OUT/artifacts/M1_acronyms.json  — machine-readable copy for findings.json
 
-The submission corpus NEVER contains the raw-data evidence area (`raw_data/`,
+The submission corpus NEVER contains the raw-data evidence area (`raw-data/`,
 the canonical directory): convert_corpus.py writes its text to WORK/evidence/. Any
 file that still looks like raw-data evidence, or like editors'/reviewers'
 feedback, is skipped explicitly here and named in the artifact header — a data

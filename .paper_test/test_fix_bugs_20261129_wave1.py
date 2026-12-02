@@ -625,19 +625,19 @@ def test_chain_sandbox_reentry():
 
     The scheduler's `prepare()` re-runs the materializer on the sandbox
     `rebuild_sandbox()` has just created. `_chain_sandbox` copied with
-    `copy_into`, and the predecessor's `base/raw_data` is 0444/0555, so the
+    `copy_into`, and the predecessor's `base/raw-data` is 0444/0555, so the
     second pass raised a collected `shutil.Error` (`cannot materialize
     r1_a2_audit`, 2026-11-29) and `die()` aborted the run.
     """
     print("\n== F53 the chain sandbox survives a second materialization ==")
     root = scratch("w1_chain_reentry_")
     src = root / "runs" / "r1_a2_revise"
-    (src / "base" / "raw_data").mkdir(parents=True)
-    (src / "base" / "raw_data" / "x.tsv").write_text("1\t2\n", encoding="utf-8")
+    (src / "base" / "raw-data").mkdir(parents=True)
+    (src / "base" / "raw-data" / "x.tsv").write_text("1\t2\n", encoding="utf-8")
     (src / "base" / "ms.md").write_text("# A\n\nHello.\n", encoding="utf-8")
     if not IS_ROOT:
-        os.chmod(src / "base" / "raw_data" / "x.tsv", 0o444)
-        os.chmod(src / "base" / "raw_data", 0o555)
+        os.chmod(src / "base" / "raw-data" / "x.tsv", 0o444)
+        os.chmod(src / "base" / "raw-data", 0o555)
     ctx = pp.Ctx(root)
     ctx.register("r1_a2_revise", "revise", 1, "runs/r1_a2_revise",
                  status="done", produces="a2")
@@ -659,7 +659,7 @@ def test_chain_sandbox_reentry():
         except Exception as exc:                                    # noqa: BLE001
             second_ok, err = False, f"{type(exc).__name__}: {exc}"
         second = calls["n"]
-        victim = root / "runs" / "r1_a2_audit" / "base" / "raw_data" / "x.tsv"
+        victim = root / "runs" / "r1_a2_audit" / "base" / "raw-data" / "x.tsv"
         if not IS_ROOT:
             os.chmod(victim.parent, 0o755)
         victim.unlink()
@@ -680,7 +680,7 @@ def test_chain_sandbox_reentry():
     check("F53 a damaged chain sandbox is self-healed", healed, err)
     if not IS_ROOT:
         check("F53 the evidence modes survive the rebuild",
-              not stat.S_IMODE(os.lstat(dst / "base" / "raw_data").st_mode) & 0o200)
+              not stat.S_IMODE(os.lstat(dst / "base" / "raw-data").st_mode) & 0o200)
     else:
         print("[skip] F53 the evidence-mode assertion needs a non-root user")
 
@@ -751,13 +751,13 @@ def test_stamp_tree_skips_evidence_links():
     """F56 -- stamping a sandbox must not rewrite the store's mtime."""
     print("\n== F56 stamp_tree never follows an evidence link ==")
     root = scratch("w1_stamp_")
-    store = root / "store" / "raw_data"
+    store = root / "store" / "raw-data"
     store.mkdir(parents=True)
     (store / "x.tsv").write_text("x\n", encoding="utf-8")
     sb = root / "sb"
     sb.mkdir()
     (sb / "a.md").write_text("a\n", encoding="utf-8")
-    os.symlink(os.path.relpath(store, sb), sb / "raw_data", target_is_directory=True)
+    os.symlink(os.path.relpath(store, sb), sb / "raw-data", target_is_directory=True)
     before = os.lstat(store).st_mtime_ns
     pp.stamp_tree(sb, 1000000000.0)
     check("F56 the linked store keeps its mtime", os.lstat(store).st_mtime_ns == before)

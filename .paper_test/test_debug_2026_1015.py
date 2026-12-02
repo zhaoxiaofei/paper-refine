@@ -477,37 +477,37 @@ def test_pkg2_reference_rows():
     print()
     print("== P12 the PKG-2 scan reads the prose forms and the .docx ==")
     tmp = scratch("dbg1015_pkg2_")
-    (tmp / "raw_data").mkdir()
+    (tmp / "raw-data").mkdir()
     (tmp / "code").mkdir()
     (tmp / "README.md").write_text("x", encoding="utf-8")
-    (tmp / "raw_data" / "tables.tsv").write_text("x", encoding="utf-8")
+    (tmp / "raw-data" / "tables.tsv").write_text("x", encoding="utf-8")
     (tmp / "code" / "analysis.py").write_text("x", encoding="utf-8")
     (tmp / "notes.md").write_text(
         "Build with SRC=code/analysis.py and see file=README.md.\n"
         "Mirror: https://github.com/team/repo/README.md\n"
         "Query: https://example.com/get?file=README.md\n"
-        "See raw_data/my table.tsv and code/foo+bar.py\n"
-        "See raw_data\\tables.tsv\n", encoding="utf-8")
-    refs = sorted(r["reference"] for r in nb.non_submitted_reference_rows(tmp, ["raw_data", "code"]))
+        "See raw-data/my table.tsv and code/foo+bar.py\n"
+        "See raw-data\\tables.tsv\n", encoding="utf-8")
+    refs = sorted(r["reference"] for r in nb.non_submitted_reference_rows(tmp, ["raw-data", "code"]))
     check("P12 a key=path reference is reported",
           "code/analysis.py" in refs and "README.md" in refs, str(refs))
     check("P12 no URL tail and no URL query value", refs.count("README.md") == 1, str(refs))
     check("P12 a path with '+' is reported in full", "code/foo+bar.py" in refs, str(refs))
     check("P12 a path with a space is reported in full",
-          "raw_data/my table.tsv" in refs, str(refs))
+          "raw-data/my table.tsv" in refs, str(refs))
     check("P12 a backslash separator is reported",
-          any(r.startswith("raw_data") and "tables.tsv" in r for r in refs), str(refs))
-    bs = [r for r in nb.non_submitted_reference_rows(tmp, ["raw_data", "code"])
+          any(r.startswith("raw-data") and "tables.tsv" in r for r in refs), str(refs))
+    bs = [r for r in nb.non_submitted_reference_rows(tmp, ["raw-data", "code"])
           if r["file"] == "notes.md" and "\\" in r["reference"]]
     check("P12 a backslash reference gets the AREA's advice, not the README rule",
           bool(bs) and all("read-only input" in r["detail"] for r in bs), str(bs[:1])[:300])
     with zipfile.ZipFile(tmp / "manuscript.docx", "w") as z:
         z.writestr("word/document.xml", doc(
-            para("See raw_data/tables.tsv and README.md")))
-    docx_rows = nb.non_submitted_reference_rows(tmp, ["raw_data", "code"])
+            para("See raw-data/tables.tsv and README.md")))
+    docx_rows = nb.non_submitted_reference_rows(tmp, ["raw-data", "code"])
     check("P12 the .docx the journal reads is scanned",
           any(r["file"] == "manuscript.docx"
-              and r["reference"] == "raw_data/tables.tsv" for r in docx_rows),
+              and r["reference"] == "raw-data/tables.tsv" for r in docx_rows),
           str([r["reference"] for r in docx_rows if r["file"] == "manuscript.docx"]))
 
 

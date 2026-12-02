@@ -104,36 +104,36 @@ def test_f017():
     print("\n== F017: canonical evidence link containment ==")
     d = scratch("fixbugs_f017_")
     root = d / "root"
-    (root / "non_revised" / "raw_data").mkdir(parents=True)
-    (root / "non_revised" / "raw_data" / "ok.txt").write_text("ok", encoding="utf-8")
-    evil = d / "evil" / "non_revised" / "raw_data"
+    (root / "non_revised" / "raw-data").mkdir(parents=True)
+    (root / "non_revised" / "raw-data" / "ok.txt").write_text("ok", encoding="utf-8")
+    evil = d / "evil" / "non_revised" / "raw-data"
     evil.mkdir(parents=True)
     (evil / "secret.txt").write_text("secret", encoding="utf-8")
     src = d / "src"
     src.mkdir()
     (src / "paper.docx").write_text("x", encoding="utf-8")
-    (src / "raw_data").symlink_to(evil, target_is_directory=True)
+    (src / "raw-data").symlink_to(evil, target_is_directory=True)
     dst = d / "dst"
     dst.mkdir()
     check("a link to another root/non_revised/<area> is refused",
-          not pp.is_canonical_evidence_link(src / "raw_data", root))
+          not pp.is_canonical_evidence_link(src / "raw-data", root))
     with contextlib.redirect_stderr(io.StringIO()):
         pp.copy_into(src, dst, root=root)
-    check("the outside secret is not copied", not (dst / "raw_data" / "secret.txt").exists(),
+    check("the outside secret is not copied", not (dst / "raw-data" / "secret.txt").exists(),
           str(sorted(p.relative_to(dst).as_posix() for p in dst.rglob("*"))))
 
     good = d / "good"
     good.mkdir()
     (good / "paper.docx").write_text("x", encoding="utf-8")
-    (good / "raw_data").symlink_to(root / "non_revised" / "raw_data",
+    (good / "raw-data").symlink_to(root / "non_revised" / "raw-data",
                                    target_is_directory=True)
     dst2 = d / "dst2"
     dst2.mkdir()
     check("this root's canonical link is accepted",
-          pp.is_canonical_evidence_link(good / "raw_data", root))
+          pp.is_canonical_evidence_link(good / "raw-data", root))
     with contextlib.redirect_stderr(io.StringIO()):
         pp.copy_into(good, dst2, root=root)
-    check("the canonical evidence is materialized", (dst2 / "raw_data" / "ok.txt").is_file())
+    check("the canonical evidence is materialized", (dst2 / "raw-data" / "ok.txt").is_file())
 
 
 # ---------------------------------------------------------------------------

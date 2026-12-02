@@ -16,7 +16,7 @@ ship it.
 What this suite pins:
 
   * the NAME shape: a written filename the package carries only outside the
-    submission (a script under `code/`, the `raw_data/` archive, an output of
+    submission (a script under `code/`, the `raw-data/` archive, an output of
     one) is a PKG-2 row naming where it lives; a name the submission ships is
     not, a name the package does not carry at all (an external repository) is
     not, a name that is a URL tail is not;
@@ -27,7 +27,7 @@ What this suite pins:
     heading line is not swallowed, a structural file (`.json`/`.csv`) is left
     alone and reported, and the result is re-scanned;
   * the REporting: the run record, the journal manifest, decision.json's
-    readiness block and `final_clean_version.readme.md` all name what was
+    readiness block and `final-clean-version.readme.md` all name what was
     removed (verbatim) and what could not be;
   * the PUBLISH path runs the removal too (a champion produced before the
     stage-side repair existed), and a Word owner (lock) file is never published;
@@ -105,7 +105,7 @@ def make_docx(path: Path, paras: list) -> None:
                    f'<w:document {W_NS}><w:body>{body}</w:body></w:document>')
 
 
-AREAS = ["raw_data", "raw_data", "human_review_feedback", "llm_review_feedback", "code"]
+AREAS = ["raw-data", "raw-data", "human_review_feedback", "llm_review_feedback", "code"]
 
 
 def _pkg(prefix: str) -> Path:
@@ -113,8 +113,8 @@ def _pkg(prefix: str) -> Path:
     tmp = scratch(prefix)
     write(tmp / "code" / "jf_supplement_analysis.py", "print('supplement')\n")
     write(tmp / "code" / "out" / "per_dataset_variability.csv", "method,sd\na,1\n")
-    write(tmp / "code" / "README_RERUN.md", "see raw_data/hpep-v07.zip for input\n")
-    write(tmp / "raw_data" / "hpep-v07.zip", "zip\n")
+    write(tmp / "code" / "README_RERUN.md", "see raw-data/hpep-v07.zip for input\n")
+    write(tmp / "raw-data" / "hpep-v07.zip", "zip\n")
     write(tmp / "figures" / "FigureS3.png", "png\n")
     write(tmp / "README.md", "author notes: run code/jf_supplement_analysis.py\n")
     return tmp
@@ -144,8 +144,8 @@ def test_name_shape_rows():
     check("K1 the script the legend names is a row, resolving into code/",
           any(r == "jf_supplement_analysis.py" and to == ("code/jf_supplement_analysis.py",)
               for _f, r, to in refs), str(refs)[:400])
-    check("K1 the archive the legend names is a row, resolving into raw_data/",
-          any(r == "hpep-v07.zip" and to == ("raw_data/hpep-v07.zip",)
+    check("K1 the archive the legend names is a row, resolving into raw-data/",
+          any(r == "hpep-v07.zip" and to == ("raw-data/hpep-v07.zip",)
               for _f, r, to in refs), str(refs)[:400])
     check("K1 an output only the code area carries is a row",
           any(r == "per_dataset_variability.csv" for _f, r, _t in refs), str(refs)[:400])
@@ -206,7 +206,7 @@ def test_non_submission_files_are_not_scanned():
     print()
     print("== K2 a file the submission does not carry is not a submission document ==")
     tmp = _pkg("pkg2_skip_")
-    write(tmp / "code" / "NOTES.md", "the input lives in raw_data/hpep-v07.zip\n")
+    write(tmp / "code" / "NOTES.md", "the input lives in raw-data/hpep-v07.zip\n")
     write(tmp / "README-dev.md", "Run code/jf_supplement_analysis.py first.\n")
     rows = pp.non_submitted_reference_rows(tmp, AREAS)
     files = {r["file"] for r in rows}
@@ -218,7 +218,7 @@ def test_non_submission_files_are_not_scanned():
     rep = pp.strip_dangling_references_in_dir(tmp, AREAS, "k2-test")
     check("K2 the removal never edits a code-area file or an author README",
           (tmp / "code" / "NOTES.md").read_text(encoding="utf-8")
-          == "the input lives in raw_data/hpep-v07.zip\n"
+          == "the input lives in raw-data/hpep-v07.zip\n"
           and "code/jf_supplement_analysis.py" in (tmp / "README-dev.md").read_text("utf-8"),
           str(rep["files"])[:300])
 
@@ -305,12 +305,12 @@ def test_document_includes_are_not_deleted():
     print()
     print("== K5b a document INCLUDE is reported, never deleted ==")
     tmp = _pkg("pkg2_include_")
-    write(tmp / "raw_data" / "Fig1.png", "png\n")
+    write(tmp / "raw-data" / "Fig1.png", "png\n")
     write(tmp / "supp.tex",
           "\\documentclass{article}\n\\begin{document}\n"
-          "\\includegraphics{raw_data/Fig1.png}\n"
+          "\\includegraphics{raw-data/Fig1.png}\n"
           "We ran code/jf_supplement_analysis.py for the figure.\n"
-          "\\input{raw_data/stats.tex}\n\\end{document}\n")
+          "\\input{raw-data/stats.tex}\n\\end{document}\n")
     write(tmp / "curves-note.md",
           "Methods\n\nSee [the curves](code/out/per_dataset_variability.csv) for details. "
           "The rest of the note is fine.\n")
@@ -318,9 +318,9 @@ def test_document_includes_are_not_deleted():
     tex = (tmp / "supp.tex").read_text(encoding="utf-8")
     md = (tmp / "curves-note.md").read_text(encoding="utf-8")
     check("K5b the LaTeX include survives and the prose sentence is removed",
-          "\\includegraphics{raw_data/Fig1.png}" in tex
+          "\\includegraphics{raw-data/Fig1.png}" in tex
           and "jf_supplement_analysis.py" not in tex
-          and "\\input{raw_data/stats.tex}" in tex, tex)
+          and "\\input{raw-data/stats.tex}" in tex, tex)
     check("K5b a Markdown link target is never spliced",
           "[the curves](code/out/per_dataset_variability.csv)" in md
           and "The rest of the note is fine." in md, md)
@@ -482,7 +482,7 @@ def test_end_to_end_publish():
           "Supplementary Material\n\nFigure S3 was produced by analysis.py from the "
           "per-candidate tables of the benchmark.\n")
     write(src / "code" / "analysis.py", "print('analysis')\n")
-    write(src / "raw_data" / "tables.tsv", "a\tb\n1\t2\n")
+    write(src / "raw-data" / "tables.tsv", "a\tb\n1\t2\n")
     # a Word owner (lock) file: never a document, never published
     (src / "~$neo-11-2-mainText.docx").write_text("owner lock\n", encoding="utf-8")
     root = tmp / "root"
@@ -500,7 +500,7 @@ def test_end_to_end_publish():
                 "--retries", "0"])
     out = proc.stdout + proc.stderr
     check("K7 run-decide succeeds", proc.returncode == 0, out[-500:])
-    final = root / f"final_clean_version_{root.name}"
+    final = root / f"final-clean-version_{root.name}"
     docs = {p.relative_to(final).as_posix(): p for p in final.rglob("*") if p.is_file()} \
         if final.is_dir() else {}
     check("K7 the published package exists", bool(docs), str(sorted(docs))[:300])
@@ -516,9 +516,9 @@ def test_end_to_end_publish():
           supp is not None, supp.read_text(encoding="utf-8")[:160] if supp else "?")
     check("K7 a staged Word owner file is reported when it cannot be removed post-pin",
           not any("~$" in k for k in docs)
-          or "~$" in (root / "final_clean_version.readme.md").read_text(encoding="utf-8"),
+          or "~$" in (root / "final-clean-version.readme.md").read_text(encoding="utf-8"),
           str(sorted(docs))[:400])
-    readme = root / "final_clean_version.readme.md"
+    readme = root / "final-clean-version.readme.md"
     text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
     check("K7 the readme names the Word owner file that was not published",
           "Word owner" in text, text[-600:])

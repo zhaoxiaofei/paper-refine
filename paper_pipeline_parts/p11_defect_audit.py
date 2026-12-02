@@ -189,7 +189,7 @@ def _defect_audit_reason_ok(reason) -> bool:
 # Two content words of prose ("the rule says so") discharged a drop with no
 # evidence at all (F020). A bare `word/word` phrase ("the code/analysis path")
 # is prose, not a path: the file alternative below already accepts a real
-# evidence file (`raw_data/survival.tsv`, `code/analysis.py`), so there is no
+# evidence file (`raw-data/survival.tsv`, `code/analysis.py`), so there is no
 # separate directory alternative to satisfy the gate without evidence (F020).
 _DEFECT_AUDIT_EVIDENCE_RE = re.compile(
     r"`[^`\n]{3,}`"                                     # `quoted text`

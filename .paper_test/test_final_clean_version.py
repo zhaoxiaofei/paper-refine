@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`decide` publishes <root>/final_clean_version_<root name>/ (plus a sibling
+"""`decide` publishes <root>/final-clean-version_<root name>/ (plus a sibling
 zip) byte-identical to the judged champion.
 
 Run:  python3 .paper_test/test_final_clean_version.py
@@ -61,7 +61,7 @@ def cleanup():
 
 def main() -> int:
     print()
-    print("== FCV: final_clean_version increments the cnb-<N>- counter ==")
+    print("== FCV: final-clean-version increments the cnb-<N>- counter ==")
     tmp = scratch("paper_fcv_")
     source = tmp / "source"
     write(source / "cnb-11-2-mainText-b.md", "Abstract\n\n" + ("word " * 100).strip()
@@ -89,9 +89,9 @@ def main() -> int:
                 "--retries", "0"])
     out = proc.stdout + proc.stderr
     check("FCV run-decide succeeds", proc.returncode == 0, out[-300:])
-    final = root / f"final_clean_version_{root.name}"
+    final = root / f"final-clean-version_{root.name}"
     names = sorted(p.name for p in final.rglob("*") if p.is_file()) if final.is_dir() else []
-    check("FCV final_clean_version exists and carries files", bool(names), str(names))
+    check("FCV final-clean-version exists and carries files", bool(names), str(names))
     check("FCV publication increments the judged cnb-11-* names to cnb-12-*",
           any(n.startswith("cnb-12-") for n in names)
           and not any(n.startswith("cnb-11-") for n in names), str(names))
@@ -115,24 +115,24 @@ def main() -> int:
           and (cert.get("clean_version") or {}).get("published") is True
           and (cert.get("clean_version") or {}).get("status") == "certified",
           json.dumps(cert)[:200])
-    fcv_readme = root / "final_clean_version.readme.md"
+    fcv_readme = root / "final-clean-version.readme.md"
     fcv_text = fcv_readme.read_text(encoding="utf-8") if fcv_readme.is_file() else ""
     check("FCV the sibling readme states CERTIFIED and how to reuse the package",
-          fcv_readme.is_file() and fcv_text.startswith("# final_clean_version")
+          fcv_readme.is_file() and fcv_text.startswith("# final-clean-version")
           and "Certification: CERTIFIED" in fcv_text
           and "setup --source" in fcv_text,
           fcv_text[:200])
     # the same tree is also zipped beside the directory, which is KEPT in place
-    zpath = root / f"final_clean_version_{root.name}.zip"
+    zpath = root / f"final-clean-version_{root.name}.zip"
     znames, zdoc = [], b""
     if zpath.is_file():
         with zipfile.ZipFile(zpath) as zf:
             znames = sorted(zf.namelist())
-            zdoc = zf.read(f"final_clean_version_{root.name}/cnb-12-2-mainText-b.md") \
-                if f"final_clean_version_{root.name}/cnb-12-2-mainText-b.md" in znames else b""
+            zdoc = zf.read(f"final-clean-version_{root.name}/cnb-12-2-mainText-b.md") \
+                if f"final-clean-version_{root.name}/cnb-12-2-mainText-b.md" in znames else b""
     check("FCV the package is compressed into a sibling zip (directory KEPT)",
           zpath.is_file() and final.is_dir()
-          and znames and all(n.startswith(f"final_clean_version_{root.name}/")
+          and znames and all(n.startswith(f"final-clean-version_{root.name}/")
                              for n in znames)
           and any(n.endswith("cnb-12-2-mainText-b.md") for n in znames)
           and zdoc == (final / "cnb-12-2-mainText-b.md").read_bytes(),
@@ -146,11 +146,11 @@ def main() -> int:
     zip_before = nb.sha256_file(zpath)
     proc = run(["decide", "--root", str(root)])
     after = sorted(nb.sha256_file(p) for p in final.rglob("*") if p.is_file())
-    check("FCV a second decide leaves final_clean_version unchanged",
+    check("FCV a second decide leaves final-clean-version unchanged",
           before == after and "unchanged" in (proc.stdout + proc.stderr), out[-120:])
     check("FCV the repeat decide leaves the zip byte-identical (no churn)",
           nb.sha256_file(zpath) == zip_before and zpath.is_file())
-    superseded = list((root / "_superseded").glob(f"final_clean_version_{root.name}.*")) \
+    superseded = list((root / "_superseded").glob(f"final-clean-version_{root.name}.*")) \
         if (root / "_superseded").is_dir() else []
     check("FCV no superseded copy was archived on the repeat run", not superseded,
           str(superseded))

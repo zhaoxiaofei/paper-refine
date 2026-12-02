@@ -19,7 +19,7 @@ target journal's own author guide and say which source you used.
 - `SUBMISSION_DIR` = `./non_revised` (override: any explicit path or argument from the user)
 - `OUT` = `./guided_review` — create it; ALL outputs land here
 - `WORK` = `./guided_review/work` — corpus, scripts, state
-- `raw_data/` (the raw-data area) — when SUBMISSION_DIR carries it: the **evidence
+- `raw-data/` (the raw-data area) — when SUBMISSION_DIR carries it: the **evidence
   area**, not submission content (see below)
 - `ZOTERO_SKILL` = the path in the `$ZOTERO_SKILL` environment variable (set by `./install_dependencies.sh`, normally `external/openai-plugins/plugins/zotero/skills/zotero/scripts/zotero.py` relative to that checkout; override if the user provides one; if absent → fall back to manual-verification)
 - `ZOT_CLI` = `zot` (pyzotero-cli) and the `$zotero-use` skill — the reference route for resolving citations read-only (`zot --local ... items list|get|citation|bib`, `zot fulltext get`). This skill never edits a citation field and never writes to the Zotero library (see M2 and Phase 1).
@@ -32,7 +32,7 @@ working directory (or contains it), put `OUT`/`WORK` in a sibling directory and
 say where they went.
 
 **The EVIDENCE areas are not the submission.** A corpus carries
-`raw_data/` with the data tables,
+`raw-data/` with the data tables,
 figure/table sources and the analysis snapshot the author's own scripts
 regenerate, and `human_review_feedback/` (its sibling) with the REAL
 editors'/reviewers' comments from the previous submission — decision letters,
@@ -56,7 +56,7 @@ the submission only — and a feedback/response document kept *outside* the area
 is skipped by name for the same reason. Reviewer/editor feedback is *external*
 prose — read it as evidence of what the review requires, never attribute its
 sentences to the authors, and never treat it as a written surface to align.
-`raw_data/` stays available for fact-checking and as the producer tier of M30;
+`raw-data/` stays available for fact-checking and as the producer tier of M30;
 `human_review_feedback/` and (when present) `llm_review_feedback/` are what the
 journal modes' concern reconciliation and response letter are built from.
 
@@ -89,7 +89,7 @@ A plain "review my manuscript" prompt reliably misses low-salience mechanical is
 5. **One finding per instance.** "Several acronyms are undefined" is not a finding; each undefined acronym is its own finding with its own ID, quote, and location.
 6. **Sweep pattern for every mechanical check:** ENUMERATE (script preferred; scripts live in `WORK/`) → ARTIFACT (`OUT/artifacts/<ID>.md` for the M1/M2/M4–M17 tables; term/value occurrence enumerations are written to `WORK/occurrences_<slug>.md`; for M8 those are the RAW enumerations, and the required consolidated M8 artifact is `OUT/artifacts/M8_terms.md` (entity | variant forms | counts | locations | consistent?) — pass `--out OUT/artifacts` if you prefer the raw files alongside the others; every instance gets a row, including rows later judged OK; the artifact spans the whole submission corpus, not one file) → AUDIT (each row gets: a finding ID, `OK — <reason>`, or `unable — <reason>`) → REPORT (findings derived only from artifact rows, never from general impression).
 7. **A sweep with zero findings is INVALID unless its artifact exists and every row is disposed.**
-8. **The evidence areas (`raw_data/`, `human_review_feedback/`, `llm_review_feedback/`) are EVIDENCE, not submission content.** Their text never feeds a written-surface sweep (M1–M29), a word count (M18/M19), a file-hygiene row (M9) or a finding's evidence quote; the same holds for a feedback/response document kept elsewhere in the corpus, by name. M30 alone reads `raw_data/`, as the producer side of a written claim; the human feedback (and, when supplied, the pre-filtered LLM review) drives the concern reconciliation. Editors'/reviewers'/LLM-review feedback is external prose and is never attributed to the authors.
+8. **The evidence areas (`raw-data/`, `human_review_feedback/`, `llm_review_feedback/`) are EVIDENCE, not submission content.** Their text never feeds a written-surface sweep (M1–M29), a word count (M18/M19), a file-hygiene row (M9) or a finding's evidence quote; the same holds for a feedback/response document kept elsewhere in the corpus, by name. M30 alone reads `raw-data/`, as the producer side of a written claim; the human feedback (and, when supplied, the pre-filtered LLM review) drives the concern reconciliation. Editors'/reviewers'/LLM-review feedback is external prose and is never attributed to the authors.
    The child `human_review_feedback/original_submission/`, when present, is the manuscript version the previous journal's reviewers actually saw — evidence for resolving what a concern refers to and whether the current submission already answers it, never a submission document, a sweep surface, a quotation source or a candidate version.
 
 ## Bundled scripts (use them — they exist so enumeration is deterministic)
@@ -98,7 +98,7 @@ All stdlib-only Python, runnable anywhere Python 3.8+ exists. Copy them into `WO
 
 | script | purpose |
 |---|---|
-| `scripts/convert_corpus.py` | Phase 1: recursive inventory + docx/xlsx/tex/bib/md/txt → plain-text corpus in `WORK/corpus/` (+ `inventory.md`/`inventory.json`); the `raw_data/` evidence area is inventoried with `area: raw_data`, is never editable, and its text goes to `WORK/evidence/` — never `WORK/corpus/` — so no submission sweep reads it |
+| `scripts/convert_corpus.py` | Phase 1: recursive inventory + docx/xlsx/tex/bib/md/txt → plain-text corpus in `WORK/corpus/` (+ `inventory.md`/`inventory.json`); the `raw-data/` evidence area is inventoried with `area: raw-data`, is never editable, and its text goes to `WORK/evidence/` — never `WORK/corpus/` — so no submission sweep reads it |
 | `scripts/extract_acronyms.py` | M1: full acronym inventory with expansions, first-use-per-context, consistency flags, PLUS the M1b long-form audit (every use of a defined acronym's un-abbreviated long form after its first use in a context — case/hyphen/plural-tolerant — as an instance table of finding rows; see sweeps.md rule (k)). Reads optional `WORK/extra_acronyms.txt` (one token per line, case-insensitive) for project-specific terms — the way to add digit-free lowercase symbols such as `tnf` |
 | `scripts/extract_citations.py` | M2: every call-out vs every reference entry; orphans, uncited, duplicates, order |
 | `scripts/extract_numbers.py` | M4: labeled metrics, accessions, versions; auto-flags same-label conflicts |
@@ -112,7 +112,7 @@ If a script misses a case class (e.g., a citation style it can't parse), **exten
 
 ## Phases (in order; each completes before the next)
 
-**Phase 1 — Setup.** Run `convert_corpus.py` on SUBMISSION_DIR. Review the inventory: `area` (submission vs raw-data evidence), role classification, editable vs read-only, conversion status. Every conversion failure is recorded, never skipped. The `area: raw_data` rows are EVIDENCE: they are read for facts and M30, never swept or counted, and a feedback file there is the editors'/reviewers' prose, not the authors'. Images are marked `visually unverifiable` unless OCR/VLM is available; when a PDF/Word renderer exists, render them and LOOK instead of marking them unverifiable. Zotero live fields: the converter marks them `[[FIELD: ...]]`; check the rendered text; an unreadable or incomplete field goes to the manual-verification list (tell the user to verify it in Word). Resolve citations READ-ONLY with `ZOT_CLI` / `$ZOTERO_SKILL` / `$zotero-use` (parent bibliographic item keys, never attachment keys; confirm title, creators, year, DOI; `zot fulltext get` for the abstract/full text). This skill never edits a field and never writes to the library: a suspected metadata error becomes a finding with the proposed correction for paper-revise or the user to apply under their Zotero policy.
+**Phase 1 — Setup.** Run `convert_corpus.py` on SUBMISSION_DIR. Review the inventory: `area` (submission vs raw-data evidence), role classification, editable vs read-only, conversion status. Every conversion failure is recorded, never skipped. The `area: raw-data` rows are EVIDENCE: they are read for facts and M30, never swept or counted, and a feedback file there is the editors'/reviewers' prose, not the authors'. Images are marked `visually unverifiable` unless OCR/VLM is available; when a PDF/Word renderer exists, render them and LOOK instead of marking them unverifiable. Zotero live fields: the converter marks them `[[FIELD: ...]]`; check the rendered text; an unreadable or incomplete field goes to the manual-verification list (tell the user to verify it in Word). Resolve citations READ-ONLY with `ZOT_CLI` / `$ZOTERO_SKILL` / `$zotero-use` (parent bibliographic item keys, never attachment keys; confirm title, creators, year, DOI; `zot fulltext get` for the abstract/full text). This skill never edits a field and never writes to the library: a suspected metadata error becomes a finding with the proposed correction for paper-revise or the user to apply under their Zotero policy.
 
 A citation that **carried a live field in the base package** and now shows only plain number/author-year text (unlinked or rebuilt from plain text), and a field left malformed (unterminated, a stray `fldChar`/`instrText`, unparseable citation JSON, a missing/duplicate `citationID`), is a finding in its own right — a preservation/field-continuity defect at its exact location, never `OK`. An **originally plain** citation — a LaTeX/plain-text source, or any citation that never had a live field in the base — is NOT a field-continuity defect: do not demand a field the source never carried.
 

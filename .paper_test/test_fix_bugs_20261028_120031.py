@@ -232,7 +232,7 @@ def test_f13_f14() -> None:
     (plan_sb / "revision_audit" / "REPAIR_PLAN.json").write_text(json.dumps(
         {"rows": [{"id": "RP-001", "file": "main.docx",
                    "location": "Results p3", "wrong": "n = 12",
-                   "correct": "n = 13", "basis": "raw_data/t.csv",
+                   "correct": "n = 13", "basis": "raw-data/t.csv",
                    "edit": "replace n = 12", "evidence": "F-001"}]}),
         encoding="utf-8")
     check("F14 a fully described row is accepted",

@@ -4,7 +4,7 @@
 Run:  python3 .paper_test/test_raw_data_readonly.py
 
 The 2026-09-25 `decide` runs died inside `publish_final_clean` with
-`PermissionError` on `final_clean_version.tmp/raw_data/...` and then again while
+`PermissionError` on `final-clean-version.tmp/raw_data/...` and then again while
 deleting that temp tree: the operator's raw-data directory is read-only BY
 CONTRACT (the corpus rule is "raw data is an input: never edit, rename, add or
 drop anything inside it"), often enforced with `chmod -R a-w`, and every
@@ -18,9 +18,9 @@ pipeline-owned copy inherits those modes. Asserts, with a fixture whose
     read-only modes (they are the author's protection, not an accident), and the
     formatter never even opens a file under raw_data (a deliberately malformed
     `.docx` there is not reported as a failed repair);
-  * a full stub round + `decide` publishes `final_clean_version/`: the manuscript
+  * a full stub round + `decide` publishes `final-clean-version/`: the manuscript
     keeps the judged filenames, while raw_data keeps its names, its bytes and
-    its read-only modes, with no `final_clean_version.tmp` left behind and a repeat `decide`
+    its read-only modes, with no `final-clean-version.tmp` left behind and a repeat `decide`
     reporting `unchanged`;
   * the ONE sanctioned write inside raw_data (restoring a package from the
     pristine original) still works when the file is read-only: `enforce_/
@@ -156,24 +156,25 @@ def make_source(tmp: Path, name: str = "src", with_docx_trap: bool = True) -> Pa
 def test_helpers():
     print()
     print("== RO1: write-bit helpers and force-rmtree ==")
-    check("RO1 raw-data paths are recognised in both spellings",
-          nb.is_raw_data_rel("raw_data/x/y.csv") and nb.is_raw_data_rel("raw_data/a.pdf")
-          and not nb.is_raw_data_rel("figures/raw_data-ish.csv")
+    check("RO1 only the canonical raw-data/ is recognised (setup migrates)",
+          nb.is_raw_data_rel("raw-data/x/y.csv") and nb.is_raw_data_rel("raw-data/a.pdf")
+          and not nb.is_raw_data_rel("raw_data/x/y.csv")
+          and not nb.is_raw_data_rel("figures/raw-data-ish.csv")
           and not nb.is_raw_data_rel("ms.md"))
     tmp = scratch("paper_ro_helper_")
     pkg = tmp / "pkg"
-    (pkg / "raw_data").mkdir(parents=True)
+    (pkg / "raw-data").mkdir(parents=True)
     write(pkg / "ms.tex", "x\n")
-    write(pkg / "raw_data" / "d.csv", "a\n")
+    write(pkg / "raw-data" / "d.csv", "a\n")
     lock_tree(pkg)
     plan = nb.make_tree_writable(pkg, skip_top=nb.RAW_DATA_DIRNAMES)
     check("RO1 make_tree_writable clears the blocking bits", bool(plan)
           and os.access(pkg / "ms.tex", os.W_OK))
-    check("RO1 ... and never touches raw_data",
-          stat.S_IMODE((pkg / "raw_data").stat().st_mode) == 0o500
-          and stat.S_IMODE((pkg / "raw_data" / "d.csv").stat().st_mode) == 0o400,
-          f"{oct(stat.S_IMODE((pkg / 'raw_data').stat().st_mode))} "
-          f"{oct(stat.S_IMODE((pkg / 'raw_data' / 'd.csv').stat().st_mode))}")
+    check("RO1 ... and never touches raw-data",
+          stat.S_IMODE((pkg / "raw-data").stat().st_mode) == 0o500
+          and stat.S_IMODE((pkg / "raw-data" / "d.csv").stat().st_mode) == 0o400,
+          f"{oct(stat.S_IMODE((pkg / 'raw-data').stat().st_mode))} "
+          f"{oct(stat.S_IMODE((pkg / 'raw-data' / 'd.csv').stat().st_mode))}")
     nb.restore_modes(plan)
     check("RO1 restore_modes puts every recorded mode back",
           stat.S_IMODE((pkg / "ms.tex").stat().st_mode) == 0o400)
@@ -206,7 +207,7 @@ def test_setup_ingests_readonly(tmp: Path):
     check("RO2 no permission error is reported",
           "PermissionError" not in (proc.stdout + proc.stderr)
           and "Permission denied" not in (proc.stdout + proc.stderr))
-    pristine = root / "non_revised" / "raw_data"
+    pristine = root / "non_revised" / "raw-data"
     check("RO2 the pristine copy keeps every raw-data file byte-for-byte",
           digests_of(pristine) == want_digests, str(sorted(digests_of(pristine))))
     check("RO2 ... and their read-only modes",
@@ -214,8 +215,9 @@ def test_setup_ingests_readonly(tmp: Path):
     fmt_path = root / "reports" / "FORMAT_FIX_original.json"
     fmt = json.loads(fmt_path.read_text(encoding="utf-8")) if fmt_path.is_file() else {}
     touched = json.dumps([fmt.get("documents"), fmt.get("failed"), fmt.get("per_file")])
-    check("RO2 the formatter never opens a raw_data file",
+    check("RO2 the formatter never opens a raw-data file",
           "broken.docx" not in touched and "raw_data" not in touched
+          and "raw-data" not in touched
           and fmt.get("fixed") == 0 and not fmt.get("failed"), touched[:200])
     check("RO2 the source itself is untouched",
           digests_of(src / "raw_data") == want_digests and modes_of(src / "raw_data") == want_modes)
@@ -257,38 +259,38 @@ def test_round_and_publish(root: Path, src: Path):
                   f"unchanged", same_tree(area, src / "raw_data"))
     check("RO3 the stage sandboxes really carry raw-data copies", seen > 0, str(seen))
     dec = cli("decide", "--root", root)
-    clean = root / f"final_clean_version_{root.name}"
-    check("RO3 decide publishes final_clean_version", dec.returncode == 0
+    clean = root / f"final-clean-version_{root.name}"
+    check("RO3 decide publishes final-clean-version", dec.returncode == 0
           and clean.is_dir(), (dec.stdout + dec.stderr)[-400:])
     check("RO3 no PermissionError and no leftover temp tree",
           "PermissionError" not in (dec.stdout + dec.stderr)
-          and not (root / f"final_clean_version_{root.name}.tmp").exists())
-    if not (clean / "raw_data").is_dir():
+          and not (root / f"final-clean-version_{root.name}.tmp").exists())
+    if not (clean / "raw-data").is_dir():
         # The detail expression must not crash on the very failure it reports
-        # (F033): a missing final_clean_version directory made iterdir() raise
+        # (F033): a missing final-clean-version directory made iterdir() raise
         # FileNotFoundError instead of printing one failed check.
         detail = (str(sorted(clean.iterdir())) if clean.is_dir()
-                  else f"(no final_clean_version directory at {clean})")
-        check("RO3 the published package carries raw_data/", False, detail)
+                  else f"(no final-clean-version directory at {clean})")
+        check("RO3 the published package carries raw-data/", False, detail)
         return
     names = sorted(p.name for p in clean.glob("cnb-*"))
-    check("RO3 the manuscript filenames are the judged names",
-          any(n.startswith("cnb-13-2-mainText") for n in names)
-          and any(n.startswith("cnb-13-1-coverLetter") for n in names), str(names))
-    raw_names = sorted(p.name for p in (clean / "raw_data").iterdir())
-    check("RO3 raw_data keeps its names (nothing is renamed inside it)",
+    check("RO3 the manuscript filenames are the delivered (counter-incremented) names",
+          any(n.startswith("cnb-14-2-mainText") for n in names)
+          and any(n.startswith("cnb-14-1-coverLetter") for n in names), str(names))
+    raw_names = sorted(p.name for p in (clean / "raw-data").iterdir())
+    check("RO3 raw-data keeps its names (nothing is renamed inside it)",
           raw_names == sorted(p.name for p in (src / "raw_data").iterdir()), str(raw_names))
     check("RO3 ... its bytes ...",
-          digests_of(clean / "raw_data") == digests_of(src / "raw_data"))
+          digests_of(clean / "raw-data") == digests_of(src / "raw_data"))
     check("RO3 ... and its read-only modes",
-          modes_of(clean / "raw_data") == modes_of(src / "raw_data"),
-          f"{modes_of(clean / 'raw_data')} != {modes_of(src / 'raw_data')}")
+          modes_of(clean / "raw-data") == modes_of(src / "raw_data"),
+          f"{modes_of(clean / 'raw-data')} != {modes_of(src / 'raw_data')}")
     check("RO3 the published tree's manuscript files are writable for the next run",
           all(os.access(clean / n, os.W_OK) for n in names) or IS_ROOT, str(names))
     again = cli("decide", "--root", root)
     check("RO3 a repeat decide is idempotent (unchanged, no crash)",
           again.returncode == 0 and "unchanged" in again.stdout
-          and digests_of(clean / "raw_data") == digests_of(src / "raw_data"),
+          and digests_of(clean / "raw-data") == digests_of(src / "raw_data"),
           (again.stdout + again.stderr)[-200:])
 
 
@@ -300,15 +302,15 @@ def test_restore_from_pristine(root: Path, src: Path):
     print()
     print("== RO4: restoring a package's raw_data from the pristine copy ==")
     pkg = root / "round1_winner"
-    target = pkg / "raw_data" / "bench-results-26-07-15.tex"
+    target = pkg / "raw-data" / "bench-results-26-07-15.tex"
     check("RO4 the published winner exists", pkg.is_dir() and target.is_file(), str(pkg))
     original = target.read_bytes()
     os.chmod(target.parent, 0o700)
     os.chmod(target, 0o600)
     target.write_text("EDITED BY A STAGE THAT IGNORED THE RULE\n", encoding="utf-8")
-    extra = pkg / "raw_data" / "added-by-the-agent.csv"
+    extra = pkg / "raw-data" / "added-by-the-agent.csv"
     extra.write_text("x\n", encoding="utf-8")
-    lock_tree(pkg / "raw_data")
+    lock_tree(pkg / "raw-data")
     ctx = nb.Ctx(root)
     ctx.load()
     warns = []

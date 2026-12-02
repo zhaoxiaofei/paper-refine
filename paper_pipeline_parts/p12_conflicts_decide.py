@@ -14,7 +14,7 @@ from __future__ import annotations
 #     (`is_bookkeeping_name`, version token included) and anything that still
 #     reaches the staging tree is REPORTED here.
 #   * the author's own files carrying INTERNAL review material -- a
-#     `raw_data.README.md` that answers two external AI-review sessions and
+#     `raw-data.README.md` that answers two external AI-review sessions and
 #     quotes their chat URLs. Nothing in a manuscript package should hand a
 #     reviewer an internal critique of that same package.
 # A PDF the package ships is checked with the artifact rules (FMT-PDF1..3): an
@@ -693,7 +693,7 @@ def duplicate_submission_role_rows(root: Path, limit: int = 20) -> list:
 # can see every case:
 #   * DECLARED -- the operator names it (`--placeholder-file GLOB` at setup /
 #     `set-placeholder-file`, or a line in the package's own README:
-#     "Placeholder files: `raw_data/...`"). A declaration is authoritative.
+#     "Placeholder files: `raw-data/...`"). A declaration is authoritative.
 #   * DETECTED -- two files inside the evidence areas have IDENTICAL BYTES under
 #     different sample/dataset names, and at least one of them is the kind of
 #     input that is copied between samples (a haplotype, phasing, variant, SNP,
@@ -799,7 +799,7 @@ def declared_placeholder_paths(root: Path, extra=()) -> dict:
             seen.add(key)
             uniq.append(key)
     out["patterns"] = uniq
-    # The canonical `raw_data/` (and feedback) area is a SYMLINK in the normal
+    # The canonical `raw-data/` (and feedback) area is a SYMLINK in the normal
     # sandbox layout: without following it the declared placeholder globs are
     # invisible and every role is told there are none (F086).
     for p in sorted(_iter_tree_files(root, follow_dir_links=True)):
@@ -850,7 +850,7 @@ def detect_placeholder_copies(root: Path, area_names=None,
     # hundred distinct evidence files pays almost no hashing cost.
     by_size = {}
     # Follow the canonical evidence-area symlink: identical-byte placeholder
-    # copies under raw_data/ are otherwise invisible (F086).
+    # copies under raw-data/ are otherwise invisible (F086).
     for p in _iter_tree_files(root, follow_dir_links=True):
         if not p.is_file():
             continue
@@ -968,14 +968,14 @@ def _pkg3_prose_document(rel: str) -> bool:
 # ---- PKG-10: what an evidence area's files may be referenced for (2026-10-17) ---
 # The operator's rule for these packages, verbatim:
 #
-#   "All files in `raw_data` and other such directories (other than figures,
+#   "All files in `raw-data` and other such directories (other than figures,
 #    tables, and files that are inputted (including nested inputted or
-#    recursively inputted) to .tex files in the parent directory of `raw_data`)
+#    recursively inputted) to .tex files in the parent directory of `raw-data`)
 #    cannot be referenced by the main manuscript."
 #
 # and the same package's own README states the positive half: "Files that are
 # inputted (recursive nested input included) to .tex files in the parent
-# directory of `raw_data` are treated as if they are in the parent."
+# directory of `raw-data` are treated as if they are in the parent."
 #
 # So a submitted document that sends the reader to a file inside a non-carried
 # area is a defect UNLESS that file is one of:
@@ -988,7 +988,7 @@ def _pkg3_prose_document(rel: str) -> bool:
 #     which is what makes a supplementary table's own source file referenceable;
 #   * a FIGURE or TABLE whose content the submission itself carries: a figure
 #     file whose bytes are embedded in a submitted document (the CopyNumBench
-#     main text displays `raw_data/Fig3_ploidy_balloons.png` byte for byte), or
+#     main text displays `raw-data/Fig3_ploidy_balloons.png` byte for byte), or
 #     a display table the parent .tex typesets (the closure above).
 #
 # The finding travels two ways, and they must agree: the REPORT row names the
@@ -1159,7 +1159,7 @@ def embedded_media_digests(root: Path, rel_files) -> dict:
     A figure whose bytes appear inside a submitted document IS part of the
     submission (the reader sees it as the figure), whatever the file it came from
     is called, so a reference to that very file is not a dangling pointer. The
-    CopyNumBench case: `raw_data/Fig3_ploidy_balloons.png` is byte-identical to
+    CopyNumBench case: `raw-data/Fig3_ploidy_balloons.png` is byte-identical to
     `word/media/image3.png` of the submitted main text.
     """
     out = _MediaDigestMap()
@@ -2083,7 +2083,7 @@ def scan_form_software_coverage(root: Path, limit: int = 12) -> list:
 def _package_document_texts(root: Path, texts=None) -> list:
     """[(rel, [paragraph, ...], full_text)] for the package's own documents.
 
-    Evidence areas (raw_data/, feedback, code/) and the author's READMEs are
+    Evidence areas (raw-data/, feedback, code/) and the author's READMEs are
     not manuscript surfaces; bookkeeping and scratch are skipped like every
     other corpus scan. `texts` lets a caller that runs several scans build the
     (expensive, PDF-parsing) list once and share it.
@@ -3316,7 +3316,7 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
     carries, and no path prefix for a pattern to match.
 
     Files INSIDE a non-carried area are never scanned as submission documents:
-    `code/README_RERUN.md` cites `raw_data/hpep-v07.zip` and `code/out/...` as a
+    `code/README_RERUN.md` cites `raw-data/hpep-v07.zip` and `code/out/...` as a
     matter of course -- it is the area's own documentation, not a shipped file
     with a dangling pointer.
     """
@@ -3345,7 +3345,7 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
         """`is_submitted`, minus the areas the submission does not carry.
 
         Without a README declaration `is_submitted` is true for every carried
-        file; passing raw_data/ and code/ document files to the PKG-10
+        file; passing raw-data/ and code/ document files to the PKG-10
         exception set then let an image embedded in an EVIDENCE document exempt
         a pointer at evidence, hiding the dangling reference (F225).
         """
@@ -3411,7 +3411,7 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
         if ext == ".docx":
             # The manuscript the journal actually reads is a .docx: a dangling
             # reference inside it is the defect this scan exists for, and the
-            # text-file scan never opened it (a `See raw_data/tables.tsv` in
+            # text-file scan never opened it (a `See raw-data/tables.tsv` in
             # word/document.xml produced no row at all).
             #
             # Its PARTS carry links too: the venue's Word template attaches
@@ -3462,7 +3462,7 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
         elif ext == ".pdf":
             # The journal reads the shipped PDF; PKG-6..9 already open it with
             # the same pdftotext reader, but PKG-2..5 never did -- a dangling
-            # raw_data/ pointer in a PDF main text was invisible.
+            # raw-data/ pointer in a PDF main text was invisible.
             text = _pkg_text_of_doc(p)
             if not text.strip():
                 rows.append({"rule": "PKG-2", "file": rel, "line": 1,
@@ -3477,7 +3477,7 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
         for i, line in enumerate(lines, 1):
             # EVERY reference on the line, not the first pattern's first hit:
             # the area pattern runs first, so `See README.md and also
-            # raw_data/tables.tsv.` used to report only the area path, and a
+            # raw-data/tables.tsv.` used to report only the area path, and a
             # second reference (the same class the scan exists for) was lost.
             scan_line = _pkg2_tex_comment_mask(line) if _tex_doc else line
             found = [mm for pat in patterns for mm in pat.finditer(scan_line)]
@@ -3497,9 +3497,9 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
             for m in kept:
                 ref = m.group(0)
                 # BOTH separators: the area pattern accepts a backslash
-                # (`raw_data\tables.tsv`), and splitting on "/" alone read the
+                # (`raw-data\tables.tsv`), and splitting on "/" alone read the
                 # whole reference as the "head", so the row's advice named the
-                # README rule for a raw_data pointer.
+                # README rule for a raw-data pointer.
                 # PKG-10: the operator's own rule for these packages exempts a
                 # reference into the area when the target is a parent-directory
                 # file, a file the parent's .tex sources input (recursively), or
@@ -3529,7 +3529,7 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
                 if reason == "unknown":
                     # PKG-3 (2026-10-15): the document names a FILE this package
                     # carries NOWHERE -- not in the submission, not in `code/`,
-                    # not in `raw_data/`. That is the other half of the operator's
+                    # not in `raw-data/`. That is the other half of the operator's
                     # report: the CopyNumBench Methods says the generators are "in
                     # `data3from2.py`", and no reader (the journal, a reviewer, a
                     # rebuild) can resolve that name, because the package never
@@ -3609,17 +3609,17 @@ def _pkg2_area_patterns(names: list) -> list:
             # `=` is allowed (a URL-query value is filtered by
             # `_pkg2_url_query_value`, so `SRC=code/analysis.py` IS reported);
             # `+` and a backslash separator are ordinary filename characters in
-            # a path (`code/foo+bar.py`, `raw_data\tables.tsv`), and without them
+            # a path (`code/foo+bar.py`, `raw-data\tables.tsv`), and without them
             # the row named a path that does not exist ("code/foo"). ONE space is
             # allowed inside the name, and only when a dot-carrying filename
-            # follows it ("raw_data/my table.tsv"): the row must name the
+            # follows it ("raw-data/my table.tsv"): the row must name the
             # reference the author wrote, and a bare word after the space
-            # ("raw_data/ and methods.md") still stops at the space.
+            # ("raw-data/ and methods.md") still stops at the space.
             r"(?<![\w./\\&?#-])(?:\.{1,2}[/\\])?(?:" + "|".join(re.escape(n) for n in names)
             + r")[/\\][\w.\-+\\/]*[\w](?:\s+[\w\-+]+(?:\.[\w\-+]+)+)?", re.I))
     # A README name, bare or under a relative directory (`docs/README.md`): the
     # boundary guard keeps a URL tail (`https://host/repo/README.md`) out of the
-    # report, and a path into another area (`raw_data/README.md`) is already
+    # report, and a path into another area (`raw-data/README.md`) is already
     # matched by that area's pattern above.
     #
     # The name class is the stripper's own (`is_non_submitted_readme_name`
@@ -3635,7 +3635,7 @@ def _pkg2_area_patterns(names: list) -> list:
     if names:
         # The AREA ITSELF, written with no file behind the separator: a bare
         # `code/` (nothing after the slash) and the prose spelling "the code
-        # directory" / "the raw_data folder". The 2026-10-15 report was exactly
+        # directory" / "the raw-data folder". The 2026-10-15 report was exactly
         # this -- "the supplementary material refers to the `code` directory" --
         # a pointer with no filename for the other patterns to match.
         joined = "|".join(re.escape(n) for n in names)
@@ -3654,7 +3654,7 @@ def _pkg2_hint(ref: str, area_set: set, declared_patterns=()) -> str:
     `ref` is what the author wrote (`code/out/x.csv`) or where the package
     actually carries a bare name (`code/jf_supplement_analysis.py`), so one
     function covers both shapes -- and the prose spelling of an area itself
-    ("code directory", "raw_data/"), where the area word is the first token.
+    ("code directory", "raw-data/"), where the area word is the first token.
     When the submission set (prefix, or a legacy README pattern) excludes a
     carried file, the row says so:
     the file exists in the package but is not part of the submission.
@@ -3799,7 +3799,7 @@ def _pkg2_build_index(dirp: Path, areas, is_submitted=None,
     names = [str(a) for a in (areas or ())]
     # Process scratch is not shipped (CORPUS_EXCLUDE_TOP), so its files are
     # "absent" for reference resolution -- a shipped sentence pointing into
-    # `work/` is dangling exactly like one pointing into `raw_data/`.
+    # `work/` is dangling exactly like one pointing into `raw-data/`.
     names += [n for n in CORPUS_EXCLUDE_TOP if n not in names]
     return (_pkg2_area_patterns(names),
             _pkg2_name_index(dirp, {n.lower() for n in names},
@@ -3836,8 +3836,8 @@ def _pkg2_heading_has_marker(line: str) -> bool:
 def is_structural_reference_line(before: str) -> bool:
     """True when a reference is a document INCLUDE, not prose.
 
-    `\\includegraphics{raw_data/Fig1.png}`, `\\input{code/x.tex}`,
-    `![f](code/out/figS3.png)`, `[x](raw_data/t.csv)` and a Markdown reference
+    `\\includegraphics{raw-data/Fig1.png}`, `\\input{code/x.tex}`,
+    `![f](code/out/figS3.png)`, `[x](raw-data/t.csv)` and a Markdown reference
     definition (`[x]: code/y.py`) name a file the document *uses*: deleting the
     sentence that carries one would delete the include and change what the
     document renders. Those references are REPORTED (the re-scan lists them as
@@ -3889,7 +3889,7 @@ def _spelled_number_is_count(text: str) -> bool:
 
 
 # A sentence can carry a substantive claim with NO number at all ("The
-# treatment improved survival, as described in raw_data/survival.tsv."). The
+# treatment improved survival, as described in raw-data/survival.tsv."). The
 # packaging repair may delete only a pointer-only sentence, so a reporting/
 # result verb or a comparative claim adjective is the evidence that content is
 # stated. File-action and pointer verbs (ran/used/produced/described/showed as
@@ -5738,7 +5738,7 @@ def _stage_dangling_report(ctx: Ctx, final: dict):
 
 def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = "",
                         flatten_zotero: bool = False, residuals: dict = None) -> dict:
-    """Publish <root>/final_clean_version_<root dir name>/: the champion corpus
+    """Publish <root>/final-clean-version_<root dir name>/: the champion corpus
     for a new run.
 
     The copy starts byte-identical to the pinned champion's corpus and remains
@@ -5754,13 +5754,13 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
 
     The copy is ALWAYS attempted (2026-10-01): an uncertified champion's corpus
     is still materialized, and its certification verdict travels in the SIBLING
-    `final_clean_version.readme.md` (see write_final_clean_readme), never inside
+    `final-clean-version.readme.md` (see write_final_clean_readme), never inside
     this directory -- so `--source` never silently mixes a status file into the
     next run's manuscript. `certified`/`reason` are carried into the returned
     record for that readme (they no longer gate the copy).
 
     The same tree is also compressed into the SIBLING
-    `<root>/final_clean_version_<root dir name>.zip` (see write_final_clean_zip)
+    `<root>/final-clean-version_<root dir name>.zip` (see write_final_clean_zip)
     for handing the package over; the directory itself is KEPT in place and is
     still the next run's `--source`.
 
@@ -5790,7 +5790,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         """The skipped record, naming any PREVIOUS package still on disk.
 
         A skipped publication never touches `dst`, so an older
-        `final_clean_version_<root>/` can survive beside a status readme that
+        `final-clean-version_<root>/` can survive beside a status readme that
         said no package existed. The readme cannot claim the directory is gone:
         naming it (and saying it is NOT this decision's) is what keeps the
         operator from starting the next run from stale, unverified bytes (F039).
@@ -5817,7 +5817,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # The staging copy is the pipeline's own, but copy2/copytree preserved the
     # source's modes: a read-only manuscript file (or a read-only DIRECTORY the
     # counter has to rename inside) would otherwise make publication fail on
-    # permissions the author set for their own protection. raw_data/ keeps its
+    # permissions the author set for their own protection. raw-data/ keeps its
     # modes -- and its content -- untouched; the rest of the tree is ours to write.
     chmod_plan = make_tree_writable(tmp, skip_top=EVIDENCE_DIRNAMES)
     manifest = corpus_dir_manifest(tmp)
@@ -6168,7 +6168,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
 
 def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
                             final_clean: dict) -> str:
-    """The SIBLING status document that always accompanies final_clean_version_<root>/.
+    """The SIBLING status document that always accompanies final-clean-version_<root>/.
 
     The verdict, the blockers, the champion identity and the package digests --
     written next to the directory, never inside it (anything inside would become
@@ -6562,7 +6562,7 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
 
 def write_final_clean_readme(ctx: Ctx, certification: dict, final: dict,
                              final_clean: dict) -> Path:
-    """Write `<root>/final_clean_version.readme.md`; always called by `decide`."""
+    """Write `<root>/final-clean-version.readme.md`; always called by `decide`."""
     p = ctx.root / FINAL_CLEAN_README_NAME
     write_text_atomic(p, final_clean_readme_text(ctx, certification, final, final_clean))
     return p
@@ -6574,16 +6574,16 @@ def final_clean_publication_problems(final_clean: dict) -> list:
     `publish_final_clean` reports both failures as data (`skipped`, and
     `zip.ok == False` with an error) instead of aborting. The certification gate
     used to read only `skipped`, so a decision could stay CERTIFIED while the
-    promised `final_clean_version_<root>.zip` was never written.
+    promised `final-clean-version_<root>.zip` was never written.
     """
     fc = final_clean or {}
     problems = []
     if fc.get("skipped"):
-        problems.append("the final_clean_version package was not published: "
+        problems.append("the final-clean-version package was not published: "
                         + str(fc.get("skipped")))
     archive = fc.get("zip") or {}
     if isinstance(archive, dict) and archive.get("ok") is False:
-        problems.append("the final_clean_version archive was not written: "
+        problems.append("the final-clean-version archive was not written: "
                         + str(archive.get("error") or "unknown archive error"))
     if isinstance(archive, dict) and archive.get("ok") is not False \
             and (archive.get("skipped_links") or []):
@@ -6592,7 +6592,7 @@ def final_clean_publication_problems(final_clean: dict) -> list:
         # silently differs from the judged corpus (F098).
         links = [str(x) for x in (archive.get("skipped_links") or [])]
         problems.append(
-            f"the final_clean_version archive OMITS {len(links)} symlinked "
+            f"the final-clean-version archive OMITS {len(links)} symlinked "
             f"entr{'y' if len(links) == 1 else 'ies'} the published directory carries "
             f"({', '.join(links[:5])}{' ...' if len(links) > 5 else ''}), so unzipping it "
             f"does not restore the published tree")
@@ -6606,7 +6606,7 @@ def final_clean_publication_problems(final_clean: dict) -> list:
 # Both live INSIDE the producing run's sandbox, which is never delivered: the
 # 2026-10-15 operator report on the two clean packages was the visible half of
 # this --
-#   * `final_clean_version.readme.md` said CERTIFIED / submission-ready while
+#   * `final-clean-version.readme.md` said CERTIFIED / submission-ready while
 #     the champion's own revision had handed the author 7 (neohet) and 9 (cnb)
 #     `manual-required` items, including two Major artwork defects and a
 #     discarded-then-refuted data/manuscript contradiction;
@@ -6616,12 +6616,12 @@ def final_clean_publication_problems(final_clean: dict) -> list:
 # The fix is a carrier, not a new judgement: the same rows the stage wrote are
 # listed in the published status (readiness findings REV-1/REV-2), the
 # MANUAL_STEPS file is copied to a SIBLING of the published directory
-# (`final_clean_version.manual_steps.md` -- never inside it, which would make it
+# (`final-clean-version.manual_steps.md` -- never inside it, which would make it
 # manuscript content in the next run), and the decision report prints both.
 OPEN_ITEM_STATUSES = ("manual-required", "fixed-with-caveat", "unresolved", "unknown")
 STAGE_REPORT_NAMES = ("revision_report.json", "integration_report.json")
-FINAL_CLEAN_STEPS_NAME = "final_clean_version.manual_steps.md"
-FINAL_CLEAN_TODO_CSV_NAME = "final_clean_version.manual_todo.csv"
+FINAL_CLEAN_STEPS_NAME = FINAL_CLEAN_DIRNAME + ".manual_steps.md"
+FINAL_CLEAN_TODO_CSV_NAME = FINAL_CLEAN_DIRNAME + ".manual_todo.csv"
 # `# MANUAL_STEPS — what the author must do (7 hand-off items, grouped ...)`
 MANUAL_STEPS_COUNT_RE = re.compile(r"\((\d+)\s+hand-off items?")
 
@@ -6831,7 +6831,7 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
 
 
 def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) -> dict:
-    """Write `<root>/final_clean_version.manual_steps.md` (a SIBLING, never inside).
+    """Write `<root>/final-clean-version.manual_steps.md` (a SIBLING, never inside).
 
     A sibling is the pipeline's own rule for status documents: anything written
     INSIDE the published directory would become manuscript content in the next
@@ -7052,7 +7052,7 @@ def package_readiness(final_clean: dict, residuals: dict = None,
     if _skip_reason:
         findings.append({
             "rule": "PUB-1", "document": "",
-            "detail": (f"no final_clean_version package was published ({_skip_reason}); "
+            "detail": (f"no final-clean-version package was published ({_skip_reason}); "
                        f"there is no package to assess for submission readiness")})
     elif submission_policy == "filename-prefix":
         _pkg_path = str((final_clean or {}).get("path") or "").strip()
@@ -7433,7 +7433,7 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                            f"so the package cannot be treated as submission-ready "
                            f"until the ledger's rows are complete")})
     # An evidence-area finding is real but does not gate "submission-ready":
-    # nothing in `raw_data/` is uploaded (p05 explains the downgrade).
+    # nothing in `raw-data/` is uploaded (p05 explains the downgrade).
     _evidence_only = mark_evidence_only_advisory(findings)
     blocking = [f for f in findings if not f.get("advisory")]
     return {"submission_ready": not blocking, "findings": findings,
@@ -8708,7 +8708,7 @@ def cmd_status(args) -> None:
         _jsub = (ctx.state.get("journal") or {}).get("submission_dir")
         if _jsub:
             print(f"               submission package: {_jsub}"
-                  f" (raw_data/ excluded, README*.md/.txt excluded"
+                  f" (raw-data/ excluded, README*.md/.txt excluded"
                   + ("" if submit_code_of(ctx) else ", code/ excluded")
                   + f"; response "
                   f"{'included' if (ctx.state.get('journal') or {}).get('response') else 'not written'})")
@@ -8854,7 +8854,7 @@ def judge_conflict_coverage_failures(ctx: Ctx, rounds_count: int) -> list:
 
 def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # `decide` is NOT the read-only audit the comment in cmd_run_decide claims:
-    # it writes decision.json, the round reports and final_clean_version_<root>/, so it
+    # it writes decision.json, the round reports and final-clean-version_<root>/, so it
     # must hold the same root lock as run/retry/prune/redline.
     ctx._champion_select_override = str(getattr(args, "champion_select", None) or "")
     ensure_decision_write_quality(ctx)
@@ -9230,7 +9230,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             print(f"[decide] WARNING: could not write the status readme: {e}")
             recover_stage_incident("ARTIFACT_INCOMPLETE", "no-round publication status", e,
                                    action="preserve any earlier decision reports",
-                                   effect="final_clean_version.readme.md may be missing or stale")
+                                   effect="final-clean-version.readme.md may be missing or stale")
         # This is a normal no-round verdict, not a refusal: the command wrote
         # decision.json, DECISION_REPORT.md and the status readme.  Tell main()
         # so the recovery journal does not label it COMMAND_REFUSED/blocked
@@ -9450,9 +9450,9 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     for it in residuals.get("advisory") or []:
         print(f"[decide] residual (advisory, never gated): {it}")
     # A clean, self-contained copy of the champion that can seed the NEXT
-    # pipeline run (`setup --source <root>/final_clean_version`). It is ALWAYS
+    # pipeline run (`setup --source <root>/final-clean-version`). It is ALWAYS
     # built, certified or not (2026-10-01, operator's request): the certification
-    # verdict and the reasons travel in the SIBLING `final_clean_version.readme.md`
+    # verdict and the reasons travel in the SIBLING `final-clean-version.readme.md`
     # (never inside the directory, which must stay byte-clean manuscript
     # content). `_clean_reason` is now only the note the readme carries.
     # A final champion the panel judged WORSE than the pristine original is not
@@ -9463,8 +9463,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # recorded on every decision; `--require-ready` turns them into blockers.
     # The copy is built whenever a champion/pin exists (certified or not), so
     # these findings are known BEFORE the verdict is stamped: the readiness blockers join `gate_problems`
-    # first, and `final_clean_version.certified` is derived from the completed
-    # reason afterwards. Stamping it first wrote `final_clean_version.certified:
+    # first, and `final-clean-version.certified` is derived from the completed
+    # reason afterwards. Stamping it first wrote `final-clean-version.certified:
     # true` beside `certification.certified: false` -- exactly the split
     # `final_clean_reason` exists to prevent.
     final_clean = publish_final_clean(ctx, final, True, "",
@@ -9630,7 +9630,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         "residual_gate": bool(getattr(args, "residual_gate", DEFAULT_RESIDUAL_GATE)),
         "residuals": residuals,
         "readiness": readiness,
-        # The manual-override file is DATA beside raw_data. Recording its
+        # The manual-override file is DATA beside raw-data. Recording its
         # directives (and any line the parser refused) makes every suppression
         # auditable after the fact; it never changes the ranking or the pin.
         "paper_refine_guideline": {
@@ -9926,7 +9926,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         print(f"[decide] PKG-2: {_ref['removed']} sentence(s) referring to content this "
               f"submission does not carry were REMOVED from the to-be-submitted "
               f"document(s); the removed text is in "
-              f"`final_clean_version.readme.md` and decision.json")
+              f"`final-clean-version.readme.md` and decision.json")
     if _ref.get("removed_links"):
         print(f"[decide] PKG-2: {_ref['removed_links']} attached-template link(s) pointing at "
               f"a path on somebody's own machine were REMOVED from the published package "

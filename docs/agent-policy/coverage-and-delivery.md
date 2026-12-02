@@ -91,10 +91,10 @@ extended so that a dangling reference appears to resolve.
 
 ## Rule 10.
 
-**Output is not certification.** `final_clean_version_<root name>/` is written whenever a
+**Output is not certification.** `final-clean-version_<root name>/` is written whenever a
 publishable champion corpus exists — a champion or pin on disk, a non-empty corpus, and, when the
 pin records a digest, a corpus digest that matches it — and its sibling
-`final_clean_version.readme.md` records, when publication reporting completes, the certification verdict or the reason
+`final-clean-version.readme.md` records, when publication reporting completes, the certification verdict or the reason
 no package was published. Neither means the decision passed. A fourth condition applies only when the
 operator asks for post-pin Zotero-field flattening (`--unlink-zotero-fields`): the flattening must be
 available, otherwise the copy is skipped with that explicit reason instead of publishing unflattened
@@ -112,14 +112,14 @@ with the round's decision, as an author warning in the linear chain. A separate 
 gate retains its own effect. A skipped integrity check is reported as skipped. Provisional and blocked results stay
 labelled and are never presented as a signed answer.
 
-**Readiness is judged on what is submitted.** `final_clean_version.readme.md` lists the
+**Readiness is judged on what is submitted.** `final-clean-version.readme.md` lists the
 package-level findings the submission still owes, and the submitted set is every carried file
 whose NAME starts with `submit` (the filename-prefix policy; a README declaration cannot widen
 or narrow it, and a package with no such file has an empty submission that the assembly refuses).
 For a pre-migration package with no `submit*` file the internal scans keep the legacy
 README-declaration fallback (or every carried file when no README declares a set), but the
 assembly never does. A package self-consistency finding that names a file in a READ-ONLY EVIDENCE area (the pristine
-`raw_data/` or a review-feedback directory) is real and stays in the report, but it is ADVISORY:
+`raw-data/` or a review-feedback directory) is real and stays in the report, but it is ADVISORY:
 that file is not uploaded, so it cannot gate "submission-ready" beside the findings that name a
 submitted document. The count of evidence-only findings is recorded (`readiness.evidence_only_findings`)
 so the advisory class cannot be mistaken for a clean scan.

@@ -9,17 +9,17 @@ plain text under WORK/corpus/, and writes:
   WORK/corpus/<rel>.txt — converted plain text (structure-aware)
   WORK/evidence/<rel>.txt — converted text of the raw-data EVIDENCE area
 
-The EVIDENCE areas are NOT part of the submission: `raw_data/` carries data
+The EVIDENCE areas are NOT part of the submission: `raw-data/` carries data
 tables, figure/table sources and the analysis
 snapshot — and an older corpus may also keep the editors'/reviewers' feedback
-there; `human_review_feedback/` (sibling of raw_data/) carries the real
+there; `human_review_feedback/` (sibling of raw-data/) carries the real
 editors'/reviewers' comments from the previous submission (and any previous
 response-to-reviewers, as context), plus — when present — its child
 `original_submission/` with the manuscript version those reviewers actually
 saw (evidence for resolving a concern, never the current submission); and
 `llm_review_feedback/` carries a machine-generated review whose false-positive
 findings were filtered out, so its remaining findings have the same standing as
-human concerns. Their files are inventoried with `area: raw_data` /
+human concerns. Their files are inventoried with `area: raw-data` /
 `area: human_review_feedback` / `area: llm_review_feedback`, are never marked
 editable, and their converted text goes to `WORK/evidence/` — never to
 `WORK/corpus/` — so no submission sweep (M1 acronyms, M4 numbers, M9 file roles,
@@ -119,7 +119,9 @@ COVER_LETTER_ROLE_RE = re.compile(
     r"|(?i:(?<![a-z])letter[_\-. ]+to[_\-. ]+editor(?![a-z]))"
     r"|(?i:(?<![a-z])tocover(?![a-z]))")
 
-RAW_DATA_DIRNAMES = ("raw_data",)
+# `raw-data/` is the canonical raw-data area (`setup` renames a source's
+# pre-rename `raw_data/` in the new root; post-setup there is no other spelling).
+RAW_DATA_DIRNAMES = ("raw-data",)
 HUMAN_FEEDBACK_DIR = "human_review_feedback"
 LLM_FEEDBACK_DIR = "llm_review_feedback"
 # The manuscript version the PREVIOUS journal's editors/reviewers actually saw,
@@ -160,7 +162,7 @@ def is_raw_data_rel(rel_path: str) -> bool:
     """True for a submission-relative path inside the raw-data evidence area.
 
     The check looks at the DIRECTORY parts only: a submission file that happens
-    to be *named* raw_data... is still a submission file.
+    to be *named* raw-data... is still a submission file.
     """
     parts = rel_path.replace("\\", "/").split("/")
     return any(part in RAW_DATA_DIRNAMES for part in parts[:-1])
@@ -171,12 +173,12 @@ def evidence_area_of(rel_path: str) -> str:
 
     `human_review_feedback/` is the real editors'/reviewers' comments and
     `llm_review_feedback/` the false-positive-filtered LLM review (siblings of
-    raw_data/); every area is an input, never submission text.
+    raw-data/); every area is an input, never submission text.
     """
     parts = rel_path.replace("\\", "/").split("/")[:-1]
     for part in parts:
         if part in RAW_DATA_DIRNAMES:
-            return "raw_data"
+            return "raw-data"
         if part in (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR):
             return part
     return ""
@@ -1356,7 +1358,7 @@ def main():
         entry = convert_one(p, rel)
         area = evidence_area_of(rel)
         if area:
-            # The EVIDENCE areas (raw_data/, human_review_feedback/) are inputs:
+            # The EVIDENCE areas (raw-data/, human_review_feedback/) are inputs:
             # the submission does not include them, so they get no document role
             # (never "main text", "cover letter" or "supplementary"), are never
             # editable, and their converted text must not enter the corpus the

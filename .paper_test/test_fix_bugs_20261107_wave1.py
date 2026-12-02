@@ -300,22 +300,22 @@ def test_nested_evidence_name_copy() -> None:
     tmp = scratch("fb1107_evname_")
     src = tmp / "src"
     write(src / "main.md", "main\n")
-    write(src / "raw_data" / "obs.csv", "x\n")
-    write(src / "supp" / "raw_data" / "table.csv", "a,b\n")
+    write(src / "raw-data" / "obs.csv", "x\n")
+    write(src / "supp" / "raw-data" / "table.csv", "a,b\n")
     dst = tmp / "dst"
-    pp.copy_into(src, dst, exclude_top_only=("raw_data",))
+    pp.copy_into(src, dst, exclude_top_only=("raw-data",))
     files = sorted(p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_file())
-    check("R02 a nested raw_data/ file is ordinary submission content",
-          files == ["main.md", "supp/raw_data/table.csv"], repr(files))
-    check("R02 the top-level raw_data/ area is still excluded",
-          "raw_data/obs.csv" not in files, repr(files))
-    h_src = pp.hash_manifest(src, exclude_top_only=("raw_data",))["files"]
+    check("R02 a nested raw-data/ file is ordinary submission content",
+          files == ["main.md", "supp/raw-data/table.csv"], repr(files))
+    check("R02 the top-level raw-data/ area is still excluded",
+          "raw-data/obs.csv" not in files, repr(files))
+    h_src = pp.hash_manifest(src, exclude_top_only=("raw-data",))["files"]
     h_dst = pp.hash_manifest(dst, follow_dir_links=True,
-                             exclude_top_only=("raw_data",))["files"]
+                             exclude_top_only=("raw-data",))["files"]
     check("R02 the copy and its expected manifest agree", h_src == h_dst,
           f"{sorted(h_src)} vs {sorted(h_dst)}")
     dst2 = tmp / "dst2"
-    seq = [pp.ensure_copy(src, dst2, exclude_top_only=("raw_data",)) for _ in range(3)]
+    seq = [pp.ensure_copy(src, dst2, exclude_top_only=("raw-data",)) for _ in range(3)]
     check("R02 the sandbox copy converges instead of rebuilding every entry",
           seq == [True, False, False], repr(seq))
 
@@ -383,14 +383,14 @@ def test_evidence_copy_no_follow() -> None:
           "\\documentclass{article}\n\\begin{document}x\\end{document}\n")
     outside = tmp / "outside"
     write(outside / "secret.tex", "OUTSIDE-SECRET\n")
-    (pkg / "raw_data").mkdir(parents=True)
+    (pkg / "raw-data").mkdir(parents=True)
     real_symlink = os.symlink
-    os.symlink(outside / "secret.tex", pkg / "raw_data" / "linked.tex")
+    os.symlink(outside / "secret.tex", pkg / "raw-data" / "linked.tex")
     # A stub latexmk proves what reached the build tree: it copies the linked
     # evidence file out (when it is there) and asks for no output.
     bin_dir = tmp / "bin"
     inner = ('#!/bin/sh\n'
-             'cat raw_data/linked.tex > "$LEAK_OUT" 2>/dev/null || true\n'
+             'cat raw-data/linked.tex > "$LEAK_OUT" 2>/dev/null || true\n'
              'exit 1\n')
     write(bin_dir / "latexmk", inner)
     (bin_dir / "latexmk").chmod(0o755)

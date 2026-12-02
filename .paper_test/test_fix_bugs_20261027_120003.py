@@ -760,25 +760,25 @@ def test_f01_f08_symlinks_and_special_files():
     # F01 raw data link, and a symlinked parent directory
     tmp = scratch("f01_")
     pristine = tmp / "pristine"
-    (pristine / "raw_data").mkdir(parents=True)
-    (pristine / "raw_data/data.txt").write_text("PRISTINE-RAW")
+    (pristine / "raw-data").mkdir(parents=True)
+    (pristine / "raw-data/data.txt").write_text("PRISTINE-RAW")
     cand = tmp / "cand"
-    (cand / "raw_data").mkdir(parents=True)
+    (cand / "raw-data").mkdir(parents=True)
     victim = tmp / "victim1.txt"
     victim.write_text("VICTIM1")
-    os.symlink(victim, cand / "raw_data/data.txt")
+    os.symlink(victim, cand / "raw-data/data.txt")
     pp.enforce_readonly_raw_data(SimpleNamespace(pristine=pristine), cand, [])
     check("F01 a file link is replaced, its target untouched",
-          victim.read_text() == "VICTIM1" and not (cand / "raw_data/data.txt").is_symlink(),
+          victim.read_text() == "VICTIM1" and not (cand / "raw-data/data.txt").is_symlink(),
           victim.read_text())
     pristine2 = tmp / "pristine2"
-    (pristine2 / "raw_data/sub").mkdir(parents=True)
-    (pristine2 / "raw_data/sub/data.txt").write_text("P2")
+    (pristine2 / "raw-data/sub").mkdir(parents=True)
+    (pristine2 / "raw-data/sub/data.txt").write_text("P2")
     cand2 = tmp / "cand2"
-    (cand2 / "raw_data").mkdir(parents=True)
+    (cand2 / "raw-data").mkdir(parents=True)
     outside = tmp / "outside1"
     outside.mkdir()
-    os.symlink(outside, cand2 / "raw_data/sub")
+    os.symlink(outside, cand2 / "raw-data/sub")
     victim2 = outside / "data.txt"
     victim2.write_text("SAFE")
     pp.enforce_readonly_raw_data(SimpleNamespace(pristine=pristine2), cand2, [])
@@ -856,18 +856,18 @@ def test_f01_f08_symlinks_and_special_files():
           not (dst / "secret.txt").exists())
     # F07 nested directory link in a followed walk
     root7 = tmp / "root7"
-    (root7 / "non_revised/raw_data").mkdir(parents=True)
-    (root7 / "non_revised/raw_data/a.txt").write_text("A")
+    (root7 / "non_revised/raw-data").mkdir(parents=True)
+    (root7 / "non_revised/raw-data/a.txt").write_text("A")
     sb7 = tmp / "sb7"
     sb7.mkdir()
-    os.symlink(root7 / "non_revised/raw_data", sb7 / "raw_data")
+    os.symlink(root7 / "non_revised/raw-data", sb7 / "raw-data")
     outside7 = tmp / "outside7"
     outside7.mkdir()
     (outside7 / "secret.txt").write_text("S")
-    os.symlink(outside7, root7 / "non_revised/raw_data/nested")
+    os.symlink(outside7, root7 / "non_revised/raw-data/nested")
     names = [p.relative_to(sb7).as_posix()
              for p in pp._iter_tree_files(sb7, follow_dir_links=True)]
-    check("F07 the top-level evidence link is followed", "raw_data/a.txt" in names, names)
+    check("F07 the top-level evidence link is followed", "raw-data/a.txt" in names, names)
     check("F07 a nested link is not followed",
           not any("nested" in n for n in names), names)
     # F08 FIFO

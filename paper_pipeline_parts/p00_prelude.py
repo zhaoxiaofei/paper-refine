@@ -98,7 +98,7 @@ def _style_id_is_heading(style) -> bool:
 # 3.4.0 -- naming, judging and speed:
 #   * the file rename is `paper_pipeline.py` (was paper_round_pipeline.py), with a
 #     new `run-decide` command (run, then decide, in series);
-#   * `decide` publishes <root>/final_clean_version_<root name>/: the champion corpus with
+#   * `decide` publishes <root>/final-clean-version_<root name>/: the champion corpus with
 #     no scratch/auxiliaries/reports, byte-identical to the judged tree and
 #     ready as the next run's --source (AGENTS.md rule 5: the file names are
 #     PRESERVED; the early 3.4.0 generation-counter increment was removed);
@@ -211,7 +211,7 @@ def _style_id_is_heading(style) -> bool:
 #     as lost ones; the revise prompt authorises a calibrated claim edit ONLY
 #     where a calibration finding names it (in either direction).
 # 3.6.0 -- M30, the SOURCE-HIERARCHY reconciliation. The hierarchy (github
-# code > data in raw_data/ > main figures > ... > supplementary text) was only
+# code > data in raw-data/ > main figures > ... > supplementary text) was only
 # a RESOLUTION rule: it decided which side wins once two sources already
 # disagreed, and nothing enumerated the DETECTION side. A written number,
 # Methods parameter, sample set or label that the shipped code or raw data
@@ -228,8 +228,8 @@ def _style_id_is_heading(style) -> bool:
 #     authoritative one named, and record `unable -- the producer is not in the
 #     corpus` instead of a silent clean;
 #   * the auditor attacks the old closures ("the code is out of scope",
-#     "raw_data/ is read-only"); the revision prompt resolves an M30 finding by
-#     rule E12 (align the written side; rule C owns a code fix; raw_data/ is
+#     "raw-data/ is read-only"); the revision prompt resolves an M30 finding by
+#     rule E12 (align the written side; rule C owns a code fix; raw-data/ is
 #     read-only and stays manual); the rewrite/integrate prompts surface or
 #     resolve the conflict under the hierarchy but never edit the code;
 #   * the judge's frozen coverage map is unchanged; the comparison prompt states
@@ -427,7 +427,7 @@ def _style_id_is_heading(style) -> bool:
 #   or `set-cold-start-review off` is the off switch). One extra INDEPENDENT session
 #   per full-scope round, launched IN PARALLEL with the GUIDED review and
 #   given NOTHING but the corpus (the submission documents AND the evidence
-#   areas, raw_data/ and code/ included) -- no review, no finding list, no
+#   areas, raw-data/ and code/ included) -- no review, no finding list, no
 #   sweeps. It is GENERIC by design: any defect class may be filed, in the
 #   standard six-category/four-rung vocabulary, and wherever a defect can be
 #   shown by a computation it declares a small re-runnable verifier:

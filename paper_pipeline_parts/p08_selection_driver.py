@@ -1247,13 +1247,13 @@ def invalidate_from_round(ctx: Ctx, r: int, reason: str) -> list:
     """
     R = ctx.rounds_count()
     touched = []
-    # F137: a certified decision and its published final_clean_version are the
+    # F137: a certified decision and its published final-clean-version are the
     # answer for the OLD chain. Once a round is invalidated their pins/rounds no
     # longer exist, so archive them instead of leaving certified bytes on disk
     # until a later `decide` happens to overwrite them.
     _stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     _decision = ctx.reports_dir / "decision.json"
-    _clean_artifacts = sorted(ctx.root.glob("final_clean_version*"))
+    _clean_artifacts = sorted(ctx.root.glob(FINAL_CLEAN_DIRNAME + "*"))
     if _decision.exists() or _clean_artifacts:
         _aside = unique_path(superseded_dir_of(ctx) / f"decision_artifacts.{_stamp}")
         _aside.mkdir(parents=True, exist_ok=True)
@@ -4919,8 +4919,8 @@ def _run_aux_session(sb: Path, rec: dict, cmd: list, timeout: int,
             result["error"] = (prior + "; " if prior else "") + restore_error
 
 
-REVISION_AUDIT_GUARDED_DIRS = ("base", GUIDED_REVIEW_DIR, "audit", "raw_data", "code",
-                              "concerns", "feedback", REVISED_DIR)
+REVISION_AUDIT_GUARDED_DIRS = ("base", GUIDED_REVIEW_DIR, "audit", *RAW_DATA_DIRNAMES,
+                              "code", "concerns", "feedback", REVISED_DIR)
 
 
 def revision_audit_readonly_snapshot(sb: Path) -> dict:

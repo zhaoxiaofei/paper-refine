@@ -309,7 +309,7 @@ def test_f26_profile_table() -> None:
 def _m30_hrows():
     return [{"document": "paper.md", "kind": "body", "number": n, "unit": "cm",
              "sentence": f"the height is {n}",
-             "candidate producer": "raw_data/plot.csv:height",
+             "candidate producer": "raw-data/plot.csv:height",
              "producer summary": "3 values", "seed check": "read the column"}
             for n in (1, 2, 3)]
 
@@ -437,17 +437,17 @@ def test_f80_hash_root_link() -> None:
           pp.dir_matches(link, {"x.txt": digest}) is False)
     # The canonical evidence-area link (and reads through it) still works.
     root = d / "root"
-    (root / "non_revised" / "raw_data").mkdir(parents=True)
-    (root / "non_revised" / "raw_data" / "t.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (root / "non_revised" / "raw-data").mkdir(parents=True)
+    (root / "non_revised" / "raw-data" / "t.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     (root / "state.json").write_text("{}", encoding="utf-8")
     sand = root / "runs" / "r1_w1"
     (sand / "non_revised").mkdir(parents=True)
-    os.symlink(root / "non_revised" / "raw_data", sand / "non_revised" / "raw_data")
-    got = pp.hash_manifest(sand / "non_revised" / "raw_data", follow_dir_links=True)
+    os.symlink(root / "non_revised" / "raw-data", sand / "non_revised" / "raw-data")
+    got = pp.hash_manifest(sand / "non_revised" / "raw-data", follow_dir_links=True)
     check("F80 the canonical evidence root is still hashed",
-          got.get("files", {}).get("t.csv") == pp.sha256_file(out.parent / "root" / "non_revised" / "raw_data" / "t.csv"))
+          got.get("files", {}).get("t.csv") == pp.sha256_file(out.parent / "root" / "non_revised" / "raw-data" / "t.csv"))
     check("F80 readers still read through the canonical evidence link",
-          pp.read_text_bounded(sand / "non_revised" / "raw_data" / "t.csv") == "a,b\n1,2\n")
+          pp.read_text_bounded(sand / "non_revised" / "raw-data" / "t.csv") == "a,b\n1,2\n")
 
 
 # ---------------------------------------------------------------------------

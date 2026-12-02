@@ -142,9 +142,9 @@ def test_decide_refuses_to_certify_a_regression():
     tmp = Path(tempfile.mkdtemp(prefix="paper_antireg_"))
     TMPDIRS.append(tmp)
     source = tmp / "source"
-    (source / "raw_data").mkdir(parents=True)
+    (source / "raw-data").mkdir(parents=True)
     (source / "manuscript-b.md").write_text("title\n", encoding="utf-8")
-    (source / "raw_data" / "data.tsv").write_text("a\tb\n", encoding="utf-8")
+    (source / "raw-data" / "data.tsv").write_text("a\tb\n", encoding="utf-8")
     root = tmp / "root"
     setup = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
                             "--source", str(source), "--root", str(root),
@@ -190,9 +190,9 @@ def test_decide_refuses_to_certify_a_regression():
           cert.get("certified") is False and cert.get("blockers")
           and any("WORSE than the pristine original" in str(b) for b in cert["blockers"]),
           json.dumps(cert)[:300])
-    readme = root / "final_clean_version.readme.md"
-    fc_dir = root / f"final_clean_version_{root.name}"
-    check("an uncertified decision STILL builds final_clean_version/ (always generated)",
+    readme = root / "final-clean-version.readme.md"
+    fc_dir = root / f"final-clean-version_{root.name}"
+    check("an uncertified decision STILL builds final-clean-version/ (always generated)",
           (cert.get("clean_version") or {}).get("published") is True
           and fc_dir.is_dir(),
           f"clean={cert.get('clean_version')} dir={fc_dir.exists()}")

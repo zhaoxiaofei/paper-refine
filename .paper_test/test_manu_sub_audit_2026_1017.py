@@ -11,9 +11,9 @@ The operator's three rules for this round:
      and a shipped marker is a DEFECT (the delivered CopyNumBench main text
      still carried "versions of bedtools, Seurat, cellsnp-lite and UCSC
      liftOver", and the NeoHeteroclitic Reporting Summary was five markers).
-  2. files in `raw_data/` (and the other non-carried areas) may not be
+  2. files in `raw-data/` (and the other non-carried areas) may not be
      referenced by the main manuscript -- except figures/tables and files a
-     `.tex` file in `raw_data/`'s parent directory inputs, directly or through
+     `.tex` file in `raw-data/`'s parent directory inputs, directly or through
      nested inputs (the CopyNumBench README states the same positive half).
   3. placeholder files are IGNORED: a file that stands in for data it does not
      contain (the operator's example: "the haplotypes in Chisel ACT are
@@ -522,13 +522,13 @@ def test_author_to_complete_cli():
 
 
 # ---------------------------------------------------------------------------
-# 2. raw_data references: figures/tables/tex-input closure only
+# 2. raw-data references: figures/tables/tex-input closure only
 # ---------------------------------------------------------------------------
 def build_ref_package(root: Path):
     root.mkdir(parents=True, exist_ok=True)
-    (root / "raw_data" / "source_data").mkdir(parents=True)
-    (root / "raw_data" / "source_data" / "fig1.tsv").write_text("a\tb\n1\t2\n")
-    (root / "raw_data" / "source_data" / "stale_extra.tsv").write_text("x\ty\n3\t4\n")
+    (root / "raw-data" / "source_data").mkdir(parents=True)
+    (root / "raw-data" / "source_data" / "fig1.tsv").write_text("a\tb\n1\t2\n")
+    (root / "raw-data" / "source_data" / "stale_extra.tsv").write_text("x\ty\n3\t4\n")
     (root / "supplementary_source_files").mkdir()
     (root / "supplementary_source_files" / "fig1.png").write_bytes(b"\x89PNG\r\n\x1a\nIMAGEDATA")
     # a parent-directory .tex that inputs a nested .tex, which includes the figure
@@ -537,12 +537,12 @@ def build_ref_package(root: Path):
         "\\end{document}\n")
     (root / "ms-1-suppFigs-abcdef0.tex").write_text(
         "\\includegraphics[width=1in]{supplementary_source_files/fig1.png}\n"
-        "\\pgfplotstableread[col sep=tab]{raw_data/source_data/fig1.tsv}\\t\n")
+        "\\pgfplotstableread[col sep=tab]{raw-data/source_data/fig1.tsv}\\t\n")
     (root / "ms-1-mainText-abcdef0.docx") if False else None
     write_docx(root / "ms-1-mainText-abcdef0.docx",
                ["Title",
-                "The balloon values are in raw_data/source_data/fig1.tsv (see the figure).",
-                "A stale pointer lives in raw_data/source_data/stale_extra.tsv."])
+                "The balloon values are in raw-data/source_data/fig1.tsv (see the figure).",
+                "A stale pointer lives in raw-data/source_data/stale_extra.tsv."])
     return root
 
 
@@ -550,7 +550,7 @@ def test_raw_area_reference_rule():
     print("\n== PKG-10 raw-area reference rule ==")
     root = build_ref_package(scratch("pkg10_"))
     # The .tex closure: nested input + includegraphics + pgfplotstableread.
-    closure, sources = pp.tex_input_closure(root, ["raw_data"])
+    closure, sources = pp.tex_input_closure(root, ["raw-data"])
     check("the parent .tex sources are found",
           sorted(sources) == ["ms-1-supp-abcdef0.tex", "ms-1-suppFigs-abcdef0.tex"], str(sources))
     check("the nested \\input target is in the closure",
@@ -558,20 +558,20 @@ def test_raw_area_reference_rule():
     check("an \\includegraphics target is in the closure",
           "supplementary_source_files/fig1.png" in closure)
     check("a \\pgfplotstableread target is in the closure",
-          "raw_data/source_data/fig1.tsv" in closure, str(sorted(closure)))
-    check("a raw_data file the .tex does not input is NOT in the closure",
-          "raw_data/source_data/stale_extra.tsv" not in closure)
-    exc = pp.area_reference_exceptions(root, ["raw_data"],
+          "raw-data/source_data/fig1.tsv" in closure, str(sorted(closure)))
+    check("a raw-data file the .tex does not input is NOT in the closure",
+          "raw-data/source_data/stale_extra.tsv" not in closure)
+    exc = pp.area_reference_exceptions(root, ["raw-data"],
                                        ["ms-1-mainText-abcdef0.docx"])
     check("the figures/tables exception: an inputted file is exempt",
           pp.pkg10_reference_exempt(root, "supplementary_source_files/fig1.png", exc)[0])
-    check("a raw_data file outside the closure is NOT exempt",
-          not pp.pkg10_reference_exempt(root, "raw_data/source_data/stale_extra.tsv", exc)[0])
-    rows = pp.non_submitted_reference_rows(root, ["raw_data"])
+    check("a raw-data file outside the closure is NOT exempt",
+          not pp.pkg10_reference_exempt(root, "raw-data/source_data/stale_extra.tsv", exc)[0])
+    rows = pp.non_submitted_reference_rows(root, ["raw-data"])
     refs = [r.get("reference") for r in rows]
-    check("a reference into raw_data outside the exception is reported", 
+    check("a reference into raw-data outside the exception is reported",
           any("stale_extra.tsv" in str(x) for x in refs), str(refs))
-    # Rule 9: the .tex inputs it, but the SUBMISSION does not carry raw_data/,
+    # Rule 9: the .tex inputs it, but the SUBMISSION does not carry raw-data/,
     # so the reader of the submitted document cannot resolve the path. It is a
     # defect the report must name (the strip still leaves the sentence alone:
     # the author decides whether to ship the file).
@@ -581,7 +581,7 @@ def test_raw_area_reference_rule():
           all(r.get("area_rule") == "PKG-10" for r in rows
               if "stale_extra" in str(r.get("reference"))))
     # The mechanical strip removes the stale sentence and keeps the figure one.
-    report = pp.strip_dangling_references_in_dir(root, ["raw_data"], "t")
+    report = pp.strip_dangling_references_in_dir(root, ["raw-data"], "t")
     text = pp._docx_paragraphs(root / "ms-1-mainText-abcdef0.docx")
     joined = "\n".join(text or [])
     check("the dangling sentence is removed", "stale_extra" not in joined, joined)
@@ -592,14 +592,14 @@ def test_raw_area_reference_rule():
 def test_embedded_figure_exception():
     print("\n== PKG-10 embedded-figure exception ==")
     root = scratch("pkg10_media_")
-    (root / "raw_data").mkdir()
+    (root / "raw-data").mkdir()
     png = b"\x89PNG\r\n\x1a\nSAME-BYTES"
-    (root / "raw_data" / "Fig3.png").write_bytes(png)
+    (root / "raw-data" / "Fig3.png").write_bytes(png)
     write_docx(root / "ms-1-mainText-abcdef0.docx",
-               ["The main text displays raw_data/Fig3.png as Fig. 3."], with_media=png)
-    exc = pp.area_reference_exceptions(root, ["raw_data"],
+               ["The main text displays raw-data/Fig3.png as Fig. 3."], with_media=png)
+    exc = pp.area_reference_exceptions(root, ["raw-data"],
                                        ["ms-1-mainText-abcdef0.docx"])
-    ok, why = pp.pkg10_reference_exempt(root, "raw_data/Fig3.png", exc)
+    ok, why = pp.pkg10_reference_exempt(root, "raw-data/Fig3.png", exc)
     check("a figure whose bytes the submission embeds is exempt", ok, why)
     check("the reason names the submitted document", "ms-1-mainText" in why, why)
 
@@ -632,32 +632,32 @@ def test_tex_target_forms():
 def test_placeholder_files():
     print("\n== placeholder files ==")
     root = scratch("ph_")
-    (root / "raw_data" / "hap").mkdir(parents=True)
-    hg = root / "raw_data" / "hap" / "HG008_phased_haplotypes.tsv"
-    act = root / "raw_data" / "hap" / "ACT_phased_haplotypes.tsv"
+    (root / "raw-data" / "hap").mkdir(parents=True)
+    hg = root / "raw-data" / "hap" / "HG008_phased_haplotypes.tsv"
+    act = root / "raw-data" / "hap" / "ACT_phased_haplotypes.tsv"
     hg.write_text("chr\tpos\n1\t100\n")
     shutil.copy(hg, act)
     (root / "README.md").write_text(
         "# What will be submitted\n\n"
         "Only files whose names match `ms-*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]"
         "[0-9a-f].@(docx|pdf)` will be submitted.\n\n"
-        "Placeholder files: `raw_data/hap/ACT_phased_haplotypes.tsv`\n\n"
+        "Placeholder files: `raw-data/hap/ACT_phased_haplotypes.tsv`\n\n"
         "- The haplotypes in Chisel ACT are actually the HG008 haplotypes (placeholders).\n")
-    report = pp.placeholder_files_report(root, area_names=["raw_data"])
+    report = pp.placeholder_files_report(root, area_names=["raw-data"])
     check("the README declaration names the ACT placeholder",
-          "raw_data/hap/ACT_phased_haplotypes.tsv" in report["declared"],
+          "raw-data/hap/ACT_phased_haplotypes.tsv" in report["declared"],
           str(report["declared"]))
     check("the declared placeholder is ignored", 
-          "raw_data/hap/ACT_phased_haplotypes.tsv" in report["ignored"], str(report["ignored"]))
+          "raw-data/hap/ACT_phased_haplotypes.tsv" in report["ignored"], str(report["ignored"]))
     check("the identical-content copy is detected",
           any(r["file"].endswith("HG008_phased_haplotypes.tsv")
               or r["duplicates"].endswith("HG008_phased_haplotypes.tsv")
               for r in report["detected_copies"]), str(report["detected_copies"]))
     check("the declared placeholder's real partner stays evidence",
-          "raw_data/hap/HG008_phased_haplotypes.tsv" not in report["ignored"],
+          "raw-data/hap/HG008_phased_haplotypes.tsv" not in report["ignored"],
           str(report["ignored"]))
     # a config declaration resolves the same way
-    extra = pp.declared_placeholder_paths(root, extra=["raw_data/**/HG008*hap*"])
+    extra = pp.declared_placeholder_paths(root, extra=["raw-data/**/HG008*hap*"])
     check("a glob declaration resolves to its files",
           any(x.endswith("HG008_phased_haplotypes.tsv") for x in extra["files"]),
           str(extra["files"]))
@@ -672,7 +672,7 @@ def test_placeholder_files():
 def test_pkg11_header_near_miss():
     print("\n== PKG-11 header near-miss ==")
     root = scratch("pkg11_")
-    d = root / "raw_data"
+    d = root / "raw-data"
     d.mkdir()
     good = "ET\tMixMHCpred_aff\tPRIME_immunogenicity\tNetMHCpan_aff\tIsTrue\n"
     rows = "".join(f"p{i}\t0.{i}\t0.{i}\t0.{i}\t{str(i < 3).lower()}\n" for i in range(1, 8))
@@ -695,7 +695,7 @@ def test_pkg11_header_near_miss():
 def test_pkg12_mcb_rule_conflict():
     print("\n== PKG-12 MCB p/CI conflict ==")
     root = scratch("pkg12_")
-    (root / "raw_data").mkdir()
+    (root / "raw-data").mkdir()
     tex = (
         "% LaTeX table generated by mcb.py\n"
         "\\begin{landscape}\n"
@@ -709,7 +709,7 @@ def test_pkg12_mcb_rule_conflict():
         "intCN\\_PCC (aneuploid cells) & CHISEL & 9 & 0.010 & -1.00 & [-0.50, -0.10] "
         "& 9 & 0.600 & 0.50 & [-0.10, 0.20] \\\\\n"
         "\\end{longtable}\n\\end{landscape}\n")
-    (root / "raw_data" / "x.plots.stats.mcb.tex").write_text(tex)
+    (root / "raw-data" / "x.plots.stats.mcb.tex").write_text(tex)
     rows = pp.scan_mcb_rule_conflicts(root)
     check("the p=0.115 / CI [-0.51,-0.02] row is reported", len(rows) >= 1, str(rows))
     if rows:
@@ -778,7 +778,7 @@ def test_pkg14_prior_submission():
 def test_pkg15_pooled_units():
     print("\n== PKG-15 pooled table vs pooled units ==")
     root = scratch("pkg15_")
-    d = root / "raw_data" / "source_data"
+    d = root / "raw-data" / "source_data"
     d.mkdir(parents=True)
     (d / "Fig3_ploidy_pooled_units.tsv").write_text(
         "method\tpct_within\ndonor_a\t90\n"
@@ -897,8 +897,8 @@ def test_pkg17_form_method_conflict():
 def test_pkg18_ranking_claim():
     print("\n== PKG-18 ranking claim vs shipped grid ==")
     root = scratch("pkg18_")
-    (root / "raw_data" / "source_data").mkdir(parents=True)
-    (root / "raw_data" / "source_data" / "Fig5_scRNA_swarm_grid.tsv").write_text(
+    (root / "raw-data" / "source_data").mkdir(parents=True)
+    (root / "raw-data" / "source_data" / "Fig5_scRNA_swarm_grid.tsv").write_text(
         "dataset\tmethod\tmetric\tmean\n"
         + "".join(f"d{i}\tnumbat\tTumor_normal_classification_ROC_AUC_demo\t{0.80 - i * 0.01}\n"
                   f"d{i}\tcopykat\tTumor_normal_classification_ROC_AUC_demo\t{0.78 - i * 0.01}\n"
@@ -918,8 +918,8 @@ def test_pkg18_ranking_claim():
 def test_pkg19_recovered_structure():
     print("\n== PKG-19 'recovered' claim with a fixed k ==")
     root = scratch("pkg19_")
-    (root / "raw_data" / "source_data").mkdir(parents=True)
-    (root / "raw_data" / "source_data" / "ginkgo_clustermap.cluster_membership.tsv").write_text(
+    (root / "raw-data" / "source_data").mkdir(parents=True)
+    (root / "raw-data" / "source_data" / "ginkgo_clustermap.cluster_membership.tsv").write_text(
         "cell\tcluster\n" + "".join(f"c{i}\t{1 if i < 81 else (2 if i < 113 else 3)}\n"
                                     for i in range(120)))
     (root / "ms-2-mainText-abcdef0.md").write_text(
@@ -1053,8 +1053,8 @@ def test_pkg25_form_failure_claims():
     (root / "ms-2-mainText-abcdef0.md").write_text(
         "Two tools could not be evaluated on the ACT cohort: SCYN produced no output on any "
         "ACT sample, and CHISEL was excluded because the runs were unphased.\n")
-    (root / "raw_data").mkdir()
-    (root / "raw_data" / "Fig3_balloons.tsv").write_text(
+    (root / "raw-data").mkdir()
+    (root / "raw-data" / "Fig3_balloons.tsv").write_text(
         "tool\tplot\tdataset\tfailed\tvalue\n"
         "ginkgo\tACT\tTN1\tFalse\t90\n"
         "ginkgo\tACT\tTN2\tFalse\t91\n"
@@ -1070,7 +1070,7 @@ def test_pkg25_form_failure_claims():
           any("failed = False" in r["detail"] for r in rows
               if r["reference"] == "chisel / ACT"), str(rows))
     # A table that DOES mark the failure produces no row for it.
-    (root / "raw_data" / "Fig3_balloons.tsv").write_text(
+    (root / "raw-data" / "Fig3_balloons.tsv").write_text(
         "tool\tplot\tdataset\tfailed\tvalue\n"
         "scyn\tACT\tTN1\tTrue\t\n"
         "chisel\tACT\tTN1\tTrue\t\n")

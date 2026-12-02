@@ -3,7 +3,7 @@
 
 Run:  python3 .paper_test/test_table_index_memory.py
 
-A deposited grid (`raw_data/source_data/Fig2_scWGS_caller_grid.tsv`, 268,516
+A deposited grid (`raw-data/source_data/Fig2_scWGS_caller_grid.tsv`, 268,516
 lines x 11 columns) made `run-decide` grow to 112 GB anon-rss and be killed by
 the OOM killer 47 minutes into the round, before its first session launched:
 

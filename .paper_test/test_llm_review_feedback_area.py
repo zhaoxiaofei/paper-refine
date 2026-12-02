@@ -100,8 +100,8 @@ def test_converter_and_scans():
     print("== LL1: the review converter and the written-surface scans treat the area as EVIDENCE ==")
     tmp = scratch("paper_llm_conv_")
     src = make_source(tmp)
-    (src / "raw_data").mkdir()
-    (src / "raw_data" / "x.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
+    (src / "raw-data").mkdir()
+    (src / "raw-data" / "x.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
     (src / "cover_letter_to_editor.txt").write_text(
         "Dear Editor,\nWe submit our manuscript for consideration.\n", encoding="utf-8")
     work = tmp / "work"

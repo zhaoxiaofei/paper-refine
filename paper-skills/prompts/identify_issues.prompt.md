@@ -18,7 +18,7 @@ target journal's own author guide and say which source you used.
 - `SUBMISSION_DIR` = `./non_revised` (override: any explicit path or argument from the user)
 - `OUT` = `./guided_review` — create it; ALL outputs land here
 - `WORK` = `./guided_review/work` — corpus, scripts, state
-- `raw_data/` (the raw-data area) — when SUBMISSION_DIR carries it: the **evidence
+- `raw-data/` (the raw-data area) — when SUBMISSION_DIR carries it: the **evidence
   area**, not submission content (see below)
 - `ZOTERO_SKILL` = the path in the `$ZOTERO_SKILL` environment variable (set by `./install_dependencies.sh`, normally `external/openai-plugins/plugins/zotero/skills/zotero/scripts/zotero.py` relative to that checkout; override if the user provides one; if absent → fall back to manual-verification)
 - `ZOT_CLI` = `zot` (pyzotero-cli) and the `$zotero-use` skill — the reference route for resolving citations read-only (`zot --local ... items list|get|citation|bib`, `zot fulltext get`). This review never edits a citation field and never writes to the Zotero library.
@@ -30,7 +30,7 @@ artifacts into the package being reviewed. If the user's SUBMISSION_DIR is the
 working directory (or contains it), put `OUT`/`WORK` in a sibling directory and
 say where they went.
 
-**The EVIDENCE areas are not the submission.** A corpus carries `raw_data/` with
+**The EVIDENCE areas are not the submission.** A corpus carries `raw-data/` with
 the data tables, figure/table
 sources and the analysis snapshot, and `human_review_feedback/` (its sibling)
 with the REAL editors'/reviewers' comments from the previous submission (plus
@@ -44,7 +44,7 @@ the authors' prose: the converter writes their text to `WORK/evidence/`, not
 response document kept *outside* the areas is skipped by name for the same
 reason. Reviewer/editor feedback is *external* prose — read it as evidence of
 what the review requires, never attribute its sentences to the authors, and
-never treat it as a written surface to align. `raw_data/` stays available for
+never treat it as a written surface to align. `raw-data/` stays available for
 fact-checking and as the producer tier of M30; `human_review_feedback/` is what
 the journal modes' concern reconciliation and response letter are built from.
 
@@ -71,7 +71,7 @@ A plain "review my manuscript" prompt reliably misses low-salience mechanical is
    M1(a) "used before it is defined" includes the acronym-first compound: a sentence that prints the short form first and the expansion after it (`MALBAC-sequenced (multiple annealing …)`) has used the token before defining it. When the sentence itself prints the expansion, the token IS an abbreviation being defined, so "it is a tool/proper name" is not a disposition.
 6. **Sweep pattern for every mechanical check:** ENUMERATE (script preferred; scripts live in `WORK/`) → ARTIFACT (`OUT/artifacts/<ID>.md` for the M1/M2/M4–M17 tables; term/value occurrence enumerations are written to `WORK/occurrences_<slug>.md`; for M8 those are the RAW enumerations, and the required consolidated M8 artifact is `OUT/artifacts/M8_terms.md` (entity | variant forms | counts | locations | consistent?) — pass `--out OUT/artifacts` if you prefer the raw files alongside the others; every instance gets a row, including rows later judged OK; the artifact spans the whole submission corpus, not one file) → AUDIT (each row gets: a finding ID, `OK`, or `unable — <reason>`) → REPORT (findings derived only from artifact rows, never from general impression).
 7. **A sweep with zero findings is INVALID unless its artifact exists and every row is disposed.**
-8. **The evidence areas (`raw_data/`, `human_review_feedback/`, `llm_review_feedback/`) are EVIDENCE, not submission content.** Their text never feeds a written-surface sweep (M1–M29), a word count (M18/M19), a file-hygiene row (M9) or a finding's evidence quote; the same holds for a feedback/response document kept elsewhere in the corpus, by name. M30 alone reads `raw_data/`, as the producer side of a written claim; the human feedback (and, when supplied, the pre-filtered LLM review) drives the concern reconciliation. Editors'/reviewers'/LLM-review feedback is external prose and is never attributed to the authors.
+8. **The evidence areas (`raw-data/`, `human_review_feedback/`, `llm_review_feedback/`) are EVIDENCE, not submission content.** Their text never feeds a written-surface sweep (M1–M29), a word count (M18/M19), a file-hygiene row (M9) or a finding's evidence quote; the same holds for a feedback/response document kept elsewhere in the corpus, by name. M30 alone reads `raw-data/`, as the producer side of a written claim; the human feedback (and, when supplied, the pre-filtered LLM review) drives the concern reconciliation. Editors'/reviewers'/LLM-review feedback is external prose and is never attributed to the authors.
    The child `human_review_feedback/original_submission/`, when present, is the manuscript version the previous journal's reviewers actually saw — evidence for resolving what a concern refers to and whether the current submission already answers it, never a submission document, a sweep surface, a quotation source or a candidate version.
 
 ## Bundled scripts (use them — they exist so enumeration is deterministic)
@@ -80,7 +80,7 @@ All stdlib-only Python, runnable anywhere Python 3.8+ exists. Copy them into `WO
 
 | script | purpose |
 |---|---|
-| `scripts/convert_corpus.py` | Phase 1: recursive inventory + docx/xlsx/tex/bib/md/txt → plain-text corpus in `WORK/corpus/` (+ `inventory.md`/`inventory.json`); the `raw_data/` evidence area is inventoried with `area: raw_data`, is never editable, and its text goes to `WORK/evidence/` — never `WORK/corpus/` — so no submission sweep reads it |
+| `scripts/convert_corpus.py` | Phase 1: recursive inventory + docx/xlsx/tex/bib/md/txt → plain-text corpus in `WORK/corpus/` (+ `inventory.md`/`inventory.json`); the `raw-data/` evidence area is inventoried with `area: raw-data`, is never editable, and its text goes to `WORK/evidence/` — never `WORK/corpus/` — so no submission sweep reads it |
 | `scripts/extract_acronyms.py` | M1: full acronym inventory with expansions, first-use-per-context, consistency flags, PLUS the M1b long-form audit (every use of a defined acronym's un-abbreviated long form after its first use in a context — case/hyphen/plural-tolerant — as an instance table of finding rows; see sweeps.md rule (k)). Reads optional `WORK/extra_acronyms.txt` (one token per line, case-insensitive) for project-specific terms — the way to add digit-free lowercase symbols such as `tnf` |
 | `scripts/extract_citations.py` | M2: every call-out vs every reference entry; orphans, uncited, duplicates, order |
 | `scripts/extract_numbers.py` | M4: labeled metrics, accessions, versions; auto-flags same-label conflicts |
@@ -167,7 +167,7 @@ stable).
 **Scope of "the corpus" — the EVIDENCE areas are NOT in it.** Wherever this file
 says the corpus, it means the SUBMISSION corpus (the converted text under
 `WORK/corpus/`: manuscript, cover letter, title page, supplementary documents,
-figure/table sources of the submission itself). A corpus carries `raw_data/`
+figure/table sources of the submission itself). A corpus carries `raw-data/`
 (the raw-data area) with data tables, figure sources and the analysis
 snapshot, and `human_review_feedback/` with the REAL editors'/reviewers'
 comments from the previous submission (and any previous response as context),
@@ -182,7 +182,7 @@ name. A file in an evidence area is never a "main text", "cover letter" or
 "supplementary" document, whatever its name. Reviewer/editor/LLM-review
 feedback is external prose — evidence of what the review requires, never the
 authors' words and never a written surface to align. **M30 is the single
-exception**: it reads `raw_data/`, as the PRODUCER side of a written claim's
+exception**: it reads `raw-data/`, as the PRODUCER side of a written claim's
 comparison — and even there, a feedback sentence is never the authors' claim,
 only context. (A JUDGE sees every area, clearly labeled, in its anonymized
 view; see the judge prompt's evidence-area rule.)
@@ -327,7 +327,7 @@ Propagation order (which occurrence you update FIRST when a correction
 propagates — never which value wins):
 **supplementary tables > supplementary figures/notes > main figures & legends > Methods > main text (Results/Discussion) > abstract > cover letter.**
 When two sources disagree about a VALUE, the standing source hierarchy decides
-which value is authoritative (`github code > data in raw_data/ > main figures >
+which value is authoritative (`github code > data in raw-data/ > main figures >
 supplementary figures > main tables > supplementary tables > main text >
 supplementary text`); this list only orders the occurrences you update.
 If the authoritative value cannot be determined (e.g., only visible inside a
@@ -386,7 +386,7 @@ disposed artifact.
 **Purpose:** the classic missed-issue class. Every acronym-like token gets a row.
 
 **Enumeration:** run `extract_acronyms.py --work WORK [--out OUT]` on the
-SUBMISSION corpus (`WORK/corpus/` — the `raw_data/` evidence area and the
+SUBMISSION corpus (`WORK/corpus/` — the `raw-data/` evidence area and the
 editors'/reviewers' feedback are never in it; the script lists any such file it
 skips in the artifact header). It extracts every acronym-like token via four
 detectors: strict (all-caps ≥2
@@ -774,7 +774,7 @@ where the text never defines them as the same cohort).
 **Purpose:** the submission's file hygiene.
 
 **Enumeration:** from `inventory.json`: every file with `area: submission` (the
-`raw_data/` evidence rows are inventoried for visibility but are not submission
+`raw-data/` evidence rows are inventoried for visibility but are not submission
 files — never a role, a naming or a hygiene row), its role, extension,
 duplicate roles (two "main text" files?), version-junk filenames (v2, FINAL,
 old, backup, copy, ~), mixed formats for the same role (one figure as .tif +
@@ -999,7 +999,7 @@ over-cap item.
 **Enumeration:** every figure caption / legend in the corpus (the leading
 "Figure N |" label and title count; labels drawn inside the artwork do not)
 into `M18_caption_words.md`: document | caption id | word count | disposition.
-Only SUBMISSION documents are counted: a figure-like line in the `raw_data/`
+Only SUBMISSION documents are counted: a figure-like line in the `raw-data/`
 evidence area (a data table's column header, a reviewer's report) is never a
 caption row.
 
@@ -1069,7 +1069,7 @@ journal requirement and never gated. `count_words.py --section cover-letter` cou
 count | the relaxed cap applied and its source | disposition
 (OK / over cap → finding id / over cap but not compressible without losing
 content → manual verification item). Say in the artifact which text was counted
-as the main text. Only SUBMISSION documents are counted — `raw_data/` files and
+as the main text. Only SUBMISSION documents are counted — `raw-data/` files and
 the editors'/reviewers' feedback inside it are evidence, never an abstract, main
 text or cover letter, whatever their names. When no editable manuscript or cover letter exists and the
 text lives only in a PDF/slide rendering, the row is `unable — the only copy is
@@ -1699,7 +1699,7 @@ without the other is an unfilled artifact.
 
 ## M30 — Source-hierarchy reconciliation (submission ↔ code ↔ raw data)
 
-**Purpose.** The hierarchy — **github code > data in raw_data/ > main figures >
+**Purpose.** The hierarchy — **github code > data in raw-data/ > main figures >
 supplementary figures >
 main tables > supplementary tables > main text > supplementary text** — is
 stated as a RESOLUTION rule: it decides which side wins once two sources
@@ -1711,7 +1711,7 @@ snapshot, the figure/table sources), so M30 makes every such comparison a row.
 
 **Enumeration.** For every operational or quantified item on a claim-bearing
 surface (abstract, main text, legend, cover letter; Methods for a parameter or
-step) find the artifact that PRODUCED it: a `raw_data/` file, a code/config
+step) find the artifact that PRODUCED it: a `raw-data/` file, a code/config
 file's constant or the function that prints the value, the figure/table source.
 The pipeline seeds `guided_review/artifacts/M30_hierarchy_reconciliation.md` with what
 the code can pair for itself — table A: every written number the shipped data
@@ -1723,7 +1723,7 @@ table B: the module-level literals the corpus's code/config files declare
 parameter. Extend it with the rows no code can see: figure/panel ↔ the code or
 data that generates it, protocol step ↔ the code that implements it,
 sample/cohort set ↔ the data's rows, Methods parameter ↔ the code's constant.
-This is the ONE sweep that reads the `raw_data/` evidence area — as the
+This is the ONE sweep that reads the `raw-data/` evidence area — as the
 PRODUCER side only. An editors'/reviewers' feedback file there is not a
 producer and not a written surface: it documents what the review requires
 (J1 / category 0 may cite it as external context) and is never quoted as
@@ -1842,9 +1842,9 @@ pinned revision (commit, tag, version), and whether the locator resolves NOW.
 The pipeline seeds the mechanical half as `FMT-AV1` (future/conditional
 locator) and `FMT-AV2` (one repository, two commits) rows, plus the `PKG-2`
 rows for a to-be-submitted DOCUMENT that refers at what the submission does not
-carry — an area-prefixed path (`code/…`, `raw_data/…`) or a plain file name the
+carry — an area-prefixed path (`code/…`, `raw-data/…`) or a plain file name the
 package holds only outside the submission (a script under `code/`, the
-`raw_data/` archive, a `README*.md` file).
+`raw-data/` archive, a `README*.md` file).
 
 **Finding rules.**
 - a future or conditional locator on any availability surface → `completeness`
@@ -2016,7 +2016,7 @@ and in each case a real submission shipped the defect.
 | `FMT-PDF2` | an XFA/LiveCycle form with no non-empty data value (an unfilled required form) | finding |
 | `FMT-PDF3` | a PDF with no extractable text at all | finding |
 | `PKG-1` | a shipped package file carries internal working material (an internal review-session URL, the pipeline's ledger/stage report, a stage note) | finding |
-| `PKG-2` | a to-be-submitted file refers at what the submission does not carry (a `code/…` or `raw_data/…` path, a file name the package holds only outside the submission, a `README*.md`) | finding |
+| `PKG-2` | a to-be-submitted file refers at what the submission does not carry (a `code/…` or `raw-data/…` path, a file name the package holds only outside the submission, a `README*.md`) | finding |
 | `M30-NC` | a written "not run / no output" claim a shipped table contradicts (M30's non-numeric half) | finding |
 
 Every seeded row carries its `tier` (`finding` / `advisory`); the disposition

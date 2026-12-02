@@ -211,7 +211,7 @@ def test_pipeline_fixes():
           str(getattr(spec, "judge_selectors", None)))
     reason = pp.final_clean_reason({"round": 1}, [{"round": 1, "mismatch": None}], 1, None,
                                    True, False, {}, [], skipped="the champion corpus is empty")
-    check("F58 a skipped final_clean_version is a certification blocker",
+    check("F58 a skipped final-clean-version is a certification blocker",
           "not published" in reason and "empty" in reason, reason)
     root = scratch("fixbugs1027_root_") / "root"
     src = root.parent / "src"

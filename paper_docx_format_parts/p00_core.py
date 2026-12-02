@@ -30,11 +30,12 @@ W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 W = "{" + W_NS + "}"
 
-# A corpus's read-only EVIDENCE areas (`raw_data/`,
-# and the human/LLM editors'-reviewers' feedback -- keep in step with
+# A corpus's read-only EVIDENCE areas (`raw-data/`, and the human/LLM
+# editors'-reviewers' feedback -- keep in step with
 # `paper_pipeline.EVIDENCE_DIRNAMES`): never submission content, never a
-# formatting/validation target.
-RAW_DATA_DIRNAMES = ("raw_data",)
+# formatting/validation target. `setup` renames a source's pre-rename
+# `raw_data/` in the new root, so this set is canonical only.
+RAW_DATA_DIRNAMES = ("raw-data",)
 HUMAN_FEEDBACK_DIR = "human_review_feedback"
 LLM_FEEDBACK_DIR = "llm_review_feedback"
 EVIDENCE_DIRNAMES = RAW_DATA_DIRNAMES + (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR)

@@ -158,22 +158,22 @@ def f162() -> None:
     print("\n== F162: an unreadable pristine subtree never authorises a delete ==")
     d = scratch("fb1115_f162_")
     pristine, cand = d / "pristine", d / "cand"
-    (pristine / "raw_data" / "sub").mkdir(parents=True)
-    (pristine / "raw_data" / "sub" / "x.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
-    (cand / "raw_data" / "sub").mkdir(parents=True)
-    (cand / "raw_data" / "sub" / "x.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
-    os.chmod(pristine / "raw_data" / "sub", 0)
+    (pristine / "raw-data" / "sub").mkdir(parents=True)
+    (pristine / "raw-data" / "sub" / "x.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
+    (cand / "raw-data" / "sub").mkdir(parents=True)
+    (cand / "raw-data" / "sub" / "x.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
+    os.chmod(pristine / "raw-data" / "sub", 0)
     try:
         ctx = pp.Ctx(d / "root")
         ctx.pristine = pristine
         warns = []
         info = pp.enforce_readonly_raw_data(ctx, cand, warns)
         check("F162 the partial walk does not delete the candidate file",
-              (cand / "raw_data" / "sub" / "x.tsv").is_file())
+              (cand / "raw-data" / "sub" / "x.tsv").is_file())
         check("F162 the walk gap is recorded as a failure",
               bool(info.get("failures")) and info.get("dropped") == [], str(info))
     finally:
-        os.chmod(pristine / "raw_data" / "sub", 0o755)
+        os.chmod(pristine / "raw-data" / "sub", 0o755)
 
 
 def f164() -> None:
@@ -240,20 +240,20 @@ def f172() -> None:
     print("\n== F172: a file symlink under a read-only area is removed ==")
     d = scratch("fb1115_f172_")
     pristine, cand = d / "pristine", d / "cand"
-    (pristine / "raw_data").mkdir(parents=True)
-    (pristine / "raw_data" / "x.tsv").write_text("a\n", encoding="utf-8")
-    (cand / "raw_data").mkdir(parents=True)
-    (cand / "raw_data" / "x.tsv").write_text("a\n", encoding="utf-8")
+    (pristine / "raw-data").mkdir(parents=True)
+    (pristine / "raw-data" / "x.tsv").write_text("a\n", encoding="utf-8")
+    (cand / "raw-data").mkdir(parents=True)
+    (cand / "raw-data" / "x.tsv").write_text("a\n", encoding="utf-8")
     outside = d / "outside.tsv"
     outside.write_text("TAMPERED\n", encoding="utf-8")
-    (cand / "raw_data" / "evil.tsv").symlink_to(outside)
+    (cand / "raw-data" / "evil.tsv").symlink_to(outside)
     ctx = pp.Ctx(d / "root")
     ctx.pristine = pristine
     warns = []
     info = pp.enforce_readonly_raw_data(ctx, cand, warns)
     check("F172 the symlink is removed and recorded",
-          not (cand / "raw_data" / "evil.tsv").is_symlink()
-          and "raw_data/evil.tsv" in (info.get("dropped") or []), str(info))
+          not (cand / "raw-data" / "evil.tsv").is_symlink()
+          and "raw-data/evil.tsv" in (info.get("dropped") or []), str(info))
     check("F172 the removal is warned about", any("symlink" in w for w in warns), str(warns))
 
 
@@ -289,8 +289,8 @@ def f177() -> None:
 
 def f179() -> None:
     print("\n== F179: only the RECORDED pipeline removal is exempt ==")
-    base_text = ("The data are in raw_data/tables.tsv. The effect was 0.4.\n")
-    recorded = [("main.md", "The data are in raw_data/tables.tsv.")]
+    base_text = ("The data are in raw-data/tables.tsv. The effect was 0.4.\n")
+    recorded = [("main.md", "The data are in raw-data/tables.tsv.")]
     for label, revised, removed, should_pass in (
             ("the recorded pipeline removal passes", "The effect was 0.4.\n",
              recorded, True),
@@ -301,7 +301,7 @@ def f179() -> None:
              recorded, False),
             ("a deletion the pipeline did not record fails",
              "The effect was 0.4.\n",
-             [("main.md", "The data are in raw_data/fabricated.tsv.")], False)):
+             [("main.md", "The data are in raw-data/fabricated.tsv.")], False)):
         d = scratch("fb1115_f179_")
         (d / "base").mkdir()
         (d / "revised").mkdir()
@@ -440,13 +440,13 @@ def f211() -> None:
 def f227_f228() -> None:
     print("\n== F227/F228: reference-sentence repair keeps includes and paragraphs ==")
     d = scratch("fb1115_f227_")
-    (d / "raw_data").mkdir()
-    (d / "raw_data" / "Fig1.png").write_bytes(b"png")
+    (d / "raw-data").mkdir()
+    (d / "raw-data" / "Fig1.png").write_bytes(b"png")
     tex = ("\\documentclass{article}\n\\begin{document}\n"
-           "See \\includegraphics{raw_data/Fig1.png} for the results from code/analysis.py.\n"
+           "See \\includegraphics{raw-data/Fig1.png} for the results from code/analysis.py.\n"
            "\\end{document}\n")
     (d / "supp.tex").write_text(tex, encoding="utf-8")
-    rep = pp.strip_dangling_references_in_dir(d, ["raw_data", "code"], "demo")
+    rep = pp.strip_dangling_references_in_dir(d, ["raw-data", "code"], "demo")
     after = (d / "supp.tex").read_text(encoding="utf-8")
     check("F227 the include sharing the sentence survives",
           "\\includegraphics" in after, repr(after))

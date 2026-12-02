@@ -196,18 +196,18 @@ def test_f143_f146(tmp: Path) -> None:
     reports = root / "reports"
     logs = lambda: sorted(reports.glob("set-placeholder-file-*.log"))
     r = _run([root / "paper_pipeline.py", "set-placeholder-file", "--root", root,
-              "raw_data/*.csv"])
+              "raw-data/*.csv"])
     out = r.stdout + r.stderr
     check("F146 adding a declaration succeeds and logs the invocation",
           r.returncode == 0 and len(logs()) == 1, out[-300:])
     r = _run([root / "paper_pipeline.py", "set-placeholder-file", "--root", root,
-              "--clear", "raw_data/*.csv"])
+              "--clear", "raw-data/*.csv"])
     out = r.stdout + r.stderr
     check("F146 --clear with a pattern is a usage error",
           r.returncode == 2 and "no pattern operand" in out, out[-400:])
     check("F146 the pattern was not silently applied/ignored",
           json.loads((root / "pipeline_config.json").read_text())["placeholder_files"]
-          == ["raw_data/*.csv"])
+          == ["raw-data/*.csv"])
     r = _run([root / "paper_pipeline.py", "set-placeholder-file", "--root", root,
               "--clear"])
     check("F146 clearing writes its own run log",
@@ -253,7 +253,7 @@ def test_f145(tmp: Path) -> None:
                                "corpus_digest": "d", "attempts": 1}}
     (root / "state.json").write_text(json.dumps(state), encoding="utf-8")
     r = _run([root / "paper_pipeline.py", "set-placeholder-file", "--root", root,
-              "raw_data/*.csv"])
+              "raw-data/*.csv"])
     out = r.stdout + r.stderr
     check("F145 a declaration after a run record is refused",
           r.returncode != 0 and "run record(s)" in out, out[-400:])
@@ -262,12 +262,12 @@ def test_f145(tmp: Path) -> None:
     # The refusal names `--force`, so the parser must actually accept it: the
     # documented override has to apply the declaration (R01).
     forced = _run([root / "paper_pipeline.py", "set-placeholder-file", "--root", root,
-                   "--force", "raw_data/*.csv"])
+                   "--force", "raw-data/*.csv"])
     forced_out = forced.stdout + forced.stderr
     check("F145 --force is a real option and applies the declaration",
           forced.returncode == 0
           and json.loads((root / "pipeline_config.json").read_text())["placeholder_files"]
-          == ["raw_data/*.csv"], f"rc={forced.returncode} out={forced_out[-400:]}")
+          == ["raw-data/*.csv"], f"rc={forced.returncode} out={forced_out[-400:]}")
     cleared = _run([root / "paper_pipeline.py", "set-placeholder-file", "--root", root,
                     "--clear", "--force"])
     check("F145 --force is also honoured by --clear",
@@ -294,7 +294,7 @@ def test_f148(tmp: Path) -> None:
     check("F148 a source of canonical evidence links is accepted",
           r.returncode == 0, out[-500:])
     check("F148 the evidence is materialized into the new root's pristine tree",
-          (root / "non_revised" / "raw_data" / "ok.txt").is_file(),
+          (root / "non_revised" / "raw-data" / "ok.txt").is_file(),
           str(sorted(p.relative_to(root).as_posix()
                      for p in root.rglob("ok.txt"))) if root.exists() else "no root")
     # The containment proof is not weakened: a same-shaped tree that NO run

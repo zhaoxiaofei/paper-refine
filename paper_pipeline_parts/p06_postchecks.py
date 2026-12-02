@@ -5241,7 +5241,7 @@ def inherited_structured_output_notes(ctx: Ctx, rec: dict) -> list:
 # pattern, an edit-distance guess or a "standard" format is not evidence. The
 # email gate (p04 `email_address_change_problems`) keeps its own contact-specific
 # behaviour; this gate covers the rest and lets any INDEPENDENT record stand as
-# evidence (another occurrence in the input corpus, raw_data, the base's analysis
+# evidence (another occurrence in the input corpus, raw-data, the base's analysis
 # code, a public registry, Crossref/DataCite/ORCID, a repository page), not only
 # a web search.
 #
@@ -5760,7 +5760,7 @@ _PDF_TWIN_EXTS = (".doc", ".docx", ".tex", ".ltx", ".rtf", ".md", ".txt")
 #
 # The corpus carries the author's raw data -- figure and table sources, the data
 # tables, and the analysis snapshot the author's own scripts regenerate -- in
-# `raw_data/`. It is an INPUT, not revision content: a package may CARRY it and
+# `raw-data/`. It is an INPUT, not revision content: a package may CARRY it and
 # never change it.
 #
 # No code path writes there: the version-token rule leaves the directory alone
@@ -5973,10 +5973,10 @@ def enforce_readonly_raw_data(ctx: Ctx, cand_dir: Path, warns: list) -> dict:
     """
     name = raw_data_dirname(cand_dir)
     area = cand_dir / name
-    src = ctx.pristine / raw_data_dirname(ctx.pristine)
+    src = ctx.pristine / name
     if not src.is_dir():
         # The pristine corpus carries NO raw-data area, so there is nothing this
-        # package could have inherited: a candidate `raw_data/` is a FABRICATED
+        # package could have inherited: a candidate `raw-data/` is a FABRICATED
         # read-only input area. The old early return never looked at the
         # candidate, so a stage could create one and ship it unreported (F063).
         # Scan and drop every entry, and fail: an INPUT area that does not exist
@@ -6048,7 +6048,7 @@ def enforce_readonly_raw_data(ctx: Ctx, cand_dir: Path, warns: list) -> dict:
                 "failures": [msg] + list(want_failures)}
     # The pristine area EXISTS (checked above) even when it carries no file:
     # `want` being empty must not skip the candidate scan, or a package may add
-    # arbitrary files under raw_data/ whenever the author's directory is empty
+    # arbitrary files under raw-data/ whenever the author's directory is empty
     # (F119). The rest of this function then sees every candidate entry as an
     # extra and drops it.
     if area.is_symlink():
@@ -6092,11 +6092,11 @@ def enforce_readonly_raw_data(ctx: Ctx, cand_dir: Path, warns: list) -> dict:
     def inside_squat(rel: str) -> bool:
         return any(rel == s or rel.startswith(s + "/") for s in squat)
 
-    # This is the ONE sanctioned write inside raw_data (putting a package's copy
+    # This is the ONE sanctioned write inside raw-data (putting a package's copy
     # back to the pristine original). The subtree is read-only by contract -- and
     # by the operator's own chmod -- so clear the write bits for the duration and
     # put every mode back exactly as it was, whether the copy ends up restored or
-    # unchanged. Without this, a read-only raw_data copy would make the RESTORE
+    # unchanged. Without this, a read-only raw-data copy would make the RESTORE
     # itself fail with EACCES (or, worse, leave half a package repaired).
     restored, dropped, failures = [], [], []
     try:
@@ -6239,7 +6239,7 @@ def enforce_readonly_feedback_area(ctx: Ctx, cand_dir: Path, warns: list,
                                    area_name: str = HUMAN_FEEDBACK_DIR) -> dict:
     """Put a package's review-feedback area back to the untouched original.
 
-    Same contract as raw_data (an INPUT: never edited, renamed, added to or
+    Same contract as raw-data (an INPUT: never edited, renamed, added to or
     dropped), without the legacy-spelling machinery: the directory has one
     spelling. A non-empty directory squatting on a pristine file's path is
     reported and left alone, exactly like the raw-data layer. The human and LLM
@@ -6461,7 +6461,7 @@ def verify_readonly_raw_data(ctx: Ctx, cand_dir: Path, warns: list) -> dict:
     # The merged failure list is warned about ONCE, after the feedback areas are
     # folded in; the raw-data-only append here duplicated every raw-data failure
     # (F135).
-    # The review-feedback areas are INPUTS like raw_data: same byte-for-byte
+    # The review-feedback areas are INPUTS like raw-data: same byte-for-byte
     # contract, same restore-from-pristine repair (human editors'/reviewers'
     # comments and the pre-filtered LLM review).
     info["human_review_feedback"] = enforce_readonly_human_feedback(ctx, cand_dir, warns)
@@ -6572,7 +6572,7 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
 
     Coverage is wider than the document-set check on purpose: the check only
     protects EDITABLE_DOC_EXTS, which left raw-data PDFs (source-hierarchy
-    tier 2: "data in raw_data/"), .tsv tables and .pptx figure sources with
+    tier 2: "data in raw-data/"), .tsv tables and .pptx figure sources with
     NO protection at all. The backfill restores every missing base file, so a
     dropped figure asset is repaired too -- and reported.
 

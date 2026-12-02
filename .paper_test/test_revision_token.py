@@ -209,8 +209,8 @@ def test_evidence_area_names_are_not_naming_evidence():
     print()
     print("== RT6: a 7-hex name inside a READ-ONLY evidence area is not naming evidence ==")
     tmp = make_package(scratch("paper_rtok_ev_"))
-    (tmp / "raw_data").mkdir()
-    (tmp / "raw_data" / "results-deadbee.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (tmp / "raw-data").mkdir()
+    (tmp / "raw-data" / "results-deadbee.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     script_info = json.loads(run_script(tmp, "--json").stdout)
     pipe_info = nb.revision_token_for_dir(tmp)
     check("RT6 both implementations compute the same token",
@@ -243,9 +243,9 @@ def test_evidence_area_names_are_not_naming_evidence():
     # link only when its target has that shape.
     store = tmp.parent / (tmp.name + "_store") / "non_revised"
     store.mkdir(parents=True)
-    real = store / "raw_data"
-    (tmp / "raw_data").rename(real)
-    os.symlink(os.path.relpath(real, tmp), tmp / "raw_data")
+    real = store / "raw-data"
+    (tmp / "raw-data").rename(real)
+    os.symlink(os.path.relpath(real, tmp), tmp / "raw-data")
     linked_script = json.loads(run_script(tmp, "--json").stdout)
     linked_pipe = nb.revision_token_for_dir(tmp)
     check("RT6 a LINKED evidence area hashes like the real one, in both",

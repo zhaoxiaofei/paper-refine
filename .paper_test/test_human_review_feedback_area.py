@@ -4,7 +4,7 @@
 Run:  python3 .paper_test/test_human_review_feedback_area.py
 
 The real editors'/reviewers' comments of a submission now live in their own
-top-level directory beside `raw_data/`. The area is:
+top-level directory beside `raw-data/`. The area is:
   * read-only (an INPUT: restored byte-for-byte from the pristine original);
   * never submission text (the review converter marks `area:
     human_review_feedback`, its text goes to WORK/evidence/, and no written-
@@ -13,7 +13,7 @@ top-level directory beside `raw_data/`. The area is:
     non-English one; previous response-to-reviewers documents are context);
   * VISIBLE TO JUDGES under the labeled `evidence/human_review_feedback/`
     directory, so a judge can score how well a version addresses the human
-    concerns while still seeing `evidence/raw_data/` for correctness.
+    concerns while still seeing `evidence/raw-data/` for correctness.
 """
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ def main() -> int:
     tmp = scratch("paper_hf_conv_")
     sub = tmp / "sub"
     (sub / "human_review_feedback").mkdir(parents=True)
-    (sub / "raw_data").mkdir()
+    (sub / "raw-data").mkdir()
     (sub / "manuscript.txt").write_text("Abstract\nWe used scRNA-seq.\n", encoding="utf-8")
     # A cover letter is a SUBMISSION document even when its name says "editor":
     # the evidence-name guard must never swallow it.
@@ -84,7 +84,7 @@ def main() -> int:
         "Reviewer 1:\n\nThe claims are too strong for the evidence.\n", encoding="utf-8")
     (sub / "human_review_feedback" / "response_to_reviewers.txt").write_text(
         "Dear editor, in the previous round we promised new experiments.\n", encoding="utf-8")
-    (sub / "raw_data" / "x.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
+    (sub / "raw-data" / "x.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
     work = tmp / "work"
     r = subprocess.run([sys.executable, str(SCRIPTS / "convert_corpus.py"),
                         "--submission", str(sub), "--work", str(work)],
@@ -118,7 +118,7 @@ def main() -> int:
           == ["cover_letter_to_editor.txt", "manuscript.txt"])
     check("HF2 the evidence-area detection is shared",
           nb.is_evidence_rel("human_review_feedback/x.txt")
-          and nb.is_evidence_rel("raw_data/x.tsv") and nb.is_evidence_rel("raw_data/x.png")
+          and nb.is_evidence_rel("raw-data/x.tsv") and nb.is_evidence_rel("raw-data/x.png")
           and not nb.is_evidence_rel("manuscript.txt"))
 
     print()
@@ -157,24 +157,24 @@ def main() -> int:
               for w in warns), str(warns)[:200])
 
     print()
-    print("== HF4: judges see the area, clearly labeled, plus raw_data ==")
+    print("== HF4: judges see the area, clearly labeled, plus raw-data ==")
     tmp = scratch("paper_hf_judge_")
     root = tmp / "judge_root"
     (root / "runs").mkdir(parents=True)
     (root / "non_revised" / "human_review_feedback").mkdir(parents=True)
-    (root / "non_revised" / "raw_data").mkdir(parents=True)
+    (root / "non_revised" / "raw-data").mkdir(parents=True)
     (root / "non_revised" / "manuscript.md").write_text(
         "# Title\n\nFigure 1 | A caption.\n", encoding="utf-8")
     (root / "non_revised" / "manuscript.tex").write_text(
         "\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n"
-        "\\includegraphics{raw_data/fig1.png}\n\\end{document}\n", encoding="utf-8")
+        "\\includegraphics{raw-data/fig1.png}\n\\end{document}\n", encoding="utf-8")
     (root / "non_revised" / "human_review_feedback" / "审稿意见.txt").write_text(
         "Reviewer 1:\n\nThe claims are too strong.\n", encoding="utf-8")
     (root / "non_revised" / "human_review_feedback" / "original_submission").mkdir()
     (root / "non_revised" / "human_review_feedback" / "original_submission"
      / "submitted.txt").write_text("The version the reviewers saw.\n", encoding="utf-8")
-    (root / "non_revised" / "raw_data" / "data.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
-    (root / "non_revised" / "raw_data" / "fig1.png").write_bytes(png_1x1())
+    (root / "non_revised" / "raw-data" / "data.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
+    (root / "non_revised" / "raw-data" / "fig1.png").write_bytes(png_1x1())
     ctx = nb.Ctx(root)
     ctx.cfg = {"rounds": 1, "judges": 1, "rewrites": [0], "revises": [1], "source": ""}
     ctx.state = {"version": nb.STATE_VERSION, "runs": {}, "rounds": {}, "pinned": [], "log": [],
@@ -191,14 +191,14 @@ def main() -> int:
     check("HF4 the reviewer-visible original submission keeps its label",
           any(p.startswith("evidence/human_review_feedback/original_submission/")
               for p in paths), str(paths))
-    check("HF4 raw_data reaches the judge too",
-          any(p.startswith("evidence/raw_data/") for p in paths), str(paths))
+    check("HF4 the raw-data area reaches the judge too",
+          any(p.startswith("evidence/raw-data/") for p in paths), str(paths))
     check("HF4 the submission file stays anonymous",
           "manuscript.md" not in paths and any(p.endswith(".md") for p in paths), str(paths))
     tex = next(p for p in dst.rglob("*.tex")).read_text(encoding="utf-8")
     m = re.search(r"\\includegraphics\{([^}]*)\}", tex)
-    check("HF4 a manuscript reference into raw_data is rewritten to the labeled path",
-          m is not None and m.group(1).startswith("evidence/raw_data/")
+    check("HF4 a manuscript reference into the raw-data area is rewritten to the labeled path",
+          m is not None and m.group(1).startswith("evidence/raw-data/")
           and (dst / m.group(1)).is_file(), str(m.group(1) if m else None))
     judge_prompt = nb.judge_prompt(dst, "judge_test_j1", 1, "a1", 1, 1, ["v1"],
                                    venue=nb.default_venue_profile())

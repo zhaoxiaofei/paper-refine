@@ -99,13 +99,13 @@ ps = load("stage_ps", WS / "pairwise_scores.py")
 # ---------------------------------------------------------------- F001
 def test_f001_view_layout_collision():
     print("\n== F001: evidence view directories cannot collide ==")
-    files = [("raw_data/figures/fig1.png", "s"),
-             ("raw_data/source_data/table.png", "s"),
-             ("raw_data/figures/sub/fig2.png", "s"),
-             ("raw_data/figures/sub/deep/x.png", "s")]
+    files = [("raw-data/figures/fig1.png", "s"),
+             ("raw-data/source_data/table.png", "s"),
+             ("raw-data/figures/sub/fig2.png", "s"),
+             ("raw-data/figures/sub/deep/x.png", "s")]
     dirs, file_map = pp._view_layout(files, 1, "v", "seed")
     check("sibling evidence directories get distinct anonymous names",
-          dirs["raw_data/figures"] != dirs["raw_data/source_data"], str(dirs))
+          dirs["raw-data/figures"] != dirs["raw-data/source_data"], str(dirs))
     check("every file maps to a distinct target path",
           len(set(file_map.values())) == len(files), str(file_map))
 
@@ -560,13 +560,13 @@ def test_more_fixes():
     src3, dst3 = d / "src3", d / "dst3"
     src3.mkdir()
     (src3 / "a.txt").write_text("a", encoding="utf-8")
-    (src3 / "raw_data.disabled").mkdir()
-    (src3 / "raw_data.disabled" / "x.txt").write_text("x", encoding="utf-8")
+    (src3 / "raw-data.disabled").mkdir()
+    (src3 / "raw-data.disabled" / "x.txt").write_text("x", encoding="utf-8")
     seq = [pp.ensure_copy(src3, dst3) for _ in range(3)]
     check("ensure_copy converges with an inert disabled area",
           seq == [True, False, False], seq)
     check("a disabled evidence area stays out of the copy",
-          not (dst3 / "raw_data.disabled").exists())
+          not (dst3 / "raw-data.disabled").exists())
 
     # F023: a Markdown ATX heading is a counting boundary.
     lines = ["# Abstract", "Short abstract.", "## Introduction", "Alpha beta.",

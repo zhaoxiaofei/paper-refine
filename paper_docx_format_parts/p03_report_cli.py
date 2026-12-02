@@ -1271,7 +1271,7 @@ def scan_paths(paths: list, policy: dict) -> dict:
     There is deliberately no switch back: they are never corpus content.
 
     The scratch/evidence test is made on the path RELATIVE to the scanned root:
-    a package that merely lives below an ancestor named `work/` or `raw_data/`
+    a package that merely lives below an ancestor named `work/` or `raw-data/`
     (for example the run's own `--root` tree) is still the package to scan.
     """
     docs = []

@@ -6,7 +6,7 @@ Run:  python3 .paper_test/test_manual_todo_classification_2026_1027.py
 Every manual/hand-off item is one row in the package's classified TODO table
 (TODO item ID | importance | author action | description).  The orchestrator
 writes `MANUAL_TODO.csv` from that markdown table and publishes the sibling
-`final_clean_version.manual_todo.csv`; the markdown remains the source, so a
+`final-clean-version.manual_todo.csv`; the markdown remains the source, so a
 prose-only item is not classified.
 
 The action labels are exactly:

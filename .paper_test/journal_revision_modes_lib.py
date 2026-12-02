@@ -9,7 +9,7 @@ Run:  one of the `test_journal_revision_modes_*_*.py` parts.
     option 4  minor      as 3, minor revision
 
 The modes read the editors'/reviewers' feedback (here
-`raw_data/iScience_feedback_from_reviewers_and_editors.txt`), enumerate it into a
+`raw-data/iScience_feedback_from_reviewers_and_editors.txt`), enumerate it into a
 concern ledger, and -- for modes 2-4 -- write the point-by-point response letter
 and assemble `journal_submission/` WITHOUT the raw-data evidence area.
 
@@ -66,7 +66,7 @@ def run_cli(*argv, timeout=600):
 
 def build_source(root: Path, with_code: bool = False) -> Path:
     src = root / "src"
-    (src / "raw_data").mkdir(parents=True)
+    (src / "raw-data").mkdir(parents=True)
     (src / "human_review_feedback").mkdir(parents=True)
     if with_code:
         # The analysis-code area: revision content like the documents, but not
@@ -349,7 +349,7 @@ def test_init_manual_conform_stage_reentry():
 
     def setup_init_root(base: Path, text: str) -> Path:
         src = base / "src"
-        (src / "raw_data").mkdir(parents=True)
+        (src / "raw-data").mkdir(parents=True)
         (src / "submit-manuscript.txt").write_text("Abstract\n" + text + "\n", encoding="utf-8")
         make_docx(src / "submit-mainText.docx", text)
         root = base / "root"
@@ -449,7 +449,7 @@ def test_j1_narrative():
           "submit-manuscript.txt" in files and "RESPONSE_TO_REVIEWERS.md" in files
           and "response_map.json" in files, str(files))
     check("J1 the submission excludes the raw-data evidence area",
-          not any(f.startswith(("raw_data/", "raw_data/", "human_review_feedback/",
+          not any(f.startswith(("raw-data/", "raw-data/", "human_review_feedback/",
                                 "llm_review_feedback/"))
                   for f in files))
     check("J1 the submission excludes pipeline bookkeeping",
@@ -462,7 +462,7 @@ def test_j1_narrative():
     check("J1 the submission excludes the difference-tracking auxiliaries",
           not any(nb._is_aux_doc(f.rsplit("/", 1)[-1]) for f in files), str(files))
     sub_manifest = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
-    check("J1 the package manifest records the mode and the absence of raw_data",
+    check("J1 the package manifest records the mode and the absence of raw-data",
           sub_manifest["mode"] == "major" and sub_manifest["raw_data_included"] is False
           and sub_manifest["option"] == 3)
     sd = root / "runs" / "r1_concerns"
@@ -533,7 +533,7 @@ def test_j2_narrative():
     files = submission_files(root)
     check("J2 the minor revision assembles the same shape of submission",
           "submit-manuscript.txt" in files and "RESPONSE_TO_REVIEWERS.md" in files
-          and not any(f.startswith("raw_data/") for f in files), str(files))
+          and not any(f.startswith("raw-data/") for f in files), str(files))
     check("J2 the mode is recorded",
           json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
           ["revision_mode"] == "minor")
@@ -551,8 +551,8 @@ def test_j3_narrative():
     check("J3 the submission carries NO response letter",
           "RESPONSE_TO_REVIEWERS.md" not in files and "response_map.json" not in files,
           str(files))
-    check("J3 the submission still excludes raw_data",
-          not any(f.startswith("raw_data/") for f in files))
+    check("J3 the submission still excludes raw-data",
+          not any(f.startswith("raw-data/") for f in files))
     wsb = root / "runs" / "r1_w1"
     prompt = (wsb / "PROMPT.md").read_text(encoding="utf-8")
     check("J3 the rewrite prompt carries the concern block",
@@ -708,7 +708,7 @@ def test_j6b_narrative():
     print("== J6b: init -- conform first (guidelines/convention when no template), no feedback ==")
     tmp = scratch("paper_jr_init_")
     src = tmp / "src"
-    (src / "raw_data").mkdir(parents=True)
+    (src / "raw-data").mkdir(parents=True)
     (src / "submit-manuscript.txt").write_text(
         "Abstract\nWe used scRNA-seq to profile the cells.\n\n"
         "Introduction\nscRNA-seq was performed once and the claims follow.\n", encoding="utf-8")
@@ -781,15 +781,15 @@ def test_j7_narrative():
     print("== J7: feedback auto-detection and explicit paths ==")
     tmp = scratch("paper_jr_detect_")
     src = tmp / "src"
-    (src / "raw_data").mkdir(parents=True)
+    (src / "raw-data").mkdir(parents=True)
     (src / "human_review_feedback").mkdir(parents=True)
     (src / "human_review_feedback" / "审稿意见.txt").write_text(
         "Reviewer 1:\n\nThe claims are too strong for the evidence.\n", encoding="utf-8")
     (src / "human_review_feedback" / "response_to_reviewers.txt").write_text(
         "Dear editor, we previously promised more experiments.\n", encoding="utf-8")
-    # Legacy shape: a feedback-named file under raw_data still works when the
+    # Legacy shape: a feedback-named file under raw-data still works when the
     # dedicated area is absent or empty.
-    (src / "raw_data" / "iScience_feedback_from_reviewers_and_editors.txt").write_text(
+    (src / "raw-data" / "iScience_feedback_from_reviewers_and_editors.txt").write_text(
         "Reviewer 1:\n\nThe claims are too strong for the evidence.\n", encoding="utf-8")
     (src / "cover_letter_to_editor.docx").write_text("stub cover letter", encoding="utf-8")
     (src / "response_to_reviewers.docx").write_text("stub reply", encoding="utf-8")
@@ -802,15 +802,15 @@ def test_j7_narrative():
     prev = [label for _p, label in nb.journal_previous_responses(ctx2)]
     check("J7 a previous response is context, never the letter",
           prev == ["human_review_feedback/response_to_reviewers.txt"], str(prev))
-    # With no dedicated area, the legacy raw_data name heuristic still applies.
+    # With no dedicated area, the legacy raw-data name heuristic still applies.
     legacy = tmp / "legacy"
-    (legacy / "raw_data").mkdir(parents=True)
-    (legacy / "raw_data" / "reviewer_comments.txt").write_text("Reviewer 2:\n\nToo strong.\n",
+    (legacy / "raw-data").mkdir(parents=True)
+    (legacy / "raw-data" / "reviewer_comments.txt").write_text("Reviewer 2:\n\nToo strong.\n",
                                                                encoding="utf-8")
     ctx2.pristine = legacy
     hits = [label for _p, label in nb.journal_feedback_files(ctx2)]
-    check("J7 the legacy raw_data location still works",
-          hits == ["raw_data/reviewer_comments.txt"], str(hits))
+    check("J7 the legacy raw-data location still works",
+          hits == ["raw-data/reviewer_comments.txt"], str(hits))
     ctx2.cfg = {"revision_mode": "major", "journal_feedback": [str(tmp / "missing.txt")]}
     refused = False
     try:

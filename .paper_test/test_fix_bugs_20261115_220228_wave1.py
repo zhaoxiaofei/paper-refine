@@ -492,7 +492,7 @@ def test_f034_run_decide_paused_skips_decide():
     c = run_cli("run-decide", "--root", str(root), "--manual", "--no-wait")
     check("F034 run-decide does not write a decision for a paused run",
           not (root / "reports" / "decision.json").exists()
-          and not (root / "final_clean_version.readme.md").exists(),
+          and not (root / "final-clean-version.readme.md").exists(),
           (c.stdout + c.stderr)[-400:])
 
 

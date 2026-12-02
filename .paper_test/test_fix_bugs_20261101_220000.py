@@ -99,7 +99,7 @@ LOG_DISPOSITIONS = (
      True),
     # these two name no verdict and no artifact: they stay refused
     ("M22", "No data/code availability locators with DOIs or repository URLs; F-031 covers "
-            "the raw_data reference", False),
+            "the raw-data reference", False),
     ("M24", "No competing term families found (see M24_concepts.md)", False),
     ("M28", "No sibling-definition asymmetry detected", False),
     # a bare `clean` with no basis is the filler shape the gate was built to refuse
@@ -297,7 +297,7 @@ M30_HEADER = (
 
 def _m30_row(n: int, disposition: str) -> str:
     return (f"| {n} | paper.md | body | {n} | cm | the height is {n} | "
-            f"raw_data/plot.csv:height | 3 values | read the column | {disposition} |\n")
+            f"raw-data/plot.csv:height | 3 values | read the column | {disposition} |\n")
 
 
 def test_d3c_preflight_todo_for_every_package_stage() -> None:
@@ -332,7 +332,7 @@ def test_d4_m30_location() -> None:
     (sb / "work" / "M30_hierarchy_reconciliation.md").write_text(
         M30_HEADER + _m30_row(1, "") + _m30_row(2, ""), encoding="utf-8")
     (sb / "revised" / "work" / "M30_hierarchy_reconciliation.md").write_text(
-        M30_HEADER + _m30_row(1, "OK — matches raw_data/plot.csv") + _m30_row(2, "OK — same"),
+        M30_HEADER + _m30_row(1, "OK — matches raw-data/plot.csv") + _m30_row(2, "OK — same"),
         encoding="utf-8")
     errs, warns = pp.m30_hierarchy_problems(sb, frozen, pkg="revised")
     check("D4 a disposed package copy passes", not errs, f"{errs} {warns}")

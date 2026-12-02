@@ -182,7 +182,7 @@ def review_split_for_round(ctx: Ctx, r: int) -> str:
 # --- the COLD-START REVIEW stage (`setup --cold-start-review`, default on) -------------
 # A second, INDEPENDENT discovery channel -- generic by design. It is a
 # cold-context session that is given the corpus (the submission documents AND
-# the evidence areas, `raw_data/` and `code/` included) and NOTHING else: never
+# the evidence areas, `raw-data/` and `code/` included) and NOTHING else: never
 # the review, never a finding list, never a sweep artifact. It exists because
 # one review pass is a sample of the defect space: a whole class of defects has
 # survived every layer in real runs (a comparative claim the paper's own table
@@ -1180,7 +1180,7 @@ class Ctx:
         deliverable -- and both save their own state.json copy, so the second
         save silently drops the first one's run records. `run`, `decide`, `retry`,
         `prune` and `redline` therefore take this lock for the whole command
-        (`decide` writes decision.json, the round reports and final_clean_version_<root>/).
+        (`decide` writes decision.json, the round reports and final-clean-version_<root>/).
 
         The lock is a plain file holding the owner's pid. A lock whose pid is
         gone (crashed/killed pipeline) is reclaimed with a warning instead of
@@ -1699,7 +1699,7 @@ def manifest_for_sources(sources: list, owner_root: Path = None) -> dict:
         if not src.is_dir() or _symlinked_source_root_refused(src, owner_root):
             continue
         # follow_dir_links: a sandbox package may carry an evidence area
-        # (raw_data/, human_review_feedback/) as a symlink to the
+        # (raw-data/, human_review_feedback/) as a symlink to the
         # root's canonical copy (see ensure_pristine_input). The digest a run
         # records must see the SAME files the pin materializes, or pin_champion
         # dies on its own "internal inconsistency" check.
@@ -2446,7 +2446,7 @@ def corpus_dir_view_files(dirp: Path, owner_root: Path = None,
     `owner_root` is the run root that owns the copy. Passing it makes an
     evidence-area link follow only when it is THIS root's canonical
     `<root>/non_revised/<area>` link; without it an outside tree shaped like
-    `.../non_revised/raw_data` was followed into the judge view (F27).
+    `.../non_revised/raw-data` was followed into the judge view (F27).
     """
     out = []
     if _symlinked_source_root_refused(dirp, owner_root):
@@ -2605,7 +2605,7 @@ def _view_layout(files: list, r: int, vid: str, view_seed: str) -> tuple:
 
     The EVIDENCE areas are the one exception to the anonymous layout: their
     files keep an anonymized NAME but live under a stable, labeled directory
-    (`evidence/raw_data/…`, `evidence/human_review_feedback/…`,
+    (`evidence/raw-data/…`, `evidence/human_review_feedback/…`,
     `evidence/llm_review_feedback/…`) so a judge can tell producer evidence and
     review feedback from submission documents. The
     `human_review_feedback/original_submission/` child keeps its name too (it is
@@ -5198,7 +5198,7 @@ def _trial_output_dirs(kind: str) -> tuple:
 # files there is a completeness signal. A trial is usable only when it reached
 # the stage's completion signal.
 _TRIAL_SEEDED_DIRS = set(ATTEMPT_ARCHIVE_SKIP_DIRS) | {
-    "work", "selfcheck", "paper_docx_format_parts", "raw_data",
+    "work", "selfcheck", "paper_docx_format_parts", *RAW_DATA_DIRNAMES,
     HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR, BYTECODE_DIRNAME, SUPERSEDED_DIRNAME,
 }
 
@@ -6480,7 +6480,7 @@ def _cold_start_contract_problems(sb: Path) -> tuple:
     postcheck will apply -- never a different verdict.
 
     The probe is GENERIC: a finding may be any defect class anywhere in the
-    corpus (documents, raw_data/, code/, figures, references), in the same
+    corpus (documents, raw-data/, code/, figures, references), in the same
     six-category / four-rung vocabulary every session uses, and a finding MAY
     carry a `verifier` -- a re-runnable script plus the exact value it prints --
     when the defect can be shown by computation. What is checked here:
@@ -6505,7 +6505,7 @@ def _cold_start_contract_problems(sb: Path) -> tuple:
     checked = doc.get("checked")
     if not isinstance(checked, list) or not checked:
         errs.append(f"{COLD_START_FINDINGS_REL} carries no 'checked' list: every area the probe "
-                    f"examined (documents and sections, raw_data/, code/, figures, references, "
+                    f"examined (documents and sections, raw-data/, code/, figures, references, "
                     f"cross-document consistency, ...) is listed with the number of candidates "
                     f"examined and the findings filed, so a zero-finding outcome is an examined "
                     f"corpus and not an unrun pass")
@@ -6568,7 +6568,7 @@ def _cold_start_contract_problems(sb: Path) -> tuple:
                         f"finding(s) but the findings list is empty")
     elif _claimed < len(raw):
         # A finding may be counted in more than one examined area (a claim in
-        # the abstract checked against raw_data/ is one finding in two areas),
+        # the abstract checked against raw-data/ is one finding in two areas),
         # so only an UNDER-count is inconsistent: it means a filed finding was
         # never counted anywhere.
         errs.append(f"{COLD_START_FINDINGS_REL}: the `checked` rows report {_claimed} "
@@ -8884,11 +8884,11 @@ def p_cell_upper_bound(text: str):
 # The package self-consistency scans that ASSESS the file they name. Only
 # these may be downgraded when the file is evidence-only: a row from another
 # family (REV-2, say) merely POINTS at a finding's location, and the fact that
-# the finding is about a `raw_data/` row does not make the row itself an
+# the finding is about a `raw-data/` row does not make the row itself an
 # evidence-only defect.
 EVIDENCE_AREA_SCAN_RULES = frozenset({
     # PKG-11 assesses the sibling header it names, exactly like PKG-12/15;
-    # omitting it left a raw_data/ header finding blocking readiness (F039).
+    # omitting it left a raw-data/ header finding blocking readiness (F039).
     "PKG-11", "PKG-12", "PKG-14", "PKG-15", "PKG-16", "PKG-25",
 })
 
@@ -8896,13 +8896,13 @@ EVIDENCE_AREA_SCAN_RULES = frozenset({
 def mark_evidence_only_advisory(findings: list) -> int:
     """Downgrade scan findings that name a READ-ONLY EVIDENCE-area file.
 
-    The evidence areas (`raw_data/`, the review-feedback dirs) are not in the
+    The evidence areas (`raw-data/`, the review-feedback dirs) are not in the
     submitted set: the filename-prefix rule submits only `submit*` files (a legacy
     package may still declare its globs in its README).
     A defect there can still matter, so the row is KEPT and reported among the
     advisory items; it is not a package-level blocker, because nothing in that
     tree is uploaded. On the cnb-to36 2026-11-30 run 41 of 80 blockers pointed
-    into `raw_data/` alone, drowning the 39 that named a submitted file.
+    into `raw-data/` alone, drowning the 39 that named a submitted file.
     Only `EVIDENCE_AREA_SCAN_RULES` qualifies (see above). Returns how many
     rows were downgraded.
     """

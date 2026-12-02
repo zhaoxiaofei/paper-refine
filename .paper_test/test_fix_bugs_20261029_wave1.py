@@ -580,7 +580,7 @@ def test_f35() -> None:
     print("\n== F35: a .disabled evidence area is never linked into a sandbox ==")
     d = scratch("fixbugs1029_f35_")
     root = d / "root"
-    _write(root / "non_revised" / "raw_data.disabled" / "secret.txt", "SECRET")
+    _write(root / "non_revised" / "raw-data.disabled" / "secret.txt", "SECRET")
     _write(root / "non_revised" / "main.md", "body\n")
 
     class Ctx:
@@ -593,9 +593,9 @@ def test_f35() -> None:
     info = pp.ensure_pristine_input(ctx, dst)
     check("F35 the disabled area is not an evidence area",
           pp.evidence_areas_of(ctx.pristine) == [], str(pp.evidence_areas_of(ctx.pristine)))
-    check("F35 no link is created", not (dst / "raw_data.disabled").exists()
-          and "raw_data.disabled" not in (info.get("linked") or []), str(info))
-    check("F35 it is not copied either", not (dst / "raw_data.disabled" / "secret.txt").exists())
+    check("F35 no link is created", not (dst / "raw-data.disabled").exists()
+          and "raw-data.disabled" not in (info.get("linked") or []), str(info))
+    check("F35 it is not copied either", not (dst / "raw-data.disabled" / "secret.txt").exists())
 
 
 # ---------------------------------------------------------------------------
@@ -1121,7 +1121,7 @@ def test_deletion_audit_and_m30_seed() -> None:
               {"candidate producer": "(no shipped table column matches this sentence)"}
           ).startswith("unable — no shipped producer"))
     check("the M30 seed leaves a real producer for the agent",
-          pp.m30_seed_disposition({"candidate producer": "raw_data/x.csv:count"}) == "")
+          pp.m30_seed_disposition({"candidate producer": "raw-data/x.csv:count"}) == "")
     table = pp._evidence_artifact_table(
         [{"a": "v", "disposition": "unable — no shipped producer in the corpus"}],
         ["a"], "none")

@@ -131,7 +131,7 @@ def test_chain_guards():
     def full_row(**over):
         row = {"id": "RP-001", "file": "manuscript.md",
                "location": "Results, paragraph 3", "wrong": "n = 12",
-               "correct": "n = 13", "basis": "raw_data/table1.csv row 2",
+               "correct": "n = 13", "basis": "raw-data/table1.csv row 2",
                "edit": "replace n = 12 with n = 13",
                "evidence": "guided_review/findings.json F-001"}
         row.update(over)

@@ -161,14 +161,14 @@ def test_f128_symlink_parent_guard_after_dotdot():
     check("F128 a legitimate write inside the root still works",
           (root / "sb" / "ok.txt").read_text(encoding="utf-8") == "ok")
     # The one legal directory link (a canonical evidence area) is still readable.
-    store = root / "non_revised" / "raw_data"
+    store = root / "non_revised" / "raw-data"
     store.mkdir(parents=True)
     (store / "table.csv").write_text("a,b\n", encoding="utf-8")
     pkg = root / "runs" / "r1" / "revised"
     pkg.mkdir(parents=True)
-    os.symlink(os.path.relpath(store, pkg), pkg / "raw_data")
+    os.symlink(os.path.relpath(store, pkg), pkg / "raw-data")
     try:
-        pp._refuse_symlinked_read_parent(pkg / "raw_data" / "table.csv")
+        pp._refuse_symlinked_read_parent(pkg / "raw-data" / "table.csv")
         evidence_ok = True
     except OSError:
         evidence_ok = False

@@ -66,24 +66,26 @@ FAILS = []
 # moved with it. Regenerated again when the cold-start prompt's obligations
 # candidate list stopped naming a README declaration and named the `submit*`
 # submission set instead.
+# Regenerated 2026-12-02 for the raw-data area rename: the shared evidence /
+# source-hierarchy block in the stage prompts now names `raw-data/`.
 GOLDEN = {
-    "review": "729518834e025022",
-    "review_split_a": "11b71fe6e9b9ff0f",
-    "review_scoped": "27446d1327fff6fc",
-    "cold_start_review": "6f61a830c0974ae1",
-    "audit": "97ee379e7525d591",
+    "review": "4863f3f604e2c6ea",
+    "review_split_a": "43d70acef4a0f283",
+    "review_scoped": "bedbff83febe96f3",
+    "cold_start_review": "88ac252e2e8a86b5",
+    "audit": "059a4846d44ba9db",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
     # no longer names revised/DIFF_LEDGER.md.
     # Regenerated 2026-12-01: a rebuilt derived PDF must carry the package
     # token (the SI PDF was rebuilt but kept the source `a1bb00b` name).
-    "revise": "1abdb50c6c869072",
-    "integrate": "0d022eba981f6469",
-    "rewrite": "1666e5f5f3171212",
+    "revise": "48e3bbb9841fe659",
+    "integrate": "859e16fde0029f65",
+    "rewrite": "0848356c3e3a9000",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses
     # the JUDGE_CONTRACT_VERSION placeholder instead of a literal `v4`.
-    "judge": "088a1e9d1b91b592",
+    "judge": "50b23f380f729747",
     # Regenerated for the deliberate prompt change that gives the two chain
     # stages the same PREVIOUS-ATTEMPT-FAILED block every other retried stage
     # already carries (they were re-running blind after a rejected attempt).
@@ -93,17 +95,17 @@ GOLDEN = {
     # format-clean repair contract (2026-11-30): the audit asks for a
     # FORMAT-CLEAN `correct` and the repair applies a paraphrase that keeps the
     # plan's words instead of nesting parentheses (FMT-T8b).
-    "revision_audit": "1d3e9f076f2672d8",
+    "revision_audit": "d2b77f29b2dd60df",
     # Regenerated for the bounded-repair marker/token contract (2026-11-29):
     # the marker names the repair run explicitly and a token rename is
     # documented as bookkeeping, not an unplanned edit. Regenerated again for
     # the same 2026-11-30 format-clean/filename-only repair contract.
     # Regenerated 2026-12-01 for the same derived-PDF token rule.
-    "revision_repair": "3acecbfacee3a4bb",
-    "repair_verify": "2c33a2500b2542f4",
-    "feedback": "b1f68ec1000aeef6",
-    "concerns": "351bfb14ad0ab594",
-    "response": "56875c894faddc04",
+    "revision_repair": "51153886b108388d",
+    "repair_verify": "cdd25123b18b518b",
+    "feedback": "d29107e64caa19b7",
+    "concerns": "94e529543f470933",
+    "response": "e9ef433198350eaf",
     # The five journal audit/repair/draft prompts joined the render set when
     # rule 12's equivalence check was extended to them (F042).
     "concern_audit": "c17cc5fedb1f2146",

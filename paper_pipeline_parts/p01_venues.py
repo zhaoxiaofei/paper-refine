@@ -4281,22 +4281,25 @@ ATTEMPT_MESSAGE_LIMIT = 4000
 ATTEMPT_LIST_BYTES_LIMIT = 512 * 1024
 
 # ---- the two INPUT areas, under their canonical names -----------------------
-# Both were renamed to this repo's snake_case convention, for meaning as much as
-# for style:
 #   * `non_revised/` is the root's pristine copy of `--source` (the old spelling
 #     `non-revised/` reads like a pipeline OUTPUT -- it is not, it is the
 #     untouched original);
-#   * `raw_data/` is the corpus's raw-data directory: figure/table sources, data
+#   * `raw-data/` is the corpus's raw-data directory: figure/table sources, data
 #     tables and the analysis snapshot that the author's own build scripts
 #     regenerate.
-# The canonical names are the ONLY names: `non-revised/` and `raw_figs/` are not
-# resolved, created or accepted anywhere (no backward-compatibility aliases).
+# The canonical names are the ONLY names the pipeline uses: `non-revised/` and
+# `raw_figs/` are not resolved, created or accepted anywhere. `setup` renames a
+# source's pre-rename `raw_data/` to the canonical `raw-data/` in the new root;
+# every command, check, prompt and skill AFTER setup knows only `raw-data/`.
 PRISTINE_DIR = "non_revised"
 PRISTINE_DIRNAMES = (PRISTINE_DIR,)
-RAW_DATA_DIR = "raw_data"
+RAW_DATA_DIR = "raw-data"
+# Understood ONLY by `setup`, which renames it in the root's pristine copy.
+# It is not an accepted spelling anywhere else (no read fallback).
+RAW_DATA_SOURCE_LEGACY_DIR = "raw_data"
 RAW_DATA_DIRNAMES = (RAW_DATA_DIR,)
 # The human editors'/reviewers' feedback of a REAL submission lives in its own
-# top-level area, a sibling of raw_data/: it is the authors' INPUT (never
+# top-level area, a sibling of raw-data/: it is the authors' INPUT (never
 # submitted, never manuscript text), it drives the concern reconciliation and
 # the response letter, and a judge may read it to score how well a version
 # ADDRESSES the human-raised concerns. Both areas together are the corpus's
@@ -4336,9 +4339,10 @@ def legacy_input_area_problems(dirp) -> list:
     """Legacy input-area spellings are a hard error, never silently resolved.
 
     The pipeline has ONE name per input area. A tree carrying `non-revised/` or
-    `raw_figs/` is not migrated (that would be backward compatibility) and is
-    not read as evidence (that could submit or overwrite the wrong directory):
-    the operator renames it once, deliberately.
+    `raw_figs/` is not migrated and is not read as evidence (that could submit or
+    overwrite the wrong directory): the operator renames it once, deliberately.
+    The raw-data area's pre-rename `raw_data/` spelling is migrated by `setup`
+    (see `migrate_legacy_raw_data_area`), never read as an alias afterwards.
     """
     out = []
     for legacy, canonical in LEGACY_INPUT_AREA_NAMES:
@@ -4354,7 +4358,11 @@ def pristine_dirname(dirp: Path) -> str:
 
 
 def raw_data_dirname(dirp: Path) -> str:
-    """The name `dirp` uses for the corpus's read-only raw-data directory."""
+    """The corpus's read-only raw-data directory name (`raw-data/`).
+
+    `setup` renames a legacy source's `raw_data/` in the new root, so every
+    later command sees the canonical name only; there is no read fallback.
+    """
     return RAW_DATA_DIR
 
 

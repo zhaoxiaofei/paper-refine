@@ -272,7 +272,7 @@ def test_revision_token_agreement():
     # d) a token-looking name inside a DISABLED evidence area is inert for both
     dis = scratch("paper_token_disabled_")
     write(dis / "paper.txt", "manuscript body\n")
-    write(dis / "raw_data.disabled" / "figure-4f3a9c1.png", "png\n")
+    write(dis / "raw-data.disabled" / "figure-4f3a9c1.png", "png\n")
     a, b = pp.revision_token_for_dir(dis), rt.revision_token(dis)
     check("D4 a disabled evidence area is inert for BOTH implementations",
           a["consistent"] == b["consistent"] and a["hex_tokens"] == b["hex_tokens"],
@@ -500,56 +500,56 @@ def test_raw_data_key_collisions():
     print()
     print("== D12: the raw-data verification sees every file of a colliding pair ==")
     pristine = scratch("paper_raw_pristine_")
-    write(pristine / "raw_data" / "cohort_a.tsv", "a1\n")
-    write(pristine / "raw_data" / "cohort_b.tsv", "b1\n")
+    write(pristine / "raw-data" / "cohort_a.tsv", "a1\n")
+    write(pristine / "raw-data" / "cohort_b.tsv", "b1\n")
     # (a) an edit of the file the folded key used to shadow is caught
     cand = scratch("paper_raw_edit_")
-    write(cand / "raw_data" / "cohort_a.tsv", "TAMPERED\n")
-    write(cand / "raw_data" / "cohort_b.tsv", "b1\n")
+    write(cand / "raw-data" / "cohort_a.tsv", "TAMPERED\n")
+    write(cand / "raw-data" / "cohort_b.tsv", "b1\n")
     warns = []
     rec = pp.enforce_readonly_raw_data(_RawCtx(pristine), cand, warns)
     check("D12 an edit of the colliding pair's first file is restored",
-          (cand / "raw_data" / "cohort_a.tsv").read_text(encoding="utf-8") == "a1\n"
-          and (cand / "raw_data" / "cohort_b.tsv").read_text(encoding="utf-8") == "b1\n",
+          (cand / "raw-data" / "cohort_a.tsv").read_text(encoding="utf-8") == "a1\n"
+          and (cand / "raw-data" / "cohort_b.tsv").read_text(encoding="utf-8") == "b1\n",
           f"restored={rec.get('restored')} warns={warns[-1:]}")
     # (b) a DROPPED file of the pair is put back, and the surviving file stays
     cand2 = scratch("paper_raw_drop_")
-    write(cand2 / "raw_data" / "cohort_b.tsv", "b1\n")
+    write(cand2 / "raw-data" / "cohort_b.tsv", "b1\n")
     warns2 = []
     pp.enforce_readonly_raw_data(_RawCtx(pristine), cand2, warns2)
     check("D12 a dropped file of the colliding pair is put back",
-          (cand2 / "raw_data" / "cohort_a.tsv").is_file()
-          and (cand2 / "raw_data" / "cohort_b.tsv").read_text(encoding="utf-8") == "b1\n",
-          str(sorted(p.name for p in (cand2 / "raw_data").iterdir())))
+          (cand2 / "raw-data" / "cohort_a.tsv").is_file()
+          and (cand2 / "raw-data" / "cohort_b.tsv").read_text(encoding="utf-8") == "b1\n",
+          str(sorted(p.name for p in (cand2 / "raw-data").iterdir())))
     # (b2) the mirror case: the OTHER file of the pair survives
     cand2b = scratch("paper_raw_drop2_")
-    write(cand2b / "raw_data" / "cohort_a.tsv", "a1\n")
+    write(cand2b / "raw-data" / "cohort_a.tsv", "a1\n")
     pp.enforce_readonly_raw_data(_RawCtx(pristine), cand2b, [])
     check("D12 ... and the same holds when the second file was dropped",
-          (cand2b / "raw_data" / "cohort_b.tsv").is_file()
-          and (cand2b / "raw_data" / "cohort_a.tsv").read_text(encoding="utf-8") == "a1\n"
-          and (cand2b / "raw_data" / "cohort_b.tsv").read_text(encoding="utf-8") == "b1\n",
-          str(sorted(p.name for p in (cand2b / "raw_data").iterdir())))
+          (cand2b / "raw-data" / "cohort_b.tsv").is_file()
+          and (cand2b / "raw-data" / "cohort_a.tsv").read_text(encoding="utf-8") == "a1\n"
+          and (cand2b / "raw-data" / "cohort_b.tsv").read_text(encoding="utf-8") == "b1\n",
+          str(sorted(p.name for p in (cand2b / "raw-data").iterdir())))
     # (c) the documented token-name matching still works (no collision involved:
     #     the package carries the base's token name and keeps it)
     pristine2 = scratch("paper_raw_pristine2_")
-    write(pristine2 / "raw_data" / "dataset_summary.tsv", "s1\n")
+    write(pristine2 / "raw-data" / "dataset_summary.tsv", "s1\n")
     cand3 = scratch("paper_raw_token_")
-    write(cand3 / "raw_data" / "dataset_summary-4f3a9c1.tsv", "s1\n")
+    write(cand3 / "raw-data" / "dataset_summary-4f3a9c1.tsv", "s1\n")
     pp.enforce_readonly_raw_data(_RawCtx(pristine2), cand3, [])
     check("D12 a package's token-named copy is still matched to the original",
-          (cand3 / "raw_data" / "dataset_summary-4f3a9c1.tsv").is_file()
-          and (cand3 / "raw_data" / "dataset_summary-4f3a9c1.tsv").read_text(
+          (cand3 / "raw-data" / "dataset_summary-4f3a9c1.tsv").is_file()
+          and (cand3 / "raw-data" / "dataset_summary-4f3a9c1.tsv").read_text(
               encoding="utf-8") == "s1\n"
-          and not (cand3 / "raw_data" / "dataset_summary.tsv").exists(),
-          str(sorted(p.name for p in (cand3 / "raw_data").iterdir())))
+          and not (cand3 / "raw-data" / "dataset_summary.tsv").exists(),
+          str(sorted(p.name for p in (cand3 / "raw-data").iterdir())))
 
 
 def test_raw_data_advisories_pairing():
     print()
     print("== D15: the advisory report uses the SAME pairing as the enforcement ==")
     pristine = scratch("paper_raw_adv_pristine_")
-    write(pristine / "raw_data" / "dataset_summary.tsv", "s1\n")
+    write(pristine / "raw-data" / "dataset_summary.tsv", "s1\n")
     root = scratch("paper_raw_adv_root_")
     pin = "r1_a1"
 
@@ -572,15 +572,15 @@ def test_raw_data_advisories_pairing():
     #     exact-path keys WITHOUT the token-insensitive fallback called this
     #     compliant package a deviation (2026-10-16 double-check: the two
     #     callers of the new key semantics have to agree).
-    write(docs / "raw_data" / "dataset_summary-4f3a9c1.tsv", "s1\n")
+    write(docs / "raw-data" / "dataset_summary-4f3a9c1.tsv", "s1\n")
     notes = pp.raw_data_advisories(AdvCtx())
     check("D15 a token-named copy of the pristine data raises no advisory",
           notes == [], json.dumps(notes)[:240])
     # (b) ... and the same file with DIFFERENT bytes is still reported.
-    write(docs / "raw_data" / "dataset_summary-4f3a9c1.tsv", "TAMPERED\n")
+    write(docs / "raw-data" / "dataset_summary-4f3a9c1.tsv", "TAMPERED\n")
     notes = pp.raw_data_advisories(AdvCtx())
     check("D15 an edited token-named copy is still reported",
-          len(notes) == 1 and "raw_data/dataset_summary.tsv" in notes[0],
+          len(notes) == 1 and "raw-data/dataset_summary.tsv" in notes[0],
           json.dumps(notes)[:240])
 
 

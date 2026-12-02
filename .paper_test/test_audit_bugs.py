@@ -90,7 +90,7 @@ def build_root(tmp: Path, judges=1, rewrites=1, revises=1):
     source = tmp / "source"
     write(source / "manuscript-b.md", "title\n")
     write(source / "refs-b.bib", "refs\n")
-    write(source / "raw_data" / "data.tsv", "a\tb\n")
+    write(source / "raw-data" / "data.tsv", "a\tb\n")
     root = tmp / "root"
     (root / "runs").mkdir(parents=True)
     (root / "reports").mkdir()

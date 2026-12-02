@@ -9,10 +9,12 @@ On protected evidence files and directories the write bit is UNSET for owner, gr
 where the filesystem supports it. The helper skips symlinks and does not change their targets. Existing read and
 execute bits are preserved. The protected paths are:
 
-* `<root>/non_revised/raw_data/`, `<root>/non_revised/human_review_feedback/` and
+* `<root>/non_revised/raw-data/`, `<root>/non_revised/human_review_feedback/` and
   `<root>/non_revised/llm_review_feedback/` — the canonical evidence areas of the root's pristine
   copy (`PRISTINE_DIR`). Only the areas the corpus actually carries exist; an `<area>.disabled` or
-  `<area>.off` directory is inert and outside this list.
+  `<area>.off` directory is inert and outside this list. A source's pre-rename `raw_data/` is
+  renamed by `setup` inside the root's pristine copy; after setup the area exists only as
+  `<root>/non_revised/raw-data/`, and no command or skill resolves the old spelling.
 * Enabled evidence areas staged for a session. Where the materializer creates a symlink, it
   points to the canonical store. A staged copy or copy fallback has the same read-only contract.
 * A staged `<sandbox>/feedback/original_submission/` copy (the reviewer-visible manuscript).
@@ -41,7 +43,10 @@ operator shortcut. The prohibition covers the directory entry itself as well as 
 **Allowed actions.** Anything that only READS is permitted and must keep working: `ls`, `find`
 (without a mutating action), `stat`, `file`, `cat`, `head`, `tail`, `wc`, `sort`, `uniq`, `grep`,
 `awk`, `sha256sum`, opening a file read-only, copying FROM them to a writable destination, and
-creating a symlink to them in an owned writable directory. The orchestrator may remove its
+creating a symlink to them in an owned writable directory. The ONE sanctioned rename is `setup`'s
+one-time migration of a source's pre-rename `raw_data/` to the canonical `raw-data/` while it
+materializes the root's pristine copy: it leaves `--source` untouched, and no later command or
+stage may repeat it. The orchestrator may remove its
 own sandbox link during a rebuild without following it or modifying its target. The pipeline itself may apply the read-only bit (`make_tree_readonly`) from
 `setup`, from the pristine/sandbox materializers and from the journal staging: that is the ONE chmod
 these paths accept, it only ever REMOVES write permission, and it re-establishes the boundary after

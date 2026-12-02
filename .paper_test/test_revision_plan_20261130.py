@@ -10,7 +10,7 @@ Pins four fixes made after auditing the `cnb-to36`/`neohet-to19`
    the mantissa turned `p = 2.00e-4` into `p = 2.00` and `p < 2.2e-16` into
    `p < 2.2`, so 17 consistent rows were reported as p/CI conflicts.
 2. A readiness finding that names a file in a read-only EVIDENCE area is
-   reported as advisory: `raw_data/` is not in the submitted set, and 41 of 80
+   reported as advisory: `raw-data/` is not in the submitted set, and 41 of 80
    blockers on that run pointed into it while naming nothing the journal sees.
 3. A credential/auth refusal is NOT retried: it is deterministic, and every
    retry only rebuilds the sandbox (three verify attempts died in 3.8 s).
@@ -97,14 +97,14 @@ def test_readiness_split(mod) -> None:
     pkg = scratch("revplan-ready-")
     fc = {"path": str(pkg), "lengths": {}, "hygiene": {"package_consistency": {
         "mcb_rule_conflicts": [
-            {"rule": "PKG-12", "file": "raw_data/mcb.tex", "line": 41,
+            {"rule": "PKG-12", "file": "raw-data/mcb.tex", "line": 41,
              "reference": "x", "detail": "evidence table conflict"},
             {"rule": "PKG-12", "file": "mainText.docx", "line": 3,
              "reference": "y", "detail": "submitted document conflict"},
         ]}}}
     r = mod.package_readiness(fc, residuals={}, author_to_complete="readme", lengths={})
     by_doc = {str(f.get("document")): f for f in r["findings"]}
-    raw = by_doc.get("raw_data/mcb.tex") or {}
+    raw = by_doc.get("raw-data/mcb.tex") or {}
     sub = by_doc.get("mainText.docx") or {}
     check("an evidence-area finding is advisory", bool(raw.get("advisory")) is True)
     check("it is counted as evidence_only", r.get("evidence_only_findings") == 1,
@@ -116,9 +116,9 @@ def test_readiness_split(mod) -> None:
     check("the package is still not ready", r["submission_ready"] is False)
     # A row from another family only POINTS at a finding's location; it is not
     # an evidence-area defect and must keep gating.
-    rev = [{"rule": "REV-2", "document": "raw_data/source_data/Fig3.tsv",
+    rev = [{"rule": "REV-2", "document": "raw-data/source_data/Fig3.tsv",
             "detail": "a confirmed finding was discarded"}]
-    check("a REV-* row naming raw_data is NOT downgraded",
+    check("a REV-* row naming raw-data is NOT downgraded",
           mod.mark_evidence_only_advisory(rev) == 0 and not rev[0].get("advisory"))
 
 

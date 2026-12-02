@@ -235,38 +235,38 @@ def test_f60_evidence_link_containment() -> None:
     print("\n== F60: evidence-link containment ==")
     d = scratch("fixbugs30_f60_")
     root = d / "root"
-    (root / "non_revised" / "raw_data").mkdir(parents=True)
-    (root / "non_revised" / "raw_data" / "real.txt").write_text("real\n", encoding="utf-8")
+    (root / "non_revised" / "raw-data").mkdir(parents=True)
+    (root / "non_revised" / "raw-data" / "real.txt").write_text("real\n", encoding="utf-8")
     write(root / "state.json", "{}")
-    outside = d / "outside" / "non_revised" / "raw_data"
+    outside = d / "outside" / "non_revised" / "raw-data"
     outside.mkdir(parents=True)
     (outside / "secret.txt").write_text("secret\n", encoding="utf-8")
-    (root / "raw_data").symlink_to(outside, target_is_directory=True)
+    (root / "raw-data").symlink_to(outside, target_is_directory=True)
     files = [p.relative_to(root).as_posix()
              for p in pp._iter_tree_files(root, follow_dir_links=True)]
     check("an outside link shaped like an evidence area is refused",
-          "raw_data/secret.txt" not in files, str(files))
+          "raw-data/secret.txt" not in files, str(files))
     # A link that IS the root's canonical store is still followed.
     root2 = d / "root2"
-    (root2 / "non_revised" / "raw_data").mkdir(parents=True)
-    (root2 / "non_revised" / "raw_data" / "real.txt").write_text("real\n", encoding="utf-8")
+    (root2 / "non_revised" / "raw-data").mkdir(parents=True)
+    (root2 / "non_revised" / "raw-data" / "real.txt").write_text("real\n", encoding="utf-8")
     write(root2 / "state.json", "{}")
-    (root2 / "raw_data").symlink_to(root2 / "non_revised" / "raw_data",
+    (root2 / "raw-data").symlink_to(root2 / "non_revised" / "raw-data",
                                     target_is_directory=True)
     names = [p.relative_to(root2).as_posix()
              for p in pp._iter_tree_files(root2, follow_dir_links=True)]
     check("the canonical evidence link is still followed",
-          "raw_data/real.txt" in names, str(names))
+          "raw-data/real.txt" in names, str(names))
     # A materialized copy OUTSIDE every run root keeps the documented
     # target-shape fallback (the evidence-symlink design depends on it).
     mat = d / "materialized"
     mat.mkdir()
-    (mat / "raw_data").symlink_to(root2 / "non_revised" / "raw_data",
+    (mat / "raw-data").symlink_to(root2 / "non_revised" / "raw-data",
                                   target_is_directory=True)
     names = [p.relative_to(mat).as_posix()
              for p in pp._iter_tree_files(mat, follow_dir_links=True)]
     check("a materialized evidence link outside a run root is followed",
-          "raw_data/real.txt" in names, str(names))
+          "raw-data/real.txt" in names, str(names))
 
 
 # ---------------------------------------------------------------------------

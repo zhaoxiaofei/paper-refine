@@ -643,7 +643,7 @@ def test_end_to_end_default_plan():
     source = tmp / "source"
     write(source / "manuscript-b.md", "title\n")
     write(source / "refs-b.bib", "x\n")
-    write(source / "raw_data" / "data.tsv", "a\tb\n")
+    write(source / "raw-data" / "data.tsv", "a\tb\n")
     root = tmp / "root"
     proc = run_pipeline(root, source)            # CR4: all defaults
     out = proc.stdout + proc.stderr
@@ -702,14 +702,20 @@ def test_end_to_end_default_plan():
                for k in ("r1_i1", "r1_i2", "r1_i3", "r1_i4")}))
     check("CR1e e2e no pairwise 'b*' arm was staged",
           not any(re.search(r"_b\d+$", k) for k in runs), str(sorted(runs)))
-    check("CR1e e2e the rewritten candidate won round 1 (stub judge rule)",
-          r1["champion"] == "w1", f"champion={r1['champion']} field={r1['field']}")
+    # The panel is a stub that scores the rewrite marker, so the TWO rewrite
+    # levels (structural / sentence) are tied on every panel statistic; the
+    # documented final digest key picks between them. Either is a rewritten
+    # candidate, which is what this check pins -- the exact arm is not a policy.
+    champ_arm = f"r1_{r1['champion']}"
+    check("CR1e e2e a rewritten candidate won round 1 (stub judge rule)",
+          r1["champion"] in ("w1", "w2"),
+          f"champion={r1['champion']} field={r1['field']}")
     check("CR1e e2e the winner is pinned and republished",
-          (root / "pinned/r1_w1/documents/manuscript-c.md").is_file()
+          (root / "pinned" / champ_arm / "documents/manuscript-c.md").is_file()
           and (root / "round1_winner/manuscript-c.md").is_file()
           and r1["winner_digest"] == r1["pin_digest"])
     check("CR1e e2e round 2's base IS the rewritten candidate of round 1",
-          runs["r2_a1"].get("source_id") == "r1_w1"
+          runs["r2_a1"].get("source_id") == champ_arm
           and runs["r2_a1"].get("base_source_digest") == r1["pin_digest"])
     check("CR1e e2e round 2 keeps the incumbent when the panel sees no difference",
           r2["champion"] == "a1" and r2["pin_id"] == "r2_a1",

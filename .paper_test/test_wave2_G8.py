@@ -371,15 +371,15 @@ def test_c070_without_raw_data():
     print("\n== C070: only raw data leaves the pin manifest ==")
     m = {"files": {"human_review_feedback/verdict.txt": "aa",
                    "llm_review_feedback/notes.txt": "bb",
-                   "raw_data/x.tsv": "cc",
-                   "raw_data.disabled/y.tsv": "dd",
+                   "raw-data/x.tsv": "cc",
+                   "raw-data.disabled/y.tsv": "dd",
                    "main.md": "ee"}}
     kept = sorted(pp.without_raw_data(m)["files"])
     check("C070 feedback areas stay in the compared manifest",
           "human_review_feedback/verdict.txt" in kept
           and "llm_review_feedback/notes.txt" in kept, kept)
     check("C070 raw-data paths are still left out",
-          "raw_data/x.tsv" not in kept and "raw_data.disabled/y.tsv" not in kept, kept)
+          "raw-data/x.tsv" not in kept and "raw-data.disabled/y.tsv" not in kept, kept)
     # The old filter dropped feedback too; this is the pre-fix expression.
     old = sorted(k for k in m["files"] if not pp.is_evidence_rel(k))
     check("C070 the pre-fix filter really did drop the feedback files "

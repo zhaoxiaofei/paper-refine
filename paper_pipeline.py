@@ -311,16 +311,16 @@ RULES CARRIED INTO EVERY PROMPT (AND WHERE THEY COME FROM)
       <root>/round<R>_winner/ (documents at the top level) in addition to its
       content-addressed pin, and both copies are digest-verified against each
       other on every `run`/`decide`. `decide` additionally publishes the FINAL
-      champion as <root>/final_clean_version_<root name>/ (zipped beside it):
+      champion as <root>/final-clean-version_<root name>/ (zipped beside it):
       the same corpus byte-for-byte
       without process scratch, auxiliaries or self-written reports, ready to
       seed a new pipeline run (`setup --source
-      <root>/final_clean_version_<root name>`).
+      <root>/final-clean-version_<root name>`).
       It is attempted on EVERY decide, certified or not, and is idempotent; it
       is written whenever a publishable champion corpus exists, and otherwise
       only the sibling readme records the skip reason. The certification verdict
       (and why a package is not signed) is stated in the
-      sibling <root>/final_clean_version.readme.md.
+      sibling <root>/final-clean-version.readme.md.
     * ONE CONTENT-HASH VERSION TOKEN PER PACKAGE (replaces the old letter/digit
       increments): every producing stage names all of its editable documents
       with the SAME 7-character token, the first 7 hex of SHA-256 over the
@@ -609,7 +609,7 @@ USAGE
     python paper_pipeline.py status --root ./paper_rounds
     python paper_pipeline.py redline --root ./paper_rounds [--round R] [--tool auto]
     python paper_pipeline.py track   --root ./paper_rounds [--round R] [--no-pdf]
-    python paper_pipeline.py decide --root ./paper_rounds   # also writes final_clean_version_<root name>/
+    python paper_pipeline.py decide --root ./paper_rounds   # also writes final-clean-version_<root name>/
     python paper_pipeline.py retry  --root ./paper_rounds --run r2_guided_review
     python paper_pipeline.py retry  --root ./paper_rounds --runs 1:judge,2:feedback,2:review
     python paper_pipeline.py prune  --root ./paper_rounds --keep-latest 1 [--yes]
@@ -784,14 +784,14 @@ DIRECTORY LAYOUT CREATED UNDER --root
     pinned/<r>_<champion_id>/       documents/, meta.json
     round<R>_winner/                the round's winner, documents at top level
                                     (digest-verified copy of the pin)
-    final_clean_version_<root name>/  `decide`'s clean copy of the final champion:
+    final-clean-version_<root name>/  `decide`'s clean copy of the final champion:
                                     submission documents + code/, no scratch,
                                     auxiliaries or self-written reports -- a
                                     `setup --source` for the next run (attempted
                                     on every decide, but written only when a
                                     publishable champion corpus exists; its
                                     certification status is in the sibling
-                                    final_clean_version.readme.md)
+                                    final-clean-version.readme.md)
     redlines/r<R>_<version>/        tracked-changes .docx per candidate:
                                     from-base/, from-original/,
                                     from-setup-source/, plus manifest.json and

@@ -5,7 +5,7 @@ Run:  python3 .paper_test/test_hash_cache.py
 
 The read-only audits (`status`) re-hash the same corpus repeatedly, so they use
 a process-local cache keyed by the file's FULL stat identity plus a threaded
-first pass. `decide` must NOT use it: it rewrites final_clean_version.tmp after
+first pass. `decide` must NOT use it: it rewrites final-clean-version.tmp after
 hashing it, and a same-size rewrite inside one filesystem timestamp tick would
 otherwise reuse a stale digest. These checks prove the properties the
 integrity checks depend on:
@@ -264,7 +264,7 @@ def test_decide_end_to_end():
     j2 = json.loads((root / "reports" / "decision.json").read_text(encoding="utf-8"))
     r2 = (root / "reports" / "DECISION_REPORT.md").read_text(encoding="utf-8")
     def stable_decision(j):
-        # F44 records what THIS decision did to final_clean_version/: the first
+        # F44 records what THIS decision did to final-clean-version/: the first
         # decide publishes it, the second leaves the byte-identical copy
         # unchanged. Those two disposition fields are expected to differ; the
         # decision data must not.
@@ -281,12 +281,12 @@ def test_decide_end_to_end():
     def norm(t):
         t = re.sub(r"Generated: [^\n]+", "Generated: X", t)
         return re.sub(r"(published by this decision|left unchanged from an earlier "
-                      r"decision)", "final_clean_version disposition", t)
+                      r"decision)", "final-clean-version disposition", t)
     check("HC6 DECISION_REPORT.md is identical (minus the generation time)",
           norm(r1) == norm(r2))
-    clean = root / f"final_clean_version_{root.name}"
+    clean = root / f"final-clean-version_{root.name}"
     files = sorted(p.name for p in clean.rglob("*") if p.is_file()) if clean.is_dir() else []
-    check("HC6 decide publishes <root>/final_clean_version",
+    check("HC6 decide publishes <root>/final-clean-version",
           clean.is_dir() and "manuscript-b.md" in files, str(files))
     check("HC6 the clean version carries no pipeline bookkeeping/auxiliaries",
           not any(n.lower() in ("changelog.md", "manual_steps.md", "revision_report.md",
@@ -331,10 +331,10 @@ def test_run_decide():
           "summary" in out and "FINAL (round" in out)
     check("HC7 the decision report was written",
           (root / "reports" / "DECISION_REPORT.md").is_file())
-    check("HC7 final_clean_version was published",
-          (root / f"final_clean_version_{root.name}" / "manuscript-b.md").is_file())
+    check("HC7 final-clean-version was published",
+          (root / f"final-clean-version_{root.name}" / "manuscript-b.md").is_file())
     check("HC7 the clean version is announced as a ready --source",
-          "setup --source" in out and "final_clean_version" in out)
+          "setup --source" in out and "final-clean-version" in out)
     check("HC7 run-decide honours decide's flags",
           run(["run-decide", "--help"]).returncode == 0
           and "--package-winner" in run(["run-decide", "--help"]).stdout)

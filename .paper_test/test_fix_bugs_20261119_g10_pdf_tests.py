@@ -41,13 +41,13 @@ def make_fake_latexmk(bin_dir: Path, body: str) -> None:
 
 def test_evidence_nested_link_is_not_followed():
     tmp = scratch("fbg10_ev_")
-    src = tmp / "raw_data"
+    src = tmp / "raw-data"
     (src / "sub").mkdir(parents=True)
     (src / "ok.txt").write_text("visible", encoding="utf-8")
     outside = tmp / "secret.txt"
     outside.write_text("HOST SECRET", encoding="utf-8")
     os.symlink(outside, src / "sub" / "secret.txt")
-    dst = tmp / "build" / "raw_data"
+    dst = tmp / "build" / "raw-data"
     links, copied = pp._materialise_evidence(src, dst)
     check("F033 a nested evidence symlink is named", links == ["sub/secret.txt"], repr(links))
     check("F033 the evidence area is copied, not symlinked", copied and not dst.is_symlink())

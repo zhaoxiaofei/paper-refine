@@ -358,7 +358,7 @@ def test_f23() -> None:
     tmp = scratch("f23_")
     root = setup_root(tmp)
     r = run(["decide", "--root", str(root)])
-    readme = root / "final_clean_version.readme.md"
+    readme = root / "final-clean-version.readme.md"
     check("F23 decide still exits 2", r.returncode == 2, str(r.returncode))
     check("F23 the sibling readme exists", readme.is_file())
     text = readme.read_text(encoding="utf-8") if readme.is_file() else ""

@@ -94,8 +94,8 @@ def make_source(tmp: Path, by_products: bool = False) -> Path:
     old = time.time() - 500 * 86400
     write(src / "manuscript-b.md", "# Title\n\nFigure 1 | A caption.\n", mtime=old)
     write(src / "refs-b.bib", "@article{x}\n", mtime=old)
-    write(src / "raw_data" / "Fig1.png", _png_1x1(), mtime=old)
-    write(src / "raw_data" / "data.tsv", "a\tb\n", mtime=old)
+    write(src / "raw-data" / "Fig1.png", _png_1x1(), mtime=old)
+    write(src / "raw-data" / "data.tsv", "a\tb\n", mtime=old)
     write(src / "code" / "analysis.py", "print('x')\n", mode=0o755, mtime=old)
     if by_products:
         # a real source/derived pair: the .bib ships, so its compiled .bbl does
@@ -260,7 +260,8 @@ def test_judge_views_are_anonymous():
     original_stems = {Path(rel).stem for rel, _p in corpus}
     # The EVIDENCE areas keep a STABLE, LABELED directory in every view (see
     # build_judge_view), so their canonical names are not provenance leaks.
-    evidence_labels = {"raw_data", "human_review_feedback", "llm_review_feedback"}
+    evidence_labels = {"raw-data", "raw-data", "human_review_feedback",
+                       "llm_review_feedback"}
     original_dirs = ({Path(rel).parent.as_posix() for rel, _p in corpus}
                      - {"."} - evidence_labels)
     view_paths = {}
@@ -278,10 +279,10 @@ def test_judge_views_are_anonymous():
     check("no ORIGINAL directory name survives in any judge view",
           not any(part in original_dirs for p in all_paths for part in Path(p).parts),
           str(sorted(original_dirs)))
-    # The EVIDENCE areas keep a stable, LABELED directory (evidence/raw_data/…,
+    # The EVIDENCE areas keep a stable, LABELED directory (evidence/raw-data/…,
     # evidence/human_review_feedback/…; nested subdirs are sNN, except the named
     # original_submission/ child) while the file names inside stay anonymous.
-    anon_re = (r"(?:evidence/(?:raw_data|human_review_feedback)/"
+    anon_re = (r"(?:evidence/(?:raw-data|human_review_feedback)/"
                r"(?:original_submission/)?(?:s\d{2}/)*)?"
                r"(?:v\d+/)?(?:d\d{2}/)?f\d{4}(?:\.[A-Za-z0-9]+)?")
     check("every judge path is an anonymous placeholder",

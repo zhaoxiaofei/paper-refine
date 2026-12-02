@@ -30,8 +30,8 @@ def check(name, cond, detail=""):
 
 def build_root() -> Path:
     root = Path(tempfile.mkdtemp(prefix="linear_steps_"))
-    (root / "non_revised" / "raw_data").mkdir(parents=True)
-    (root / "non_revised" / "raw_data" / "x.txt").write_text("x\n")
+    (root / "non_revised" / "raw-data").mkdir(parents=True)
+    (root / "non_revised" / "raw-data" / "x.txt").write_text("x\n")
     (root / "pipeline_config.json").write_text("{}")
     sb = root / "runs" / "r1_a2_revise"
     (sb / "base").mkdir(parents=True)

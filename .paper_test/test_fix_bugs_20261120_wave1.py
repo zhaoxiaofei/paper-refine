@@ -165,7 +165,7 @@ def test_f020_audit_drop_needs_evidence() -> None:
         {"r1-D5"}, {"r1-D5": ("FP", slash_prose2)})
     check("F020 'checked Methods/Results' is not evidence",
           pp._defect_audit_coverage_incomplete(cov5), cov5)
-    real_path = "raw_data/survival.tsv has no such column"
+    real_path = "raw-data/survival.tsv has no such column"
     cov6 = pp._defect_audit_coverage(
         {"verdicts": [{"defect_id": "r1-D6", "label": "FP", "reason": real_path}]},
         {"r1-D6"}, {"r1-D6": ("FP", real_path)})
@@ -343,8 +343,8 @@ def test_f061_latex_comment_order() -> None:
 # ---------------------------------------------------------------- F073
 def test_f073_non_numeric_claim_held() -> None:
     print("\n== F073: a non-numeric claim with a dangling pointer is held ==")
-    text = "The treatment improved survival, as described in raw_data/survival.tsv.\n"
-    pats = pp._pkg2_area_patterns(["raw_data", "code"])
+    text = "The treatment improved survival, as described in raw-data/survival.tsv.\n"
+    pats = pp._pkg2_area_patterns(["raw-data", "code"])
     idx = ({"x"}, set(), {}, {}, ())
     spans = pp.pkg2_reference_spans(text, pats, idx)
     new, removed, structural, held = pp._drop_reference_sentences_text(text, spans)

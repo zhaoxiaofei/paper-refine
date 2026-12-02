@@ -102,7 +102,7 @@ def test_f012_m30_pins_are_per_table_not_summed():
         "| # | document | kind | number | unit | sentence | candidate producer | "
         "producer summary | seed check | disposition |\n"
         "|---|---|---|---|---|---|---|---|---|---|\n"
-        "| 1 | ms.md | abstract | 12 | | We analysed 12 samples. | raw_data/x.csv:sample | "
+        "| 1 | ms.md | abstract | 12 | | We analysed 12 samples. | raw-data/x.csv:sample | "
         "3 rows | differs | OK — producer is authoritative |\n"
         "| 2 | ms.md | abstract | 0.81 | | accuracy 0.81 | (no shipped table column matches) | "
         " | look in code/ | unable — no shipped producer |\n\n"
@@ -182,14 +182,14 @@ def test_f009_fabricated_rows_are_reported():
 def test_f012_pins_are_derived_per_seeded_table():
     print("\n== C012: the read-only base derives one pin per seeded table ==")
     corpus = Path(tempfile.mkdtemp()) / "corpus"
-    (corpus / "raw_data").mkdir(parents=True)
+    (corpus / "raw-data").mkdir(parents=True)
     (corpus / "code").mkdir()
     (corpus / "manuscript.md").write_text(
         "Abstract\n\nWe analysed 12 samples and report accuracy 0.81.\n\n"
         "Methods\n\nWe used tool A with parameter 5.\n\n"
         "Results\n\nThe mean coverage was 30x.\n\n"
         "Figure 1 | Accuracy of the caller.\n", encoding="utf-8")
-    (corpus / "raw_data" / "calls.csv").write_text(
+    (corpus / "raw-data" / "calls.csv").write_text(
         "sample,coverage\n1,31\n2,29\n3,30\n", encoding="utf-8")
     (corpus / "code" / "analysis.py").write_text(
         "N_SAMPLES = 15\nPARAM = 7\n", encoding="utf-8")

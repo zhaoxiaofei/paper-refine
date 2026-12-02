@@ -166,7 +166,7 @@ def test_document_text_reader():
         print("skip: the operator's manuscript tree is not readable here")
         return
     root = (BASE / "cnb-30to31-1015-1812-669237d"
-            / "final_clean_version_cnb-30to31-1015-1812-669237d")
+            / "final-clean-version_cnb-30to31-1015-1812-669237d")
     if not root.is_dir():
         print("skip: the CNB delivered package is not present")
         return
@@ -259,7 +259,7 @@ def test_real_packages_have_no_open_contradiction():
     expected_open = {"neohet-13to14-1015-1812-669237d":
                      {("PKG-9", "neohetero-15-2-mainText-Fron")}}
     for name in ("cnb-30to31-1015-1812-669237d", "neohet-13to14-1015-1812-669237d"):
-        root = BASE / name / f"final_clean_version_{name}"
+        root = BASE / name / f"final-clean-version_{name}"
         if not root.is_dir():
             print(f"skip: {root} is not present")
             continue
@@ -289,7 +289,7 @@ def test_2026_1015b_packages():
         "neohet-to15-1015-2322-07d933b": {("PKG-9", "neohetero-16-2-mainText-Fron")},
     }
     for name, want in expected.items():
-        root = BASE / name / f"final_clean_version_{name}"
+        root = BASE / name / f"final-clean-version_{name}"
         if not root.is_dir():
             print(f"skip: {root} is not present")
             continue

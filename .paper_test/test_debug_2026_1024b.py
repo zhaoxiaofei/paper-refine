@@ -6,7 +6,7 @@ control checks pin the behaviour that must keep working (the canonical evidence
 link is still followed, the package's own files are still copied, and a missing
 `pdftotext` still records its gap row):
 
-* C01: `setup`/`copy_into` followed a TOP-LEVEL evidence symlink (`raw_data/`
+* C01: `setup`/`copy_into` followed a TOP-LEVEL evidence symlink (`raw-data/`
   -> an arbitrary directory or file outside the package), materializing local
   files into the pipeline root. The canonical per-root evidence store
   (`<root>/non_revised/<area>`) must still be followed when the copy names the
@@ -76,12 +76,12 @@ def test_copy_into_evidence_symlink():
     secret = base / "secret"
     secret.mkdir()
     (secret / "key").write_text("TOP SECRET\n", encoding="utf-8")
-    os.symlink(secret, src / "raw_data")
+    os.symlink(secret, src / "raw-data")
     dst = base / "dst"
     nb.copy_into(src, dst)
     check("copy_into does not follow an evidence link outside the package",
-          not (dst / "raw_data").exists()
-          or not (dst / "raw_data" / "key").exists(),
+          not (dst / "raw-data").exists()
+          or not (dst / "raw-data" / "key").exists(),
           str(sorted(p for p in dst.rglob("*"))) if dst.exists() else "(no dst)")
     check("copy_into still copies the package's own files",
           (dst / "ms.md").read_text(encoding="utf-8") == "body\n")
@@ -92,27 +92,27 @@ def test_copy_into_evidence_symlink():
     src2.mkdir()
     (src2 / "ms.md").write_text("body\n", encoding="utf-8")
     (base2 / "private.txt").write_text("TOP SECRET\n", encoding="utf-8")
-    os.symlink(base2 / "private.txt", src2 / "raw_data")
+    os.symlink(base2 / "private.txt", src2 / "raw-data")
     dst2 = base2 / "dst"
     nb.copy_into(src2, dst2)
     check("copy_into does not follow an evidence link to a single file",
-          not (dst2 / "raw_data").exists()
-          or (dst2 / "raw_data").read_text(encoding="utf-8") != "TOP SECRET\n")
+          not (dst2 / "raw-data").exists()
+          or (dst2 / "raw-data").read_text(encoding="utf-8") != "TOP SECRET\n")
 
     # The canonical link a version corpus really carries MUST still be followed
     # -- but only against the root that OWNS the store (`store` here).
     base3 = tmpdir("c01_canonical")
-    store = base3 / "store" / "non_revised" / "raw_data"
+    store = base3 / "store" / "non_revised" / "raw-data"
     store.mkdir(parents=True)
     (store / "table.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     pkg = base3 / "pkg"
     pkg.mkdir()
     (pkg / "ms.md").write_text("body\n", encoding="utf-8")
-    os.symlink(os.path.relpath(store, pkg), pkg / "raw_data")
+    os.symlink(os.path.relpath(store, pkg), pkg / "raw-data")
     out = base3 / "out"
     nb.copy_into(pkg, out, root=base3 / "store")
     check("copy_into still follows the canonical <root>/non_revised/<area> link",
-          (out / "raw_data" / "table.csv").is_file(),
+          (out / "raw-data" / "table.csv").is_file(),
           str(sorted(p.relative_to(out).as_posix() for p in out.rglob("*"))))
 
 
@@ -126,12 +126,12 @@ def test_setup_evidence_symlink():
     secret = base / "secret"
     secret.mkdir()
     (secret / "key").write_text("TOP SECRET\n", encoding="utf-8")
-    os.symlink(secret, src / "raw_data")
+    os.symlink(secret, src / "raw-data")
     root = base / "root"
     r = run([str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
              "--root", str(root), "--rounds", "1"])
-    leaked = ((root / "non_revised" / "raw_data" / "key").is_file()
-              or (root / "non_revised" / "raw_data" / "key").is_file())
+    leaked = ((root / "non_revised" / "raw-data" / "key").is_file()
+              or (root / "non_revised" / "raw-data" / "key").is_file())
     check("setup does not materialize an outside evidence link",
           r.returncode == 0 and not leaked, f"rc={r.returncode} leaked={leaked}")
     check("setup names the skipped evidence link in a warning",
@@ -142,19 +142,19 @@ def test_setup_evidence_symlink():
     # setup refuses it exactly like an arbitrary outside link (the old check
     # followed any target whose parent was named non_revised).
     base2 = tmpdir("c01_setup_canonical")
-    store = base2 / "store" / "non_revised" / "raw_data"
+    store = base2 / "store" / "non_revised" / "raw-data"
     store.mkdir(parents=True)
     (store / "table.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     src2 = base2 / "src"
     src2.mkdir()
     (src2 / "ms.md").write_text("body\n", encoding="utf-8")
-    os.symlink(os.path.relpath(store, src2), src2 / "raw_data")
+    os.symlink(os.path.relpath(store, src2), src2 / "raw-data")
     root2 = base2 / "root"
     r2 = run([str(WS / "paper_pipeline.py"), "setup", "--source", str(src2),
               "--root", str(root2), "--rounds", "1"])
     check("setup refuses a link to another root's canonical store",
           r2.returncode == 0
-          and not (root2 / "non_revised" / "raw_data" / "table.csv").is_file(),
+          and not (root2 / "non_revised" / "raw-data" / "table.csv").is_file(),
           f"rc={r2.returncode} out={(r2.stdout + r2.stderr)[-300:]!r}")
     check("setup names the refused store link in a warning",
           "skipped" in (r2.stdout + r2.stderr) and "symlink" in (r2.stdout + r2.stderr),

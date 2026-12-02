@@ -81,7 +81,7 @@ def test_docs():
     check("F042 README: provisional exits 0 unless --require-complete",
           "exits 4 or 5 in the\nlast two cases" not in readme
           and "provisional one exits 0 unless `--require-complete`" in readme)
-    check("F043 README: raw_data is stripped from journal_submission, not the corpus",
+    check("F043 README: raw-data is stripped from journal_submission, not the corpus",
           "never shipped in the published package" not in readme
           and "the judged corpus and DOES carry it" in readme)
     check("F044 REV_HISTORY: the removed `none` alias is refused",
@@ -98,7 +98,7 @@ def test_docs():
     check("F049 the loader limits --skip-hash to root-loading commands",
           "Every command also accepts `--skip-hash`" not in loader
           and "Every root-loading command also accepts `--skip-hash`" in loader)
-    check("F050 the loader no longer promises final_clean_version on every decide",
+    check("F050 the loader no longer promises final-clean-version on every decide",
           "written on EVERY decide" not in loader
           and "always generated" not in loader
           and "attempted on EVERY decide" in loader)
@@ -145,7 +145,7 @@ def test_docx():
     policy = dict(fmt.POLICY_DEFAULTS)
 
     # F002: the scratch/evidence test is RELATIVE to the scanned root.
-    for anc in ("work", "raw_data"):
+    for anc in ("work", "raw-data"):
         root = scratch("f002_") / anc / "proj"
         root.mkdir(parents=True)
         dxl.make_package(root / "paper.docx")
@@ -535,7 +535,7 @@ def test_pipeline():
     (root / "code" / "foo.py").write_text("x")
     (root / "paper.md").write_text("# Paper\nthe analysis is in code/foo.py\n")
     with_code = pipe.cold_start_obligation_rows(root, area_names=["code"])
-    without = pipe.cold_start_obligation_rows(root, area_names=["raw_data"])
+    without = pipe.cold_start_obligation_rows(root, area_names=["raw-data"])
     check("F110 the cold-start PKG-2 rows honour submit_code: on",
           any("code/foo.py" in str(r) for r in with_code)
           and not any("code/foo.py" in str(r) for r in without))

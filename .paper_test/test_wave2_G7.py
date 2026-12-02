@@ -59,19 +59,19 @@ def sha256(p):
 def test_c030_stage_strip_uses_base_area():
     print()
     print("== C030 the PKG-2 repair does not delete a pointer the base carries ==")
-    tex = ("\\documentclass{article}\n\\begin{document}\n\\input{raw_data/data.tex}\n"
-           "The values are stored in raw_data/data.tex for reanalysis.\n\\end{document}\n")
+    tex = ("\\documentclass{article}\n\\begin{document}\n\\input{raw-data/data.tex}\n"
+           "The values are stored in raw-data/data.tex for reanalysis.\n\\end{document}\n")
     root = tmpdir("c030")
     sb = root / "runs" / "r1_revise"
-    (sb / "base" / "raw_data").mkdir(parents=True)
+    (sb / "base" / "raw-data").mkdir(parents=True)
     (sb / "revised").mkdir()
-    (sb / "base" / "raw_data" / "data.tex").write_text("x=1\n", encoding="utf-8")
+    (sb / "base" / "raw-data" / "data.tex").write_text("x=1\n", encoding="utf-8")
     (sb / "base" / "main.tex").write_text(tex, encoding="utf-8")
     (sb / "revised" / "main.tex").write_text(tex, encoding="utf-8")
-    rep = pp.strip_dangling_references_in_dir(sb / "revised", ["raw_data"], "revise")
+    rep = pp.strip_dangling_references_in_dir(sb / "revised", ["raw-data"], "revise")
     after = (sb / "revised" / "main.tex").read_text(encoding="utf-8")
     check("C030 the sentence naming a file the base's .tex inputs survives",
-          "The values are stored in raw_data/data.tex for reanalysis." in after,
+          "The values are stored in raw-data/data.tex for reanalysis." in after,
           repr(after))
     check("C030 nothing is removed and the re-scan is clean",
           rep["removed"] == 0 and rep["remaining"] == [] and rep["ok"], json.dumps(rep)[:300])
@@ -81,7 +81,7 @@ def test_c030_stage_strip_uses_base_area():
     lonely = tmpdir("c030b") / "stage"
     lonely.mkdir()
     (lonely / "main.tex").write_text(tex, encoding="utf-8")
-    rep2 = pp.strip_dangling_references_in_dir(lonely, ["raw_data"], "stage")
+    rep2 = pp.strip_dangling_references_in_dir(lonely, ["raw-data"], "stage")
     check("C030 a genuinely absent area is still removed",
           rep2["removed"] == 1
           and "reanalysis" not in (lonely / "main.tex").read_text(encoding="utf-8"),

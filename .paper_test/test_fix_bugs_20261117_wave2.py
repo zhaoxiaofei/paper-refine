@@ -306,7 +306,7 @@ def test_r04_judges_restore() -> None:
     print("\n== R04: leaving a scoped mode restores the per-round judges plan ==")
     tmp = Path(tempfile.mkdtemp())
     src = tmp / "src"
-    (src / "raw_data").mkdir(parents=True)
+    (src / "raw-data").mkdir(parents=True)
     (src / "manuscript.txt").write_text("Body text follows here.\n", encoding="utf-8")
 
     def cli(*argv):

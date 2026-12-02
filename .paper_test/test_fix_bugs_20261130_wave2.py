@@ -84,13 +84,13 @@ def gaps(ctx) -> list:
 def test_f01_omitted_reference_is_neutralized():
     print("\n== F01: a view never references a file it omitted ==")
     tex = ("\\documentclass{article}\n\\begin{document}\n"
-           "\\includegraphics{raw_data/bad.png}\n"
-           "\\includegraphics{raw_data/good.png}\n"
+           "\\includegraphics{raw-data/bad.png}\n"
+           "\\includegraphics{raw-data/good.png}\n"
            "\\end{document}\n")
     ctx, dst = make_view("fbw2_f01_", {
         "manuscript.tex": tex,
-        "raw_data/bad.png": b"\x89PNG-fake",
-        "raw_data/good.png": png_1x1(),
+        "raw-data/bad.png": b"\x89PNG-fake",
+        "raw-data/good.png": png_1x1(),
     })
     view_tex = next(dst.rglob("*.tex")).read_text(encoding="utf-8")
     refs = re.findall(r"\\includegraphics\{([^}]*)\}", view_tex)
@@ -102,7 +102,7 @@ def test_f01_omitted_reference_is_neutralized():
     check("F01 every remaining rewritten reference resolves in the view",
           bool(refs) and all((dst / ref).is_file() for ref in refs), refs)
     check("F01 the sanitizable figure is still referenced",
-          any(ref.startswith("evidence/raw_data/") and ref.endswith(".png")
+          any(ref.startswith("evidence/raw-data/") and ref.endswith(".png")
               for ref in refs), refs)
     check("F01 the omission is a named gap",
           any("bad.png" in g and "omitted" in g for g in gaps(ctx)), gaps(ctx))

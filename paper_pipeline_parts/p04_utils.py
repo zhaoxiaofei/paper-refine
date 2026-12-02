@@ -1010,7 +1010,7 @@ _HASH_CACHE_FORCED = _env_hash_cache()
 # stat identity unchanged -- a stat-keyed cache would then serve a stale digest
 # and HIDE exactly the kind of tampering the integrity checks exist to catch.
 # Commands that run agents (notably `run`) or write the trees they hash
-# (`decide` repoints references inside final_clean_version.tmp AFTER hashing
+# (`decide` repoints references inside final-clean-version.tmp AFTER hashing
 # it) may hash a file, rewrite it in place with the same size inside one
 # filesystem timestamp tick, and hash it again, so they must not use the
 # cache. `PAPER_HASH_CACHE=1` forces it on (only for operators who know their
@@ -1072,7 +1072,7 @@ def configure_hash_cache_for_command(cmd: str, root) -> str:
     hashes) unless another live pipeline process holds the root lock (a
     `run`/`decide`/`retry`/`prune`/`redline` can be writing that tree right
     now), in which case the audit re-reads every byte; it is OFF for everything
-    else -- `decide` included, because it rewrites final_clean_version.tmp
+    else -- `decide` included, because it rewrites final-clean-version.tmp
     after hashing it. PAPER_HASH_CACHE=1/0 overrides the whole rule.
     """
     global HASH_CACHE_ENABLED
@@ -1249,7 +1249,7 @@ def _iter_tree_files(root: Path, follow_dir_links: bool = False,
     evidence areas of a sandbox ARE symlinks to the root's canonical copy (see
     ensure_pristine_input). Every walk that defines a corpus, a judge view or an
     INPUT manifest must therefore ask for the followed variant explicitly, or a
-    linked `raw_data/` would be invisible to the identity it is supposed to
+    linked `raw-data/` would be invisible to the identity it is supposed to
     contribute to.
 
     `follow_dir_links=True` follows ONLY a TOP-LEVEL link whose name is an
@@ -1261,7 +1261,7 @@ def _iter_tree_files(root: Path, follow_dir_links: bool = False,
     `owner_root` is the run root that owns the copy. When it is given, a
     followed link must be the canonical `<owner_root>/non_revised/<area>` link
     (`is_canonical_evidence_link`); without it the walker only has the weaker
-    target-shape test, and an outside tree shaped like `.../non_revised/raw_data`
+    target-shape test, and an outside tree shaped like `.../non_revised/raw-data`
     was followed into the judge view (the 2026-10-28 audit's F27).
     """
     if not root.is_dir():
@@ -1297,7 +1297,7 @@ def _iter_tree_files(root: Path, follow_dir_links: bool = False,
         `follow_dir_links=True` used to follow EVERY directory symlink, so a
         package's nested `sub -> /outside` put outside files in a blinded judge
         view and in the content manifest. Only the corpus-level
-        `<root>/non_revised/<raw_data|...>` link is legitimate
+        `<root>/non_revised/<raw-data|...>` link is legitimate
         (ensure_pristine_input); the name alone never authorizes the follow.
 
         With `owner_root` the strict containment proof
@@ -1408,7 +1408,7 @@ def hash_manifest(dirp: Path, follow_dir_links: bool = False, exclude_top=(),
     that merely share a name with a root area (the evidence areas
     `ensure_pristine_input` links, not packable content). Keeping the two rules
     separate is what lets the expected manifest agree with the copy in both
-    callers; one shared predicate would silently drop a `supp/raw_data/` that
+    callers; one shared predicate would silently drop a `supp/raw-data/` that
     the submission legitimately carries (R02).
     """
     if not dirp.is_dir():
@@ -4511,7 +4511,7 @@ def fix_docx_in_place(path: Path, policy: dict, template: Path = None,
         # The formatter writes the repaired package NEXT TO the original and
         # swaps it in: replacing an entry needs WRITE on the directory, which an
         # author may have removed (a read-only corpus directory). The copy is the
-        # pipeline's own (raw_data/ never reaches this function -- see
+        # pipeline's own (raw-data/ never reaches this function -- see
         # _fmt_corpus_files), so clearing the blocking mode is safe.
         make_writable(path.parent, directory=True)
         try:
@@ -5089,7 +5089,7 @@ def _docx_paragraph_texts(path: Path) -> list:
 #     recorded; a duplicate or a placeholder domain is not a reason to guess);
 #   * a case-only rewrite is not a change (address comparison is case-folded).
 #
-# The gate reads manuscript documents only: evidence areas (`raw_data/`,
+# The gate reads manuscript documents only: evidence areas (`raw-data/`,
 # review feedback), `code/`, `work/` and the package's own bookkeeping are not
 # submission prose. They ARE read as evidence for an in-corpus address.
 # ---------------------------------------------------------------------
@@ -5967,7 +5967,7 @@ def template_rewrite_postcheck(sb: Path, src: Path, templates: dict,
 
     The DOCUMENT set is the submission's own `.docx` files: the corpus's
     evidence areas (the previous journal's `original_submission/` under
-    `human_review_feedback/`, `raw_data/`) are read-only INPUTS, not documents
+    `human_review_feedback/`, `raw-data/`) are read-only INPUTS, not documents
     to re-house, and a new journal's package need not even match the old one's
     file names (see `_template_docs`).
     """
@@ -5999,7 +5999,7 @@ def template_rewrite_postcheck(sb: Path, src: Path, templates: dict,
 
         rglob (not glob) because the package's own `supp/` folder is part of it
         -- but the corpus's EVIDENCE areas (`human_review_feedback/` with the
-        previous journal's `original_submission/`, `raw_data/`) and
+        previous journal's `original_submission/`, `raw-data/`) and
         feedback/response documents are the authors' INPUTS,
         exactly as `is_non_manuscript_rel` defines for every other corpus scan.
         A new journal's package need not match the old one's file set (renames,
@@ -6635,7 +6635,7 @@ def rebuild_package_from_templates(templates: dict, src: Path, dest: Path,
         target.parent.mkdir(parents=True, exist_ok=True)
         _rel = p.relative_to(src).as_posix()
         if is_evidence_rel(_rel):
-            # raw_data/ and the feedback areas are READ-ONLY evidence (Rule 2/
+            # raw-data/ and the feedback areas are READ-ONLY evidence (Rule 2/
             # Rule 14): restyling a DOCX there changed the bytes of a file the
             # pipeline does not own (F017).
             shutil.copy2(p, target)
@@ -8725,7 +8725,7 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
               "the sentence mechanically if it is still there when the package is published, "
               "and a removed sentence loses the science it carried. A row whose rule is `PKG-3` "
               "is the other shape: the document names a file this package carries NOWHERE (not "
-              "in the submission, not in `code/`, not in `raw_data/`), so no reader can resolve "
+              "in the submission, not in `code/`, not in `raw-data/`), so no reader can resolve "
               "it and the mechanical layer will NOT touch it -- the sentence must be rewritten "
               "to ship the file, name a locator the submission carries, or drop the pointer.",
               ""]
@@ -9504,7 +9504,7 @@ def _aux_ignore(_dir, names):
 
 
 # ---- permissions: the raw-data directory is READ-ONLY by contract -----------
-# The corpus's raw-data directory (`raw_data/`) is an
+# The corpus's raw-data directory (`raw-data/`) is an
 # INPUT: the pipeline never edits its content, and an operator may well have
 # made the whole subtree read-only (`chmod -R a-w`) as their own protection --
 # which is exactly the assumption this section implements. A pipeline-owned copy
@@ -9512,17 +9512,21 @@ def _aux_ignore(_dir, names):
 # and that breaks two mechanical operations that have nothing to do with
 # content:
 #   * deleting a tree the pipeline owns (a scratch copy, a pruned sandbox, a
-#     stale final_clean_version.tmp): unlinking an entry needs WRITE on the
+#     stale final-clean-version.tmp): unlinking an entry needs WRITE on the
 #     directory that holds it;
 #   * rewriting the pipeline's own copy of a package (a stage-side repair or
-#     restoring raw_data from the pristine copy): writing a file needs WRITE on
+#     restoring raw-data from the pristine copy): writing a file needs WRITE on
 #     the file, and replacing an entry needs WRITE on its directory.
 # `make_tree_writable` hands the write bits back and returns a plan that
 # `restore_modes` can put back verbatim; `rmtree_force` clears them only when an
 # ordinary delete fails. Neither ever changes content.
 
 def is_raw_data_rel(rel: str) -> bool:
-    """True when a corpus-relative path lives inside raw_data/."""
+    """True when a corpus-relative path lives inside the raw-data area.
+
+    `setup` renames a source's pre-rename `raw_data/` in the new root, so this
+    is the canonical `raw-data/` only.
+    """
     top = str(rel or "").replace("\\", "/").lstrip("/").split("/", 1)[0]
     return top in RAW_DATA_DIRNAMES
 
@@ -9642,7 +9646,7 @@ def hold_internal_readme_notes(dirp: Path, dest_dir: Path,
                 or is_author_to_complete_readme_name(p.name):
             continue
         # A README inside an EVIDENCE area is part of the byte-frozen input,
-        # never package documentation: moving it out of raw_data/ silently
+        # never package documentation: moving it out of raw-data/ silently
         # changed a read-only input (F91; see strip_non_shippable_files_in_dir).
         if is_evidence_rel(p.relative_to(dirp).as_posix()):
             continue
@@ -9732,7 +9736,7 @@ def is_non_shippable_name(name: str) -> bool:
         script, never a deliverable);
       * a Word OWNER (lock) file (`~$doc.docx`).
 
-    A file that is AREA content by a different rule (`code/`, `raw_data/`) is
+    A file that is AREA content by a different rule (`code/`, `raw-data/`) is
     NOT in this class: this predicate is only about names no submission, no
     corpus and no next round can use.
     """
@@ -9748,7 +9752,7 @@ def strip_non_shippable_files_in_dir(dirp: Path) -> dict:
     publication that meets such a package preserves the pin and reports the
     residue instead of changing judged bytes). Files inside an EVIDENCE area
     are never touched -- that
-    subtree is read-only by contract (`raw_data/` is a byte-frozen input). A
+    subtree is read-only by contract (`raw-data/` is a byte-frozen input). A
     `__pycache__/` directory emptied by removing its bytecode files is removed
     too (bottom-up): an empty directory is still a directory the next round
     would carry, and leaving it contradicts this sweep's own contract (F082).
@@ -9793,7 +9797,7 @@ def strip_non_shippable_files_in_dir(dirp: Path) -> dict:
                          if p.is_dir() and not p.is_symlink()),
                         key=lambda p: len(p.parts), reverse=True):
         # The directory sweep honours the same evidence-area guard as the file
-        # loop: a cache directory below `raw_data/` (or another evidence area)
+        # loop: a cache directory below `raw-data/` (or another evidence area)
         # is part of a byte-frozen input and is never removed (R05).
         if is_evidence_rel(cache.relative_to(dirp).as_posix()):
             continue
@@ -9870,7 +9874,7 @@ def is_non_document_name(name: str) -> bool:
 def evidence_area_of(rel: str) -> str:
     """The EVIDENCE area a corpus-relative path belongs to ("" when none).
 
-    Evidence areas (`raw_data/`, `human_review_feedback/`, `llm_review_feedback/`)
+    Evidence areas (`raw-data/`, `human_review_feedback/`, `llm_review_feedback/`)
     are inputs: never submission documents, never written-surface text.
     """
     top = str(rel or "").replace("\\", "/").lstrip("/").split("/", 1)[0]
@@ -9903,7 +9907,7 @@ def is_canonical_evidence_link(link: Path, root: Path = None) -> bool:
 
     The ONE evidence link a corpus legitimately carries is the relative
     `<root>/non_revised/<area>` link that
-    `ensure_pristine_input` creates. A top-level entry *named* `raw_data` is not
+    `ensure_pristine_input` creates. A top-level entry *named* `raw-data` is not
     evidence by itself: following it would copy whatever local directory or file
     it points at into the pristine root, every judge view and the published
     package. The name alone never authorizes the follow; the resolved target must

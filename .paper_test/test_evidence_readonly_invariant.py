@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The evidence areas (raw_data/, *_review_feedback/) are ALWAYS READ-ONLY.
+"""The evidence areas (raw-data/, *_review_feedback/) are ALWAYS READ-ONLY.
 
 Their modes are the contract, and they are copied into every sandbox and every
 candidate package, so the same modes travel with every copy. This suite pins
@@ -79,15 +79,15 @@ def build_store(root: Path) -> Path:
     """A tiny root whose two evidence areas are read-only, exactly like setup."""
     (root / "runs").mkdir(parents=True)
     store = root / "non_revised"
-    (store / "raw_data" / "sub").mkdir(parents=True)
-    (store / "raw_data" / "data.tsv").write_text("a\tb\n", encoding="utf-8")
-    (store / "raw_data" / "sub" / "more.tsv").write_text("c\td\n", encoding="utf-8")
+    (store / "raw-data" / "sub").mkdir(parents=True)
+    (store / "raw-data" / "data.tsv").write_text("a\tb\n", encoding="utf-8")
+    (store / "raw-data" / "sub" / "more.tsv").write_text("c\td\n", encoding="utf-8")
     (store / "human_review_feedback" / "original_submission").mkdir(parents=True)
     (store / "human_review_feedback" / "letter.txt").write_text("review\n", encoding="utf-8")
     (store / "human_review_feedback" / "original_submission" / "ms.txt").write_text(
         "manuscript\n", encoding="utf-8")
     (store / "paper.md").write_text("# paper\n", encoding="utf-8")
-    pp.make_tree_readonly(store / "raw_data")
+    pp.make_tree_readonly(store / "raw-data")
     pp.make_tree_readonly(store / "human_review_feedback")
     return store
 
@@ -115,8 +115,8 @@ def test_link_and_store(root: Path, ctx):
     pp.ensure_pristine_input(ctx, sb / "non_revised")
     pp.ensure_pristine_input(ctx, sb / "non_revised")          # idempotent re-entry
     check("the area is a LINK, not a copy",
-          (sb / "non_revised" / "raw_data").is_symlink()
-          and (sb / "non_revised" / "raw_data").resolve() == (store / "raw_data").resolve())
+          (sb / "non_revised" / "raw-data").is_symlink()
+          and (sb / "non_revised" / "raw-data").resolve() == (store / "raw-data").resolve())
     check("repeated materialization leaves the store identical", snap(store) == before)
 
     # mode helpers and the mtime stamper must not follow the link
@@ -206,10 +206,10 @@ def test_restore_into_readonly_area(root: Path, ctx):
     before = snap(store)
     cand = scratch("ro_restore_") / "pkg"
     shutil.copytree(store, cand, symlinks=True)
-    pp.make_tree_readonly(cand / "raw_data")
-    area = cand / "raw_data"
+    pp.make_tree_readonly(cand / "raw-data")
+    area = cand / "raw-data"
     dest = area / "data.tsv"
-    base = store / "raw_data" / "data.tsv"
+    base = store / "raw-data" / "data.tsv"
     # a broken candidate: the file truncated to 0 bytes, the area read-only
     os.chmod(area, 0o755)
     os.chmod(dest, 0o644)
@@ -315,7 +315,7 @@ def main() -> int:
         test_evidence_copy_over_readonly_build_tree()
         test_staged_evidence_stays_readonly(root, ctx)
         check("the store survived the whole suite",
-              (store / "raw_data" / "data.tsv").read_text(encoding="utf-8") == "a\tb\n")
+              (store / "raw-data" / "data.tsv").read_text(encoding="utf-8") == "a\tb\n")
     finally:
         for d in TMPDIRS:
             for p in sorted(d.rglob("*"), key=lambda x: -len(x.parts)):

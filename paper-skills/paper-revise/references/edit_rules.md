@@ -244,7 +244,7 @@ decides which OCCURRENCE you update first — it never decides which VALUE wins:
 legends > Methods > main text (Results/Discussion) > abstract > cover letter**
 
 When two sources disagree about a VALUE, the standing source hierarchy in E12
-decides which value is authoritative (`github code > data in raw_data/ > main
+decides which value is authoritative (`github code > data in raw-data/ > main
 figures > supplementary figures > main tables > supplementary tables > main
 text > supplementary text`); this list only orders the occurrences you update.
 
@@ -345,7 +345,7 @@ Dispose every row:
   - INFERABLE TYPOS ARE CORRECTED, NOT DEFERRED: a typographical
     error whose correct form is determinable from publicly available information or
     from manuscript-associated data (the printed author list and affiliations,
-    `raw_data/`, the deposited tables, the reference list, a DOI resolver) is NOT
+    `raw-data/`, the deposited tables, the reference list, a DOI resolver) is NOT
     `author-only` -- EXCEPT an e-mail address, which the next bullet governs.
     Correct it, record the basis in CHANGELOG.md,
     and add ONE `priority=low` re-verification item to MANUAL_STEPS.md naming the
@@ -361,7 +361,7 @@ Dispose every row:
     prose. Its domain is not inferable from an affiliation, a printed name, a
     journal, a DOI or a reference list. Correct an address ONLY to a string the
     input corpus already carries verbatim (another submission document,
-    `raw_data/`, the analysis code), or to the exact address a recorded web-search
+    `raw-data/`, the analysis code), or to the exact address a recorded web-search
     result verifies: write the query, a real source URL (not a reserved/example
     host), the checked date and a verbatim quote to `work/EMAIL_VERIFICATION.json`
     in the package, with `after` matching the corrected address exactly. Otherwise
@@ -376,7 +376,7 @@ Dispose every row:
     strain/domain-specific identifier, or any other externally-assigned value is a
     FACT. Do not infer a correction from a name, pattern, edit distance, plausible
     repository or "standard" format. Correct only to a value the input
-    corpus already carries verbatim (another submission document, `raw_data/`, the
+    corpus already carries verbatim (another submission document, `raw-data/`, the
     analysis code) or an independent record verifies (a web-search result, a public
     registry, Crossref/DataCite/ORCID, a repository commit page): write `kind`,
     `before`, `after`, `query`, a real `source_url`, `checked_at` and a verbatim
@@ -669,7 +669,7 @@ value, label, sample set or parameter disagrees with the artifact that produced
 it — the analysis code, the raw-data snapshot, or the figure/table source. The
 fix is never "make the two look alike": the finding must name the AUTHORITATIVE
 side, and the authority is the standing hierarchy
-(`github code > data in raw_data/ > main figures > supplementary figures > main
+(`github code > data in raw-data/ > main figures > supplementary figures > main
 tables > supplementary tables > main text > supplementary text`).
 
 * **The written side is wrong** (the common case): edit the text/legend/table
@@ -681,14 +681,13 @@ tables > supplementary tables > main text > supplementary text`).
   figures and tables become `manual-required` with the rerun instructions (never
   guess a new value, never regenerate a figure here). Say so in the ledger row
   and in `MANUAL_STEPS.md`.
-* **`raw_data/` is READ-ONLY by contract** (enforced code-side), and so are its
+* **`raw-data/` is READ-ONLY by contract** (enforced code-side), and so are its
   siblings `human_review_feedback/` and `llm_review_feedback/` (when the corpus
   carries the latter): a finding whose only fix is inside one is
   `manual-required` with the exact file, row and value the author must decide
   on — never an edit, never a delete, never a "cleanup". They are EVIDENCE, not
   submission content: carried byte-for-byte and never version-token-renamed
-  (their file names stay as they are), and the only permitted change anywhere
-  near raw_data is the legacy directory rename the pipeline itself makes. The
+  (their file names stay as they are). The
   LLM-review area's findings were already filtered for false positives in a
   journal mode, so its rows have the same standing as human concerns; closing
   one as `not-applicable`/`disagree` still needs the recorded rationale.
@@ -726,7 +725,7 @@ delete a number to make a finding disappear.
 
 The submission ships a FIXED set of files (the documents, the figures and whatever the operator
 explicitly submits); everything else in the corpus — the analysis code under `code/`, the
-`raw_data/` evidence (and the feedback areas), and every `README*.md` / `README*.txt` file — is
+`raw-data/` evidence (and the feedback areas), and every `README*.md` / `README*.txt` file — is
 left out, so a pointer at one of them is a reference no reader, editor or reviewer can resolve.
 The orchestrator seeds the rows (`work/EVIDENCE_PACK.md`, "Submission-surface references",
 PKG-2: an area-prefixed path AND a plain file name the package carries only outside the
@@ -742,7 +741,7 @@ exists.
   Supplementary Data S1`);
 * never invent a locator, never deposit anything, and never cite a file the submission does not
   carry "because the reviewers have the package";
-* it is NEVER a reason to edit, delete or extend the excluded area (`raw_data/`, the feedback
+* it is NEVER a reason to edit, delete or extend the excluded area (`raw-data/`, the feedback
   areas and the author's README files are read-only evidence; `code/` is revised under rule C
   whether or not the operator exports it in the submission) — the MANUSCRIPT is the side that
   changes;

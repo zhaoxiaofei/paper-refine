@@ -4,7 +4,9 @@
 import re
 
 
-EVIDENCE_DIRNAMES = ("raw_data", "human_review_feedback", "llm_review_feedback")
+# `raw-data/` is the canonical raw-data area (`setup` renames a source's
+# pre-rename `raw_data/` in the new root; post-setup there is no other spelling).
+EVIDENCE_DIRNAMES = ("raw-data", "human_review_feedback", "llm_review_feedback")
 
 
 DISABLED_EVIDENCE_SUFFIXES = ("disabled", "off")
@@ -61,7 +63,7 @@ def is_evidence(path, feedback, reply, *, science_compounds=_SCIENCE_ROLE_COMPOU
     if any(_is_evidence_part(part) for part in parts[:-1]):
         return True
     # The converter FLATTENS an evidence file's directory into its name
-    # ("raw_data/table1.txt" -> "raw_data__table1.txt"); the two sibling
+    # ("raw-data/table1.txt" -> "raw-data__table1.txt"); the two sibling
     # extractors (extract_citations.py, extract_acronyms.py) already gate on
     # that spelling, and without it raw-data text was counted against the
     # submission's abstract/main-text limits.

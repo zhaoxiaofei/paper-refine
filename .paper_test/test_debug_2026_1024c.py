@@ -352,14 +352,15 @@ def test_upstream_deps_journal():
 # ---------------------------------------------------------------------------
 def test_raw_data_repoint_scope():
     print()
-    print("== M2: there is no legacy-name migration; the canonical area is untouched ==")
+    print("== M2: the migration is setup-only; no post-setup command resolves raw_data ==")
     d = tmpdir("m2")
-    (d / "raw_data").mkdir()
-    (d / "raw_data" / "counts.tsv").write_text("a\n", encoding="utf-8")
-    (d / "raw_data" / "run.py").write_text("open('raw_data/counts.tsv')\n", encoding="utf-8")
-    (d / "ms.tex").write_text("\\input{raw_data/counts.tsv}\n", encoding="utf-8")
-    check("the removed canonicalizer is gone",
-          not hasattr(pp, "canonicalize_raw_data_dir"))
+    (d / "raw-data").mkdir()
+    (d / "raw-data" / "counts.tsv").write_text("a\n", encoding="utf-8")
+    (d / "raw-data" / "run.py").write_text("open('raw-data/counts.tsv')\n", encoding="utf-8")
+    (d / "ms.tex").write_text("\\input{raw-data/counts.tsv}\n", encoding="utf-8")
+    check("the per-command canonicalizer is gone (setup migrates once)",
+          not hasattr(pp, "canonicalize_raw_data_dir")
+          and hasattr(pp, "migrate_legacy_raw_data_area"))
     check("a canonical package reports no legacy-area problem",
           pp.legacy_input_area_problems(d) == [])
     (d / "raw_figs").mkdir()
@@ -368,8 +369,8 @@ def test_raw_data_repoint_scope():
     check("a legacy raw_figs/ is a hard problem, never silently renamed",
           bool(probs) and "raw_figs/" in probs[0] and (d / "raw_figs").is_dir(), str(probs))
     check("the canonical area's bytes are unchanged",
-          (d / "raw_data" / "run.py").read_text(encoding="utf-8")
-          == "open('raw_data/counts.tsv')\n")
+          (d / "raw-data" / "run.py").read_text(encoding="utf-8")
+          == "open('raw-data/counts.tsv')\n")
 
 
 # ---------------------------------------------------------------------------

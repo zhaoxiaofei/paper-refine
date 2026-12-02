@@ -129,7 +129,7 @@ def test_a05_a06_a07_manual_inventory():
         "F-001": {"severity": "Critical", "location": "cnb-33-3-suppAll-a1bb00b.pdf / Supplementary Table S3"},
     }
     out = pp.write_final_manual_csv(c, root / "atc.md", findings)
-    csv_path = root / "final_clean_version.manual_todo.csv"
+    csv_path = root / "final-clean-version.manual_todo.csv"
     body = csv_path.read_text(encoding="utf-8").splitlines()
     header = body[0].split(",")
     check("A06 the CSV mirrors every README row and adds severity+scope",
@@ -266,13 +266,13 @@ def test_a11_carried_repair_item():
 # ---------------------------------------------------------------------------
 def test_a13_pkg18_unit_claim():
     root = _scratch("a13_")
-    (root / "raw_data").mkdir()
+    (root / "raw-data").mkdir()
     grid = ["dataset\tmethod\tmetric\tmean"]
     for i in range(1, 13):
         grid.append(f"d{i}\tnumbat\tTumor_normal_classification_ROC_AUC\t0.80")
         grid.append(f"d{i}\tcopykat\tTumor_normal_classification_ROC_AUC\t0.75")
     grid.append("d13\tcopykat\tTumor_normal_classification_ROC_AUC\t0.60")
-    (root / "raw_data" / "swarm.tsv").write_text("\n".join(grid) + "\n", "utf-8")
+    (root / "raw-data" / "swarm.tsv").write_text("\n".join(grid) + "\n", "utf-8")
     (root / "ms.md").write_text(
         "In the 13 complete-block units, CopyKAT gave the highest average "
         "Tumor/normal classification ROC-AUC, with Numbat following closely.\n", "utf-8")
@@ -282,7 +282,7 @@ def test_a13_pkg18_unit_claim():
           str(rows_no_mcb))
     mcb = ["method\tmetric\tmean", "copykat\tTumor_normal_classification_ROC_AUC\t0.643",
            "numbat\tTumor_normal_classification_ROC_AUC\t0.622"]
-    (root / "raw_data" / "mcb.tsv").write_text("\n".join(mcb) + "\n", "utf-8")
+    (root / "raw-data" / "mcb.tsv").write_text("\n".join(mcb) + "\n", "utf-8")
     rows = pp.scan_ranking_claim_conflicts(root)
     check("A13 a shipped unit-level table that supports the claim suppresses the row",
           rows == [], str(rows))
@@ -359,15 +359,15 @@ def test_a15_submitted_token_guards():
 # ---------------------------------------------------------------------------
 def test_a16_pkg18_non_unit_claim():
     root = _scratch("a16_")
-    (root / "raw_data").mkdir()
+    (root / "raw-data").mkdir()
     grid = ["dataset\tmethod\tmetric\tmean"]
     for i in range(1, 12):
         grid.append(f"d{i}\tnumbat\tTumor_normal_classification_ROC_AUC\t0.80")
         grid.append(f"d{i}\tcopykat\tTumor_normal_classification_ROC_AUC\t0.75")
-    (root / "raw_data" / "swarm.tsv").write_text("\n".join(grid) + "\n", "utf-8")
+    (root / "raw-data" / "swarm.tsv").write_text("\n".join(grid) + "\n", "utf-8")
     mcb = ["method\tmetric\tmean", "copykat\tTumor_normal_classification_ROC_AUC\t0.643",
            "numbat\tTumor_normal_classification_ROC_AUC\t0.622"]
-    (root / "raw_data" / "mcb.tsv").write_text("\n".join(mcb) + "\n", "utf-8")
+    (root / "raw-data" / "mcb.tsv").write_text("\n".join(mcb) + "\n", "utf-8")
     (root / "ms.md").write_text(
         "In the 11 datasets, CopyKAT gave the highest average "
         "Tumor/normal classification ROC-AUC.\n", "utf-8")

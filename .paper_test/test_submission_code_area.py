@@ -2,7 +2,7 @@
 """`code/` is a NON-SUBMITTED area: the submission and its letter never refer into it
 
 The analysis-code area is revision content (a stage may revise it), but the
-author does not submit it by default -- exactly like the `raw_data/` evidence
+author does not submit it by default -- exactly like the `raw-data/` evidence
 area. The rules follow, and this suite pins them:
 
   * `publish_journal_submission` strips `code/` together with the evidence
@@ -45,7 +45,7 @@ def test_code_rel_helper():
     lib.check("SC0 a code/ path is inside the analysis-code area",
               nb.is_code_rel("code/analysis.py") and nb.is_code_rel("code/nested/x.R"))
     lib.check("SC0 a document, an evidence path and a codex/ directory are not",
-              not nb.is_code_rel("manuscript.txt") and not nb.is_code_rel("raw_data/x.tsv")
+              not nb.is_code_rel("manuscript.txt") and not nb.is_code_rel("raw-data/x.tsv")
               and not nb.is_code_rel("codex/analysis.py") and not nb.is_code_rel("figs/code/x.py"))
 
 
@@ -61,7 +61,7 @@ def test_submission_excludes_code():
               "submit-manuscript.txt" in files and "RESPONSE_TO_REVIEWERS.md" in files
               and "response_map.json" in files, str(files))
     sub_manifest = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
-    lib.check("SC1 the manifest records the absence of raw_data/ AND code/",
+    lib.check("SC1 the manifest records the absence of raw-data/ AND code/",
               sub_manifest.get("raw_data_included") is False
               and sub_manifest.get("code_included") is False, str(sub_manifest)[:200])
     lib.check("SC1 no code/ file is in the manifest's own file list",
@@ -197,19 +197,19 @@ def test_dangling_reference_report():
     (pkg / "url.md").write_text(
         "See https://github.com/team/repo/tree/main/code/analysis.py for context.\n",
         encoding="utf-8")
-    rows = nb.non_submitted_reference_rows(pkg, ("code", "raw_data", "raw_data"))
+    rows = nb.non_submitted_reference_rows(pkg, ("code", "raw-data", "raw-data"))
     lib.check("SC4 the scan reports the plain code/ path",
               any(r["file"] == "manuscript.md" and r["reference"] == "code/analysis.py"
                   for r in rows), str(rows)[:300])
     lib.check("SC4 the scan ignores a code/ tail inside a URL",
               not any(r["file"] == "url.md" for r in rows), str(rows)[:300])
-    (pkg / "data.md").write_text("The tables are in raw_data/tables.tsv.\n", encoding="utf-8")
+    (pkg / "data.md").write_text("The tables are in raw-data/tables.tsv.\n", encoding="utf-8")
     # The "every area is carried" check below must actually carry the file the
-    # pointer names: a raw_data/ pointer is a PKG-3 name otherwise, and F231
+    # pointer names: a raw-data/ pointer is a PKG-3 name otherwise, and F231
     # (wave 2) correctly reports it from a Markdown main text.
-    (pkg / "raw_data").mkdir()
-    (pkg / "raw_data" / "tables.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
-    input_rows = nb.non_submitted_reference_rows(pkg, ("raw_data",))
+    (pkg / "raw-data").mkdir()
+    (pkg / "raw-data" / "tables.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
+    input_rows = nb.non_submitted_reference_rows(pkg, ("raw-data",))
     lib.check("SC4 a read-only input's row says it never ships (no `set-submit-code` hint)",
               input_rows and "never ships" in input_rows[0]["detail"]
               and "set-submit-code" not in input_rows[0]["detail"], str(input_rows)[:300])
@@ -222,7 +222,7 @@ def test_dangling_reference_report():
         tmp / "e2e", "major", with_code=True,
         extra_source_files={"submit-notes.md": "Methods\nWe ran code/analysis.py for Figure 1.\n"
                                         "The benchmark is described in the main text.\n",
-                            "submit-data_note.md": "The data live in raw_data/tables.tsv.\n"})
+                            "submit-data_note.md": "The data live in raw-data/tables.tsv.\n"})
     sub_manifest = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
     refs = sub_manifest.get("non_submitted_references") or []
     # The removal runs in the stage postcheck (before the package is pinned) and
@@ -239,7 +239,7 @@ def test_dangling_reference_report():
                   for r in removed), str(removed)[:400])
     lib.check("SC4 the read-only input's pointer is removed too",
               any(r.get("file") == "submit-data_note.md"
-                  and any("raw_data/tables.tsv" in s for s in (r.get("removed")
+                  and any("raw-data/tables.tsv" in s for s in (r.get("removed")
                                                                or r.get("sentences") or []))
                   for r in removed), str(removed)[:400])
     shipped = (root / "journal_submission" / "submit-notes.md").read_text(encoding="utf-8")
@@ -249,7 +249,7 @@ def test_dangling_reference_report():
               "Methods" in shipped and "described in the main text" in shipped, shipped[:200])
     lib.check("SC4 nothing dangling is left in the submission",
               refs == [], str(refs)[:300])
-    # Once the area ships, the code reference resolves (the raw_data/ one, in a
+    # Once the area ships, the code reference resolves (the raw-data/ one, in a
     # read-only input, still does not).
     ctx = nb.Ctx(root)
     ctx.load()

@@ -1769,10 +1769,10 @@ def _increment_final_clean_counters(dirp: Path) -> dict:
     is handled by renaming every source to a unique temporary name first and
     then to its final name.
 
-    `raw_data/` is EXCLUDED, in both directions: the
+    `raw-data/` is EXCLUDED, in both directions: the
     author's data files keep their names (renaming one inside the read-only tree
     would both fail and silently change an input), and their text is never
-    rewritten. References INTO raw_data from the manuscript's own files are
+    rewritten. References INTO raw-data from the manuscript's own files are
     still repointed, because the callee's file_map carries their relative paths.
     """
     raw_data_skipped = 0
@@ -1786,7 +1786,7 @@ def _increment_final_clean_counters(dirp: Path) -> dict:
         files.append(p)
     # The counter runs on the pipeline's OWN copy of the package, so it owns the
     # write bits -- but the copy inherits the source's modes, and the source may
-    # be read-only outside raw_data too. Clear them (never inside raw_data).
+    # be read-only outside raw-data too. Clear them (never inside raw-data).
     make_tree_writable(dirp, skip_top=EVIDENCE_DIRNAMES)
     file_map = {}
     for p in files:
@@ -1843,7 +1843,7 @@ def decide_certification(gate_problems, rounds_data, chain_ok, panel_gaps, final
     `certified` is true only when nothing blocks AND the answer is not
     provisional; `exit_code` is 5 for a blocker, 4 for a provisional answer
     under --require-complete, and 0 otherwise. `clean_version` records whether
-    THIS invocation published final_clean_version_<root>/ (and why not), so a reader
+    THIS invocation published final-clean-version_<root>/ (and why not), so a reader
     can tell a fresh package from one left by an earlier decision.
 
     `auto_promoted` lists rounds whose champion was chosen without a judge panel
@@ -1939,12 +1939,12 @@ def final_clean_reason(final: dict, rounds_data: list, rounds_total: int, final_
                        chain_ok: bool, provisional: bool, panel_gaps: dict,
                        gate_problems: list, auto_promoted=None, skipped=None,
                        named_gaps=None) -> str:
-    """The note the final_clean_version sibling readme carries ("" = none).
+    """The note the final-clean-version sibling readme carries ("" = none).
 
     Mirrors decide_certification's blockers: ANY round whose stored champion
     failed recomputation blocks the verdict, not only the final round. The
     inlined form checked `final["mismatch"]` alone, so decision.json could carry
-    `final_clean_version.certified: true` beside `certification.certified:
+    `final-clean-version.certified: true` beside `certification.certified:
     false` when an earlier round mismatched.
     """
     _gap_suffix = (("; named gap(s): " + "; ".join(str(g) for g in named_gaps))
@@ -1961,7 +1961,7 @@ def final_clean_reason(final: dict, rounds_data: list, rounds_total: int, final_
         return (reason + _gap_suffix) if reason else reason
 
     if skipped:
-        return _with_gaps(f"the final_clean_version package was not published: {skipped}")
+        return _with_gaps(f"the final-clean-version package was not published: {skipped}")
     if any(rd.get("mismatch") for rd in rounds_data):
         return _with_gaps("a stored champion failed recomputation")
     if final_regression:

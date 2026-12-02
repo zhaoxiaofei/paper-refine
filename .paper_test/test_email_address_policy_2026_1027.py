@@ -210,7 +210,7 @@ def test_gate():
     check("a record on a reserved/example host is not a web-search result",
           any("reserved/example host" in e for e in errs), str(errs))
 
-    evidence_dir = tmp / "raw_data"
+    evidence_dir = tmp / "raw-data"
     evidence_dir.mkdir()
     (evidence_dir / "contacts.csv").write_text(
         "name,email\nMart Kask,mart.kask@ut.ee\n", encoding="utf-8")

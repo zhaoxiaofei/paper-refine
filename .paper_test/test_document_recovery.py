@@ -2,7 +2,7 @@
 """Regression tests for the document-recovery layer (candidate C01).
 
 repro of the observed r1_a2_revise failure: the revise agent drops
-`raw_data/entire_pipeline.git-snapshot.txt` from its package on every attempt,
+`raw-data/entire_pipeline.git-snapshot.txt` from its package on every attempt,
 and v2.1.0 turns that recoverable drop into a hard failure -> rebuild sandbox ->
 full 45-minute agent session -> identical failure x3 -> round incomplete
 (~3 h wall clock thrown away by a 900-byte file).
@@ -59,18 +59,18 @@ def build_root(tmp: Path):
     """A pipeline root whose pristine copy mimics the real SOURCE_DIR layout."""
     root = tmp / "root"
     src = tmp / "source"
-    (src / "raw_data").mkdir(parents=True)
+    (src / "raw-data").mkdir(parents=True)
     make_docx(src / "cnb01A-1-coverLetter-b.docx", "cover letter v b")
     make_docx(src / "cnb01B-2-mainText-b.docx", "main text v b")
     (src / "cnb01A-3-suppAll-b.tex").write_text("\\documentclass{article}\n")
     (src / "cnb01A-3-suppAll-b.pdf").write_bytes(b"%PDF-compiled-supp")
     (src / "nr-reporting-summary-filled-b.pdf").write_bytes(b"%PDF-reporting-summary")
-    # raw_data assets: data + the file that broke the real run
-    (src / "raw_data" / "entire_pipeline.git-snapshot.txt").write_text("commit abc123\n")
-    (src / "raw_data" / "dataset_summary.tsv").write_text("sample\tcells\n")
-    (src / "raw_data" / "Fig5_scRNA_swarm_grid.png").write_bytes(b"\x89PNG-fake")
-    (src / "raw_data" / "Fig5_scRNA_swarm_grid.pdf").write_bytes(b"%PDF-fig5")
-    (src / "raw_data" / "cnb01-Fig1-full.pptx").write_bytes(b"PK-fake-pptx")
+    # raw-data assets: data + the file that broke the real run
+    (src / "raw-data" / "entire_pipeline.git-snapshot.txt").write_text("commit abc123\n")
+    (src / "raw-data" / "dataset_summary.tsv").write_text("sample\tcells\n")
+    (src / "raw-data" / "Fig5_scRNA_swarm_grid.png").write_bytes(b"\x89PNG-fake")
+    (src / "raw-data" / "Fig5_scRNA_swarm_grid.pdf").write_bytes(b"%PDF-fig5")
+    (src / "raw-data" / "cnb01-Fig1-full.pptx").write_bytes(b"PK-fake-pptx")
     # derived build outputs the agent is told to leave out
     (src / "cnb01A-3-suppAll-b.aux").write_text("\\relax\n")
     (src / "cnb01A-3-suppAll-b.log").write_text("latex log\n")
@@ -152,17 +152,17 @@ def main() -> int:
         return tmp
 
     # ---- D1: THE observed failure -------------------------------------
-    print("== D1: the agent drops raw_data/entire_pipeline.git-snapshot.txt ==")
+    print("== D1: the agent drops raw-data/entire_pipeline.git-snapshot.txt ==")
     tmp = scratch("paper_rec_d1_")
     ctx = build_root(tmp)
-    rec, sb = build_revise_sandbox(ctx, drop=("raw_data/entire_pipeline.git-snapshot.txt",))
+    rec, sb = build_revise_sandbox(ctx, drop=("raw-data/entire_pipeline.git-snapshot.txt",))
     ok = nb.postcheck(ctx, rec)
     pc = rec["postcheck"]
     warn_text = " ".join(pc["warnings"])
     check("D1 run is not FAILED (was: hard error, 3 attempts, round lost)", ok,
           str(pc["errors"]))
     check("D1 dropped file restored into revised/",
-          (sb / "revised" / "raw_data" / "entire_pipeline.git-snapshot.txt").is_file())
+          (sb / "revised" / "raw-data" / "entire_pipeline.git-snapshot.txt").is_file())
     check("D1 RECOVERY warning names the file",
           "RECOVERY" in warn_text and "entire_pipeline.git-snapshot.txt" in warn_text)
     check("D1 no missing-document error remains", not pc["errors"])
@@ -170,7 +170,7 @@ def main() -> int:
           not (rec.get("document_set") or {}).get("missing"))
     check("D1 the drop is recorded on the run record",
           (rec.get("backfill") or {}).get("restored")
-          == ["raw_data/entire_pipeline.git-snapshot.txt"])
+          == ["raw-data/entire_pipeline.git-snapshot.txt"])
     check("D1 corpus digest computed over the REPAIRED package",
           bool(rec.get("corpus_digest")))
 
@@ -178,8 +178,8 @@ def main() -> int:
     print("== D2: dropped non-editable assets (png/pdf/pptx/tsv) are restored ==")
     tmp = scratch("paper_rec_d2_")
     ctx = build_root(tmp)
-    drop = ("raw_data/Fig5_scRNA_swarm_grid.png", "raw_data/Fig5_scRNA_swarm_grid.pdf",
-            "raw_data/cnb01-Fig1-full.pptx", "raw_data/dataset_summary.tsv")
+    drop = ("raw-data/Fig5_scRNA_swarm_grid.png", "raw-data/Fig5_scRNA_swarm_grid.pdf",
+            "raw-data/cnb01-Fig1-full.pptx", "raw-data/dataset_summary.tsv")
     rec, sb = build_revise_sandbox(ctx, drop=drop)
     ok = nb.postcheck(ctx, rec)
     restored = set((rec.get("backfill") or {}).get("restored") or [])
@@ -244,9 +244,9 @@ def main() -> int:
     print("== D6: zero-byte (truncated) candidate file is restored ==")
     tmp = scratch("paper_rec_d6_")
     ctx = build_root(tmp)
-    rec, sb = build_revise_sandbox(ctx, empty=("raw_data/entire_pipeline.git-snapshot.txt",))
+    rec, sb = build_revise_sandbox(ctx, empty=("raw-data/entire_pipeline.git-snapshot.txt",))
     ok = nb.postcheck(ctx, rec)
-    f = sb / "revised" / "raw_data" / "entire_pipeline.git-snapshot.txt"
+    f = sb / "revised" / "raw-data" / "entire_pipeline.git-snapshot.txt"
     check("D6 run ok", ok, str(rec["postcheck"]["errors"]))
     check("D6 truncation restored non-empty", f.is_file() and f.stat().st_size > 0)
 
@@ -269,7 +269,7 @@ def main() -> int:
             dst = rev17 / p.relative_to(sb17 / "self")
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(p, dst)
-    (rev17 / "raw_data" / "entire_pipeline.git-snapshot.txt").unlink()
+    (rev17 / "raw-data" / "entire_pipeline.git-snapshot.txt").unlink()
     (rev17 / "DIFF_LEDGER.md").write_text(
         "| id | donor | location | size | verdict | revalidated | artifact | "
         "finding effect |\n|---|---|---|---|---|---|---|---|\n"
@@ -286,21 +286,21 @@ def main() -> int:
                                "non_revised": nb.hash_manifest(sb17 / "non_revised")}
     ok = nb.postcheck(ctx, recb)
     check("D7 integration run ok, git snapshot restored from self/",
-          ok and (rev17 / "raw_data" / "entire_pipeline.git-snapshot.txt").is_file(),
+          ok and (rev17 / "raw-data" / "entire_pipeline.git-snapshot.txt").is_file(),
           str(recb["postcheck"]["errors"]))
 
     # ---- D8: the file name survives console truncation ----------------
     print("== D8: names-first missing-file message ==")
     tmp = scratch("paper_rec_d8_")
     ctx = build_root(tmp)
-    rec, sb = build_revise_sandbox(ctx, drop=("raw_data/entire_pipeline.git-snapshot.txt",))
+    rec, sb = build_revise_sandbox(ctx, drop=("raw-data/entire_pipeline.git-snapshot.txt",))
     # Make the file un-restorable: backfill refuses to delete a non-empty
     # directory, so the pipeline itself (not this test) formats the names-first
     # warning. A raw-data path is EVIDENCE, not a submission document, so the
     # document-set check does not own it; the recovery layer's
     # "backfill could not restore" warning and the raw-data contract's
     # "READ-ONLY raw data:" squat warning both name the file first.
-    ghost = sb / "revised" / "raw_data" / "entire_pipeline.git-snapshot.txt"
+    ghost = sb / "revised" / "raw-data" / "entire_pipeline.git-snapshot.txt"
     ghost.mkdir()
     (ghost / "keep").write_text("agent scratch\n")
     nb.postcheck(ctx, rec)
@@ -311,7 +311,7 @@ def main() -> int:
           bool(named), line)
     check("D8 the read-only raw-data contract names the squatting directory",
           any(w.startswith("READ-ONLY raw data:")
-              and "raw_data/entire_pipeline.git-snapshot.txt" in w[:140]
+              and "raw-data/entire_pipeline.git-snapshot.txt" in w[:140]
               for w in warns),
           " | ".join(w[:120] for w in warns)[:300])
 
@@ -412,7 +412,7 @@ def main() -> int:
     print("== D12: sibling documents sharing a stripped key are not merged ==")
     tmp = scratch("paper_rec_d12_")
     base = tmp / "base"
-    (base / "raw_data").mkdir(parents=True)
+    (base / "raw-data").mkdir(parents=True)
     (base / "Dataset-a.csv").write_text("alpha-body\n", encoding="utf-8")
     (base / "Dataset-b.csv").write_text("beta-body\n", encoding="utf-8")
     sb = tmp / "sandbox"

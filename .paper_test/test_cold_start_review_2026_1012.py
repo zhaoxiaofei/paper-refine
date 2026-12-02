@@ -85,7 +85,7 @@ def build_root(tmp: Path, probe: str = "on", audit: str = "off", review_rows=(),
     write(source / "manuscript.md",
           "Abstract\n\nGinkgo is the best caller overall.\n\nResults\n\n"
           "Two callers were compared.\n")
-    write(source / "raw_data" / "grid.tsv",
+    write(source / "raw-data" / "grid.tsv",
           "tool\tmetric\nGinkgo\t1\nSCYN\t2\n")
     write(source / "code" / "make_fig.py", "SCYN_RANK = 1\n")
     root = tmp / "root"
@@ -157,7 +157,7 @@ def write_cold_start_fixture(sb: Path, *, finding: bool = False, computed: str =
                               else computed))
     checked = [{"area": "abstract", "examined": 2,
                 "findings": 1 if finding else 0},
-               {"area": "raw_data/", "examined": 4,
+               {"area": "raw-data/", "examined": 4,
                 "findings": 1 if finding else 0}]
     findings = []
     if finding:
@@ -182,7 +182,7 @@ def write_cold_start_fixture(sb: Path, *, finding: bool = False, computed: str =
     if not no_coverage:
         write(sb / "cold_start_review" / "coverage.md",
               "# coverage\n\n- abstract: 2 examined, 1 finding\n"
-              "- raw_data/: 4 examined, 1 finding\n- limitations: fixture\n")
+              "- raw-data/: 4 examined, 1 finding\n- limitations: fixture\n")
     write(sb / "_pipeline_done.json",
           {"stage": "cold_start_review", "run_id": "r1_cold_start_review", "round": 1, "status": "complete",
            "findings": len(findings), "verified": len(findings), "areas": len(checked)})
@@ -246,7 +246,7 @@ def test_sandbox():
           and (sb / "cold_start_review" / "PRODUCERS.md").is_file())
     prod = (sb / "cold_start_review" / "PRODUCERS.md").read_text(encoding="utf-8")
     check("P2d the producer seed names the corpus's own tables and code",
-          "raw_data/grid.tsv" in prod and "code/make_fish.py" not in prod
+          "raw-data/grid.tsv" in prod and "code/make_fish.py" not in prod
           and "make_fig.py" in prod, prod[:400])
     check("P2e NO review artifact, finding list or sweep is seeded",
           not (sb / "guided_review").exists() and not (sb / "prior_round").exists())

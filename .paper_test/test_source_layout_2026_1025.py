@@ -107,10 +107,17 @@ def test_removed_compatibility():
                                  "JOURNAL_MODE_NONE", "JOURNAL_MODE_ALIASES")))
     check("no legacy-name resolver", not any(
         hasattr(pp, n) for n in ("existing_dirname", "canonicalize_raw_data_dir")))
-    check("input-area names are canonical", pp.PRISTINE_DIRNAMES == ("non_revised",)
-          and pp.RAW_DATA_DIRNAMES == ("raw_data",))
+    check("input-area names are canonical",
+          pp.PRISTINE_DIRNAMES == ("non_revised",)
+          and pp.RAW_DATA_DIRNAMES == ("raw-data",)
+          and pp.RAW_DATA_DIR == "raw-data")
+    check("the pre-rename spelling is setup-only, not a read fallback",
+          pp.RAW_DATA_SOURCE_LEGACY_DIR == "raw_data"
+          and "raw_data" not in pp.RAW_DATA_DIRNAMES
+          and "raw_data" not in pp.EVIDENCE_DIRNAMES)
     check("the formatter's evidence areas agree",
-          fmt.RAW_DATA_DIRNAMES == ("raw_data",) and "raw_figs" not in fmt.EVIDENCE_DIRNAMES)
+          fmt.RAW_DATA_DIRNAMES == ("raw-data",)
+          and "raw_figs" not in fmt.EVIDENCE_DIRNAMES)
     check("the legacy author-to-complete values are gone",
           "on" not in pp.AUTHOR_TO_COMPLETE_MODES
           and "document" in pp.AUTHOR_TO_COMPLETE_MODES)
@@ -237,7 +244,7 @@ def test_operational_contract():
     check("AGENTS.md scopes the candidate digest to the judged corpus",
           "The candidate digest covers the judged corpus" in flat_agents
           and "The assembled journal submission is a derived, narrower view" in flat_agents)
-    check("AGENTS.md does not claim final_clean_version is always written",
+    check("AGENTS.md does not claim final-clean-version is always written",
           "written whenever a publishable champion corpus exists" in flat_agents
           and "When there is no publishable champion corpus" in flat_agents)
     check("AGENTS.md normalizes rule 12's two transformations before comparing lines",

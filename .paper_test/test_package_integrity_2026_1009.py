@@ -19,7 +19,7 @@ defects the pipeline could not see, because nothing enumerated them:
     statements and one repository pinned to two commits (FMT-AV1/A2);
   * a "reporting summary filled.pdf" that is an XFA form shell rendering only
     the Adobe "Please wait..." placeholder with no filled value (FMT-PDF1..3);
-  * the pipeline's OWN re-authoring ledger and a `raw_data.README` quoting
+  * the pipeline's OWN re-authoring ledger and a `raw-data.README` quoting
     internal AI-review session URLs shipped inside the package (PKG-1 + the
     version-token-aware bookkeeping strip);
   * a manuscript sentence saying a method "could not be run" while the figure's
@@ -306,11 +306,11 @@ def test_pdf():
 # ---------------------------------------------------------------------------
 def test_package_hygiene():
     root = scratch("pi_pkg_")
-    (root / "raw_data").mkdir()
-    (root / "raw_data" / "table.tsv").write_text("tool\ta\nchisel\t1\n", encoding="utf-8")
+    (root / "raw-data").mkdir()
+    (root / "raw-data" / "table.tsv").write_text("tool\ta\nchisel\t1\n", encoding="utf-8")
     (root / "REPLACEMENT_LEDGER-c27c42e.md").write_text(
         "# REPLACEMENT LEDGER - re-authoring\n\n## Machine-readable exceptions\n", encoding="utf-8")
-    (root / "raw_data.README-c27c42e.md").write_text(
+    (root / "raw-data.README-c27c42e.md").write_text(
         "# NOTES\n\n# Critical issues found by "
         "https://chat.z.ai/c/20fd2a87-799c-4bc9-8d29-237f0a730372\n", encoding="utf-8")
     (root / "mainText.docx").write_bytes(b"PK\x03\x04not-a-real-docx")
@@ -319,15 +319,15 @@ def test_package_hygiene():
     check("PKG-1 reports the pipeline's own ledger by name AND content",
           "REPLACEMENT_LEDGER-c27c42e.md" in files, str(sorted(files)))
     check("PKG-1 reports the internal review-session URL in a shipped README",
-          "raw_data.README-c27c42e.md" in files, str(sorted(files)))
+          "raw-data.README-c27c42e.md" in files, str(sorted(files)))
     check("PKG-1 never reads an evidence area as the submission surface",
-          not any(f.startswith("raw_data/") for f in files), str(sorted(files)))
+          not any(f.startswith("raw-data/") for f in files), str(sorted(files)))
     check("the version-token form of the pipeline's ledger is stripped by name",
           pp.is_bookkeeping_name("REPLACEMENT_LEDGER-c27c42e.md")
           and pp.is_bookkeeping_name("VISUAL_CHECK.md")
           and pp.is_bookkeeping_name("revision_report-1a2b3c4.json"))
     check("an author file with a similar name is NOT stripped",
-          not pp.is_bookkeeping_name("raw_data.README-c27c42e.md")
+          not pp.is_bookkeeping_name("raw-data.README-c27c42e.md")
           and not pp.is_bookkeeping_name("mainText.docx"))
     check("PKG-1 rows carry a manual fix (the author decides)",
           all(r.get("fix") == "manual" for r in rows))

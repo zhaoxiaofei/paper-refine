@@ -53,7 +53,7 @@ def test_prefix_set() -> None:
     pkg = scratch("prefix_set_")
     for rel in ("submit-main.docx", "submit-supp.pdf", "submit-notes.md",
                 "main.docx", "cover.md", "README.md",
-                "raw_data/submit-data.tsv", "code/submit-code.py",
+                "raw-data/submit-data.tsv", "code/submit-code.py",
                 "work/submit-scratch.md"):
         write(pkg, rel)
     write(pkg, "README.md",
@@ -63,20 +63,20 @@ def test_prefix_set() -> None:
           decl["declared"] is True
           and decl["files"] == ["submit-main.docx", "submit-notes.md", "submit-supp.pdf"],
           json.dumps(decl)[:400])
-    check("a `submit*` file inside raw_data/, code/ or work/ is NOT submitted",
-          not any(f.startswith(("raw_data/", "code/", "work/")) for f in decl["files"]),
+    check("a `submit*` file inside raw-data/, code/ or work/ is NOT submitted",
+          not any(f.startswith(("raw-data/", "code/", "work/")) for f in decl["files"]),
           str(decl["files"]))
     check("the old README glob is ignored",
           decl.get("readme") is None and decl.get("patterns") == ["submit*"], str(decl.get("patterns")))
     check("every other carried file is listed as not submitted",
           set(decl["carried_not_submitted"]) >=
-          {"README.md", "main.docx", "cover.md", "raw_data/submit-data.tsv",
+          {"README.md", "main.docx", "cover.md", "raw-data/submit-data.tsv",
            "code/submit-code.py", "work/submit-scratch.md"},
           str(sorted(decl["carried_not_submitted"])))
     _decl, is_sub = pp.declared_submission_filter(pkg)
     check("the filter admits only the prefix files",
           is_sub("submit-main.docx") is True and is_sub("main.docx") is False
-          and is_sub("raw_data/submit-data.tsv") is False)
+          and is_sub("raw-data/submit-data.tsv") is False)
 
 
 def test_empty_submission_is_not_a_fallback() -> None:
@@ -148,7 +148,7 @@ def test_setup_creates_the_template() -> None:
     tmp = scratch("prefix_setup_")
     src = tmp / "source"
     write(src, "submit-main.md", "# Title\n\nBody.\n")
-    write(src, "raw_data/data.tsv", "a\n1\n")
+    write(src, "raw-data/data.tsv", "a\n1\n")
     root = tmp / "root"
     r = subprocess.run(
         [sys.executable, str(WS / "paper_pipeline.py"), "setup",

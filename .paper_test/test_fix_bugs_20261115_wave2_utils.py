@@ -204,12 +204,12 @@ def test_f107():
 def test_f108():
     print("\n== F108: the evidence scan follows the canonical area link ==")
     tmp = scratch("w2utils_f108_")
-    canon = tmp / "root" / "non_revised" / "raw_data"
+    canon = tmp / "root" / "non_revised" / "raw-data"
     canon.mkdir(parents=True)
     (canon / "data.md").write_text("Contact: real.person@university.edu\n")
     pkg = tmp / "pkg"
     (pkg / "non_revised").mkdir(parents=True)
-    (pkg / "non_revised" / "raw_data").symlink_to(canon, target_is_directory=True)
+    (pkg / "non_revised" / "raw-data").symlink_to(canon, target_is_directory=True)
     got, gaps = pp._email_addresses_in_sources(
         [(pkg / "non_revised", "", ())], evidence=True)
     check("F108 the linked evidence area contributes its address",

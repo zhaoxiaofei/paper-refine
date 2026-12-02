@@ -94,6 +94,138 @@ def _interrupted_setup_marker(root: Path, marker: Path) -> bool:
                    for name in ("non_revised", "runs", "reports")))
 
 
+# ---- one-time migration of the raw-data area's pre-rename spelling ----------
+# `raw-data/` is canonical. A `--source` created before the rename may still
+# carry `raw_data/`; `setup` materializes the root's pristine copy under the
+# canonical name exactly once, so every later command, prompt and check uses
+# `raw-data/`. The operator's `--source` is never touched. Textual references
+# (`raw_data/fig.png`, `raw_data\table.tsv`, ...) are repointed in the same
+# pass so includes and scripts stay resolvable; no evidence file is edited.
+RAW_DATA_REPOINT_RE = re.compile(r"raw_data(?=[/\\])")
+RAW_DATA_REPOINT_EXTS = frozenset({
+    ".tex", ".ltx", ".sty", ".cls", ".bib", ".md", ".markdown", ".rst",
+    ".txt", ".sh", ".bash", ".py", ".r", ".rmd", ".rnw", ".qmd", ".m", ".jl",
+    ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".mk"})
+RAW_DATA_REPOINT_NAMES = frozenset({"Makefile", "makefile", "Dockerfile",
+                                    "Snakefile"})
+RAW_DATA_REPOINT_MAX_BYTES = 8 * 1024 * 1024
+
+
+def _is_top_level_raw_data_ref(text: str, i: int) -> bool:
+    """Does the `raw_data` at offset `i` name the top-level evidence area?
+
+    A nested `supp/raw_data/` is ordinary submission content and is left alone.
+    `../raw_data/` and `../../raw_data/` are relative references to the area and
+    are repointed.
+    """
+    if i <= 0:
+        return True
+    prev = text[i - 1]
+    if prev.isalnum() or prev == "_" or prev == ".":
+        return False
+    if prev not in "/\\":
+        return True
+    j = i - 1
+    while j > 0 and text[j - 1] == ".":
+        j -= 1
+    return j < i - 1                 # the separator is under a `../` prefix
+
+
+def migrate_legacy_raw_data_area(ctx) -> dict:
+    """Rename the root's pre-rename `raw_data/` area to canonical `raw-data/`.
+
+    Called by `setup` right after the pristine copy is made. Returns
+    {"migrated", "repointed_files", "repointed_refs", "unreadable"}.
+    A source that carries both spellings is refused: the root must hold exactly
+    one raw-data area, under the canonical name. A top-level entry merely NAMED
+    `raw_data` that is not a directory is ordinary content and is left alone.
+    """
+    info = {"migrated": False, "repointed_files": [], "repointed_refs": 0,
+            "unreadable": []}
+    pristine = Path(ctx.pristine)
+    legacy = pristine / RAW_DATA_SOURCE_LEGACY_DIR
+    canonical = pristine / RAW_DATA_DIR
+    try:
+        is_area = legacy.is_dir() or (legacy.is_symlink() and legacy.resolve().is_dir())
+    except OSError:
+        is_area = False
+    if not is_area:
+        return info
+    if canonical.exists() or canonical.is_symlink():
+        # After setup only the canonical spelling may exist in the root. Two
+        # evidence areas would make the corpus ambiguous, and silently dropping
+        # either one is not an option (evidence is read-only).
+        die(f"--source carries BOTH {RAW_DATA_SOURCE_LEGACY_DIR}/ and {RAW_DATA_DIR}/; "
+            f"keep one raw-data area (the canonical {RAW_DATA_DIR}/) and re-run setup")
+    try:
+        with writable_parent_for_replace(legacy):
+            legacy.rename(canonical)
+    except OSError as e:
+        die(f"could not rename {RAW_DATA_SOURCE_LEGACY_DIR}/ to the canonical "
+            f"{RAW_DATA_DIR}/ in {pristine}: {e}")
+    info["migrated"] = True
+
+    def _repoint(match) -> str:
+        return RAW_DATA_DIR if _is_top_level_raw_data_ref(
+            match.string, match.start()) else match.group(0)
+
+    for p in sorted(pristine.rglob("*")):
+        try:
+            if not p.is_file() or p.is_symlink():
+                continue
+            rel = p.relative_to(pristine)
+        except (OSError, ValueError):
+            continue
+        if is_evidence_rel(rel.as_posix()):
+            continue                    # evidence content is never edited
+        if p.suffix.lower() not in RAW_DATA_REPOINT_EXTS \
+                and p.name not in RAW_DATA_REPOINT_NAMES:
+            continue
+        try:
+            if p.stat().st_size > RAW_DATA_REPOINT_MAX_BYTES:
+                info["unreadable"].append(rel.as_posix())
+                continue
+            raw = p.read_bytes()
+            text = raw.decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            info["unreadable"].append(rel.as_posix())
+            continue
+        hits = sum(1 for m in RAW_DATA_REPOINT_RE.finditer(text)
+                   if _is_top_level_raw_data_ref(text, m.start()))
+        if not hits:
+            continue
+        new = RAW_DATA_REPOINT_RE.sub(_repoint, text).encode("utf-8")
+        try:
+            st = p.stat()
+            mode = stat.S_IMODE(st.st_mode)
+            atime_ns, mtime_ns = st.st_atime_ns, st.st_mtime_ns
+        except OSError:
+            info["unreadable"].append(rel.as_posix())
+            continue
+        try:
+            p.write_bytes(new)
+        except OSError:
+            # A read-only package file: widen only the owner's write bit for
+            # this one write, then put the author's mode back.
+            try:
+                os.chmod(p, mode | 0o200)
+                try:
+                    p.write_bytes(new)
+                finally:
+                    os.chmod(p, mode)
+            except OSError:
+                info["unreadable"].append(rel.as_posix())
+                continue
+        # Keep the author's timestamps: the copy's mtimes are provenance the
+        # anonymity checks read, and a name-only normalization must not move
+        # them to the setup time.
+        with contextlib.suppress(OSError):
+            os.utime(p, ns=(atime_ns, mtime_ns))
+        info["repointed_files"].append(rel.as_posix())
+        info["repointed_refs"] += hits
+    return info
+
+
 def cmd_setup(args) -> None:
     rounds = int(args.rounds)
     # The venue is resolved BEFORE anything is created, so an unknown venue id
@@ -635,7 +767,9 @@ def cmd_setup(args) -> None:
         materialized into the new root's pristine tree.
         """
         try:
-            if not p.is_symlink() or not is_evidence_rel(p.name):
+            name = p.name
+            legacy = name == RAW_DATA_SOURCE_LEGACY_DIR
+            if not p.is_symlink() or not (is_evidence_rel(name) or legacy):
                 return None
             target = p.resolve(strict=True)
         except (OSError, RuntimeError):
@@ -643,8 +777,19 @@ def cmd_setup(args) -> None:
         if not target.is_dir():
             return None
         owner = _enclosing_run_root(target)
-        if owner is not None and is_canonical_evidence_link(p, owner):
+        if owner is None:
+            return None
+        if not legacy and is_canonical_evidence_link(p, owner):
             return owner
+        if legacy:
+            # The pre-rename spelling is migrated after the copy, so setup is
+            # the ONE place that must still recognize it.
+            try:
+                if (owner / PRISTINE_DIR / name).resolve(strict=True) == target \
+                        and is_within(target, owner):
+                    return owner
+            except (OSError, RuntimeError):
+                return None
         return None
 
     def _copyable(p: Path) -> bool:
@@ -719,7 +864,7 @@ def cmd_setup(args) -> None:
                 print(f"[setup] WARNING: revision mode {revision_mode!r} needs the editors'/"
                       f"reviewers' feedback, and no feedback-named file was found in --source "
                       f"(looked for feedback/referee/reviewer/editor/decision in the file "
-                      f"names). Add it to the corpus (typically raw_data/), or name it with "
+                      f"names). Add it to the corpus (typically raw-data/), or name it with "
                       f"`setup --journal-feedback FILE`; the first `run` will refuse without it.")
     if any(p.is_dir() and p.name == REVISED_DIR for p in source.rglob("*")):
         print("WARNING: --source contains a 'revised' directory already; the source should be the "
@@ -845,7 +990,7 @@ def cmd_setup(args) -> None:
         # A top-level evidence area may legitimately be a link to the canonical
         # `<root>/non_revised/<area>` store; setup materializes that one because
         # the pipeline's own input manifests must see the evidence. A link that
-        # is merely NAMED `raw_data` is not evidence: its target may be any local
+        # is merely NAMED `raw-data` is not evidence: its target may be any local
         # directory or file, so it is skipped like every other link (including
         # links nested inside an evidence area).
         at_source_root = Path(_dir).resolve() == _source_root
@@ -865,7 +1010,9 @@ def cmd_setup(args) -> None:
                 out.append(name)
                 continue
             if os.path.islink(path):
-                canonical = (at_source_root and is_evidence_rel(name)
+                canonical = (at_source_root
+                             and (is_evidence_rel(name)
+                                  or name == RAW_DATA_SOURCE_LEGACY_DIR)
                              and _canonical_source_link(path) is not None)
                 if not canonical:
                     _skipped_links.append(os.path.join(_dir, name))
@@ -883,6 +1030,17 @@ def cmd_setup(args) -> None:
         if not rmtree_force(root, ignore_errors=True):
             print(f"[setup] WARNING: could not remove the partial root {root}", file=sys.stderr)
         die(f"could not copy the source {source} into the root: {e}", code=2)
+    _raw_mig = migrate_legacy_raw_data_area(ctx)
+    if _raw_mig["migrated"]:
+        print(f"[setup] raw-data area:          renamed {RAW_DATA_SOURCE_LEGACY_DIR}/ to the canonical "
+              f"{RAW_DATA_DIR}/ in {ctx.pristine.name}/ (--source is untouched); repointed "
+              f"{_raw_mig['repointed_refs']} reference(s) in "
+              f"{len(_raw_mig['repointed_files'])} file(s)")
+        if _raw_mig["unreadable"]:
+            print(f"[setup] WARNING: {len(_raw_mig['unreadable'])} file(s) could not be scanned "
+                  f"for {RAW_DATA_SOURCE_LEGACY_DIR}/ references (binary/undecodable/oversized): "
+                  + ", ".join(_raw_mig["unreadable"][:5])
+                  + (" ..." if len(_raw_mig["unreadable"]) > 5 else ""))
     _mapped_feedback = []
     # Only a mode that reads a journal letter freezes it. A no-feedback mode
     # (continue/init) or llm (feedback area only) documents the flag as
@@ -1144,7 +1302,7 @@ def cmd_setup(args) -> None:
         else:
             rmtree_force(working)
     # The manual-override file lives at the SOURCE PACKAGE ROOT (the parent of
-    # raw_data/), and setup materializes that tree as non_revised/. When the
+    # raw-data/), and setup materializes that tree as non_revised/. When the
     # operator did not supply one, create a commented template there so the
     # directives are discoverable. It is created AFTER `source_manifest_raw`, so
     # the operator-source comparison still describes the operator's own bytes;
@@ -1325,7 +1483,7 @@ def cmd_setup(args) -> None:
               f"(nothing to integrate without rewrite arms)")
         print(f"[setup] pipeline:               concerns -> revision -> "
               f"{'response -> ' if revision_mode in (JOURNAL_MODE_MAJOR, JOURNAL_MODE_MINOR) else ''}"
-              f"{JOURNAL_SUBMISSION_DIR}/ (raw_data/ and README*.md/.txt never submitted; "
+              f"{JOURNAL_SUBMISSION_DIR}/ (raw-data/ and README*.md/.txt never submitted; "
               f"code/ never submitted: `submit_code` is a legacy preference with no effect)")
         _jm_skip = True
     else:
@@ -2877,7 +3035,7 @@ def default_template_package_source(ctx: Ctx):
     """The package `conform` rebuilds when no --source is given.
 
     The published final package when the root has one
-    (`final_clean_version_<root dir name>/`), else the most recent complete
+    (`final-clean-version_<root dir name>/`), else the most recent complete
     round's `round<r>_winner/`, else None.
     """
     fin = ctx.root / final_clean_dirname(ctx.root)
@@ -2965,7 +3123,7 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
                 die(f"{sb} exists and is not empty: pass --force to rebuild the session sandbox")
             if is_within(Path(src), sb):
                 # `conform` defaults `--source` to the session's own read-only
-                # `source/` copy when the root has no final_clean_version_<root>/winner
+                # `source/` copy when the root has no final-clean-version_<root>/winner
                 # (that is what makes the run banner's check command work). The
                 # rebuild deletes the sandbox BEFORE re-staging, so staging from a
                 # path inside it would silently produce an EMPTY session (and wipe
@@ -3088,7 +3246,7 @@ def cmd_apply_template(args) -> None:
             if staged.is_dir() and any(staged.iterdir()):
                 src = staged
         if src is None:
-            die("no package to rebuild: the root has no final_clean_version_<root name>/ and no "
+            die("no package to rebuild: the root has no final-clean-version_<root name>/ and no "
                 "completed round's round<r>_winner/ -- name one with --source <dir>")
         prof = venue_profile_of(ctx, required=False)
         journal = journal_of(ctx) or (prof.default_journal if prof is not None else "")
@@ -3686,7 +3844,7 @@ def cmd_set_placeholder_file(args) -> None:
     claim resting only on one is reported as unverified. Nothing is deleted; the
     declaration only says how to read the file.
 
-    `set-placeholder-file 'raw_data/**/ACT*hap*'` adds a declaration (a
+    `set-placeholder-file 'raw-data/**/ACT*hap*'` adds a declaration (a
     package-relative path or a glob, matched against the path and the bare file
     name); `--clear` removes them all; no operand with `--show` prints the
     current list and how many files each pattern resolves to.
@@ -5403,7 +5561,7 @@ def cmd_run_decide(args) -> bool:
 
     `run` holds the root lock for its whole phase and releases it when it
     returns; `decide` then takes the lock for its own writes (reports,
-    decision.json, final_clean_version_<root>/). The digest cache stays OFF for that
+    decision.json, final-clean-version_<root>/). The digest cache stays OFF for that
     phase: it rewrites files it hashed, and a same-size rewrite inside one
     timestamp tick would otherwise reuse the stale digest (main() left the cache
     off because `run-decide` is not a read-only command). A hard error inside

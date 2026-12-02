@@ -722,7 +722,7 @@ def test_f42_zip_tmp_cleanup():
     print()
     print("== F42: a failed final-clean archive leaves no .tmp behind ==")
     tmp = scratch("f42_")
-    pkg = tmp / "final_clean_version_x"
+    pkg = tmp / "final-clean-version_x"
     pkg.mkdir()
     (pkg / "a.txt").write_text("x", encoding="utf-8")
     old = pp.shutil.copyfileobj
@@ -1009,7 +1009,7 @@ def test_f06_audit_readonly_areas():
     print("== F06: the revision audit may not edit guided_review/ or base/ ==")
     tmp = scratch("f06_")
     sb = tmp / "runs" / "r1"
-    for name in ("base", "guided_review", "audit", "raw_data", "code", "revised",
+    for name in ("base", "guided_review", "audit", "raw-data", "code", "revised",
                  "revision_audit"):
         (sb / name).mkdir(parents=True)
     (sb / "revised" / "manuscript.md").write_text("judged text\n", encoding="utf-8")

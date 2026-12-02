@@ -9,7 +9,7 @@ invocation, and this suite pins both halves of that contract:
 
   * WITH the flag a tampered root is accepted, and every report says the checks
     were SKIPPED (status, decision.json's `integrity` and `certification`,
-    final_clean_version.readme.md) -- never that they were verified;
+    final-clean-version.readme.md) -- never that they were verified;
   * WITH the flag digests are still RECORDED (state.json, the pins and every
     run's own corpus_digest), so the very next invocation WITHOUT the flag
     still detects the same tamper;

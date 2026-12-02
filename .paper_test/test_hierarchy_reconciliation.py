@@ -3,7 +3,7 @@
 
 Run:  python3 .paper_test/test_hierarchy_reconciliation.py
 
-The hierarchy (github code > data in raw_data/ > main figures > ... >
+The hierarchy (github code > data in raw-data/ > main figures > ... >
 supplementary text) was only a RESOLUTION rule: it decided which side wins once
 two sources already disagreed. Its DETECTION side had no enumerating check, so
 a written number, sample size, parameter or label that the shipped code or raw
@@ -83,12 +83,12 @@ def cleanup():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-TABLES = [("raw_data/calls.csv", "sample,coverage\n1,31\n2,29\n3,30\n")]
+TABLES = [("raw-data/calls.csv", "sample,coverage\n1,31\n2,29\n3,30\n")]
 
 
 def sample_corpus(dirp: Path) -> None:
     dirp.mkdir(parents=True, exist_ok=True)
-    (dirp / "raw_data").mkdir(exist_ok=True)
+    (dirp / "raw-data").mkdir(exist_ok=True)
     (dirp / "code").mkdir(exist_ok=True)
     (dirp / "manuscript.md").write_text(
         "Abstract\n\nWe analysed 12 samples and report accuracy 0.81.\n\n"
@@ -96,7 +96,7 @@ def sample_corpus(dirp: Path) -> None:
         "Results\n\nThe mean coverage was 30x.\n\n"
         "Figure 1 | Accuracy of the caller.\n",
         encoding="utf-8")
-    (dirp / "raw_data" / "calls.csv").write_text(TABLES[0][1], encoding="utf-8")
+    (dirp / "raw-data" / "calls.csv").write_text(TABLES[0][1], encoding="utf-8")
     (dirp / "code" / "analysis.py").write_text("N_SAMPLES = 15\nPARAM = 7\n", encoding="utf-8")
 
 
@@ -136,14 +136,14 @@ def test_hierarchy_seed_rows():
     rows = fmt.hierarchy_seed_rows(numbers, TABLES)
     by_number = {r["number"]: r for r in rows}
     check("a cohort-size sentence is paired with the table's ID column",
-          by_number["12"]["candidate producer"] == "raw_data/calls.csv:sample"
+          by_number["12"]["candidate producer"] == "raw-data/calls.csv:sample"
           and "3 data row(s)" in by_number["12"]["seed check"],
           str(by_number.get("12"))[:200])
     check("the written value is compared with the producer's own row count",
           "the sentence reads 12" in by_number["12"]["seed check"]
           and "-- reconcile" in by_number["12"]["seed check"])
-    check("a value with no matching column gets an explicit 'look in code/raw_data' row",
-          "code/ or raw_data/" in by_number["0.81"]["seed check"],
+    check("a value with no matching column gets an explicit 'look in code/raw-data' row",
+          "code/ or raw-data/" in by_number["0.81"]["seed check"],
           str(by_number.get("0.81"))[:160])
     check("a display-item label is NOT a producer row",
           "1" not in by_number, str(sorted(by_number)))
@@ -231,7 +231,7 @@ def test_undisposed_row_is_a_problem():
         "# M30\n\n## A\n\n| # | document | kind | number | unit | sentence | candidate producer | "
         "producer summary | seed check | disposition |\n"
         "|---|---|---|---|---|---|---|---|---|---|\n"
-        "| 1 | ms.md | abstract | 12 | | We analysed 12 samples. | raw_data/x.csv:sample | "
+        "| 1 | ms.md | abstract | 12 | | We analysed 12 samples. | raw-data/x.csv:sample | "
         "3 row(s) | differs |  |\n", encoding="utf-8")
     report = nb.artifact_quality_report(tmp / "guided_review")
     check("the undisposed ledger row is reported",
@@ -319,21 +319,21 @@ def test_prompts():
           and "SEED" not in P["review"].split("M30", 1)[0][-20:]
           and "could pair" in flat["review"])
     check("the review names the authority rule and the 'never fix the code here' guard",
-          "github code > data in raw_data/" in flat["review"]
+          "github code > data in raw-data/" in flat["review"]
           and "NEVER \"fix\" the code here" in flat["review"])
     check("the review records a producer that is not in the corpus as `unable`",
           "the producer is not in the corpus" in flat["review"])
     check("the auditor attacks the old closures",
           "the code/raw data is out of scope" in flat["audit"]
-          and "raw_data/ is read-only" in flat["audit"]
-          and "github code > data in raw_data/" in flat["audit"])
+          and "raw-data/ is read-only" in flat["audit"]
+          and "github code > data in raw-data/" in flat["audit"])
     check("the reviser resolves under rule E12 with rule C for a code fix",
           "rule E12" in flat["revise"] and "rule C owns the fix" in flat["revise"]
-          and "raw_data/ is READ-ONLY" in flat["revise"])
+          and "raw-data/ is READ-ONLY" in flat["revise"])
     check("the rewrite surfaces rather than resolves",
           "PROBLEMS SURFACED" in flat["rewrite"] and "never edit the code" in flat["rewrite"])
     check("the integrator aligns to the authoritative side",
-          "authoritative artifact" in flat["integrate"] and "raw_data/ is never edited"
+          "authoritative artifact" in flat["integrate"] and "raw-data/ is never edited"
           in flat["integrate"])
     check("the judge states the class is scoreable, with the frozen map unchanged",
           "SOURCE-HIERARCHY DIFFERENCES ARE SCOREABLE" in flat["judge"]
@@ -358,16 +358,16 @@ def test_skill_docs():
           and "**Artifact.** `guided_review/artifacts/M30_hierarchy_reconciliation.md`" in sweeps
           and "one finding per incompatible instance" in sweeps)
     check("sweeps.md carries the hierarchy and the seeded tables",
-          "github code > data in raw_data/" in sweeps
+          "github code > data in raw-data/" in sweeps
           and "candidate producer column" in sweeps)
     check("sweeps.md's finding format and coverage table admit M36",
           "check: <M1–M36|J1–J5>" in sweeps and "M1–M36 and" in sweeps)
     check("discovery proposals now start at M37",
           "Proposals therefore start at M37" in " ".join(discovery.split())
           and "41 check IDs (M1–M36, J1–J5)" in discovery)
-    check("edit_rules.md defines E12 (align the written side, rule C for code, raw_data read-only)",
+    check("edit_rules.md defines E12 (align the written side, rule C for code, raw-data read-only)",
           "## E12 — Source-hierarchy findings (M30)" in rules
-          and "raw_data/` is READ-ONLY by contract" in rules
+          and "raw-data/` is READ-ONLY by contract" in rules
           and "rule C owns the fix" in rules)
     ip = (WS / "paper-skills" / "prompts" / "identify_issues.prompt.md").read_text(
         encoding="utf-8")
@@ -408,7 +408,7 @@ def test_stub_review_round():
           art.is_file() and "| disposition |" in art.read_text(encoding="utf-8"))
     seeded = sb / "guided_review" / "work" / "M30_hierarchy_reconciliation.md"
     check("the seeded working copy carries the machine-found rows",
-          seeded.is_file() and "raw_data/calls.csv" in seeded.read_text(encoding="utf-8"),
+          seeded.is_file() and "raw-data/calls.csv" in seeded.read_text(encoding="utf-8"),
           seeded.read_text(encoding="utf-8")[:120] if seeded.is_file() else "missing")
 
 

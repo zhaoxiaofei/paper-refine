@@ -17,7 +17,7 @@ validate), and the offline Zotero refresh/flatten lane is unavailable for it.
 The venue-template pass is applied by every package-producing stage and by
 publication, and the shipped NeoHeteroclitic main text carries exactly this
 shape on its three affiliation lines and its correspondence line: the
-canonical run's published copy `final_clean_version/neohetero-9-2-mainText-*.docx`
+canonical run's published copy `final-clean-version/neohetero-9-2-mainText-*.docx`
 fails `docx validate` with `Element 'w:rPr': This element is not expected`, while
 the same run's `round1_winner` copy of the SAME version validates -- the
 duplicates come back when the template is re-applied.

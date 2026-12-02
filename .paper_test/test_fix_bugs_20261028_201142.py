@@ -271,12 +271,12 @@ def test_paths() -> None:
           is False)
 
     owner = scratch("f27_owner_")
-    (owner / "non_revised" / "raw_data").mkdir(parents=True)
+    (owner / "non_revised" / "raw-data").mkdir(parents=True)
     bad_tree = scratch("f27_bad_")
-    (bad_tree / "non_revised" / "raw_data").mkdir(parents=True)
-    (bad_tree / "non_revised" / "raw_data" / "secret.txt").write_text("S", encoding="utf-8")
+    (bad_tree / "non_revised" / "raw-data").mkdir(parents=True)
+    (bad_tree / "non_revised" / "raw-data" / "secret.txt").write_text("S", encoding="utf-8")
     pkg27 = scratch("f27_pkg_")
-    os.symlink(bad_tree / "non_revised" / "raw_data", pkg27 / "raw_data")
+    os.symlink(bad_tree / "non_revised" / "raw-data", pkg27 / "raw-data")
     check("F27 an outside evidence-shaped tree is not followed into the judge view",
           [r for r, _p in pp.corpus_dir_view_files(pkg27, owner_root=owner)] == [])
 
@@ -494,14 +494,14 @@ def test_repair_r01_r04() -> None:
     # when the owning root is known; the canonical <root>/non_revised/<area>
     # link is still followed.
     owner_r03 = scratch("r03_owner_")
-    (owner_r03 / "non_revised" / "raw_data").mkdir(parents=True)
-    outside_r03 = scratch("r03_out_") / "non_revised" / "raw_data"
+    (owner_r03 / "non_revised" / "raw-data").mkdir(parents=True)
+    outside_r03 = scratch("r03_out_") / "non_revised" / "raw-data"
     outside_r03.mkdir(parents=True)
     (outside_r03 / "secret.txt").write_text("SECRET", encoding="utf-8")
     pkg_r03 = owner_r03 / "sandbox" / "revised"
     pkg_r03.mkdir(parents=True)
     (pkg_r03 / "main.tex").write_text("PROSE", encoding="utf-8")
-    os.symlink(outside_r03, pkg_r03 / "raw_data")
+    os.symlink(outside_r03, pkg_r03 / "raw-data")
     man_direct = pp.manifest_for_sources([(pkg_r03, "", ())], owner_root=owner_r03)
     ctx_r03 = types.SimpleNamespace(root=owner_r03)
     old_sources = pp.corpus_sources
@@ -511,20 +511,20 @@ def test_repair_r01_r04() -> None:
     finally:
         pp.corpus_sources = old_sources
     check("R03 the corpus identity refuses an outside evidence tree",
-          "raw_data/secret.txt" not in man_identity["files"]
-          and "raw_data/secret.txt" not in man_direct["files"],
+          "raw-data/secret.txt" not in man_identity["files"]
+          and "raw-data/secret.txt" not in man_direct["files"],
           {"identity": sorted(man_identity["files"]), "direct": sorted(man_direct["files"])})
-    (owner_r03 / "non_revised" / "raw_data" / "real.txt").write_text("REAL", encoding="utf-8")
+    (owner_r03 / "non_revised" / "raw-data" / "real.txt").write_text("REAL", encoding="utf-8")
     pkg_r03b = owner_r03 / "sandbox" / "revised2"
     pkg_r03b.mkdir()
-    os.symlink(owner_r03 / "non_revised" / "raw_data", pkg_r03b / "raw_data")
+    os.symlink(owner_r03 / "non_revised" / "raw-data", pkg_r03b / "raw-data")
     check("R03 the owning root's canonical evidence link is still followed",
-          "raw_data/real.txt" in
+          "raw-data/real.txt" in
           pp.manifest_for_sources([(pkg_r03b, "", ())], owner_root=owner_r03)["files"])
     pp.corpus_sources = lambda ctx, r, vid: [(pkg_r03, "", ())]
     try:
         fp_with_link = pp.corpus_content_fingerprint(ctx_r03, 1, "v1")
-        os.unlink(pkg_r03 / "raw_data")
+        os.unlink(pkg_r03 / "raw-data")
         fp_without_link = pp.corpus_content_fingerprint(ctx_r03, 1, "v1")
     finally:
         pp.corpus_sources = old_sources

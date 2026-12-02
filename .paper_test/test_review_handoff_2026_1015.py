@@ -130,7 +130,7 @@ def make_root_with_revision(prefix: str) -> Path:
             {"id": "F-002", "check": "M25", "severity": "Major",
              "location": "main text, Figure 3 legend"},
             {"id": "X-901", "check": "M30", "severity": "Major",
-             "location": "raw_data/source_data/Fig3.tsv vs Methods"},
+             "location": "raw-data/source_data/Fig3.tsv vs Methods"},
             {"id": "X-902", "check": "M19", "severity": "Minor",
              "location": "main text length"},
         ]}))
@@ -214,7 +214,7 @@ def test_review_handoff():
 # --------------------------------------------------------------------------
 
 def test_publish_carries_open_items():
-    """The real publication path: winner -> final_clean_version + sibling + status."""
+    """The real publication path: winner -> final-clean-version + sibling + status."""
     print()
     print("== publish_final_clean carries the hand-off items ==")
     root = make_root_with_revision("paper_pub_")
@@ -281,7 +281,7 @@ def test_pkg3_unresolvable_names():
     write(pkg / "cnb-9-suppBench.tex",
           "The pipeline is implemented as a Snakemake workflow "
           "(\\code{snake/new\\_workflow.snake}) and is invoked with one command.\n")
-    rows = pp.non_submitted_reference_rows(pkg, ["code", "raw_data"])
+    rows = pp.non_submitted_reference_rows(pkg, ["code", "raw-data"])
     p3 = [r for r in rows if r["rule"] == "PKG-3"]
     check("a bare name the package carries nowhere is one PKG-3 row",
           [r["reference"] for r in p3] == ["data3from2.py"],
@@ -298,7 +298,7 @@ def test_pkg3_unresolvable_names():
     # The REPAIR report keeps its PKG-2 meaning: `remaining` is what could not be
     # removed (and is a stage postcheck input), while a PKG-3 name travels in
     # `advisory` -- it must never make the repair report itself "not clean".
-    strip = pp.strip_dangling_references_in_dir(pkg, ["code", "raw_data"],
+    strip = pp.strip_dangling_references_in_dir(pkg, ["code", "raw-data"],
                                                 "unit test", warns=None)
     check("a PKG-3 name is advisory in the repair report, never `remaining`",
           [r["reference"] for r in strip.get("remaining") or []] == []
@@ -321,7 +321,7 @@ def test_pkg4_missing_display_item():
     make_docx(pkg / "neo-2-mainText-c67dfab.docx", [
         "Results", "We report the mean curves (Figure S3) and the design (Figure 1).",
         "Panels S1A-S1B are cited as Figure S1."])
-    rows = pp.package_display_item_rows(pkg, ["code", "raw_data"])
+    rows = pp.package_display_item_rows(pkg, ["code", "raw-data"])
     check("the cited figure with no carried file is one row",
           [r["reference"] for r in rows] == ["Figure S3"],
           str([(r["reference"], r["file"]) for r in rows]))
@@ -352,7 +352,7 @@ def test_front_matter_and_junk():
                       "venue": "nature-biotechnology", "article_type": "article"}))
     write(root / "state.json", json.dumps({"version": pp.STATE_VERSION, "runs": {},
                                            "rounds": {}, "log": [], "pinned": []}))
-    pkg = root / "final_clean_version_root"
+    pkg = root / "final-clean-version_root"
     make_docx(pkg / "cnb-2-mainText-6d29898.docx",
               ["CopyNumBench", "Authors", "Abstract"])
     ctx = pp.Ctx(root)
@@ -503,7 +503,7 @@ def test_declared_submission_set():
     check("the assembly reader applies the prefix unconditionally",
           prefix["files"] == ["submit-2-mainText-abcdef0.docx"]
           and prefix.get("prefix_present") is True, json.dumps(prefix)[:240])
-    rows = pp.non_submitted_reference_rows(pkg, ["code", "raw_data"])
+    rows = pp.non_submitted_reference_rows(pkg, ["code", "raw-data"])
     refs = sorted(r["reference"] for r in rows)
     check("a submitted document pointing at a carried-but-not-submitted file is a PKG-2 row",
           "supplementary_source_files/table.tsv" in refs, json.dumps(refs))
@@ -568,7 +568,7 @@ def test_pkg5_producer_contradiction():
         "A schematic of the proposed preorganization, drawn as an instability energy. "
         "Created with BioRender.com."])
     write(pkg / "README.md", DECL)
-    rows = pp.display_provenance_rows(pkg, ["code", "raw_data"])
+    rows = pp.display_provenance_rows(pkg, ["code", "raw-data"])
     check("the contradiction is one row, naming both sides and the tools",
           len(rows) == 1 and rows[0]["item"] == "figure s2"
           and "Matplotlib" in rows[0]["reference"] and "seaborn" in rows[0]["reference"]

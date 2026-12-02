@@ -1951,11 +1951,11 @@ def make_tree_writable(root: Path, skip_top=()) -> list:
     """Give the pipeline's own copy of a tree back the write bits it needs.
 
     Returns `[(path, mode_before), ...]` for every entry whose mode changed, so
-    a caller that must leave the tree exactly as it found it (restoring raw_data
+    a caller that must leave the tree exactly as it found it (restoring raw-data
     from the pristine copy) can put the modes back with `restore_modes`.
     `skip_top` names top-level entries whose modes must not be touched at all:
     the read-only raw-data directory is the reason this helper exists, so callers
-    that may write anywhere BUT raw_data pass `skip_top=RAW_DATA_DIRNAMES`.
+    that may write anywhere BUT raw-data pass `skip_top=RAW_DATA_DIRNAMES`.
     """
     if Path(root).is_symlink():
         # chmod() follows links, and iterdir() would list the target's entries:
@@ -2036,7 +2036,7 @@ def rmtree_force(path: Path, ignore_errors: bool = False) -> bool:
     """Delete a tree the pipeline owns, even when it carries read-only entries.
 
     `shutil.rmtree` cannot descend into or unlink from a directory without the
-    execute/write bits -- exactly how a copy of a read-only `raw_data/` behaves
+    execute/write bits -- exactly how a copy of a read-only `raw-data/` behaves
     inside a scratch tree. The ordinary delete is the fast path; only when it
     fails do we hand the write bits back (to the whole tree, since shutil may
     stop at the first refusal) and retry. Returns True when the tree is gone.
@@ -2086,7 +2086,7 @@ def rmtree_force(path: Path, ignore_errors: bool = False) -> bool:
 
 
 # ---- read-only evidence areas: ONE copy per root, symlinked into sandboxes ----
-# raw_data/ and human_review_feedback/ are INPUTS: nothing may write them, and
+# raw-data/ and human_review_feedback/ are INPUTS: nothing may write them, and
 # every stage sandbox needs them. Copying them into every sandbox (each round
 # materializes ~10 stage sandboxes) duplicated gigabytes for nothing, so the
 # sandbox's copy is a SYMLINK to the root's canonical pristine copy
@@ -2180,7 +2180,7 @@ def ensure_pristine_input(ctx: Ctx, dst: Path) -> dict:
     """Materialize a sandbox's pristine input with SYMLINKED evidence areas.
 
     Everything else is copied (the manuscript sources are edited/copied by the
-    stages); the evidence areas (raw_data/, human_review_feedback/,
+    stages); the evidence areas (raw-data/, human_review_feedback/,
     llm_review_feedback/)
     become RELATIVE symlinks to the root's canonical pristine copy -- one
     physical copy per root, no per-sandbox duplication. The canonical areas are
@@ -2317,7 +2317,7 @@ def writable_parent_for_replace(dest: Path):
 
     `os.replace(tmp, dest)` needs the write bit on the PARENT, not on `dest`
     (the replace swaps the inode in). A destination inside a READ-ONLY evidence
-    area (`raw_data/`, `*_review_feedback/`) is exactly that case; chmodding
+    area (`raw-data/`, `*_review_feedback/`) is exactly that case; chmodding
     `dest` to 0o644 instead neither enables the replace nor is undone when it
     fails, so it could leave an evidence file writable (2026-11-29).
     """
@@ -2355,7 +2355,7 @@ def copy_into(src: Path, dst: Path, exclude_top=(), skip_aux: bool = False,
     excludes it at every depth.
     exclude_top_only: entry names to skip ONLY as the first path component. This
     is the distinct meaning `ensure_pristine_input` needs for the evidence-area
-    names (`raw_data/` ...): a nested `supp/raw_data/` is ordinary submission
+    names (`raw-data/` ...): a nested `supp/raw-data/` is ordinary submission
     content, not the root's evidence area (`evidence_area_of` recognises only a
     top-level name), so the any-depth rule above must not drop it (R02).
     skip_aux: leave out the difference-tracking auxiliaries
@@ -2391,7 +2391,7 @@ def copy_into(src: Path, dst: Path, exclude_top=(), skip_aux: bool = False,
     exception is a TOP-LEVEL link to the root's CANONICAL evidence store
     (`<root>/non_revised/<area>`): a version corpus legitimately carries that
     link, and materializing it is what keeps the corpus digest equal to the
-    recorded input manifest. A top-level entry merely NAMED `raw_data` does not
+    recorded input manifest. A top-level entry merely NAMED `raw-data` does not
     qualify (`is_canonical_evidence_link`) -- its target may be any local
     directory or file. Nested links inside the area are still skipped.
     Every skipped link is named in a warning so the loss is visible instead of
@@ -2641,7 +2641,7 @@ def stamp_tree(root: Path, stamp: float) -> None:
     """Give every entry under (and including) `root` one and the same mtime.
 
     A symlink is NEVER stamped: `os.utime` follows it, so an evidence area
-    linked into the tree (`<sandbox>/non_revised/raw_data` -> the root's
+    linked into the tree (`<sandbox>/non_revised/raw-data` -> the root's
     canonical store) had the SHARED, read-only store's mtime rewritten on
     every call. The store is an input: no byte, mode or timestamp inside it may
     change (2026-11-29). A symlinked root is not the pipeline's own tree

@@ -212,13 +212,13 @@ def main() -> int:
     # R05: the directory sweep must not delete a cache directory inside a
     # read-only evidence area, even when the sweep emptied it.
     d = pkg({"keep.txt": "x"})
-    ev = d / "raw_data" / "__pycache__"
+    ev = d / "raw-data" / "__pycache__"
     ev.mkdir(parents=True)
     (ev / "m.pyc").write_bytes(b"x")
     res = pp.strip_non_shippable_files_in_dir(d)
     check("R05 an evidence-area __pycache__ is left untouched",
           ev.is_dir() and (ev / "m.pyc").is_file()
-          and "raw_data/__pycache__/m.pyc" in res.get("kept_in_evidence", []),
+          and "raw-data/__pycache__/m.pyc" in res.get("kept_in_evidence", []),
           str(res))
     import paper_docx_format as f
     def app1(orient):

@@ -385,7 +385,7 @@ def test_helpers():
           refused and list(outdir.iterdir()) == [])
 
     tmp3 = scratch("fb0531_ro_")
-    src = tmp3 / "src" / "raw_data"
+    src = tmp3 / "src" / "raw-data"
     src.mkdir(parents=True)
     (src / "a.tsv").write_text("x", encoding="utf-8")
     pristine = tmp3 / "pristine"
@@ -398,7 +398,7 @@ def test_helpers():
     c.pristine = pristine
     pkg = tmp3 / "pkg"
     shutil.copytree(pristine, pkg)
-    (pkg / "raw_data" / "added.txt").write_text("x", encoding="utf-8")
+    (pkg / "raw-data" / "added.txt").write_text("x", encoding="utf-8")
     warns = []
     orig = Path.unlink
 

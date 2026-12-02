@@ -58,7 +58,7 @@ M30_HEADER = (
 
 def m30_row(n, disposition=""):
     return (f"| {n} | paper.md | body | {n} | cm | the height is {n} | "
-            f"raw_data/plot.csv:height | 3 values | read the column | {disposition} |\n")
+            f"raw-data/plot.csv:height | 3 values | read the column | {disposition} |\n")
 
 
 def sb_with(files):
@@ -109,7 +109,7 @@ def test_m30_gate():
     errs, _w = pp.m30_hierarchy_problems(sb, frozen)
     check("F03 an arbitrary non-empty disposition FAILS", bool(errs), str(errs)[:200])
     sb = sb_with({"work/M30_hierarchy_reconciliation.md":
-                  M30_HEADER + m30_row(1, "OK — matches raw_data/plot.csv:height")})
+                  M30_HEADER + m30_row(1, "OK — matches raw-data/plot.csv:height")})
     errs, warns = pp.m30_hierarchy_problems(sb, frozen)
     check("F03 a documented OK -- reason still passes", not errs, f"{errs} {warns}")
 
@@ -590,7 +590,7 @@ def test_published_single_checklist():
     (src / "README-AUTHOR-TO-COMPLETE.md").write_text(
         "# Author to complete\n\n- supply the ethics statement\n", encoding="utf-8")
     out = scratch("f68_out_")
-    target = out / "final_clean_version.README-AUTHOR-TO-COMPLETE.md"
+    target = out / "final-clean-version.README-AUTHOR-TO-COMPLETE.md"
     pp.write_published_handoff_readme(
         out, {"items": [{"id": "F-1", "status": "open", "severity": "major",
                          "location": "a.md:1", "evidence": "x"}]},
@@ -731,7 +731,7 @@ def test_repair_r03_republish_merges_stage_rows():
 def _r04_hrows():
     return [{"document": "paper.md", "kind": "body", "number": n, "unit": "cm",
              "sentence": f"the height is {n}",
-             "candidate producer": "raw_data/plot.csv:height",
+             "candidate producer": "raw-data/plot.csv:height",
              "producer summary": "3 values", "seed check": "read the column"}
             for n in (1, 2, 3)]
 

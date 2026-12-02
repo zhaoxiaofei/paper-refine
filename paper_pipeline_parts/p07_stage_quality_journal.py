@@ -479,7 +479,7 @@ def add_stage_quality_checks(ctx: Ctx, rec: dict, before_sources: list, after_so
     except Exception:                                              # noqa: BLE001
         sb = None
     if sb is not None:
-        for area in ("non_revised", "raw_data", "base"):
+        for area in ("non_revised", *RAW_DATA_DIRNAMES, "base"):
             d = Path(sb) / area
             if d.exists():
                 evidence_sources.append((d, "", ()))
@@ -3513,7 +3513,7 @@ def _write_journal_feedback_inputs(ctx: Ctx, sb: Path) -> list:
             f"`setup --journal-feedback FILE` (or `set-revision-mode ... --journal-feedback "
             f"FILE`). The legacy shape also works: a feedback-named file anywhere in the corpus "
             f"(feedback / referee / reviewer / editor, or decision-letter/notice/email in its name), typically under "
-            f"raw_data/.")
+            f"raw-data/.")
     previous = journal_previous_responses(ctx)
     _checked_staging_dir(sb / "feedback" / "files")
     _checked_staging_dir(sb / "feedback" / "text")
@@ -4293,7 +4293,7 @@ complete, enumerated concern ledger before anyone touches the manuscript.
 WHAT YOU READ (all of it):
   * feedback/files/  — the original human feedback file(s), byte-for-byte (from
     the corpus's `human_review_feedback/` area, or, in an older corpus, from a
-    feedback-named file under `raw_data/`):
+    feedback-named file under `raw-data/`):
 {chr(10).join('      - ' + x for x in labels) or '      - (none)'}
   * feedback/text/   — the same files as plain text (use THIS for quoting)
   * feedback/llm/files/ — the original LLM review file(s), byte-for-byte (from
@@ -4407,7 +4407,7 @@ the concern ledger AND the finding list the single revision session follows.
 WHAT YOU READ (all of it):
   * feedback/files/  — the original human feedback file(s), byte-for-byte (from
     the corpus's `human_review_feedback/` area, or, in an older corpus, from a
-    feedback-named file under `raw_data/`):
+    feedback-named file under `raw-data/`):
 {chr(10).join('      - ' + x for x in labels) or '      - (none)'}
   * feedback/text/   — the same files as plain text (use THIS for quoting)
   * feedback/llm/files/ — the original LLM review file(s), byte-for-byte (from
@@ -9184,7 +9184,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
                                response_dir: Path = None) -> Path:
     """Assemble the JOURNAL SUBMISSION: the package minus the non-submitted areas.
 
-    `raw_data/` (an INPUT: evidence) is never a submitted document, so the
+    `raw-data/` (an INPUT: evidence) is never a submitted document, so the
     submission copy strips it (and the pipeline's own bookkeeping and revision
     auxiliaries) and includes the response-to-reviewers letter when the mode
     requires one. The analysis-code area `code/` is stripped with it -- it is
@@ -9616,7 +9616,7 @@ def drive_journal_finalize(ctx: Ctx, *, cmd, timeout: int, jobs: int, retries: i
                                  "published_at": utcnow()})
     ctx.save_state()
     print(f"[run] journal submission assembled: {dst} "
-          f"({len((hash_manifest(dst) or {}).get('files') or {})} file(s); raw_data/ excluded"
+          f"({len((hash_manifest(dst) or {}).get('files') or {})} file(s); raw-data/ excluded"
           + ("" if submit_code_of(ctx) else "; code/ excluded")
           + (f"; response letter included ({', '.join(sorted(p.name for p in dst.iterdir() if p.name.startswith('RESPONSE') or p.name == 'response_map.json'))})" if response_dir else "; no response letter (transfer mode)")
           + ")")
@@ -9952,7 +9952,7 @@ def stage_source_gates(sb: Path, kind: str, pkg_dir: Path) -> tuple:
     label = kind
     before = [(sb / ("self" if kind == "integrate" else "base"), "", ())]
     after = [(pkg_dir, "", CORPUS_EXCLUDE_TOP)]
-    evidence = [(sb / a, "", ()) for a in ("non_revised", "raw_data", "base")
+    evidence = [(sb / a, "", ()) for a in ("non_revised", *RAW_DATA_DIRNAMES, "base")
                 if (sb / a).is_dir()]
     if kind == "integrate" and (sb / "others").is_dir():
         evidence.append((sb / "others", "", ()))

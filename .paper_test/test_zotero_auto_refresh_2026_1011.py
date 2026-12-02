@@ -440,7 +440,7 @@ def test_package_readiness():
     dirty = pp.package_readiness({"hygiene": {
         "pdf_artifacts": [{"rule": "FMT-PDF1", "document": "form.pdf",
                            "detail": "shell"}],
-        "internal_artifacts": [{"rule": "PKG-1", "file": "raw_data.README.md",
+        "internal_artifacts": [{"rule": "PKG-1", "file": "raw-data.README.md",
                                 "detail": "internal material"}]}})
     check("package findings make it NOT submission-ready", not dirty["submission_ready"])
     check("the findings are listed", len(dirty["findings"]) == 2, str(dirty["findings"]))

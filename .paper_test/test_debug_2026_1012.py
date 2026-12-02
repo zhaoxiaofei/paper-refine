@@ -29,9 +29,9 @@ and this round reproduced on the tree:
   * `display_order_rows` compared `Supplementary Figure 2` / `Extended Data
     Figure 3` as MAIN figures, firing a false FMT-O1 when the real `Figure 1`
     follows;
-  * `decide` stamped `final_clean_version.certified` BEFORE the readiness
+  * `decide` stamped `final-clean-version.certified` BEFORE the readiness
     findings joined the gate problems, so `--require-ready` could write
-    `final_clean_version.certified: true` beside `certification.certified:
+    `final-clean-version.certified: true` beside `certification.certified:
     false` -- the split `final_clean_reason` exists to prevent.
 
 `PAPER_WS` retargets the suite at another copy of the tree.
@@ -281,7 +281,7 @@ def test_supplementary_families():
 
 
 # =====================================================================
-# D6 -- final_clean_version.certified agrees with the certification verdict
+# D6 -- final-clean-version.certified agrees with the certification verdict
 # =====================================================================
 
 def test_readiness_is_a_blocker_before_the_reason():
@@ -327,10 +327,10 @@ def test_readiness_is_a_blocker_before_the_reason():
     check("D6 --require-ready blocks the certification",
           cert.get("certified") is False and proc.returncode == 5,
           f"rc={proc.returncode} cert={json.dumps(cert)[:200]}")
-    check("D6 final_clean_version.certified agrees with the certification",
+    check("D6 final-clean-version.certified agrees with the certification",
           fc.get("certified") is False,
           f"certified={fc.get('certified')} note={fc.get('certification_note')}")
-    readme = root / "final_clean_version.readme.md"
+    readme = root / "final-clean-version.readme.md"
     text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
     check("D6 the sibling readme says NOT CERTIFIED",
           "Certification: NOT CERTIFIED" in text, text[:200])

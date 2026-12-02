@@ -12,7 +12,7 @@ from pathlib import Path
 # ---------------------------------------------------------------------
 # PAPER-REFINE-GUIDELINE.md — operator/author manual overrides
 #
-# The source package root (the parent of `raw_data/`) may carry one special
+# The source package root (the parent of `raw-data/`) may carry one special
 # file, `PAPER-REFINE-GUIDELINE.md`, holding explicit manual-override instructions
 # (for example "tolerate FMT-ST1", "ignore conflict-of-interest"). It is DATA,
 # not manuscript prose and not a revised surface. The parser is deliberately
@@ -60,12 +60,12 @@ GUIDELINE_CLASS_ALIASES = {
 
 
 def _guideline_dirs(ctx) -> list:
-    """Where the guideline lives: the source package root (parent of raw_data/).
+    """Where the guideline lives: the source package root (parent of raw-data/).
 
     `setup` copies the source to `<root>/non_revised/`, so the primary location
-    is `non_revised/PAPER-REFINE-GUIDELINE.md`. The legacy `raw_data/` location
-    is accepted after it; a copy at the operator root is NOT (the binding policy
-    names only the source package root).
+    is `non_revised/PAPER-REFINE-GUIDELINE.md`. The legacy location inside the
+    raw-data area is accepted after it; a copy at the operator root is NOT (the
+    binding policy names only the source package root).
     """
     seen, out = set(), []
 
@@ -82,11 +82,11 @@ def _guideline_dirs(ctx) -> list:
     pristine = getattr(ctx, "pristine", None)
     if pristine:
         add(Path(pristine))                    # the source package root
-    # Legacy: the pre-2026-12-01 location inside the read-only raw_data area.
+    # Legacy: the pre-2026-12-01 location inside the read-only raw-data area.
     if pristine:
-        add(Path(pristine) / "raw_data")
+        add(Path(pristine) / RAW_DATA_DIR)
     # A copy at the OPERATOR root is deliberately not read: the binding policy
-    # names only the source package root (the parent of `raw_data/`), so a file
+    # names only the source package root (the parent of `raw-data/`), so a file
     # beside `pipeline_config.json` must not suppress a reported item.
     return out
 
@@ -669,7 +669,7 @@ def legacy_declared_submission_set(root: Path) -> dict:
         rel = q.relative_to(root).as_posix()
         # Match the RELATIVE path only. `*` is translated to `[^/]*`, so a
         # basename fallback re-widened the declared set to a same-named file in
-        # any directory (drafts/ms-old.docx, raw_data/old.docx).
+        # any directory (drafts/ms-old.docx, raw-data/old.docx).
         if any(rx.match(rel) for rx in res):
             declared.append(rel)
         else:

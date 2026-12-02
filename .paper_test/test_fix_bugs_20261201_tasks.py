@@ -2,7 +2,7 @@
 """Regression checks for the 2026-12-01 follow-up task set.
 
   T01 the non-linear (`nested`) repair chain is removed, not merely unused
-  T02 `raw_data/PAPER-REFINE-GUIDELINE.md` is parsed and applied (manual
+  T02 `raw-data/PAPER-REFINE-GUIDELINE.md` is parsed and applied (manual
       overrides: tolerate one bug/check, ignore a class such as conflict of
       interest), with unknown lines recorded instead of swallowed
   T03 the DELIVERED manual TODO CSV is five columns in EVERY

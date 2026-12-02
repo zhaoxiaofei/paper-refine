@@ -94,8 +94,8 @@ def test_f87(tmp: Path) -> None:
     pristine = root / nb.pristine_dirname(root)
     (pristine / "docs").mkdir(parents=True)
     (pristine / "docs" / "a.txt").write_text("a", encoding="utf-8")
-    (pristine / "raw_data").mkdir()
-    (pristine / "raw_data" / "x.csv").write_text("1,2\n", encoding="utf-8")
+    (pristine / "raw-data").mkdir()
+    (pristine / "raw-data" / "x.csv").write_text("1,2\n", encoding="utf-8")
     ctx = nb.Ctx(root)
     real = nb._try_symlink_dir
     nb._try_symlink_dir = lambda target, link: False
@@ -106,12 +106,12 @@ def test_f87(tmp: Path) -> None:
     finally:
         nb._try_symlink_dir = real
     check("F87 the first call copies the evidence areas",
-          first["rebuilt"] is True and first["copied"] == ["raw_data"]
-          and not (sb / "raw_data").is_symlink(), str(first))
+          first["rebuilt"] is True and first["copied"] == ["raw-data"]
+          and not (sb / "raw-data").is_symlink(), str(first))
     check("F87 the second call does NOT rebuild the whole input",
           second["rebuilt"] is False, str(second))
     check("F87 the copied evidence is complete",
-          (sb / "raw_data" / "x.csv").read_text(encoding="utf-8") == "1,2\n")
+          (sb / "raw-data" / "x.csv").read_text(encoding="utf-8") == "1,2\n")
 
 
 # ---------------------------------------------------------------- F88
@@ -148,14 +148,14 @@ def test_f89(tmp: Path) -> None:
     (src / "supp" / "supp.docx").write_bytes(b"y")
     (src / "work").mkdir()
     (src / "work" / "scratch.docx").write_bytes(b"w")
-    (src / "raw_data").mkdir()
-    (src / "raw_data" / "evidence.docx").write_bytes(b"e")
+    (src / "raw-data").mkdir()
+    (src / "raw-data" / "evidence.docx").write_bytes(b"e")
     names = nb._prompt_docx_names(src)
     check("F89 the nested supplementary document is in the prompt's set",
           "supp/supp.docx" in names, str(names))
     check("F89 the package document is in the set", "main.docx" in names, str(names))
     check("F89 work scratch and evidence documents are left out",
-          "work/scratch.docx" not in names and "raw_data/evidence.docx" not in names,
+          "work/scratch.docx" not in names and "raw-data/evidence.docx" not in names,
           str(names))
     check("F89 the prompt's set is exactly the package documents",
           names == ["main.docx", "supp/supp.docx"], str(names))
@@ -163,7 +163,7 @@ def test_f89(tmp: Path) -> None:
     ctx.cfg = {}
     prompt = nb.apply_guideline_conform_prompt(ctx, src)
     check("F89 the rendered prompt carries the nested document",
-          "supp/supp.docx" in prompt and "raw_data/evidence.docx" not in prompt)
+          "supp/supp.docx" in prompt and "raw-data/evidence.docx" not in prompt)
 
 
 # ---------------------------------------------------------------- F90
@@ -172,8 +172,8 @@ def test_f90(tmp: Path) -> None:
     corpus = tmp / "f90" / "corpus"
     (corpus / "docs").mkdir(parents=True)
     (corpus / "docs" / "a.txt").write_text("a", encoding="utf-8")
-    (corpus / "raw_data.disabled").mkdir()
-    (corpus / "raw_data.disabled" / "x.csv").write_text("x", encoding="utf-8")
+    (corpus / "raw-data.disabled").mkdir()
+    (corpus / "raw-data.disabled" / "x.csv").write_text("x", encoding="utf-8")
     cdm = nb.corpus_dir_manifest(corpus)
     mfs = nb.manifest_for_sources([(corpus, "", ())])
     check("F90 corpus_dir_manifest drops the disabled area",
@@ -190,7 +190,7 @@ def test_f90(tmp: Path) -> None:
 def test_f91(tmp: Path) -> None:
     print("\n== F91: a README inside EVIDENCE is never moved out ==")
     pkg = tmp / "f91" / "pkg"
-    ev = pkg / "raw_data"
+    ev = pkg / "raw-data"
     ev.mkdir(parents=True)
     (ev / "README.md").write_text(
         "Data notes\n- see MANUAL_STEPS.md for the rerun\n", encoding="utf-8")

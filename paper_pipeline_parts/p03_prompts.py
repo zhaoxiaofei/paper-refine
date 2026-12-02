@@ -59,7 +59,7 @@ At minimum — and not limited to — the review must surface:
    quantity reported differently in different figures; figures vs. their corresponding tables;
    figures vs. main text; and different paragraphs providing conflicting information. When
    resolving conflicts, apply the following source hierarchy from highest to lowest priority:
-   github code; data in raw_data/ (the canonical directory name); main figures;
+   github code; data in raw-data/ (the canonical directory name); main figures;
    supplementary figures; main tables; supplementary tables; main text; supplementary text. Report
    any inconsistencies found and, where possible, identify which source takes precedence under this
    hierarchy.
@@ -749,7 +749,7 @@ Layout (paths relative to the sandbox root):
                   DIFF_LEDGER.md) from an earlier round, they are NOT submission content -- do not
                   enumerate, sweep, quote or report them as manuscript text. The manuscript is the
                   rest of the corpus.
-                  base/ may also carry the READ-ONLY EVIDENCE areas: raw_data/ (data tables,
+                  base/ may also carry the READ-ONLY EVIDENCE areas: raw-data/ (data tables,
                   figure/table sources, the analysis snapshot) and
                   human_review_feedback/ (the REAL editors'/reviewers' comments, plus any previous
                   response as context; its child original_submission/, when present, is the
@@ -761,7 +761,7 @@ Layout (paths relative to the sandbox root):
                   never enumerate, sweep, count, quote or report them as manuscript text (a data
                   table, a figure source, a decision letter, a referee report or an LLM review is
                   evidence, not the authors' prose), whatever the file names suggest. Read
-                  raw_data/ for facts and as the producer side of an M30 comparison; read the
+                  raw-data/ for facts and as the producer side of an M30 comparison; read the
                   feedback areas for what the review requires. A feedback or response document
                   kept elsewhere in the corpus is treated the same way (skipped by name).
   guided_review/       — THE OUTPUT DIRECTORY (the paper-review skill's OUT). Create it if it does not
@@ -1029,7 +1029,7 @@ def _prefer_repair_policy_lines() -> list:
         "REPAIR A DETERMINABLE DEFECT IN PLACE; DO NOT DEFER IT.",
         "",
         "A defect is DETERMINABLE when its correct form follows from the package",
-        "itself (the manuscript, `raw_data/`, the reference list, an author",
+        "itself (the manuscript, `raw-data/`, the reference list, an author",
         "metadata field), from common knowledge, or from a public source you can",
         "cite. For a determinable defect, make the MINIMAL in-place correction,",
         "and make it in whichever EDITING stage you are in: the revision, the",
@@ -1637,7 +1637,7 @@ the artifacts landing in ./revised. Read the skill's SKILL.md and its references
       hunks, full mechanical rescan of the revised corpus, checksum re-verification, final reports).
       The propagation order above only decides which OCCURRENCES you update first; when two sources
       disagree about a VALUE, the master prompt's source hierarchy decides which value is
-      authoritative (github code > data in raw_data/ > main figures > supplementary figures > main
+      authoritative (github code > data in raw-data/ > main figures > supplementary figures > main
       tables > supplementary tables > main text > supplementary text; the raw-data directory is
       the canonical name).
 
@@ -2238,7 +2238,7 @@ downstream judges and the human gate receive only the package.
      hyphenated variants), cross-references, figure/table numbering, and every corrected value
      propagated to every occurrence. When two sources in the package disagree about a VALUE, the
      master prompt's source hierarchy decides which one is authoritative (github code > data in
-     raw_data/ > main figures > supplementary figures > main tables > supplementary tables > main
+     raw-data/ > main figures > supplementary figures > main tables > supplementary tables > main
      text > supplementary text; the raw-data directory is the canonical name);
      the propagation order used by the revision skill
      (supplementary tables > ... > main text > abstract > cover letter) only decides which
@@ -2837,7 +2837,7 @@ the file). The assignment is randomly permuted per view, so the SAME document ha
 in target/ and in every field/ opponent, and nothing in a path reveals how a
 package was produced, how many processing steps it went through, or how heavily it was edited. Consequences to respect:
   * ONE EXCEPTION, clearly labeled: the EVIDENCE areas keep a stable directory name --
-    `evidence/raw_data/…` (the data/figures/tables/analysis the claims were built from) and
+    `evidence/raw-data/…` (the data/figures/tables/analysis the claims were built from) and
     `evidence/human_review_feedback/…` (the REAL editors'/reviewers' comments on the previous
     submission, plus any previous response-to-reviewers), and, when the corpus carries it,
     `evidence/llm_review_feedback/…` (a machine-generated review of the previous submission
@@ -2863,7 +2863,7 @@ package was produced, how many processing steps it went through, or how heavily 
     shape or a token level -- judge content only.
 
 THE EVIDENCE AREAS — USE THEM, AND DO NOT MISTAKE THEM FOR THE SUBMISSION:
-  * `evidence/raw_data/` is the PRODUCER side: data tables, figure/table sources, the analysis
+  * `evidence/raw-data/` is the PRODUCER side: data tables, figure/table sources, the analysis
     snapshot. Use it to CHECK correctness and completeness (a written number, label, sample size
     or parameter the data contradict is a `correctness` row for the version that carries it; a
     claim the data prove and the text omits is the same check read in the other direction), and
@@ -4227,7 +4227,7 @@ orchestrator re-runs it (see "WHAT FAILS THE RUN").
 Layout (paths relative to the sandbox root):
   base/                  — the round's corpus: the submission documents (main text, cover letter,
                            supplementary, front matter) AND the evidence areas the corpus carries
-                           — `raw_data/` (data tables, figure/table sources, analysis snapshot)
+                           — `raw-data/` (data tables, figure/table sources, analysis snapshot)
                            and `code/` when present. READ-ONLY (hash-verified after your run).
   non_revised/           — the pristine original. READ-ONLY. Do not review or touch it.
   cold_start_review/          — YOUR OUTPUT DIRECTORY. All deliverables go here.
@@ -4243,7 +4243,7 @@ Layout (paths relative to the sandbox root):
 === THE METHOD: LOOK EVERYWHERE, DISPOSE EVERYTHING, VERIFY WHAT CAN BE VERIFIED ===
 
 1. SURVEY the corpus YOURSELF — every submission document (every section, every figure legend,
-   every front-matter block), the evidence areas (`raw_data/`, `code/`), the relations BETWEEN
+   every front-matter block), the evidence areas (`raw-data/`, `code/`), the relations BETWEEN
    them (numbers, names, dates, versions, pointers, cross-references), and the packaging itself.
    Candidate classes to run (extend them; ask "what else?" twice):
      * a claim, number, label or unit the corpus's OWN data or code does not support — check the
@@ -4318,7 +4318,7 @@ Layout (paths relative to the sandbox root):
     "category": <0-5>, "check": "<short class label, e.g. 'stale sidecar'>",
     "severity": "Fatal" | "Critical" | "Major" | "Minor",
     "evidence": "<verbatim quote, or a file:line reference>",
-    "explanation": "<what is wrong and the one-line fix route; `raw_data/` is read-only>",
+    "explanation": "<what is wrong and the one-line fix route; `raw-data/` is read-only>",
     "status": "resolvable" | "unresolvable",
     "verifier": { ... }}                            // OPTIONAL, as above
 
@@ -4782,7 +4782,7 @@ Inputs (paths relative to the sandbox root):
                            items live there instead of revised/MANUAL_STEPS.md
   revision_audit/DELETED_PARAGRAPHS.md   the seeded deletion audit (base -> revised); its last
                            column is YOUR disposition, editable in place
-  raw_data/, code/         the read-only sources the hierarchy names
+  raw-data/, code/         the read-only sources the hierarchy names
 
 WHAT TO AUDIT — one row per CONFIRMED defect in the revision:
   1. CORRECTION MISSING: a frozen/audited finding with no edit and no genuinely non-inferable
@@ -4793,7 +4793,7 @@ WHAT TO AUDIT — one row per CONFIRMED defect in the revision:
      that was not propagated to every occurrence after it was corrected.
   4. NON-INFERABLE MANUAL: a `manual-required`/`author-only` item whose correct form is actually
      determinable from the manuscript or its public record (the printed author list/affiliations,
-     raw_data, deposited tables, the reference list, a DOI resolver). A typo that
+     raw-data, deposited tables, the reference list, a DOI resolver). A typo that
      the revision refused to correct for that reason is a defect. An E-MAIL ADDRESS is NOT on
      this list: it is a contact fact, its domain is never inferable from an affiliation or a
      name, and a correction is valid only to an exact address the input corpus already
@@ -4879,7 +4879,7 @@ A pure-deletion row is the same shape with `"correct": ""`. An empty plan is `{"
 a valid, complete audit. Do NOT put a row in the plan that you have not confirmed; a false row makes
 the bounded repair write a new error.
 
-Write only under `revision_audit/`. Never touch `base/`, `revised/`, `guided_review/`, `audit/`, `raw_data/`
+Write only under `revision_audit/`. Never touch `base/`, `revised/`, `guided_review/`, `audit/`, `raw-data/`
 or `code/`.
 
 @@SELFCHECK@@
@@ -4953,7 +4953,7 @@ an orchestrated manuscript-revision pipeline. Your sandbox is:
   @@SANDBOX@@
 @@PRIOR_FAILURE@@
 Write inside this sandbox: `revised/` and your own `revised/REPAIR_LEDGER.*`; never touch `base/`,
-`guided_review/`, `audit/`, `revision_audit/`, `raw_data/` or `code/`.
+`guided_review/`, `audit/`, `revision_audit/`, `raw-data/` or `code/`.
 
 WHAT THIS STAGE IS. The revision auditor wrote `revision_audit/REPAIR_PLAN.json` with @@ROWS@@
 confirmed row(s). You apply that plan to `revised/` and produce the arm's revised version, final

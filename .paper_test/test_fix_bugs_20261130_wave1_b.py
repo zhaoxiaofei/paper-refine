@@ -208,22 +208,22 @@ def test_atomic_and_utils() -> None:
     check("the edit distance is banded", got and elapsed < 1.0, f"{elapsed:.3f}s")
     _ok, note = pp.caption_gate({"error": "RuntimeError: boom"})
     check("a failed caption scan is not clean", "not verified" in note)
-    root = scratch(); (root / "human_review_feedback").mkdir(); (root / "raw_data").mkdir()
+    root = scratch(); (root / "human_review_feedback").mkdir(); (root / "raw-data").mkdir()
     (root / "human_review_feedback" / "reviewer.csv").write_text("a,b\n1,2\n")
-    (root / "raw_data" / "measured.csv").write_text("a,b\n3,4\n")
+    (root / "raw-data" / "measured.csv").write_text("a,b\n3,4\n")
     tables = [rel for rel, _ in pp.data_table_texts([(root, "", None)])]
     check("review feedback is not a number producer",
-          "human_review_feedback/reviewer.csv" not in tables and "raw_data/measured.csv" in tables)
+          "human_review_feedback/reviewer.csv" not in tables and "raw-data/measured.csv" in tables)
     check("a failed format scan is not clean",
           pp.format_note({"error": "RuntimeError: boom"}).startswith("not verified"))
 
 
 def test_corpus() -> None:
     print("\n== corpus identity and evidence areas ==")
-    rows = [{"rule": "PKG-11", "document": "raw_data/b.tsv"}]
+    rows = [{"rule": "PKG-11", "document": "raw-data/b.tsv"}]
     check("PKG-11 is evidence-only", pp.mark_evidence_only_advisory(rows) == 1
           and rows[0].get("advisory") is True)
-    rows = [{"rule": "PKG-12", "document": "raw_data/t.tex", "advisory": True, "gap": True}]
+    rows = [{"rule": "PKG-12", "document": "raw-data/t.tex", "advisory": True, "gap": True}]
     check("an already-advisory evidence gap is counted",
           pp.mark_evidence_only_advisory(rows) == 1 and rows[0].get("evidence_only") is True)
     check("an unreadable SVG is omitted from the judge view",
@@ -267,16 +267,16 @@ def test_ledger_claims() -> None:
     # F017: a read-only evidence DOCX is carried byte-for-byte, never restyled.
     tmp = scratch()
     src = tmp / "pkg"
-    evidence = src / "raw_data" / "measure.docx"
+    evidence = src / "raw-data" / "measure.docx"
     _mini_docx(evidence)
     before = evidence.read_bytes()
     tpl = tmp / "template.docx"
     _mini_docx(tpl)
     dest = tmp / "out"
     rep = pp.rebuild_package_from_templates({"main": tpl}, src, dest)
-    copied = dest / "raw_data" / "measure.docx"
+    copied = dest / "raw-data" / "measure.docx"
     entry = next((f for f in rep.get("files") or []
-                  if f.get("file") == "raw_data/measure.docx"), {})
+                  if f.get("file") == "raw-data/measure.docx"), {})
     check("F017 an evidence DOCX is copied byte-for-byte",
           rep.get("ok") is True and copied.is_file() and copied.read_bytes() == before
           and entry.get("kind") == "copied"
@@ -353,8 +353,8 @@ def test_pools() -> None:
     rows = pp.scan_pooled_table_mismatches(root)
     check("a generic pooled table is checked",
           any(r.get("rule") == "PKG-15" and not r.get("gap") for r in rows), str(rows)[:200])
-    root = scratch(); (root / "raw_data").mkdir()
-    (root / "raw_data" / "editor_decision.txt").write_text(
+    root = scratch(); (root / "raw-data").mkdir()
+    (root / "raw-data" / "editor_decision.txt").write_text(
         "Title: Deep learning for ploidy inference in single cells\n"
         "Editorial Decision -A-24-2026\nThank you for your submission.\n")
     (root / "cover_letter.md").write_text(

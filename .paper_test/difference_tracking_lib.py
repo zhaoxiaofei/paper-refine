@@ -145,8 +145,8 @@ def build_source(root: Path) -> Path:
     write(src / "main.tex", TEX)
     write(src / "refs.bib", BIB)
     write(src / "notes.md", "notes\n")
-    make_docx(src / "raw_data" / "measurements.docx", ["raw measurement table"])
-    write(src / "raw_data" / "analysis.tex", "\\documentclass{article}\n"
+    make_docx(src / "raw-data" / "measurements.docx", ["raw measurement table"])
+    write(src / "raw-data" / "analysis.tex", "\\documentclass{article}\n"
                                              "\\begin{document}\nraw analysis\n"
                                              "\\end{document}\n")
     make_docx(src / "human_review_feedback" / "reviewer_report.docx", ["reviewer text"])
@@ -401,7 +401,7 @@ def test_tracking_pass_outputs():
     tracked_rels = [c["revised_rel"] for v in mf1["versions"] + mf2["versions"]
                     for c in v["comparisons"]]
     check("no EVIDENCE file is ever tracked",
-          not any(r.startswith(("raw_data/", "raw_data/", "human_review_feedback/",
+          not any(r.startswith(("raw-data/", "raw-data/", "human_review_feedback/",
                                 "llm_review_feedback/"))
                   for r in tracked_rels), str(tracked_rels))
     readme = (ctx.root / "tracking/README.md").read_text(encoding="utf-8")
@@ -854,12 +854,12 @@ def test_template_stage_tracking_is_sibling_first():
     source = tmp / "source"
     make_docx(source / "manuscript-a.docx", ["Title", "The old abstract.", "Methods."])
     tex = ("\\documentclass{article}\n\\begin{document}\n"
-           "\\input{part}\n\\input{raw_data/evidence_fragment}\n"
+           "\\input{part}\n\\input{raw-data/evidence_fragment}\n"
            "Hello world~\\cite{a}.\n"
            "\\bibliographystyle{plain}\n\\bibliography{refs}\n\\end{document}\n")
     write(source / "main.tex", tex)
     write(source / "part.tex", "A supplementary paragraph.\n")
-    write(source / "raw_data" / "evidence_fragment.tex", "An evidence fragment.\n")
+    write(source / "raw-data" / "evidence_fragment.tex", "An evidence fragment.\n")
     write(source / "refs.bib", BIB)
     root = tmp / "root"
     shutil.copytree(source, root / "non_revised")
@@ -1042,7 +1042,7 @@ def test_pdf_pass_is_persistent_and_nonfatal():
           "pdfs" not in nb.CORPUS_EXCLUDE_TOP
           and (ctx.root / "pdfs").is_dir())
     check("no EVIDENCE file is ever compiled or rendered",
-          not any(d["rel"].startswith(("raw_data/", "raw_data/", "human_review_feedback/",
+          not any(d["rel"].startswith(("raw-data/", "raw-data/", "human_review_feedback/",
                                        "llm_review_feedback/"))
                   for d in docs), str([d["rel"] for d in docs]))
 

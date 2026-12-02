@@ -351,12 +351,12 @@ def test_judge_discovery_shape() -> None:
 
 def test_visual_and_raw_gates() -> None:
     print("\n== F025/F029/F098/F103/F104 ==")
-    # F025: a fabricated EMPTY raw_data/ area is a failure, not a silent rmdir.
+    # F025: a fabricated EMPTY raw-data/ area is a failure, not a silent rmdir.
     root = scratch("fb1837_raw_")
     pristine = root / "non_revised"
     pristine.mkdir()
     cand = root / "cand"
-    (cand / "raw_data").mkdir(parents=True)
+    (cand / "raw-data").mkdir(parents=True)
 
     class RawCtx:
         pass
@@ -365,7 +365,7 @@ def test_visual_and_raw_gates() -> None:
     rctx.pristine = pristine
     warns: list = []
     info = pp.enforce_readonly_raw_data(rctx, cand, warns)
-    check("F025 a fabricated empty raw_data/ is reported",
+    check("F025 a fabricated empty raw-data/ is reported",
           bool(info.get("failures")) and bool(warns), (info, warns))
     # F098: a >1 KiB whitespace-only PDF is not a render.
     stub = root / "stub.pdf"
@@ -464,10 +464,10 @@ def test_state_and_attempts() -> None:
         check("F015 a symlinked cached render is refused, not raised", False, exc)
     # F020: a symlinked package table is not read.
     corpus = scratch("fb1837_cold_") / "corpus"
-    (corpus / "raw_data").mkdir(parents=True)
+    (corpus / "raw-data").mkdir(parents=True)
     secret = scratch("fb1837_secret_") / "secret.csv"
     secret.write_text("SECRET_HEADER\n1\n2\n", encoding="utf-8")
-    (corpus / "raw_data" / "x.csv").symlink_to(secret)
+    (corpus / "raw-data" / "x.csv").symlink_to(secret)
     rows = pp.cold_start_table_inventory(corpus)
     check("F020 a symlinked .csv is refused by the inventory",
           bool(rows) and "SECRET_HEADER" not in json.dumps(rows)

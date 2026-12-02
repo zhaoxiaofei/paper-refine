@@ -16,7 +16,7 @@ profile. Running it needs Python 3.9+ and no third-party packages.
 **At a glance**
 
 * **You give it** a pristine submission directory — the manuscript files, plus
-  (optionally) a `raw_data/` evidence area, a `human_review_feedback/` area
+  (optionally) a `raw-data/` evidence area, a `human_review_feedback/` area
   when you are revising against a real editor/reviewer decision, and/or an
   `llm_review_feedback/` area with a false-positive-filtered LLM review.
 * **It runs** one or more rounds of candidate versions — full rewrites, a
@@ -26,7 +26,7 @@ profile. Running it needs Python 3.9+ and no third-party packages.
 * **You get** `reports/DECISION_REPORT.md` (the ranked decision, the issue
   census, every reported-only signal) and `decision.json` (the same, machine
   readable, with an explicit certification verdict), each round's winner, and
-  `final_clean_version_<root name>/` with its sibling `final_clean_version.readme.md` (the
+  `final-clean-version_<root name>/` with its sibling `final-clean-version.readme.md` (the
   status document) — generated whenever a champion/pin exists, so the champion corpus can
   seed the next run's `--source`; when there is no champion the sibling readme records why
   the directory was not built.
@@ -117,9 +117,9 @@ python paper_pipeline.py run-decide --root ./paper_rounds
 #   ./paper_rounds/reports/DECISION_REPORT.md
 #   ./paper_rounds/reports/decision.json
 #   ./paper_rounds/round<r>_winner/          the champion of each round
-#   ./paper_rounds/final_clean_version_paper_rounds/   the champion, judged names preserved
-#   ./paper_rounds/final_clean_version_paper_rounds.zip  the same package, zipped beside it
-#   ./paper_rounds/final_clean_version.readme.md   its certification status
+#   ./paper_rounds/final-clean-version_paper_rounds/   the champion, judged names preserved
+#   ./paper_rounds/final-clean-version_paper_rounds.zip  the same package, zipped beside it
+#   ./paper_rounds/final-clean-version.readme.md   its certification status
 ```
 
 `status --root ./paper_rounds` prints what the root is configured to do at any
@@ -219,8 +219,8 @@ Everything lives under the root you passed to `setup`:
 | `reports/round<r>_judge_conflicts.md` (+ `.json`) | the round's cross-judge conflicts (opposite scores, a claim one judge files as `resolved` and another as `introduced`, different numbers for the same fact, clean-vs-findings check dispositions), each a REQUIRED MANUAL CHECK; the cumulative `reports/JUDGE_CONFLICTS_TODO.md` collects every round's open items |
 | `reports/round<r>_review_findings.csv` | the round's review findings (id, check, category, severity, location, evidence, explanation), one row each |
 | `round<r>_winner/` | the champion of each round (content-addressed: identical content is never re-run) |
-| `final_clean_version_<root name>/` | the champion corpus, byte-identical to the judged tree (names preserved) and ready as the next run's `--source`; built whenever a publishable champion corpus exists (a champion or pin on disk, a non-empty corpus, and — when the pin records a digest — a matching corpus digest), certified or not. Its bytes are the candidate digest's corpus (including `code/` and the evidence areas it carries); `journal_submission/` is a derived, narrower view and is not the pin. When there is no such corpus — no winner/pin, an empty corpus, or a digest that does not match the pin — nothing is published and `final_clean_version.readme.md` records the skip reason |
-| `final_clean_version.readme.md` | the package's status document (sibling of the directory): certification verdict, blockers/notes, champion + digests, the M19 LENGTH status against the relaxed caps (with the numbers), and the reuse hint |
+| `final-clean-version_<root name>/` | the champion corpus, byte-identical to the judged tree (names preserved) and ready as the next run's `--source`; built whenever a publishable champion corpus exists (a champion or pin on disk, a non-empty corpus, and — when the pin records a digest — a matching corpus digest), certified or not. Its bytes are the candidate digest's corpus (including `code/` and the evidence areas it carries); `journal_submission/` is a derived, narrower view and is not the pin. When there is no such corpus — no winner/pin, an empty corpus, or a digest that does not match the pin — nothing is published and `final-clean-version.readme.md` records the skip reason |
+| `final-clean-version.readme.md` | the package's status document (sibling of the directory): certification verdict, blockers/notes, champion + digests, the M19 LENGTH status against the relaxed caps (with the numbers), and the reuse hint |
 | `redlines/` | the pipeline's tracked-changes `.docx` per candidate and source pair (`from-base/`, `from-original/`, `from-setup-source/`) |
 | `tracking/` | one difference-tracking copy per baseline (`*.tracking-original.*`, `*.tracking-a1.*`, `*.tracking-w<k>.*`, `*.tracking-winner<r>.*`, or the matching `*.logging-*` fallback when a tool failed), mirrored from the version packages and published winners |
 | `pdfs/` | the compiled/converted PDFs per version (LaTeX via `latexmk`, DOCX via Word/MCP) -- persistent: `prune` never touches them |
@@ -256,8 +256,8 @@ the base's from this round's review) or to the arm's own marker. A `-` now means
 * `provisional: true` — only some rounds are complete; the champion is the last
   completed round's. `decide --require-complete` makes that an exit 4;
 * a `blockers` entry — the champion is **NOT certified**; `decide` exits 5.
-  `final_clean_version_<root name>/` is still generated (with the champion corpus), and its
-  sibling `final_clean_version.readme.md` says so in plain words — never treat
+  `final-clean-version_<root name>/` is still generated (with the champion corpus), and its
+  sibling `final-clean-version.readme.md` says so in plain words — never treat
   that package as a signed answer, and check the readme before reusing it.
 
 **Certified is not the same as submission-ready, and the status says both.**
@@ -291,7 +291,7 @@ session's evidence pack as the "Statements that contradict each other" table.
 Purely advisory rows are listed but never gate;
 `decide --require-ready` turns the blocking ones into exit-5 problems. The
 stage's own hand-off list is copied beside the published directory as
-`final_clean_version.manual_steps.md` (a SIBLING — anything inside the directory
+`final-clean-version.manual_steps.md` (a SIBLING — anything inside the directory
 would become manuscript content in the next run), so the author never has to read
 a path inside `runs/<id>/`. The same hand-off list carries a four-column
 **classified TODO table** (`TODO item ID | importance | author action |
@@ -304,7 +304,7 @@ action is one of:
 
 The orchestrator derives `MANUAL_TODO.csv` from that table in the package (four
 columns, same values) and publishes the sibling
-`final_clean_version.manual_todo.csv`. The sibling mirrors the SAME classified
+`final-clean-version.manual_todo.csv`. The sibling mirrors the SAME classified
 rows (one row per item, de-duplicated by finding id) and adds the two columns an
 author needs to triage: `severity` (the FROZEN finding's rung -- `fatal`,
 `critical`, `major` or `minor`, never the agent's re-rating) and `scope` (the
@@ -335,7 +335,7 @@ can ship.
 | --- | --- |
 | `setup --source DIR --root ROOT` | copy the pristine corpus read-only, record its hashes, write `pipeline_config.json` + `state.json` |
 | `run --root ROOT` / `run-decide` | run every stage (staged in dependency order) / run and then decide |
-| `decide --root ROOT` | re-derive every round, verify the pin chain, write the report + `decision.json`, build `final_clean_version_<root name>/` + its status readme |
+| `decide --root ROOT` | re-derive every round, verify the pin chain, write the report + `decision.json`, build `final-clean-version_<root name>/` + its status readme |
 | `status --root ROOT` | the root's config, integrity, ranking floor and dedup mode |
 | `trend --roots A B C` | cross-run chain: per-round medians, margins, censuses and certification |
 | `set-venue` / `set-journal` / `set-article-type` | change the rule set / target journal / content type |
@@ -344,7 +344,7 @@ can ship.
 | `set-revision-mode continue\|init\|transfer\|resubmit\|major\|minor\|llm` | switch the revision mode (`llm` is option 5) |
 | `set-champion-select judge\|revise\|integrate` | how a future round's champion is chosen: the panel (default), or the no-judge auto-promotion of the revised / integrated revised submission (PROVISIONAL; see the champion-selection section) |
 | `set-tiebreak-defect-floor N` / `set-dedup-mode off\|location` | calibration of the selection key |
-| `set-submit-code off\|on` | records the LEGACY preference; it does not change the filename-prefix submission. `code/` is revision content the stages revise and the judges evaluate, but it never ships (`journal_submission/` strips it like `raw_data/`) and the response letter may not cite it |
+| `set-submit-code off\|on` | records the LEGACY preference; it does not change the filename-prefix submission. `code/` is revision content the stages revise and the judges evaluate, but it never ships (`journal_submission/` strips it like `raw-data/`) and the response letter may not cite it |
 | `retry --run ID` / `retry --runs SELECTION` / `prune --keep-latest N` | reset one session, or the same subset `run --only` would drive / reclaim disk from old sandboxes |
 | `redline --root ROOT` / `track --root ROOT` | (re)write the tracked-changes `.docx` tree / the difference-tracking copies (`*.tracking-*`) plus the persistent PDF renders |
 | `--zotero off\|read\|edit\|apply` (`setup`; default `edit`) | the Zotero policy every stage prompt repeats: the stage tries the `zot` CLI first, then the Zotero MCP service, and the Zotero skill only as the fallback when both are unavailable; `off` = the run policy forbids all Zotero tooling and every stage prompt says so; the pipeline does NOT uninstall the operator's MCP registration or skill, so a machine that must be incapable of Zotero access should install with `install_dependencies.sh --no-zotero-mcp --no-external`, `read` = resolve citations read-only, `edit` = the revised copy may add/edit/delete citation fields (the library stays read-only), `apply` = as `edit` plus the one allowed library write through the `zot` CLI. Whichever mode is set, the code-side field-continuity gate fails a stage that drops, unlinks or malforms a live field |
@@ -478,21 +478,21 @@ report-writing failures have their own recovery and follow the same failure poli
   and the a1 base digest. Digests are still RECORDED (state.json, the pins, the
   fingerprints and every run's own `corpus_digest`), so a later invocation
   without the flag verifies the same chain; `status`, `decision.json`'s
-  `integrity`/`certification` blocks and `final_clean_version.readme.md` all say
+  `integrity`/`certification` blocks and `final-clean-version.readme.md` all say
   the checks were SKIPPED, and `certification.hash_checks` records `verified`
   or `skipped`. NOT skipped: the within-invocation freshness checks that decide
-  what an agent reads, and the `raw_data/`/review-feedback read-only
+  what an agent reads, and the `raw-data/`/review-feedback read-only
   enforcement (which restores a stage's write and reports it). The flag is for
   a big root you trust (or to get past a chain you intend to repair), not for a
   decision you mean to sign as verified.
 * The pipeline never edits the operator's `--source`; every copy it makes
   (`non_revised/`, `base/`, pins, winners) is digest-verified, and the
-  corpus's read-only `raw_data/` directory (see "The input and evidence areas") is
+  corpus's read-only `raw-data/` directory (see "The input and evidence areas") is
   restored from that pristine copy whenever a stage touches it.
-* That read-only contract is taken literally: `raw_data/`,
+* That read-only contract is taken literally: `raw-data/`,
   `human_review_feedback/` and `llm_review_feedback/` (and everything inside them) may be
   `chmod -R a-w`, so the pipeline never needs write permission there — `setup`,
-  publication of `final_clean_version_<root name>/`, pruning, retries and the
+  publication of `final-clean-version_<root name>/`, pruning, retries and the
   restore-from-pristine step all work on a read-only tree, and the modes the
   author set are preserved in every copy. The restore step is the only thing
   that writes there, and it puts the modes back exactly as it found them; the
@@ -550,7 +550,7 @@ then to established academic convention — and everything after it is the
 `continue` workflow). `--no-template-stage` opts `init` out of the conform
 stage. In the four journal modes the feedback file(s) are named with
 `--journal-feedback FILE` (repeatable) or auto-detected in the corpus by name — typically
-`raw_data/iScience_feedback_from_reviewers_and_editors.txt`.
+`raw-data/iScience_feedback_from_reviewers_and_editors.txt`.
 
 **`llm` (option 5)** revises against the false-positive-filtered
 `llm_review_feedback/` area ONLY (no journal decision letter, no response
@@ -594,7 +594,7 @@ How each mode runs:
   The primary source is the corpus's `human_review_feedback/` area (any file
   name, including non-English ones; a `response_to_reviewers` file there is
   previous-response CONTEXT, not a concern); an older shape — a
-  feedback-named file under `raw_data/` — is still detected. A child
+  feedback-named file under `raw-data/` — is still detected. A child
   `original_submission/` is never discovered as a letter: it is staged
   READ-ONLY and separately under `feedback/original_submission/`, and every
   journal stage may read it only as the reviewer-visible earlier manuscript.
@@ -647,7 +647,7 @@ How each mode runs:
   REPAIR` applies only confirmed defects to `response/` (never to the
   manuscript) before `journal_submission/` is assembled.
 * **The four journal modes** finish by assembling `<root>/journal_submission/`: the final
-  package minus `raw_data/` and the analysis-code area (`code/`; the legacy
+  package minus `raw-data/` and the analysis-code area (`code/`; the legacy
   `--submit-code on`/`set-submit-code on` value is recorded but the
   filename-prefix policy still strips it), minus
   every `README*.md`/`README*.txt` file (the author's own documentation, never
@@ -796,11 +796,11 @@ source package is never modified:
 
 ```bash
 python paper_pipeline.py conform --root ./paper_rounds                 # -> <root>/template_package/
-python paper_pipeline.py conform --root ./paper_rounds --source ./paper_rounds/final_clean_version_paper_rounds --dest ./submission_word
+python paper_pipeline.py conform --root ./paper_rounds --source ./paper_rounds/final-clean-version_paper_rounds --dest ./submission_word
 python paper_pipeline.py conform --root ./paper_rounds --source ./paper_rounds/runs/r1_w1/rewritten --force
 ```
 
-With no `--source` it rebuilds `<root>/final_clean_version_<root name>/`, else the last complete round's
+With no `--source` it rebuilds `<root>/final-clean-version_<root name>/`, else the last complete round's
 `round<r>_winner/`.
 
 **`conform --agent` — the LLM fills the journal's own templates.** With `--agent`
@@ -822,7 +822,7 @@ source paragraph the target venue's own structure has no place for -- `drop`; a 
 (≥ 5-word) output paragraph absent from the source must be declared as an `addition`. The
 document set the parity is measured over is the submission's own DOCX files: the corpus's
 evidence areas (`human_review_feedback/`, including the previous journal's
-`original_submission/`, `llm_review_feedback/` and `raw_data/`) are inputs whose file set a new journal's package need
+`original_submission/`, `llm_review_feedback/` and `raw-data/`) are inputs whose file set a new journal's package need
 not match, so they are never required to be re-housed. The former 95 % coverage floor, the 5-word
 source cutoff and the joined-text fallback are gone, because this package becomes the pipeline's
 `original`. None of the template's own guide sentences may survive (the template was *filled*,
@@ -1103,7 +1103,7 @@ removed; OFF by default — see "Content-edit policy" below),
 `set-cold-start-review off` flips an existing root), `--submit-code {off,on}`
 (a LEGACY recorded preference: OFF by default, and `on` no longer changes the
 submission -- `code/` is revision content the stages revise and the judges
-evaluate, but the filename-prefix policy strips it like `raw_data/` and the
+evaluate, but the filename-prefix policy strips it like `raw-data/` and the
 response letter may not cite it),
 `--placeholder-lookup {off,online}`
 (resolve searchable hand-off markers before the sessions run),
@@ -1190,8 +1190,8 @@ Each pipeline root contains a pristine copy of its source. A corpus can contain 
 | area | what it is | rule |
 |---|---|---|
 | `non_revised/` (in the root) | the pristine copy of `--source` | read-only after setup. Integrity verification on `run`/`decide` observes the `--skip-hash` setting (the operator's `--source` is never touched at all) |
-| `raw_data/` (inside each corpus) | the raw data — figure and table sources, data tables, the analysis snapshot the author's own scripts regenerate; an older corpus may also keep feedback here | read-only: a package CARRIES it, and the pipeline puts the untouched original's copy back after every package-producing stage; NOT submission content |
-| `human_review_feedback/` (inside each corpus) | the REAL editors'/reviewers' comments from the previous submission (decision letters, referee reports), plus any previous response-to-reviewers as context; its child `original_submission/`, when present, is the manuscript version those reviewers actually saw | read-only and NOT submission content like raw_data; the journal modes build the concern ledger and the response letter from it, and a judge may read it (under `evidence/human_review_feedback/` in its view) to score how well a version ADDRESSES the human-raised concerns; `original_submission/` is evidence for resolving a concern and checking whether the current `base/` already answers it — never the submission, a sweep surface or a source of text |
+| `raw-data/` (inside each corpus) | the raw data — figure and table sources, data tables, the analysis snapshot the author's own scripts regenerate; an older corpus may also keep feedback here | read-only: a package CARRIES it, and the pipeline puts the untouched original's copy back after every package-producing stage; NOT submission content |
+| `human_review_feedback/` (inside each corpus) | the REAL editors'/reviewers' comments from the previous submission (decision letters, referee reports), plus any previous response-to-reviewers as context; its child `original_submission/`, when present, is the manuscript version those reviewers actually saw | read-only and NOT submission content like raw-data; the journal modes build the concern ledger and the response letter from it, and a judge may read it (under `evidence/human_review_feedback/` in its view) to score how well a version ADDRESSES the human-raised concerns; `original_submission/` is evidence for resolving a concern and checking whether the current `base/` already answers it — never the submission, a sweep surface or a source of text |
 | `llm_review_feedback/` (inside each corpus, optional) | a machine-generated review of the previous submission whose false positives were filtered out upstream (any file types); every remaining finding is a real concern with the same standing as a human reviewer's point **only in the modes that admit the LLM stream** (`transfer`, `resubmit`, `llm`) | read-only and NOT submission content like the other evidence areas; those modes stage it under `feedback/llm/` and enumerate its findings into the concern ledger (origin kept in `source`/`author`; a row closed `not-applicable`/`disagree` needs the recorded rationale), and a judge may read it under `evidence/llm_review_feedback/` in its view to score how well a version ADDRESSES those findings. **Major/minor do not stage it** — a concern-scoped revision admits human reviewer demands only |
 
 The names are CANONICAL and strict: the pipeline has one name per input area,
@@ -1199,6 +1199,12 @@ and the removed legacy spellings (`non-revised/`, `raw_figs/`) are neither
 resolved nor migrated. `setup` refuses a `--source` that carries them, and
 every command refuses a root that does; rename the directory once, deliberately,
 and re-run. Nothing moves a directory behind the operator's back.
+
+The raw-data area's pre-rename spelling is the documented exception: `setup`
+migrates a source's `raw_data/` to `raw-data/` in the new root and repoints its
+textual references. A source carrying BOTH spellings is refused — the root must
+hold exactly one raw-data area. After setup, every command, check, prompt and
+skill uses `raw-data/` only; there is no read fallback.
 
 The evidence-area rule is enforced, not merely requested:
 
@@ -1229,7 +1235,7 @@ never enumerated by the review's written-surface sweeps (M1–M29), counted
 against a word limit (M18/M19), role-classified (M9) or quoted as the authors'
 prose, and the code-side caption/length/formatting/placeholder/number scans
 skip it — the same guard applies to a feedback/response document kept outside
-the areas, by name. `raw_data/` stays available as the producer tier of M30 and
+the areas, by name. `raw-data/` stays available as the producer tier of M30 and
 the fact-checking reference; the human feedback is what the concern
 reconciliation and the response letter are built from, and it is what lets a
 judge score whether a version answers the human-raised concerns (see the judge
@@ -1533,7 +1539,7 @@ scores, no defect census and no anti-regression comparison; the decision reads
 `provisional: true`, `certified: false`, carries the auto-promoted round in
 `certification.auto_promoted`, and its label is `AUTO-PROMOTED — PROVISIONAL
 (NOT JUDGED)`. The pin/winner chain still works (both are content-addressed and
-digest-verified), and `final_clean_version_<root name>/` is still published — but
+digest-verified), and `final-clean-version_<root name>/` is still published — but
 the package is a provisional hand-off, never a signed panel verdict.
 `--package-winner` still works once every configured round is complete; it says
 plainly that it is packaging an unjudged champion.
@@ -1585,13 +1591,13 @@ python paper_pipeline.py run --root ./paper_rounds
 python paper_pipeline.py run --root ./paper_rounds --no-tolerate-fail
 ```
 
-## Evidence is not submission text: `raw_data/` and the review-feedback areas
+## Evidence is not submission text: `raw-data/` and the review-feedback areas
 
 A submission directory may carry **read-only evidence areas** beside its
 manuscript files:
 
 * **`PAPER-REFINE-GUIDELINE.md`** — an optional manual-override file at the
-  TOP LEVEL of the source package (the parent of `raw_data/`, which `setup`
+  TOP LEVEL of the source package (the parent of `raw-data/`, which `setup`
   materializes as `non_revised/`). It holds one directive per line:
   `ignore: <target>` removes a target from the gated findings and
   `tolerate: <target>` keeps it reported but advisory, where a target is a
@@ -1605,15 +1611,15 @@ manuscript files:
   decision report. It is DATA: it never changes the ranking key, a pin, a digest
   or a read-only input, and an unknown directive is a recorded problem rather
   than a silent no-op.
-* **`raw_data/`** — factual evidence (measurements, tables, figures' source
+* **`raw-data/`** — factual evidence (measurements, tables, figures' source
   data, protocols, notes). The stages READ it to check facts; it is never
   treated as the manuscript, a cover letter or supplementary information. It is
   stripped from the derived `journal_submission/`, but the published package
-  `final_clean_version_<root name>/` is the judged corpus and DOES carry it.
+  `final-clean-version_<root name>/` is the judged corpus and DOES carry it.
 * **`human_review_feedback/`** — the REAL editors'/reviewers' comments (the
   decision letter, the reviewer reports, a previous response to reviewers). The
   four journal-feedback revision modes read it, and the blind judges may read the
-  evidence areas (`evidence/raw_data/…`, `evidence/human_review_feedback/…`)
+  evidence areas (`evidence/raw-data/…`, `evidence/human_review_feedback/…`)
   because correctness and "were the humans' concerns addressed" cannot be
   judged without them. It is never copied into the submission package either.
   When it carries a child `original_submission/`, that child is the manuscript
@@ -1641,7 +1647,7 @@ The analysis-code area **`code/`** is not submitted by default either, and is
 handled the same way on the submission surface: it is revision content — a
 stage may revise it, the judges evaluate it and M30 reads it as a producer, so
 a corpus, a pin and a published winner carry it — but the journal submission
-copy **strips it exactly like `raw_data/`**, `journal_submission.json` records
+copy **strips it exactly like `raw-data/`**, `journal_submission.json` records
 the actual `code_included`, and a to-be-submitted document may not refer into
 it: a response-to-reviewers letter whose `changes`/`new_data` cites a `code/`
 path fails its postcheck (`code/` is not a submission document — the fix is
@@ -1659,8 +1665,8 @@ submitted file, not just the
 letter: **a to-be-submitted file may point only at what the submission itself
 carries**, and a pointer to anything else is a `PKG-2` defect that the pipeline
 **removes** rather than ships. Both reference shapes are found — an
-area-prefixed path (`code/…`, `raw_data/…`) and a bare file NAME the package
-holds only outside the submission (a script under `code/`, the `raw_data/`
+area-prefixed path (`code/…`, `raw-data/…`) and a bare file NAME the package
+holds only outside the submission (a script under `code/`, the `raw-data/`
 archive, a `README*.md`), resolved against the package's own file list — and the
 unit of removal is the SENTENCE that carries the pointer, never a splice inside
 one (a heading line is never swallowed with it, and a sentence carrying a live
@@ -1672,7 +1678,7 @@ base/original — it never passed a stage — is repaired too); the pin and the
 winner keep the bytes they were hashed with. Every removed sentence is recorded
 VERBATIM in the run record (`runs/<id>/PKG2_<id>.json`), in
 `journal_submission.json` (`removed_dangling_references`), in
-`reports/decision.json` and in `final_clean_version.readme.md`, and whatever the
+`reports/decision.json` and in `final-clean-version.readme.md`, and whatever the
 mechanical layer may not touch stays a `PKG-2` row under
 `non_submitted_references`. Journal assembly publishes only after the
 reference check succeeds and the submitted paths resolve. On failure,
@@ -1748,12 +1754,12 @@ for an operator who wants every hand-off in the internal manual-steps report.
 
 ### What an evidence-area file may be referenced for (PKG-10)
 
-The operator's rule for these packages: **files in `raw_data/` (and its
+The operator's rule for these packages: **files in `raw-data/` (and its
 siblings) cannot be referenced by the main manuscript**, except:
 
 * **figures and tables** the submission itself carries -- a figure file whose
   bytes are embedded in a submitted document (the CopyNumBench main text embeds
-  `raw_data/Fig3_ploidy_balloons.png` byte for byte as `word/media/image3.png`),
+  `raw-data/Fig3_ploidy_balloons.png` byte for byte as `word/media/image3.png`),
   or a display table the parent `.tex` typesets; and
 * **files inputted to `.tex` files in the area's parent directory**, directly or
   through nested inputs -- `\input`, `\include`, `\includegraphics`,
@@ -1777,8 +1783,8 @@ A corpus file can stand in for data it does not contain. The operator's example:
 # declare one (package-relative path or glob; matched against the path and the
 # bare file name). Repeatable at setup; add/clear later with the set- command.
 python paper_pipeline.py setup --source ./submission --root ./paper_rounds \
-    --placeholder-file 'raw_data/**/ACT*hap*'
-python paper_pipeline.py set-placeholder-file --root ./paper_rounds 'raw_data/**/ACT*hap*'
+    --placeholder-file 'raw-data/**/ACT*hap*'
+python paper_pipeline.py set-placeholder-file --root ./paper_rounds 'raw-data/**/ACT*hap*'
 python paper_pipeline.py set-placeholder-file --root ./paper_rounds            # show
 ```
 
@@ -2070,7 +2076,7 @@ formatting used to be invisible to every stage. The pipeline now handles it:
   review contract requires an `M20` coverage row, like M18/M19.
 * `decide` re-scans the winner, reports it in `decision.json` /
   `DECISION_REPORT.md`, and `publish_final_clean` publishes the pin-identical
-  `final_clean_version_<root name>/` copy. Formatting and reference repairs run
+  `final-clean-version_<root name>/` copy. Formatting and reference repairs run
   in the producing stages, before the candidate is scored.
 * `decide --format-gate` promotes HIGH-severity findings (break-only
   paragraph/blank page, tracked changes, unreadable package) to decision
@@ -2537,7 +2543,7 @@ the two packages can never be mistaken for one another.
 Every checklist pass is finite, and one review pass is a sample of the defect space. A real run
 showed what slips through: the abstract, Results, Discussion, Fig. 2 legend and cover letter said
 the tool "gives the best overall balance" and that both haplotype references agree on the leading
-callers, while the paper's own Table S2 rank-biserial signs and donor-level medians in `raw_data/`
+callers, while the paper's own Table S2 rank-biserial signs and donor-level medians in `raw-data/`
 did not support it — and the reviewer's own discovery probes had read that very table and reported
 "no anomalies".
 
@@ -2554,7 +2560,7 @@ runs for that round. A specific run ID selects just that session.
   `cold_start_review/OBLIGATIONS.md`, what THIS submission promises: the `submit*` filename
   submission set, the display items the documents cite, the file names they write, and where each one
   resolves), which it is told are starting points, not a scope;
-* it surveys the submission documents, the evidence areas (`raw_data/`, `code/`), the relations
+* it surveys the submission documents, the evidence areas (`raw-data/`, `code/`), the relations
   between them and the packaging itself (the checklist's discovery discipline: expected-but-absent,
   present-but-unexpected, boundary, sibling asymmetry, claim/pointer mismatch, stale or unusable
   shipped sources, …) and disposes every candidate into a finding or a recorded clean row;
@@ -2774,7 +2780,7 @@ below is the exception, not the default, because it relaxes that postcheck.
 ### Repair in place instead of deferring (`--prefer-repair-over-manual`)
 
 ON by default since 3.11.8. A defect whose correct form follows from the
-package (the manuscript, `raw_data/`, the reference list, an author metadata
+package (the manuscript, `raw-data/`, the reference list, an author metadata
 field), from common knowledge, or from a public source is corrected with the
 minimal in-place substitution, and the rest of the sentence -- its numbers,
 units, citations and claims -- is kept intact. `manual-required` is reserved
@@ -2932,17 +2938,17 @@ The guided-review/audit/revise path now carries them explicitly:
 
 ## M30: the source hierarchy is a detection rule too
 
-The source hierarchy (`github code > data in raw_data/ > main figures >
+The source hierarchy (`github code > data in raw-data/ > main figures >
 supplementary figures > main tables > supplementary tables > main text >
 supplementary text`) was stated only as a **resolution** rule: it decides which
 side wins once two sources already disagree. Nothing enumerated the
 **detection** side, so a written number, sample size, parameter or label that
 the shipped code or raw data contradicted was found only when a human happened
 to compare them — even though every session's corpus already carries the
-producers (the analysis code under `code/`, the byte-identical `raw_data/`
+producers (the analysis code under `code/`, the byte-identical `raw-data/`
 snapshot, the figure/table sources), and the judge's blinded view carries them
-too — under the labeled `evidence/raw_data/` directory, with anonymized file
-names (e.g. `evidence/raw_data/f0001.py`, `evidence/raw_data/f0002.csv`) — as
+too — under the labeled `evidence/raw-data/` directory, with anonymized file
+names (e.g. `evidence/raw-data/f0001.py`, `evidence/raw-data/f0002.csv`) — as
 it also carries the human feedback under `evidence/human_review_feedback/`.
 When the corpus carries the pre-filtered LLM review, it travels the same way
 under `evidence/llm_review_feedback/`.
@@ -2951,7 +2957,7 @@ under `evidence/llm_review_feedback/`.
 review → audit → revise path (`sweeps.md` §M30):
 
 * the review enumerates, for every operational or quantified item on a
-  claim-bearing surface, the artifact that produced it (a `raw_data/` file, a
+  claim-bearing surface, the artifact that produced it (a `raw-data/` file, a
   code/config constant, the figure/table source), files one finding per
   incompatible instance with BOTH sides and the authoritative one per the
   hierarchy, and records `unable — the producer is not in the corpus` (an
@@ -2970,10 +2976,10 @@ review → audit → revise path (`sweeps.md` §M30):
   under the strict-artifact policy) and `work/M30_hierarchy_reconciliation.md`
   in the other layouts;
 * the auditor attacks the closures that used to hide the class ("the code is
-  out of scope", "`raw_data/` is read-only", "not in the written parts"); the
+  out of scope", "`raw-data/` is read-only", "not in the written parts"); the
   reviser resolves an M30 finding by **rule E12** — align the WRITTEN side with
   the authoritative producer, rule C owns a code fix (minimal edit + rerun
-  note, dependent numbers manual), and `raw_data/` is read-only so a fix that
+  note, dependent numbers manual), and `raw-data/` is read-only so a fix that
   lives inside it is a manual decision with the exact file/value;
 * the rewrite surfaces the conflict under `PROBLEMS SURFACED` and never edits
   the code; the integration resolves it under the same hierarchy; and the
@@ -3089,7 +3095,7 @@ need different treatment:
   the real address yet the reviser applied the guess. Every package-producing
   stage now runs a code-side gate: a NEW address must either already appear
   verbatim in the input corpus (another submission document,
-  `raw_data/`, the base's analysis code) or be verified by a row in the package's
+  `raw-data/`, the base's analysis code) or be verified by a row in the package's
   `work/EMAIL_VERIFICATION.json` recording the web-search query, the http(s)
   source URL, the checked date and a verbatim quote that contains the exact
   corrected address; otherwise the stage FAILS. A removed non-placeholder address
@@ -3165,8 +3171,8 @@ an offline environment where the pipeline's own identifier lookups all come
 back `skipped`: the package must still not ship the marker, so the alternative
 is to have the stage write the verified fact (or the verified negative with its
 search date) into the document. A gated residual blocks certification; the
-champion corpus is still built into `final_clean_version_<root name>/`, and
-`final_clean_version.readme.md` records the refusal — see the `certification`
+champion corpus is still built into `final-clean-version_<root name>/`, and
+`final-clean-version.readme.md` records the refusal — see the `certification`
 block above.
 
 ## The code-side evidence pack (identical numbers in every session)
@@ -3212,7 +3218,7 @@ artifact table, and requires the discovery pass to exist for every side. The
 panel's numbers stay auditable without the judge ever being handed an answer key.
 
 What a judge can see is the blinded submission content plus the designated
-evidence areas (`evidence/raw_data/`, `evidence/human_review_feedback/` and, when
+evidence areas (`evidence/raw-data/`, `evidence/human_review_feedback/` and, when
 present, `evidence/llm_review_feedback/`) that the judge prompt tells it how to
 use. The pristine comparator is not a judge input: the legacy `original/` view is
 removed from every sandbox. Every other channel is closed by construction:
@@ -4066,9 +4072,9 @@ prefix-sum files, and the fixed `direction_flips` rule),
 `test_anonymized_judging.py`, `test_zotero_integration.py`. See
 `.paper_test/README.md` for a table of the main suites (it is not an
 exhaustive index of every debug/fix-stage file beside it).
-`test_raw_data_readonly.py` covers the read-only `raw_data/` contract
+`test_raw_data_readonly.py` covers the read-only `raw-data/` contract
 (a `chmod -R a-w` corpus still sets up, runs, decides, retries and prunes,
-and never needs — or loses — a mode inside raw_data).
+and never needs — or loses — a mode inside raw-data).
 
 `test_venue_config.py` covers the venue/journal configuration itself: the
 shipped profiles, `set-venue`/`set-journal` persistence (config + `state.json`
@@ -4080,13 +4086,16 @@ compatibility for a root with no `venue`/`article_type` key.
 
 ## Backward-compatibility removals (2026-10-25)
 
-This tree deliberately keeps **no** compatibility aliases, with the single
-documented exception below. The breaking changes an older command line or root
-can hit:
+This tree deliberately keeps **no** compatibility aliases, with the documented
+exceptions below. The breaking changes an older command line or root can hit:
 
-* input areas have ONE canonical name each: `non_revised/` and `raw_data/`.
+* input areas have ONE canonical name each: `non_revised/` and `raw-data/`.
   `non-revised/` and `raw_figs/` are refused by `setup` and by every command
-  that loads a root — rename once, then re-run; there is no migration step.
+  that loads a root — rename once, then re-run; neither is migrated.
+  The OTHER exception is the raw-data area's pre-rename spelling: `setup`
+  renames a source's `raw_data/` to `raw-data/` in the new root (repointing
+  textual references; `--source` is untouched). After setup every command and
+  skill uses the canonical `raw-data/` only — there is no read fallback.
 * `--author-to-complete readme|document|off` is the only hand-off spelling. The
   `--with-author-to-complete-in-readme` / `--with-author-to-complete` /
   `--without-author-to-complete` aliases and the legacy `on` value are removed.

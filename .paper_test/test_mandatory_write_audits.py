@@ -57,10 +57,10 @@ class WriteAuditTests(unittest.TestCase):
 
     def test_read_only_artifact_subtree_does_not_block_the_next_audit(self):
         # Regression (2026-11-28, r1_a2_revise): the audit copies the artifact's
-        # modes, so a read-only evidence subtree (raw_data/, 0555) lands inside
+        # modes, so a read-only evidence subtree (raw-data/, 0555) lands inside
         # write_quality/. A second pass used a bare shutil.rmtree, died with
         # EACCES on it and left the tree half-deleted.
-        evidence = self.output / "raw_data"
+        evidence = self.output / "raw-data"
         evidence.mkdir()
         (evidence / "table.tsv").write_text("x\n")
         os.chmod(evidence / "table.tsv", 0o444)
@@ -252,8 +252,8 @@ class WriteAuditTests(unittest.TestCase):
     def test_guideline_conform_preserves_source_content_and_evidence(self):
         source = self.sb / "source"
         (source / "submit-manuscript.md").write_text("Original scientific claim.\n")
-        (source / "raw_data").mkdir()
-        (source / "raw_data" / "data.csv").write_text("n\n20\n")
+        (source / "raw-data").mkdir()
+        (source / "raw-data" / "data.csv").write_text("n\n20\n")
         out = self.sb / "out"
         import shutil
         shutil.copytree(source, out)
@@ -262,7 +262,7 @@ class WriteAuditTests(unittest.TestCase):
         (out / "submit-manuscript.md").write_text("Invented scientific claim.\n")
         self.assertFalse(pp.guideline_conform_postcheck(self.sb, source)["ok"])
         (out / "submit-manuscript.md").write_text("Original scientific claim.\n")
-        (out / "raw_data" / "data.csv").write_text("n\n99\n")
+        (out / "raw-data" / "data.csv").write_text("n\n99\n")
         self.assertFalse(pp.guideline_conform_postcheck(self.sb, source)["ok"])
 
     def test_non_writer_and_three_exceptions_do_not_start_audit_chain(self):

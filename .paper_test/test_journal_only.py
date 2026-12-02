@@ -56,7 +56,7 @@ def run_cli(*argv, timeout=900):
 
 def build_source(root: Path) -> Path:
     src = root / "src"
-    (src / "raw_data").mkdir(parents=True)
+    (src / "raw-data").mkdir(parents=True)
     (src / "human_review_feedback").mkdir(parents=True)
     (src / "submit-manuscript.txt").write_text(
         "Abstract\nWe used scRNA-seq to profile the cells.\n\n"

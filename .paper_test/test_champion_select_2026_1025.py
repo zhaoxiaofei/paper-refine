@@ -146,7 +146,7 @@ def test_revise_mode():
     check("the verdict says NOT JUDGED", "NOT JUDGED" in (cert.get("notes") or [""])[0]
           or any("auto-promoted" in str(n) for n in cert.get("notes") or []), str(cert.get("notes")))
     check("the clean version is still published",
-          (root / "final_clean_version_root").is_dir())
+          (root / "final-clean-version_root").is_dir())
 
 
 def test_integrate_mode():

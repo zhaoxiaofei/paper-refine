@@ -270,7 +270,7 @@ def test_conflict_numbers() -> None:
 
 
 def test_final_clean_reason() -> None:
-    print("\n== final_clean_version reason ==")
+    print("\n== final-clean-version reason ==")
     reason = pp.final_clean_reason(
         {"round": 2}, [{"round": 2, "mismatch": None}], 2, None, True, True,
         {"2": ["a judge sheet is missing"]}, ["round 2: a named gate blocker"])

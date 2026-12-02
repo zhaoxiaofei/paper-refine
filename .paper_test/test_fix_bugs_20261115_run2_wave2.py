@@ -142,12 +142,12 @@ def test_pkg2_and_decision():
     i2 = t2.index("README.md")
     check("F014 a locator in the reference's own clause still exempts it",
           pp._pkg2_external_locator(t2, i2, i2 + len("README.md")) is True)
-    pats = pp._pkg2_area_patterns(["raw_data", "code"])
+    pats = pp._pkg2_area_patterns(["raw-data", "code"])
     idx = ({"x"}, set(), {}, {}, ())
-    for ref in ("../raw_data/t.tsv", "./raw_data/t.tsv"):
+    for ref in ("../raw-data/t.tsv", "./raw-data/t.tsv"):
         spans = pp.pkg2_reference_spans(f"Use {ref} now.", pats, idx)
         check(f"F085 {ref} is a reference", bool(spans), str(spans))
-    for text in ("See the appendix % raw_data/t.tsv\n",
+    for text in ("See the appendix % raw-data/t.tsv\n",
                  "% We used code/run.py.\n"):
         check(f"F098 a path in a LaTeX comment is not a reference ({text[:14]!r})",
               pp.pkg2_reference_spans(text, pats, idx, tex=True) == [])
@@ -156,11 +156,11 @@ def test_pkg2_and_decision():
     s, e = tbl.index("code/run.py"), tbl.index("code/run.py") + 12
     new, removed, structural, held = pp._drop_reference_sentences_text(tbl, [(s, e)])
     check("F058 a Markdown table is not deleted wholesale", removed == [] and structural)
-    tex = ("\\caption{The counts are in\nraw_data/tables.tsv.}\n"
+    tex = ("\\caption{The counts are in\nraw-data/tables.tsv.}\n"
            "We then ran the model.\n")
-    s = tex.index("raw_data/tables.tsv")
+    s = tex.index("raw-data/tables.tsv")
     new, removed, structural, held = pp._drop_reference_sentences_text(
-        tex, [(s, s + len("raw_data/tables.tsv"))])
+        tex, [(s, s + len("raw-data/tables.tsv"))])
     check("F032 a multi-line command argument is not corrupted",
           removed == [] and new == tex)
     check("F024 a negated disposition does not reconcile the id",

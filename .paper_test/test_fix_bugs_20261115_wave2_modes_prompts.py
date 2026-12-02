@@ -474,13 +474,13 @@ def test_f102_plan_contract_matches_gate() -> None:
     (sb / "revised" / "manuscript.md").write_text("The value is 5.\n", encoding="utf-8")
     (sb / "revision_audit").mkdir()
     row = {"id": "RP-001", "file": "manuscript.md", "location": "Results p3",
-           "wrong": "value is 5", "correct": "value is 6", "basis": "raw_data/x.csv",
+           "wrong": "value is 5", "correct": "value is 6", "basis": "raw-data/x.csv",
            "edit": "replace 5 with 6"}
     plan = sb / "revision_audit" / "REPAIR_PLAN.json"
     plan.write_text(json.dumps({"rows": [row]}), encoding="utf-8")
     check("F102 a row without `evidence` invalidates the plan",
           pp._revision_plan_rows(sb) is None)
-    row["evidence"] = "raw_data/x.csv row 2: 6"
+    row["evidence"] = "raw-data/x.csv row 2: 6"
     plan.write_text(json.dumps({"rows": [row]}), encoding="utf-8")
     parsed = pp._revision_plan_rows(sb)
     check("F102 a row with all six fields is accepted",

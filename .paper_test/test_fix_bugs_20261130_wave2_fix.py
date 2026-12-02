@@ -71,8 +71,8 @@ def test_decision_report_keeps_notes() -> None:
     print("\n== F030: blockers no longer hide certification notes ==")
     dr = load("w2_dr", "paper_pipeline_parts/decision_report.py")
     common = dict(generated="now", root="/r", version="9", config_line="cfg",
-                  venue_lines=[], clean_readme_name="final_clean_version.readme.md",
-                  clean_dirname="final_clean_version_r",
+                  venue_lines=[], clean_readme_name="final-clean-version.readme.md",
+                  clean_dirname="final-clean-version_r",
                   integrity={"pristine_ok": True, "pristine_detail": "ok",
                              "pinned_errors": []},
                   pin_count=0, problems=[])

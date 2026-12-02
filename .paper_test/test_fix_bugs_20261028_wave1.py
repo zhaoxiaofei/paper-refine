@@ -150,7 +150,7 @@ def test_f06_f44() -> None:
               mod.is_non_manuscript("immune_response.md") is False)
         check(f"F44 {fname} treats <area>.disabled/ as inert evidence",
               mod.is_non_manuscript("llm_review_feedback.disabled/notes.md") is True
-              and mod.is_non_manuscript("raw_data.off/x.txt") is True)
+              and mod.is_non_manuscript("raw-data.off/x.txt") is True)
     check("F44 the pipeline agrees on the disabled area",
           pp.is_non_manuscript_rel("llm_review_feedback.disabled/notes.md") is True)
     check("F06 convert_corpus keeps a bare editor.md out of the feedback role",
@@ -196,10 +196,10 @@ def test_f08_f20_f42_f46() -> None:
     pkg = tmp / "pkg"
     pkg.mkdir()
     (pkg / "main.md").write_text("M", encoding="utf-8")
-    os.symlink(outside, pkg / "raw_data")
+    os.symlink(outside, pkg / "raw-data")
     seen = [p.relative_to(pkg).as_posix()
             for p in pp._iter_tree_files(pkg, follow_dir_links=True)]
-    check("F08 a planted raw_data link to an arbitrary directory is not followed",
+    check("F08 a planted raw-data link to an arbitrary directory is not followed",
           seen == ["main.md"], seen)
 
     # The walker is not handed the owning root, so it can only test the target
@@ -207,47 +207,47 @@ def test_f08_f20_f42_f46() -> None:
     # is is_canonical_evidence_link, which copy_into/ensure_pristine_input use
     # because they DO receive the owning root: an outside tree with the same
     # shape must fail it.
-    shaped = tmp / "outside_store" / "non_revised" / "raw_data"
+    shaped = tmp / "outside_store" / "non_revised" / "raw-data"
     shaped.mkdir(parents=True)
     (shaped / "secret.txt").write_text("SECRET", encoding="utf-8")
     shaped_pkg = tmp / "pkg_shaped"
     shaped_pkg.mkdir()
     (shaped_pkg / "main.md").write_text("M", encoding="utf-8")
-    os.symlink(shaped, shaped_pkg / "raw_data")
+    os.symlink(shaped, shaped_pkg / "raw-data")
     check("F08 the owner-root proof refuses an outside tree with the canonical shape",
-          pp.is_canonical_evidence_link(shaped_pkg / "raw_data",
+          pp.is_canonical_evidence_link(shaped_pkg / "raw-data",
                                         tmp / "not_the_owner") is False)
     shaped_dst = tmp / "shaped_copy"
     shaped_dst.mkdir()
     pp.copy_into(shaped_pkg, shaped_dst, root=tmp / "not_the_owner")
     check("F08 copy_into refuses an outside tree with the canonical shape",
-          not (shaped_dst / "raw_data" / "secret.txt").exists()
+          not (shaped_dst / "raw-data" / "secret.txt").exists()
           and (shaped_dst / "main.md").exists())
 
     # ...while the REAL layout (package under the run root that owns the
-    # canonical store) is still followed: <runroot>/<sandbox>/raw_data ->
-    # <runroot>/non_revised/raw_data.
+    # canonical store) is still followed: <runroot>/<sandbox>/raw-data ->
+    # <runroot>/non_revised/raw-data.
     real_root = tmp / "real_runroot"
-    (real_root / "non_revised" / "raw_data").mkdir(parents=True)
-    (real_root / "non_revised" / "raw_data" / "real.txt").write_text("R", encoding="utf-8")
+    (real_root / "non_revised" / "raw-data").mkdir(parents=True)
+    (real_root / "non_revised" / "raw-data" / "real.txt").write_text("R", encoding="utf-8")
     real_pkg = real_root / "sandbox" / "revised"
     real_pkg.mkdir(parents=True)
-    os.symlink(real_root / "non_revised" / "raw_data", real_pkg / "raw_data")
+    os.symlink(real_root / "non_revised" / "raw-data", real_pkg / "raw-data")
     seen = [p.relative_to(real_pkg).as_posix()
             for p in pp._iter_tree_files(real_pkg, follow_dir_links=True)]
     check("F08 the owning root's canonical <root>/non_revised/<area> link is followed",
-          seen == ["raw_data/real.txt"], seen)
+          seen == ["raw-data/real.txt"], seen)
 
     runroot = tmp / "runroot"
-    (runroot / "non_revised" / "raw_data").mkdir(parents=True)
-    (runroot / "non_revised" / "raw_data" / "d.txt").write_text("D", encoding="utf-8")
+    (runroot / "non_revised" / "raw-data").mkdir(parents=True)
+    (runroot / "non_revised" / "raw-data" / "d.txt").write_text("D", encoding="utf-8")
     sb = tmp / "sb"
     (sb / "non_revised").mkdir(parents=True)
-    os.symlink(runroot / "non_revised" / "raw_data", sb / "non_revised" / "raw_data")
+    os.symlink(runroot / "non_revised" / "raw-data", sb / "non_revised" / "raw-data")
     seen = [p.relative_to(sb / "non_revised").as_posix()
             for p in pp._iter_tree_files(sb / "non_revised", follow_dir_links=True)]
     check("F08 a link to the canonical-shaped <root>/non_revised/<area> store is followed",
-          seen == ["raw_data/d.txt"], seen)
+          seen == ["raw-data/d.txt"], seen)
 
     docs = tmp / "docs"
     docs.mkdir()
@@ -536,8 +536,8 @@ def test_f29_f33_f37_f38() -> None:
 
     check("F33 <area>.disabled is inert for the formatter too",
           pf.is_evidence_part("llm_review_feedback.disabled") is True
-          and pf.is_evidence_part("raw_data.off") is True
-          and pf.is_evidence_part("raw_data") is True
+          and pf.is_evidence_part("raw-data.off") is True
+          and pf.is_evidence_part("raw-data") is True
           and pf.is_evidence_part("main text") is False)
 
     errs = _review_errors(scratch("paper_f37_"), all_out={"M1", "M2", "M3"})

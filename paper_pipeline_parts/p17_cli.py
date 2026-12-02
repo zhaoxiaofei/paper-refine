@@ -191,10 +191,10 @@ USAGE_EXAMPLES = """usage:
           selection runs only the selection and does NOT start the decide
           phase; `--only all` is a plain run): the `run` phase
           holds the root lock and finishes first, then `decide` recomputes the
-          decision and publishes <root>/final_clean_version_<root name>/ -- the
+          decision and publishes <root>/final-clean-version_<root name>/ -- the
           champion corpus byte-for-byte (no scratch, no auxiliaries, no
           self-written reports), ready to seed the NEXT pipeline run with
-          `paper_pipeline.py setup --source <root>/final_clean_version_<root name>`.
+          `paper_pipeline.py setup --source <root>/final-clean-version_<root name>`.
   status  --root <dir> [--skip-hash]
           integrity, per-round progress and the per-run table.
           It also prints the venue, the journal and the resolved length limits.
@@ -252,11 +252,11 @@ USAGE_EXAMPLES = """usage:
           [--require-clean-captions] [--skip-hash]
           recompute every completed round in code, verify the pinned chain,
           write reports/DECISION_REPORT.md + decision.json + raw_scores.csv,
-          and publish <root>/final_clean_version_<root name>/ (the champion
+          and publish <root>/final-clean-version_<root name>/ (the champion
           corpus without process scratch, auxiliaries or self-written reports)
           so a new pipeline can be seeded directly from it. The clean copy is
           ALWAYS written (2026-10-01), certified or not; the verdict and its
-          blockers travel in the sibling final_clean_version.readme.md, so an
+          blockers travel in the sibling final-clean-version.readme.md, so an
           uncertified copy is never silent. Only a corpus that cannot be built
           at all is skipped, with the reason.
           The round-R champion is the final answer; each round's winner is also
@@ -408,9 +408,9 @@ integrity verification and --skip-hash:
   WITHOUT the flag verifies the same chain, and the reports say the checks were
   SKIPPED: `status` prints "not verified (--skip-hash)", decision.json carries
   integrity.hash_checks + certification.hash_checks ("verified" | "skipped")
-  with a note, and final_clean_version.readme.md carries it too. NOT skipped:
+  with a note, and final-clean-version.readme.md carries it too. NOT skipped:
   the within-invocation freshness checks that decide what an agent READS, and
-  the raw_data/ + human_review_feedback/ read-only enforcement.
+  the raw-data/ + human_review_feedback/ read-only enforcement.
 
 model/harness selection:
   --agent-harness dsh|gpt-codex|claude-code and --agent-model
@@ -658,7 +658,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "corpus_digest), a later invocation without the flag verifies the "
                              "same chain, and every report says the checks were SKIPPED. NOT "
                              "skipped: the within-invocation freshness checks that decide what "
-                             "an agent reads, and the raw_data/human_review_feedback read-only "
+                             "an agent reads, and the raw-data/human_review_feedback read-only "
                              "enforcement")
 
     ps = sub.add_parser("setup", parents=[common], help="initialize the pipeline root")
@@ -793,7 +793,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="the decision letter / reviewer report file the revision modes read "
                          "(repeatable; a path relative to --root is resolved against it). "
                          "Without this flag the feedback is auto-detected in --source, "
-                         "typically under raw_data/")
+                         "typically under raw-data/")
     ps.add_argument("--journal-feedback-from", default=None, metavar="JOURNAL",
                     help="the journal the feedback came from (free text, e.g. \"iScience\"); "
                          "the response letter names it. The TARGET journal is still --journal")
@@ -802,7 +802,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="LEGACY recorded preference (default: off). The area is revision "
                          "content either way -- a stage may revise it and the judges evaluate "
                          "it -- but the filename-prefix submission policy always strips `code/` "
-                         "like `raw_data/` and a to-be-submitted file (the response letter in "
+                         "like `raw-data/` and a to-be-submitted file (the response letter in "
                          "particular) may not refer into it; `on` no longer changes the copy")
     ps.add_argument("--author-to-complete", dest="author_to_complete",
                     choices=list(AUTHOR_TO_COMPLETE_MODES),
@@ -1012,7 +1012,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="run an INDEPENDENT COLD-START REVIEW session in parallel with every full-scope "
                          "round's review: a cold-context INDEPENDENT discovery pass that is "
                          "given ONLY the corpus (the submission documents and the evidence "
-                         "areas, raw_data/ and code/ included) -- never a finding list. It is "
+                         "areas, raw-data/ and code/ included) -- never a finding list. It is "
                          "GENERIC on purpose: any defect class may be filed, in the standard "
                          "categories and severities, and wherever a defect can be shown by a "
                          "computation the finding declares a small re-runnable script and the "
@@ -1400,7 +1400,7 @@ def build_parser() -> argparse.ArgumentParser:
                               "census). Read-only: no root is modified, no lock is taken")
     ptr.add_argument("--roots", nargs="+", default=None, metavar="ROOT",
                      help="the roots to report; the ORDER is inferred from each root's recorded "
-                          "`source` (the chain of final_clean_version inputs) when it can be, "
+                          "`source` (the chain of final-clean-version inputs) when it can be, "
                           "otherwise the order given here is kept. Default: --root alone")
     ptr.add_argument("--out", default=None, metavar="FILE",
                      help="also write the markdown report to FILE")
@@ -1485,7 +1485,7 @@ def build_parser() -> argparse.ArgumentParser:
     pd = sub.add_parser("decide",
                         parents=[common, decide_opts, conflict_opts, defect_audit_opts],
                         help="recompute rounds, verify pins, write the decision report and "
-                             "publish <root>/final_clean_version_<root name>/")
+                             "publish <root>/final-clean-version_<root name>/")
     pd.add_argument("--champion-select", choices=list(CHAMPION_SELECT_MODES),
                     default=None, metavar="MODE", help=CHAMPION_SELECT_HELP)
     pd.set_defaults(func=cmd_decide)
@@ -1562,7 +1562,7 @@ def build_parser() -> argparse.ArgumentParser:
                               "`submit`, so the analysis-code area (`code/`) is NEVER part of "
                               "the submission -- it is revision content the stages revise and "
                               "the judges evaluate, but it is stripped from "
-                              "journal_submission/ like raw_data/ and a response letter may "
+                              "journal_submission/ like raw-data/ and a response letter may "
                               "not cite it; on and off are validated and recorded, and "
                               "neither changes that rule")
     psc.add_argument("mode", nargs="?", default=None, choices=list(SUBMIT_CODE_MODES),
@@ -1768,7 +1768,7 @@ def build_parser() -> argparse.ArgumentParser:
                               "--agent the same job is done by the code-side pass")
     pat.add_argument("--source", default=None, metavar="DIR",
                      help="the package to rebuild (default: "
-                          "<root>/final_clean_version_<root name>/, else "
+                          "<root>/final-clean-version_<root name>/, else "
                           "the last complete round's round<r>_winner/)")
     pat.add_argument("--dest", default=None, metavar="DIR",
                      help=f"destination package directory (default: "
@@ -2079,7 +2079,7 @@ def trend_order(roots: list) -> list:
     """Order roots into the chain each one's recorded `source` implies.
 
     A root whose `config.source` lies inside another root's tree consumed that
-    root (usually its final_clean_version), so it comes AFTER it. Roots that
+    root (usually its final-clean-version), so it comes AFTER it. Roots that
     cannot be linked keep the order they were given; a cycle is also kept in the
     given order rather than guessed at. A repeated root is listed once.
     """

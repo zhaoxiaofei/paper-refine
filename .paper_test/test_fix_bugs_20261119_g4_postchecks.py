@@ -190,33 +190,33 @@ def test_f048_non_vocabulary_final_status() -> None:
 
 # ---------------------------------------------------------------- F063
 def test_f063_absent_pristine_raw_data() -> None:
-    print("\n== F063: a package cannot create raw_data/ when the pristine has none ==")
+    print("\n== F063: a package cannot create raw-data/ when the pristine has none ==")
     root = scratch("g4_f063_") / "root"
     pristine = root / "non_revised"
     pristine.mkdir(parents=True)
     cand = root / "sandbox"
-    (cand / "raw_data").mkdir(parents=True)
-    (cand / "raw_data" / "fabricated.csv").write_text("fake", encoding="utf-8")
+    (cand / "raw-data").mkdir(parents=True)
+    (cand / "raw-data" / "fabricated.csv").write_text("fake", encoding="utf-8")
     outside = root / "outside.txt"
     outside.write_text("outside", encoding="utf-8")
-    (cand / "raw_data" / "link.tsv").symlink_to(outside)
+    (cand / "raw-data" / "link.tsv").symlink_to(outside)
     warns = []
     ctx = pp.Ctx(root)
     ctx.pristine = pristine
     info = pp.enforce_readonly_raw_data(ctx, cand, warns)
     check("F063 the fabricated files are dropped",
-          "raw_data/fabricated.csv" in (info.get("dropped") or [])
-          and "raw_data/link.tsv" in (info.get("dropped") or []), str(info))
+          "raw-data/fabricated.csv" in (info.get("dropped") or [])
+          and "raw-data/link.tsv" in (info.get("dropped") or []), str(info))
     check("F063 the fabricated area is gone",
-          not (cand / "raw_data" / "fabricated.csv").exists()
-          and not (cand / "raw_data" / "link.tsv").is_symlink(), str(info))
+          not (cand / "raw-data" / "fabricated.csv").exists()
+          and not (cand / "raw-data" / "link.tsv").is_symlink(), str(info))
     check("F063 the fabrication fails the attempt",
           bool(info.get("failures")), str(info.get("failures")))
     check("F063 the fabrication is warned about", bool(warns), str(warns))
 
     cand2 = root / "sandbox2"
-    (cand2 / "raw_data").mkdir(parents=True)
-    (cand2 / "raw_data" / "fake.txt").write_text("fake", encoding="utf-8")
+    (cand2 / "raw-data").mkdir(parents=True)
+    (cand2 / "raw-data" / "fake.txt").write_text("fake", encoding="utf-8")
     vinfo = pp.verify_readonly_raw_data(ctx, cand2, [])
     check("F063 verify turns the fabrication into the error channel",
           bool(vinfo.get("readonly_failures")), str(vinfo.get("readonly_failures")))
@@ -224,7 +224,7 @@ def test_f063_absent_pristine_raw_data() -> None:
     clean = root / "sandbox3"
     clean.mkdir()
     info3 = pp.enforce_readonly_raw_data(ctx, clean, [])
-    check("F063 a package with no raw_data/ is still a clean no-op",
+    check("F063 a package with no raw-data/ is still a clean no-op",
           info3.get("present") is False and info3.get("failures") == []
           and info3.get("dropped") == [], str(info3))
 

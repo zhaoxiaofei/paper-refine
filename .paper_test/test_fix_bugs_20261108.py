@@ -97,7 +97,7 @@ def test_cold_start_coverage_counts() -> None:
     errs, _warns, _fs = pp._cold_start_contract_problems(sb)
     check("F02 matching checked totals are accepted", errs == [], errs)
 
-    # One finding can belong to two examined areas (abstract vs raw_data/), so
+    # One finding can belong to two examined areas (abstract vs raw-data/), so
     # an over-count is not a contradiction; counting it nowhere is.
     sb = _cold_start_sandbox({"checked": [{"area": "A", "examined": 10, "findings": 1},
                                           {"area": "B", "examined": 4, "findings": 1}],

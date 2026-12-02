@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only evidence areas are SYMLINKED into sandboxes, not copied.
 
-raw_data/ and human_review_feedback/ are inputs: nothing may write them and
+raw-data/ and human_review_feedback/ are inputs: nothing may write them and
 every stage sandbox needs them, so each sandbox's `non_revised/` carries
 RELATIVE symlinks to the root's canonical copy (`<root>/non_revised/<area>`),
 which is chmod-protected read-only. That removes gigabytes of duplication
@@ -49,9 +49,9 @@ def check(name, cond, detail=""):
 
 def make_source(tmp: Path) -> Path:
     src = tmp / "source"
-    (src / "raw_data").mkdir(parents=True)
-    (src / "raw_data" / "table.csv").write_text("a,b\n1,2\n", encoding="utf-8")
-    (src / "raw_data" / "readme.txt").write_text("evidence\n", encoding="utf-8")
+    (src / "raw-data").mkdir(parents=True)
+    (src / "raw-data" / "table.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (src / "raw-data" / "readme.txt").write_text("evidence\n", encoding="utf-8")
     (src / "human_review_feedback").mkdir()
     (src / "human_review_feedback" / "reviewer1.txt").write_text(
         "reviewer comment\n", encoding="utf-8")
@@ -77,8 +77,8 @@ def setup_root(tmp: Path) -> tuple:
 def test_linked_sandbox_input(tmp: Path, root: Path, ctx):
     print()
     print("== the sandbox input links the canonical evidence areas ==")
-    canon = ctx.pristine / "raw_data"
-    check("the root keeps ONE canonical copy of raw_data",
+    canon = ctx.pristine / "raw-data"
+    check("the root keeps ONE canonical copy of raw-data",
           canon.is_dir() and not canon.is_symlink(), str(canon))
     if not IS_ROOT:
         modes = [stat.S_IMODE(p.stat().st_mode) for p in [canon, *canon.iterdir()]]
@@ -88,32 +88,32 @@ def test_linked_sandbox_input(tmp: Path, root: Path, ctx):
     info = nb.ensure_pristine_input(ctx, dst)
     check("evidence areas become RELATIVE symlinks to the canonical copy",
           info["rebuilt"] is True
-          and (dst / "raw_data").is_symlink()
-          and not os.path.isabs(os.readlink(dst / "raw_data"))
-          and (dst / "raw_data").resolve() == canon.resolve()
+          and (dst / "raw-data").is_symlink()
+          and not os.path.isabs(os.readlink(dst / "raw-data"))
+          and (dst / "raw-data").resolve() == canon.resolve()
           and (dst / "human_review_feedback").is_symlink(),
           str(info))
     check("the manuscript part is a REAL copy (stages may copy/edit it)",
           (dst / "manuscript.md").is_file() and not (dst / "manuscript.md").is_symlink())
     check("the evidence is readable through the link",
-          (dst / "raw_data" / "table.csv").read_text(encoding="utf-8") == "a,b\n1,2\n"
+          (dst / "raw-data" / "table.csv").read_text(encoding="utf-8") == "a,b\n1,2\n"
           and (dst / "human_review_feedback" / "reviewer1.txt").is_file())
     check("no disk duplication (same inode through the link)",
-          (dst / "raw_data" / "table.csv").stat().st_ino
+          (dst / "raw-data" / "table.csv").stat().st_ino
           == (canon / "table.csv").stat().st_ino)
     again = nb.ensure_pristine_input(ctx, dst)
     check("ensure_pristine_input is idempotent (no rebuild when intact)",
           again["rebuilt"] is False, str(again))
     if not IS_ROOT:
         try:
-            (dst / "raw_data" / "table.csv").write_text("hacked\n", encoding="utf-8")
+            (dst / "raw-data" / "table.csv").write_text("hacked\n", encoding="utf-8")
             blocked = False
         except OSError:
             blocked = True
         check("a write through the link is BLOCKED (canonical store protected)",
               blocked and (canon / "table.csv").read_text(encoding="utf-8") == "a,b\n1,2\n")
     check("input manifests FOLLOW the links (evidence is part of the identity)",
-          "raw_data/table.csv" in (nb.hash_manifest(dst, follow_dir_links=True).get("files") or {})
+          "raw-data/table.csv" in (nb.hash_manifest(dst, follow_dir_links=True).get("files") or {})
           and "human_review_feedback/reviewer1.txt"
           in (nb.hash_manifest(dst, follow_dir_links=True).get("files") or {}))
 
@@ -129,11 +129,11 @@ def test_fallback_without_symlinks(tmp: Path, ctx):
     finally:
         nb.os.symlink = real_symlink
     check("the areas are copied and the fallback is reported",
-          info["linked"] == [] and sorted(info["copied"]) == ["human_review_feedback", "raw_data"]
-          and info["fallback_reason"] and (dst / "raw_data").is_dir()
-          and not (dst / "raw_data").is_symlink(), str(info))
+          info["linked"] == [] and sorted(info["copied"]) == ["human_review_feedback", "raw-data"]
+          and info["fallback_reason"] and (dst / "raw-data").is_dir()
+          and not (dst / "raw-data").is_symlink(), str(info))
     check("the copied evidence is readable and complete",
-          (dst / "raw_data" / "table.csv").read_text(encoding="utf-8") == "a,b\n1,2\n")
+          (dst / "raw-data" / "table.csv").read_text(encoding="utf-8") == "a,b\n1,2\n")
 
 
 def test_tamper_detection_and_enforcement(tmp: Path, root: Path, ctx):
@@ -142,8 +142,8 @@ def test_tamper_detection_and_enforcement(tmp: Path, root: Path, ctx):
     # A COPY-mode sandbox: the manifest follows links, and a modified copy is
     # reported by input_mismatches exactly as before.
     sb = root / "runs" / "tampered_fixture"
-    (sb / "non_revised" / "raw_data").mkdir(parents=True)
-    shutil.copy2(ctx.pristine / "raw_data" / "table.csv", sb / "non_revised" / "raw_data")
+    (sb / "non_revised" / "raw-data").mkdir(parents=True)
+    shutil.copy2(ctx.pristine / "raw-data" / "table.csv", sb / "non_revised" / "raw-data")
     (sb / "non_revised" / "human_review_feedback").mkdir()
     shutil.copy2(ctx.pristine / "human_review_feedback" / "reviewer1.txt",
                  sb / "non_revised" / "human_review_feedback")
@@ -152,7 +152,7 @@ def test_tamper_detection_and_enforcement(tmp: Path, root: Path, ctx):
                                                                follow_dir_links=True)}}
     check("an intact input reports no mismatch", nb.input_mismatches(ctx, rec) == [],
           str(nb.input_mismatches(ctx, rec)))
-    p = sb / "non_revised" / "raw_data" / "table.csv"
+    p = sb / "non_revised" / "raw-data" / "table.csv"
     p.chmod(0o600)
     p.write_text("changed\n", encoding="utf-8")
     check("a modified input is reported", bool(nb.input_mismatches(ctx, rec)))
@@ -167,12 +167,12 @@ def test_tamper_detection_and_enforcement(tmp: Path, root: Path, ctx):
     # it and never write through it.
     pkg = tmp / "pkg"
     pkg.mkdir()
-    os.symlink(os.path.relpath(ctx.pristine / "raw_data", pkg), pkg / "raw_data")
+    os.symlink(os.path.relpath(ctx.pristine / "raw-data", pkg), pkg / "raw-data")
     warns = []
     info = nb.enforce_readonly_raw_data(ctx, pkg, warns)
     check("enforce_readonly_raw_data accepts the canonical link without writing",
-          info.get("linked") is True and (pkg / "raw_data").is_symlink()
-          and (ctx.pristine / "raw_data" / "table.csv").read_text(encoding="utf-8")
+          info.get("linked") is True and (pkg / "raw-data").is_symlink()
+          and (ctx.pristine / "raw-data" / "table.csv").read_text(encoding="utf-8")
           == "a,b\n1,2\n", str(info))
     # A corpus walk (judge views, manifests) must see through the link.
     files = dict(nb.corpus_dir_view_files(pkg))
@@ -182,20 +182,20 @@ def test_tamper_detection_and_enforcement(tmp: Path, root: Path, ctx):
     # that carries the link onward must produce the SAME digest whether it is
     # recorded from the package or recomputed from the materialized pin -- the
     # regression: manifest_for_sources() used rglob, so the recorded digest
-    # omitted raw_data/ and pin_champion() died on "internal inconsistency".
+    # omitted raw-data/ and pin_champion() died on "internal inconsistency".
     recorded = nb.manifest_digest(nb.manifest_for_sources([(pkg, "", ())]))
     recorded_files = nb.manifest_for_sources([(pkg, "", ())]).get("files") or {}
     check("the corpus identity manifest follows the linked evidence area",
-          recorded_files.get("raw_data/table.csv") is not None, str(sorted(recorded_files)))
+          recorded_files.get("raw-data/table.csv") is not None, str(sorted(recorded_files)))
     check("the revision token counts the linked evidence area",
           nb.revision_token_for_dir(pkg)["files"] == 2,
           str(nb.revision_token_for_dir(pkg)))
     cand_sb = tmp / "cand_sb"
     (cand_sb / "revised").mkdir(parents=True)
-    os.symlink(os.path.relpath(ctx.pristine / "raw_data", cand_sb / "revised"),
-               cand_sb / "revised" / "raw_data")
+    os.symlink(os.path.relpath(ctx.pristine / "raw-data", cand_sb / "revised"),
+               cand_sb / "revised" / "raw-data")
     check("the candidate-file scan sees the linked evidence area",
-          any(key.startswith("raw_data/") for key, _p in
+          any(key.startswith("raw-data/") for key, _p in
               nb._candidate_corpus_files(cand_sb, out_dir="revised")),
           str(nb._candidate_corpus_files(cand_sb, out_dir="revised")))
     materialized = tmp / "pkg_materialized"
@@ -203,7 +203,7 @@ def test_tamper_detection_and_enforcement(tmp: Path, root: Path, ctx):
                  root=ctx.root)
     check("the materialized corpus hashes exactly like the recorded manifest",
           nb.manifest_digest(nb.corpus_dir_manifest(materialized)) == recorded
-          and "raw_data/table.csv" in (nb.corpus_dir_manifest(materialized).get("files") or {}),
+          and "raw-data/table.csv" in (nb.corpus_dir_manifest(materialized).get("files") or {}),
           f"{recorded[:12]} vs "
           f"{nb.manifest_digest(nb.corpus_dir_manifest(materialized))[:12]}")
 
@@ -213,10 +213,10 @@ def test_prune_keeps_the_store(tmp: Path, root: Path, ctx):
     print("== deleting a sandbox never deletes the canonical store ==")
     sb = tmp / "sb_delete"
     nb.ensure_pristine_input(ctx, sb)
-    check("the sandbox links the store", (sb / "raw_data").is_symlink())
+    check("the sandbox links the store", (sb / "raw-data").is_symlink())
     nb.rmtree_force(sb)
     check("the sandbox is gone, the store survives",
-          not sb.exists() and (ctx.pristine / "raw_data" / "table.csv").is_file())
+          not sb.exists() and (ctx.pristine / "raw-data" / "table.csv").is_file())
 
 
 def test_end_to_end_rewrite(tmp: Path, root: Path, ctx):
@@ -233,11 +233,11 @@ def test_end_to_end_rewrite(tmp: Path, root: Path, ctx):
           (state["runs"].get("r1_w1") or {}).get("status") == "done", out[-400:])
     sb = root / "runs" / "r1_w1"
     check("the stage sandbox's evidence areas are symlinks to the store",
-          (sb / "non_revised" / "raw_data").is_symlink()
-          and (sb / "non_revised" / "raw_data").resolve()
-          == (ctx.pristine / "raw_data").resolve(), out[-200:])
+          (sb / "non_revised" / "raw-data").is_symlink()
+          and (sb / "non_revised" / "raw-data").resolve()
+          == (ctx.pristine / "raw-data").resolve(), out[-200:])
     check("the store is intact after the run",
-          (ctx.pristine / "raw_data" / "table.csv").read_text(encoding="utf-8") == "a,b\n1,2\n")
+          (ctx.pristine / "raw-data" / "table.csv").read_text(encoding="utf-8") == "a,b\n1,2\n")
 
 
 def main() -> int:

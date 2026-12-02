@@ -680,10 +680,10 @@ PACKAGE_TEXT_BYTES_LIMIT = 2_000_000
 def internal_artifact_rows(root: Path, limit: int = 40) -> list:
     """PKG-1: shipped files that carry the pipeline's/author's internal material.
 
-    Evidence areas (`raw_data/`, the feedback areas) are the author's own
+    Evidence areas (`raw-data/`, the feedback areas) are the author's own
     provenance and are never read as prose, so they are skipped -- the rule is
     about the SUBMISSION surface (and the case that prompted it sat at the
-    corpus top level as `raw_data.README.md`). Rows never delete anything: the
+    corpus top level as `raw-data.README.md`). Rows never delete anything: the
     author decides whether a file is removed or rewritten.
 
     The scan covers every text file the package calls manuscript-side content
