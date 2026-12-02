@@ -7,9 +7,6 @@ import re
 # `raw-data/` is the canonical raw-data area (`setup` renames a source's
 # pre-rename `raw_data/` in the new root; post-setup there is no other spelling).
 EVIDENCE_DIRNAMES = ("raw-data", "human_review_feedback", "llm_review_feedback")
-# Feedback areas keep the historical any-depth match; only raw-data is
-# top-level-only (F09).
-_FEEDBACK_AREA_NAMES = tuple(d for d in EVIDENCE_DIRNAMES if d != "raw-data")
 # The standalone scripts accept absolute CLI paths, and the review prompts run
 # from the package/sandbox root with a fixed SUBMISSION_DIR (`./base`,
 # `./target`, `./non_revised`). A path may therefore name the submission
@@ -17,6 +14,35 @@ _FEEDBACK_AREA_NAMES = tuple(d for d in EVIDENCE_DIRNAMES if d != "raw-data")
 # top-level area (R01).
 _ABS_PATH_RE = re.compile(r"^(?:/|[A-Za-z]:[/\\])")
 _SUBMISSION_DIR_NAMES = frozenset({"base", "target", "non_revised"})
+# Directory names that hold ORDINARY submission content. An absolute path with
+# no documented SUBMISSION_DIR component is only accepted as a direct evidence
+# file: `<pkg>/raw-data/x`, not `<pkg>/supp/raw-data/x` (F13).
+_NESTED_CONTENT_DIR_NAMES = frozenset({
+    "supp", "suppl", "supplement", "supplementary", "appendix", "code",
+    "evidence", "work", "src", "data"})
+
+
+def _under_content_dir(parts: list) -> bool:
+    """True when a component is a directory that holds ORDINARY submission content.
+
+    The absolute-path forms carry no package root, so the deny-list is the only
+    signal that the evidence directory is nested below content: `supp/`,
+    `figures/`, `appendix/`, ... Any such component ABOVE the evidence area
+    makes the path submission content (F13).
+    """
+    return any(part.lower() in _NESTED_CONTENT_DIR_NAMES for part in parts)
+
+
+def _evidence_after_submission_dir(parts: list) -> bool:
+    """True when a documented SUBMISSION_DIR is immediately followed by evidence."""
+    for i, part in enumerate(parts[:-2]):
+        if part.lower() in _SUBMISSION_DIR_NAMES and _is_evidence_part(parts[i + 1]):
+            # The submission directory must sit at the package boundary: a
+            # `base/` nested under `supp/` is content, not the documented
+            # `./base` (F13).
+            if not _under_content_dir(parts[:i]):
+                return True
+    return False
 
 
 DISABLED_EVIDENCE_SUFFIXES = ("disabled", "off")
@@ -71,23 +97,23 @@ def is_evidence(path, feedback, reply, *, science_compounds=_SCIENCE_ROLE_COMPOU
     """Apply shared path rules, then the scanner's feedback and reply vocabulary."""
     parts = str(path).replace("\\", "/").split("/")
     # `raw-data/` is an evidence area only at the TOP level: `supp/raw-data/`
-    # is ordinary submission content (F09). The feedback areas keep the
-    # historical any-depth match because these standalone scripts also accept an
-    # absolute file path, with no package root to resolve the first component
-    # against.
+    # is ordinary submission content (F09). The same top-level-only rule now
+    # covers the feedback areas too, so the converter and the extractors agree
+    # (F14).
     if len(parts) > 1 and _is_evidence_part(parts[0]):
         return True
-    # The first F09 cut inspected only parts[0], so `count_words.py` accepted
-    # the evidence files the scripts are handed as absolute paths or below the
-    # documented SUBMISSION_DIR (`base/raw-data/...`). Restore those two
-    # leading forms; a deeper relative `supp/raw-data/` stays content (R01).
-    if _ABS_PATH_RE.match(str(path)) and any(
-            _is_evidence_part(part) for part in parts[:-1]):
-        return True
+    # The standalone scripts accept absolute CLI paths and the documented
+    # SUBMISSION_DIR (`base/`, `target/`, `non_revised/`). A package-relative
+    # prefix is resolved to that one component; searching every component let
+    # `/abs/pkg/supp/raw-data/x.tsv` masquerade as evidence (F13).
+    if _ABS_PATH_RE.match(str(path)):
+        if _evidence_after_submission_dir(parts):
+            return True
+        if (len(parts) >= 3 and _is_evidence_part(parts[-2])
+                and not _under_content_dir(parts[:-2])):
+            return True
     if (len(parts) > 2 and parts[0].lower() in _SUBMISSION_DIR_NAMES
             and _is_evidence_part(parts[1])):
-        return True
-    if any(part in _FEEDBACK_AREA_NAMES for part in parts[:-1]):
         return True
     # The converter FLATTENS an evidence file's directory into its name
     # ("raw-data/table1.txt" -> "raw-data__table1.txt"); the two sibling

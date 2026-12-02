@@ -372,12 +372,6 @@ def visual_renderer_choices() -> list:
     return out
 
 
-def visual_renderer_choice() -> tuple:
-    """(name, payload) for the BEST renderer: MCP first, then Word, then LibreOffice."""
-    choices = visual_renderer_choices()
-    return choices[0] if choices else ("none", None)
-
-
 def _pdf_page_count(pdf: Path) -> int:
     exe = shutil.which("pdfinfo")
     if exe:

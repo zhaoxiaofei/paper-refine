@@ -3195,7 +3195,6 @@ def round_run_plan(ctx: Ctx, r: int) -> list:
 
 REVISION_AUDIT_DIRNAME = "revision_audit"
 REVISION_AUDIT_PROMPT_FILE = "REVISION_AUDIT_PROMPT.md"
-REVISION_REPAIR_PROMPT_FILE = "REVISION_REPAIR_PROMPT.md"
 
 
 def revision_audit_of(ctx) -> str:
@@ -5045,6 +5044,15 @@ def revision_repair_result(rec: dict, sb: Path, rows: list, res: dict) -> dict:
             + "; ".join(f"{_rel} ({_why})" if _why else _rel
                         for _rel, _why in _shown)
             + (f"; and {_more} more path(s)" if _more > 0 else ""))
+        # The baseline digest above proved the snapshot is the audited package;
+        # the documented rollback must actually run, or the rejected edits
+        # become the arm's candidate (F39).
+        _rollback = _restore_revised_from_prerepair(sb)
+        if _rollback:
+            repair_rec["rollback_error"] = _rollback
+            repair_rec["rollback_unsafe"] = True
+        else:
+            repair_rec["rolled_back"] = True
     elif repair_rec["status"] == "done":
         repair_rec["ledger"] = counts
     return repair_rec

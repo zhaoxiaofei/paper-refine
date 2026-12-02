@@ -5038,7 +5038,6 @@ PDF_PLACEHOLDER_BYTES_RE = re.compile(
 # any sentence -- "Please wait for the reviewer assignment..." -- and a healthy
 # one-page letter was reported FMT-PDF1 at high severity.
 PDF_PLACEHOLDER_STRONG_RE = re.compile(r"(?is)please\s+wait\s*(?:\.{2,3}|\u2026)")
-PDF_VERSION_EXTS = (".pdf",)
 
 
 def _pdfinfo_form(path: Path) -> str:

@@ -120,7 +120,7 @@ def _tool_popen_kwargs() -> dict:
 
     On POSIX that is `start_new_session`; on Windows the parameter is ignored,
     and the group is created with CREATE_NEW_PROCESS_GROUP so `taskkill /T` can
-    reach the children. The siblings (_render_popen_kwargs in p06 and
+    reach the children. The siblings (_render_popen_kwargs in p23 and
     _redline_popen_kwargs in p13) already branch this way.
     """
     if os.name == "nt":
@@ -2298,6 +2298,7 @@ def _copy2_over_readonly(srcp, dstp, *, follow_symlinks=True):
     """
     dst = os.fspath(dstp)
     parent = os.path.dirname(dst)
+    widened = []
     for target, bits in ((parent, 0o700), (dst, 0o200)):
         try:
             if not target or os.path.islink(target) or not os.path.exists(target):
@@ -2306,9 +2307,21 @@ def _copy2_over_readonly(srcp, dstp, *, follow_symlinks=True):
             if mode & 0o200:
                 continue
             os.chmod(target, mode | bits)
+            widened.append((target, mode))
         except OSError:
             continue
-    return shutil.copy2(srcp, dstp, follow_symlinks=follow_symlinks)
+    try:
+        return shutil.copy2(srcp, dstp, follow_symlinks=follow_symlinks)
+    except BaseException:
+        # A failed copy must not leave the widened destination writable: the
+        # docstring's "only for the duration of the copy" contract covers the
+        # error path too (F06).
+        for target, mode in reversed(widened):
+            try:
+                os.chmod(target, mode)
+            except OSError:
+                pass
+        raise
 
 
 @contextlib.contextmanager
@@ -4612,12 +4625,6 @@ def _decode_text_source(raw: bytes, errors: str = "replace") -> str:
         if even_nul > quarter and odd_nul <= quarter:
             return raw.decode("utf-16-be", errors)
     return raw.decode("utf-8", errors)
-
-
-
-TEX_MATH_ENV_RE = re.compile(
-    r"\\begin\s*\{(equation\*?|align\*?|alignat\*?|eqnarray\*?|gather\*?|multline\*?|"
-    r"displaymath|math|split|flalign\*?)\}[\s\S]*?\\end\s*\{\1\}", re.M)
 
 
 def blank_math_environments(text: str) -> str:

@@ -98,11 +98,6 @@ def list_track_files(sources: list, exts=TRACKABLE_EXTS, problems: list = None) 
     return out
 
 
-def list_docx_files(sources: list) -> list:
-    """[{rel, path, key, digest}] for the .docx files of one corpus view."""
-    return list_track_files(sources, exts=(".docx",))
-
-
 def match_track_pairs(base_sources: list, cand_sources: list, ext: str,
                       base_problems: list = None, cand_problems: list = None) -> tuple:
     """(pairs, unmatched_base, unmatched_candidate) -- 1:1, content-aware.

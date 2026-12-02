@@ -262,12 +262,6 @@ def rewrite_text_spans(para: str, edits: list) -> tuple:
     return new_para, applied
 
 
-def delete_text_spans(para: str, spans: list) -> tuple:
-    """(new_para, removed_texts) -- rewrite_text_spans() with empty replacements."""
-    new_para, applied = rewrite_text_spans(para, [(s, e, "") for s, e in spans])
-    return new_para, [a[2] for a in applied]
-
-
 # --- removal of the SENTENCE a caller's finder names -------------------------
 #
 # The pipeline's PKG-2 cleanup uses these: a to-be-submitted document may not
@@ -5263,7 +5257,6 @@ def zotero_parity_rows_for_parts(parts: list, style_ids: dict = None,
 #     does not, the ORIGINAL xml is returned with the reason recorded.
 # --------------------------------------------------------------------------
 
-ZOTERO_MARKER_CLUSTER_RE = re.compile(r"\d+(?:\s*[,;\u2013\u2014-]\s*\d+)*")
 ZOTERO_MARKER_COMMAND_RE = re.compile(
     r"\\super\b|\\nosupersub\{\}|\\nosupersub\b|\\uc0|\\u\d{1,5}\{\}")
 

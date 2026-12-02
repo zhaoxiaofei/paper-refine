@@ -331,7 +331,6 @@ def judge_sheet_complete(sj, rec: dict) -> bool:
 
 
 SELFCHECK_CLIENT_REL = f"{SELFCHECK_TOOL_DIR}/client.py"
-SELFCHECK_MAILBOX_REL = f"{SELFCHECK_TOOL_DIR}/.mailbox"
 
 # The client carries NO pipeline code. It drops a request in the sandbox's
 # mailbox and prints the verdict the ORCHESTRATOR computes from its own frozen
@@ -3405,16 +3404,6 @@ def discovery_gap_summary(sb: Path) -> dict:
     return {"rows": len(rows), "covered": covered, "uncovered": uncovered,
             "unmarked": unmarked, "uncovered_classes": uncovered_classes,
             "uncovered_rows": uncovered_rows}
-
-
-def discovery_probe_ids(sb: Path) -> list:
-    """The P2-* probe ids declared in guided_review/round2/probes.md, in file order."""
-    ids = []
-    for r in _discovery_rows(sb / GUIDED_REVIEW_DIR / "round2" / "probes.md"):
-        m = DISCOVERY_PROBE_ID_RE.search(_row_text(r))
-        if m and m.group(0) not in ids:
-            ids.append(m.group(0))
-    return ids
 
 
 def discovery_probe_result_ids(sb: Path) -> list:
@@ -7011,7 +7000,7 @@ DISPOSITION_BOILERPLATE_HARD_ROWS = 25
 # rows that each need their own bar.
 DISPOSITION_STRUCTURAL_EXEMPT_RE = re.compile(
     r"(?:\breferences?\b|\bbibliograph\w*\b|\bfield-protected\b|\btitle page\b|"
-    r"\brunning head\b|\bmetadata\b|\bnot applicable\b|\bn/a\b)", re.I)
+    r"\brunning head\b|\bmetadata\b)", re.I)
 
 
 # The columns whose cells carry a disposition. `resolution` is the same
@@ -8101,14 +8090,6 @@ def review_seeded_row_pins(ctx: Ctx, base: Path) -> dict:
     return pins
 
 
-def review_seeded_row_counts(ctx: Ctx, base: Path) -> dict:
-    """{artifact rel: code-seeded row count} (the sum of that artifact's pins).
-
-    Kept for the header-only check and for callers that only need a count; the
-    per-table pins above are what makes a partial deletion visible.
-    """
-    return {rel: sum(int(p.get("count") or 0) for p in pins)
-            for rel, pins in review_seeded_row_pins(ctx, base).items()}
 def check_artifact_quality(ctx: Ctx, rec: dict, sb: Path, errs: list, warns: list) -> dict:
     """Record (and optionally fail) the review's decision-artifact quality."""
     # Re-derive the M20 seed from the read-only base/ the review was given, not
@@ -8444,7 +8425,6 @@ DSH_SESSION_ID_RE = re.compile(r'"sessionId"\s*:\s*"(session-[0-9a-fA-F-]{36})"'
 # Every artifact-quality message starts with this prefix (see
 # `check_artifact_quality`): it is how a repairable review failure is told apart
 # from every other kind without a second bookkeeping channel.
-ARTIFACT_PROBLEM_PREFIX = "decision artifact "
 REL_ARTIFACT_PREFIX = f"{GUIDED_REVIEW_DIR}/"
 # The cells a repair may rewrite: the ones the detectors judge. Everything else
 # in a seeded row -- the document, the location, the counts, the excerpt, the

@@ -3815,14 +3815,6 @@ def venue_profile_of(ctx=None, required: bool = True):
         return None
 
 
-def article_type_of(ctx=None) -> str:
-    """The article-type id a root selects, or the profile's default."""
-    prof = venue_profile_of(ctx, required=False)
-    if prof is not None:
-        return prof.article_type_id
-    return str(_ctx_cfg(ctx).get("article_type") or "").strip().lower()
-
-
 def journal_of(ctx=None) -> str:
     """The configured journal: the config's, else the profile's default, else ""."""
     cfg = _ctx_cfg(ctx)

@@ -22,7 +22,6 @@ from pathlib import Path
 # ---------------------------------------------------------------------
 PAPER_REFINE_GUIDELINE_NAME = "PAPER-REFINE-GUIDELINE.md"
 PAPER_REFINE_GUIDELINE_MAX_BYTES = 256 * 1024
-GUIDELINE_ACTIONS = ("ignore", "tolerate")
 PAPER_REFINE_GUIDELINE_TEMPLATE = """# PAPER-REFINE-GUIDELINE.md
 #
 # Manual overrides for this run. One directive per line; `#` starts a comment.
@@ -202,12 +201,6 @@ def _first_guideline_match(directives, *texts) -> dict:
         if guideline_matches(d["target"], d["target_kind"], *texts):
             return d
     return {}
-
-
-def guideline_action_for(ctx, *texts) -> dict:
-    """The first matching directive for these item texts, or {}."""
-    gl = load_paper_refine_guideline(ctx)
-    return _first_guideline_match(gl.get("directives") or (), *texts)
 
 
 def _record_applied_guideline(ctx, applied) -> None:

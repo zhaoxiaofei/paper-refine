@@ -455,8 +455,9 @@ def _submission_not_content_area(rel: str) -> bool:
         return True
     # A previous publication tree is pipeline-owned derived output, not source
     # content: copying it into the new submission produced
-    # `journal_submission/journal_submission/...`.
-    if any(part == JOURNAL_SUBMISSION_DIR for part in parts):
+    # `journal_submission/journal_submission/...`. Only the TOP-LEVEL tree is
+    # derived; a `supp/journal_submission/` is ordinary package content (F12).
+    if parts and parts[0] == JOURNAL_SUBMISSION_DIR:
         return True
     return False
 
@@ -1009,9 +1010,6 @@ TEX_INPUT_COMMANDS = (
 TEX_TWO_ARG_COMMANDS = ("import", "subimport", "includefrom", "inputfrom")
 TEX_SECOND_ARG_COMMANDS = ("inputminted", "DTLloaddb", "DTLloadrawdb")
 TEX_INPUT_MAX_DEPTH = 6
-FIGURE_EXTS = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif", ".eps",
-               ".svg", ".emf", ".wmf", ".ps")
-TABLE_EXTS = (".tsv", ".csv", ".tab", ".xlsx", ".xls", ".ods", ".parquet")
 
 
 def _tex_strip_comments(text: str) -> str:
@@ -2693,7 +2691,6 @@ def scan_cited_note_negations(root: Path, texts=None, limit: int = 8) -> list:
     return rows
 
 
-REF_ENTRY_NUM_RE = re.compile(r"^\s*(\d{1,3})\.\s*$")
 # A software/version token is not a numeric citation: MACS2, Seurat4 and
 # ggplot2 were parsed as citations of references 2, 4 and 2 (F97). The
 # lookahead is case-insensitive, so the stems are lower-case;
@@ -5815,10 +5812,11 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     copy_into(src, tmp, exclude_top=CORPUS_EXCLUDE_TOP, skip_aux=True,
               strip_bookkeeping=True, root=ctx.root)
     # The staging copy is the pipeline's own, but copy2/copytree preserved the
-    # source's modes: a read-only manuscript file (or a read-only DIRECTORY the
-    # counter has to rename inside) would otherwise make publication fail on
-    # permissions the author set for their own protection. raw-data/ keeps its
-    # modes -- and its content -- untouched; the rest of the tree is ours to write.
+    # source's modes: a read-only manuscript file (or a read-only DIRECTORY
+    # publication has to rewrite inside) would otherwise make publication fail
+    # on permissions the author set for their own protection. raw-data/ keeps
+    # its modes -- and its content -- untouched; the rest of the tree is ours to
+    # write.
     chmod_plan = make_tree_writable(tmp, skip_top=EVIDENCE_DIRNAMES)
     manifest = corpus_dir_manifest(tmp)
     if not manifest["count"]:
@@ -6267,11 +6265,7 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         for _row in _pkg2_gap[:8]:
             L.append(f"  - `{_row.get('file')}`: {_row.get('detail')}")
     if _pkg2:
-        _renamed_n = int((final_clean or {}).get("renamed") or 0)
-        _pub_rule = ("publication incremented the generation counter and repointed "
-                     "references (scored content unchanged)"
-                     if _renamed_n else
-                     "publication preserves the scored digest")
+        _pub_rule = "publication preserves the scored digest"
         L.append(f"- **{len(_pkg2)} dangling reference(s) (PKG-2) remain in the judged "
                  f"bytes** -- {_pub_rule}, so the author must repair these before upload:")
         for _row in _pkg2[:12]:
@@ -7750,18 +7744,10 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
     L.append("")
     if final_clean and final_clean.get("path"):
         _pin_digest = final_clean.get("pin_digest")
-        _renamed_n = int(final_clean.get("renamed") or 0)
-        if _renamed_n:
-            _identity = (f"the copy carries the +1 generation counter ({_renamed_n} file(s) "
-                         f"renamed and references repointed); the pin `{str(_pin_digest)[:16]}…` "
-                         f"records the pre-increment scored bytes" if _pin_digest else
-                         "the copy carries the +1 generation counter, but the pin record "
-                         "carries no digest, so byte-identity to a pin was NOT verified")
-        else:
-            _identity = (f"the copy is byte-identical to the pin `{str(_pin_digest)[:16]}…`"
-                         if _pin_digest else
-                         "the pin record carries no digest, so byte-identity to a pin was NOT "
-                         "verified")
+        _identity = (f"the copy is byte-identical to the pin `{str(_pin_digest)[:16]}…`"
+                     if _pin_digest else
+                     "the pin record carries no digest, so byte-identity to a pin was NOT "
+                     "verified")
         L.append(f"**Clean version for a new round:** `{final_clean['path']}` "
                  f"({final_clean['files']} file(s), digest `{str(final_clean['digest'])[:16]}…`; "
                  f"{_identity}). "

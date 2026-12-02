@@ -144,10 +144,19 @@ def _is_top_level_raw_data_ref(text: str, i: int) -> bool:
     if i <= 0:
         return True
     prev = text[i - 1]
-    if prev.isalnum() or prev == "_" or prev == ".":
+    if prev.isalnum() or prev in "_-.":
+        # `-` is part of a file name too: `my-raw_data/` merely ENDS in the
+        # legacy spelling and must not be rewritten (F04).
         return False
-    if prev in "=&?#":
+    if prev in "&?#":
         return False
+    if prev == "=":
+        # `DATA=raw_data/fig.png` in a .env is a local assignment, while
+        # `?file=raw_data/fig.png` is an external query value (F03/F15).
+        _tok = i - 1
+        while _tok > 0 and text[_tok - 1] not in " \t\r\n\"'<>":
+            _tok -= 1
+        return "?" not in text[_tok:i] and "#" not in text[_tok:i]
     if prev not in "/\\":
         return True
     j = i - 1
@@ -183,8 +192,12 @@ def _repoint_raw_data_text(text: str) -> tuple:
     return new, hits
 
 
-def _file_mentions_raw_data(p: Path) -> bool:
-    """Bounded binary scan for a `raw_data` token (never raises)."""
+def _file_mentions_raw_data(p: Path):
+    """Bounded binary scan for a `raw_data` token (True/False, None if unreadable).
+
+    None is distinct from False: a file that could not be read is a coverage
+    gap, not a clean scan (F05).
+    """
     try:
         with p.open("rb") as f:
             tail = b""
@@ -196,7 +209,7 @@ def _file_mentions_raw_data(p: Path) -> bool:
                     return True
                 tail = chunk[-8:]
     except OSError:
-        return False
+        return None
 
 
 def _container_mentions_raw_data(p: Path):
@@ -286,7 +299,10 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
             continue
         if is_evidence_rel(rel.as_posix()):
             continue                    # evidence content is never edited
+        # `Path('.gitignore').suffix` is "" -- a bare dotfile must match its
+        # full name, not only its suffix (F03).
         is_text = (p.suffix.lower() in RAW_DATA_REPOINT_EXTS
+                   or p.name.lower() in RAW_DATA_REPOINT_EXTS
                    or p.name in RAW_DATA_REPOINT_NAMES)
         try:
             size = p.stat().st_size
@@ -317,13 +333,23 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
                         # clean migration.
                         info["unreadable"].append(rel.as_posix())
                 continue
-            if _file_mentions_raw_data(p):
+            found = _file_mentions_raw_data(p)
+            if found is True:
                 info["binary_refs"].append(rel.as_posix())
+            elif found is None:
+                # Unreadable is a NAMED gap, never a clean result (F05).
+                info["unreadable"].append(rel.as_posix())
             continue
         try:
             if size > RAW_DATA_REPOINT_MAX_BYTES:
                 info["unreadable"].append(rel.as_posix())
                 continue
+            # Snapshot the timestamps BEFORE reading: on a strictatime mount the
+            # read itself advances atime, and restoring that post-read value
+            # would lose the author's access time (F16).
+            st = p.stat()
+            mode = stat.S_IMODE(st.st_mode)
+            atime_ns, mtime_ns = st.st_atime_ns, st.st_mtime_ns
             raw = p.read_bytes()
             text = raw.decode("utf-8")
         except (OSError, UnicodeDecodeError):
@@ -333,13 +359,6 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
         if not hits:
             continue
         new = new_text.encode("utf-8")
-        try:
-            st = p.stat()
-            mode = stat.S_IMODE(st.st_mode)
-            atime_ns, mtime_ns = st.st_atime_ns, st.st_mtime_ns
-        except OSError:
-            info["unreadable"].append(rel.as_posix())
-            continue
         try:
             p.write_bytes(new)
         except OSError:
@@ -396,6 +415,22 @@ def migrate_legacy_area_in_existing_root(ctx, label: str) -> dict:
     """
     info = migrate_legacy_raw_data_area(ctx)
     report_raw_data_migration(info, label)
+    if info.get("migrated"):
+        # The rename changes every recorded `raw_data/` key. Without refreshing
+        # the setup-time manifest, the very next pristine_integrity() reports
+        # the untouched original as changed (F01). `source_manifest_raw` still
+        # describes the operator's `--source`, which this migration never
+        # touches, so it is deliberately left alone: recomputing it from the
+        # renamed root would falsely claim the source had been renamed too.
+        ctx.state["source_manifest"] = hash_manifest(ctx.pristine)
+        original_name = str(ctx.state.get("working_original") or "")
+        original = (ctx.pristine / original_name) if original_name else ctx.pristine
+        if original.is_dir():
+            ctx.state["original_digest"] = manifest_digest(
+                manifest_for_sources([(original, "", ())]))
+            ctx.state["original_content_fingerprint"] = \
+                corpus_content_set_fingerprint([(original, "", ())])
+        ctx.save_state()
     return info
 
 
@@ -1042,6 +1077,18 @@ def cmd_setup(args) -> None:
     if any(p.is_dir() and p.name == REVISED_DIR for p in source.rglob("*")):
         print("WARNING: --source contains a 'revised' directory already; the source should be the "
               "pristine 'non_revised' corpus. Continuing anyway.")
+    # A source carrying BOTH spellings as DIRECTORIES is refused by the migration
+    # after the root has already been created, which left a partial root behind
+    # (F02). Refuse it here, before anything is created.
+    try:
+        _both_spellings = ((source / RAW_DATA_SOURCE_LEGACY_DIR).is_dir()
+                           and (source / RAW_DATA_DIR).is_dir())
+    except OSError:
+        _both_spellings = False
+    if _both_spellings:
+        die(f"--source carries BOTH {RAW_DATA_SOURCE_LEGACY_DIR}/ and {RAW_DATA_DIR}/; "
+            f"keep one raw-data area (the canonical {RAW_DATA_DIR}/) and re-run setup",
+            code=2)
     root = Path(args.root).resolve()
     marker = root / SETUP_MARKER
     if root.exists() and not root.is_dir():
@@ -1055,7 +1102,16 @@ def cmd_setup(args) -> None:
         # interrupted root that CONTAINS --source destroyed the operator's
         # corpus and only then refused the command as nested (F213).
         die("--root and --source must not be nested inside each other", code=2)
-    if root.exists() and any(root.iterdir()):
+    try:
+        _root_nonempty = root.exists() and any(root.iterdir())
+    except OSError as _root_exc:
+        # An unreadable --root (stat succeeds, listing does not) escaped as a
+        # PermissionError traceback instead of the clean refusal every other
+        # unusable root gets (F11).
+        die(f"--root exists but cannot be read: {root} "
+            f"({type(_root_exc).__name__}: {_root_exc}); choose a readable --root",
+            code=2)
+    if _root_nonempty:
         # A root this pipeline created and never finished (the marker is written
         # before the first copy and removed only once state.json exists) is
         # disposable: a setup that hit a transient I/O error while hashing or

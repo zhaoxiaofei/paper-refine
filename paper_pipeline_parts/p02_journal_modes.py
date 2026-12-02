@@ -1097,8 +1097,6 @@ DEFAULT_ARTIFACT_POLICY = "on"
 # path is the historical strict behaviour (a failed stage leaves the round
 # incomplete and `run` exits 3).
 TOLERATED_FAIL_STATUS = "TOLERATED_FAIL"
-TOLERATE_FAIL_MODES = ("on", "off")
-DEFAULT_TOLERATE_FAIL = "off"
 _TOLERATE_FAIL_ACTIVE = False
 
 
@@ -1128,9 +1126,6 @@ def tolerate_fail_of(ctx=None) -> bool:
     return raw == "on"
 
 
-def failure_status(ctx=None) -> str:
-    """The console status word for a failed attempt (`FAIL` / `TOLERATED_FAIL`)."""
-    return TOLERATED_FAIL_STATUS if tolerate_fail_of(ctx) else "FAIL"
 DEFAULT_RESIDUAL_GATE = True
 # How many identifier lookups one stage may spend. Each lookup is one or more
 # requests (a DOI asks Crossref, then DataCite, then the handle registry) with a
@@ -2449,9 +2444,6 @@ MAIN_TEXT_RELAXATION = _DEFAULT_LIMITS["main text"]["relaxation"]
 DEFAULT_ARTICLE_ABSTRACT_CAP = _DEFAULT_LIMITS["abstract"]["cap"]
 DEFAULT_ARTICLE_MAIN_TEXT_CAP = _DEFAULT_LIMITS["main text"]["cap"]
 DEFAULT_LENGTH_LIMITS_SOURCE = _DEFAULT_VENUE_OBJ.length_limits_source
-COVER_LETTER_MIN_WORDS = _DEFAULT_LIMITS["cover letter"]["min"]
-COVER_LETTER_MAX_WORDS = _DEFAULT_LIMITS["cover letter"]["max"]
-COVER_LETTER_SOURCE = _DEFAULT_LIMITS["cover letter"]["source"]
 # An explicitly configured TOTAL-content budget for the letter (salutation,
 # body, disclosures and signature), unlike the 300-500 persuading-part
 # preference. None means the profile records no such cap.
@@ -3735,7 +3727,6 @@ def caption_report_text(profile=None) -> str:
 LENGTH_RULE = length_rule_text()
 STANDING_EXEMPTIONS = standing_exemptions_text()
 CAPTION_RULE = caption_rule_template()
-CAPTION_RULE_REPORT = caption_report_text()
 
 # The M18 mandate sentences live in the stage directives. There are two states:
 # a proxy cap configured by the operator (`--caption-limit N`) and the no-cap

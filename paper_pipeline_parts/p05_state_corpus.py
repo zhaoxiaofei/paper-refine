@@ -801,7 +801,16 @@ class Ctx:
         """
         if not self.root.is_dir():
             die(f"pipeline root not found: {self.root}  (run `setup` first)")
-        _legacy = legacy_input_area_problems(self.root)
+        try:
+            _legacy = legacy_input_area_problems(self.root)
+        except OSError as _root_exc:
+            # An unreadable root reaches this stat before the config read: the
+            # CLI pre-flight already refuses it, and a direct caller must get
+            # the same clean refusal instead of a PermissionError traceback
+            # (F11).
+            die(f"--root exists but cannot be read: {self.root} "
+                f"({type(_root_exc).__name__}: {_root_exc}); "
+                f"choose a readable --root", code=2)
         if _legacy:
             die("this root uses a removed input-area spelling:\n  - "
                 + "\n  - ".join(_legacy)
@@ -8019,8 +8028,15 @@ def materialize_revision_repair(ctx: Ctx, r: int, j: int) -> dict:
     if _parent_sb is not None:
         clone_m30_seed_pin(_parent_sb, sb)
     pre = sb / "revised_prerepair"
-    rmtree_force(pre)
-    shutil.copytree(sb / REVISED_DIR, pre, symlinks=True)
+    # Freeze the baseline through the ONE guarded snapshot helper (F12/F43):
+    # a raw copytree here followed a planted `revised -> /outside` root and, now
+    # that the restore is live, made those outside bytes the rollback source
+    # (F39). A helper refusal is a root-integrity failure, never a silent
+    # unguarded snapshot.
+    _snapshot_problem = _snapshot_revised_prerepair(sb)
+    if _snapshot_problem:
+        raise RuntimeError("cannot freeze the pre-repair snapshot: "
+                           + _snapshot_problem)
     rows = _revision_plan_rows(sb) or []
     rec = ctx.run(rid)
     if rec is not None:

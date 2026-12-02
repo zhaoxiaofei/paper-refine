@@ -601,7 +601,6 @@ SELFCHECK_DRIVER_REL = f"{SELFCHECK_TOOL_DIR}/{SELFCHECK_DRIVER}"
 # after its results-tree mask (the /skills pattern); the prompt names it as the
 # last fallback for a sandbox materialized before the staged copy existed.
 HARNESS_PIPELINE_MOUNT = "/paper-pipeline"
-HARNESS_DRIVER_REL = f"{HARNESS_PIPELINE_MOUNT}/{SELFCHECK_DRIVER}"
 
 # The Zotero tooling policy carried in pipeline_config.json (`setup --zotero`).
 # The stage prompts try the `zot` CLI first, then the Zotero MCP service, and
@@ -635,7 +634,6 @@ INTEGRATOR_BITS = 32
 # carries neither key and keeps behaving exactly as it did, because the default
 # venue is the requirement set this pipeline was originally written for.
 DEFAULT_VENUE = "nature-biotechnology"
-GENERIC_VENUE = "generic"
 
 DEFAULTS = {
     "root": "./paper_rounds",

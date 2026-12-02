@@ -1209,9 +1209,6 @@ def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
     return (not errs), errs, warns, None
 
 
-SPLIT_ID_RE = re.compile(r"^(?:FA|FB)-\d+")
-
-
 def merge_review_parts(ctx: Ctx, rec_b: dict) -> dict:
     """Concatenate the two split review sessions into ONE frozen finding list.
 
@@ -1883,7 +1880,6 @@ DEDUP_WORD_RE = re.compile(r"[0-9A-Za-z]+")
 DEDUP_DOC_RE = re.compile(
     r"([\w][\w./-]*\.(?:md|markdown|txt|tex|ltx|docx|doc|rtf|pdf|csv|tsv|json|py|bib))"
     r"(?::\d+|\b)", re.I)
-_NUMERIC_CHECK_RE = re.compile(r"^M0*(\d+)$", re.I)
 # The FROZEN vocabulary also contains J ids, and the review contract's
 # norm() maps `J05` to `J5`; the judge-side mapping must do the same (F069).
 _FROZEN_NUMERIC_CHECK_RE = re.compile(r"^([MJ])0*(\d+)$", re.I)
@@ -4783,7 +4779,10 @@ def journal_ledger_problems(ctx: Ctx, sb: Path, errs: list, warns: list,
         errs.append(f"{JOURNAL_CONCERNS_JSON_REL} carries no 'concerns' rows: the ledger is the "
                     f"deliverable (one row per distinct concern), and an empty ledger would "
                     f"silently answer nothing")
-        return data
+        # Never return the malformed member: callers iterate `concerns` and a
+        # non-list raises TypeError out of the postcheck instead of reporting
+        # the schema error (F08).
+        return {}
     seed = read_json(sb / "feedback" / "CONCERN_SEED.json", revive=False, lenient=True)
     seed = seed if isinstance(seed, dict) else {}
     staged_map = seed.get("staged") if isinstance(seed.get("staged"), dict) else {}

@@ -543,11 +543,6 @@ def begin_recovery(args, *, bind=True):
     return session
 
 
-def active_recovery():
-    """The session configured for this invocation, or ``None``."""
-    return _RECOVERY_SESSION
-
-
 def record_recovery(code, operation, message, *, tier=None, fail_tier=None, **fields):
     """Record a diagnostic. An explicit threshold also supports console-only emission.
 

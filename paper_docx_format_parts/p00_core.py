@@ -24,7 +24,6 @@ from decimal import Decimal
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
-from xml.sax.saxutils import unescape as xml_unescape
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -2833,20 +2832,6 @@ def style_sz(styles: dict, sid: str | None) -> str | None:
             return styles[sid]["sz"]
         sid = styles[sid]["basedOn"]
     return None
-
-
-def style_spacing(styles: dict, sid: str | None) -> dict:
-    """Line/before/after a paragraph style inherits (None when unset)."""
-    seen, out = set(), {}
-    while sid and sid in styles and sid not in seen:
-        seen.add(sid)
-        sp = styles[sid]["spacing"]
-        if sp is not None:
-            for k in ("line", "before", "after"):
-                if out.get(k) is None and sp.get(W + k) is not None:
-                    out[k] = sp.get(W + k)
-        sid = styles[sid]["basedOn"]
-    return out
 
 
 # --------------------------------------------------------------------------

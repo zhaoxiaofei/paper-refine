@@ -1605,19 +1605,6 @@ def corpus_tree_digest(dirp: Path) -> str:
     return manifest_digest(corpus_tree_manifest(dirp))
 
 
-def manifest_file_list(manifest: dict) -> list:
-    """The corpus-relative PATHS of a manifest (the delivery surface, sorted).
-
-    A manifest maps `{relative path: content digest}`; two trees can carry the
-    same champion bytes and still differ in WHICH files they hand over (a
-    hygiene filter that now holds one back) -- this list is that surface.
-    `publish_final_clean` compares the whole MANIFESTS, not this list alone: a
-    same-list/different-bytes pair used to be read as "unchanged" while the
-    served directory still held the old bytes.
-    """
-    return sorted((manifest or {}).get("files") or [])
-
-
 _JSON_SENTINELS = ("Infinity", "-Infinity", "NaN")
 
 
@@ -7590,21 +7577,6 @@ def corpus_text_documents(sources: list, raw_text: bool = False,
     return out
 
 
-def placeholder_lookup_rows(ctx: Ctx, queries: list, timeout: int = 30) -> list:
-    """Online lookup for searchable placeholders (opt-in via --placeholder-lookup).
-
-    Every query is run against Europe PMC and OpenAlex by the public module; the
-    result is seeded as `work/PLACEHOLDER_LOOKUP.md` (and the review's artifact
-    copy) and the agent disposes
-    each row (fill with the found DOI, or with "not posted" + this evidence when
-    the search is clean).
-    """
-    mod = _format_module()
-    if mod is None:
-        return []
-    return [mod.lookup_preprint(q, timeout=timeout) for q in queries if str(q).strip()]
-
-
 def evidence_pack_summary(ev: dict) -> str:
     """One line per artifact family for the setup/report output."""
     def _n(family, key="rows"):
@@ -9951,11 +9923,6 @@ def is_canonical_evidence_link(link: Path, root: Path = None) -> bool:
         except (OSError, RuntimeError):
             continue
     return False
-
-
-def is_human_feedback_rel(rel: str) -> bool:
-    """True when a path lives in the human editors'/reviewers' feedback area."""
-    return evidence_area_of(rel) == HUMAN_FEEDBACK_DIR
 
 
 def is_llm_feedback_rel(rel: str) -> bool:

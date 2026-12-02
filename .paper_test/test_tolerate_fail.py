@@ -96,7 +96,8 @@ def setup_root(tmp: Path, *extra, champion_select: str = "revise") -> Path:
 
 def run_root(root: Path, *extra, retries: str = "2"):
     return cli("run", "--root", str(root), "--agent-cmd", FAIL_AGENT,
-               "--retries", retries, "--no-redline", "--no-track",
+               "--retries", retries, "--retry-backoff", "0",
+               "--no-redline", "--no-track",
                "--no-defect-audit", "--no-conflict-agent", "--jobs", "1", *extra)
 
 

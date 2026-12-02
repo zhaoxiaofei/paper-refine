@@ -1829,11 +1829,24 @@ def main() -> None:
     # operator wrote it.
     _root_arg = getattr(args, "root", None)
     _log_root = Path(_root_arg) if _root_arg else None
-    if _log_root is not None and (
-            not _log_root.is_dir()
-            or not ((_log_root / "pipeline_config.json").is_file()
-                    or (_log_root / "state.json").is_file())):
-        _log_root = None
+    if _log_root is not None:
+        # An unreadable `--root` (stat succeeds, `is_file()` under it raises
+        # PermissionError) escaped main as a traceback instead of the
+        # documented refusal (F11).
+        try:
+            _is_root = (_log_root.is_dir()
+                        and ((_log_root / "pipeline_config.json").is_file()
+                             or (_log_root / "state.json").is_file()))
+        except OSError as _root_exc:
+            # An EXISTING but unreadable root is not "not a root": every command
+            # that loads it dies on the same stat, so refuse it here with the
+            # same exit-2 diagnostic setup uses (F11). `status`/`run`/`decide`
+            # used to reach Ctx.load and exit 1 with a traceback.
+            die(f"--root exists but cannot be read: {_log_root} "
+                f"({type(_root_exc).__name__}: {_root_exc}); "
+                f"choose a readable --root", code=2)
+        if not _is_root:
+            _log_root = None
     # Recovery session: one journal per invocation, one RECOVERY.md section
     # in the resolved --root. Read-only commands intentionally get no session.
     # `LAST_REFUSAL` is process-global; clear it so an embedded/repeated main()
