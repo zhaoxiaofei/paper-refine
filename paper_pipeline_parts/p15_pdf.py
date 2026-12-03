@@ -158,6 +158,12 @@ def _canonical_evidence_entry(link: Path, owner_root: Path) -> bool:
         canonical = (Path(owner_root) / "non_revised" / Path(link).name).resolve(strict=True)
     except (OSError, RuntimeError):
         return False
+    # Equality with `<root>/non_revised/<area>` is not enough: that canonical
+    # path can itself be a symlink to an outside directory (F01). The evidence
+    # store is inside the owner root by construction, exactly like
+    # `is_canonical_evidence_link`, so a target outside it is refused.
+    if not is_within(target, Path(owner_root)):
+        return False
     return target.is_dir() and target == canonical and target.name == Path(link).name
 
 

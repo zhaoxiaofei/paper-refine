@@ -1057,16 +1057,44 @@ def _merged_document_rels(base_raw: bytes, rev_raw: bytes, remap: dict) -> bytes
     return ET.tostring(root, encoding="UTF-8", xml_declaration=True)
 
 
+_CONTENT_TYPE_ENTRY_RE = re.compile(
+    r"<(?:[A-Za-z_][\w.-]*:)?(?:Default|Override)\b[^>]*/>"
+    r"|<(?:[A-Za-z_][\w.-]*:)?(?:Default|Override)\b[^>]*>.*?"
+    r"</(?:[A-Za-z_][\w.-]*:)?(?:Default|Override)\s*>", re.S)
+
+
 def _content_type_entries(raw: bytes) -> list:
+    """Every Default/Override element, in either XML spelling (F03).
+
+    A content-types part is legal XML whether its entries are self-closing or
+    carry an explicit closing tag, and attributes may use single quotes. The
+    old self-closing/double-quote regex missed the other spellings, so a
+    retained base-only part got no content type.
+    """
     text = (raw or b"").decode("utf-8", "replace")
-    return [m.group(0) for m in re.finditer(r"<(?:Default|Override)\b[^>]*/>", text)]
+    return [m.group(0) for m in _CONTENT_TYPE_ENTRY_RE.finditer(text)]
 
 
 def _content_type_key(entry: str) -> tuple:
-    tag_m = re.match(r"<(\w+)", entry)
-    key_m = re.search(r'\b(?:Extension|PartName)="([^"]*)"', entry)
-    return ((tag_m.group(1) if tag_m else ""),
-            (key_m.group(1).lower() if key_m else ""))
+    # Key by the LOCAL tag name: a namespace prefix (`<ct:Default`) is not part
+    # of the entry's identity, and matching `\w+` here would key it as "ct".
+    tag_m = re.match(r"<(?:[A-Za-z_][\w.-]*:)?(\w+)", entry)
+    key_m = re.search(r"\b(?:Extension|PartName)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')",
+                      entry)
+    value = ""
+    if key_m:
+        value = key_m.group(1) if key_m.group(1) is not None else key_m.group(2)
+    return ((tag_m.group(1) if tag_m else ""), value.lower())
+
+
+def _content_type_entry_with_prefix(entry: str, pfx: str) -> str:
+    """Serialize an entry under the output root's namespace prefix.
+
+    The entry may come from a base part that spells the prefix differently (or
+    not at all), so strip whatever prefix it carries before adding the output's.
+    """
+    return re.sub(r"<(/?)(?:[A-Za-z_][\w.-]*:)?(?=(?:Default|Override)\b)",
+                  lambda m: "<" + m.group(1) + pfx, entry)
 
 
 def _merge_content_types(base_raw: bytes, rev_raw: bytes) -> bytes:
@@ -1085,8 +1113,14 @@ def _merge_content_types(base_raw: bytes, rev_raw: bytes) -> bytes:
         if k not in have:
             extras.append(e)
             have.add(k)
-    if extras and "</Types>" in text:
-        text = text.replace("</Types>", "".join(extras) + "</Types>", 1)
+    # The root tag may be namespace-prefixed (`<ct:Types>`); every inserted
+    # entry must be serialized under that SAME prefix (and a base entry that
+    # carries its own, possibly different, prefix must not keep it).
+    root_m = re.search(r"</(?P<pfx>[A-Za-z_][\w.-]*:)?Types\s*>", text)
+    if extras and root_m:
+        pfx = root_m.group("pfx") or ""
+        payload = "".join(_content_type_entry_with_prefix(e, pfx) for e in extras)
+        text = text[:root_m.start()] + payload + text[root_m.start():]
     return text.encode("utf-8")
 
 
@@ -1384,6 +1418,11 @@ def builtin_tracked_changes(base_docx: Path, revised_docx: Path, out_docx: Path)
         if (not target or target.startswith("#")
                 or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", target)):
             return ""
+        # An OPC relationship Target is a URI reference: a part named
+        # `word/media/image 1.png` is stored as `media/image%201.png`. Comparing
+        # the raw percent-encoded spelling against the archive name dropped the
+        # retained base-only part and left its `r:embed` dangling (F02).
+        target = url_unquote(target)
         if target.startswith("/"):
             return posixpath.normpath(target.lstrip("/"))
         return posixpath.normpath(

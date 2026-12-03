@@ -752,7 +752,12 @@ def render_docx_visual(docx: Path, out_dir: Path, renderer=None,
             pngs = _page_png_names(out_dir, docx.stem)
             if not pngs:
                 warnings.append("pdftoppm produced no page images")
-            pages = (pages if pages is not None else 0) or len(pngs)
+            # Only fall back to the image count when pdfinfo could NOT report a
+            # page count. `(pages or 0) or len(pngs)` ran before the zero-page
+            # guard, so a stale `paper-1.png` in out_dir turned a known 0-page
+            # PDF into `ok: True, pages: 1` when pdftoppm failed (F09).
+            if pages is None:
+                pages = len(pngs)
         if page_count_known and pages == 0:
             # A PDF with ZERO pages is a non-render even when its header and
             # trailer are well formed (F69).

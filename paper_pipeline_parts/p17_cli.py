@@ -2121,7 +2121,9 @@ def trend_order(roots: list) -> list:
         progressed = False
         for rp in list(pending):
             _r, dj = known[rp]
-            src = str(((dj or {}).get("config") or {}).get("source") or "")
+            _cfg = (dj or {}).get("config")
+            _cfg = _cfg if isinstance(_cfg, dict) else {}
+            src = str(_cfg.get("source") or "")
             parents = [op for op in pending
                        if op != rp and src
                        and (src == op or src.startswith(op.rstrip("/") + "/"))]
@@ -2201,7 +2203,7 @@ def trend_rows(roots: list) -> tuple:
         fin = _d(dj.get("final"))
         fmt = _d(fin.get("format"))
         lengths = _d(fin.get("lengths"))
-        last = rounds[-1] if rounds else {}
+        last = rounds[-1] if rounds and isinstance(rounds[-1], dict) else {}
         last_rep = (_d(last.get("selection")).get("champion_rep")
                     or _d(last.get("selection")).get("champion")
                     or last.get("stored_champion"))
@@ -2405,7 +2407,11 @@ def agent_session_plan(ctx: Ctx, only=None) -> list:
                 "status": run_rec.get("status") or "planned",
                 "deps": [str(d) for d in (e.get("deps") or [])],
             })
-        field = [str(v) for v in (rec.get("field") or [])]
+        _field_raw = rec.get("field")
+        if isinstance(_field_raw, str):
+            _field_raw = [_field_raw]
+        field = ([str(v) for v in _field_raw]
+                 if isinstance(_field_raw, (list, tuple)) else [])
         # A pending round's candidates are the judgeable ids (see judgeable_ids):
         # the original, the earlier rounds' pins and the fresh arms.
         candidates = field or judgeable_ids(ctx, r)

@@ -551,6 +551,11 @@ PIPELINE_REQUIRED_ASSET_FILES = (
     "agent-common/agent_common/recovery.py",
     "paper_pipeline_parts/ranking.py",
     "paper_pipeline_parts/decision_report.py",
+    # p02 loads this shared bookkeeping-name module unconditionally at import;
+    # unlike the pNN parts it does not match `_load_parts`'s glob, so an
+    # unregistered copy passed this preflight and died later with
+    # FileNotFoundError instead of the named refusal (R03).
+    "paper_pipeline_parts/bookkeeping_names.py",
     MANUSCRIPT_WORDS_FILE,
     # The stage prompts tell every session to READ these skill documents and to
     # RUN the listed scripts. `copy_asset_dirs` silently skips a missing source

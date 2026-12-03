@@ -12,7 +12,7 @@ _TEMPLATE_PLACEHOLDER_RE = re.compile(
     r"text|email|address|orcid|doi|keyword|keywords)\b"
     r"|\b(?:first|last|corresponding|present)\s+author(?:'s)?\s+name"
     r"|\b(?:author|affiliation)\s+name"
-    r"|\btitle\s+here\b|\baffiliations?\b"
+    r"|\btitle\s+here\b"
     r"|\b(?:tbd|to\s+be\s+(?:completed|determined|decided)|placeholder|xxx+)\b"
     r"|\[(?:insert|enter|author|affiliation|title)[^\]\n]*\]")
 
@@ -183,7 +183,16 @@ def archive_decision_artifacts(ctx: Ctx, reason: str) -> list:
         return []
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     aside = unique_path(superseded_dir_of(ctx) / f"decision_artifacts.{stamp}")
-    aside.mkdir(parents=True, exist_ok=True)
+    try:
+        aside.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        # A regular file named `_superseded` makes the archive reservation a
+        # NotADirectoryError traceback and leaves the previous decision
+        # unarchived. Refuse with a named diagnostic instead of overwriting it
+        # (F29).
+        die(f"cannot archive the superseded decision artifacts under "
+            f"{superseded_dir_of(ctx)}: {e}. Rename/remove the blocking entry and "
+            f"re-run `decide`; nothing was overwritten.")
     moved = []
     for p in paths:
         try:
@@ -211,6 +220,44 @@ def scores_per_version_label(agg: dict) -> str:
     return ("per-version (see `scores_per_version_by_version`)"
             if count is None else str(count))
 
+
+
+def status_decision_mode(decision) -> str:
+    """The revision mode a decision records, tolerating a damaged config (F10)."""
+    cfg = (decision or {}).get("config")
+    cfg = cfg if isinstance(cfg, dict) else {}
+    return (str(cfg.get("revision_mode") or JOURNAL_MODE_CONTINUE).strip()
+            or JOURNAL_MODE_CONTINUE)
+
+
+def status_round_field(round_rec) -> list:
+    """A round record's `field` as a list; a damaged scalar is empty (F12)."""
+    field = round_rec.get("field") if isinstance(round_rec, dict) else None
+    return field if isinstance(field, (list, tuple)) else []
+
+
+def status_venue_pack_note(ctx) -> str:
+    """The `venue norm:` status line, naming a damaged venue config (F16)."""
+    try:
+        pack = venue_pack_dir(venue_id_of(ctx), ctx.root)
+    except VenueProfileError as e:
+        return f"DAMAGED config: {e}"
+    return (str(pack) if pack
+            else "(none -- add exemplars under venue_profiles/<venue>.manuscripts/ "
+                 "and run build-venue-templates)")
+
+
+def _run_audit_note_cell(rec: dict) -> str:
+    """The run-audit `note` cell: last error, else the first postcheck warning.
+
+    A damaged record can carry a non-dict `postcheck`; the expression used to
+    reach `.get` on it and abort the whole decision report (F15).
+    """
+    if not isinstance(rec, dict):
+        return ""
+    post = rec.get("postcheck")
+    warnings = post.get("warnings", []) if isinstance(post, dict) else []
+    return (rec.get("last_error") or "; ".join(warnings))[:60]
 
 
 def _run_audit_postcheck_cell(rec: dict) -> str:

@@ -246,16 +246,16 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
     (`legacy_input_area_problems`), never repeat this rename on the pristine
     tree (F10). Returns
     {"migrated", "repointed_files", "repointed_refs", "unreadable",
-    "binary_refs", "canonical_blocked"}.
+    "binary_refs"}.
 
     A source that carries BOTH spellings as DIRECTORIES is refused: the root
     must hold exactly one raw-data area, under the canonical name. A top-level
-    entry merely NAMED `raw-data` that is not a directory is ordinary content:
-    it is left alone and the legacy directory is kept under its own name with a
-    named `canonical_blocked` warning rather than clobbering that file (F45).
+    entry merely NAMED `raw-data` that is not a directory is refused too: the
+    legacy directory is NOT migrated and the run stops with a named error, so
+    an ambiguous/mixed package is never published (F13/F20).
     """
     info = {"migrated": False, "repointed_files": [], "repointed_refs": 0,
-            "unreadable": [], "binary_refs": [], "canonical_blocked": None}
+            "unreadable": [], "binary_refs": []}
     pristine = Path(ctx.pristine)
     legacy = pristine / RAW_DATA_SOURCE_LEGACY_DIR
     canonical = pristine / RAW_DATA_DIR
@@ -393,9 +393,6 @@ def report_raw_data_migration(info: dict, label: str = "setup") -> None:
               f"canonical {RAW_DATA_DIR}/ in non_revised/; repointed "
               f"{info.get('repointed_refs', 0)} reference(s) in "
               f"{len(info.get('repointed_files') or [])} file(s)")
-    if info.get("canonical_blocked"):
-        print(f"[{label}] WARNING: {info['canonical_blocked']}; `{RAW_DATA_SOURCE_LEGACY_DIR}/` "
-              f"is NOT under the canonical name until that entry is removed")
     if info.get("binary_refs"):
         _b = list(info["binary_refs"])
         print(f"[{label}] WARNING: {len(_b)} binary/binary-container file(s) mention "
@@ -4175,7 +4172,7 @@ def cmd_set_dedup_mode(args) -> None:
 def cmd_set_champion_select(args) -> None:
     """Set (or show) how a future round's champion is chosen.
 
-    This is the persisted counterpart of `run/decide --champion-select`: an
+    This is the persisted counterpart of `setup/run --champion-select`: an
     existing root can switch to the no-judge `revise`/`integrate` modes without
     re-running setup. A decided round keeps the mode it recorded; the change
     plans the rounds that have not run yet.

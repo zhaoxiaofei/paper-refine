@@ -3893,10 +3893,15 @@ def _json_from_text(text: str, lenient: bool):
         still counts, so a document buried in a long explanation stays refused.
         """
         head = text[:i]
-        m_open = re.search(r"(?:^|\n)[ \t]*(?:`{3,}|~{3,})[^\n]*\n[ \t]*\Z", head)
+        # Whitespace-only lines between the fence and the payload (or before
+        # the closing fence) are common markdown and are formatting too; the
+        # old `[ \t]*\Z` / single-newline patterns did not discount them and
+        # rejected a complete fenced document (F26).
+        m_open = re.search(
+            r"(?:^|\n)[ \t]*(?:`{3,}|~{3,})[^\n]*\n(?:[ \t]*\n)*[ \t]*\Z", head)
         if m_open is None:
             return 0, False
-        m_close = re.match(r"[ \t]*(?:\n[ \t]*)?(?:`{3,}|~{3,})[ \t]*(?:\n|\Z)",
+        m_close = re.match(r"[ \t]*(?:\n[ \t]*)*(?:`{3,}|~{3,})[ \t]*(?:\n|\Z)",
                            text[end:])
         if m_close is None:
             return 0, False

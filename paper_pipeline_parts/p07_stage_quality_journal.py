@@ -8599,6 +8599,23 @@ def response_heading_occurrences(pid: str, blob: str) -> int:
     return count
 
 
+def response_new_data_paths(raw) -> list:
+    """The `new_data` value as a list of paths (F26/F07).
+
+    A string is ONE path, not an iterable of characters. Both the postcheck
+    and the ctx-free pre-flight (`response_local_problems`) must normalize it
+    the same way, or a legitimate single-path row produces one bogus
+    missing-file error per character in the pre-flight.
+    """
+    if isinstance(raw, str):
+        items = [raw]
+    elif isinstance(raw, (list, tuple)):
+        items = list(raw)
+    else:
+        items = []
+    return [str(x) for x in items if str(x).strip()]
+
+
 def postcheck_response(ctx: Ctx, rec: dict):
     """Modes 2-4: the letter covers every concern and cites the package truthfully."""
     sb = ctx.sandbox_of(rec)
@@ -8702,16 +8719,7 @@ def postcheck_response(ctx: Ctx, rec: dict):
                             f"reviewer feedback (preserve its typos and punctuation; it may be "
                             f"a shorter excerpt but must add no words)")
         changes = [c for c in (row.get("changes") or []) if isinstance(c, dict)]
-        _new_data_raw = row.get("new_data")
-        if isinstance(_new_data_raw, str):
-            # A string is ONE path, not an iterable of characters; the old
-            # comprehension turned it into a wall of one-character paths (F26).
-            _new_data_list = [_new_data_raw]
-        elif isinstance(_new_data_raw, (list, tuple)):
-            _new_data_list = list(_new_data_raw)
-        else:
-            _new_data_list = []
-        new_data = [str(x) for x in _new_data_list if str(x).strip()]
+        new_data = response_new_data_paths(row.get("new_data"))
         # Bind the letter's own `**Changes:**` claims to the same row's validated
         # map entries. One direction only: every path the letter cites must be a
         # path this row records. (A map entry the letter omits is a wording

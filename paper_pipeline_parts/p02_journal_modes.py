@@ -231,10 +231,10 @@ AUTHORED_REPLY_NAME_RE = re.compile(
 # written-surface scan (F34).
 SCIENCE_ROLE_COMPOUND_RE = re.compile(
     r"(?<![a-z])(?:dose|immune|stress|apoptotic|inflammatory|transcriptional|"
-    r"pharmacodynamic)[-_ ]?response"
-    r"|(?<![a-z])response[-_ ]?(?:time|rate|curve|latency|element|surface|variable)"
-    r"|(?<![a-z])feedback[-_ ]?(?:loop|control|gain|signal)"
-    r"|(?<![a-z])(?:bio|neuro|video|audio)[-_ ]?feedback", re.I)
+    r"pharmacodynamic)[-_. ]?response"
+    r"|(?<![a-z])response[-_. ]?(?:time|rate|curve|latency|element|surface|variable)"
+    r"|(?<![a-z])feedback[-_. ]?(?:loop|control|gain|signal)"
+    r"|(?<![a-z])(?:bio|neuro|video|audio)[-_. ]?feedback", re.I)
 
 
 def authored_reply_name(name: str) -> bool:
@@ -1065,7 +1065,7 @@ ONLY_STAGE_GROUPS = {"review": ("guided_review", "cold_start_review")}
 # its own pipeline_config.json.
 AUDIT_MODES = ("off", "on")
 DEFAULT_AUDIT = "on"
-# HOW A ROUND'S CHAMPION IS CHOSEN (`setup/run/decide --champion-select`).
+# HOW A ROUND'S CHAMPION IS CHOSEN (`setup/run --champion-select`).
 #   judge     (default) the relative-judgment panel scores the field and
 #             `select_champion` ranks it exactly as documented in Section D;
 #   revise    NO judge panel: the round's single review-audit-revised candidate
@@ -1264,19 +1264,11 @@ CORPORA_STRIP_BOOKKEEPING = BOOKKEEPING_FILES
 # test above therefore misses them, which is how a stage's internal re-authoring
 # ledger shipped to the journal. The pattern below matches the family with or
 # without a token, so the strip/fingerprint/bookkeeping paths all agree.
-BOOKKEEPING_NAME_RE = re.compile(
-    r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
-    r"repair_ledger|visual_check|changelog|agent_log|worklog)"
-    r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json)$"
-    r"|^manual_todo(?:[-_.][A-Za-z0-9._\-]+)?\.csv$"
-    # The pipeline's own MEASUREMENT artifacts (written next to a run, never
-    # into a delivered package): a scan/repair report, the code-side evidence
-    # pack, the PKG-2 record. They are skipped by every corpus walk AND by the
-    # PKG-2 scan itself -- an evidence JSON that names the areas ("raw-data/",
-    # "code/") is not a submitted document, and reporting it as a dangling
-    # reference would drown the real rows (2026-10-15).
-    r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
-    r"\.(?:md|txt|json)$", re.I)
+# The bookkeeping-name rule has ONE definition (F19): the skills and the
+# pipeline import the same compiled pattern from the frozen bundle.
+_bookkeeping_names = _load_pipeline_module(
+    "paper_pipeline_parts/bookkeeping_names.py")
+BOOKKEEPING_NAME_RE = _bookkeeping_names.BOOKKEEPING_NAME_RE
 
 
 def is_bookkeeping_name(name: str) -> bool:
@@ -1900,10 +1892,12 @@ def round_counts(ctx, r: int) -> tuple:
 def champion_select_of(ctx=None) -> str:
     """The champion-selection mode (`judge` unless the operator overrode it).
 
-    An invocation-level override (`run/decide --champion-select`) wins over the
-    root's persisted `champion_select` config key. A decided round stores the
-    mode it actually used in `plan.champion_select`; `decide` reads THAT (see
-    `round_champion_select`) so a later config edit cannot relabel a round.
+    An invocation-level override (`setup`/`run`/`run-decide
+    --champion-select`) wins over the root's persisted `champion_select` config
+    key. A decided round stores the mode it actually used in
+    `plan.champion_select`; `decide` reads THAT (see `round_champion_select`)
+    so a later config edit cannot relabel a round. `decide` itself does not
+    accept the flag (a completed round keeps its recorded mode).
     """
     override = str(getattr(ctx, "_champion_select_override", "") or "").strip().lower()
     raw = override or str((getattr(ctx, "cfg", None) or {}).get("champion_select") or "")
@@ -1913,7 +1907,7 @@ def champion_select_of(ctx=None) -> str:
     if raw not in CHAMPION_SELECT_MODES:
         die(f"unknown champion-selection mode {raw!r}; use "
             f"{'|'.join(CHAMPION_SELECT_MODES)} (fix `champion_select` in "
-            f"pipeline_config.json, or pass --champion-select to setup/run/decide)")
+            f"pipeline_config.json, or pass --champion-select to setup/run)")
     return raw
 
 
@@ -3640,6 +3634,11 @@ def caption_rule_template(profile=None, limit=None) -> str:
     with `--caption-limit 300` on a venue publishing 250, the old renderer still
     called 300 "the venue's own limit" (Rule 3).
     """
+    # A per-call sentinel holds the ONE deliberately inserted limit token out of
+    # the profile-data escape. Splitting the composed text on the literal
+    # `@@CAPTION_LIMIT@@` let an operator profile whose `captions.source` carried
+    # that token be rewritten as pipeline syntax (F24).
+    _limit_token = f"\x00CAPTION_LIMIT_{secrets.token_hex(16)}\x00"
     prof = _as_profile(profile)
     captions = prof.captions
     published = captions.get("published_limit")
@@ -3652,34 +3651,34 @@ def caption_rule_template(profile=None, limit=None) -> str:
         origin = (f"Origin, stated honestly: {prof.label}'s own profile records a "
                   f"figure-legend default of {profile_default} words "
                   f"({captions.get('source') or 'venue profile'}). "
-                  f"@@CAPTION_LIMIT@@ words is therefore the venue profile's own default, "
+                  f"{_limit_token} words is therefore the venue profile's own default, "
                   f"not an operator proxy; apply it exactly as written here.")
     elif published and not operator_override:
         origin = (f"Origin, stated honestly: {prof.label} publishes a figure-legend limit of "
                   f"{published} words ({captions.get('source') or 'venue profile'}). "
-                  f"@@CAPTION_LIMIT@@ words is therefore the venue's own limit as carried by this "
+                  f"{_limit_token} words is therefore the venue's own limit as carried by this "
                   f"pipeline's profile; the master prompt and both skills do not state a number. "
                   f"Apply it exactly as written here and never claim the venue set a number it "
                   f"did not.")
     elif published:
         origin = (f"Origin, stated honestly: {prof.label} publishes a figure-legend limit of "
                   f"{published} words ({captions.get('source') or 'venue profile'}). "
-                  f"@@CAPTION_LIMIT@@ words is NOT that number: it is the OPERATOR's proxy "
+                  f"{_limit_token} words is NOT that number: it is the OPERATOR's proxy "
                   f"(`--caption-limit N`), chosen for this run and presented as a pipeline "
                   f"suggestion only. Never call it the venue's limit; the venue states "
                   f"{published} words.")
     else:
         origin = (f"Origin, stated honestly: {captions.get('source') or 'this venue profile states no figure-legend length rule'}. "
-                  f"@@CAPTION_LIMIT@@ words is therefore the ORCHESTRATION PIPELINE's proxy\n"
+                  f"{_limit_token} words is therefore the ORCHESTRATION PIPELINE's proxy\n"
                   f"    for the venue's limit, chosen by the operator at setup (`--caption-limit N`); "
                   f"the master\n"
                   f"    prompt and both skills do not state a number. Apply the proxy exactly as "
                   f"written here and\n"
                   f"    never claim the venue itself set it.")
-    # `origin` interleaves profile data with the deliberate @@CAPTION_LIMIT@@
-    # placeholder, so escape the pieces between the token and keep the token.
-    origin = "@@CAPTION_LIMIT@@".join(
-        _escape_profile_data(_part) for _part in origin.split("@@CAPTION_LIMIT@@"))
+    # Escape ALL profile-derived prose first, then restore only the per-call
+    # sentinel to the deliberate token: a literal `@@CAPTION_LIMIT@@` in profile
+    # data stays literal (F24).
+    origin = _escape_profile_data(origin).replace(_limit_token, "@@CAPTION_LIMIT@@")
     return f"""FIGURE-LEGEND LENGTH (check id M18; applies in every mode, including judging):
   * {origin}
   * IT IS NEVER A GATE. An over-cap legend is reported (check id M18) and,

@@ -65,6 +65,7 @@ import sys
 import zipfile
 import xml.etree.ElementTree as _ET
 from html import unescape as _html_unescape
+from pathlib import Path
 
 EDITABLE_EXTS = {".doc", ".docx", ".tex", ".ltx", ".bib", ".md", ".txt", ".xlsx", ".csv",
                  ".tsv", ".rtf"}
@@ -266,16 +267,36 @@ def is_feedback_rel(rel_path: str) -> bool:
     return bool(FEEDBACK_NAME_RE.search(os.path.basename(rel_path)))
 
 
-# Pipeline bookkeeping / data files that are never submission prose. Mirrors
-# the pipeline's BOOKKEEPING_NAME_RE plus the guideline DATA file: before this
-# list existed the converter swept CHANGELOG.md, REVISION_REPORT.md,
-# MANUAL_STEPS.md and PAPER-REFINE-GUIDELINE.md into the corpus, so the review
-# counted the pipeline's own reports as the authors' manuscript (F102).
-BOOKKEEPING_NAME_RE = re.compile(
-    r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
-    r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
-    r"paper-refine-guideline|author_to_complete)"
-    r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)$", re.I)
+# Pipeline bookkeeping / data files that are never submission prose (F102).
+# The family list has ONE definition shared with the pipeline and the revision
+# token: `paper_pipeline_parts/bookkeeping_names.py` in the pipeline root. The
+# local copy is a fallback only for a stand-alone skill pack, and the parity
+# test pins it to the shared module (F19).
+def _bookkeeping_name_re():
+    try:
+        import importlib.util
+
+        root = Path(__file__).resolve().parents[3]
+        shared = root / "paper_pipeline_parts" / "bookkeeping_names.py"
+        if shared.is_file():
+            spec = importlib.util.spec_from_file_location(
+                "paper_bookkeeping_names", str(shared))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod.BOOKKEEPING_NAME_RE
+    except Exception:                                              # noqa: BLE001
+        pass
+    return re.compile(
+        r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
+        r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
+        r"paper-refine-guideline|author_to_complete)"
+        r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)$"
+        r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
+        r"\.(?:md|txt|json)$"
+        r"|^(?:_pipeline_done|scores)\.json$", re.I)
+
+
+BOOKKEEPING_NAME_RE = _bookkeeping_name_re()
 
 
 def is_bookkeeping_name(name: str) -> bool:

@@ -8382,7 +8382,7 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
     rows = [[r["id"], r["kind"], r["round"], r["status"], attempt_split_cell(r),
              fmt_dur(r.get("last_duration")),
              _run_audit_postcheck_cell(r),
-             (r.get("last_error") or "; ".join((r.get("postcheck") or {}).get("warnings", [])))[:60]]
+             _run_audit_note_cell(r)]
             for r in ctx.runs()]
     L.append(_tbl(rows, ["run", "kind", "round", "status", "att (full+aux)", "dur", "post",
                          "note"]))
@@ -8641,11 +8641,7 @@ def cmd_status(args) -> None:
         print(_snap_note)
     for line in venue_status_lines(ctx):
         print(line)
-    _vpack = venue_pack_dir(venue_id_of(ctx), ctx.root)
-    _vpack_note = (str(_vpack) if _vpack
-                   else "(none -- add exemplars under venue_profiles/<venue>.manuscripts/ "
-                        "and run build-venue-templates)")
-    print(f"venue norm:    {_vpack_note}")
+    print(f"venue norm:    {status_venue_pack_note(ctx)}")
     pok, pdetail = pristine_integrity(ctx)
     if hash_checks_skipped():
         print("pristine:      not verified (--skip-hash)")
@@ -8697,9 +8693,9 @@ def cmd_status(args) -> None:
     # A decision records the revision mode it was produced under (in its
     # config). Showing a continue-mode CERTIFIED verdict next to a major/minor
     # mode describes a different chain: annotate it as not this mode's answer
-    # (F46). A missing config keeps the historical display.
-    _dj_mode = str((((_dj or {}).get("config") or {}).get("revision_mode")
-                    or JOURNAL_MODE_CONTINUE)).strip() or JOURNAL_MODE_CONTINUE
+    # (F46). A missing/malformed config keeps the historical display, and a
+    # hand-edited `"config": "x"` must not crash the read-only report (F10).
+    _dj_mode = status_decision_mode(_dj)
     if isinstance(_cert, dict) and _dj_mode != _jmode:
         print(f"decision:      no decision for the current revision mode ({_jmode}); "
               f"the recorded decision belongs to {_dj_mode!r} and is not this mode's answer")
@@ -8754,7 +8750,7 @@ def cmd_status(args) -> None:
         champ_stat = champ_stat if isinstance(champ_stat, dict) else {}
         med = champ_stat.get("median")
         mean = champ_stat.get("mean")
-        rows.append([r, rr.get("status"), len(rr.get("field") or []),
+        rows.append([r, rr.get("status"), len(status_round_field(rr)),
                      rr.get("scores_per_version") or "-",
                      (champ or "-") + ("" if champ == champ_rep else f" (=base {champ_rep})"),
                      f"{med:g}" if isinstance(med, (int, float)) else "-",
@@ -8771,9 +8767,15 @@ def cmd_status(args) -> None:
     print("-" * len(hdr))
     for rec in ctx.runs():
         pc = rec.get("postcheck")
-        post = "-" if pc is None else ("ok" if pc.get("ok") else "ERR")
+        if not isinstance(pc, dict):
+            # A damaged/legacy record can carry a scalar/string here; `.get`
+            # raised out of the read-only report (F12).
+            post = "-"
+            pc = {}
+        else:
+            post = "ok" if pc.get("ok") else "ERR"
         note = rec.get("last_error") or ""
-        if not note and pc and pc.get("warnings"):
+        if not note and pc.get("warnings"):
             note = pc["warnings"][0]
         if rec["kind"] == "judge" and rec.get("target_id"):
             note = f"target={rec['target_id']} " + note

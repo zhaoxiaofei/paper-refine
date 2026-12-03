@@ -2469,7 +2469,7 @@ def response_local_problems(sb: Path, target: Path = None,
                         f"line answering the concern; every block must say what the authors "
                         f"did, or why they did not")
         changes = [c for c in (row.get("changes") or []) if isinstance(c, dict)]
-        new_data = [str(x) for x in (row.get("new_data") or []) if str(x).strip()]
+        new_data = response_new_data_paths(row.get("new_data"))
         map_paths = {str(c.get("file") or "").strip() for c in changes
                      if str(c.get("file") or "").strip()} | set(new_data)
         for lp in letter_changes.get(cid) or []:

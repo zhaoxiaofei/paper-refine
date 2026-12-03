@@ -2549,26 +2549,29 @@ def _visual_caveat_is_global(text: str) -> bool:
     whole-artifact limitation.
     """
     blob = str(text or "")
+    # Only a quantifier over the SAME noun, a whole-renderer unavailability, or
+    # an explicit rendering hand-off makes the caveat whole-artifact. The old
+    # generic substrings (" all ", "handed", "hand ", "to the author") matched a
+    # page-specific sentence such as "all other pages passed" or "checked by
+    # hand on the left" and disabled the render gate (F04).
+    _quantified = re.compile(
+        r"(?i)\b(?:all|every)(?:\s+of)?(?:\s+the)?\s+(?:pages?|documents?)\b"
+        r"|\b(?:whole|entire)(?:\s+the)?\s+(?:packages?|manuscripts?|documents?|"
+        r"artifacts?|files?)\b"
+        r"|\bno\s+(?:pages?|documents?)\b")
+    _handoff = re.compile(
+        r"(?i)\b(?:hand|handed|hands|left|leave|leaves)\b[^.;\n]{0,60}\bto\s+the\s+author\b")
+    _unavailable = (
+        "no renderer", "renderer: none", "renderer none",
+        "rendering was impossible", "rendering was unavailable",
+        "rendering is impossible", "rendering is unavailable",
+        "rendering impossible", "rendering unavailable",
+        "could not be rendered", "unable to render")
     for m in re.finditer(r"(?i)not\s+visually\s+verified", blob):
-        # Look at the surrounding clause, not only to the next semicolon: the
-        # usual limitation sentence says "...; the rendering is handed to the
-        # author" (F21).
-        sent = blob[max(0, m.start() - 100):m.end() + 180].lower()
-        # Only an explicit ALL/EVERY/WHOLE/ENTIRE quantifier over the pages,
-        # documents, package or manuscript, a documented whole-renderer
-        # unavailability, or an explicit hand-off to the author makes the
-        # caveat whole-artifact. Bare `the manuscript`, `the package`,
-        # ` pages` or ` documents` matched a page-specific sentence such as
-        # "The manuscript page 4 was not visually verified." and wrongly
-        # disabled the render-evidence gate (F21).
-        if any(w in sent for w in (
-                " all ", "every ", "entire ", "whole ", "no page", "no document",
-                "all documents", "all pages", "no renderer",
-                "renderer: none", "renderer none", "rendering was impossible",
-                "rendering was unavailable", "rendering is impossible",
-                "rendering is unavailable", "rendering impossible",
-                "rendering unavailable", "could not be rendered", "unable to render",
-                "to the author", "handed", "hand ", "hand the")):
+        sent = blob[max(0, m.start() - 100):m.end() + 180]
+        if _quantified.search(sent) or _handoff.search(sent):
+            return True
+        if any(w in sent.lower() for w in _unavailable):
             return True
     return False
 

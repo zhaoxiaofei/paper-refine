@@ -4078,6 +4078,144 @@ def _pdf_blank_object_value(data: bytes, num: bytes) -> tuple:
     return data[:m.end()] + new_body + data[end:], True
 
 
+_PDF_ATTACHMENT_RE = re.compile(
+    rb"/(?:EmbeddedFiles|Filespec)\b|/Type\s*/EmbeddedFile\b")
+_PDF_STREAM_KEYWORD_RE = re.compile(rb"\bstream\r?\n")
+# A stream dictionary sits immediately before `stream`; the backward search
+# never needs to reach further than this (R02).
+_PDF_STREAM_DICT_LOOKBACK = 65536
+
+
+def _pdf_dict_end(data: bytes, start: int) -> int:
+    """Index just past the `>>` closing the `<<` at `start`, or -1.
+
+    Balanced scanning so a nested dictionary (`/DecodeParms << ... >>`) does
+    not terminate the outer one early (R02). Literal strings, hex strings and
+    comments are skipped so their brackets cannot shift the depth.
+    """
+    depth, i, n = 0, start, len(data)
+    while i < n:
+        two = data[i:i + 2]
+        if two == b"<<":
+            depth += 1
+            i += 2
+        elif two == b">>":
+            depth -= 1
+            i += 2
+            if depth == 0:
+                return i
+        elif data[i:i + 1] == b"%":
+            newline = data.find(b"\n", i)
+            i = n if newline < 0 else newline + 1
+        elif data[i:i + 1] == b"(":
+            close = _pdf_literal_end(data, i)
+            i = close if close > 0 else i + 1
+        elif data[i:i + 1] == b"<":
+            close = data.find(b">", i + 1)
+            i = n if close < 0 else close + 1
+        else:
+            i += 1
+    return -1
+
+
+def _pdf_stream_dict_start(data: bytes, keyword_start: int):
+    """Start of the balanced dictionary that ends immediately before `stream`.
+
+    Returns `None` when the keyword is not preceded by a `>>` (so it is not a
+    stream object: a bare `stream` token must not make the whole PDF
+    uninspectable), and `False` when a `>>` is there but its matching `<<`
+    cannot be found (a genuinely unparseable stream dictionary).
+    """
+    head = keyword_start
+    while head > 0 and data[head - 1] in b"\x00\t\n\x0c\r ":
+        head -= 1
+    if head < 2 or data[head - 2:head] != b">>":
+        return None
+    close = head
+    lower = max(0, keyword_start - _PDF_STREAM_DICT_LOOKBACK)
+    idx = keyword_start
+    while True:
+        idx = data.rfind(b"<<", lower, idx)
+        if idx < 0:
+            return False
+        if _pdf_dict_end(data, idx) == close:
+            return idx
+
+
+def _pdf_stream_objects(data: bytes):
+    """Yield `(dictionary, payload)` for every PDF stream object.
+
+    The dictionary is delimited by balanced `<<`/`>>` scanning instead of a
+    `[^>]*` regex capture, which stopped at the first `>` of a nested
+    `/DecodeParms` dictionary and hid the whole stream from the attachment
+    scan (R02). A stream keyword whose dictionary cannot be delimited yields
+    `None` for the dictionary so the caller treats it as uninspectable.
+    """
+    pos = 0
+    while True:
+        m = _PDF_STREAM_KEYWORD_RE.search(data, pos)
+        if not m:
+            return
+        endstream = data.find(b"endstream", m.end())
+        if endstream < 0:
+            pos = m.end()
+            continue
+        start = _pdf_stream_dict_start(data, m.start())
+        if start is None:
+            # A bare `stream` token, not a stream object.
+            pos = m.end()
+            continue
+        if start is False:
+            yield None, b""
+        else:
+            payload = data[m.end():endstream]
+            if payload.endswith(b"\r\n"):
+                payload = payload[:-2]
+            elif payload.endswith((b"\n", b"\r")):
+                payload = payload[:-1]
+            yield data[start:m.start()], payload
+        pos = endstream + len(b"endstream")
+
+
+def _pdf_attachment_problem(data: bytes) -> str:
+    """'found', 'uninspectable' or '' for a PDF's embedded-file attachments.
+
+    A PDF 1.5 object stream stores the catalog's `/EmbeddedFiles` name tree and
+    the `/Filespec` dictionaries Flate-compressed, so the raw byte regex missed
+    the attachment entirely and the judge view kept it with its `/UF` filename
+    and `/Desc` (F28). Every Flate stream is inflated (bounded) and searched;
+    a stream we cannot decode is reported rather than assumed clean.
+    """
+    if _PDF_ATTACHMENT_RE.search(data):
+        return "found"
+    import zlib
+
+    uninspectable = False
+    for header, payload in _pdf_stream_objects(data):
+        if header is None:
+            # A stream dictionary we cannot delimit unambiguously.
+            uninspectable = True
+            continue
+        if b"/FlateDecode" in header:
+            try:
+                dec = zlib.decompressobj()
+                out = dec.decompress(payload, 4_000_000)
+                while dec.unconsumed_tail and len(out) < 64_000_000:
+                    out += dec.decompress(dec.unconsumed_tail, 4_000_000)
+            except zlib.error:
+                uninspectable = True
+                continue
+            if _PDF_ATTACHMENT_RE.search(out):
+                return "found"
+            if dec.unconsumed_tail:
+                # Over the inspection budget: do not claim the stream clean.
+                uninspectable = True
+        elif b"/ObjStm" in header and b"/Filter" in header:
+            # An object stream compressed with a filter we do not decode.
+            uninspectable = True
+    return "uninspectable" if uninspectable else ""
+
+
 def _sanitize_pdf_bytes(data: bytes) -> tuple:
     """(bytes|None, notes): blank PDF Info/XMP/ID values in place.
 
@@ -4088,11 +4226,17 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
     # /Desc description (and the embedded bytes' own metadata) are not reached
     # by the /Info/XMP blanking below, so a PDF whose only identifying data is
     # an attachment used to pass through byte-identical with the note "carries
-    # no document metadata" (F18). Refuse instead of exposing it.
-    if re.search(rb"/(?:EmbeddedFiles|Filespec)\b|/Type\s*/EmbeddedFile\b", data):
+    # no document metadata" (F18). Refuse instead of exposing it. The names can
+    # live inside Flate-compressed object streams, so inspect those too (F28).
+    _att = _pdf_attachment_problem(data)
+    if _att == "found":
         return None, ["PDF carries an embedded file attachment "
                       "(/EmbeddedFiles//Filespec); its /UF, /Desc and embedded "
                       "document metadata were not sanitized; metadata left as is"]
+    if _att == "uninspectable":
+        return None, ["PDF carries compressed object stream(s) that could not be "
+                      "inspected for embedded file attachments "
+                      "(/EmbeddedFiles//Filespec); metadata left as is"]
     notes = []
     changed = 0
     # A linearized PDF carries a trailer at the HEAD and the real /Info in the
@@ -8670,7 +8814,16 @@ def _input_freshness_problems(ctx: Ctx, rec: dict) -> list:
                 if kind in ("concern_audit", "concern_repair"):
                     _same_area("guided_review", con_sb / GUIDED_REVIEW_DIR)
                 if kind == "concern_repair":
-                    _src = rec.get("concern_repair_source") or {}
+                    # A damaged/legacy record can carry a list/string here; the
+                    # old `or {}` kept it and `.get` raised out of revalidation
+                    # instead of naming the malformed record (F08).
+                    _src = rec.get("concern_repair_source")
+                    if not isinstance(_src, dict):
+                        if _src:
+                            probs.append("concern_repair_source is malformed (not an "
+                                         "object); the repair's input snapshot cannot be "
+                                         "re-checked")
+                        _src = {}
                     for _area, _want in (("concerns", _src.get("concerns")),
                                          ("guided_review", _src.get("guided_review"))):
                         if not _want:
@@ -8714,7 +8867,16 @@ def _input_freshness_problems(ctx: Ctx, rec: dict) -> list:
                         _same_area("response_prerepair", resp_sb / "response",
                                    follow=True)
         if kind in ("concern_audit", "concern_repair", "response_draft"):
-            _im = rec.get("inputs_manifest") or {}
+            _im = rec.get("inputs_manifest")
+            if _im is None:
+                _im = {}
+            elif not isinstance(_im, dict):
+                # Same malformed-record class as concern_repair_source: a
+                # non-empty list/string survived `or {}` and `.get` raised
+                # (F08). Treat it as absent and name the damage.
+                probs.append("inputs_manifest is malformed (not an object); the run's "
+                             "staged-input claims cannot be re-checked")
+                _im = {}
             # Compare only the areas this run's producer actually staged. A
             # hand-built/legacy record with no inputs_manifest never claimed the
             # area, so a missing sandbox copy is not drift; treating it as

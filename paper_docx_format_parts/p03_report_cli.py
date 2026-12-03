@@ -4990,7 +4990,13 @@ def validate_paths(paths: list, json_out: Path = None, timeout: int = 300) -> di
         if problem:
             report["json_error"] = problem
         else:
-            write_json(json_out, report)
+            try:
+                write_json(json_out, report)
+            except OSError as exc:
+                # The parent can be a regular file, or the tree unwritable: a
+                # report-write failure is the documented diagnosed error (exit
+                # 2 via `json_error`), not an unhandled traceback (F27).
+                report["json_error"] = f"{type(exc).__name__}: {exc}"
     return report
 
 

@@ -294,8 +294,12 @@ def render_venue_tokens(text: str, profile=None) -> str:
               ("@@VENUE_ID@@", prof.id),
               ("@@VENUE_SHORT@@", prof.short))
     held = []
+    # A per-call random nonce makes the holders unpredictable: with the old
+    # deterministic `..._<index>` strings a profile field could contain a later
+    # field's holder and be substituted with that field's value (F25).
+    _nonce = secrets.token_hex(16)
     for index, (token, value) in enumerate(values):
-        holder = f"\x00PIPELINE_VENUE_LITERAL_{index}\x00"
+        holder = f"\x00PIPELINE_VENUE_LITERAL_{_nonce}_{index}\x00"
         # The value is operator data: an `@@...@@` sequence inside it must not be
         # seen by the builder's later placeholder passes, so it is encoded here
         # and decoded once the prompt is fully assembled (`restore_venue_literals`

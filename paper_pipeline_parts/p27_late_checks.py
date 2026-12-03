@@ -9,6 +9,61 @@
 #   * PKG-1's internal-artifact patterns/scanner, called by p12 at runtime.
 from __future__ import annotations
 
+# Read-only input areas a materialized sandbox can carry. Used only when the
+# enclosing root's run record is unavailable: the record's `inputs_manifest`
+# is the authoritative list (F05).
+_SELFCHECK_INPUT_AREAS = ("base", PRISTINE_DIR, "feedback", "concerns",
+                          "prior_round", "prior_audit")
+
+
+def _sandbox_run_record(sb: Path, run_id: str):
+    """The run record of the enclosing pipeline root, or None.
+
+    `selfcheck --sandbox <root>/runs/<run>` runs inside the root, and the
+    pre-flight already reads other recorded policy from that enclosing root
+    (F113). Using the record here makes the inherited-input exemption the
+    POSTCHECK's own (`inputs_manifest` digests), not a `base/` path guess that
+    failed an inherited file staged under another input area (F05).
+    """
+    if not run_id:
+        return None
+    try:
+        raw = (Path(sb).parent.parent / "state.json").read_text(encoding="utf-8")
+        state = json.loads(raw)
+    except (OSError, ValueError):
+        return None
+    runs = state.get("runs") if isinstance(state, dict) else None
+    rec = runs.get(run_id) if isinstance(runs, dict) else None
+    return rec if isinstance(rec, dict) else None
+
+
+def _sandbox_input_digests(sb: Path, run_id: str = "") -> tuple:
+    """(sha256 set, version-token-stripped basenames) of a sandbox's inputs.
+
+    The record's `inputs_manifest` when the enclosing root has one; otherwise
+    every file under the input areas the sandbox itself carries. The fallback
+    is content-keyed exactly like the postcheck's, so a malformed inherited
+    file is a note, never a false pre-flight failure (F05).
+    """
+    rec = _sandbox_run_record(sb, run_id)
+    if rec is not None:
+        return _input_digests(rec), _input_doc_keys(rec)
+    digests, keys = set(), set()
+    for area in _SELFCHECK_INPUT_AREAS:
+        d = Path(sb) / area
+        if not d.is_dir():
+            continue
+        for q in d.rglob("*"):
+            try:
+                if not q.is_file() or q.is_symlink():
+                    continue
+                digests.add(sha256_file(q))
+                keys.add(_doc_key(q.name))
+            except OSError:
+                continue
+    return digests, keys
+
+
 def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                       prompt_text: str | None = None) -> tuple:
     """(ok, errors, warnings) for the paperwork of one sandbox (read-only).
@@ -153,22 +208,36 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
             warns.append(f"{expected} is missing (reported by the postcheck as a warning)")
     # 3. any structured output that EXISTS must parse (the postcheck's own parse
     #    gate: a truncated sheet must never be reported as complete).
+    _input_d = _input_k = None
+    _contract = set(STRUCTURED_OUTPUT_JSON.get(kind, ()))
     for rel, p in structured_output_files(sb, {"kind": kind}):
         problem = _structured_problem_for(rel, p)
         if problem:
-            # A malformed file the stage copied BYTE-FOR-BYTE from base/ is an
-            # inherited input the postcheck exempts; the pre-flight must not
-            # fail an attempt the postcheck accepts (F63).
-            _base_rel = rel.split("/", 1)[1] if "/" in rel else rel
-            _base_p = sb / "base" / _base_rel
+            # The postcheck NEVER exempts a contract-named deliverable: an
+            # inherited copy there is a missing output, not an inherited input.
+            if rel in _contract:
+                errs.append(problem)
+                continue
+            # A malformed file the run inherited from ANY read-only input area
+            # is exempt in the postcheck (by content digest). The pre-flight
+            # used to guess `base/<rel minus its first component>`, so an
+            # identical file staged under `prior_round/` (or any other input)
+            # failed an attempt the postcheck accepts (F05).
             _inherited = False
+            if _input_d is None:
+                _input_d, _input_k = _sandbox_input_digests(sb, str(rec.get("id") or ""))
             try:
-                _inherited = (_base_p.is_file()
-                              and sha256_file(_base_p) == sha256_file(p))
+                _dig = sha256_file(p)
             except OSError:
-                _inherited = False
+                _dig = None
+            if _dig is not None:
+                if _dig == EMPTY_SHA256:
+                    _inherited = _doc_key(Path(rel).name) in _input_k
+                else:
+                    _inherited = _dig in _input_d
             if _inherited:
-                warns.append(problem + " (inherited byte-for-byte from base/)")
+                warns.append(problem + " (already like that in the run's read-only input; "
+                                       "not the agent's fault)")
             else:
                 errs.append(problem)
     # 4. the stage-specific contracts, each through the postcheck's own helper

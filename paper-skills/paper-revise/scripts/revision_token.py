@@ -92,26 +92,35 @@ REPORTS = {"changelog.md", "manual_steps.md", "manual_todo.csv", "revision_repor
            # paper_pipeline.BOOKKEEPING_FILES -- the two implementations must
            # compute the same token for the same package).
            "_pipeline_done.json", "scores.json"}
-# Keep in step with paper_pipeline.BOOKKEEPING_NAME_RE: bookkeeping carries a
-# TOKEN between its name and its extension after the naming pass
-# (`worklog_2026-10-11.md`, `diff_ledger_v2.md`, `revision_report_draft.json`),
-# and the exact-name set above misses every one of those. The pipeline's twin
-# (`revision_token_for_dir`, via `is_bookkeeping_name`) excludes the family, so
-# hashing a suffixed variant here made the two implementations derive DIFFERENT
-# tokens for the same package -- while both files' comments insist they MUST
-# agree.
-BOOKKEEPING_NAME_RE = re.compile(
-    r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
-    r"repair_ledger|visual_check|changelog|agent_log|worklog)"
-    r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json)$"
-    # The pipeline's own MEASUREMENT artifacts (`code_scans/`, `format_scan/`,
-    # `format_fix/`, `pkg2`): written next to a run, never into a delivered
-    # package, and skipped by the pipeline's twin (paper_pipeline.py). Without
-    # them here the two implementations derived DIFFERENT tokens for the same
-    # package -- a false "edited after the token was applied" alarm.
-    r"|^manual_todo(?:[-_.][A-Za-z0-9._\-]+)?\.csv$"
-    r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
-    r"\.(?:md|txt|json)$", re.IGNORECASE)
+# The family list has ONE definition shared with the pipeline and the review
+# converter: `paper_pipeline_parts/bookkeeping_names.py` in the pipeline root.
+# The local copy is a fallback only for a stand-alone skill pack, and the
+# parity test pins it to the shared module (F19).
+def _bookkeeping_name_re():
+    try:
+        import importlib.util
+
+        root = Path(__file__).resolve().parents[3]
+        shared = root / "paper_pipeline_parts" / "bookkeeping_names.py"
+        if shared.is_file():
+            spec = importlib.util.spec_from_file_location(
+                "paper_bookkeeping_names", str(shared))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod.BOOKKEEPING_NAME_RE
+    except Exception:                                              # noqa: BLE001
+        pass
+    return re.compile(
+        r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
+        r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
+        r"paper-refine-guideline|author_to_complete)"
+        r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)$"
+        r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
+        r"\.(?:md|txt|json)$"
+        r"|^(?:_pipeline_done|scores)\.json$", re.I)
+
+
+BOOKKEEPING_NAME_RE = _bookkeeping_name_re()
 # Keep in step with paper_pipeline.TRACKING_AUX_NAME_RE (the two implementations
 # MUST derive the same token for the same package): a difference-tracking
 # auxiliary is "<name>.tracking-<token>.<ext>" or "<name>.logging-<token>.<ext>",

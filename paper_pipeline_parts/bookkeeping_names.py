@@ -1,0 +1,41 @@
+# -*- coding: utf-8 -*-
+"""The ONE bookkeeping-name rule shared by the pipeline and the two skills.
+
+The pipeline (`p02_journal_modes.is_bookkeeping_name`), the review corpus
+converter (`paper-skills/paper-review/scripts/convert_corpus.py`) and the
+revision token (`paper-skills/paper-revise/scripts/revision_token.py`) each
+decide whether a file is the pipeline's own bookkeeping rather than author
+manuscript. Three hand-copied regexes had already drifted: the converter swept
+`code_scans.md` and the other measurement artifacts into the review corpus even
+though the pipeline and the token excluded them (F19).
+
+This module is not a `pNN_*.py` part: the loader ignores it, but it lives in
+the frozen `paper_pipeline_parts/` bundle so both the running pipeline and the
+skills (which locate the pipeline root relative to their own file) import the
+same compiled pattern. A file is bookkeeping when its family name is followed
+by an optional version token and one of the data extensions.
+
+Keep the trailing `manual_todo` `.csv` and measurement families: they are
+written next to a run, never into a delivered package.
+"""
+from __future__ import annotations
+
+import re
+
+BOOKKEEPING_NAME_RE = re.compile(
+    r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
+    r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
+    r"paper-refine-guideline|author_to_complete)"
+    r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)$"
+    # The pipeline's own MEASUREMENT artifacts (a scan/repair report, the
+    # code-side evidence pack, the PKG-2 record): skipped by every corpus walk
+    # and by the PKG-2 scan itself.
+    r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
+    r"\.(?:md|txt|json)$"
+    # The pipeline's completion signals: a misplaced judge sheet/marker inside
+    # a package must not travel into the judged corpus or the token either.
+    r"|^(?:_pipeline_done|scores)\.json$", re.I)
+
+
+def is_bookkeeping_name(name: str) -> bool:
+    return bool(BOOKKEEPING_NAME_RE.match(str(name or "").strip()))
