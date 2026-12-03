@@ -44,6 +44,9 @@ if command -v timeout >/dev/null 2>&1; then
         timeout -k 30 "$timeout_s" \
         "$python" -u "$ws/.paper_test/$suite" >"$rundir/$suite.log" 2>&1
 else
+    # The cap is a documented contract; a box without `timeout` must say it is
+    # not enforcing it instead of silently running unbounded (F140).
+    echo "WARNING: 'timeout' is not on PATH; the ${timeout_s}s per-suite cap is NOT enforced" >&2
     TMPDIR="$rundir/tmp/$suite" TMP="$rundir/tmp/$suite" TEMP="$rundir/tmp/$suite" \
     PYTHONDONTWRITEBYTECODE=1 \
         "$python" -u "$ws/.paper_test/$suite" >"$rundir/$suite.log" 2>&1

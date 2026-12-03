@@ -299,6 +299,12 @@ _ENTRY_AUTHOR_RE = re.compile(
 def looks_like_reference_entry(s):
     if NUM_ENTRY_RE.match(s) or BULLET_ENTRY_RE.match(s):
         return True
+    # A lowercase nobiliary particle starts a real entry ("van der Waals, J.
+    # (2020). ..."). Without this test the region detector ended the reference
+    # list at such an entry and swept the rest of the bibliography as prose
+    # (F101).
+    if NOBILIARY_ENTRY_RE.match(s):
+        return True
     # A year or "et al." alone is ordinary prose ("In 2020 we reanalysed ...",
     # "Smith et al. showed ..."). A reference entry also has an author-name
     # start, a volume:page marker, a DOI, or an organisation-author shape.
@@ -992,15 +998,16 @@ def main():
     duplicate_entry_text = {}
     _by_text = {}
     for e in ref_entries:
-        if e.get("num") is None:
-            continue
+        # Unnumbered (author-year) entries have num=None; skipping them meant
+        # two identical entries were never reported (F97). Keep None in the
+        # group; the duplicate test is "the same text occurs twice".
         key = re.sub(r"\W+", " ", (e.get("text") or "")).strip().lower()
         if len(key) < 20:
             continue
-        _by_text.setdefault(e["file"], {}).setdefault(key, []).append(e["num"])
+        _by_text.setdefault(e["file"], {}).setdefault(key, []).append(e.get("num"))
     for f, groups in _by_text.items():
-        rows = [{"numbers": sorted(set(nums)), "text": text}
-                for text, nums in groups.items() if len(set(nums)) > 1]
+        rows = [{"numbers": sorted({n for n in nums if n is not None}), "text": text}
+                for text, nums in groups.items() if len(nums) > 1]
         if rows:
             duplicate_entry_text[f] = rows
     # Duplicate LaTeX KEYS were never checked: key lookup collapsed them into a

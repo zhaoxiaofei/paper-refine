@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 08/29 of the pipeline -- executed by the
+# Part 08/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -532,6 +532,12 @@ def candidate_tiebreak_inputs(ctx: Ctx, r: int, vid: str) -> tuple:
         writing = stored.get("writing_remaining", MISSING_TIEBREAK)
         manual = stored.get("manual_steps", MISSING_TIEBREAK)
         return (_valid_count(crit), _valid_count(writing), _valid_count(manual))
+    if not is_fresh_vid(vid):
+        # A deduplicated candidate's representative may be a prior pin or the
+        # pristine `orig`; those have no round-local run id, and rid_for_fresh
+        # raised KeyError before the round could be pinned (F28). Their counts
+        # are not recorded here, so the documented MISSING value is correct.
+        return (MISSING_TIEBREAK, MISSING_TIEBREAK, MISSING_TIEBREAK)
     rec = ctx.run(rid_for_fresh(r, vid)) or {}
     summ = rec.get("summary") if isinstance(rec.get("summary"), dict) else {}
     crit = _valid_count(summ.get("critical_remaining"))
@@ -5927,7 +5933,13 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
         win_manifest = corpus_dir_manifest(win_tmp)
         win_digest = manifest_digest(win_manifest)
         _recorded = recorded_version_digest(ctx, r, a2)
-        if _recorded and win_digest != _recorded:
+        if not _recorded:
+            # The normal pin path refuses a candidate with no recorded digest;
+            # this branch used to publish its own copy's digest unverified, so a
+            # pruned/legacy record certified bytes nobody recorded (F31).
+            die(f"internal inconsistency: the round {r} revision '{a2}' has no recorded "
+                f"corpus digest, so its winner copy cannot be verified before publication")
+        if win_digest != _recorded:
             die(f"internal inconsistency: the round {r} winner copy of '{a2}' hashes to "
                 f"{win_digest[:12]} but its run recorded {str(_recorded)[:12]}")
         if win_dst.exists():

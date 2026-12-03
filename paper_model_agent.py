@@ -389,19 +389,53 @@ class _PrepProxyHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):        # keep the adapter's stderr readable
         pass
 
+    def _send_error(self, status: int, message: str) -> None:
+        raw = json.dumps({"error": {"message": message}}).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        with contextlib.suppress(OSError):
+            self.wfile.write(raw)
+
     def _target(self) -> str:
         base = str(self.server.target_base).rstrip("/")
         path = self.path or "/"
-        if path == "/v1" or path.startswith("/v1/"):
+        try:
+            parsed_path = urllib.parse.urlsplit(path)
+        except ValueError as exc:
+            raise ValueError("invalid request target: %s" % exc) from None
+        # Reject absolute-form/network-path targets and `..` segments exactly
+        # as the shared prep proxy does; concatenating them let a request
+        # escape the /v1 prefix while carrying the client Authorization
+        # header (F116).
+        if parsed_path.scheme or parsed_path.netloc or path.startswith("//"):
+            raise ValueError("absolute-form request targets are not supported")
+        if not path.startswith("/"):
+            raise ValueError("request target must start with '/'")
+        path_only = path.split("?", 1)[0]
+        rt._reject_dot_segments(path_only)
+        if path_only == "/v1" or path_only.startswith("/v1/"):
             path = path[3:]
-        return base + path
+        target = base + urllib.parse.quote(
+            path, safe="/?&=%:@!$'()*+,;~-._[]")
+        # The endpoint's non-secret query (api-version, ...) is appended to the
+        # FORWARDED request, not to the base, or it would corrupt the path
+        # (F114).
+        return rt._append_query(
+            target, str(getattr(self.server, "target_query", "") or ""))
 
     def _forward(self, method: str, body: bytes = None) -> None:
         headers = rt._forwardable_request_headers(
             self.headers, extra_skip=("accept-encoding",))
         if body is not None:
             headers["Content-Length"] = str(len(body))
-        req = urllib.request.Request(self._target(), data=body,
+        try:
+            _target = self._target()
+        except ValueError as exc:
+            self._send_error(400, str(exc))
+            return
+        req = urllib.request.Request(_target, data=body,
                                      headers=headers, method=method)
         try:
             # No redirects: urllib's default handler re-sends the request,
@@ -521,7 +555,7 @@ class _PrepProxyHandler(http.server.BaseHTTPRequestHandler):
         self._forward("POST", body)
 
 
-def start_prep_proxy(target_base: str, prep: dict) -> tuple:
+def start_prep_proxy(target_base: str, prep: dict, target_query: str = "") -> tuple:
     """(base_url, error) for a local proxy that merges `prep` into POST bodies."""
     global _PROXY_SERVER, _PROXY_THREAD
     try:
@@ -529,6 +563,7 @@ def start_prep_proxy(target_base: str, prep: dict) -> tuple:
     except OSError as exc:
         return "", f"{type(exc).__name__}: {exc}"
     server.target_base = target_base
+    server.target_query = target_query
     server.prep = prep
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -768,7 +803,9 @@ def main(argv=None) -> int:
         env.setdefault("DEEPSEEK_API_KEY", cfg["deepseek_key"])
     if cfg["harness"] == "dsh":
         if cfg["family"] == "endpoint" and prep:
-            proxy_base, perr = start_prep_proxy(cfg["base_url"], prep)
+            _target_query = rt._non_secret_query(cfg.get("endpoint") or "")
+            proxy_base, perr = start_prep_proxy(cfg["base_url"], prep,
+                                               target_query=_target_query)
             if perr:
                 print(f"model: could not start the prep-json proxy: {perr}",
                       file=sys.stderr)

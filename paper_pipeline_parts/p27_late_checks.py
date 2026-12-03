@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 27/29 of the pipeline -- executed by the loader, in order, in the
+# Part 27/30 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals. Imports and names defined by earlier parts are
 # therefore in scope exactly as they were before the source-layout split.
 #
@@ -156,9 +156,34 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
     for rel, p in structured_output_files(sb, {"kind": kind}):
         problem = _structured_problem_for(rel, p)
         if problem:
-            errs.append(problem)
+            # A malformed file the stage copied BYTE-FOR-BYTE from base/ is an
+            # inherited input the postcheck exempts; the pre-flight must not
+            # fail an attempt the postcheck accepts (F63).
+            _base_rel = rel.split("/", 1)[1] if "/" in rel else rel
+            _base_p = sb / "base" / _base_rel
+            _inherited = False
+            try:
+                _inherited = (_base_p.is_file()
+                              and sha256_file(_base_p) == sha256_file(p))
+            except OSError:
+                _inherited = False
+            if _inherited:
+                warns.append(problem + " (inherited byte-for-byte from base/)")
+            else:
+                errs.append(problem)
     # 4. the stage-specific contracts, each through the postcheck's own helper
-    if kind == "guided_review":
+    if kind == "repair_verify":
+        _audit = read_json(sb / "AUDIT.json", revive=False, lenient=True)
+        _rows = _audit.get("rows") if isinstance(_audit, dict) else None
+        _blocked = _audit.get("blocked") if isinstance(_audit, dict) else None
+        if not isinstance(_rows, list) or not isinstance(_blocked, list):
+            errs.append("AUDIT.json is missing or malformed (the verifier must write "
+                        '{"rows": [], "blocked": []} in the sandbox root)')
+        elif any(not isinstance(_r, dict) for _r in _rows):
+            errs.append("AUDIT.json rows must all be objects")
+        elif any(not isinstance(_b, (str, dict)) for _b in _blocked):
+            errs.append("AUDIT.json blocked entries must be strings or objects")
+    elif kind == "guided_review":
         # The scope/split were read with the prompt above, BEFORE the findings
         # branch, so the state the preview starts from (no findings.json yet)
         # still knows a formatting-writing round and a split-A session owe no

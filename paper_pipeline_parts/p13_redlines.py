@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 13/29 of the pipeline -- executed by the
+# Part 13/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -259,12 +259,11 @@ def _argv_from_template(template: list, base: Path, revised: Path, out: Path) ->
     subs = {"{base}": str(base), "{revised}": str(revised), "{out}": str(out),
             "{base_name}": base.name, "{revised_name}": revised.name,
             "{out_name}": out.name}
-    argv = []
-    for tok in template:
-        for k, v in subs.items():
-            tok = tok.replace(k, v)
-        argv.append(tok)
-    return argv
+    # ONE substitution pass over the ORIGINAL token. Re-scanning each already
+    # substituted value replaced braces that legitimately came from a file NAME
+    # (`manuscript-{out}.docx`) and corrupted the backend argv (F52).
+    pattern = re.compile(r"\{(?:base|revised|out|base_name|revised_name|out_name)\}")
+    return [pattern.sub(lambda m: subs[m.group(0)], tok) for tok in template]
 
 
 def _redline_popen_kwargs() -> dict:
@@ -357,7 +356,11 @@ def docx_is_readable(path: Path) -> tuple:
         ET.fromstring(xml)
         return True, "readable OOXML (word/document.xml parses)"
     except (OSError, KeyError, zipfile.BadZipFile, ET.ParseError, RuntimeError,
-            NotImplementedError) as e:
+            NotImplementedError, ValueError, LookupError) as e:
+        # ET.fromstring raises ValueError for an unsupported declared encoding
+        # (UTF-32) and LookupError for an unknown one; both escaped the
+        # documented `(ok, detail)` contract and aborted every backend's
+        # validation (F51).
         return False, f"{type(e).__name__}: {str(e)[:160]}"
 
 
@@ -987,6 +990,105 @@ def _whole_paragraph_change(bp, rp, counter: list, ts: str):
 REDLINE_PART_MAX_BYTES = 64 * 1024 * 1024
 REDLINE_TOTAL_MAX_BYTES = 256 * 1024 * 1024
 
+# The OOXML package / officeDocument relationship namespaces.
+_PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+_OFFICE_REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_DOCUMENT_RELS_PART = "word/_rels/document.xml.rels"
+_CONTENT_TYPES_PART = "[Content_Types].xml"
+
+
+def _document_rels_raw(path: Path) -> bytes:
+    with zipfile.ZipFile(path) as z:
+        return _docx_xml_part(z, _DOCUMENT_RELS_PART) or b""
+
+
+def _rel_entries(raw: bytes) -> list:
+    if not raw:
+        return []
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError:
+        return []
+    return [dict(el.attrib) for el in root
+            if el.tag.rsplit("}", 1)[-1] == "Relationship"]
+
+
+def _relationship_remap(base_ids, rev_ids) -> dict:
+    """Fresh ids for every REVISED relationship id (never collide with base)."""
+    taken = set(base_ids) | set(rev_ids)
+    out, n = {}, 1
+    for old in rev_ids:
+        while True:
+            new = f"rIdP{n}"
+            n += 1
+            if new not in taken:
+                break
+        out[old] = new
+        taken.add(new)
+    return out
+
+
+def _merged_document_rels(base_raw: bytes, rev_raw: bytes, remap: dict) -> bytes:
+    """Union of the base and revised document relationships (F50).
+
+    The redline body is built from the BASE document.xml with w:del copies of
+    deleted paragraphs/runs, so every relationship id that base content can
+    reference must still resolve. Using only the revised `.rels` left deleted
+    drawings with dangling `r:embed` ids. Revised ids are remapped first, so a
+    reused id can never point base content at revised bytes.
+    """
+    merged, seen = [], set()
+    for e in _rel_entries(base_raw):
+        if e.get("Id") and e["Id"] not in seen:
+            merged.append(e)
+            seen.add(e["Id"])
+    for e in _rel_entries(rev_raw):
+        e = dict(e)
+        old = e.get("Id")
+        if old in remap:
+            e["Id"] = remap[old]
+        if e.get("Id") and e["Id"] not in seen:
+            merged.append(e)
+            seen.add(e["Id"])
+    ET.register_namespace("", _PKG_REL_NS)
+    root = ET.Element("{" + _PKG_REL_NS + "}Relationships")
+    for e in merged:
+        ET.SubElement(root, "{" + _PKG_REL_NS + "}Relationship", e)
+    return ET.tostring(root, encoding="UTF-8", xml_declaration=True)
+
+
+def _content_type_entries(raw: bytes) -> list:
+    text = (raw or b"").decode("utf-8", "replace")
+    return [m.group(0) for m in re.finditer(r"<(?:Default|Override)\b[^>]*/>", text)]
+
+
+def _content_type_key(entry: str) -> tuple:
+    tag_m = re.match(r"<(\w+)", entry)
+    key_m = re.search(r'\b(?:Extension|PartName)="([^"]*)"', entry)
+    return ((tag_m.group(1) if tag_m else ""),
+            (key_m.group(1).lower() if key_m else ""))
+
+
+def _merge_content_types(base_raw: bytes, rev_raw: bytes) -> bytes:
+    """The revised content-types table plus every base entry it dropped (F50).
+
+    Keeping a base-only media/header part requires its Default/Override, or the
+    package carries a part no content type declares.
+    """
+    if not rev_raw:
+        return base_raw
+    text = rev_raw.decode("utf-8", "replace")
+    have = {_content_type_key(e) for e in _content_type_entries(rev_raw)}
+    extras = []
+    for e in _content_type_entries(base_raw):
+        k = _content_type_key(e)
+        if k not in have:
+            extras.append(e)
+            have.add(k)
+    if extras and "</Types>" in text:
+        text = text.replace("</Types>", "".join(extras) + "</Types>", 1)
+    return text.encode("utf-8")
+
 
 def builtin_tracked_changes(base_docx: Path, revised_docx: Path, out_docx: Path) -> dict:
     """Write a tracked-changes .docx using the standard library only.
@@ -1010,7 +1112,20 @@ def builtin_tracked_changes(base_docx: Path, revised_docx: Path, out_docx: Path)
     tracked-changes backend when the diff touches tables.
     """
     base_raw, base_root = _docx_root(base_docx)
+    # Merge the relationship tables before the revised body is parsed: every
+    # revised r:id/r:embed is remapped to a fresh id, so the payload (base runs
+    # + revised runs) can carry BOTH graphs without an id collision (F50).
+    _base_rels_raw = _document_rels_raw(base_docx)
+    _rev_rels_raw = _document_rels_raw(revised_docx)
+    _base_rel_ids = [e.get("Id") for e in _rel_entries(_base_rels_raw) if e.get("Id")]
+    _rev_rel_ids = [e.get("Id") for e in _rel_entries(_rev_rels_raw) if e.get("Id")]
+    _rev_rel_remap = _relationship_remap(_base_rel_ids, _rev_rel_ids)
     _, rev_root = _docx_root(revised_docx)
+    if _rev_rel_remap:
+        for _el in rev_root.iter():
+            for _attr, _val in list(_el.attrib.items()):
+                if _attr.startswith("{" + _OFFICE_REL_NS + "}") and _val in _rev_rel_remap:
+                    _el.attrib[_attr] = _rev_rel_remap[_val]
     base_body, rev_body = base_root.find(_w("body")), rev_root.find(_w("body"))
     if base_body is None or rev_body is None:
         raise RuntimeError("docx without a w:body element")
@@ -1255,27 +1370,126 @@ def builtin_tracked_changes(base_docx: Path, revised_docx: Path, out_docx: Path)
             continue                    # docProps are volatile save bookkeeping
         if base_parts.get(name) != rev_parts.get(name):
             changed_parts.append(name)
+    # Keep the BASE-ONLY parts too (a deleted paragraph's drawing/hyperlink may
+    # still reference them inside w:del), and give them a relationship and a
+    # content-type entry. The union makes every r:id/r:embed in the retained
+    # base body resolvable (F50); keeping the revised-only behavior left
+    # dangling ids and Word reported unreadable content.
+    _dropped_here = {n.lower() for n in base_parts
+                     if n.lower().startswith("docprops/thumbnail.")}
+
+    def _rel_target_part(source_part: str, target: str) -> str:
+        """The package part a relationship Target names, or ""."""
+        target = str(target or "").strip()
+        if (not target or target.startswith("#")
+                or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", target)):
+            return ""
+        if target.startswith("/"):
+            return posixpath.normpath(target.lstrip("/"))
+        return posixpath.normpath(
+            posixpath.join(posixpath.dirname(source_part), target))
+
+    def _rels_part_for(part: str) -> str:
+        directory, _, leaf = part.rpartition("/")
+        return f"{directory}/_rels/{leaf}.rels" if directory else f"_rels/{leaf}.rels"
+
+    def _base_only_referenced(entries: list, source_part: str) -> set:
+        """Base-only parts the merged relationships (transitively) reference.
+
+        F50 needs a base-only media/header part kept when the retained w:del
+        body or the merged `.rels` still points at it. Keeping EVERY base-only
+        part, however, carried a part the revised package dropped and nothing
+        referenced any more, so accepting all changes no longer reproduced the
+        revised package (F251).
+        """
+        keep, stack = set(), []
+
+        def _add(source: str, rels: list) -> None:
+            for rel in rels:
+                if str(rel.get("TargetMode") or "").lower() == "external":
+                    continue
+                name = _rel_target_part(source, rel.get("Target"))
+                if (name and name in base_parts and name not in rev_parts
+                        and name not in keep):
+                    keep.add(name)
+                    stack.append(name)
+
+        _add(source_part, entries)
+        seen = set()
+        while stack:
+            part = stack.pop()
+            if part in seen:
+                continue
+            seen.add(part)
+            rels_name = _rels_part_for(part)
+            if rels_name in base_parts:
+                keep.add(rels_name)
+                _add(part, _rel_entries(base_parts[rels_name]))
+        return keep
+
+    _merged_rels = None
+    if _DOCUMENT_RELS_PART in base_parts or _DOCUMENT_RELS_PART in rev_parts:
+        _merged_rels = _merged_document_rels(
+            base_parts.get(_DOCUMENT_RELS_PART, b""),
+            rev_parts.get(_DOCUMENT_RELS_PART, b""), _rev_rel_remap)
+    _keep_base_only = set()
+    if _merged_rels is not None:
+        _keep_base_only = _base_only_referenced(_rel_entries(_merged_rels),
+                                                "word/document.xml")
+    # The package-level relationship part is the OPC entry point; it is not a
+    # target of document.xml.rels, but a package without it is unreadable.
+    if "_rels/.rels" in base_parts and "_rels/.rels" not in rev_parts:
+        _keep_base_only.add("_rels/.rels")
+    # A part that is neither in the revised package nor referenced by the
+    # merged relationships is DROPPED: remove its pointers too, because a
+    # relationship/Override naming a missing part is an OPC integrity
+    # violation (Word answers "unreadable content").
+    _dropped_parts = _dropped_here | {
+        n.lower() for n in base_parts
+        if n not in rev_parts and n not in _keep_base_only}
+    if _merged_rels is not None:
+        _merged_rels = _prune_dropped_part_references(
+            _merged_rels, _DOCUMENT_RELS_PART, _dropped_parts, [])
+    _merged_ct = None
+    if _CONTENT_TYPES_PART in base_parts or _CONTENT_TYPES_PART in rev_parts:
+        _merged_ct = _merge_content_types(
+            base_parts.get(_CONTENT_TYPES_PART, b""),
+            rev_parts.get(_CONTENT_TYPES_PART, b""))
+        _merged_ct = _prune_dropped_part_references(
+            _merged_ct, _CONTENT_TYPES_PART, _dropped_parts, [])
 
     def _write_zip(f) -> None:
         with zipfile.ZipFile(base_docx) as zin, \
                 zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as zout:
             written = set()
             for item in zin.infolist():
+                if item.is_dir():
+                    continue
                 if item.filename == "word/document.xml":
                     data = payload
+                elif item.filename == _DOCUMENT_RELS_PART and _merged_rels is not None:
+                    data = _merged_rels
+                elif item.filename == _CONTENT_TYPES_PART and _merged_ct is not None:
+                    data = _merged_ct
                 elif item.filename not in rev_parts:
-                    # A part the revised package DELETED (header/footer/media)
-                    # must not survive from the base: it has no relationship or
-                    # content-type override in the revised package and accepting
-                    # all changes did not reproduce the revision (F251).
-                    continue
+                    # A base-only part survives only when the retained base body
+                    # / merged relationships still reference it (F50/F251).
+                    if item.filename not in _keep_base_only:
+                        continue
+                    data = base_parts[item.filename]
                 else:
                     data = rev_parts[item.filename]
                 zout.writestr(item, data)
                 written.add(item.filename)
             for name in sorted(rev_parts):
-                if name not in written and name != "word/document.xml":
-                    zout.writestr(name, rev_parts[name])
+                if name in written or name == "word/document.xml":
+                    continue
+                data = rev_parts[name]
+                if name == _DOCUMENT_RELS_PART and _merged_rels is not None:
+                    data = _merged_rels
+                elif name == _CONTENT_TYPES_PART and _merged_ct is not None:
+                    data = _merged_ct
+                zout.writestr(name, data)
 
     _atomic_write_bytes(tmp_path_for(out_docx), out_docx, _write_zip, binary=True)
     info = {"paragraphs_inserted": n_ins, "paragraphs_deleted": n_del,

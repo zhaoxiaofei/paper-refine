@@ -1208,6 +1208,13 @@ LATEX_MASK_PATTERNS = (
     r"\\href\{[^{}]*\}\{[^{}]*\}",
     r"\\cite[a-zA-Z]*\{[^{}]*\}",
     r"\\(?:ref|eqref|cref|Cref|label|bibitem|nocite)\{[^{}]*\}",
+    # Layout and package arguments are dimensions/options, not manuscript
+    # quantities: `\includegraphics[width=10cm]` or `\usepackage[margin=2cm]`
+    # cannot be written through \qty and must not become FMT-T9g rows (F03).
+    r"\\(?:includegraphics|usepackage|documentclass|PassOptionsToPackage)\*?"
+    r"(?:\[[^\]]*\])?\{[^{}]*\}",
+    r"\\(?:setlength|addtolength|settowidth|settoheight|vspace|hspace|rule)\*?"
+    r"(?:\[[^\]]*\])?(?:\{[^{}]*\}){1,2}",
     r"\$[^$]*\$",
     r"\\\([^)]*\\\)",
 )

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 28/29 of the pipeline -- executed by the loader, in order, in the
+# Part 28/30 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals.
 #
 # Manual overrides: `PAPER-REFINE-GUIDELINE.md` at the source package root.
@@ -156,7 +156,17 @@ def load_paper_refine_guideline(ctx) -> dict:
         except OSError as exc:
             return {"found": True, "path": str(p), "text": "", "directives": [],
                     "problems": ignored + [f"{p}: the guideline could not be read ({exc})"]}
-        text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES) or ""
+        text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES)
+        if text is None:
+            # The file exists and is a regular file of acceptable size, so a
+            # None here is an unreadable source (permission, a bind mount, a
+            # race). Falling back to "" silently read it as "no overrides" --
+            # exactly the failure the symlink/oversized branches already
+            # refuse (F61).
+            return {"found": True, "path": str(p), "text": "", "directives": [],
+                    "problems": ignored + [f"{p}: the guideline could not be read "
+                                           f"(permission, size or symlink refusal); it "
+                                           f"was NOT treated as no overrides"]}
         parsed = parse_paper_refine_guideline(text)
         return {"found": True, "path": str(p), "text": text,
                 "directives": parsed["directives"],
@@ -209,11 +219,14 @@ def _record_applied_guideline(ctx, applied) -> None:
     if not isinstance(state, dict) or not applied:
         return
     bucket = state.setdefault("guideline_gate_overrides", [])
+    # The document is part of the applied finding's identity (F60): one
+    # directive can suppress the same rule on two different documents, and the
+    # old key stored only the first.
     seen = {(str(a.get("item") or a.get("rule") or ""), str(a.get("target")),
-             a.get("line")) for a in bucket}
+             a.get("line"), str(a.get("document") or "")) for a in bucket}
     for a in applied:
         key = (str(a.get("item") or a.get("rule") or ""), str(a.get("target")),
-               a.get("line"))
+               a.get("line"), str(a.get("document") or ""))
         if key not in seen:
             bucket.append(a)
             seen.add(key)

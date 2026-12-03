@@ -102,7 +102,7 @@ GOLDEN = {
     # the same 2026-11-30 format-clean/filename-only repair contract.
     # Regenerated 2026-12-01 for the same derived-PDF token rule.
     "revision_repair": "51153886b108388d",
-    "repair_verify": "cdd25123b18b518b",
+    "repair_verify": "519ea0b23b72eb5e",
     "feedback": "d29107e64caa19b7",
     "concerns": "94e529543f470933",
     "response": "e9ef433198350eaf",

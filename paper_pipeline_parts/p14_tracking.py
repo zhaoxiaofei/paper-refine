@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 14/29 of the pipeline -- executed by the
+# Part 14/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -1350,7 +1350,9 @@ def compile_tracking_pdfs(ctx: Ctx, entry: dict, *, quiet: bool = False) -> None
         earlier = memo.get(digest)
         if earlier is not None:
             try:
-                shutil.copy2(earlier, out_pdf)
+                # copy2 follows a symlink planted at the in-package PDF and
+                # wrote the bytes over its target outside the root (F48).
+                _tracking_write_copy(earlier, out_pdf)
                 res = {"ok": True, "tool": "copied-from-identical-tracking-tex",
                        "pages": _pdf_page_count(out_pdf), "error": None}
             except OSError as e:
@@ -1757,11 +1759,24 @@ def _cmd_track_locked(ctx: Ctx, args) -> None:
         sys.exit(4)
 
 
+def _tracking_round_int(value):
+    """The round number as an int, or None for an unusable stored value.
+
+    A tracking manifest is agent-/operator-written data: one row whose `round`
+    is a string such as "one" (or null) must not raise ValueError out of the
+    read-only `track --round` summary (F54).
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def tracking_summary(manifest: dict, rounds=None) -> None:
     """One-line-per-fact summary of a tracking manifest (optionally one round)."""
-    rounds = set(int(r) for r in rounds) if rounds else None
+    rounds = ({_tracking_round_int(r) for r in rounds} - {None}) if rounds else None
     versions = [v for v in manifest["versions"]
-                if rounds is None or int(v.get("round") or 0) in rounds]
+                if rounds is None or _tracking_round_int(v.get("round")) in rounds]
     ok_n = sum(1 for v in versions for c in v["comparisons"]
                if c.get("ok") and c.get("tool"))
     fb_n = sum(1 for v in versions for c in v["comparisons"]

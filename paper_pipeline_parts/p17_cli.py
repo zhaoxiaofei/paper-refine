@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 17/29 of the pipeline -- executed by the
+# Part 17/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -248,7 +248,6 @@ USAGE_EXAMPLES = """usage:
           needs no document hashing (a few sha256 calls over the plan), so it
           takes well under a second on any root.
   decide  --root <dir> [--package-winner] [--require-complete]
-          [--champion-select judge|revise|integrate]
           [--require-clean-captions] [--skip-hash]
           recompute every completed round in code, verify the pinned chain,
           write reports/DECISION_REPORT.md + decision.json + raw_scores.csv,
@@ -1486,8 +1485,11 @@ def build_parser() -> argparse.ArgumentParser:
                         parents=[common, decide_opts, conflict_opts, defect_audit_opts],
                         help="recompute rounds, verify pins, write the decision report and "
                              "publish <root>/final-clean-version_<root name>/")
-    pd.add_argument("--champion-select", choices=list(CHAMPION_SELECT_MODES),
-                    default=None, metavar="MODE", help=CHAMPION_SELECT_HELP)
+    # `--champion-select` was accepted here but cmd_decide never read it: a
+    # completed round keeps the mode recorded in its plan, so the flag could
+    # not change anything while its help promised a per-invocation override
+    # (F39). Champion selection belongs to setup/run; the dedicated
+    # `set-champion-select` command changes a root's persisted default.
     pd.set_defaults(func=cmd_decide)
 
     psv = sub.add_parser("set-venue", parents=[common],
@@ -1855,6 +1857,14 @@ def main() -> None:
     globals()["LAST_VERDICT"] = None
     try:
         recovery_session = begin_recovery(args, bind=False)
+    except _shared.ThresholdExceeded as exc:
+        # A diagnostic emitted while STARTING the session (SKIP_HASH's
+        # CHECKS_SKIPPED under a low --fail-tier) must stop the invocation; the
+        # generic handler below turned it into a warning and ran the command
+        # anyway (F57). The controller already persisted the record.
+        print("failure: %s\nA lower --fail-tier deliberately stops the run; the default "
+              "CRITICAL continues through every diagnostic." % exc, file=sys.stderr)
+        sys.exit(exc.exit_code)
     except Exception as exc:  # a recovery-start failure must not hide the command
         print(
             "[recovery] could not start the recovery journal: %s: %s"
@@ -2163,6 +2173,12 @@ def trend_rows(roots: list) -> tuple:
                 continue
             sel = _d(r.get("selection"))
             rep = sel.get("champion_rep") or sel.get("champion") or r.get("stored_champion")
+            # A malformed decision can carry a list/dict here; using it as a
+            # dict key raised TypeError out of the read-only trend (F42).
+            try:
+                hash(rep)
+            except TypeError:
+                rep = None
             st = _d(_d(r.get("stats")).get(rep))
             census = _d(_d(r.get("issue_census")).get(rep))
             tiers = _d(census.get("tiers"))
@@ -2189,6 +2205,10 @@ def trend_rows(roots: list) -> tuple:
         last_rep = (_d(last.get("selection")).get("champion_rep")
                     or _d(last.get("selection")).get("champion")
                     or last.get("stored_champion"))
+        try:
+            hash(last_rep)
+        except TypeError:
+            last_rep = None
         last_stat = _d(_d(last.get("stats")).get(last_rep))
         run_rows.append({
             "run": root.name, "rounds": len(rounds),
@@ -2290,16 +2310,30 @@ def cmd_trend(args) -> None:
     text = format_trend(round_rows, run_rows)
     print(text)
     out = getattr(args, "out", None)
-    if out:
-        out_path = _trend_output_path("--out", out, roots)
-        write_text_atomic(out_path, text)
-        print(f"[trend] written: {out_path}")
     csvp = getattr(args, "csv", None)
-    if csvp:
-        csv_path = _trend_output_path("--csv", csvp, roots)
-        p = write_csv_atomic(
-            csv_path, TREND_ROUND_FIELDS,
-            [{k: r.get(k) for k in TREND_ROUND_FIELDS} for r in round_rows])
+    out_path = _trend_output_path("--out", out, roots) if out else None
+    csv_path = _trend_output_path("--csv", csvp, roots) if csvp else None
+    if out_path is not None and csv_path is not None and out_path == csv_path:
+        # The markdown report was written first and immediately overwritten by
+        # the CSV, with the command claiming both outputs exist (F35).
+        die(f"[trend] --out and --csv name the same destination {out_path}; they are "
+            f"different formats, so one would destroy the other. Pick two paths.", code=2)
+    if out_path is not None:
+        try:
+            write_text_atomic(out_path, text)
+        except OSError as exc:
+            # A destination that is a directory, a read-only mount or /dev/null
+            # raised out of cmd_trend as an UNEXPECTED_EXCEPTION traceback with
+            # no diagnostic naming the flag (F34).
+            die(f"[trend] could not write --out {out_path}: {exc}", code=2)
+        print(f"[trend] written: {out_path}")
+    if csv_path is not None:
+        try:
+            p = write_csv_atomic(
+                csv_path, TREND_ROUND_FIELDS,
+                [{k: r.get(k) for k in TREND_ROUND_FIELDS} for r in round_rows])
+        except OSError as exc:
+            die(f"[trend] could not write --csv {csv_path}: {exc}", code=2)
         print(f"[trend] written: {p}")
 
 
@@ -2435,6 +2469,16 @@ def agent_session_plan(ctx: Ctx, only=None) -> list:
     return rows
 
 
+def session_is_pending(status) -> bool:
+    """True when a planned session may still run.
+
+    `skipped` is terminal (empty audit plan / disabled chain step), exactly like
+    `done`; counting it as pending disagreed with the already-finished round
+    status (F37).
+    """
+    return str(status) not in ("done", "skipped")
+
+
 def cmd_agents(args) -> None:
     """`agents`: list the agent-session names every round plans.
 
@@ -2472,8 +2516,13 @@ def cmd_agents(args) -> None:
     rows = agent_session_plan(ctx, only)
     if getattr(args, "pending", False):
         for row in rows:
-            row["producing"] = [s for s in row["producing"] if s["status"] != "done"]
-            row["judge"] = [s for s in row["judge"] if s["status"] != "done"]
+            # `skipped` is terminal (empty audit plan / disabled chain step):
+            # listing it as work that may still run overstated the pending set
+            # and disagreed with the round's already-done status (F37).
+            row["producing"] = [s for s in row["producing"]
+                                if session_is_pending(s["status"])]
+            row["judge"] = [s for s in row["judge"]
+                            if session_is_pending(s["status"])]
     if getattr(args, "json", False):
         print_raw(json.dumps({"root": str(ctx.root),
                               "only": (only.label() if only is not None else None),

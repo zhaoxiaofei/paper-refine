@@ -4976,8 +4976,14 @@ def zotero_citation_state(xml: str, para_texts: list = None,
     for text in (para_texts or [])[_bibliography_entry_start(para_texts):]:
         m = NUMBERED_BIB_ENTRY_RE.match(str(text or ""))
         if m:
-            entries.setdefault(int(m.group(1)), m.group(2).strip())
-            entry_order.append(int(m.group(1)))
+            # CPython 3.11+ refuses int() on a >4300-digit string. A bibliography
+            # line starting with such a number is not a usable entry; skip it
+            # instead of aborting the whole Zotero parity reader (F80).
+            _digits = m.group(1)
+            if len(_digits) <= 9:
+                _num = int(_digits)
+                entries.setdefault(_num, m.group(2).strip())
+                entry_order.append(_num)
     numeric = bool(fields) and sum(1 for f in fields if f["numbers"]) >= max(1, 0.6 * len(fields))
     return {"fields": fields, "order": order, "entries": entries, "numeric": numeric,
             "entry_order": entry_order,

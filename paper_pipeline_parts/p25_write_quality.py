@@ -1,4 +1,4 @@
-# Part 25/29 of the pipeline -- executed by the loader in its own globals.
+# Part 25/30 of the pipeline -- executed by the loader in its own globals.
 # Mandatory independent quality gates for non-revision LLM authors.
 #
 # Revision arms use the existing, separately enforced revision-audit chain.
@@ -775,7 +775,13 @@ def _resume_writer_quality(ctx: Ctx, rec: dict, cmd, timeout: int) -> bool:
     quality = sb / WRITE_QUALITY_DIR
     if not (quality / "RECHECK").is_file():
         return False
-    chain = _write_read_json(quality / "CHAIN.json")
+    try:
+        chain = _write_read_json(quality / "CHAIN.json")
+    except (OSError, ValueError) as exc:
+        # JSONDecodeError is a ValueError; a malformed agent-written CHAIN.json
+        # must be the documented code-3 refusal, not a traceback (F142).
+        die(f"{rec['id']}: write_quality/CHAIN.json does not parse as a JSON object "
+            f"({exc}); the quality chain cannot be resumed", code=3)
     if not isinstance(chain, dict):
         die(f"{rec['id']}: write_quality/CHAIN.json does not parse as a JSON object; "
             f"the quality chain cannot be resumed", code=3)
@@ -797,7 +803,17 @@ def _run_selected_quality(ctx: Ctx, args, selection) -> None:
     quality = sb / WRITE_QUALITY_DIR
     current = read_text_bounded(quality / "RECHECK")
     receipt = _quality_stage_receipt(quality / stage)
-    recorded = _write_read_json(receipt)
+    try:
+        recorded = _write_read_json(receipt)
+    except (OSError, ValueError) as exc:
+        die(f"{chain.get('id') or 'write-quality'}: the {stage} quality receipt is "
+            f"malformed ({exc}); re-run the writer stage instead of resuming it",
+            code=3)
+    if not isinstance(recorded, dict) or not recorded.get("id"):
+        # `recorded['id']` raised KeyError for an id-less receipt (F75).
+        die(f"{chain.get('id') or 'write-quality'}: the {stage} quality receipt "
+            f"carries no run id; re-run the writer stage instead of resuming it",
+            code=3)
     if recorded.get("status") == "done" or not current:
         _reset_quality_selection(quality, stage)
     if args.manual and not args.agent_cmd:
@@ -819,8 +835,8 @@ def _run_selected_quality(ctx: Ctx, args, selection) -> None:
                            output_rel=chain["output"], verify_only=chain["verify_only"],
                            repair=chain["repair"], selected=stage)
     except (OSError, ValueError, TypeError, DepsNotMet) as exc:
-        die(f"{recorded['id']}: {exc}", code=3)
-    print(f"[run] {recorded['id']}: independent {stage} passed; run the owning workflow "
+        die(f"{recorded.get('id') or 'write-quality'}: {exc}", code=3)
+    print(f"[run] {recorded.get('id') or 'write-quality'}: independent {stage} passed; run the owning workflow "
           "to accept the checked output")
 
 

@@ -99,7 +99,11 @@ def test_f14_servers_use_staging():
               and "rmSync(stagingDir" in src)
         check(f"{rel} keys/validates on the real input, not the staged path",
               "inFlightKey(realOriginal" in src or "finalPdf ? finalPdf.toLowerCase()" in src
-              or "pdfKey(spawnPath)" in src)
+              # `finalPdf` is derived from the validated real input (and is
+              # always set); only its defensive fallback is the per-request
+              # unique staged copy. Keying on `pdfKey(finalPdf...)` therefore
+              # still keys on the real destination (C67/F84).
+              or "pdfKey(finalPdf" in src or "pdfKey(spawnPath)" in src)
 
 
 # ---------------------------------------------------------------------------

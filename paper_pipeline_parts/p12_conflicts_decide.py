@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 12/29 of the pipeline -- executed by the
+# Part 12/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -4312,7 +4312,11 @@ def strip_dangling_references_in_dir(dirp: Path, areas, label: str,
                     if p.stat().st_size > PACKAGE_TEXT_BYTES_LIMIT:
                         entry["skipped"].append("the file is too large to repair")
                     else:
-                        text = p.read_text("utf-8")
+                        # newline="" keeps CRLF in memory; the old universal-
+                        # newline read rewrote EVERY line ending on write while
+                        # reporting only the removed sentence (F44).
+                        with p.open("r", encoding="utf-8", newline="") as _fh:
+                            text = _fh.read()
                 except (OSError, UnicodeDecodeError) as e:
                     entry["skipped"].append(f"{type(e).__name__}: {e}")
                 if text is not None and mod is not None and hasattr(mod, "sentence_windows"):
@@ -5651,10 +5655,15 @@ def write_final_clean_zip(dirp: Path, zip_path: Path) -> dict:
     keeps the existing archive instead of rewriting it (no churn). The
     directory is never removed or modified by this function.
     """
-    ztmp = tmp_path_for(zip_path)
+    ztmp = None
     n_files = 0
     skipped_links = []
     try:
+        # Reserve INSIDE the try: tmp_path_for() can raise OSError (ENOSPC,
+        # EDQUOT, EACCES, a non-directory parent), and a reservation failure
+        # must become the documented {ok: False} record rather than aborting
+        # `decide` with a traceback before decision.json is written (F41).
+        ztmp = tmp_path_for(zip_path)
         with _open_reserved_tmp(ztmp, "wb") as zf_raw:
             with zipfile.ZipFile(zf_raw, "w", zipfile.ZIP_DEFLATED) as zf:
                 for q in sorted(dirp.rglob("*")):
@@ -5686,10 +5695,11 @@ def write_final_clean_zip(dirp: Path, zip_path: Path) -> dict:
     except (OSError, RuntimeError) as e:
         # Never leave a partial archive beside the package, and record the
         # failure in the publication dict instead of aborting `decide`.
-        try:
-            ztmp.unlink()
-        except OSError:
-            pass
+        if ztmp is not None:
+            try:
+                ztmp.unlink()
+            except OSError:
+                pass
         return {"path": str(zip_path), "files": 0, "bytes": 0,
                 "error": f"could not write the package archive: {type(e).__name__}: {e}",
                 "skipped_links": skipped_links, "ok": False}
@@ -7551,20 +7561,6 @@ def collect_residuals(ctx: Ctx) -> dict:
             "count": len(items), "gating_count": len(gating), "advisory_count": len(advisory)}
 
 
-def scores_per_version_label(agg: dict) -> str:
-    """The human label for a round's score set: a count, or the per-version map.
-
-    A judge-session selector can give every version its own panel; the scalar
-    `scores_per_version` is then None and `scores_per_version_by_version` is the
-    truth (F169). Every report site uses this one spelling so none of them can
-    print the literal "None" or claim that "all None scores" were collected
-    (R06).
-    """
-    count = (agg or {}).get("scores_per_version")
-    return ("per-version (see `scores_per_version_by_version`)"
-            if count is None else str(count))
-
-
 _REVISION_REPAIR_FIELDS = ("status", "rows", "rolled_back", "rollback_unsafe",
                            "rollback_error", "error", "skip_reason", "ledger",
                            "audit_status")
@@ -8385,7 +8381,7 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
     L.append("")
     rows = [[r["id"], r["kind"], r["round"], r["status"], attempt_split_cell(r),
              fmt_dur(r.get("last_duration")),
-             "ok" if (r.get("postcheck") or {}).get("ok") else "ERR",
+             _run_audit_postcheck_cell(r),
              (r.get("last_error") or "; ".join((r.get("postcheck") or {}).get("warnings", [])))[:60]]
             for r in ctx.runs()]
     L.append(_tbl(rows, ["run", "kind", "round", "status", "att (full+aux)", "dur", "post",
@@ -8487,7 +8483,7 @@ def cmd_sync_code(args) -> None:
     if src.resolve() == root.resolve():
         die("sync-code: the maintained tree and the root are the same directory; nothing "
             "to copy.")
-    ctx = Ctx(root)
+    ctx = Ctx(root, strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load(need_cfg=False)
     holder = _root_lock_holder(root)
     if holder:
@@ -8665,7 +8661,20 @@ def cmd_status(args) -> None:
     print(f"config:        rounds={ctx.rounds_count()} "
           f"judges/version={judges_config_note(ctx)} "
           f"integrators/round={integrators_config_note(ctx)}")
-    _round_indices = [int(x) for x in ((ctx.cfg or {}).get("round_indices") or [])]
+    _raw_indices = (ctx.cfg or {}).get("round_indices")
+    _round_indices = []
+    if isinstance(_raw_indices, list):
+        for _x in _raw_indices:
+            try:
+                _round_indices.append(int(_x))
+            except (TypeError, ValueError):
+                # A scalar or a non-numeric entry is a damaged config value;
+                # `status` must still print the rest instead of raising
+                # TypeError from the comprehension (F43).
+                continue
+    elif _raw_indices is not None:
+        print(f"round indices: DAMAGED (expected a list, got "
+              f"{type(_raw_indices).__name__}); ignoring the value")
     if _round_indices:
         print(f"round indices: pipeline rounds 1..{len(_round_indices)} follow built-in "
               f"schedule round(s) {', '.join(str(i) for i in _round_indices)}")
@@ -8685,7 +8694,16 @@ def cmd_status(args) -> None:
               f"--enable-insertions --enable-deletions`; `setup` records a new default)")
     _dj = trend_read_decision(ctx.root)
     _cert = (_dj or {}).get("certification")
-    if isinstance(_cert, dict):
+    # A decision records the revision mode it was produced under (in its
+    # config). Showing a continue-mode CERTIFIED verdict next to a major/minor
+    # mode describes a different chain: annotate it as not this mode's answer
+    # (F46). A missing config keeps the historical display.
+    _dj_mode = str((((_dj or {}).get("config") or {}).get("revision_mode")
+                    or JOURNAL_MODE_CONTINUE)).strip() or JOURNAL_MODE_CONTINUE
+    if isinstance(_cert, dict) and _dj_mode != _jmode:
+        print(f"decision:      no decision for the current revision mode ({_jmode}); "
+              f"the recorded decision belongs to {_dj_mode!r} and is not this mode's answer")
+    elif isinstance(_cert, dict):
         _verdict = certification_label(_cert)
         print(f"decision:      {_verdict}"
               + (f" -- {'; '.join(str(b) for b in _cert.get('blockers') or [])}"
@@ -8730,7 +8748,10 @@ def cmd_status(args) -> None:
         rr = ctx.round_get(r)
         champ = rr.get("champion") or ""
         champ_rep = rr.get("champion_rep") or champ
-        champ_stat = ((rr.get("stats") or {}).get(champ_rep) or {})
+        _stats = rr.get("stats")
+        _stats = _stats if isinstance(_stats, dict) else {}
+        champ_stat = _stats.get(champ_rep)
+        champ_stat = champ_stat if isinstance(champ_stat, dict) else {}
         med = champ_stat.get("median")
         mean = champ_stat.get("mean")
         rows.append([r, rr.get("status"), len(rr.get("field") or []),
@@ -8831,31 +8852,7 @@ def cmd_decide(args) -> None:
     if _snap:
         print(f"[decide] {_snap}")
     with ctx.lock("decide"):
-        # An upgraded root must not publish its pre-rename raw_data/ area as
-        # ordinary submission content (F18).
-        migrate_legacy_area_in_existing_root(ctx, "decide")
         _cmd_decide_locked(ctx, args)
-
-
-def judge_conflict_coverage_failures(ctx: Ctx, rounds_count: int) -> list:
-    """Rounds whose cross-judge conflict report is unreadable, in TODO order.
-
-    `write_judge_conflicts_todo` prints a NOT AUDITED section for EVERY round
-    `1..R` whose report is absent or not a JSON object. `decide` must derive
-    `judge_conflicts.ok` from that same per-round state: deriving it from
-    `rounds_data` silently skipped incomplete rounds (they are appended to
-    `incomplete_rounds` and never reach `rounds_data`) and counted a malformed
-    report as audited because only `is_file()` was tested (F125).
-    """
-    failures = []
-    for r in range(1, int(rounds_count) + 1):
-        report_path = ctx.reports_dir / f"round{r}_judge_conflicts.json"
-        data = read_json(report_path, revive=False, lenient=True)
-        if not isinstance(data, dict):
-            failures.append(
-                f"round {r}: no cross-judge conflict report was written, so the "
-                f"round's manual checks are NOT AUDITED")
-    return failures
 
 
 def _cmd_decide_locked(ctx: Ctx, args) -> None:
@@ -8876,7 +8873,11 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     if journal_is_scoped(ctx):
         # A major/minor revision is not decided: there is no field, no judge
         # panel and no champion choice -- the single concern-scoped revision is
-        # the answer, and the journal itself decides next.
+        # the answer, and the journal itself decides next. A decision left by an
+        # earlier continue-mode chain describes a different package and mode, so
+        # archive it instead of letting `status` report it (F46).
+        archive_decision_artifacts(
+            ctx, "a concern-scoped revision has no champion decision")
         j = (ctx.state.get("journal") or {})
         print(f"[decide] revision mode {journal_mode_of(ctx)!r} "
               f"(option {JOURNAL_MODES[journal_mode_of(ctx)]['option']}): a concern-scoped "

@@ -1,11 +1,24 @@
 # -*- coding: utf-8 -*-
-# Part 02/29 of the pipeline -- executed by the
+# Part 02/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
 from __future__ import annotations
 
 import io
+
+
+# The sentinel `escape_prompt_data` (part 03) uses to hold an operator's own
+# `@@` sequences out of the template passes. It is defined here as well because
+# this part renders its module-level default prompt blocks BEFORE part 03 is
+# loaded; both definitions are the same bytes, so `restore_venue_literals`
+# decodes either (F127).
+_VENUE_LITERAL_AT_AT = "\x00PIPELINE_VENUE_LITERAL_AT_AT\x00"
+
+
+def _escape_profile_data(text) -> str:
+    """Hold `@@...@@` in profile-derived prose out of later prompt passes (F127)."""
+    return str(text).replace("@@", _VENUE_LITERAL_AT_AT)
 
 
 _ranking = _load_pipeline_module("paper_pipeline_parts/ranking.py")
@@ -137,11 +150,11 @@ JOURNAL_FEEDBACK_NAME_RE = re.compile(
     # are not the journal's letter. An `editor(s)` name must carry a document
     # role (`editor_comments`, `EditorComments`, `editor_decision`, ...).
     _FB_WORD_START + r"(?:feedback|referees?|reviewers?)" + _FB_WORD_END
-    + r"|" + _FB_WORD_START + r"editors?(?:[-_ ]|(?-i:(?=[A-Z])))"
+    + r"|" + _FB_WORD_START + r"editors?(?:[-_. ]|(?-i:(?=[A-Z])))"
     r"(?:comments?|decisions?|reports?|letters?|notices?|emails?|critiques?|forms?)"
     + _FB_WORD_END
     + r"|" + _FB_WORD_START + r"editorial" + _FB_WORD_END
-    + r"|" + _FB_WORD_START + r"decision[_ \-]*(?:letter|notice|email)" + _FB_WORD_END,
+    + r"|" + _FB_WORD_START + r"decision[-_. ]*(?:letter|notice|email)" + _FB_WORD_END,
     re.I)
 # ... but the venue's OWN article-type vocabulary collides with those words: the
 # shipped example profile's `letter-to-the-editor` and the Frontiers profile's
@@ -233,6 +246,20 @@ def authored_reply_name(name: str) -> bool:
     """
     cleaned = SCIENCE_ROLE_COMPOUND_RE.sub(" ", str(name or ""))
     return bool(AUTHORED_REPLY_NAME_RE.search(cleaned))
+
+
+def journal_authored_reply_name(name: str) -> bool:
+    """The feedback classifier: an authored reply OR a cover letter.
+
+    `JOURNAL_AUTHORED_REPLY_RE` carries the cover-letter branch in addition to
+    the reply words, so the science-compound carve-out must be applied here
+    rather than by switching to `authored_reply_name` (which deliberately does
+    not treat a cover letter as a reply). A reviewer report named
+    `dose_response.pdf` or `response_time_reviewer_comments.pdf` is feedback,
+    not the authors' previous reply (F125).
+    """
+    cleaned = SCIENCE_ROLE_COMPOUND_RE.sub(" ", str(name or ""))
+    return bool(JOURNAL_AUTHORED_REPLY_RE.search(cleaned))
 
 
 JOURNAL_CONCERN_ACTIONS = ("text", "analysis", "new-experiment", "clarification",
@@ -467,7 +494,7 @@ def journal_feedback_files(ctx: Ctx) -> list:
         return []
     area = human_feedback_files_in(ctx.pristine)
     feedback = [(p, label) for p, label in area
-                if not JOURNAL_AUTHORED_REPLY_RE.search(p.name)]
+                if not journal_authored_reply_name(p.name)]
     if feedback:
         return feedback
     found = []
@@ -496,7 +523,7 @@ def journal_feedback_files(ctx: Ctx) -> list:
             # relabelled as a human letter.
             continue
         if is_journal_feedback_name(p.name) \
-                and not JOURNAL_AUTHORED_REPLY_RE.search(p.name):
+                and not journal_authored_reply_name(p.name):
             found.append((p, rel))
     return found
 
@@ -614,7 +641,7 @@ def journal_previous_responses(ctx: Ctx) -> list:
     # copy compiled with re.I made its camel-case lookarounds match ANY letter
     # pair, so `uncover_response.docx` was mistaken for a cover letter.
     return [(p, label) for p, label in human_feedback_files_in(ctx.pristine)
-            if JOURNAL_AUTHORED_REPLY_RE.search(p.name)
+            if journal_authored_reply_name(p.name)
             and not _COVER_WORD_RE.search(p.name)]
 
 
@@ -1456,7 +1483,7 @@ JUDGE_TOKEN_PREFIX = "t"
 
 # Version ids. Fresh ids are local to one round; a pinned version carries its
 # round prefix so ids stay unique inside a field (e.g. "r1_a2").
-ORIGINAL_ID = "orig"
+ORIGINAL_ID = _ranking.ORIGINAL_ID
 
 # ---- THE ROUND'S CANDIDATE POOL (M rewrites, N revisions, then integration) --
 # Every round is planned with two per-round counts (both are command-line
@@ -2427,7 +2454,7 @@ def _builtin_default_venue_object() -> VenueProfile:
     """
     try:
         return VenueProfile(BUILTIN_VENUE_PROFILES[DEFAULT_VENUE], origin="built-in")
-    except (VenueProfileError, ValueError, KeyError, TypeError) as e:
+    except (VenueProfileError, ValueError, KeyError, TypeError, OverflowError) as e:
         print(f"[venue] WARNING: the default profile does not validate ({e}); using the "
               f"built-in fallback rules. Repair {VENUE_PROFILES_DIRNAME}/"
               f"{DEFAULT_VENUE}{VENUE_PROFILE_SUFFIX} (or the venue store copy).",
@@ -3483,6 +3510,11 @@ def length_rule_text(profile=None) -> str:
             f"      profile states no cover-letter word limit or preference, so the letter's length\n"
             f"      is counted and recorded but never flagged, scored or cut for length. Its TOTAL\n"
             f"      content {cover_total_clause}")
+    # Every profile-derived string in these two paragraphs (the length source,
+    # caption/cover sources, `_length_limit_gap_notes`, the article phrase) is
+    # DATA: a literal `@@SELFCHECK@@` must not be rewritten by a later pass.
+    limits_para = _escape_profile_data(limits_para)
+    cover_para = _escape_profile_data(cover_para)
     return f"""ABSTRACT / MAIN-TEXT LENGTH — THE JOURNAL'S LIMITS, RELAXED BY THIS PIPELINE:
     * This REPLACES the blanket "abstract/main-text length is exempt" standing exemption (the same
       exemption the skills inherit, and the wording the attached master-prompt excerpt below no longer
@@ -3578,7 +3610,7 @@ def standing_exemptions_text(profile=None) -> str:
         f"    from a render, and its TOTAL content {total_plain}.")
     caption_source = (prof.captions.get("source")
                       or "this venue profile states no figure-legend length rule")
-    return f"""Standing exemptions and explicit limits (apply to every mode, always):
+    _text = f"""Standing exemptions and explicit limits (apply to every mode, always):
   * @@LENGTH_RULE@@
 {cover_bullet}
   * FIGURE-LEGEND LENGTH (check id M18) is ALWAYS enumerated: {caption_source}.
@@ -3595,6 +3627,7 @@ def standing_exemptions_text(profile=None) -> str:
     concrete evidence, always labeled "possible", never as a definitive
     accusation, and it can never decide a comparison on its own.""".replace(
     "@@LENGTH_RULE@@", length_rule_text(prof))
+    return _escape_profile_data(_text)
 
 
 # Inserted (with the limit substituted) into every prompt that produces or
@@ -3610,9 +3643,18 @@ def caption_rule_template(profile=None, limit=None) -> str:
     prof = _as_profile(profile)
     captions = prof.captions
     published = captions.get("published_limit")
+    profile_default = captions.get("default_cap") if "default_cap" in captions else None
+    profile_chosen = (profile_default is not None and limit is not None
+                      and int(limit) == int(profile_default))
     operator_override = bool(published is not None and limit is not None
                              and int(limit) != int(published))
-    if published and not operator_override:
+    if profile_chosen and not (published is not None and int(limit) == int(published)):
+        origin = (f"Origin, stated honestly: {prof.label}'s own profile records a "
+                  f"figure-legend default of {profile_default} words "
+                  f"({captions.get('source') or 'venue profile'}). "
+                  f"@@CAPTION_LIMIT@@ words is therefore the venue profile's own default, "
+                  f"not an operator proxy; apply it exactly as written here.")
+    elif published and not operator_override:
         origin = (f"Origin, stated honestly: {prof.label} publishes a figure-legend limit of "
                   f"{published} words ({captions.get('source') or 'venue profile'}). "
                   f"@@CAPTION_LIMIT@@ words is therefore the venue's own limit as carried by this "
@@ -3634,6 +3676,10 @@ def caption_rule_template(profile=None, limit=None) -> str:
                   f"    prompt and both skills do not state a number. Apply the proxy exactly as "
                   f"written here and\n"
                   f"    never claim the venue itself set it.")
+    # `origin` interleaves profile data with the deliberate @@CAPTION_LIMIT@@
+    # placeholder, so escape the pieces between the token and keep the token.
+    origin = "@@CAPTION_LIMIT@@".join(
+        _escape_profile_data(_part) for _part in origin.split("@@CAPTION_LIMIT@@"))
     return f"""FIGURE-LEGEND LENGTH (check id M18; applies in every mode, including judging):
   * {origin}
   * IT IS NEVER A GATE. An over-cap legend is reported (check id M18) and,
@@ -3707,7 +3753,7 @@ def caption_report_text(profile=None) -> str:
                   f"    configured (`--caption-limit 0`)")
         disposition = ("recorded — the venue's per-type limit is not published; the author "
                        "compares it in Word")
-    return f"""FIGURE-LEGEND LENGTH — ENUMERATED, NO CAP CONFIGURED (check id M18):
+    return _escape_profile_data(f"""FIGURE-LEGEND LENGTH — ENUMERATED, NO CAP CONFIGURED (check id M18):
   * {origin}. Therefore: COUNT every legend's words and
     record them in your own artifact (`judge_review/artifacts/M18_caption_words.md` for a judge
     session), with the disposition
@@ -3718,7 +3764,7 @@ def caption_report_text(profile=None) -> str:
   * Do NOT compress, reword, score or rank a legend because of its length while no cap is
     configured, and never make a length-driven cut. Two versions whose legends are
     both long (or both short) are indistinguishable on M18, and a version is never ineligible,
-    de-ranked or failed because of a legend's word count."""
+    de-ranked or failed because of a legend's word count.""")
 
 
 # Compatibility constants: the DEFAULT venue's rendering of each block, for the

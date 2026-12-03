@@ -305,13 +305,13 @@ action is one of:
 The orchestrator derives `MANUAL_TODO.csv` from that table in the package (four
 columns, same values) and publishes the sibling
 `final-clean-version.manual_todo.csv`. The sibling mirrors the SAME classified
-rows (one row per item, de-duplicated by finding id) and adds the two columns an
-author needs to triage: `severity` (the FROZEN finding's rung -- `fatal`,
-`critical`, `major` or `minor`, never the agent's re-rating) and `scope` (the
-surface/kind of work: `reporting-summary-field`, `figure-redraw`,
+rows (one row per item, de-duplicated by finding id), REPLACES the agent table's
+`importance` column with `severity` (the FROZEN finding's rung -- `fatal`,
+`critical`, `major` or `minor`, never the agent's re-rating) and ADDS `scope`
+(the surface/kind of work: `reporting-summary-field`, `figure-redraw`,
 `bibliography-field`, `source-data-regeneration`, `manuscript-wording`,
-`manuscript-structure`, `git-history`, `author-confirmation`, `unknown`). A
-prose-only manual item is not classified.
+`manuscript-structure`, `git-history`, `author-confirmation`, `unknown`), for
+five columns total. A prose-only manual item is not classified.
 
 **What the submission actually carries is the filename prefix (2026-12-01,
 compatibility-breaking).** A file is submitted only when its NAME starts with
@@ -647,8 +647,9 @@ How each mode runs:
   repaired ledger, the final package and the revision ledger, and `RESPONSE
   REPAIR` applies only confirmed defects to `response/` (never to the
   manuscript) before `journal_submission/` is assembled.
-* **The four journal modes** finish by assembling `<root>/journal_submission/`: the final
-  package minus `raw-data/` and the analysis-code area (`code/`; the legacy
+* **The four journal modes** finish by assembling `<root>/journal_submission/`:
+  the carried files whose NAME starts with `submit` (the filename-prefix policy),
+  minus `raw-data/` and the analysis-code area (`code/`; the legacy
   `--submit-code on`/`set-submit-code on` value is recorded but the
   filename-prefix policy still strips it), minus
   every `README*.md`/`README*.txt` file (the author's own documentation, never
@@ -3255,8 +3256,9 @@ still applies to them.
 
 Every session classifies a defect the same way, so an improvement one session
 sees is an improvement the panel can score. The block is generated from
-`BASIS_TIERS` and inserted verbatim into all five prompts (review, rewrite,
-revise, integrate, judge); the same table lives in the review skill
+`BASIS_TIERS` and inserted verbatim into all seven stage prompts (review,
+rewrite, revise, audit, cold-start review, integrate, judge); the same table
+lives in the review skill
 (`paper-skills/paper-review/references/sweeps.md`, mirrored in
 `paper-skills/prompts/identify_issues.prompt.md`) and in the revision ledger's
 definition (`paper-skills/paper-revise/references/ledger.md`):
@@ -3612,7 +3614,7 @@ The M4 numbers artifact also enumerates lower/upper ranges printed in descending
 including unit-bearing physical ranges (elevation, depth, time, concentration), so a reversed
 range is not left to a decimal-only reading of CIs.
 
-## Attempt history: every attempt is kept, not just the last one
+## Attempt history: the latest 25 attempts are kept, not just the last one
 
 A run can be attempted several times (`--retries`, a fresh invocation, a
 `retry`). Before this layer existed, the run record's `postcheck`/`last_error`
@@ -3621,11 +3623,14 @@ the M1b gate while attempt 1's three real problems survived nowhere except the
 text of attempt 2's prompt, and attempt 1's artifacts had already been destroyed
 by the retry.
 
-Now every attempt is recorded and its evidence is preserved:
+Now every recent attempt is recorded and its evidence is preserved (the
+machine-readable `attempts_log` keeps the most recent 25 entries; a longer retry
+history drops the oldest entries, whose archived sandboxes and transcripts may
+still survive):
 
 | where | what it holds |
 |---|---|
-| `state.json` → `runs.<id>.attempts_log` | one entry per attempt of the run — a full stage attempt, a scoped repair, a continuation, or a re-verify (which runs no agent) — with number, source (`postcheck` / `process` / `adopted` / `recheck` / `re-verify` / `verification` / `artifact-repair` / `continuation` / `manual`), timestamps, duration, status, the postcheck's errors and warnings, the decision-artifact quality report, the marker's own summary, and the paths of the attempt's archive and transcript. The retry budget is charged once per failed attempt and reported per invocation (`[attempt N/M; …]` on the console, `N of M attempt(s) spent` in the FAILED line); auxiliary sessions are reported beside it, and `status` shows the lifetime split as `FULL+AUX`. The error/warning lists are **complete** — no message-count cap, 4000 characters per message plus a 512 KiB total guard per list, see below |
+| `state.json` → `runs.<id>.attempts_log` | one entry for each of the 25 most recent attempts of the run — a full stage attempt, a scoped repair, a continuation, or a re-verify (which runs no agent) — with number, source (`postcheck` / `process` / `adopted` / `recheck` / `re-verify` / `verification` / `artifact-repair` / `continuation` / `manual`), timestamps, duration, status, the postcheck's errors and warnings, the decision-artifact quality report, the marker's own summary, and the paths of the attempt's archive and transcript. The retry budget is charged once per failed attempt and reported per invocation (`[attempt N/M; …]` on the console, `N of M attempt(s) spent` in the FAILED line); auxiliary sessions are reported beside it, and `status` shows the lifetime split as `FULL+AUX`. The error/warning lists are **complete** — no message-count cap, 4000 characters per message plus a 512 KiB total guard per list, see below |
 | `runs/<run>_try<N>_failed/` | the FAILED TRY's whole sandbox, renamed there before the retry builds a fresh `runs/<run>/`: the deliverables exactly as the postcheck judged them, the corpus copies, the agent transcript and a self-describing `record.json` (which names the attempts whose work it holds — a stage attempt and, when the scoped repair ran in it, the repair session too). `prune` reclaims these with the round they belong to |
 | `runs/_logs/<run>.<attempt…>.log` | transcripts of attempts whose sandbox was reset by a `retry` or a revalidation (a sandbox kept as `_try<N>_failed` keeps its own `_agent.log` inside) |
 
@@ -4003,7 +4008,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 336 suites (a few
+any failure. They are independent, so run them in parallel — 338 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

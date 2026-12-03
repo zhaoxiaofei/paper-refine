@@ -33,14 +33,18 @@ def _fresh_run_dir(run_dir, skill_root):
     run_dir = os.path.realpath(run_dir)
     root = os.path.realpath(skill_root)
     home = os.path.realpath(os.path.expanduser("~"))
-    if run_dir in (os.path.abspath(os.sep), home, root) or run_dir.startswith(root + os.sep):
+    tmp = os.path.realpath(tempfile.gettempdir())
+    # The temp ROOT itself is a protected directory, not a disposable run dir:
+    # `--run-dir /tmp` passed the containment test below and rmtree('/tmp')
+    # deleted every other program's temporary files (F99).
+    if run_dir in (os.path.abspath(os.sep), home, root, tmp) \
+            or run_dir.startswith(root + os.sep):
         raise SystemExit(f"refusing --run-dir {run_dir!r}: it is the skill tree, "
-                         f"the home directory or the filesystem root")
+                         f"the home directory, the temp root or the filesystem root")
     if os.path.exists(run_dir) and not os.path.isdir(run_dir):
         raise SystemExit(f"refusing --run-dir {run_dir!r}: it is not a directory")
     if os.path.isdir(run_dir) and os.listdir(run_dir):
-        tmp = os.path.realpath(tempfile.gettempdir())
-        if not (run_dir == tmp or run_dir.startswith(tmp + os.sep)):
+        if not run_dir.startswith(tmp + os.sep):
             raise SystemExit(f"refusing --run-dir {run_dir!r}: it is non-empty and "
                              f"outside the temp directory; not deleting it")
     shutil.rmtree(run_dir, ignore_errors=True)

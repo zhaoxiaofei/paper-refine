@@ -15,6 +15,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,8 +44,15 @@ pp = load("fix_bugs_pipeline_1201", WS / "paper_pipeline.py")
 fmt = load("fix_bugs_docx_1201", WS / "paper_docx_format.py")
 
 
+TMPDIRS = []
+
+
 def scratch(prefix):
-    return Path(tempfile.mkdtemp(prefix=prefix))
+    # Track every tree so main() can remove it: an untracked mkdtemp left ~200
+    # scratch directories behind after a full run (F141).
+    tmp = Path(tempfile.mkdtemp(prefix=prefix))
+    TMPDIRS.append(tmp)
+    return tmp
 
 
 class Cfg:
@@ -579,6 +587,8 @@ def main():
             import traceback
             traceback.print_exc()
             FAILS.append(f"{fn.__name__} raised {type(exc).__name__}: {exc}")
+    for tmp in TMPDIRS:
+        shutil.rmtree(tmp, ignore_errors=True)
     print()
     if FAILS:
         print(f"FAIL: {len(FAILS)} check(s) failed")

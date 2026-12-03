@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 06/29 of the pipeline -- executed by the
+# Part 06/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -2539,6 +2539,40 @@ def _coverage_row_disposition_ok(row) -> bool:
     return bool(_coverage_reason_named(reason, allow_negated=bare == "unable"))
 
 
+def _visual_caveat_is_global(text: str) -> bool:
+    """True when the `not visually verified` caveat covers the whole artifact.
+
+    A single page/document caveat left the rendered-page and venue-template
+    requirements disabled for every document (F21); only a sentence that says
+    ALL/EVERY page or the whole package was not verified, documents that the
+    whole renderer was unavailable, or hands the check to the author, is a
+    whole-artifact limitation.
+    """
+    blob = str(text or "")
+    for m in re.finditer(r"(?i)not\s+visually\s+verified", blob):
+        # Look at the surrounding clause, not only to the next semicolon: the
+        # usual limitation sentence says "...; the rendering is handed to the
+        # author" (F21).
+        sent = blob[max(0, m.start() - 100):m.end() + 180].lower()
+        # Only an explicit ALL/EVERY/WHOLE/ENTIRE quantifier over the pages,
+        # documents, package or manuscript, a documented whole-renderer
+        # unavailability, or an explicit hand-off to the author makes the
+        # caveat whole-artifact. Bare `the manuscript`, `the package`,
+        # ` pages` or ` documents` matched a page-specific sentence such as
+        # "The manuscript page 4 was not visually verified." and wrongly
+        # disabled the render-evidence gate (F21).
+        if any(w in sent for w in (
+                " all ", "every ", "entire ", "whole ", "no page", "no document",
+                "all documents", "all pages", "no renderer",
+                "renderer: none", "renderer none", "rendering was impossible",
+                "rendering was unavailable", "rendering is impossible",
+                "rendering is unavailable", "rendering impossible",
+                "rendering unavailable", "could not be rendered", "unable to render",
+                "to the author", "handed", "hand ", "hand the")):
+            return True
+    return False
+
+
 def visual_tools_available() -> bool:
     return bool([label for label, spec in VISUAL_TOOL_PROBES if probe_available(spec)])
 
@@ -3074,7 +3108,11 @@ def check_visual_artifact(path: Path, label: str, errs: list, warns: list,
         # themselves. Absence is the failure mode this closes (an artifact that
         # asserts a full pass over pages nobody converted).
         not_verified_in_text = "not visually verified" in text
-        if not not_verified_in_text and not render_evidence_files(render_roots):
+        # A caveat about ONE document/page must not cancel the render evidence
+        # for the whole package; only a GLOBAL limitation (or an explicit hand
+        # to the author) may do that (F21).
+        global_caveat = _visual_caveat_is_global(text)
+        if not global_caveat and not render_evidence_files(render_roots):
             roots = ", ".join(str(r) for r in render_roots)
             errs.append(f"{label} claims the documents were visually inspected, but no rendered "
                         f"page (PDF/PNG/...) exists under: {roots}. Convert the documents, render "
@@ -3084,7 +3122,7 @@ def check_visual_artifact(path: Path, label: str, errs: list, warns: list,
     if "not visually verified" in text:
         warns.append(f"{label}: the agent reports that (some) documents were NOT visually "
                      f"verified -- the human gate must complete those pages")
-    if sandbox is not None and "not visually verified" not in text:
+    if sandbox is not None and not _visual_caveat_is_global(text):
         tpl_manifest = sandbox / VISUAL_TEMPLATE_DIR / "manifest.json"
         venue_word = []
         try:
@@ -3996,96 +4034,6 @@ def adopt_sweep_problems(proposals: list, sweeps_text: str) -> list:
     return problems
 
 
-def resync_sweeps_appendix(sweeps_path: Path, sweeps_text: str) -> str:
-    """Keep the standalone review prompt's sweeps appendix byte-equal to sweeps.md.
-
-    `validate_skill.py`'s D10 check requires the two to match, so an adoption
-    that skipped this would leave the repo failing its own consistency harness.
-    Returns a note for the operator.
-    """
-    prompt = sweeps_path.parent.parent.parent / "prompts" / "identify_issues.prompt.md"
-    if not prompt.is_file():
-        return f"(no {prompt.name} beside the skills; its appendix was not re-synced)"
-    try:
-        lines = prompt.read_text(encoding="utf-8").splitlines()
-    except OSError as e:                                          # noqa: BLE001
-        return f"(the prompt {prompt} could not be read: {e}; not re-synced)"
-    start = next((i for i, ln in enumerate(lines) if ln.startswith("## APPENDIX: Sweeps")), None)
-    stop = next((i for i, ln in enumerate(lines) if ln.startswith("## APPENDIX: Discovery")), None)
-    if start is None or stop is None or stop <= start:
-        return f"(could not locate the sweeps appendix in {prompt}; not re-synced)"
-    new_lines = (lines[:start + 1] + [""] + sweeps_text.strip().splitlines() + [""]
-                 + lines[stop:])
-    write_text_atomic(prompt, "\n".join(new_lines) + "\n")
-    return f"re-synced the sweeps appendix in {prompt}"
-
-
-PRIOR_AUDIT_ID_RE = re.compile(r"\bAU-OBS-\d{3,}\b")
-
-
-def prior_audit_disposition_problems(sb: Path, fj) -> list:
-    """One supported disposition per staged prior-audit observation.
-
-    The prior-audit rule tells the review to dispose every observation either as
-    a finding carrying "from prior audit observation <id>" in its explanation or
-    as "prior <id>: not reproducible in base/" in the summary note of
-    findings.md. Nothing used to bind the staged record to either output, so a
-    review could ignore the whole handoff and still pass (PR151-012).
-    """
-    observations = prior_audit_observation_ids(sb)
-    if observations is None:
-        return ["prior_audit/UNRESOLVED.md is staged but cannot be read (permissions, a "
-                "link/FIFO or an over-budget file): the prior-audit observation handoff is "
-                "UNKNOWN, not empty -- re-stage it or record why it cannot be read before the "
-                "review can be certified as having disposed it"]
-    if not observations:
-        return []
-    known = {oid for oid, _line in observations}
-    findings = (fj.get("findings") if isinstance(fj, dict) else None) or []
-    explanations = "\n".join(str(f.get("explanation") or "") for f in findings
-                             if isinstance(f, dict))
-    md_text = ""
-    md = Path(sb) / FINDINGS_MD_REL
-    if md.is_file():
-        md_text = read_text_bounded(md) or ""
-    seen = {oid: 0 for oid in known}
-    for m in re.finditer(r"from\s+prior\s+audit\s+observation\s+(AU-OBS-\d{3,})",
-                         explanations, re.I):
-        oid = m.group(1).upper()
-        if oid in seen:
-            seen[oid] += 1
-    for m in re.finditer(r"prior\s+(AU-OBS-\d{3,})\s*:\s*not reproducible in base/",
-                         md_text, re.I):
-        oid = m.group(1).upper()
-        if oid in seen:
-            seen[oid] += 1
-    problems = []
-    missing = [oid for oid, _line in observations if not seen[oid]]
-    duplicated = [oid for oid, _line in observations if seen[oid] > 1]
-    if missing:
-        first = next(line for oid, line in observations if oid == missing[0])
-        problems.append(
-            f"{len(missing)} prior-audit observation(s) have no disposition: "
-            f"{', '.join(missing[:6])} (first: {first[:120]!r}). Re-check each cited "
-            f"location against base/ and either file it as a finding whose explanation says "
-            f"\"from prior audit observation <id>\" or record \"prior <id>: not reproducible "
-            f"in base/\" in the summary note of {FINDINGS_MD_REL}.")
-    if duplicated:
-        problems.append(
-            f"prior-audit observation(s) {', '.join(duplicated[:6])} carry more than one "
-            f"disposition: exactly one of the two supported forms is required per id")
-    referenced = set()
-    for blob in (explanations, md_text):
-        referenced.update(x.upper() for x in
-                          re.findall(r"\bAU-OBS-\d{3,}\b", blob, re.I))
-    unknown = sorted(referenced - known)
-    if unknown:
-        problems.append(
-            f"the review names prior-audit observation id(s) not present in "
-            f"prior_audit/UNRESOLVED.md: {', '.join(unknown[:6])}")
-    return problems
-
-
 def _validate_llm_conflicts(conflicts: list, opinions: list) -> tuple:
     """(kept, rejected) -- bind every LLM conflict to the actual panel.
 
@@ -4546,7 +4494,10 @@ def check_review_contract(ctx: Ctx, sb: Path, fj, errs: list, warns: list,
         md_text = ""
         md = sb / FINDINGS_MD_REL
         if md.is_file():
-            md_text = read_text_bounded(md) or ""
+            # Both reconciliation markers must sit in the summary note; the
+            # explanation-field route below stays whole-file (it is structured
+            # data, not prose). A quoted cell used to satisfy the gate (F25).
+            md_text = findings_summary_note_text(read_text_bounded(md) or "")
         reconciled = set()
         explanations = "\n".join(
             str(f.get("explanation") or "") for f in (fj.get("findings") or [])
@@ -4836,8 +4787,33 @@ def m1b_audit_section_missing(m1_md: str) -> bool:
     # A `| |` line (or any header of empty cells) is not a table: requiring only
     # a truthy header accepted a deleted M1b audit table with a bare pipe line
     # left behind (F145). The header must carry at least one real cell.
-    header = _m1b_table(text)[0]
-    return not any(str(c).strip() for c in header)
+    header, rows = _m1b_table(text)
+    if not any(str(c).strip() for c in header):
+        return True
+    if rows:
+        return False
+    # No DATA row. Distinguish a genuinely header-only table (the body was
+    # deleted) from the extractor's clean placeholder row, which `_m1b_table`
+    # filters out: a placeholder body line still exists (F20).
+    lines = text.splitlines()
+    start = next((i for i, ln in enumerate(lines)
+                  if _M1B_HEADING_RE.match(ln.strip())), None)
+    seen_header = False
+    for ln in lines[(start + 1) if start is not None else 0:]:
+        st = ln.strip()
+        hm = re.match(r"^(#{2,6})[ \t]", st)
+        if hm:
+            break
+        if not st.startswith("|"):
+            continue
+        cells = _m1b_cells(st)
+        if not cells or _m1b_separator(cells):
+            continue
+        if not seen_header:
+            seen_header = True
+            continue
+        return False                        # a body row exists (data or placeholder)
+    return True
 
 
 def m1b_row_count(m1_md: str) -> int:

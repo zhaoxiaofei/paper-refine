@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 09/29 of the pipeline -- executed by the
+# Part 09/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -241,8 +241,10 @@ def _container_mentions_raw_data(p: Path):
 def migrate_legacy_raw_data_area(ctx) -> dict:
     """Rename the root's pre-rename `raw_data/` area to canonical `raw-data/`.
 
-    Called by `setup` right after the pristine copy is made, and by the
-    mutating commands for a root created before the rename (F18). Returns
+    Called ONLY by `setup`, right after the pristine copy is made. A later
+    command must refuse a root that still carries `non_revised/raw_data/`
+    (`legacy_input_area_problems`), never repeat this rename on the pristine
+    tree (F10). Returns
     {"migrated", "repointed_files", "repointed_refs", "unreadable",
     "binary_refs", "canonical_blocked"}.
 
@@ -275,13 +277,14 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
         die(f"--source carries BOTH {RAW_DATA_SOURCE_LEGACY_DIR}/ and {RAW_DATA_DIR}/; "
             f"keep one raw-data area (the canonical {RAW_DATA_DIR}/) and re-run setup")
     if canonical.exists() or canonical.is_symlink():
-        # A regular FILE (or a broken link) named `raw-data` is submission
-        # content, not a second evidence area: do not clobber it. Keep the
-        # legacy directory where it is and report the exact blocker.
-        info["canonical_blocked"] = (
-            f"a non-directory {RAW_DATA_DIR} is in the way; {RAW_DATA_SOURCE_LEGACY_DIR}/ "
-            f"was left under its old name")
-        return info
+        # A regular FILE (or a broken link) named `raw-data` blocks the
+        # canonical evidence area. Merely WARNING left the legacy directory in
+        # the package, where `raw_data/submit*` files became submission content
+        # (F13). Refuse instead of publishing an ambiguous/mixed package.
+        die(f"--source carries a non-directory {RAW_DATA_DIR} beside "
+            f"{RAW_DATA_SOURCE_LEGACY_DIR}/: the canonical evidence area cannot be created. "
+            f"Rename/remove the {RAW_DATA_DIR} file and re-run so the legacy area migrates.",
+            code=2)
     try:
         with writable_parent_for_replace(legacy):
             legacy.rename(canonical)
@@ -404,34 +407,6 @@ def report_raw_data_migration(info: dict, label: str = "setup") -> None:
         print(f"[{label}] WARNING: {len(_u)} file(s) could not be scanned for "
               f"{RAW_DATA_SOURCE_LEGACY_DIR}/ references (binary/undecodable/oversized): "
               + ", ".join(_u[:5]) + (" ..." if len(_u) > 5 else ""))
-
-
-def migrate_legacy_area_in_existing_root(ctx, label: str) -> dict:
-    """Migrate a root created before the rename, before a mutating command (F18).
-
-    `setup` is not re-run on an existing root, so without this an upgraded root
-    keeps `non_revised/raw_data/`, which the canonical predicates no longer
-    recognize as evidence. Read-only commands never call this.
-    """
-    info = migrate_legacy_raw_data_area(ctx)
-    report_raw_data_migration(info, label)
-    if info.get("migrated"):
-        # The rename changes every recorded `raw_data/` key. Without refreshing
-        # the setup-time manifest, the very next pristine_integrity() reports
-        # the untouched original as changed (F01). `source_manifest_raw` still
-        # describes the operator's `--source`, which this migration never
-        # touches, so it is deliberately left alone: recomputing it from the
-        # renamed root would falsely claim the source had been renamed too.
-        ctx.state["source_manifest"] = hash_manifest(ctx.pristine)
-        original_name = str(ctx.state.get("working_original") or "")
-        original = (ctx.pristine / original_name) if original_name else ctx.pristine
-        if original.is_dir():
-            ctx.state["original_digest"] = manifest_digest(
-                manifest_for_sources([(original, "", ())]))
-            ctx.state["original_content_fingerprint"] = \
-                corpus_content_set_fingerprint([(original, "", ())])
-        ctx.save_state()
-    return info
 
 
 def cmd_setup(args) -> None:
@@ -1077,17 +1052,33 @@ def cmd_setup(args) -> None:
     if any(p.is_dir() and p.name == REVISED_DIR for p in source.rglob("*")):
         print("WARNING: --source contains a 'revised' directory already; the source should be the "
               "pristine 'non_revised' corpus. Continuing anyway.")
-    # A source carrying BOTH spellings as DIRECTORIES is refused by the migration
-    # after the root has already been created, which left a partial root behind
-    # (F02). Refuse it here, before anything is created.
+    # A source whose canonical `raw-data` entry blocks the legacy `raw_data/`
+    # area is refused by the migration after the root has already been created
+    # and copied, which left a partial root behind (F02/F13). Refuse it here,
+    # before anything is created -- for a second DIRECTORY and for a regular
+    # file/symlink with the canonical name.
     try:
-        _both_spellings = ((source / RAW_DATA_SOURCE_LEGACY_DIR).is_dir()
-                           and (source / RAW_DATA_DIR).is_dir())
+        _legacy_raw_area = ((source / RAW_DATA_SOURCE_LEGACY_DIR).is_dir()
+                            or ((source / RAW_DATA_SOURCE_LEGACY_DIR).is_symlink()
+                                and (source / RAW_DATA_SOURCE_LEGACY_DIR).resolve().is_dir()))
+        _canonical_raw = source / RAW_DATA_DIR
+        _canonical_raw_is_dir = (_canonical_raw.is_dir()
+                                 or (_canonical_raw.is_symlink()
+                                     and _canonical_raw.resolve().is_dir()))
+        _canonical_raw_present = (_canonical_raw.exists()
+                                  or _canonical_raw.is_symlink())
     except OSError:
-        _both_spellings = False
-    if _both_spellings:
+        _legacy_raw_area = False
+        _canonical_raw_is_dir = False
+        _canonical_raw_present = False
+    if _legacy_raw_area and _canonical_raw_is_dir:
         die(f"--source carries BOTH {RAW_DATA_SOURCE_LEGACY_DIR}/ and {RAW_DATA_DIR}/; "
             f"keep one raw-data area (the canonical {RAW_DATA_DIR}/) and re-run setup",
+            code=2)
+    if _legacy_raw_area and _canonical_raw_present:
+        die(f"--source carries a non-directory {RAW_DATA_DIR} beside "
+            f"{RAW_DATA_SOURCE_LEGACY_DIR}/: the canonical evidence area cannot be created. "
+            f"Rename/remove the {RAW_DATA_DIR} file and re-run so the legacy area migrates.",
             code=2)
     root = Path(args.root).resolve()
     marker = root / SETUP_MARKER
@@ -1259,6 +1250,12 @@ def cmd_setup(args) -> None:
         if not rmtree_force(root, ignore_errors=True):
             print(f"[setup] WARNING: could not remove the partial root {root}", file=sys.stderr)
         die(f"could not copy the source {source} into the root: {e}", code=2)
+    # The operator-source contract is "the bytes `--source` carried at setup".
+    # Snapshot the copy BEFORE the setup-only raw_data/ -> raw-data/ migration
+    # rewrites its names and text; recording it afterwards made every
+    # from-setup-source redline compare the operator's tree against a DIFFERENT
+    # (migrated) tree and claim the operator had changed it (F11).
+    source_manifest_raw = hash_manifest(ctx.pristine)
     _raw_mig = migrate_legacy_raw_data_area(ctx)
     report_raw_data_migration(_raw_mig, "setup")
     _mapped_feedback = []
@@ -1501,10 +1498,12 @@ def cmd_setup(args) -> None:
     if JOURNAL_MODES[revision_mode]["feedback"]:
         ctx.cfg.update({"journal_feedback": journal_feedback,
                         "journal_feedback_from": journal_feedback_from})
-    source_manifest_raw = hash_manifest(ctx.pristine)
     original = ctx.pristine
     format_fix_report = None
     if format_fix != "off":
+        # The formatter works on the POST-migration copy; compare against that
+        # too, not against the pre-migration operator-source snapshot (F11).
+        _format_baseline = hash_manifest(ctx.pristine)
         # The formatter owns a working corpus. The pristine source remains
         # the evidence used for source integrity and reviewer comparisons.
         working = root / "working_original"
@@ -1517,7 +1516,7 @@ def cmd_setup(args) -> None:
             containers=venue_containers(ctx))
         for w in setup_warns:
             print(f"[setup] {w}")
-        if not manifests_equal(source_manifest_raw, hash_manifest(working)):
+        if not manifests_equal(_format_baseline, hash_manifest(working)):
             original = working
         else:
             rmtree_force(working)
@@ -4787,10 +4786,6 @@ def cmd_run(args) -> bool:
     if _snap:
         print(f"[run] {_snap}")
     with ctx.lock("run"):
-        # A root created before the raw-data rename keeps the old spelling and
-        # no later command used to normalize it (F18); do it once, under the
-        # command's lock, before any sandbox is materialized.
-        migrate_legacy_area_in_existing_root(ctx, "run")
         try:
             quality_selection = _find_quality_selection(ctx, getattr(args, "only", "") or "")
         except (OSError, ValueError, TypeError) as exc:

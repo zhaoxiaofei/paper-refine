@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 26/29 of the pipeline -- executed by the loader, in order, in the
+# Part 26/30 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals.
 #
 # Shared severity tiers, recovery records and the ``--fail-tier`` policy for

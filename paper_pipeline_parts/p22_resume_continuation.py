@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 22/29 of the pipeline -- executed by the
+# Part 22/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -102,7 +102,21 @@ def resume_argv_for(cmd: list, session_id: str) -> list:
     if name.startswith("codex") and len(argv) > 1 and argv[1] == "exec":
         if not session_id:
             return []                    # `resume --last` is GLOBAL: too risky in parallel
-        return [argv[0], "exec", "resume", session_id, *argv[2:]]
+        # `codex exec resume` rejects -s/--sandbox (it reuses the session's
+        # policy). Copying an operator's custom flag made the continuation argv
+        # invalid, so the resume never ran (F64).
+        rest, i = [], 2
+        while i < len(argv):
+            tok = argv[i]
+            if tok in ("-s", "--sandbox"):
+                i += 2                    # drop the option and its value
+                continue
+            if tok.startswith("--sandbox=") or tok == "-s":
+                i += 1
+                continue
+            rest.append(tok)
+            i += 1
+        return [argv[0], "exec", "resume", session_id, *rest]
     if name.startswith("claude"):
         return [*argv, *(["--resume", session_id] if session_id else ["--continue"])]
     if name.startswith("dsh"):
@@ -167,37 +181,52 @@ def resume_gate(ctx: Ctx, rec: dict, cmd: list) -> tuple:
     rejected on its content" apart.
     """
     sid = str(rec.get("agent_session_id") or "")
-    key = sid or "__continue__"
     reason = resume_unfinished_reason(ctx, rec)
     if not reason:
-        return [], key, "", ""
+        return [], (sid or "__continue__"), "", ""
     if not cmd:
         print(f"  [resume] {rec.get('id', '?')}: no continuation -- the stage "
               f"recorded no resumable command")
-        return [], key, "", ""
-    used = int((rec.get("resume_attempts") or {}).get(key) or 0)
+        return [], (sid or "__continue__"), "", ""
+    kind = str(rec.get("last_failure_kind") or "")
+    argv = resume_argv_for(cmd, sid)
+    sandbox = kind in {"context_overflow", "runaway"} or not argv
+    # A SANDBOX continuation is a FRESH process: its new agent_session_id would
+    # otherwise become a new budget key, resetting the RESUME_ATTEMPT_LIMIT on
+    # every retry (F58). A sandbox continuation is therefore budgeted under the
+    # stable key; a CLI continuation under its resumed session id.
+    key = "__continue__" if sandbox else (sid or "__continue__")
+    # State records are editable data: `resume_attempts` may be a list/string and
+    # the per-key value may be non-numeric. Do not crash the resume path with a
+    # TypeError/ValueError before it can report the malformed budget (F59).
+    attempts = rec.get("resume_attempts")
+    if not isinstance(attempts, dict):
+        attempts = {}
+    try:
+        used = int(attempts.get(key) or 0)
+    except (TypeError, ValueError):
+        used = 0
     if used >= RESUME_ATTEMPT_LIMIT:
         why = (f"{used} continuation(s) already spent on this session "
                f"(limit {RESUME_ATTEMPT_LIMIT})")
-        print(f"  [resume] {rec['id']}: no continuation -- {why}; a fresh attempt follows")
+        print(f"  [resume] {rec.get('id', '?')}: no continuation -- {why}; a fresh "
+              f"attempt follows")
         return [], key, "", ""
-    kind = str(rec.get("last_failure_kind") or "")
-    if kind in {"context_overflow", "runaway"}:
-        # `codex exec resume` resends the whole session, so a CLI continuation
-        # of an oversized context (or of a loop) can only fail the same way.
-        # A fresh process against the files on disk is a fresh context, which
-        # is exactly what the stage needs; the continuation budget still bounds
-        # how many times that can happen.
-        why = ("the provider already rejected this session's request as too large"
-               if kind == "context_overflow" else
-               "the session was stopped for looping instead of finishing the stage")
-        print(f"  [resume] {rec['id']}: the CLI session is not continued -- {why}; "
-              f"continuing in the SAME SANDBOX with a fresh context (artifacts kept)")
-        return list(cmd), key, reason, "sandbox"
-    argv = resume_argv_for(cmd, sid)
-    if not argv:
-        print(f"  [resume] {rec['id']}: this backend has no CLI resume form; continuing "
-              f"in the SAME SANDBOX with a fresh process (artifacts kept)")
+    if sandbox:
+        if kind in {"context_overflow", "runaway"}:
+            # `codex exec resume` resends the whole session, so a CLI
+            # continuation of an oversized context (or of a loop) can only fail
+            # the same way. A fresh process against the files on disk is a fresh
+            # context, which is exactly what the stage needs; the continuation
+            # budget still bounds how many times that can happen.
+            why = ("the provider already rejected this session's request as too large"
+                   if kind == "context_overflow" else
+                   "the session was stopped for looping instead of finishing the stage")
+            print(f"  [resume] {rec.get('id', '?')}: the CLI session is not continued -- "
+                  f"{why}; continuing in the SAME SANDBOX with a fresh context (artifacts kept)")
+        else:
+            print(f"  [resume] {rec.get('id', '?')}: this backend has no CLI resume form; "
+                  f"continuing in the SAME SANDBOX with a fresh process (artifacts kept)")
         return list(cmd), key, reason, "sandbox"
     return argv, key, reason, "cli"
 

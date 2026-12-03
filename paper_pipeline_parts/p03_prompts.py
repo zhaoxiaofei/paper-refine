@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 03/29 of the pipeline -- executed by the
+# Part 03/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -254,7 +254,8 @@ ATTACHED_FULL = ATTACHED_HEAD + "\n" + ATTACHED_PHASE1 + "\n" + ATTACHED_PHASE2
 
 # An operator-supplied venue value keeps its own `@@` sequences verbatim: they
 # are encoded while the prompt's template passes run and decoded at the end.
-_VENUE_LITERAL_AT_AT = "\x00PIPELINE_VENUE_LITERAL_AT_AT\x00"
+# The sentinel is defined once in part 02 (which renders its module-level
+# default blocks before this part is loaded); the module globals are shared.
 
 
 def escape_prompt_data(text) -> str:

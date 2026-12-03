@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 04/29 of the pipeline -- executed by the
+# Part 04/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -3065,7 +3065,10 @@ def text_source_paragraphs(path: Path, raw: str = None) -> list:
         return []
     if path.suffix.lower() in (".tex", ".ltx"):
         raw = strip_tex_comment(raw)
-        raw = blank_math_environments(raw)
+        # Blank listings BEFORE display math: a literal `\begin{equation}` in a
+        # code example is not math, and blank_math_environments blanks to EOF
+        # when it cannot find a matching end token (F08).
+        raw = blank_math_environments(_blank_tex_verbatim(raw))
         raw = TEX_ENV_TOKEN_RE.sub("\n\n", raw)
         raw = re.sub(r"\\(?:section|subsection|subsubsection|paragraph|chapter)\*?"
                      r"\s*\{[^{}]*\}", "\n\n", raw)
@@ -3080,6 +3083,12 @@ def text_source_paragraphs(path: Path, raw: str = None) -> list:
             if text:
                 paras.append(text)
         return paras
+    if path.suffix.lower() in (".md", ".markdown"):
+        # A fenced code block, HTML comment or YAML front matter is not
+        # manuscript prose. The M19 length scan already blanks these; the
+        # style rules must read the same text or they report phantom findings
+        # on example commands (F09).
+        raw = _strip_markdown_nonprose(raw)
     paras = [re.sub(r"\s+", " ", x).strip() for x in re.split(r"\n\s*\n", raw)]
     return [p for p in paras if p]
 
@@ -3103,7 +3112,7 @@ def _tex_length_scan(text: str):
         (a one-line abstract used to be replaced by the bare heading and lost).
     """
     out, captions, abstract_end = [], [], None
-    raw_lines = _blank_tex_verbatim(blank_math_environments(text or "")).splitlines()
+    raw_lines = blank_math_environments(_blank_tex_verbatim(text or "")).splitlines()
     env_kind = None
     i, n = 0, len(raw_lines)
     while i < n:
@@ -4025,13 +4034,19 @@ def scan_format_in_sources(sources: list, policy=None) -> dict:
             claim_docs.append((prefix + rel, "\n".join(paras)))
             text_rows = list(mod.text_style_rows(paras, policy=policy))
             if p.suffix.lower() in (".tex", ".ltx"):
+                # The siunitx and display-caption rules inspect COMMANDS
+                # (`\qty{...}`, `\begin{table}`), so they must see the raw
+                # comment-free source, not text_source_paragraphs' stripped
+                # prose. Listings are blanked first: a code example is not a
+                # compliant/incompliant quantity or a real float (F02/F03).
+                rule_text = _blank_tex_verbatim(strip_tex_comment(raw))
                 # The siunitx rule only has meaning in a LaTeX source (a DOCX
                 # cannot carry \qty{}{}), and it is the rule the operator asked
                 # for by name: a value+unit outside siunitx is a finding-tier row.
-                text_rows += mod.latex_number_rows("\n".join(paras))
+                text_rows += mod.latex_number_rows(rule_text)
                 # The venue's table-caption rule over a LaTeX float (placement
                 # is the renderer's, so the text scan checks the caption only).
-                text_rows += mod.display_rule_rows_from_text("\n".join(paras), policy,
+                text_rows += mod.display_rule_rows_from_text(rule_text, policy,
                                                              prefix + rel)
             for r in text_rows:
                 rows.append({"rule": r["rule"], "severity": r["severity"],
@@ -5765,8 +5780,11 @@ def _superscripts_by_paragraph(path: Path) -> dict:
 
 
 TEMPLATE_LEDGER_ADD_MIN_WORDS = 5
-
-
+# Template PLACEHOLDERS are short by nature ("Insert title here", "Author
+# Name"), so the six-word guide-sentence threshold let the commonest unfilled
+# template text survive into the delivered package with only a warning (F06).
+# These patterns only name imperative/placeholder forms: an ordinary short
+# template heading ("Abstract", "Methods") is not flagged.
 def _template_norm_para(text) -> str:
     """The comparison form of one paragraph: whitespace-collapsed, lower-case."""
     return re.sub(r"\s+", " ", str(text or "")).strip().lower()
@@ -6139,10 +6157,14 @@ def template_rewrite_postcheck(sb: Path, src: Path, templates: dict,
         tpl = templates.get(role)
         for text in (_docx_paragraph_texts(Path(tpl)) if tpl else []):
             norm = _template_norm_para(text)
-            # A long template paragraph the SOURCE also carries is source
-            # content (a required statement the authors wrote), not leftover
-            # template prose; everything else must have been filled in.
-            if len(norm.split()) >= 6 and norm in out_counter and norm not in src_counter:
+            # A template paragraph the SOURCE also carries is source content
+            # (a required statement the authors wrote), not leftover template
+            # prose; everything else must have been filled in. A short
+            # PLACEHOLDER ("Insert title here", "Author Name") is leftover too:
+            # the six-word threshold only protected guide sentences and let the
+            # commonest unfilled template text through (F06).
+            if (norm in out_counter and norm not in src_counter
+                    and (len(norm.split()) >= 6 or _template_placeholder_like(norm))):
                 leftover.append({"role": role, "text": text[:120]})
     if leftover:
         errs.append(f"{len(leftover)} template guide sentence(s) survive in the outputs "

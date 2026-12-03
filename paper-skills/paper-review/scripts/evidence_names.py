@@ -19,7 +19,7 @@ _SUBMISSION_DIR_NAMES = frozenset({"base", "target", "non_revised"})
 # file: `<pkg>/raw-data/x`, not `<pkg>/supp/raw-data/x` (F13).
 _NESTED_CONTENT_DIR_NAMES = frozenset({
     "supp", "suppl", "supplement", "supplementary", "appendix", "code",
-    "evidence", "work", "src", "data"})
+    "evidence", "work", "src", "data", "figures", "figure", "figs"})
 
 
 def _under_content_dir(parts: list) -> bool:

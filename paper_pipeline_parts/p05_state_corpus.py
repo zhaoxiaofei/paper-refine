@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 05/29 of the pipeline -- executed by the
+# Part 05/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -3539,15 +3539,45 @@ def _sanitize_ooxml_bytes(data: bytes, file_map: dict = None, old_rel: str = "")
                 stripped += 1
                 continue                              # a stale rendered page + Word setting
             payload = _prune_dropped_part_references(payload, name, dropped, notes)
-            if "/embeddings/" in low and payload[:2] == b"PK":
-                # An embedded workbook/document is a nested OOXML package; the
-                # outer loop only rewrites top-level XML, so it was copied
-                # byte-for-byte with its own docProps author (F001).
-                nested, nested_notes = _sanitize_ooxml_bytes(payload)
-                if nested != payload:
+            # Embedded parts (word/media images, PDFs/workbooks under
+            # word/embeddings) are NESTED payloads: the container's own XML
+            # properties say nothing about the EXIF//Author metadata inside
+            # them, and the old code only recursed into a nested ZIP. A judge
+            # could extract the author from an embedded image or PDF while the
+            # container looked sanitized (F16). Every nested part now gets the
+            # standalone transform; one that cannot be made anonymous is
+            # BLANKED (the relationship stays resolvable, no metadata leaks)
+            # and named as a gap instead of being copied.
+            if ("/media/" in low or "/embeddings/" in low) \
+                    and not low.endswith((".xml", ".rels")):
+                _nested_ext = Path(low).suffix
+                _nested_notes = []
+                _nested_blanked = False
+                if payload[:2] == b"PK":
+                    _nested, _nested_notes = _sanitize_ooxml_bytes(payload)
+                elif payload[:5] == b"%PDF-":
+                    _nested, _nested_notes = _sanitize_pdf_bytes(payload)
+                elif _nested_ext in VIEW_IMAGE_EXTS:
+                    _nested, _nested_notes = _judge_image_bytes(payload, _nested_ext)
+                else:
+                    _nested = None
+                    _nested_notes = ["no anonymizing transform for this embedded "
+                                     "part"]
+                if _nested is None or _judge_view_omission(_nested_notes):
+                    # Do NOT repeat the sanitizer's wording here: the planner
+                    # treats "metadata left as is"/"no anonymizing transform" as
+                    # an omission reason for the WHOLE file, and this part was
+                    # already made safe by blanking it.
+                    notes.append(f"embedded part {name!r} could not be made anonymous; "
+                                 f"it was blanked in the judge view")
+                    _nested = b""
+                    _nested_blanked = True
+                if _nested != payload:
                     stripped += 1
-                notes.extend(f"embedded object {name}: {n}" for n in nested_notes)
-                payload = nested
+                if not _nested_blanked:
+                    notes.extend(f"embedded object {name}: {n}"
+                                 for n in _nested_notes if n and "blanked" not in n)
+                payload = _nested
             if low == "docprops/core.xml":
                 # A legal UTF-16 core part is invisible to the byte regexes; the
                 # word/xl/ppt branch normalized it, this branch did not (F004).
@@ -4049,7 +4079,20 @@ def _pdf_blank_object_value(data: bytes, num: bytes) -> tuple:
 
 
 def _sanitize_pdf_bytes(data: bytes) -> tuple:
-    """(bytes, notes): blank PDF Info/XMP/ID values in place (equal length)."""
+    """(bytes|None, notes): blank PDF Info/XMP/ID values in place.
+
+    None is the OMISSION sentinel: the file cannot be made anonymous and must
+    not be copied into a blinded judge view.
+    """
+    # An attachment is a document inside the document. Its /UF filename and
+    # /Desc description (and the embedded bytes' own metadata) are not reached
+    # by the /Info/XMP blanking below, so a PDF whose only identifying data is
+    # an attachment used to pass through byte-identical with the note "carries
+    # no document metadata" (F18). Refuse instead of exposing it.
+    if re.search(rb"/(?:EmbeddedFiles|Filespec)\b|/Type\s*/EmbeddedFile\b", data):
+        return None, ["PDF carries an embedded file attachment "
+                      "(/EmbeddedFiles//Filespec); its /UF, /Desc and embedded "
+                      "document metadata were not sanitized; metadata left as is"]
     notes = []
     changed = 0
     # A linearized PDF carries a trailer at the HEAD and the real /Info in the
@@ -4386,6 +4429,20 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
             # (F105): the caller omits it and records a named gap.
             return None, [f"unreadable source ({e}); the file is omitted from the view"]
 
+    def _named_gap_is_omission(data, notes) -> tuple:
+        """A sanitizer result that NAMES a metadata gap is an omission.
+
+        `_sanitize_ooxml_bytes`/`_sanitize_rtf_bytes`/`_sanitize_svg_bytes`
+        return the ORIGINAL bytes together with "metadata left as is" when they
+        cannot parse a payload. `_view_plan` only omits a file whose bytes are
+        None, so those files used to survive into the blinded view byte-for-byte
+        with their author metadata (F12). Recognize the same words the planner
+        itself uses and drop the bytes here, before the plan is drawn.
+        """
+        if data is not None and _judge_view_omission(notes):
+            return None, list(notes)
+        return data, list(notes)
+
     if ext in VIEW_IMAGE_EXTS:
         raw, notes = _read()
         return (None, notes) if raw is None else _judge_image_bytes(raw, ext)
@@ -4396,7 +4453,7 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
         raw, _bad = _read()
         if raw is None:
             return None, _bad
-        return _sanitize_svg_bytes(raw)
+        return _named_gap_is_omission(*_sanitize_svg_bytes(raw))
     if ext == ".eps":
         raw, _bad = _read()
         if raw is None:
@@ -4421,7 +4478,7 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
         raw, _bad = _read()
         if raw is None:
             return None, _bad
-        return _sanitize_rtf_bytes(raw)
+        return _named_gap_is_omission(*_sanitize_rtf_bytes(raw))
     if ext in VIEW_OOXML_EXTS or ext in VIEW_PDF_EXTS:
         raw, _bad = _read()
         if raw is None:
@@ -4446,6 +4503,11 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
                                  or "not a delimited" in note for note in notes):
             return None, [*notes, "PDF metadata could not be safely anonymized; "
                           "provide a metadata-free PDF export"]
+        data, notes = _named_gap_is_omission(data, notes)
+        if data is None:
+            # F12/F18: malformed or attachment-carrying payloads are omitted,
+            # not written into the judge view with their metadata.
+            return None, notes
         if (len(raw) <= _VIEW_SANITIZE_MAX_FILE
                 and len(_VIEW_SANITIZE_CACHE) < _VIEW_SANITIZE_MAX_ENTRIES
                 and _VIEW_SANITIZE_TOTAL["bytes"] + len(data) <= _VIEW_SANITIZE_MAX_TOTAL):
@@ -6213,10 +6275,25 @@ def cold_start_obligation_rows(root: Path, limit: int = 200, area_names=None) ->
         for rel in submitted[:60]:
             rows.append({"family": "submitted set", "obligation": rel,
                          "resolves": "yes (declared as submitted)", "where": rel})
-        for rel in (decl.get("carried_not_submitted") or [])[:40]:
+        if len(submitted) > 60:
+            # The row budget is a display bound, not permission to claim a
+            # complete set: name the omitted count (F15).
+            rows.append({"family": "coverage",
+                         "obligation": f"{len(submitted) - 60} submitted-set entr(ies) "
+                                       f"are not listed (row budget 60)",
+                         "resolves": "gap",
+                         "where": "the submitted-set family is INCOMPLETE"})
+        _carried_ns = list(decl.get("carried_not_submitted") or [])
+        for rel in _carried_ns[:40]:
             rows.append({"family": "submitted set", "obligation": rel,
                          "resolves": "no (carried, NOT submitted)",
                          "where": f"corpus only: {rel}"})
+        if len(_carried_ns) > 40:
+            rows.append({"family": "coverage",
+                         "obligation": f"{len(_carried_ns) - 40} carried-not-submitted "
+                                       f"entr(ies) are not listed (row budget 40)",
+                         "resolves": "gap",
+                         "where": "the carried-not-submitted family is INCOMPLETE"})
     else:
         rows.append({"family": "submitted set",
                      "obligation": "the package declares no submitted set",
@@ -8558,6 +8635,96 @@ def _input_freshness_problems(ctx: Ctx, rec: dict) -> list:
                 and (sb / "concerns").is_dir():
             probs.append(mismatch("concerns",
                                   hash_manifest(ctx.sandbox_of(src_rec) / "concerns")))
+    elif kind in ("concern_audit", "concern_repair", "response_draft",
+                  "response_audit", "response_repair"):
+        # These journal-derived runs consume copies of an upstream sandbox and
+        # were absent from the freshness DAG, so a retried concerns/feedback/
+        # response session left them `done` with superseded inputs (F14). Compare
+        # every staged area against the run that produces it NOW.
+        def _same_area(area: str, producer_sb: Path, follow: bool = False) -> None:
+            dst = sb / area
+            if not dst.is_dir():
+                return
+            if not producer_sb.is_dir():
+                probs.append(f"{area}/ upstream run is missing (the input changed)")
+                return
+            if not manifests_equal(
+                    hash_manifest(dst, follow_dir_links=follow),
+                    hash_manifest(producer_sb, follow_dir_links=follow)):
+                probs.append(f"{area}/ no longer matches its current upstream source")
+
+        if kind in ("concern_audit", "concern_repair", "response_draft"):
+            try:
+                con_sb = _journal_concern_source(ctx, r)
+            except RuntimeError:
+                probs.append("the journal feedback/concerns ledger run is not done")
+                con_sb = None
+            if con_sb is not None:
+                # A concern REPAIR edits `concerns/` (it is its output), so its
+                # copy cannot be compared with the upstream ledger; its recorded
+                # `concern_repair_source` is the materialization-time input instead.
+                if kind != "concern_repair":
+                    _same_area("concerns", con_sb / "concerns")
+                if (sb / "feedback").is_dir():
+                    _same_area("feedback", con_sb / "feedback", follow=True)
+                if kind in ("concern_audit", "concern_repair"):
+                    _same_area("guided_review", con_sb / GUIDED_REVIEW_DIR)
+                if kind == "concern_repair":
+                    _src = rec.get("concern_repair_source") or {}
+                    for _area, _want in (("concerns", _src.get("concerns")),
+                                         ("guided_review", _src.get("guided_review"))):
+                        if not _want:
+                            continue
+                        _now = hash_manifest(con_sb / ("guided_review"
+                                                       if _area == "guided_review"
+                                                       else _area))
+                        if not manifests_equal(_now, _want):
+                            probs.append(f"the concern ledger's {_area}/ changed after "
+                                         f"this repair was built")
+        if kind in ("concern_repair", "response_audit", "response_repair"):
+            aud_rid = (rid_concern_audit(r) if kind == "concern_repair"
+                       else rid_response_audit(r))
+            aud_rec = ctx.run(aud_rid)
+            if aud_rec is None or aud_rec.get("status") != "done":
+                probs.append(f"the upstream audit run {aud_rid} is not done")
+            else:
+                _same_area(("concern_audit" if kind == "concern_repair"
+                            else "response_audit"),
+                           ctx.sandbox_of(aud_rec), follow=True)
+        if kind in ("response_audit", "response_repair"):
+            resp_rec = ctx.run(rid_response(r))
+            if resp_rec is None or resp_rec.get("status") != "done":
+                probs.append("the upstream response run is not done")
+            else:
+                resp_sb = ctx.sandbox_of(resp_rec)
+                if kind == "response_audit":
+                    for area in ("target", "previous_package", "feedback", "response",
+                                 "concerns"):
+                        if (sb / area).is_dir():
+                            _same_area(area, resp_sb / area, follow=True)
+                else:
+                    # response/ is the repair's EDITED output; response_prerepair
+                    # is its frozen copy of the upstream response and detects a
+                    # re-authored letter.
+                    for area in ("target", "previous_package", "feedback",
+                                 "response_plan", "concerns"):
+                        if (sb / area).is_dir():
+                            _same_area(area, resp_sb / area, follow=True)
+                    if (sb / "response_prerepair").is_dir():
+                        _same_area("response_prerepair", resp_sb / "response",
+                                   follow=True)
+        if kind in ("concern_audit", "concern_repair", "response_draft"):
+            _im = rec.get("inputs_manifest") or {}
+            # Compare only the areas this run's producer actually staged. A
+            # hand-built/legacy record with no inputs_manifest never claimed the
+            # area, so a missing sandbox copy is not drift; treating it as
+            # drift reset a healthy response_draft and its dependent letter
+            # (R6 regression). The real materializers record both keys.
+            if (a1 is not None and a1.get("status") == "done"
+                    and _im.get("base") is not None):
+                probs.append(mismatch("base", hash_manifest(ctx.sandbox_of(a1) / "base")))
+            if src_ok and _im.get(pristine_dirname(sb)) is not None:
+                probs.append(mismatch(pristine_dirname(sb), ctx.source_manifest))
     elif is_review_audit_kind(kind):
         # The auditor consumes the round's base AND the frozen review, and its
         # whole product is a disposition OF that review. If the review (or the
@@ -8600,6 +8767,13 @@ def _input_freshness_problems(ctx: Ctx, rec: dict) -> list:
                 probs.append("others/ no longer matches the current pool corpora")
         probs.extend(_discovery_seed_problems(ctx, r, rec, sb))
     elif kind == "judge":
+        if rec.get("judge_index") is None:
+            # Ctx.load accepts a judge record without judge_index, but the seed
+            # (and therefore the view freshness check) cannot be reconstructed;
+            # int(None) used to escape as TypeError (F17).
+            probs.append(f"{rec.get('id', 'judge')} does not record judge_index, so its "
+                         f"judge-view freshness cannot be revalidated")
+            return [p for p in probs if p]
         # A judge view is ANONYMIZED (build_judge_view), so it cannot be
         # compared by path: the invariant is the CONTENT multiset of each view
         # AFTER the view transform (rewritten references, sanitized metadata).
@@ -8643,6 +8817,28 @@ def revalidate_round_inputs(ctx: Ctx, r: int) -> list:
         else None
     j_concerns = rid_concerns(r) if journal_is_scoped(ctx) else None
     j_response = rid_response(r) if ctx.run(rid_response(r)) is not None else None
+    # The journal-derived runs (F14): they consume the concerns/feedback/
+    # response runs and each other, so they belong in BOTH the revalidation
+    # order and the dependent DAG. Without them a retried concerns/feedback/
+    # response run left its audit/repair/draft `done` on superseded inputs.
+    j_concern_audit = (rid_concern_audit(r)
+                       if ctx.run(rid_concern_audit(r)) is not None else None)
+    j_concern_repair = (rid_concern_repair(r)
+                        if ctx.run(rid_concern_repair(r)) is not None else None)
+    j_response_draft = (rid_response_draft(r)
+                        if ctx.run(rid_response_draft(r)) is not None else None)
+    j_response_audit = (rid_response_audit(r)
+                        if ctx.run(rid_response_audit(r)) is not None else None)
+    j_response_repair = (rid_response_repair(r)
+                         if ctx.run(rid_response_repair(r)) is not None else None)
+    journal_tail = ([j_feedback] if j_feedback else []) \
+        + ([j_concerns] if j_concerns else []) \
+        + ([j_concern_audit] if j_concern_audit else []) \
+        + ([j_concern_repair] if j_concern_repair else []) \
+        + ([j_response_draft] if j_response_draft else []) \
+        + ([j_response] if j_response else []) \
+        + ([j_response_audit] if j_response_audit else []) \
+        + ([j_response_repair] if j_response_repair else [])
     # review -> AUDIT -> revise: the auditor freezes a COPY of the review and
     # every reviser consumes the auditor's disposition, so a reset upstream must
     # reach the audit sandbox too (it is not an arm of the pool, so nothing else
@@ -8661,19 +8857,14 @@ def revalidate_round_inputs(ctx: Ctx, r: int) -> list:
             if ctx.run(_crid) is not None:
                 chain_ids.append(_crid)
     order = ((rewrite_ids + ([rid_guided_review(r)] if n else []) + cold_start_ids + audit_ids
-              + revise_ids + chain_ids + integrate_ids)
-             + ([j_feedback] if j_feedback else []) + ([j_concerns] if j_concerns else [])
-             + ([j_response] if j_response else []))
+              + revise_ids + chain_ids + integrate_ids) + journal_tail)
     if n and review_split_of(ctx) != "off":
         # INSERT session B; keep the journal stages in the order. The previous
         # assignment REPLACED the whole list, so a `--review-split` run in a
         # journal mode never revalidated a stale feedback/concerns/response
         # sandbox: the drift survived and the response letter stayed "done".
         order = (rewrite_ids + [rid_guided_review(r), rid_guided_review_b(r)] + cold_start_ids + audit_ids
-                 + revise_ids + chain_ids + integrate_ids
-                 + ([j_feedback] if j_feedback else [])
-                 + ([j_concerns] if j_concerns else [])
-                 + ([j_response] if j_response else []))
+                 + revise_ids + chain_ids + integrate_ids + journal_tail)
     judge_ids = [rec["id"] for rec in ctx.runs(kind="judge", round_no=r)]
     # Any arm's content change invalidates every judge session of the round (the
     # panel scores the whole field), and every pool member feeds every
@@ -8723,6 +8914,27 @@ def revalidate_round_inputs(ctx: Ctx, r: int) -> list:
             dependents.setdefault(rid, [])
             if j_response:
                 dependents[rid].append(j_response)
+    # The journal-derived runs are a dependency chain of their own (F14):
+    # concerns -> concern_audit -> concern_repair -> revise; concerns/feedback
+    # -> response_draft -> response -> response_audit -> response_repair.
+    if j_concern_audit:
+        dependents.setdefault(j_concerns, []).append(j_concern_audit)
+    if j_concern_repair:
+        if j_concern_audit:
+            dependents.setdefault(j_concern_audit, []).append(j_concern_repair)
+        else:
+            dependents.setdefault(j_concerns, []).append(j_concern_repair)
+        dependents.setdefault(j_concern_repair, []).extend(revise_ids)
+    if j_response_draft:
+        for _src in (j_concerns, j_feedback):
+            if _src:
+                dependents.setdefault(_src, []).append(j_response_draft)
+        if j_response:
+            dependents.setdefault(j_response_draft, []).append(j_response)
+    if j_response_audit:
+        dependents.setdefault(j_response, []).append(j_response_audit)
+    if j_response_repair:
+        dependents.setdefault(j_response_audit, []).append(j_response_repair)
     if j_response and jmode in (JOURNAL_MODE_TRANSFER, JOURNAL_MODE_RESUBMIT):
         # The post-round response describes the final package: any pool member
         # changing invalidates it.

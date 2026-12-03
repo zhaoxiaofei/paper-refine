@@ -185,7 +185,10 @@ serveStdio(() => {
         }
       }
       // The destination may be case-insensitive; it is computed once.
-      const key = finalPdf ? finalPdf.toLowerCase() : pdfKey(spawnPath);
+      // Resolve the DESTINATION, not just the spelling: two input paths
+      // through a symlinked directory write the same PDF and must share
+      // one in-flight chain (F84).
+      const key = pdfKey(finalPdf || spawnPath);
       // The server timer must fire BEFORE the caller's deadline, not after it:
       // the Python callers (and docx2pdf.sh) budget 900 s, so a smaller server
       // cap used to cut a long conversion short while its own comment still

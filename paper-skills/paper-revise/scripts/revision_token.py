@@ -71,6 +71,10 @@ MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
 MAX_TREE_DEPTH = 200
 
 REPORTS = {"changelog.md", "manual_steps.md", "manual_todo.csv", "revision_report.md",
+           # DATA carrying the pipeline's explicit ignore/tolerate overrides; the
+           # pipeline twin does not hash it, so including it made the two tokens
+           # disagree for the same package (F87).
+           "paper-refine-guideline.md",
            "revision_report.json", "diff_ledger.md", "rewrite_report.md",
            "visual_check.md",
            # The BOUNDED REPAIR's re-validation ledger: pipeline bookkeeping,
@@ -150,7 +154,20 @@ def is_payload(p: Path, root: Path) -> bool:
     return True
 
 
-def tree_files(root: Path, gaps: list = None) -> list:
+def _enclosing_run_root(root: Path):
+    """The nearest ancestor carrying a pipeline root's markers, or None."""
+    try:
+        cur = Path(root).resolve()
+    except (OSError, RuntimeError):
+        return None
+    for candidate in (cur, *cur.parents):
+        if ((candidate / "pipeline_config.json").is_file()
+                or (candidate / "state.json").is_file()):
+            return candidate
+    return None
+
+
+def tree_files(root: Path, gaps: list = None, owner_root: Path = None) -> list:
     """Every file under `root`, descending into symlinked DIRECTORIES.
 
     Keep in step with paper_pipeline._iter_tree_files(follow_dir_links=True): a
@@ -164,6 +181,7 @@ def tree_files(root: Path, gaps: list = None) -> list:
     letting `iterdir()` raise killed this tool with an opaque PermissionError
     while the twin hashed the readable remainder (F18).
     """
+    owner_root = Path(owner_root) if owner_root is not None else _enclosing_run_root(root)
     if not root.is_dir() or root.is_symlink():
         # A package ROOT that is a link is not package content: walking it
         # certified outside files as this package's payload (F11). Nested
@@ -187,10 +205,13 @@ def tree_files(root: Path, gaps: list = None) -> list:
         package content. Following every directory link here made the two
         tokens disagree on a package with a nested `sub -> /outside` link.
 
-        Like the pipeline twin, this is a TARGET-SHAPE test: this walker is not
-        handed the owning run root, so an outside tree that merely has the
-        `.../non_revised/<area>` shape is followed too. `is_canonical_evidence_link`
-        is the strict containment proof for the callers that do receive it.
+        Without an owning run root there is nothing to prove containment
+        against, so only the SAME target-shape proof the pipeline walker uses
+        without an owner root is applied: the link must name an evidence area
+        and resolve to a directory named `<area>` whose parent is `non_revised`.
+        Any other target is REFUSED (F91); a package that really carries the
+        canonical relative link in a scratch root therefore hashes like the
+        pipeline twin (RT6).
         """
         if not p.is_symlink() or not top_level or not is_evidence_rel(p.name):
             return False
@@ -198,8 +219,19 @@ def tree_files(root: Path, gaps: list = None) -> list:
             target = p.resolve(strict=True)
         except (OSError, RuntimeError):
             return False
-        return (target.is_dir() and target.name == p.name
-                and target.parent.name == "non_revised")
+        if owner_root is None:
+            return (target.is_dir() and target.name == p.name
+                    and target.parent.name == "non_revised")
+        try:
+            canonical = (owner_root / "non_revised" / p.name).resolve(strict=True)
+        except (OSError, RuntimeError):
+            return False
+        if not target.is_dir() or target != canonical:
+            return False
+        try:
+            return target.is_relative_to(owner_root.resolve())
+        except (OSError, RuntimeError):
+            return False
 
     def walk(d: Path, ancestors: frozenset, depth: int = 0) -> None:
         if depth > MAX_TREE_DEPTH:
@@ -255,10 +287,11 @@ def tree_files(root: Path, gaps: list = None) -> list:
     return out
 
 
-def payload_files(root: Path, gaps: list = None) -> list:
+def payload_files(root: Path, gaps: list = None, owner_root: Path = None) -> list:
     if not root.is_dir():
         return []
-    return sorted(p for p in tree_files(root, gaps=gaps) if p.is_file() and is_payload(p, root))
+    return sorted(p for p in tree_files(root, gaps=gaps, owner_root=owner_root)
+                  if p.is_file() and is_payload(p, root))
 
 
 def filename_token(name: str):
@@ -329,12 +362,12 @@ def content_token_free(data: bytes, tokens) -> bytes:
     return data
 
 
-def revision_token(root: Path) -> dict:
+def revision_token(root: Path, owner_root: Path = None) -> dict:
     """{'token','files','tokens_seen','consistent','notes'} for one package."""
     if not root.is_dir():
         raise SystemExit(f"error: not a directory: {root}")
     dir_gaps = []
-    files = payload_files(root, gaps=dir_gaps)
+    files = payload_files(root, gaps=dir_gaps, owner_root=owner_root)
     named = [(p.relative_to(root).as_posix(), filename_token(p.name)) for p in files]
     tokens = [t for _rel, t in named if t]
     digs = []

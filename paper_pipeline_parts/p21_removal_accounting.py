@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 21/29 of the pipeline -- executed by the
+# Part 21/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -358,18 +358,53 @@ def finding_removal_problems(base: Path, package: Path, findings,
     copy survives -- the matcher credits that copy -- or a sentence the
     orchestrator itself removed). `final_status` maps a finding id to the
     ledger's final status; `skipped` is forwarded to the reader.
+
+    A package with no scannable text units is a coverage GAP (an error the
+    caller surfaces) only when a finding's final status claims `fixed` /
+    `fixed-with-caveat` over a quoted sentence. With no such claim there is
+    nothing the missing text could contradict, so the empty package is not an
+    error -- a stub round whose `revised/` holds only raw-data/ must still be
+    able to run artifact repair and write its ledger.
     """
     base, package = Path(base), Path(package)
     if not findings or not package.is_dir() or not base.is_dir():
         return []
-    rev_units = _content_unit_sentences(package, skipped=skipped)
-    if not rev_units:
-        return []
-    base_units = _content_unit_sentences(base, skipped=skipped)
-    if not base_units:
-        return []
+    findings = list(findings)
     statuses = {str(k).strip(): str(v or "").strip().lower()
                 for k, v in (final_status or {}).items()}
+
+    def _claims_fixed_removal() -> bool:
+        """A finding whose ledger row says `fixed` over a quoted sentence.
+
+        A package with nothing scannable is a COVERAGE error only when it could
+        contradict such a claim. A stub/repair round can leave `revised/` with
+        only raw-data/ and an EMPTY ledger: nothing claims the removal, so
+        there is nothing to account for, and failing the round here kept the
+        artifact repair that writes the ledger unreachable (F68 regression).
+        """
+        for finding in findings or ():
+            if not isinstance(finding, dict):
+                continue
+            fid = str(finding.get("id") or "").strip()
+            if statuses.get(fid) not in ("fixed", "fixed-with-caveat"):
+                continue
+            if _finding_evidence_units(
+                    fid, str(finding.get("evidence") or "").strip()):
+                return True
+        return False
+
+    rev_units = _content_unit_sentences(package, skipped=skipped)
+    if not rev_units:
+        if not _claims_fixed_removal():
+            return []
+        return [{"gap": f"removal accounting could NOT run: {package}/ has no scannable "
+                        f"text units, so a finding resolved by removal cannot be checked"}]
+    base_units = _content_unit_sentences(base, skipped=skipped)
+    if not base_units:
+        if not _claims_fixed_removal():
+            return []
+        return [{"gap": f"removal accounting could NOT run: {base}/ has no scannable "
+                        f"text units, so a quoted base sentence cannot be located"}]
     removals = []
     for finding in findings or ():
         if not isinstance(finding, dict):
@@ -456,6 +491,10 @@ def finding_removal_messages(removals, package_rel: str = "revised/") -> tuple:
     """
     errs, warns = [], []
     for row in removals or ():
+        if row.get("gap"):
+            # A coverage gap is an ERROR, never a silent pass (F68).
+            errs.append(str(row["gap"]))
+            continue
         fid = row.get("id")
         final = str(row.get("final") or "")
         lost = list(row.get("lost") or ())

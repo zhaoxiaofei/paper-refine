@@ -242,6 +242,22 @@ BINARY_DOCUMENT_EXTS = {".pdf", ".doc", ".xls", ".xlsx", ".ppt", ".pptx",
                         ".zip", ".gz", ".tar", ".rar", ".7z"}
 
 
+def _docx_run_hidden(run) -> bool:
+    """True when a run's `w:rPr` turns `w:vanish` ON.
+
+    `w:vanish` is an OOXML on/off property: a missing `w:val` means ON, while
+    `0`/`false`/`off`/`no` means OFF.
+    """
+    rpr = run.find(_DOCX_W + "rPr")
+    if rpr is None:
+        return False
+    for v in rpr.findall(_DOCX_W + "vanish"):
+        val = v.get(_DOCX_W + "val")
+        if val is None or str(val).strip().lower() not in ("0", "false", "off", "no"):
+            return True
+    return False
+
+
 def _docx_visible_nodes(el):
     """Descendants of one paragraph as Word renders them: ONE Choice branch.
 
@@ -258,6 +274,13 @@ def _docx_visible_nodes(el):
                 yield from _docx_visible_nodes(branch)
             continue
         if child.tag == _DOCX_W + "p":
+            continue
+        # A tracked DELETION is not visible in Word's Final view, and a hidden
+        # (`w:vanish`) run is not visible either. Both were counted when their
+        # text was encoded with w:t (F92/F98).
+        if child.tag == _DOCX_W + "del":
+            continue
+        if child.tag == _DOCX_W + "r" and _docx_run_hidden(child):
             continue
         yield child
         yield from _docx_visible_nodes(child)

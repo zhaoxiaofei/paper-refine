@@ -79,15 +79,18 @@ def test_raw_data_fixes() -> None:
     (pr / "raw_data").mkdir(parents=True)
     (pr / "raw_data" / "f.txt").write_text("d\n", encoding="utf-8")
     (pr / "main.md").write_text("raw_data/f.txt\n", encoding="utf-8")
-    ctx = Ctx(pristine=pr, state={"source_manifest": pp.hash_manifest(pr),
-                                  "original_digest": "old",
-                                  "original_content_fingerprint": "old"})
-    info = pp.migrate_legacy_area_in_existing_root(ctx, "test")
-    check("F01 the existing-root migration refreshes the recorded manifest",
-          info.get("migrated") is True and ctx.saved == 1
-          and pp.manifests_equal(ctx.state["source_manifest"], pp.hash_manifest(pr))
-          and ctx.state.get("original_digest") != "old",
-          f"saved={ctx.saved} state={ctx.state}")
+    # F10 (2026-12-03) supersedes the existing-root migration: the rename is
+    # setup-only, and a root that still carries non_revised/raw_data/ is a hard
+    # error. The setup-only primitive itself must keep working for `setup`.
+    probs = pp.legacy_input_area_problems(base)
+    check("F01 a root with non_revised/raw_data/ is a hard legacy-area error",
+          any("non_revised/raw_data/" in p for p in probs), str(probs))
+    info = pp.migrate_legacy_raw_data_area(SimpleNamespace(pristine=str(pr.resolve())))
+    check("F01 the setup-only migration still renames and repoints",
+          info.get("migrated") is True
+          and (pr / "raw-data" / "f.txt").is_file()
+          and "raw-data/f.txt" in (pr / "main.md").read_text(encoding="utf-8"),
+          str(info))
 
     # F02: a both-spellings source is refused BEFORE the root is created.
     base = scratch("fb234433_f02_")
@@ -123,18 +126,23 @@ def test_raw_data_fixes() -> None:
           h == "my-raw_data/f.txt" and hits == 0
           and h2 == "../raw-data/f.txt" and hits2 == 1, f"{h!r} {h2!r}")
 
-    # F05: an unreadable binary is a named coverage gap.
-    base = scratch("fb234433_f05_")
-    pr = base / "non_revised"
-    (pr / "raw_data").mkdir(parents=True)
-    (pr / "raw_data" / "f.png").write_bytes(b"x")
-    secret = pr / "notes.bin"
-    secret.write_bytes(b"raw_data/f.png")
-    os.chmod(secret, 0)
-    info = pp.migrate_legacy_raw_data_area(SimpleNamespace(pristine=str(pr)))
-    os.chmod(secret, 0o600)
-    check("F05 an unreadable binary is reported in unreadable",
-          "notes.bin" in (info.get("unreadable") or []), str(info))
+    # F05: an unreadable binary is a named coverage gap. A root-owned gate can
+    # still read a mode-0 file, so the fixture is meaningless as root: skip it
+    # instead of reporting a false failure (F136).
+    if os.geteuid() == 0:
+        print("[skip] F05 permission fixture (the gate runs as root, which reads mode 0)")
+    else:
+        base = scratch("fb234433_f05_")
+        pr = base / "non_revised"
+        (pr / "raw_data").mkdir(parents=True)
+        (pr / "raw_data" / "f.png").write_bytes(b"x")
+        secret = pr / "notes.bin"
+        secret.write_bytes(b"raw_data/f.png")
+        os.chmod(secret, 0)
+        info = pp.migrate_legacy_raw_data_area(SimpleNamespace(pristine=str(pr)))
+        os.chmod(secret, 0o600)
+        check("F05 an unreadable binary is reported in unreadable",
+              "notes.bin" in (info.get("unreadable") or []), str(info))
 
     # F06: a failed copy2 restores the widened destination mode.
     d = scratch("fb234433_f06_")

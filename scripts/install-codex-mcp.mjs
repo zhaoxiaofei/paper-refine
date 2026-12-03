@@ -109,6 +109,7 @@ function parseArgs(argv) {
     verify: true,
     help: false,
   };
+  let onlySeen = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -125,6 +126,7 @@ function parseArgs(argv) {
       case '--servers-json': opts.serversJson = expandHome(need()); break;
       case '--prefix': opts.prefix = need(); break;
       case '--only':
+        onlySeen = true;
         for (const name of need().split(',').map((item) => item.trim()).filter(Boolean)) opts.only.add(name);
         break;
       case '--exclude':
@@ -142,6 +144,12 @@ function parseArgs(argv) {
         if (arg.startsWith('-')) die(`unknown option ${JSON.stringify(arg)} (use --help)`);
         die(`unexpected argument ${JSON.stringify(arg)} (use --help)`);
     }
+  }
+  // `--only ''` / `--only ,` produce an EMPTY filter, which the selection
+  // logic reads as "no filter" and imports every server. An explicitly empty
+  // filter is a usage error, not a request for everything (F85).
+  if (onlySeen && opts.only.size === 0) {
+    die('--only needs at least one server name (an empty filter would import every server)');
   }
   return opts;
 }

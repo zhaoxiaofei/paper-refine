@@ -145,8 +145,15 @@ def test_champion_select_cli():
           ns.champion_select is None)
     ns = parser.parse_args(["set-champion-select", "revise", "--root", "/tmp/x"])
     check("set-champion-select persists revise", ns.mode == "revise")
-    ns = parser.parse_args(["decide", "--root", "/tmp/x", "--champion-select", "judge"])
-    check("decide accepts the judge override", ns.champion_select == "judge")
+    # F39 (2026-12-03) removed the per-invocation flag from `decide`: a
+    # completed round keeps the mode recorded in its plan, so the flag could
+    # not change anything. `set-champion-select` is the supported surface.
+    try:
+        parser.parse_args(["decide", "--root", "/tmp/x", "--champion-select", "judge"])
+        rejected = False
+    except SystemExit:
+        rejected = True
+    check("decide rejects the removed per-invocation --champion-select", rejected)
 
 
 def test_fact_preservation_prompts():

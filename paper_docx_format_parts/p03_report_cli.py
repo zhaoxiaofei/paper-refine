@@ -5217,6 +5217,22 @@ def _xfa_dataset_report(path: Path):
     return (is_xfa, non_empty, is_shell)
 
 
+def _pdf_small_int(token, max_digits: int = 18):
+    """A small non-negative integer from a PDF token, or None.
+
+    `int()` on a digit string longer than CPython's 4300-digit limit raises
+    ValueError, and a non-numeric header token does too; both aborted xfa-export
+    with a traceback on a malformed object stream (F79).
+    """
+    if token is None:
+        return None
+    raw = token if isinstance(token, bytes) else str(token).encode("ascii", "ignore")
+    raw = raw.strip()
+    if not re.fullmatch(rb"\d{1," + str(int(max_digits)).encode() + rb"}", raw):
+        return None
+    return int(raw)
+
+
 def _pdf_object_bodies(data: bytes) -> dict:
     """{object number: raw body} for a PDF, object streams expanded.
 
@@ -5272,14 +5288,21 @@ def _pdf_object_bodies(data: bytes) -> dict:
         nm = re.search(rb"/N (\d+)", body)
         if not (fm and nm):
             continue
-        first, count = int(fm.group(1)), int(nm.group(1))
+        first = _pdf_small_int(fm.group(1))
+        count = _pdf_small_int(nm.group(1))
+        if first is None or count is None:
+            continue
         hdr = dec[:first].split()
+        count = min(count, len(hdr) // 2)
         for i in range(count):
-            try:
-                onum, off = int(hdr[2 * i]), int(hdr[2 * i + 1])
-            except (IndexError, ValueError):
+            onum = _pdf_small_int(hdr[2 * i])
+            off = _pdf_small_int(hdr[2 * i + 1])
+            if onum is None or off is None:
                 break
-            nxt = int(hdr[2 * i + 3]) if 2 * i + 3 < len(hdr) else len(dec) - first
+            nxt = (_pdf_small_int(hdr[2 * i + 3]) if 2 * i + 3 < len(hdr)
+                   else len(dec) - first)
+            if nxt is None:
+                break
             # LAST definition wins: an incremental update appends the newer
             # objects, and a PDF reader resolves an object number to its LATEST
             # definition. `setdefault` kept the first, i.e. the stale XFA packet
@@ -7578,10 +7601,13 @@ def cmd_zotero_check(args) -> int:
         error = f"unreadable DOCX ({_inp})"
         print(f"[FAIL] {path}: {error}")
         if args.json:
-            write_json(args.json, {"file": str(path), "rows": [],
-                                   "style_ids": {}, "counts": {},
-                                   "field_integrity_faults": [error],
-                                   "ok": False, "error": error})
+            _werr = _write_report(args.json, {"file": str(path), "rows": [],
+                                              "style_ids": {}, "counts": {},
+                                              "field_integrity_faults": [error],
+                                              "ok": False, "error": error})
+            if _werr:
+                log(f"error: could not write --json: {_werr}")
+                return 2
         return 1
     try:
         with zipfile.ZipFile(path) as pkg:
@@ -7628,10 +7654,13 @@ def cmd_zotero_check(args) -> int:
         # (an old file at that path stayed stale). `cmd_zotero_refresh` writes
         # its own failure report the same way.
         if args.json:
-            write_json(args.json, {"file": str(path), "rows": [],
-                                   "style_ids": {}, "counts": {},
-                                   "field_integrity_faults": [error],
-                                   "ok": False, "error": error})
+            _werr = _write_report(args.json, {"file": str(path), "rows": [],
+                                              "style_ids": {}, "counts": {},
+                                              "field_integrity_faults": [error],
+                                              "ok": False, "error": error})
+            if _werr:
+                log(f"error: could not write --json: {_werr}")
+                return 2
         return 1
     xml = next(x for n, x in parts if n == "word/document.xml")
     paras = [text_of(p[2]) for p in paragraphs(xml)]
@@ -7666,9 +7695,12 @@ def cmd_zotero_check(args) -> int:
     print(f"  {len(rows)} row(s): "
           + (", ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "none"))
     if args.json:
-        write_json(args.json, {"file": str(path), "rows": rows,
-                               "style_ids": styles, "counts": dict(counts),
-                               "field_integrity_faults": faults})
+        _werr = _write_report(args.json, {"file": str(path), "rows": rows,
+                                          "style_ids": styles, "counts": dict(counts),
+                                          "field_integrity_faults": faults})
+        if _werr:
+            log(f"error: could not write --json: {_werr}")
+            return 2
     return 1 if faults or any(r["severity"] == "high" for r in rows) else 0
 
 
@@ -7899,7 +7931,10 @@ def cmd_lookup(args) -> int:
             return 2
     results = [lookup_kind(args.kind, q, timeout=args.timeout) for q in queries]
     if args.json:
-        write_json(args.json, results)
+        _werr = _write_report(args.json, results)
+        if _werr:
+            log(f"error: could not write --json: {_werr}")
+            return 2
     for res in results:
         print(f"[{res['kind']}] {res['query']!r} -> {res['verdict']} "
               f"({len(res['hits'])} hit(s))")

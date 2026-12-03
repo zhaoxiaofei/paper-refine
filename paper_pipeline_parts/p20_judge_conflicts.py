@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 20/29 of the pipeline -- judge-conflict audit, split from p12 to keep every part under 10,000 lines -- executed by the
+# Part 20/30 of the pipeline -- judge-conflict audit, split from p12 to keep every part under 10,000 lines -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -453,6 +453,12 @@ def _merge_judge_conflicts(mechanical: list, llm: list) -> list:
                       if base_of(x) == base and (not x.get("subject") or not subject)]
         if len(candidates) == 1:
             merge_into(merged[candidates[0]], c)
+            # Register the merged row under the key it now has. Without this a
+            # DUPLICATE LLM row (same base+subject) failed the key lookup,
+            # failed the unique-candidate test (the row now has that subject)
+            # and was appended as a second conflict row (F67).
+            index[key] = candidates[0]
+            index[base + (str(merged[candidates[0]].get("subject") or ""),)] = candidates[0]
             continue
         index[key] = len(merged)
         merged.append(dict(c))
@@ -910,8 +916,10 @@ def write_judge_conflicts_todo(ctx: Ctx) -> Path:
             continue
         conflicts, dropped = _conflict_dict_rows(data.get("conflicts"))
         total += len(conflicts)
-        counts = data.get("counts") or _judge_conflict_counts(conflicts)
-        if dropped:
+        counts = data.get("counts")
+        # A truthy non-object (`"counts": "x"`) has no `.get`, and crashed the
+        # TODO compiler before it could refuse with a code (F65).
+        if dropped or not isinstance(counts, dict):
             counts = _judge_conflict_counts(conflicts)
         lines.append(F"## Round {r} — {counts.get('total', len(conflicts))} conflict(s)")
         lines.append("")

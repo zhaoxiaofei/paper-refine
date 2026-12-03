@@ -294,7 +294,7 @@ def test_context_overflow_gate():
            "postcheck": {"ok": False, "errors": [], "warnings": []}}
     argv, key, reason, mode = nb.resume_gate(ctx, rec, ["codex", "exec", "-"])
     check("a 413 is never continued by RESENDING the same CLI session",
-          argv == ["codex", "exec", "-"] and key == SID and reason
+          argv == ["codex", "exec", "-"] and key == "__continue__" and reason
           and mode == "sandbox", f"{argv} / {mode}")
 
     rec_runaway = dict(rec, last_failure_kind="runaway",
@@ -303,7 +303,7 @@ def test_context_overflow_gate():
                                    "is looping instead of finishing the stage"))
     argv, key, reason, mode = nb.resume_gate(ctx, rec_runaway, ["codex", "exec", "-"])
     check("a loop is not resumed either; it continues with a fresh process",
-          argv == ["codex", "exec", "-"] and key == SID and reason
+          argv == ["codex", "exec", "-"] and key == "__continue__" and reason
           and mode == "sandbox", f"{argv} / {mode}")
 
     prompts = (nb.review_prompt(Path("/tmp/sb"), "r1_guided_review", 1),

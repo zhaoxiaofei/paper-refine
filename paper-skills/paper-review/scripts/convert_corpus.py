@@ -266,6 +266,22 @@ def is_feedback_rel(rel_path: str) -> bool:
     return bool(FEEDBACK_NAME_RE.search(os.path.basename(rel_path)))
 
 
+# Pipeline bookkeeping / data files that are never submission prose. Mirrors
+# the pipeline's BOOKKEEPING_NAME_RE plus the guideline DATA file: before this
+# list existed the converter swept CHANGELOG.md, REVISION_REPORT.md,
+# MANUAL_STEPS.md and PAPER-REFINE-GUIDELINE.md into the corpus, so the review
+# counted the pipeline's own reports as the authors' manuscript (F102).
+BOOKKEEPING_NAME_RE = re.compile(
+    r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
+    r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
+    r"paper-refine-guideline|author_to_complete)"
+    r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)$", re.I)
+
+
+def is_bookkeeping_name(name: str) -> bool:
+    return bool(BOOKKEEPING_NAME_RE.match(str(name or "").strip()))
+
+
 # ---------------------------------------------------------------- docx / xlsx
 
 TEXT_RUN_RE = re.compile(
@@ -615,9 +631,20 @@ def _xlsx_sheet_plan(z):
 
 
 def _xlsx_unescape(text: str) -> str:
-    """Decode SpreadsheetML's `_xHHHH_` escapes after XML decoding (F33)."""
-    return re.sub(r"_x([0-9A-Fa-f]{4})_",
-                  lambda m: chr(int(m.group(1), 16)), text or "")
+    """Decode SpreadsheetML's `_xHHHH_` escapes after XML decoding (F33).
+
+    A character outside the BMP is escaped as a surrogate PAIR
+    (`_xD83D__xDE00_`). Decoding each escape with `chr()` produced two lone
+    surrogates, and writing the corpus then raised UnicodeEncodeError (F96).
+    Join a valid pair back into one code point; an unpaired surrogate (which
+    cannot be written as UTF-8) becomes the replacement character instead of
+    aborting the whole conversion.
+    """
+    out = re.sub(r"_x([0-9A-Fa-f]{4})_",
+                 lambda m: chr(int(m.group(1), 16)), text or "")
+    if any("\ud800" <= ch <= "\udfff" for ch in out):
+        out = out.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+    return out
 
 
 def _xlsx_cell_value(attrs, body, shared):
@@ -1213,7 +1240,14 @@ def convert_one(path: str, rel: str) -> dict:
         status = "converted" if text else (
             "converted-empty" if any("unreadable" not in n for n in notes) else "failed")
     elif ext == ".docx":
-        text, notes = docx_to_text(path)
+        try:
+            text, notes = docx_to_text(path)
+        except Exception as e:                                    # noqa: BLE001
+            # A corrupt/truncated MEMBER can raise BadZipFile/zlib.error/EOFError
+            # from inside the ZipFile context, after the opener succeeded. One
+            # such file aborted the whole corpus conversion instead of being
+            # recorded as a failed conversion (F95).
+            text, notes = "", ["docx-unreadable: %s: %s" % (type(e).__name__, e)]
         # Same predicate as the .rtf/.xlsx branches: `docx_to_text` appends an
         # INFORMATIONAL note on success (the metadata/PII line fires whenever
         # docProps/core.xml exists -- i.e. every real Word file -- plus
@@ -1265,6 +1299,15 @@ def main():
 
     sub = os.path.abspath(args.submission)
     work = os.path.abspath(args.work)
+    if os.path.islink(sub):
+        # The corpus walker already refuses a linked FILE and a linked
+        # subdirectory; a linked SUBMISSION_DIR itself was followed, so the
+        # review inventoried a tree outside the package that the pipeline's own
+        # `_iter_tree_files` refuses (F100).
+        print("ERROR: SUBMISSION_DIR %s is a symlink; a submission is a real "
+              "directory, never a link to one. Point --submission at the package."
+              % sub)
+        sys.exit(2)
     if not os.path.isdir(sub):
         print("ERROR: SUBMISSION_DIR %s does not exist. Stop and ask the user." % sub)
         sys.exit(2)
@@ -1295,6 +1338,7 @@ def main():
     files = []
     skipped_links = []
     skipped_special = []
+    skipped_bookkeeping = []
     pipeline_root = enclosing_pipeline_root(sub)
     # followlinks=True is safe here because the loop below keeps ONLY a
     # top-level canonical evidence link; every other linked directory is
@@ -1334,6 +1378,12 @@ def main():
                 continue
             if is_disabled_evidence_rel(rel):
                 continue
+            if is_bookkeeping_name(n):
+                # Pipeline bookkeeping/data, never the authors' manuscript
+                # prose. Recorded (the omission is named below), never silently
+                # dropped (F102).
+                skipped_bookkeeping.append(rel)
+                continue
             if not os.path.isfile(p):
                 # A FIFO/socket/device is not package content: opening it can
                 # block forever (a FIFO with no writer hangs conversion before
@@ -1351,6 +1401,11 @@ def main():
               "cannot be read as package content): %s"
               % (len(skipped_special), ", ".join(sorted(skipped_special)[:5])
                  + (" ..." if len(skipped_special) > 5 else "")))
+    if skipped_bookkeeping:
+        print("WARNING: excluded %d pipeline bookkeeping/data file(s) from the review "
+              "corpus (they are not the authors' manuscript): %s"
+              % (len(skipped_bookkeeping), ", ".join(sorted(skipped_bookkeeping)[:5])
+                 + (" ..." if len(skipped_bookkeeping) > 5 else "")))
     if not files:
         print("ERROR: SUBMISSION_DIR %s is empty. Stop and ask the user." % sub)
         sys.exit(2)

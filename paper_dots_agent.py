@@ -94,7 +94,8 @@ from agent_common.chat import completion_budget, finish_reason_error, message_te
 # included), so a compromised or malicious endpoint could 302 one request to an
 # attacker host and capture the key. Refuse every 3xx: the handler returns None,
 # urllib raises HTTPError, and `_request` reports it as a transport error.
-_NO_REDIRECT_OPENER = urllib.request.build_opener(rt._NoRedirectHandler)
+_NO_REDIRECT_OPENER = urllib.request.build_opener(
+    rt._NoRedirectHandler, urllib.request.ProxyHandler({}))
 
 #: One provider response is read into memory; a misbehaving or hostile
 #: endpoint must not be able to grow that buffer without bound (F71).
@@ -170,6 +171,10 @@ def _permanent_transport_error(err) -> bool:
         "redirect refused", "certificate verify failed",
         "name or service not known", "nodename nor servname",
         "unknown url type",
+        # A locally-determined failure: retrying the same URL/body cannot fix
+        # it, and the 10s..3600s ladder cost hours before returning it (F112).
+        "invalid endpoint url",
+        "response body is larger",
         "unauthorized", "forbidden"))
 
 
@@ -313,7 +318,7 @@ def _request(method: str, url: str, payload: dict = None, api_key: str = "",
                 return 0, None, str(cap_exc)
             try:
                 return resp.status, json.loads(raw), ""
-            except ValueError:
+            except (ValueError, RecursionError):
                 return resp.status, raw, ""
     except urllib.error.HTTPError as e:
         if 300 <= e.code < 400:
@@ -332,7 +337,7 @@ def _request(method: str, url: str, payload: dict = None, api_key: str = "",
                              f"{type(read_exc).__name__}: {read_exc}")
         try:
             body = json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):
             body = raw
         return e.code, body, ""
     except (urllib.error.URLError, OSError, TimeoutError,
@@ -468,8 +473,12 @@ def claude_argv(cfg: dict) -> list:
 def claude_env(cfg: dict) -> dict:
     """The platform's documented Claude Code environment (no key in a file)."""
     root = cfg["base_url"]
-    if root.endswith("/v1"):
-        root = root[:-3]
+    # Partition before trimming /v1: a non-secret query parameter made
+    # endswith("/v1") false and left /v1 in ANTHROPIC_BASE_URL (F115).
+    _path, _sep, _rest = root.partition("?")
+    if _path.endswith("/v1"):
+        _path = _path[:-3]
+    root = _path + _sep + _rest
     env = dict(
         os.environ,
         ANTHROPIC_BASE_URL=root,

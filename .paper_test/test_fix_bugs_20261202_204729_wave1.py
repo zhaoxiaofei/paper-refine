@@ -4,7 +4,7 @@
 Each check pins one confirmed candidate from
 debug_runs/20261202-204729/02_verify_findings/verified_findings. Run:
 
-    python3 .paper_test/test_fix_bugs_20261202_wave1.py
+    python3 .paper_test/test_fix_bugs_20261202_204729_wave1.py
 """
 from __future__ import annotations
 
@@ -181,22 +181,30 @@ def test_raw_data_migration() -> None:
     (pristine / "raw_data").mkdir(parents=True)
     (pristine / "raw_data" / "fig.png").write_bytes(b"x")
     (pristine / "raw-data").write_text("ordinary submission file\n", encoding="utf-8")
-    info = pp.migrate_legacy_raw_data_area(SimpleNamespace(pristine=str(pristine)))
-    check("F45 a plain FILE named raw-data does not refuse the source",
-          info.get("migrated") is False and bool(info.get("canonical_blocked"))
+    try:
+        pp.migrate_legacy_raw_data_area(SimpleNamespace(pristine=str(pristine)))
+        refused = False
+    except SystemExit as exc:
+        refused = exc.code == 2
+    # F13 (2026-12-03) supersedes the old F45 warning contract: leaving the
+    # legacy area unmigrated made raw_data/submit* submission content, so the
+    # migration now refuses a blocking non-directory instead.
+    check("F13/F45 a plain FILE named raw-data refuses the migration and is untouched",
+          refused
           and (pristine / "raw-data").read_text(encoding="utf-8")
-          == "ordinary submission file\n", str(info))
+          == "ordinary submission file\n")
 
-    # F18: the mutating commands migrate an upgraded root; the read-only
-    # predicates stay canonical-only. R03: the three call sites below are a
-    # static check; the wrapper itself is exercised on a real existing root.
+    # F10 (2026-12-03) supersedes R03: the rename is SETUP-ONLY. A later
+    # run/retry/decide must REFUSE a root that still carries
+    # non_revised/raw_data/ instead of repeating the migration on the pristine
+    # copy (which used to rewrite/chmod 0444 evidence and refresh the digest).
     for cmd_file, verb in (("p09_setup.py", "run"),
                            ("p12_conflicts_decide.py", "decide"),
                            ("p16_retry.py", "retry")):
         src = (WS / "paper_pipeline_parts" / cmd_file).read_text(encoding="utf-8")
-        check(f"F18/R03 {verb} calls the existing-root wrapper",
-              f'migrate_legacy_area_in_existing_root(ctx, "{verb}")' in src)
-    root = scratch("fix1202_f18root_")
+        check(f"F10 {verb} no longer calls the existing-root migration",
+              "migrate_legacy_area_in_existing_root" not in src)
+    root = scratch("fix1203_f10root_")
     (root / "pipeline_config.json").write_text(
         json.dumps({"rounds": 1, "judges": [1], "source": "/tmp/src",
                     "venue": "generic"}), encoding="utf-8")
@@ -204,13 +212,15 @@ def test_raw_data_migration() -> None:
     old.mkdir(parents=True)
     (old / "fig.png").write_bytes(b"x")
     ctx = pp.Ctx(root)
-    ctx.load(need_cfg=False)
-    info = pp.migrate_legacy_area_in_existing_root(ctx, "run")
-    check("F18/R03 migrate_legacy_area_in_existing_root migrates a real existing root",
-          info.get("migrated") is True
-          and (root / "non_revised" / "raw-data" / "fig.png").is_file()
-          and not old.exists(), str(info))
-    check("F18 the canonical predicates keep no raw_data read fallback",
+    try:
+        ctx.load(need_cfg=False)
+        refused = False
+    except SystemExit as exc:
+        refused = exc.code == 1
+    check("F10 loading a root with non_revised/raw_data/ refuses and leaves it untouched",
+          refused and old.is_dir() and (old / "fig.png").is_file()
+          and not (root / "non_revised" / "raw-data").exists())
+    check("F10 the canonical predicates keep no raw_data read fallback",
           pp.is_evidence_rel("raw_data/x") is False
           and pp.is_raw_data_rel("raw_data/x") is False)
 

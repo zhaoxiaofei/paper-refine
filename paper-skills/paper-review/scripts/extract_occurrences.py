@@ -204,13 +204,16 @@ def variant_pattern(term, mode):
         stripped = num.rstrip("0").rstrip(".") if "." in num else num
         if stripped and stripped != num:
             pats.append(re.escape(stripped))
-        if "." in num:
+        if "." in num and "e" not in num.lower():
             # A trailing zero after the decimal point is the same value
             # ("0.031" ~ "0.0310", ".031" ~ ".0310"): the header has always
             # promised the padded spelling, but the trailing-digit guard below
             # stops the short pattern from matching inside a padded one and no
             # padded pattern existed, so `0.0310` was reported as an occurrence
-            # the manuscript no longer carries.
+            # the manuscript no longer carries. The `e` guard is essential: on a
+            # scientific spelling `3.1e+2` the `0*` would extend the EXPONENT
+            # and match the different value `3.1e+20` (F88). The scientific
+            # branch below pads the mantissa instead.
             pats.append(re.escape(num) + "0*")
             if num.startswith("0."):
                 pats.append(re.escape(num[1:]) + "0*")

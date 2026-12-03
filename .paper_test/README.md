@@ -9,10 +9,16 @@ pack. They need Python 3.12, plus two third-party packages:
 **Create that environment FIRST, before running any suite:**
 
 ```bash
+git submodule update --init --recursive   # agent-common/ is a required submodule
 bash scripts/create-test-env.sh             # create it (or verify an existing one)
 bash scripts/create-test-env.sh --recreate  # delete it first, then re-create it
 conda run -n paper-refine-test python .paper_test/run_all.py --engine python -j 32
 ```
+
+`agent-common/` supplies `agent_common`, which several agent-runtime suites
+import; on a fresh clone it is an EMPTY submodule directory until the
+`git submodule` command above runs, so the documented environment creation (and
+the suites) fail without it. `AGENTS.md` lists the same step.
 
 `scripts/create-test-env.sh` re-creates the `paper-refine-test` conda environment
 **from the exported data in `../env/`** (`create-test-env.sh` without `--recreate`

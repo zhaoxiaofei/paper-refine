@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 23/29 of the pipeline -- the MCP stdio client and the visual
+# Part 23/30 of the pipeline -- the MCP stdio client and the visual
 # render chain, split out of p06_postchecks (which had grown to 10,172 lines
 # after the F083/F084 seed/render gates, over the project's 10,000-line cap).
 # Executed by the loader, in order, in the loader's own module globals; the
@@ -372,7 +372,13 @@ def visual_renderer_choices() -> list:
     return out
 
 
-def _pdf_page_count(pdf: Path) -> int:
+def _pdf_page_count(pdf: Path):
+    """The PDF's page count, or None when pdfinfo could not determine it.
+
+    Zero is a REAL, invalid page count (a PDF with no pages); it must not be
+    conflated with "unknown" (no pdfinfo), which is why the old `return 0`
+    let a zero-page render pass as successful (F69).
+    """
     exe = shutil.which("pdfinfo")
     if exe:
         try:
@@ -382,7 +388,7 @@ def _pdf_page_count(pdf: Path) -> int:
                 return int(m.group(1))
         except (OSError, subprocess.SubprocessError):
             pass
-    return 0
+    return None
 
 
 def _child_output(raw) -> str:
@@ -720,14 +726,21 @@ def render_docx_visual(docx: Path, out_dir: Path, renderer=None,
         final_pdf = out_dir / (docx.stem + ".pdf")
         shutil.move(str(pdf), str(final_pdf))
         pages = _pdf_page_count(final_pdf)
+        page_count_known = pages is not None
         pngs = []
         warnings = []
         if page_images and shutil.which("pdftoppm"):
             prefix = out_dir / docx.stem
             try:
-                subprocess.run(["pdftoppm", "-r", str(VISUAL_PAGE_DPI), "-png",
-                                str(final_pdf), str(prefix)],
-                               capture_output=True, timeout=600)
+                proc = subprocess.run(["pdftoppm", "-r", str(VISUAL_PAGE_DPI),
+                                       "-png", str(final_pdf), str(prefix)],
+                                      capture_output=True, timeout=600)
+                if proc.returncode != 0:
+                    # A failed page-image pass used to return ok with no
+                    # warning at all (F70).
+                    _err = _child_output(getattr(proc, "stderr", None)).strip()[:160]
+                    warnings.append(f"pdftoppm exited {proc.returncode}"
+                                    + (f": {_err}" if _err else ""))
             except (OSError, subprocess.SubprocessError) as e:      # noqa: BLE001
                 # The PDF has already been moved into place: a page-image
                 # timeout must not turn a successful render into a failure and
@@ -737,7 +750,15 @@ def render_docx_visual(docx: Path, out_dir: Path, renderer=None,
             # stem is matched literally: a stem like `Papers[1]` made the old
             # glob a character class and returned zero pages.
             pngs = _page_png_names(out_dir, docx.stem)
-            pages = pages or len(pngs)
+            if not pngs:
+                warnings.append("pdftoppm produced no page images")
+            pages = (pages if pages is not None else 0) or len(pngs)
+        if page_count_known and pages == 0:
+            # A PDF with ZERO pages is a non-render even when its header and
+            # trailer are well formed (F69).
+            return {"ok": False, "renderer": name,
+                    "error": "the renderer produced a PDF with 0 pages (no rendered content)",
+                    "warnings": warnings}
         result = {"ok": True, "renderer": name, "pdf": final_pdf.name,
                   "pages": pages or 0, "pngs": pngs}
         if warnings:

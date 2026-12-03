@@ -361,6 +361,10 @@ new_version="$(date +'%Y-%m%d')-$commit"
 # script refuses to ship.
 frontmatter_value() {
     awk -v key="$2" '
+        # A Windows checkout commonly has CRLF line endings. Without stripping
+        # the CR, "---" is "---\r" and the frontmatter is never entered, so the
+        # SKILL.md name check aborted on a perfectly valid file (F86).
+        { sub(/\r$/, "") }
         NR == 1 && $0 == "---" { inside = 1; next }
         inside && $0 == "---" { exit }
         inside && substr($0, 1, length(key) + 1) == key ":" {
@@ -1387,7 +1391,15 @@ verify_dsh_profile_rows() {
         const missing = [];
         for (let i = 0; i < argv.length; i += 2) {
             const [name, script] = argv.slice(i, i + 2);
-            if (!text.includes(`serverName: "${name}"`) || !text.includes(script)) missing.push(name);
+            const marker = `serverName: "${name}"`;
+            const at = text.indexOf(marker);
+            if (at < 0) { missing.push(name); continue; }
+            // Check the SCRIPT inside THIS row block, not anywhere in the
+            // profile: a wrong row whose path appears in another server block
+            // passed the old two independent `includes` tests (F81).
+            const next = text.indexOf("serverName:", at + marker.length);
+            const block = text.slice(at, next < 0 ? text.length : next);
+            if (!block.includes(script)) missing.push(name);
         }
         if (missing.length > 0) {
             process.stderr.write(`missing MCP row(s): ${missing.join(", ")}\n`);

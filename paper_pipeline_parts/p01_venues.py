@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 01/29 of the pipeline -- executed by the
+# Part 01/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -78,7 +78,17 @@ class VenueProfileError(ValueError):
 
 def _journal_key(text) -> str:
     """A journal name reduced to letters/digits, for alias comparison."""
-    return JOURNAL_ALIAS_SPLIT_RE.sub("", str(text or "").lower())
+    import unicodedata
+
+    # NFKD + combining-mark removal makes "Acta Médica" compare equal to
+    # "Acta Medica"; the old `[^a-z0-9]+` split simply ERASED the accented
+    # letter, so an exact non-ASCII journal name never matched its own profile
+    # (F130). Keep Unicode letters after normalisation; only punctuation,
+    # whitespace and underscores are separators.
+    folded = unicodedata.normalize("NFKD", str(text or "").casefold())
+    folded = "".join(ch for ch in folded
+                     if not unicodedata.combining(ch))
+    return re.sub(r"[\W_]+", "", folded, flags=re.UNICODE)
 
 
 # The profiles shipped with this file, so a copy of paper_pipeline.py without the
@@ -314,6 +324,21 @@ def _profile_str_list(value, field: str, problems: list) -> list:
     return out
 
 
+def _profile_str(value, field: str, problems: list) -> str:
+    """A profile field that must be a JSON STRING (F126).
+
+    `str({...})` silently turned a nested object into a Python repr that then
+    became an article-type id, a journal name or prompt text. Empty/missing
+    values keep their documented defaulting; a non-string is a schema problem.
+    """
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        problems.append(f"'{field}' must be a string (got {type(value).__name__})")
+        return ""
+    return value.strip()
+
+
 def _slugify_article_type(label: str) -> str:
     """`Brief Communication` -> `brief-communication` (an id from a label)."""
     slug = re.sub(r"[^a-z0-9]+", "-", str(label or "").strip().lower()).strip("-")
@@ -449,7 +474,10 @@ def _clean_length_limits(limits, prefix: str, problems: list):
         else:
             try:
                 relaxation = float(relaxation) if relaxation is not None else None
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
+                # float(10**400) raises OverflowError, not ValueError: one
+                # syntactically valid profile aborted the whole read-only
+                # `set-venue --list` instead of being reported invalid (F122).
                 problems.append(f"{prefix}.{key}.relaxation must be a number >= 1.0 "
                                 f"(got {relaxation!r})")
                 relaxation = None
@@ -465,6 +493,20 @@ def _clean_length_limits(limits, prefix: str, problems: list):
                             f"{relaxation:g}); the pipeline only relaxes a limit, never "
                             f"tightens it")
             relaxation = None
+        if relaxation is not None and base is not None:
+            # A huge but finite relaxation (1e308) passed validation and then
+            # overflowed in length_limits(): base*factor became inf and
+            # math.floor(inf) raised on every later prompt/status/report call
+            # (F123). Reject the unusable product here, where it is a schema
+            # problem the listing can name.
+            try:
+                product = float(base) * float(relaxation)
+            except (OverflowError, ValueError):
+                product = math.inf
+            if not math.isfinite(product):
+                problems.append(f"{prefix}.{key}: base * relaxation is not a finite "
+                                f"word limit (base={base!r}, relaxation={relaxation!r})")
+                relaxation = None
         if pairing_error:
             problems.append(f"{prefix}.{key}: 'base' and 'relaxation' must be given "
                             f"together (or both null)")
@@ -686,11 +728,12 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
     elif not VENUE_ID_RE.match(venue_id):
         problems.append(f"'id' {venue_id!r} is not a slug: letters, digits, '.', '_', '+', "
                         f"'-' only")
-    label = str(out.get("label") or "").strip()
+    label = _profile_str(out.get("label"), "label", problems)
     if not label:
         label = venue_id or "(unnamed venue)"
-    short = str(out.get("short") or "").strip() or label
-    article_type = str(out.get("article_type") or "").strip() or "Article"
+    short = _profile_str(out.get("short"), "short", problems) or label
+    article_type = (_profile_str(out.get("article_type"), "article_type", problems)
+                    or "Article")
 
     # ---- the venue's ARTICLE TYPES -------------------------------------
     # A venue publishes several content types, each with its own limits
@@ -717,7 +760,8 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
         if not isinstance(entry, dict):
             problems.append(f"article_types[{i}] must be an object")
             continue
-        entry_label = str(entry.get("label") or "").strip()
+        entry_label = _profile_str(entry.get("label"), f"article_types[{i}].label",
+                                   problems)
         type_id = (str(entry.get("id") or "").strip().lower()
                    or _slugify_article_type(entry_label))
         if not VENUE_ID_RE.match(type_id):
@@ -868,6 +912,15 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
     # invalid string silently became an empty list instead of failing).
     formats = _profile_str_list(submission.get("formats"), "submission.formats",
                                 problems) or []
+    # Validate the remaining scalar string fields HERE: the single schema raise
+    # below happens before the clean_prompt/result construction, so a
+    # non-string default_journal/pdf_note/prompt.* used to be silently
+    # stringified instead of reported (F126).
+    _profile_str(out.get("default_journal"), "default_journal", problems)
+    _profile_str(submission.get("pdf_note"), "submission.pdf_note", problems)
+    for _prompt_key in ("subject", "editor", "requirements",
+                        "requirement_authority", "guidelines_source"):
+        _profile_str(prompt.get(_prompt_key), f"prompt.{_prompt_key}", problems)
     # Another publisher's block headings ("Lead contact", "Key resources", ...)
     # are DATA a venue declares, never pipeline knowledge: the formatter reads
     # this list through `venue_containers()` and its own default is empty.
@@ -1030,15 +1083,15 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
     if problems:
         raise VenueProfileError(f"{origin}: " + "; ".join(problems))
 
-    clean_prompt = {
-        "subject": str(prompt.get("subject") or f"a {label} manuscript submission").strip(),
-        "editor": str(prompt.get("editor") or f"a {label} editor or reviewer").strip(),
-        "requirements": str(prompt.get("requirements")
-                            or f"the {label} author guidelines and submission requirements").strip(),
-        "requirement_authority": str(prompt.get("requirement_authority") or label).strip(),
-        "guidelines_source": str(prompt.get("guidelines_source")
-                                 or f"the current {label} author guidelines").strip(),
-    }
+    clean_prompt = {}
+    for _key, _default in (
+            ("subject", f"a {label} manuscript submission"),
+            ("editor", f"a {label} editor or reviewer"),
+            ("requirements", f"the {label} author guidelines and submission requirements"),
+            ("requirement_authority", label),
+            ("guidelines_source", f"the current {label} author guidelines")):
+        clean_prompt[_key] = (_profile_str(prompt.get(_key), f"prompt.{_key}", problems)
+                              or _default)
     # The profile's own provenance: SKILL.md points the sessions at it ("the
     # profile's own `sources` field names where its numbers come from"), and
     # the rebuilt return value used to drop the key, so a stage reading the
@@ -1062,7 +1115,8 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
         "journal_aliases": aliases,
         "journal_patterns": patterns,
         "accepts_any_journal": accepts_any_journal,
-        "default_journal": str(out.get("default_journal") or "").strip(),
+        "default_journal": _profile_str(out.get("default_journal"),
+                                          "default_journal", problems),
         "length_limits": clean_limits,
         "counting": clean_counting,
         "captions": clean_captions,
@@ -1077,7 +1131,8 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
         "submission": {
             "pdf_accepted": pdf_accepted,
             "formats": formats,
-            "pdf_note": str(submission.get("pdf_note") or "").strip(),
+            "pdf_note": _profile_str(submission.get("pdf_note"),
+                                       "submission.pdf_note", problems),
         },
         "prompt": clean_prompt,
     }
@@ -4341,6 +4396,19 @@ def legacy_input_area_problems(dirp) -> list:
         if (Path(dirp) / legacy).exists():
             out.append(f"{legacy}/ is the removed legacy spelling of {canonical}/; rename it "
                        f"(this pipeline no longer resolves aliases)")
+    # `raw_data/` is a SETUP-ONLY spelling, migrated once while the pristine
+    # copy is created. A root that still carries it was NOT migrated (or was
+    # created by older code): a later run/retry/decide must refuse it, never
+    # repeat the migration on the read-only pristine tree (F10).
+    nested_legacy = Path(dirp) / PRISTINE_DIR / RAW_DATA_SOURCE_LEGACY_DIR
+    try:
+        if nested_legacy.is_dir():
+            out.append(f"{PRISTINE_DIR}/{RAW_DATA_SOURCE_LEGACY_DIR}/ is the setup-only "
+                       f"spelling of {PRISTINE_DIR}/{RAW_DATA_DIR}/; setup migrates it "
+                       f"once while building the root, and no later command may repeat "
+                       f"that rename on the pristine copy -- rename it once by hand")
+    except OSError:
+        pass
     return out
 
 

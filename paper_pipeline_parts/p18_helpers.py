@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 18/29 of the pipeline -- executed by the loader AFTER the command
+# Part 18/30 of the pipeline -- executed by the loader AFTER the command
 # functions, in the loader's own module globals. These are pure helpers
 # (no module-level side effects): the lower-numbered parts call them at
 # runtime, so they may live after the CLI definitions. Split out of
@@ -310,9 +310,20 @@ def _csv_safe_cell(value):
     Only STRINGS are touched: a numeric `-12` is a number, not a formula, and
     prefixing it would turn a real value into text. A string that starts with a
     formula character gets the conventional leading apostrophe.
+
+    A file NAME Python decoded with surrogateescape (an agent created an
+    invalid-UTF-8 name) cannot be encoded to UTF-8 at all: one such cell made
+    the whole CSV write raise UnicodeEncodeError, while write_json_atomic and
+    _seed_write already escape the same surrogate reversibly (F04). Escape only
+    the surrogate code points so ordinary non-ASCII text keeps its bytes.
     """
-    if isinstance(value, str) and value[:1] in _CSV_FORMULA_PREFIXES:
-        return "'" + value
+    if isinstance(value, str):
+        if any("\ud800" <= ch <= "\udfff" for ch in value):
+            value = "".join(
+                ("\\u%04x" % ord(ch)) if "\ud800" <= ch <= "\udfff" else ch
+                for ch in value)
+        if value[:1] in _CSV_FORMULA_PREFIXES:
+            return "'" + value
     return value
 
 
@@ -3871,11 +3882,32 @@ def _json_from_text(text: str, lenient: bool):
     best_end = None
     rejected = []                    # (start, end) refused only by the prose test
     accepted = []                    # (start, end, obj)
+
+    def _fence_padding(i: int, end: int):
+        """(chars of a markdown fence around [i,end), enclosed)
+
+        The opening/closing fence markers are formatting, not prose. Counting
+        them as outside_prose rejected a complete fenced document followed by
+        a short "Done." while the identical unfenced object was accepted (F05).
+        Only the fence LINES are discounted; any prose after the closing fence
+        still counts, so a document buried in a long explanation stays refused.
+        """
+        head = text[:i]
+        m_open = re.search(r"(?:^|\n)[ \t]*(?:`{3,}|~{3,})[^\n]*\n[ \t]*\Z", head)
+        if m_open is None:
+            return 0, False
+        m_close = re.match(r"[ \t]*(?:\n[ \t]*)?(?:`{3,}|~{3,})[ \t]*(?:\n|\Z)",
+                           text[end:])
+        if m_close is None:
+            return 0, False
+        return len(m_open.group(0)) + len(m_close.group(0)), True
+
     for i, end, obj in found:
         json_len = end - i
         tail = text[end:].strip()
         fenced = not tail or set(tail) <= set("`~")
-        prose = outside_prose(i, end)
+        fence_pad, enclosed = _fence_padding(i, end)
+        prose = max(0, outside_prose(i, end) - fence_pad)
         # A short trailing EXAMPLE annotation does not make the value before it
         # a prose fragment: `{"a":1}\nNote: schema example is {…}` keeps the
         # document at the start (F30). Long arbitrary prose still disqualifies
@@ -3897,7 +3929,7 @@ def _json_from_text(text: str, lenient: bool):
         accepted.append((i, end, obj))
         # A value that runs to the end of the text is the document even when an
         # earlier top-level value is the same length: prefer it on a tie.
-        key = (json_len, 1 if fenced else 0)
+        key = (json_len, 1 if (fenced or enclosed) else 0)
         if best_key is None or key > best_key:
             best, best_key, best_end = obj, key, end
     if best is not None and not text[best_end:].strip():

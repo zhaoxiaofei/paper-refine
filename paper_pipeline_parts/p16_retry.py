@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 16/29 of the pipeline -- executed by the
+# Part 16/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -438,9 +438,6 @@ def cmd_retry(args) -> None:
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load()
     with ctx.lock("retry"):
-        # A retry re-materializes sandboxes from the pristine copy; migrate a
-        # pre-rename raw_data/ area first, exactly like run/decide (F18).
-        migrate_legacy_area_in_existing_root(ctx, "retry")
         _cmd_retry_locked(ctx, args)
 
 
@@ -460,7 +457,10 @@ def _cmd_retry_locked(ctx: Ctx, args) -> None:
         if quality_selection is not None:
             sb, _chain, stage = quality_selection
             _reset_quality_selection(sb / WRITE_QUALITY_DIR, stage)
-            print(f"[retry] reset {args.run}. Next: run --only {args.run}")
+            # The bare `run --only` targeted DEFAULTS["root"], not the root this
+            # retry just reset (F45).
+            print(f"[retry] reset {args.run}. Next: python {Path(sys.argv[0]).name} "
+                  f"run --root {ctx.root} --only {args.run}")
             return
         rec = ctx.run(args.run)
         if rec is None:

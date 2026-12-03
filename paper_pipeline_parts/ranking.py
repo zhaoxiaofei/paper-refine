@@ -9,6 +9,9 @@ import math
 
 
 A1_ID = "a1"
+# The pristine original is a field member (not a round arm); ranking.py is
+# loaded before part 02 defines its alias, so the single definition lives here.
+ORIGINAL_ID = "orig"
 BASIS_TIERS = ("correctness", "preservation", "completeness", "consistency", "writing",
                "formatting")
 VS_ORIGINAL_TOLERANCE = 0.0
@@ -362,7 +365,17 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
         # the base, so a deduplicated candidate whose rep is a pin/original
         # could never win.
         if rep != base_rep and all(c != rep for c, _rid, _b in contenders):
-            contenders.append((rep, rep, False))
+            # A representative that IS the pristine original has no directed
+            # score against itself, so the fresh-arm anti-regression gate can
+            # never be complete for it (F29). Its bytes ARE the baseline: treat
+            # the row as base-like (the gate is exempt) instead of appending it
+            # and then making it ineligible with an impossible self-comparison.
+            _self_baseline = rep == ORIGINAL_ID
+            if _self_baseline:
+                trace.append(f"field member {rep!r} is the pristine original itself: it "
+                             f"competes as the baseline (no self-comparison is possible), "
+                             f"so the anti-regression gate does not apply to its own row")
+            contenders.append((rep, rep, _self_baseline))
     if base_rep and base_rep not in stats:
         # The round's base member has no panel row (a trimmed/legacy state): it
         # cannot compete, and subscripting it would abort the whole decision.

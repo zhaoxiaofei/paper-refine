@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 07/29 of the pipeline -- executed by the
+# Part 07/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -8466,7 +8466,7 @@ def response_comment_quotes(letter: str) -> dict:
     examples are not blocks: a code sample must not satisfy the gate.
     """
     out = {}
-    for part in re.split(r"(?m)^##\s+", _markdown_outside_fences(letter))[1:]:
+    for part in re.split(r"(?m)^[ \t]{0,3}#{2,6}\s+", _markdown_outside_fences(letter))[1:]:
         m = re.match(r"([A-Za-z0-9_.\-]+)", part)
         if not m:
             continue
@@ -8494,7 +8494,7 @@ def response_answers(letter: str) -> dict:
     line, but never from another `**Field:**` line.
     """
     out = {}
-    for part in re.split(r"(?m)^##\s+", _markdown_outside_fences(letter))[1:]:
+    for part in re.split(r"(?m)^[ \t]{0,3}#{2,6}\s+", _markdown_outside_fences(letter))[1:]:
         m = re.match(r"([A-Za-z0-9_.\-]+)", part)
         if not m:
             continue
@@ -8532,7 +8532,7 @@ def response_letter_change_paths(letter: str) -> dict:
     than failed on a path guess, and fenced examples are not blocks.
     """
     out = {}
-    for part in re.split(r"(?m)^##\s+", _markdown_outside_fences(letter))[1:]:
+    for part in re.split(r"(?m)^[ \t]{0,3}#{2,6}\s+", _markdown_outside_fences(letter))[1:]:
         m = re.match(r"([A-Za-z0-9_.\-]+)", part)
         if not m:
             continue
@@ -8589,7 +8589,10 @@ def response_heading_occurrences(pid: str, blob: str) -> int:
     second `R1-1` block, and fenced examples are not headings.
     """
     count = 0
-    for m in re.finditer(r"(?m)^\s{0,3}#{1,6}\s*([A-Za-z0-9_.\-]+)",
+    # Match the SAME block heading the response parsers split on: ATX levels
+    # 2-6, indented at most three spaces. A `### <id>` block is parsed exactly
+    # like a `## <id>` one, so the counter and the parsers cannot disagree (F23).
+    for m in re.finditer(r"(?m)^[ \t]{0,3}#{2,6}\s+([A-Za-z0-9_.\-]+)",
                          _markdown_outside_fences(blob)):
         if m.group(1) == str(pid):
             count += 1
@@ -8699,7 +8702,16 @@ def postcheck_response(ctx: Ctx, rec: dict):
                             f"reviewer feedback (preserve its typos and punctuation; it may be "
                             f"a shorter excerpt but must add no words)")
         changes = [c for c in (row.get("changes") or []) if isinstance(c, dict)]
-        new_data = [str(x) for x in (row.get("new_data") or []) if str(x).strip()]
+        _new_data_raw = row.get("new_data")
+        if isinstance(_new_data_raw, str):
+            # A string is ONE path, not an iterable of characters; the old
+            # comprehension turned it into a wall of one-character paths (F26).
+            _new_data_list = [_new_data_raw]
+        elif isinstance(_new_data_raw, (list, tuple)):
+            _new_data_list = list(_new_data_raw)
+        else:
+            _new_data_list = []
+        new_data = [str(x) for x in _new_data_list if str(x).strip()]
         # Bind the letter's own `**Changes:**` claims to the same row's validated
         # map entries. One direction only: every path the letter cites must be a
         # path this row records. (A map entry the letter omits is a wording

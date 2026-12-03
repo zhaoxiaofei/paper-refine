@@ -395,8 +395,9 @@ def test_ranking():
     check("F105 NaN fails closed instead of winning by input order",
           key_good < key_nan, (key_good, key_nan))
     src = (WS / "paper_pipeline_parts/ranking.py").read_text(encoding="utf-8")
-    check("F104 a deduplicated representative is appended as a contender",
-          "contenders.append((rep, rep, False))" in src)
+    check("F104 a deduplicated representative is still appended as a contender",
+          "contenders.append((rep, rep, _self_baseline))" in src
+          and "if rep != base_rep and all(c != rep" in src)
 
 
 # ---------------------------------------------------------------------------

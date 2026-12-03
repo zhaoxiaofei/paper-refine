@@ -12,6 +12,7 @@ Run:  python3 .paper_test/test_pipeline_audit_findings.py
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 import re
@@ -19,6 +20,7 @@ import shutil
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 from write_quality_fixture_lib import audit_fixture
 
@@ -38,6 +40,39 @@ def check(name, cond, detail=""):
     print(f"[{'ok ' if cond else 'FAIL'}] {name}" + (f"  -- {detail}" if detail else ""))
     if not cond:
         FAILS.append(name)
+
+
+def minimal_docx(text: str) -> bytes:
+    """A readable, metadata-free DOCX for fixtures the judge view must carry.
+
+    The F12/F18 sanitizer now OMITS an unreadable OOXML payload because its
+    bytes may still name the author, so a fixture whose package is fake bytes
+    no longer materializes a judge view. This is the smallest real package.
+    """
+    document = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/'
+        '2006/main"><w:body><w:p><w:r><w:t>' + text + '</w:t></w:r></w:p>'
+        '</w:body></w:document>')
+    content_types = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.'
+        'relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.'
+        'openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+    rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/'
+        'relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.'
+        'org/officeDocument/2006/relationships/officeDocument" '
+        'Target="word/document.xml"/></Relationships>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", content_types)
+        z.writestr("_rels/.rels", rels)
+        z.writestr("word/document.xml", document)
+    return buf.getvalue()
 
 
 def make_version(root: Path, vid: str, when: float, prose: str, sandbox: str = None):
@@ -141,8 +176,7 @@ def main() -> int:
         # materialize_judges() requires the full fresh field: register a1 too.
         a1sb = ctx1.root / "runs" / "r1_a1" / "base"
         a1sb.mkdir(parents=True)
-        shutil.copy2(ctx1.pristine / "raw-data" / "entire_pipeline.git-snapshot.txt",
-                     a1sb / "manuscript-p.docx")
+        (a1sb / "manuscript-p.docx").write_bytes(minimal_docx("base manuscript"))
         a1rec = ctx1.register("r1_a1", "a1", 1, "runs/r1_a1", source_id="orig")
         a1rec["status"] = "done"
         a1rec["corpus_digest"] = nb.recompute_corpus_digest(ctx1, 1, "a1")
@@ -154,7 +188,7 @@ def main() -> int:
                                     ("i3", "r1_i3", -2000)):
             d = ctx1.root / "runs" / sandbox / nb.output_dir_for_vid(vid)
             d.mkdir(parents=True)
-            (d / "manuscript-p.docx").write_bytes(b"PK " + vid.encode())
+            (d / "manuscript-p.docx").write_bytes(minimal_docx("manuscript " + vid))
             when = time.time() + delta
             for q in (d, d / "manuscript-p.docx"):
                 os.utime(q, (when, when))

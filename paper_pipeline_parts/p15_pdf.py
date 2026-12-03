@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 15/29 of the pipeline -- executed by the
+# Part 15/30 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -136,6 +136,31 @@ def latex_root_documents(dirp: Path, gaps: list = None) -> list:
     return out
 
 
+def _enclosing_pipeline_root(path: Path):
+    """Nearest ancestor carrying a pipeline root's markers, or None."""
+    try:
+        cur = Path(path).resolve()
+    except (OSError, RuntimeError):
+        return None
+    for candidate in (cur, *cur.parents):
+        if ((candidate / "pipeline_config.json").is_file()
+                or (candidate / "state.json").is_file()):
+            return candidate
+    return None
+
+
+def _canonical_evidence_entry(link: Path, owner_root: Path) -> bool:
+    """True only for the owner root's `<root>/non_revised/<area>` link."""
+    if owner_root is None:
+        return False
+    try:
+        target = Path(link).resolve(strict=True)
+        canonical = (Path(owner_root) / "non_revised" / Path(link).name).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return False
+    return target.is_dir() and target == canonical and target.name == Path(link).name
+
+
 def _package_symlink_problems(pkg: Path) -> list:
     """Relative paths of package entries that are symlinks (evidence excepted).
 
@@ -146,11 +171,23 @@ def _package_symlink_problems(pkg: Path) -> list:
     """
     out = []
     pkg = Path(pkg)
+    owner_root = _enclosing_pipeline_root(pkg)
     for p in sorted(pkg.rglob("*")):
         if not p.is_symlink():
             continue
         rel = p.relative_to(pkg)
         if rel.parts and rel.parts[0] in EVIDENCE_DIRNAMES:
+            # Only the OWNER root's canonical store may be followed. A planted
+            # `raw-data -> /outside` used to be exempted by NAME, and the LaTeX
+            # build then embedded outside content in the published PDF (F49).
+            # A NESTED link inside an evidence area is not a package link: the
+            # no-follow evidence copy skips and records it (F098), so it must
+            # not turn the whole compile into a refusal.
+            if len(rel.parts) > 1:
+                continue
+            if _canonical_evidence_entry(p, owner_root):
+                continue
+            out.append(rel.as_posix())
             continue
         if p.name.startswith("~$") or any(part == "work" for part in rel.parts[:-1]):
             continue

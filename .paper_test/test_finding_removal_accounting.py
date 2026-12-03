@@ -275,6 +275,24 @@ def test_prompt_block_roundtrip():
           and rec.get("insertions") is True and rec.get("deletions") is True, rec)
 
 
+def test_empty_revised_package_is_conditional():
+    root = tmpdir("emptyrev")
+    (root / "base").mkdir()
+    (root / "pkg").mkdir()
+    (root / "base" / "brief.md").write_text(
+        "# Title\n\nThe sample table was checked twice.\n", encoding="utf-8")
+    findings = [{"id": "F-1", "evidence": "The sample table was checked twice."}]
+    got = pp.finding_removal_problems(root / "base", root / "pkg", findings,
+                                      final_status={})
+    check("an empty revised package with no fixed claim is not an error",
+          got == [], got)
+    got = pp.finding_removal_problems(root / "base", root / "pkg", findings,
+                                      final_status={"F-1": "fixed"})
+    check("an empty revised package with a fixed claim is still a coverage gap",
+          len(got) == 1 and "no scannable text units" in str(got[0].get("gap")),
+          got)
+
+
 if __name__ == "__main__":
     test_fixed_removal_is_error()
     test_manual_removal_is_warning()
@@ -286,6 +304,7 @@ if __name__ == "__main__":
     test_partial_quote_of_longer_sentence_skipped()
     test_ledger_final_status_map()
     test_missing_base_is_silent()
+    test_empty_revised_package_is_conditional()
     test_middle_policy_blocks_claim_deletion()
     test_middle_policy_allows_duplicate_removal()
     test_middle_policy_allows_prompt_removal()

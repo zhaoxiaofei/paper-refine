@@ -89,13 +89,23 @@ note() { printf '[install] %s\n' "$*"; }
 # destination and writes the generated file outside the checkout (F117).
 safe_write_file() {
     local dest="$1" tmp
+    # `mv tmp <existing directory>` succeeds by moving the temp INSIDE the
+    # directory, so the caller saw success while deps.env/activate-deps.sh was
+    # never written (F82). Refuse a directory destination before reserving.
+    if [ -d "$dest" ]; then
+        printf '[install] error: refusing to write %s: it is a directory\n' "$dest" >&2
+        return 1
+    fi
     tmp="$(mktemp -- "${dest}.tmp.XXXXXXXX")" || return 1
     if ! cat > "$tmp"; then
         rm -f -- "$tmp"
         return 1
     fi
     chmod 0644 "$tmp" 2>/dev/null || true
-    mv -f -- "$tmp" "$dest"
+    mv -f -- "$tmp" "$dest" || return 1
+    # A symlinked directory at the destination would still let mv follow it;
+    # the final regular-file check makes the no-op visible either way.
+    [ -f "$dest" ] && [ ! -d "$dest" ] || return 1
 }
 warn() { printf '[install] warning: %s\n' "$*" >&2; }
 step() { printf '\n[install] == %s ==\n' "$*"; }
@@ -145,6 +155,22 @@ test_env_run() {
         conda run -p "$REPO_ROOT/tmp/$ENV_NAME" "$@"
     else
         return 1
+    fi
+}
+
+# The activation command that matches the environment create-test-env.sh
+# actually built. It may have used the prefix fallback when conda's envs
+# directory was read-only; printing `conda activate <name>` then named an
+# environment that does not exist (F139).
+test_env_activation() {
+    if [ -n "${PAPER_REFINE_TEST_PREFIX:-}" ]; then
+        printf 'conda activate %s' "${PAPER_REFINE_TEST_PREFIX}"
+    elif conda run -n "$ENV_NAME" python -c 'import sys' >/dev/null 2>&1; then
+        printf 'conda activate %s' "$ENV_NAME"
+    elif [ -x "$REPO_ROOT/tmp/$ENV_NAME/bin/python" ]; then
+        printf 'conda activate %s' "$REPO_ROOT/tmp/$ENV_NAME"
+    else
+        printf 'conda activate %s' "$ENV_NAME"
     fi
 }
 
@@ -658,7 +684,7 @@ note "checkout:  $REPO_ROOT"
 note "deps:      ${DEPS_DIR#"$REPO_ROOT"/}"
 note "mcp tools: ${MCP_TOOLS_DIR/#$HOME/\~} (docx servers and the Zotero bridge)"
 if [ "$DO_CONDA" = 1 ]; then
-    note "conda env: $ENV_NAME (activate with: conda activate $ENV_NAME)"
+    note "conda env: $(test_env_activation)"
 else
     note "conda env: skipped (--no-conda)"
 fi

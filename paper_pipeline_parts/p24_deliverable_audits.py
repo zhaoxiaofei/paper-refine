@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 24/29 of the pipeline -- executed by the loader, in order, in the
+# Part 24/30 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals. Imports and names defined by earlier parts are
 # therefore in scope exactly as they were in the single-file source.
 from __future__ import annotations
@@ -997,7 +997,10 @@ def concern_repair_ledger_problems(sb: Path, audit, original_rows, repaired_rows
     doc = read_json(path, revive=False, lenient=True)
     if not isinstance(doc, dict):
         return [f"{CONCERN_REPAIR_LEDGER_REL} does not parse as a JSON object"]
-    rows = [r for r in (doc.get("rows") or []) if isinstance(r, dict)]
+    _raw_rows, _rows_bad = _list_member(doc, "rows", CONCERN_REPAIR_LEDGER_REL)
+    if _rows_bad:
+        return [_rows_bad]
+    rows = [r for r in _raw_rows if isinstance(r, dict)]
     audit_rows = _rows_by_id((audit or {}).get("rows") if isinstance(audit, dict) else [])
     orig = _rows_by_id(original_rows)
     new = _rows_by_id(repaired_rows)
@@ -1207,6 +1210,11 @@ def postcheck_concern_repair(ctx: Ctx, rec: dict):
         original = journal_concern_rows(ctx.sandbox_of(con_rec))
         audit = read_json(ctx.sandbox_of(aud_rec) / CONCERN_AUDIT_JSON_REL,
                           revive=False, lenient=True)
+        if not isinstance(audit, dict):
+            # A missing/unreadable audit made `want` empty, so a no-op repair
+            # ledger passed the mandatory re-validation gate (F77).
+            errs.append(f"{CONCERN_AUDIT_JSON_REL} is missing or unreadable in the audit "
+                        f"run's sandbox; the repair ledger cannot be re-validated")
         errs.extend(concern_repair_ledger_problems(
             sb, audit, original, journal_concern_rows(sb)))
         # A dropped concern may not survive anywhere in the finding list.
@@ -1900,7 +1908,10 @@ def response_repair_ledger_problems(sb: Path, audit, ledger_ids) -> list:
     doc = read_json(path, revive=False, lenient=True)
     if not isinstance(doc, dict):
         return [f"{RESPONSE_REPAIR_LEDGER_REL} does not parse as a JSON object"]
-    rows = [r for r in (doc.get("rows") or []) if isinstance(r, dict)]
+    _raw_rows, _rows_bad = _list_member(doc, "rows", RESPONSE_REPAIR_LEDGER_REL)
+    if _rows_bad:
+        return [_rows_bad]
+    rows = [r for r in _raw_rows if isinstance(r, dict)]
     audit_rows = _rows_by_id((audit or {}).get("rows") if isinstance(audit, dict) else [])
     errs.extend(_repair_counts_problems(
         doc, rows, RESPONSE_REPAIR_LEDGER_REL,
@@ -2068,7 +2079,8 @@ def _response_map_doc(path: Path):
     if not isinstance(data, dict):
         return {}, {}
     rows = {}
-    for row in data.get("rows") or []:
+    _raw_rows = data.get("rows")
+    for row in (_raw_rows if isinstance(_raw_rows, list) else []):
         if isinstance(row, dict):
             rows[str(row.get("id") or "")] = row
     meta = {k: v for k, v in data.items() if k != "rows"}
@@ -2155,9 +2167,15 @@ def postcheck_response_repair(ctx: Ctx, rec: dict):
     ledger = journal_concern_ledger(_journal_concern_source(ctx, rec.get("round")))
     ledger_ids = {str(c.get("id")) for c in (ledger.get("concerns") or [])
                   if isinstance(c, dict)}
-    if aud_rec is not None:
+    if aud_rec is None:
+        errs.append("the response repair postcheck cannot find the audit run it consumed")
+    else:
         audit = read_json(ctx.sandbox_of(aud_rec) / RESPONSE_AUDIT_JSON_REL,
                           revive=False, lenient=True)
+        if not isinstance(audit, dict):
+            # Same failure mode as the concern repair's gate (F77).
+            errs.append(f"{RESPONSE_AUDIT_JSON_REL} is missing or unreadable in the audit "
+                        f"run's sandbox; the repair ledger cannot be re-validated")
         errs.extend(response_repair_ledger_problems(sb, audit, ledger_ids))
         _doc = read_json(sb / RESPONSE_REPAIR_LEDGER_REL, revive=False, lenient=True) or {}
         if not isinstance(_doc, dict):
@@ -2175,8 +2193,6 @@ def postcheck_response_repair(ctx: Ctx, rec: dict):
         # Per-block/map-row bounding: a corrected row licenses only ITS OWN
         # change, never a rewrite of another concern (F01-20261126).
         errs.extend(response_repair_scope_problems(sb, _rows))
-    else:
-        errs.append("the response repair cannot find the audit it consumed")
     if not (sb / RESPONSE_REPAIR_LOG_REL).is_file():
         warns.append(f"{RESPONSE_REPAIR_LOG_REL} is missing")
     _ledger = read_json(sb / RESPONSE_REPAIR_LEDGER_REL, revive=False, lenient=True) or {}
