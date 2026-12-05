@@ -139,12 +139,21 @@ def test_f020_audit_drop_needs_evidence() -> None:
                                      {"r1-D1": ("FP", "`quoted text` is absent at main.md:12")})
     check("F020 an evidence-bearing FP drop is accepted",
           not pp._defect_audit_coverage_incomplete(cov2), cov2)
+    # C026/F036: a bare statistic is not re-runnable evidence; the accepted
+    # computation must also name the artifact or the check.
     calc = {"verdicts": [{"defect_id": "r1-D3", "label": "FP",
-                          "reason": "the p-value is 0.04, not 0.4"}]}
-    cov_calc = pp._defect_audit_coverage(calc, {"r1-D3"},
-                                         {"r1-D3": ("FP", "the p-value is 0.04, not 0.4")})
-    check("F020 a repeatable numeric computation is evidence",
+                          "reason": "raw-data/survival.tsv row 4: the p-value is 0.04, not 0.4"}]}
+    cov_calc = pp._defect_audit_coverage(
+        calc, {"r1-D3"},
+        {"r1-D3": ("FP", "raw-data/survival.tsv row 4: the p-value is 0.04, not 0.4")})
+    check("F020 a repeatable numeric computation that names its artifact is evidence",
           not pp._defect_audit_coverage_incomplete(cov_calc), cov_calc)
+    bare = {"verdicts": [{"defect_id": "r1-D7", "label": "FP",
+                          "reason": "the p-value is 0.04, not 0.4"}]}
+    cov_bare = pp._defect_audit_coverage(
+        bare, {"r1-D7"}, {"r1-D7": ("FP", "the p-value is 0.04, not 0.4")})
+    check("F020 a bare p-value is NOT re-runnable evidence",
+          pp._defect_audit_coverage_incomplete(cov_bare), cov_bare)
     tp = {"verdicts": [{"defect_id": "r1-D2", "label": "TP",
                         "reason": "quoted text present"}]}
     cov3 = pp._defect_audit_coverage(tp, {"r1-D2"}, {"r1-D2": ("TP", "quoted text present")})

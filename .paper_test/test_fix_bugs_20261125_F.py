@@ -501,6 +501,8 @@ def test_F046() -> None:
     orig.write_text("x")
     rev.write_text("y")
     out = allowed / "out" / "redline.docx"
+    victim = outside / "redline.docx"
+    victim.write_text("PRE-EXISTING")
     runner = harness_script(area, "compare",
                             {"originalPath": str(orig), "revisedPath": str(rev),
                              "outputPath": str(out)})
@@ -510,12 +512,16 @@ def test_F046() -> None:
     res = {}
     with contextlib.suppress(Exception):
         res = json.loads(proc.stdout.strip().splitlines()[-1])
-    stray = outside / "redline.docx"
-    check("F046 an output redirected outside DOCX_MCP_ALLOWED_ROOTS is refused "
-          "and the outside path is never deleted",
-          proc.returncode == 0 and res.get("isError") is True
-          and stray.exists() and stray.read_text() == "redline",
-          f"res={res} stray={stray.exists()} stderr={proc.stderr.strip()[-200:]}")
+    # F028's fix gives the child a private, read-only-rooted staging path: the
+    # fake script cannot rename it, so the write lands in the stage and is
+    # installed to the allowed output. The prevention contract is that the
+    # pre-existing OUTSIDE file stays byte-identical; an explicit refusal is
+    # also acceptable, but never an outside write.
+    check("F046 an output redirected outside DOCX_MCP_ALLOWED_ROOTS is prevented "
+          "and the outside path is never touched",
+          proc.returncode == 0 and victim.read_text() == "PRE-EXISTING"
+          and (res.get("isError") is True or out.read_text() == "redline"),
+          f"res={res} victim={victim.read_text()!r} out={out.exists()}")
 
     # The converter carries the same write path for its derived PDF.
     ctmp = scratch("F046c_")
@@ -535,6 +541,8 @@ def test_F046() -> None:
                         'exit 0\n')
     cdoc = callowed / "paper.docx"
     cdoc.write_text("x")
+    cvictim = coutside / "paper.pdf"
+    cvictim.write_text("PRE-EXISTING")
     crunner = harness_script(carea, "converter", {"docxPath": str(cdoc)})
     cenv = dict(os.environ, DOCX2PDF_SH=str(cfake), ARGS_FILE=str(cargs),
                 OUTSIDE=str(coutside), DOCX_MCP_ALLOWED_ROOTS=str(callowed))
@@ -542,12 +550,15 @@ def test_F046() -> None:
     cres = {}
     with contextlib.suppress(Exception):
         cres = json.loads(cproc.stdout.strip().splitlines()[-1])
-    cstray = coutside / "paper.pdf"
-    check("F046 the converter refuses a redirected derived PDF and leaves the "
+    cfinal = callowed / "paper.pdf"
+    # Same prevention contract for the derived PDF: the child writes only into
+    # the private stage, the outside victim is untouched, and the installed
+    # bytes land beside the real input inside the allowed root.
+    check("F046 the converter prevents a redirected derived PDF and leaves the "
           "outside path untouched",
-          cproc.returncode == 0 and cres.get("isError") is True
-          and cstray.exists() and cstray.read_text() == "pdf",
-          f"res={cres} stray={cstray.exists()} stderr={cproc.stderr.strip()[-200:]}")
+          cproc.returncode == 0 and cvictim.read_text() == "PRE-EXISTING"
+          and (cres.get("isError") is True or cfinal.read_text() == "pdf"),
+          f"res={cres} victim={cvictim.read_text()!r} final={cfinal.exists()}")
 
 
 def test_F047() -> None:

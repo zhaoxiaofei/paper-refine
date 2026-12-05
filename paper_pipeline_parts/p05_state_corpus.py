@@ -1026,6 +1026,13 @@ class Ctx:
                 # stash_logs and prune: `../x` moved or deleted outside the root
                 # (F24). Checked after the shape checks so the message still
                 # names the first damage a legacy root has.
+                if not isinstance(rec.get("id"), str) or not rec.get("id"):
+                    # status/retry/prune index `rec['id']` directly; a record
+                    # without one used to end in a bare KeyError deep inside the
+                    # command instead of this named damage message (F001).
+                    die(f"state.json is damaged: run record {rid!r} carries no string "
+                        f"'id'.\n       {self.state_path}\n"
+                        f"       Restore state.json from a backup.")
                 _rid = rec.get("id") or rid
                 if not _safe_state_segment(rid) or not _safe_state_segment(_rid):
                     die(f"state.json is damaged: run id {rid!r} is not one safe path "
@@ -3155,10 +3162,13 @@ def _blank_xml_elements(data: bytes, tags, value: bytes = b"") -> bytes:
 # (`<Override ...></Override>`) as well as the self-closing spelling. Matching
 # only `<.../>` left the pointer at a part the sanitizer removed, so the judge
 # view was an invalid OPC package (F47).
+_REL_PFX = rb"(?:[A-Za-z_][A-Za-z0-9_.-]*:)?"
 _RELS_ENTRY_RE = re.compile(
-    rb"<Relationship\b(?:[^>]*/>|[^>]*>.*?</Relationship\s*>)", re.S)
+    rb"<" + _REL_PFX + rb"Relationship\b(?:[^>]*/>|[^>]*>.*?</"
+    + _REL_PFX + rb"Relationship\s*>)", re.S)
 _CONTENT_TYPE_OVERRIDE_RE = re.compile(
-    rb"<Override\b(?:[^>]*/>|[^>]*>.*?</Override\s*>)", re.S)
+    rb"<" + _REL_PFX + rb"Override\b(?:[^>]*/>|[^>]*>.*?</"
+    + _REL_PFX + rb"Override\s*>)", re.S)
 
 
 def _rels_part_base_dir(name: str) -> str:
@@ -3350,7 +3360,10 @@ def _prune_dropped_part_references(payload: bytes, name: str, dropped: set,
         def _override(m):
             pm = re.search(rb'PartName\s*=\s*(?:"([^"]*)"|\'([^\']*)\')', m.group(0))
             raw = (pm.group(1) if pm.group(1) is not None else pm.group(2)) if pm else b""
-            part = raw.decode("utf-8", "replace").lstrip("/")
+            # A PartName is percent-encoded in XML; the dropped set carries the
+            # decoded part name, so an encoded spelling kept a dangling
+            # Override for the removed part (F024).
+            part = url_unquote(raw.decode("utf-8", "replace")).lstrip("/")
             if part and part.lower() in dropped:
                 notes.append(f"dropped the [Content_Types].xml Override for {part}")
                 return b""
@@ -3559,6 +3572,12 @@ def _sanitize_ooxml_bytes(data: bytes, file_map: dict = None, old_rel: str = "")
                     _nested, _nested_notes = _sanitize_pdf_bytes(payload)
                 elif _nested_ext in VIEW_IMAGE_EXTS:
                     _nested, _nested_notes = _judge_image_bytes(payload, _nested_ext)
+                elif _nested_ext == ".svg":
+                    # Word stores modern SVG pictures as word/media/*.svg. The
+                    # same standalone transform used for a top-level SVG can
+                    # anonymize it, so blanking the figure was a silent content
+                    # loss (F123).
+                    _nested, _nested_notes = _sanitize_svg_bytes(payload)
                 else:
                     _nested = None
                     _nested_notes = ["no anonymizing transform for this embedded "
@@ -3980,6 +3999,7 @@ def _blank_pdf_value(value: bytes) -> bytes:
 def _blank_xmp_fields(stream: bytes) -> bytes:
     for tag in (b"rdf:li", b"xmp:CreateDate", b"xmp:ModifyDate", b"xmp:MetadataDate",
                 b"xmp:CreatorTool", b"pdf:Producer", b"dc:title", b"dc:description",
+                b"dc:creator", b"dc:contributor", b"dc:publisher", b"dc:rights",
                 b"xmpMM:DocumentID", b"xmpMM:InstanceID", b"xmpMM:OriginalDocumentID",
                 b"xmpMM:DerivedFrom", b"pdf:Keywords", b"dc:subject"):
         pat = re.compile(rb"(<" + tag + rb"\b[^>]*>)(.*?)(</" + tag + rb"\s*>)", re.S)
@@ -3995,7 +4015,15 @@ def _blank_xmp_fields(stream: bytes) -> bytes:
                  # (F098).
                  b"xmp:CreatorTool", b"xmp:CreateDate", b"xmp:ModifyDate",
                  b"xmp:MetadataDate", b"pdf:Producer", b"dc:title",
-                 b"dc:description", b"dc:subject", b"xmpMM:DerivedFrom"):
+                 b"dc:description", b"dc:subject", b"xmpMM:DerivedFrom",
+                 # RDF also permits the author/affiliation properties as
+                 # rdf:Description ATTRIBUTES; the element spelling was blanked
+                 # but the attribute spelling survived (F119).
+                 b"dc:creator", b"dc:contributor", b"dc:publisher", b"dc:rights",
+                 b"photoshop:Credit", b"photoshop:AuthorsPosition",
+                 b"photoshop:CaptionWriter", b"photoshop:City",
+                 b"photoshop:Country", b"photoshop:Headline", b"photoshop:Source",
+                 b"photoshop:State", b"photoshop:TransmissionReference"):
         apat = re.compile(rb"(\b" + attr + rb"\s*=\s*)([\"'])(.*?)\2", re.S)
         stream = apat.sub(
             lambda m: m.group(1) + m.group(2) + b" " * len(m.group(3)) + m.group(2),
@@ -4006,8 +4034,40 @@ def _blank_xmp_fields(stream: bytes) -> bytes:
 _PDF_INFO_KEYS = (b"Author", b"Creator", b"Producer", b"Title", b"Subject", b"Keywords",
                   b"CreationDate", b"ModDate", b"Trapped", b"GTS_PDFXVersion")
 
-_PDF_INFO_KEY_RE = re.compile(
-    rb"/(?P<key>" + b"|".join(_PDF_INFO_KEYS) + rb")\b[ \t\r\n]*")
+# A PDF name object is an arbitrary sequence after `/`; any character may be
+# written as `#` + two hex digits (ISO 32000-1 7.3.5), so `/Auth#6Fr` is the
+# key /Author. Matching only the literal spelling left the author and an
+# escaped attachment undetected (F118).
+_PDF_NAME_TOKEN_RE = re.compile(
+    rb"/((?:#[0-9A-Fa-f]{2}|[^\s()<>\[\]{}/%#])*)")
+
+
+def _pdf_unescape_name(raw: bytes) -> bytes:
+    """Decode the `#xx` escapes of a PDF name token (invalid escapes kept)."""
+    def _one(m):
+        return bytes((int(m.group(1), 16),))
+    return re.sub(rb"#([0-9A-Fa-f]{2})", _one, raw)
+
+
+def _pdf_info_key_search(buf: bytes, pos: int):
+    """The next /Info-key name token in `buf` at/after `pos` (decoded match)."""
+    for m in _PDF_NAME_TOKEN_RE.finditer(buf, pos):
+        if _pdf_unescape_name(m.group(1)) in _PDF_INFO_KEYS:
+            return m
+    return None
+
+
+def _pdf_attachment_named(buf: bytes) -> bool:
+    """Does a PDF byte string name an attachment (literal or #xx-escaped)?"""
+    if _PDF_ATTACHMENT_RE.search(buf):
+        return True
+    if b"#" not in buf:
+        return False
+    for m in _PDF_NAME_TOKEN_RE.finditer(buf):
+        if _pdf_unescape_name(m.group(1)) in (b"EmbeddedFiles", b"Filespec",
+                                             b"EmbeddedFile"):
+            return True
+    return False
 
 
 def _pdf_literal_end(buf: bytes, start: int) -> int:
@@ -4084,16 +4144,22 @@ _PDF_STREAM_KEYWORD_RE = re.compile(rb"\bstream\r?\n")
 # A stream dictionary sits immediately before `stream`; the backward search
 # never needs to reach further than this (R02).
 _PDF_STREAM_DICT_LOOKBACK = 65536
+_PDF_STREAM_DICT_MAX_CANDIDATES = 512
 
 
-def _pdf_dict_end(data: bytes, start: int) -> int:
+def _pdf_dict_end(data: bytes, start: int, limit: int = None) -> int:
     """Index just past the `>>` closing the `<<` at `start`, or -1.
 
     Balanced scanning so a nested dictionary (`/DecodeParms << ... >>`) does
     not terminate the outer one early (R02). Literal strings, hex strings and
     comments are skipped so their brackets cannot shift the depth.
+
+    `limit` (exclusive) bounds the forward scan: a candidate that has not
+    balanced by the known dictionary end cannot be the one, and scanning to
+    EOF for every `<<` made a crafted 1 MB PDF quadratic (F124).
     """
-    depth, i, n = 0, start, len(data)
+    depth, i = 0, start
+    n = len(data) if limit is None else min(len(data), max(start, limit))
     while i < n:
         two = data[i:i + 2]
         if two == b"<<":
@@ -4134,12 +4200,16 @@ def _pdf_stream_dict_start(data: bytes, keyword_start: int):
     close = head
     lower = max(0, keyword_start - _PDF_STREAM_DICT_LOOKBACK)
     idx = keyword_start
-    while True:
+    # At most this many `<<` candidates are examined; a stream dictionary with
+    # deeper nesting than this is reported uninspectable (the PDF is omitted
+    # with a named gap) instead of doing unbounded work (F124).
+    for _ in range(_PDF_STREAM_DICT_MAX_CANDIDATES):
         idx = data.rfind(b"<<", lower, idx)
         if idx < 0:
             return False
-        if _pdf_dict_end(data, idx) == close:
+        if _pdf_dict_end(data, idx, close) == close:
             return idx
+    return False
 
 
 def _pdf_stream_objects(data: bytes):
@@ -4186,7 +4256,7 @@ def _pdf_attachment_problem(data: bytes) -> str:
     and `/Desc` (F28). Every Flate stream is inflated (bounded) and searched;
     a stream we cannot decode is reported rather than assumed clean.
     """
-    if _PDF_ATTACHMENT_RE.search(data):
+    if _pdf_attachment_named(data):
         return "found"
     import zlib
 
@@ -4205,7 +4275,7 @@ def _pdf_attachment_problem(data: bytes) -> str:
             except zlib.error:
                 uninspectable = True
                 continue
-            if _PDF_ATTACHMENT_RE.search(out):
+            if _pdf_attachment_named(out):
                 return "found"
             if dec.unconsumed_tail:
                 # Over the inspection budget: do not claim the stream clean.
@@ -4260,11 +4330,16 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
             # Skip to the END of each value so a key name quoted inside another
             # value cannot be mistaken for a dictionary key.
             while True:
-                km = _PDF_INFO_KEY_RE.search(new_obj, pos)
+                km = _pdf_info_key_search(new_obj, pos)
                 if km is None:
                     break
                 start = km.end()
-                key = km.group("key")
+                # The old key regex consumed the whitespace after the name; the
+                # token scanner stops at it, so skip it here or the value is
+                # never blanked.
+                while start < len(new_obj) and new_obj[start:start + 1] in b" \t\r\n":
+                    start += 1
+                key = _pdf_unescape_name(km.group(1))
                 pos = start + 1
                 if new_obj[start:start + 1] == b"(":
                     close = _pdf_literal_end(new_obj, start)
@@ -4345,19 +4420,38 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
     if new_data != data:
         data = new_data
         changed += 1
-    xm = re.search(rb"/Metadata\s+(\d+)\s+0\s+R", data)
-    if xm:
-        om = re.search(rb"(?m)^\s*" + xm.group(1) + rb"\s+0\s+obj.*?endobj", data, re.S)
+    # A document may carry a metadata stream per document, PAGE and form
+    # XObject (ISO 32000-1 14.3.2). Resolving only the first `/Metadata`
+    # reference blanked the document packet and left a page-level one with the
+    # author in place, while `changed > 0` made the result look sanitized
+    # (F120). Process every reference and every /Type /Metadata object.
+    _xm_ids = []
+    for m in re.finditer(rb"/Metadata\s+(\d+)\s+0\s+R", data):
+        if m.group(1) not in _xm_ids:
+            _xm_ids.append(m.group(1))
+    for om in re.finditer(rb"(?m)^\s*(\d+)\s+0\s+obj\b.*?endobj", data, re.S):
+        body = om.group(0)
+        if re.search(rb"/Type\s*/Metadata\b", body) and om.group(1) not in _xm_ids:
+            _xm_ids.append(om.group(1))
+    _xm_bad = False
+    for _xid in _xm_ids:
+        om = re.search(rb"(?m)^\s*" + _xid + rb"\s+0\s+obj.*?endobj", data, re.S)
         if not om or b"/Filter" in om.group(0):
-            notes.append("PDF XMP object is compressed/unparsable; its metadata was left as is")
-        else:
-            block = om.group(0)
-            sm = re.search(rb"(stream\r?\n)(.*?)(endstream)", block, re.S)
-            if sm and _blank_xmp_fields(sm.group(2)) != sm.group(2):
-                new_block = (block[:sm.start(2)] + _blank_xmp_fields(sm.group(2))
-                             + block[sm.end(2):])
-                data = data[:om.start()] + new_block + data[om.end():]
-                changed += 1
+            _xm_bad = True
+            continue
+        block = om.group(0)
+        sm = re.search(rb"(stream\r?\n)(.*?)(endstream)", block, re.S)
+        if not sm:
+            _xm_bad = True
+            continue
+        _blanked = _blank_xmp_fields(sm.group(2))
+        if _blanked != sm.group(2):
+            new_block = block[:sm.start(2)] + _blanked + block[sm.end(2):]
+            data = data[:om.start()] + new_block + data[om.end():]
+            changed += 1
+    if _xm_bad:
+        notes.append("a PDF XMP object is compressed/unparsable; its metadata was "
+                     "left as is")
     if not changed:
         notes.append("no PDF metadata value could be blanked")
     return data, notes
@@ -4640,6 +4734,15 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
             hit = _VIEW_SANITIZE_CACHE.get(key)
         if hit is not None:
             return hit[0], hit[1]
+        if kind == "ooxml" and ext in (".docx", ".docm"):
+            # A readable ZIP is not a Word document. The judge view must not
+            # carry an unopenable `.docx` (or an arbitrary zip) with no named
+            # gap; require the OPC minimum the repo's own docx gate enforces
+            # (F127). The lower-level sanitizer stays usable on partial parts.
+            _bad = _ooxml_word_readability(raw)
+            if _bad:
+                return None, [f"not a readable OOXML package ({_bad}); "
+                              f"metadata left as is"]
         data, notes = (_sanitize_ooxml_bytes(raw, file_map=file_map, old_rel=old_rel)
                        if kind == "ooxml" else _sanitize_pdf_bytes(raw))
         if kind == "pdf" and any("compressed/unparsable" in note
@@ -5782,14 +5885,25 @@ def attempt_history_lines(ctx: Ctx, indent: str = "  ", limit: int = 40) -> list
     """
     out = []
     for rec in ctx.runs():
-        history = rec.get("attempts_log") or []
-        failed = [h for h in history if not h.get("ok")]
-        repairs = rec.get("repairs") or []
-        if not failed and not repairs:
+        history = rec.get("attempts_log")
+        # `attempts_log`/`repairs` are schema-accepted as any JSON value; the
+        # history renderer assumed a list of dicts and crashed on a string, an
+        # int or a list of strings (F008).
+        history = history if isinstance(history, list) else []
+        failed = [h for h in history if isinstance(h, dict) and not h.get("ok")]
+        malformed = sum(1 for h in history if not isinstance(h, dict))
+        repairs = rec.get("repairs")
+        repairs = repairs if isinstance(repairs, list) else []
+        malformed_repairs = sum(1 for r in repairs if not isinstance(r, dict))
+        repairs = [r for r in repairs if isinstance(r, dict)]
+        if not failed and not repairs and not malformed and not malformed_repairs:
             continue
         out.append(f"{indent}{rec['id']} ({rec.get('kind')}, round {rec.get('round')}): "
                    f"{len(history)} attempt(s), {len(failed)} failed"
                    + (f", {len(repairs)} artifact repair(s)" if repairs else ""))
+        if malformed or malformed_repairs:
+            out.append(f"{indent}  malformed history member(s) ignored: "
+                       f"{malformed} attempt(s), {malformed_repairs} repair(s)")
         for h in failed[:limit]:
             first = ((h.get("errors") or [None])[0]
                      or f"agent process failed: {h.get('last_error') or 'no message'}")
@@ -6449,6 +6563,18 @@ def cold_start_obligation_rows(root: Path, limit: int = 200, area_names=None) ->
         for r in non_submitted_reference_rows(
                 root, area_names if area_names is not None
                 else submission_not_carried_areas_plain()):
+            if r.get("coverage_gap") or r.get("gap"):
+                # A coverage gap (the DOCX/PDF/text could not be read) has no
+                # `reference`: formatting it as one rendered "None (in f:1)"
+                # and claimed a dangling reference that was never scanned
+                # (F247/F089). Render the recorded reason instead.
+                rows.append({"family": "written pointer",
+                             "obligation": str(r.get("detail")
+                                               or f"{r.get('file')}: NOT checked"),
+                             "resolves": "gap",
+                             "where": (f"{r.get('file')}: the written-pointer scan did "
+                                       f"not inspect this file")})
+                continue
             rows.append({"family": "written pointer",
                          "obligation": f"{r.get('reference')} (in {r.get('file')}:{r.get('line')})",
                          "resolves": "no (the submission does not carry it)",

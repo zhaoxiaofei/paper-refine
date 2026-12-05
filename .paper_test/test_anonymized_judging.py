@@ -381,7 +381,9 @@ def _docx_with_metadata() -> bytes:
                    "<Application>Microsoft Word</Application></Properties>")
         z.writestr("docProps/custom.xml",
                    "<Properties><property name='Reviewer'>Prof. Smith</property></Properties>")
-        z.writestr("word/document.xml", "<w:document><w:body/></w:document>")
+        z.writestr("word/document.xml",
+                   '<w:document xmlns:w="http://schemas.openxmlformats.org/'
+                   'wordprocessingml/2006/main"><w:body/></w:document>')
         z.writestr("[Content_Types].xml", "<Types/>")
     return buf.getvalue()
 

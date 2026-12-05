@@ -10,12 +10,13 @@
 // OOXML writer.
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { accessSync, constants, existsSync, lstatSync, mkdtempSync, rmSync, unlinkSync } from 'node:fs';
+import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync,
+         mkdtempSync, rmSync, unlinkSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as z from 'zod/v4';
-import { allowedRoots, containedSpawnPath, containsPath, realOrResolved,
-         strayRemovalAllowed,
+import { allowedRoots, containedSpawnPath, containsPath, installContainedFile,
+         realOrResolved, strayRemovalAllowed,
          sameFile, stageContainedInput } from './containment.mjs';
 import { derivedOutput, inFlightKey } from './derived-output.mjs';
 
@@ -193,24 +194,49 @@ serveStdio(() => {
       // the tree kill as successful (F045). derivedOutput() is the same name
       // docxcompare.sh derives.
       let spawnOutput = absOutput || derivedOutput(absOriginal, absRevised);
+      let finalOutput = '';
       let realOriginal = absOriginal;
       let realRevised = absRevised;
       let stagingDir = '';
+      let stagingRoot = '';
       if (ALLOWED_ROOTS.length) {
         try {
           realOriginal = containedSpawnPath(absOriginal, ALLOWED_ROOTS);
           realRevised = containedSpawnPath(absRevised, ALLOWED_ROOTS);
-          spawnOutput = absOutput
+          // The resolved target must still be a .docx: a symlinked `.docx`
+          // pointing at another file would otherwise be staged as
+          // `original.docx` and handed to Word (F029). The converter branch
+          // already re-checks its resolved input.
+          for (const [label, real] of [['original', realOriginal],
+                                       ['revised', realRevised]]) {
+            if (!/\.docx$/i.test(real)) {
+              throw new Error(`the ${label} input resolves to a non-.docx file: ${real}`);
+            }
+          }
+          finalOutput = absOutput
             ? containedSpawnPath(absOutput, ALLOWED_ROOTS)
             : derivedOutput(realOriginal, realRevised);
           // The default output is a write of its own: contain it too.
-          spawnOutput = containedSpawnPath(spawnOutput, ALLOWED_ROOTS);
+          finalOutput = containedSpawnPath(finalOutput, ALLOWED_ROOTS);
+          if (!isDocx(finalOutput)) {
+            throw new Error(`the output does not name a .docx file: ${finalOutput}`);
+          }
           // The stage must be readable by the WINDOWS child. Its directory is
           // the validated output's directory: Word writes the output there, so
           // that path mapping is known to work (os.tmpdir() is not necessarily
           // shared with Windows on WSL).
-          stagingDir = mkdtempSync(path.join(path.dirname(spawnOutput),
-                                             '.docx-mcp-compare-'));
+          stagingRoot = mkdtempSync(path.join(path.dirname(finalOutput),
+                                               '.docx-mcp-compare-'));
+          // The child NEVER receives the caller's output path: a swapped
+          // parent would redirect its write outside the roots (F028). It writes
+          // a private file; installContainedFile() copies those bytes to the
+          // validated destination through an fd-bound write. The private root
+          // is created read-only so the child cannot rename the stage out from
+          // under the output path and symlink it outside.
+          stagingDir = path.join(stagingRoot, 'out');
+          mkdirSync(stagingDir, { mode: 0o700 });
+          chmodSync(stagingRoot, 0o500);
+          spawnOutput = path.join(stagingDir, 'redline.docx');
           // mkdtemp followed the path string: a directory component swapped
           // after containedSpawnPath() would create the private stage (and the
           // copied manuscripts) outside the roots. Verify where it really is
@@ -224,7 +250,8 @@ serveStdio(() => {
           spawnRevised = stageContainedInput(realRevised, ALLOWED_ROOTS,
                                              stagingDir, 'revised.docx');
         } catch (error) {
-          if (stagingDir) rmSync(stagingDir, { recursive: true, force: true });
+          if (stagingRoot) { try { chmodSync(stagingRoot, 0o700); } catch { /* gone */ } }
+          if (stagingRoot) rmSync(stagingRoot, { recursive: true, force: true });
           return {
             content: [{ type: 'text', text: `refused: ${error.message}` }],
             isError: true,
@@ -236,7 +263,8 @@ serveStdio(() => {
           if (!existsSync(p)) {
             // Every other refusal path removes the staging directory; this one
             // leaked it plus both copied manuscripts (F74).
-            if (stagingDir) rmSync(stagingDir, { recursive: true, force: true });
+            if (stagingRoot) { try { chmodSync(stagingRoot, 0o700); } catch { /* gone */ } }
+            if (stagingRoot) rmSync(stagingRoot, { recursive: true, force: true });
             return {
               content: [{ type: 'text', text: `refused: every input must be an existing `
                                               + `absolute .docx file: ${p}` }],
@@ -259,43 +287,56 @@ serveStdio(() => {
       // Key on the REAL destination, not the random staging directory: two
       // revised files that share a basename derive the same redline path, and
       // two concurrent calls for the same input pair must still serialize.
-      const key = inFlightKey(realOriginal, realRevised, spawnOutput);
+      const key = inFlightKey(realOriginal, realRevised, finalOutput || spawnOutput);
       const previous = inFlight.get(key) ?? Promise.resolve();
       const next = previous.catch(() => {}).then(run);
       inFlight.set(key, next);
       let keepWindowsPidFile = false;
       try {
         const { stdout, stderr } = await next;
-        // The child wrote to a path validated before it ran; a writer inside
-        // the allowed root can swap a directory component in between and send
-        // the write outside DOCX_MCP_ALLOWED_ROOTS. Verify where the output
-        // actually landed, remove the stray file, and refuse instead of
-        // reporting a contained success (F046). A Node process cannot openat()
-        // for the child, so this detection is the enforcement point.
-        if (ALLOWED_ROOTS.length && spawnOutput && existsSync(spawnOutput)
-            && !containsPath(spawnOutput, ALLOWED_ROOTS)) {
+        // The child wrote into the private stage, so the caller's path is
+        // installed here with a directory-descriptor-bound write. A swapped
+        // output parent can no longer redirect the child's write (F028).
+        if (ALLOWED_ROOTS.length && finalOutput) {
+          try {
+            installContainedFile(spawnOutput, finalOutput, ALLOWED_ROOTS);
+          } catch (error) {
+            return {
+              content: [{ type: 'text', text: `refused: the output could not be `
+                                              + `installed inside `
+                                              + `DOCX_MCP_ALLOWED_ROOTS: `
+                                              + `${error.message}` }],
+              isError: true,
+            };
+          }
+        }
+        // Verify where the output actually landed, remove a stray file, and
+        // refuse instead of reporting a contained success (F046).
+        if (ALLOWED_ROOTS.length && (finalOutput || spawnOutput) && existsSync(finalOutput || spawnOutput)
+            && !containsPath(finalOutput || spawnOutput, ALLOWED_ROOTS)) {
           // Never delete the RESOLVED target of an outside-root symlink: that
           // would remove a file we were refusing to write. Unlink the output
           // path itself (a symlink removal never touches its target), and only
           // remove a regular file when its directory is inside the roots (F022).
+          const _out = finalOutput || spawnOutput;
           try {
-            if (strayRemovalAllowed(spawnOutput, ALLOWED_ROOTS)
-                && lstatSync(spawnOutput).isSymbolicLink()) {
-              unlinkSync(spawnOutput);
-            } else if (strayRemovalAllowed(spawnOutput, ALLOWED_ROOTS)) {
+            if (strayRemovalAllowed(_out, ALLOWED_ROOTS)
+                && lstatSync(_out).isSymbolicLink()) {
+              unlinkSync(_out);
+            } else if (strayRemovalAllowed(_out, ALLOWED_ROOTS)) {
               // Only a regular file whose parent still resolves inside the
               // roots may be removed (F010). Never delete a regular file that
               // now resolves outside them: a swapped directory component makes
               // a PRE-EXISTING outside file look like the child's stray write,
               // and no before-run lexical snapshot can tell the two apart
               // (F009). Leave it untouched and report the refusal.
-              rmSync(spawnOutput, { force: true });
+              rmSync(_out, { force: true });
             }
           } catch { /* already gone */ }
           return {
             content: [{ type: 'text', text: `refused: the output was written outside `
                                             + `DOCX_MCP_ALLOWED_ROOTS (its path changed during `
-                                            + `the run): ${outputPath || spawnOutput}` }],
+                                            + `the run): ${outputPath || finalOutput || spawnOutput}` }],
             isError: true,
           };
         }
@@ -328,7 +369,8 @@ serveStdio(() => {
         if (tempRecordFile) {
           try { rmSync(tempRecordFile, { force: true }); } catch { /* gone */ }
         }
-        if (stagingDir) rmSync(stagingDir, { recursive: true, force: true });
+        if (stagingRoot) { try { chmodSync(stagingRoot, 0o700); } catch { /* gone */ } }
+        if (stagingRoot) rmSync(stagingRoot, { recursive: true, force: true });
         if (inFlight.get(key) === next) inFlight.delete(key);
       }
     }

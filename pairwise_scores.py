@@ -637,8 +637,10 @@ def add_description_sheet(workbook, cubes, index_rows, how: str) -> None:
             n_pairs,
         )
         for col, value in enumerate(values, start=1):
+            # The Round column is untrusted `round` data from the CSV too; a
+            # value like `=1+1` must not become an Excel formula (F027).
             cell = (_string_label_cell(sheet, row, col, value)
-                    if col <= 2 else sheet.cell(row, col, value))
+                    if col <= 3 else sheet.cell(row, col, value))
             cell.font = body_font
             cell.alignment = Alignment(horizontal="left", vertical="center")
             cell.border = thin

@@ -348,6 +348,9 @@ def _coverage_name_matches(cell, staged_name) -> bool:
     variants = {name, name.replace("__", "/"), name.rsplit("/", 1)[-1]}
     if "__" in name:
         variants.add(name.rsplit("__", 1)[-1])
+    # The concern-audit prompt's own schema spells the staged file as
+    # `feedback/files/<name>`; normalise that prefix before matching (F111).
+    variants |= {f"feedback/files/{v}" for v in list(variants) if v}
     return low in variants
 
 
@@ -394,8 +397,11 @@ def _coverage_problems(rows, required_files, rel: str) -> list:
                         f"{len(matched)} staged files "
                         f"({', '.join(sorted(matched))}); cite the full staged name")
         elif not matched:
-            errs.append(f"{rel}: coverage row {str(cell)!r} does not name a staged "
-                        f"human feedback file")
+            # The prompt invites extra rows for "any source file you checked";
+            # only a cell that names no file at all is an error (F111).
+            if not re.search(r"[./]", str(cell)):
+                errs.append(f"{rel}: coverage row {str(cell)!r} does not name a staged "
+                            f"human feedback file")
     for r in coverage:
         examined = r.get("examined")
         if isinstance(examined, str) and examined.strip().isdigit():
@@ -415,9 +421,11 @@ def _coverage_problems(rows, required_files, rel: str) -> list:
 _WEAK_DEFECT_BASIS_RE = re.compile(
     r"(?i)^(?:see\s+(?:the\s+)?(?:above|below|here|there|prior|previous|report|"
     r"details?|file|source|sheet|document|artifact|paper)|"
+    r"see\s+attached|"
+    r"it\s+is\s+obvious|"
     r"as\s+(?:discussed|above|before|noted|stated)|ditto|ibid(?:\.|em)?|"
     r"the\s+(?:text|paper|document|file|source|data|letter|response|map|ledger|"
-    r"table|section)\s+says?(?:\s+so)?|"
+    r"table|section|author|rule|reviewer|editor)\s+(?:says?(?:\s+so)?|said(?:\s+so)?)|"
     r"it\s+says?\s+so|"
     r"trust\s+me|believe\s+me|"
     r"(?:some|any)\s+words?\s+(?:here|there))[.!]?$")
@@ -477,6 +485,11 @@ def _defect_problems(defects, allowed, rel: str, cid: str,
             if not str(d.get("correct") or "").strip():
                 errs.append(f"{rel}: concern {cid} defect {i}: `correct` is empty (the "
                             f"exact replacement the repair applies)")
+            if str(d.get("wrong") or "").strip() == str(d.get("correct") or "").strip():
+                # A defect that maps a value to ITSELF describes no change, so
+                # the repair binding below cannot bind it (F112).
+                errs.append(f"{rel}: concern {cid} defect {i}: `wrong` and `correct` "
+                            f"are identical; a defect must describe a change")
     return errs
 
 
@@ -1097,8 +1110,15 @@ def concern_repair_ledger_problems(sb: Path, audit, original_rows, repaired_rows
                 for _d in _defs:
                     _wrong = str(_d.get("wrong") or "").strip()
                     _correct = str(_d.get("correct") or "").strip()
-                    if not (_wrong and _correct) or _wrong == _correct:
+                    if not (_wrong and _correct):
                         continue
+                    if _wrong == _correct:
+                        # Fail closed: an un-bindable defect must not license an
+                        # arbitrary edit to the concern (F112).
+                        errs.append(
+                            f"repair row {cid!r}: the audited defect has wrong == "
+                            f"correct ({_wrong!r}); no replacement can be bound")
+                        break
                     _applied = False
                     for _key in set(_orig_row) | set(_new_row):
                         _before = _orig_row.get(_key)
@@ -1373,9 +1393,13 @@ def materialize_response_draft(ctx: Ctx, r: int) -> dict:
 # the `**Response:**` prose passed (F42-20261126).
 _RESPONSE_COMPLETED_CLAIM_RE = re.compile(
     r"(?i)\b(?:we|the\s+authors?)\s+"
+    # A common adverb may sit between the subject and the auxiliary (F117).
+    r"(?:(?:also|further|then|additionally|subsequently)\s+)?"
     r"(?:(?:have|has|had)\s+(?:already\s+)?|(?:already\s+))?"
     r"(?:added|changed|revised|rewritten|rewrote|removed|deleted|replaced|updated|"
     r"corrected|fixed|implemented|expanded|shortened|moved|restructured|"
+    r"conducted|performed|used|included|obtained|collected|tested|evaluated|"
+    r"generated|built|"
     r"re-?analys[ei]d|re-?ran)\b"
     r"|\b(?:has|have|had)\s+been\s+(?:added|changed|revised|rewritten|removed|deleted|"
     r"replaced|updated|corrected|fixed|implemented)\b")

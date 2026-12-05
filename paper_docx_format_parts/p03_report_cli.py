@@ -7842,7 +7842,10 @@ def _pdf_read_problem(path: Path) -> str:
         if p.stat().st_size > MAX_PDF_BYTES:
             return f"it is larger than the {MAX_PDF_BYTES}-byte reading budget"
         with p.open("rb") as f:
-            f.read(1)
+            # Any readable regular file is not a PDF; a garbage file used to
+            # reach xfa-export as an EMPTY form (F095).
+            if f.read(5) != b"%PDF-":
+                return "it is not a PDF (missing the %PDF- header)"
     except OSError as e:
         return f"{type(e).__name__}: {e}"
     return ""

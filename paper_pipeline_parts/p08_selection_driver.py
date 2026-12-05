@@ -1258,14 +1258,21 @@ def invalidate_from_round(ctx: Ctx, r: int, reason: str) -> list:
     # longer exist, so archive them instead of leaving certified bytes on disk
     # until a later `decide` happens to overwrite them.
     _stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    # Every decision-derived report must move with decision.json: leaving a
+    # STALE certified DECISION_REPORT.md beside the rebuilt chain made `status`
+    # advertise a superseded answer (F098).
+    _decision_names = ("decision.json", "DECISION_REPORT.md", "raw_scores.csv",
+                       "NAMED_GAPS.md", "REVISION_VERIFY_WARNINGS.md")
     _decision = ctx.reports_dir / "decision.json"
+    _decision_reports = [ctx.reports_dir / name for name in _decision_names]
     _clean_artifacts = sorted(ctx.root.glob(FINAL_CLEAN_DIRNAME + "*"))
-    if _decision.exists() or _clean_artifacts:
+    if any(p.exists() for p in _decision_reports) or _clean_artifacts:
         _aside = unique_path(superseded_dir_of(ctx) / f"decision_artifacts.{_stamp}")
         _aside.mkdir(parents=True, exist_ok=True)
-        if _decision.exists():
-            with contextlib.suppress(OSError):
-                shutil.move(str(_decision), str(_aside / _decision.name))
+        for _p0 in _decision_reports:
+            if _p0.exists():
+                with contextlib.suppress(OSError):
+                    shutil.move(str(_p0), str(_aside / _p0.name))
         for _p in _clean_artifacts:
             with contextlib.suppress(OSError):
                 shutil.move(str(_p), str(_aside / _p.name))
@@ -2611,9 +2618,15 @@ def agent_error_is_non_retryable(text) -> bool:
     # A bare status refusal (`HTTP 403 Forbidden`, `401 Unauthorized: token
     # expired`) is the class the HEAD commit added this classifier for; the
     # phrase list missed it (F114). 5xx/timeouts stay retryable.
-    if re.search(r"(?<![0-9])(?:401|403)(?![0-9])", low) and re.search(
-            r"(?i)\b(?:unauthori[sz]ed|forbidden|rejected|denied|expired|invalid|"
-            r"credential|token|api[ _-]?key)\b", low):
+    # A bare 401/403 must be AUTH evidence, in the same clause: a content
+    # failure such as `line 401: invalid citation key` is retryable (F106).
+    if re.search(
+            r"(?i)(?:\b(?:http|status|code|error)\b[^.\n]{0,20}\b(?:401|403)\b"
+            r"|\b(?:401|403)\b[^.\n]{0,20}\b(?:unauthori[sz]ed|forbidden)\b)",
+            low) and re.search(
+                r"(?i)\b(?:unauthori[sz]ed|forbidden|credential|api[ _-]?key|"
+                r"token\s+(?:expired|invalid|rejected|missing)|"
+                r"access\s+(?:denied|token))\b", low):
         return True
     return False
 

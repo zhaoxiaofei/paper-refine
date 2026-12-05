@@ -584,7 +584,10 @@ def test_docs():
           "--no-revision-audit" in chain)
     coverage = (WS / "docs/agent-policy/coverage-and-delivery.md").read_text(encoding="utf-8")
     check("F145 the Zotero flatten condition is documented",
-          "post-pin Zotero-field flattening" in coverage)
+          "decide` refuses" in coverage
+          and "--unlink-zotero-fields" in coverage
+          and "post-pin flatten would publish a different artifact" in coverage
+          and "unlink_zotero_fields" in coverage)
     p10 = (WS / "paper_pipeline_parts/p10_reports.py").read_text(encoding="utf-8")
     check("F147 the guided-review gap is a named gap",
           "gaps.append(GUIDED_REVIEW_GAP)" in p10)

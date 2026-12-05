@@ -55,7 +55,7 @@ cp -r paper-revise  ~/.codex/skills/
 #    protocol (ONE field of ONE existing item, --last-modified auto, never a
 #    create/delete/bulk edit).
 
-# 3. Scripts are stdlib-only Python (3.8+) — nothing to pip-install.
+# 3. Scripts are stdlib-only Python (3.9+) — nothing to pip-install.
 python3 --version
 ```
 
@@ -166,11 +166,11 @@ Outputs land in `./revised/` (originals untouched, sha256-verified):
 
 | file | content |
 |---|---|
-| revised copies of your files | same basenames as the originals (never mutated) |
+| revised copies of your files | the same documents renamed with the package's 7-character content-hash version token (R2; originals never mutated) |
 | `CHANGELOG.md` | per finding ID: exact before → after text |
 | `MANUAL_STEPS.md` | everything that needs the author: unverifiable refs, figures to regenerate, scientific-judgement wordings — each item is one row in the classified TODO table (TODO item ID, importance, author action, description); the orchestrator derives `MANUAL_TODO.csv` from it. The table lives in the run's manual-list file — `README-AUTHOR-TO-COMPLETE.md` by default (the `readme` hand-off policy), `MANUAL_STEPS.md` under the `document` or `off` policy — and the two files share ONE id space, so an id may appear in only one of them |
 | `REVISION_REPORT.md` + `revision_report.json` | ledger, coverage table with evidence, placeholder list, checksum confirmation |
-| `*.tracking-<baseline>.<ext>` | auxiliary difference copy for every edited document, tracking it against the version named by `<baseline>`: real Word tracked changes for `.docx` (the `docxcompare.sh` script / `docx-compare` MCP tool is the first choice), a `latexdiff` copy for `.tex`/`.bib`; when the real copy cannot be produced, the fallback is `<name>.logging-<baseline>.<ext>` with bracketed `[BEFORE:]`/`[AFTER:]` markers (a first-paragraph note in the .docx) — never a marker file under the `.tracking-` name. `<baseline>` is `a1` (the round base) for a rewrite/revision arm, your `self/<version-id>` member's id (`w1`, `a2`, …) for an integration, and `original` for the copies the orchestrator writes itself against the pristine submission |
+| `*.tracking-<baseline>.<ext>` | auxiliary difference copy for every edited `.docx`/`.tex`/`.bib` document (other formats are not tracked), tracking it against the version named by `<baseline>`: real Word tracked changes for `.docx` (the `docxcompare.sh` script / `docx-compare` MCP tool is the first choice), a `latexdiff` copy for `.tex`/`.bib`; when the real copy cannot be produced, the fallback is `<name>.logging-<baseline>.<ext>` with bracketed `[BEFORE:]`/`[AFTER:]` markers (a first-paragraph note in the .docx) — never a marker file under the `.tracking-` name. `<baseline>` is `a1` (the round base) for a rewrite/revision arm, your `self/<version-id>` member's id (`w1`, `a2`, …) for an integration, and `original` for the copies the orchestrator writes itself against the pristine submission |
 | `work/` | A1–A9 artifacts (ledger, edit plan, propagation map, diff log, rescan) |
 
 What the revise skill will never do: invent values, alter scientific claims
@@ -201,7 +201,11 @@ lengths; always enumerated, with an optional proxy cap), M19
 M21–M24 checks, the rewrite-parity checks M25–M29 (figure-artwork/text
 parity, house-style conventions, claim→evidence coverage, sibling-definition
 symmetry, caption-promise parity) and the source-hierarchy reconciliation M30
-(a written claim against the code/raw data that produced it). Judgment
+(a written claim against the code/raw data that produced it), plus the
+evidence-integrity checks M31–M36 (artwork/legend consistency, headline
+statistic versus the correction the paper states, availability-locator
+finality, figure-source-data coverage, disclosure/provenance completeness, and
+Zotero refresh parity). Judgment
 passes J1–J5 (scope fit, statistical rigor, overclaiming, plagiarism/AI policy,
 and the J5 architecture/rewrite-class pass) are deep and prioritized: J3 is
 claim CALIBRATION, so an overclaim and an underclaim are both findings, and the
@@ -242,7 +246,7 @@ with and without the skills, graded by scripted assertions:
 | apply validated findings | **16/17** | 12/17 |
 
 - The baseline already catches *salient* defects; the skills add the
-  **coverage guarantee**: 21-check coverage table, per-sweep artifacts,
+  **coverage guarantee**: 41-check coverage table, per-sweep artifacts,
   findings.json schema for machine consumption, discovery round (it caught
   the cover-letter title mismatch that no checklist item covers),
   CHANGELOG/MANUAL_STEPS/tracked-docx outputs, explicit `[AUTHOR TO

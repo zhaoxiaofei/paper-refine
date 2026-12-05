@@ -2196,9 +2196,9 @@ def trend_rows(roots: list) -> tuple:
                    # previous champion's.
                    "vs_input": st.get("vs_original"), "vs_incumbent": st.get("vs_base")}
             for tier in BASIS_TIERS:
-                row[tier] = (tiers.get(tier) or {}).get("total")
+                row[tier] = _d(tiers.get(tier)).get("total")
             for sev in SEVERITIES:
-                row[sev] = (sevs.get(sev) or {}).get("total")
+                row[sev] = _d(sevs.get(sev)).get("total")
             round_rows.append(row)
         fin = _d(dj.get("final"))
         fmt = _d(fin.get("format"))
@@ -2215,10 +2215,16 @@ def trend_rows(roots: list) -> tuple:
         run_rows.append({
             "run": root.name, "rounds": len(rounds),
             "champion": fin.get("champion") or last.get("stored_champion"),
-            "format_rows": (len(fmt.get("rows") or []) if fmt else None),
+            # `final.format.rows` / `final.lengths.over_limit` are lists; a
+            # malformed string/value must show `-`, not a fabricated length
+            # (F042).
+            "format_rows": (len(fmt.get("rows"))
+                            if fmt and isinstance(fmt.get("rows"), list) else None),
             "format_high": fmt.get("high"), "format_medium": fmt.get("medium"),
             "format_low": fmt.get("low"),
-            "over_length": (len(lengths.get("over_limit") or []) if lengths else None),
+            "over_length": (len(lengths.get("over_limit"))
+                            if lengths and isinstance(lengths.get("over_limit"), list)
+                            else None),
             "placeholders": last_stat.get("author_placeholders"),
             "generated": dj.get("generated"),
             # `-` for decisions written before the certification block existed:

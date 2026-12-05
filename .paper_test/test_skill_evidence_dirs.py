@@ -93,8 +93,14 @@ def test_sets_agree():
     for pkg, name in SKILL_SCRIPTS:
         script = WS / "paper-skills" / pkg / "scripts" / name
         got = skill_set(script)
+        # `convert_corpus.py` also routes the AUTHORS' reply about an earlier
+        # revision into its own non-submission area (F038/C028). The pipeline
+        # keeps that reply out of the submission by NAME (`authored_reply_name`),
+        # not as a read-only evidence area, so only the converter's set may
+        # carry the extra area; every other script must still match exactly.
+        expected = want | ({"authored_reply"} if name == "convert_corpus.py" else set())
         check(f"{pkg}/scripts/{name} names the pipeline's evidence areas",
-              got == want, f"{sorted(got)} vs {sorted(want)}")
+              got == expected, f"{sorted(got)} vs {sorted(expected)}")
 
 
 def test_token_and_count_agree():

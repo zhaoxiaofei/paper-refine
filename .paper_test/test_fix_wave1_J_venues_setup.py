@@ -81,6 +81,11 @@ def mark_audited(sb):
          "input_digests": {p.name: pp._write_input_digest(p) for p in sb.iterdir()
                            if p.name not in (pp.WRITE_QUALITY_DIR, "store")
                            and not p.name.startswith("_")}}
+    # The publication path now requires the orchestrator's authenticated
+    # receipt (C083/F110): a receipt without a MAC is agent-forged data. This
+    # fixture stages the record the auditor writes, so mint its MAC with the
+    # same per-root key the verifier will use.
+    q[pp._WRITE_RECEIPT_MAC] = pp._write_receipt_mac(q, sb)
     wq = sb / pp.WRITE_QUALITY_DIR
     wq.mkdir(parents=True, exist_ok=True)
     (wq / "RESULT.json").write_text(json.dumps(q), encoding="utf-8")

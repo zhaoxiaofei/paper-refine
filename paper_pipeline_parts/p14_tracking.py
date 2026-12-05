@@ -552,8 +552,15 @@ def redline_index(manifest: dict) -> dict:
         return {}
     out = {}
     for v in manifest.get("versions") or []:
+        if not isinstance(v, dict):
+            continue
         for c in v.get("comparisons") or []:
-            out[(int(v.get("round") or 0), str(v.get("version") or ""),
+            if not isinstance(c, dict):
+                continue
+            # A string/object `round` raised ValueError/TypeError out of the
+            # read-only index; a malformed row is skipped (F083).
+            _round = _tracking_round_int(v.get("round"))
+            out[(_round or 0, str(v.get("version") or ""),
                  str(c.get("source") or ""), str(c.get("revised_rel") or ""))] = c
     return out
 
@@ -929,19 +936,35 @@ def tracking_entry_is_fresh(ctx: Ctx, entry: dict, baselines: list, srcs: list) 
         if not rows or "FAILED" in str(entry.get("status") or ""):
             return False
         expected = {}
+        # Unmatched documents are SKIP ROWS, not pairs: the writer records them
+        # in `entry["skipped"]`. A freshness check that looked only at paired
+        # documents therefore stayed fresh when a version gained (or the base
+        # lost) a trackable document: the old entry carried no row for the new
+        # mismatch and was reused, under-reporting the version (F126).
+        expected_skips = set()
+        baseline_tokens = set()
         for token, base_sources, _note in baselines:
             if not token or not any(s.is_dir() for s, _p, _e in base_sources):
                 continue
+            baseline_tokens.add(token)
             for ext in TRACKABLE_EXTS:
                 # An unreadable document is a PROBLEM, not an absence:
                 # list_track_files drops it, expected and have then agree, and
                 # a stale entry was declared fresh (F212).
                 base_problems, cand_problems = [], []
-                pairs, _ub, _uc = match_track_pairs(
+                pairs, unmatched_base, unmatched_cand = match_track_pairs(
                     base_sources, srcs, ext,
                     base_problems=base_problems, cand_problems=cand_problems)
                 if base_problems or cand_problems:
                     return False
+                bad_base = {p["rel"] for p in base_problems}
+                bad_cand = {p["rel"] for p in cand_problems}
+                for rel in unmatched_base:
+                    if rel not in bad_base:
+                        expected_skips.add((token, "base", rel))
+                for rel in unmatched_cand:
+                    if rel not in bad_cand:
+                        expected_skips.add((token, "cand", rel))
                 for pair in pairs:
                     expected[(token, ext, pair["base_rel"], pair["cand_rel"])] = (
                         pair["base_digest"], pair["cand_digest"])
@@ -1040,6 +1063,18 @@ def tracking_entry_is_fresh(ctx: Ctx, entry: dict, baselines: list, srcs: list) 
                 return False
             have[(c.get("baseline"), c.get("ext"), c.get("base_rel"),
                   c.get("revised_rel"))] = (c.get("base_digest"), c.get("cand_digest"))
+        stored_skips = set()
+        for s in (entry or {}).get("skipped") or []:
+            if not isinstance(s, dict) or s.get("baseline") not in baseline_tokens:
+                continue
+            if s.get("base_rel"):
+                stored_skips.add((s.get("baseline"), "base", s.get("base_rel")))
+            elif s.get("revised_rel"):
+                stored_skips.add((s.get("baseline"), "cand", s.get("revised_rel")))
+        if stored_skips != expected_skips:
+            # A newly unmatched document (or a vanished counterpart) must be
+            # tracked again so the manifest gains/loses the writer's skip row.
+            return False
         return bool(expected) and have == expected
     except Exception:                                        # noqa: BLE001
         # A malformed manifest row is treated as stale: the version is simply
@@ -1634,6 +1669,21 @@ def _md_cell(text, limit: int = 160) -> str:
     return md_table_cell(text, limit)
 
 
+def _tracking_comparisons(version: dict) -> list:
+    """The version's comparison rows that are objects.
+
+    `versions` rows are validated at load, but their `comparisons` members were
+    not: a string row reached `.get` and aborted the read-only README/summary,
+    and a missing key raised KeyError (F015).
+    """
+    if not isinstance(version, dict):
+        return []
+    comps = version.get("comparisons")
+    if not isinstance(comps, list):
+        return []
+    return [c for c in comps if isinstance(c, dict)]
+
+
 def tracking_readme(manifest: dict) -> str:
     L = ["# Difference tracking (one copy per baseline)", "",
          f"Generated: {manifest['generated']}  |  requested tool: `{manifest['tool']}`", "",
@@ -1669,7 +1719,7 @@ def tracking_readme(manifest: dict) -> str:
          "never change a score, a ranking or a champion.", "",
          "| round | version | baseline | pair | tool | result |", "|---|---|---|---|---|---|"]
     for v in manifest["versions"]:
-        for c in v.get("comparisons") or []:
+        for c in _tracking_comparisons(v):
             result = ("tracked" if c.get("ok") and c.get("tool")
                       else "LOGGING FALLBACK" if c.get("ok")
                       else "skipped (tool=none)" if c.get("skipped") else "FAILED")
@@ -1677,7 +1727,7 @@ def tracking_readme(manifest: dict) -> str:
                      f"`{_md_cell(c.get('base_rel'), 80)}` -> `{_md_cell(c.get('revised_rel'), 80)}` | "
                      f"{_md_cell(c.get('tool') or '-')} | {result} |")
     warn_rows = [(v.get("round"), v.get("version"), c) for v in manifest["versions"]
-                 for c in v.get("comparisons") or [] if c.get("warning")]
+                 for c in _tracking_comparisons(v) if c.get("warning")]
     if warn_rows:
         L += ["", "## Caveats", ""]
         for r, vid, c in warn_rows:
@@ -1685,7 +1735,8 @@ def tracking_readme(manifest: dict) -> str:
                      f"({c.get('baseline')}): "
                      f"{_md_cell(c.get('warning'), 240)}")
     skipped = [(v.get("round"), v.get("version"), s) for v in manifest["versions"]
-               for s in v.get("skipped") or []]
+               for s in (v.get("skipped") if isinstance(v.get("skipped"), list) else [])
+               if isinstance(s, dict)]
     L += ["", "## Skipped", ""]
     if not skipped:
         L.append("- (none)")
@@ -1777,14 +1828,14 @@ def tracking_summary(manifest: dict, rounds=None) -> None:
     rounds = ({_tracking_round_int(r) for r in rounds} - {None}) if rounds else None
     versions = [v for v in manifest["versions"]
                 if rounds is None or _tracking_round_int(v.get("round")) in rounds]
-    ok_n = sum(1 for v in versions for c in v["comparisons"]
+    ok_n = sum(1 for v in versions for c in _tracking_comparisons(v)
                if c.get("ok") and c.get("tool"))
-    fb_n = sum(1 for v in versions for c in v["comparisons"]
+    fb_n = sum(1 for v in versions for c in _tracking_comparisons(v)
                if c.get("ok") and not c.get("tool"))
-    bad_n = sum(1 for v in versions for c in v["comparisons"]
+    bad_n = sum(1 for v in versions for c in _tracking_comparisons(v)
                 if not c.get("ok") and not c.get("skipped"))
-    skip_n = sum(1 for v in versions for c in v["comparisons"] if c.get("skipped"))
-    tools = sorted({c["tool"] for v in versions for c in v["comparisons"]
+    skip_n = sum(1 for v in versions for c in _tracking_comparisons(v) if c.get("skipped"))
+    tools = sorted({c["tool"] for v in versions for c in _tracking_comparisons(v)
                     if c.get("ok") and c.get("tool")})
     print(f"[track] {ok_n} tracked copy(ies) written"
           + (f" with {', '.join(tools)}" if tools else "")

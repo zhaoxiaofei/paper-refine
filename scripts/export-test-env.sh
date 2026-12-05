@@ -74,7 +74,7 @@ if ! "${CONDA}" run "${ENV_SELECT[@]}" python -c 'import sys' >/dev/null 2>&1; t
   exit 2
 fi
 
-mkdir -p "${OUT}"
+mkdir -p -- "${OUT}"
 STEM="${OUT}/${ENV_NAME}"
 echo "exporting ${ENV_LABEL} -> ${OUT}"
 
@@ -214,7 +214,10 @@ if [[ "$rc" -ne 0 || ! -s "$_no_channels_tmp" ]]; then
   echo "error: could not derive the no-channels export (exit $rc); record left unchanged" >&2
   exit 1
 fi
-safe_write "${STEM}.freeze.env_export.no_channels.yml" < "${_no_channels_tmp}"
+if ! safe_write "${STEM}.freeze.env_export.no_channels.yml" < "${_no_channels_tmp}"; then
+  rm -f -- "${_no_channels_tmp}"
+  exit 1
+fi
 rm -f -- "${_no_channels_tmp}"
 
 # --- pip side --------------------------------------------------------------
@@ -346,4 +349,4 @@ bash scripts/export-test-env.sh              # refresh these files
 EOF
 
 echo "wrote:"
-ls -1 "${OUT}" | sed 's/^/  /'
+ls -1 -- "${OUT}" | sed 's/^/  /'

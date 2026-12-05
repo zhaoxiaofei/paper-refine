@@ -546,7 +546,11 @@ def copy_asset_dirs(src_dir, dst_dir, names=None) -> list:
 
 def pipeline_identity_note(ctx: Ctx) -> str:
     """A one-paragraph warning when the running script is not the recorded one."""
-    recorded = (ctx.state or {}).get("pipeline") or {}
+    recorded = (ctx.state or {}).get("pipeline")
+    # A hand-edited/truncated state can carry a string/list here; `.get` on it
+    # aborted status and every bundle-note caller (F094).
+    if not isinstance(recorded, dict):
+        recorded = {}
     now = pipeline_identity()
     old = str(recorded.get("sha256") or "")
     if not old or not now["sha256"] or old == now["sha256"]:
@@ -2315,7 +2319,9 @@ def read_text_bounded(path: Path, errors: str = "replace", limit: int = None):
 def fmt_dur(sec) -> str:
     try:
         sec = int(sec)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # `_json_revive` turns "Infinity"/"NaN" into non-finite floats;
+        # int(inf) raised OverflowError out of every duration cell (F086).
         return "-"
     if sec < 0:
         return "-"
@@ -7419,7 +7425,12 @@ def code_side_evidence(ctx: Ctx, corpus_dir: Path, label: str, sources: list = N
     mod = _format_module()
     if mod is not None:
         try:
-            docs = corpus_text_documents(sources)
+            _text_gaps = []
+            docs = corpus_text_documents(sources, problems=_text_gaps)
+            if _text_gaps:
+                # A corrupt submitted document must not look like a document
+                # with no prose: it is a NAMED coverage gap (F091).
+                evidence["corpus_text_gaps"] = {"rows": _text_gaps}
             numbers, terms, outline, ph_rows = [], [], [], []
             claim_rows = []
             all_texts = []
@@ -7498,105 +7509,6 @@ def code_side_evidence(ctx: Ctx, corpus_dir: Path, label: str, sources: list = N
                         "hierarchy", "code_literals", "negative_claims"):
                 evidence.setdefault(key, {"error": f"{type(e).__name__}: {e}"})
     return evidence
-
-
-def corpus_text_documents(sources: list, raw_text: bool = False,
-                          include_bib: bool = False) -> list:
-    """[(document name, [(text, is_reference, is_heading)])] for the corpus.
-
-    DOCX text is read with the full paragraph map (styles drive the reference
-    and heading flags); .tex/.md text goes through the same LaTeX stripping the
-    style rules use. Stage scratch (`work/`) and bookkeeping are skipped, exactly
-    like every other corpus scan.
-
-    `raw_text` hands a TEXT source over as ONE row holding the file's own bytes
-    (decoded), and `include_bib` adds `*.bib` to the suffixes read. The M2
-    reference seed reads that view and every other scan keeps the stripped one:
-    the paragraph reader folds each paragraph onto one line and strips the LaTeX
-    scaffolding, which destroys the `\\bibitem{key}` marker a LaTeX bibliography
-    is found by -- so a `thebibliography` documented ZERO entries on the
-    production path, and a `.bib` file (whose `@type{key,` markers the same
-    reader knows) was never read at all.
-    """
-    mod = _format_module()
-    out = []
-    # The same later-source-override filter `corpus_manifest` applies by
-    # construction (its {path: digest} map) and the DOCX branch of
-    # scan_format_in_sources applies explicitly: without it a path provided by
-    # two sources was read TWICE -- every paragraph of the collided document
-    # fed the placeholder / number-provenance / prose scans under one name, from
-    # stale bytes the corpus builder never ships.
-    overrides = corpus_source_overrides(sources)
-    for i, (src, prefix, excluded) in enumerate(sources):
-        if not src.is_dir() or mod is None:
-            continue
-        for p in _docx_files_under(src):
-            if not p.is_file() or p.name.startswith("~$") or _is_aux_doc(p.name) \
-                    or is_bookkeeping_name(p.name):
-                continue
-            rel = p.relative_to(src).as_posix()
-            if (prefix + rel) in overrides[i]:
-                continue                      # a later source provides this path
-            if excluded and excluded_corpus_component(rel, excluded):
-                continue
-            if is_non_manuscript_rel(rel):
-                # Evidence areas and feedback/response documents are never
-                # submission prose: placeholder and number-provenance scans read
-                # the submission documents only.
-                continue
-            if is_code_rel(prefix + rel):
-                # `code/` is revision content, never manuscript prose (F066).
-                continue
-            if "work" in rel.split("/")[:-1]:
-                continue
-            try:
-                with zipfile.ZipFile(p) as z:
-                    # errors="replace", like every other reader: a legacy byte
-                    # must not throw a UnicodeDecodeError straight past the
-                    # unreadable-package guard and abort the whole scan.
-                    raw = _docx_xml_part(z, "word/document.xml")
-                if raw is None:
-                    continue
-                xml = _decode_text_source(raw, "replace")
-            except (zipfile.BadZipFile, KeyError, OSError, RuntimeError,
-                    NotImplementedError):
-                continue
-            rows = []
-            for _p0, _p1, para in mod.paragraphs(xml):
-                style = mod.elem_val(mod.ppr_of(para), "pStyle")
-                rows.append((mod.text_of(para), style == "Bibliography",
-                             _style_id_is_heading(style)))
-            out.append((prefix + rel, rows))
-        suffixes = (".tex", ".ltx", ".md", ".markdown", ".txt") \
-            + ((".bib",) if include_bib else ())
-        for p in _files_under_ci(src, suffixes):
-            if _is_aux_doc(p.name) or is_bookkeeping_name(p.name):
-                continue
-            if (prefix + p.relative_to(src).as_posix()) in overrides[i]:
-                continue                      # a later source provides this path
-            rel = p.relative_to(src).as_posix()
-            if excluded and excluded_corpus_component(rel, excluded):
-                continue
-            if is_non_manuscript_rel(rel):
-                continue        # evidence area, not submission prose (see above)
-            if is_code_rel(prefix + rel):
-                # `code/` is revision content, never manuscript prose: the
-                # `.txt`/`.md` branch used to omit the guard the DOCX branch
-                # above already applies, so a code-source note entered the
-                # number/term/outline/placeholder ledgers as submission prose
-                # (F108).
-                continue
-            if "work" in rel.split("/")[:-1]:
-                continue
-            if raw_text:
-                raw = read_text_bounded(p)
-                if raw is None:
-                    continue
-                out.append((prefix + rel, [(raw, False, False)]))
-                continue
-            paras = text_source_paragraphs(p)
-            out.append((prefix + rel, [(t, False, False) for t in paras]))
-    return out
 
 
 def evidence_pack_summary(ev: dict) -> str:
@@ -7999,7 +7911,13 @@ def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
         # missing directory made the artifact copies silently not happen (the
         # work/ copies and PROVENANCE.json are written by the same loop).
         safe_mkdir(art)              # refuse a planted symlink, never follow it (F002)
-    docs = corpus_text_documents(sources)
+    _text_gaps = []
+    docs = corpus_text_documents(sources, problems=_text_gaps)
+    if _text_gaps:
+        ev.setdefault("corpus_text_gaps", {"rows": []})["rows"].extend(_text_gaps)
+        ev.setdefault("gaps", []).extend(
+            f"unreadable corpus text {g['document']}: {g['error']}"
+            for g in _text_gaps)
     _table_coverage = {}
     tables = data_table_texts(sources, coverage=_table_coverage)
     num_rows = [dict(r) for r in ((ev.get("numbers") or {}).get("rows") or [])]
@@ -8026,8 +7944,12 @@ def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
     # at all. Both shapes carry the DOIs this seed exists to check, and the
     # DOCX branch is unchanged (its style flags are what the flagged paragraphs
     # need), so no other scan sees the raw text.
+    _ref_gaps = []
     ref_rows = mod.reference_integrity_rows(
-        corpus_text_documents(sources, raw_text=True, include_bib=True))
+        corpus_text_documents(sources, raw_text=True, include_bib=True,
+                              problems=_ref_gaps))
+    if _ref_gaps:
+        ev.setdefault("corpus_text_gaps", {"rows": []})["rows"].extend(_ref_gaps)
     ph_rows = ((ev.get("placeholder_ledger") or {}).get("rows") or [])
     plan = mod.placeholder_lookup_plan(ph_rows, docs)
     # The reference list's own DOIs are resolved FIRST (see _select_lookup_targets):

@@ -215,7 +215,7 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
         if problem:
             # The postcheck NEVER exempts a contract-named deliverable: an
             # inherited copy there is a missing output, not an inherited input.
-            if rel in _contract:
+            if rel in _contract or _contract_rel_for(kind, sb, rel) in _contract:
                 errs.append(problem)
                 continue
             # A malformed file the run inherited from ANY read-only input area
@@ -543,9 +543,8 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                                 "unverified item; record the column and the confirmed/rejected "
                                 "verdict")
                 elif led["legacy_no_revalidated"]:
-                    warns.append("integrate: legacy DIFF_LEDGER.md has no `revalidated` column; "
-                                 "new runs must record one (this legacy ledger is not treated "
-                                 "as a port)")
+                    errs.append("integrate: DIFF_LEDGER.md has no `revalidated` column; "
+                                "new runs must record one (Rule 1B cannot be enforced)")
                 elif led["missing_revalidated"]:
                     errs.append(f"integrate: {len(led['missing_revalidated'])} ledger row(s) "
                                 f"carry no `revalidated` verdict (Rule 1B requires "

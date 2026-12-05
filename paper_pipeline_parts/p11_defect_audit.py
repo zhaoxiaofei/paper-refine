@@ -199,9 +199,10 @@ _DEFECT_AUDIT_EVIDENCE_RE = re.compile(
     r"|\b(?:line|lines|p\.|page|paragraph|para|section|row|col(?:umn)?|"
     r"table|figure)\s*\d+"                              # a locator
     r"|:\d+\b|https?://\S+"                             # file:line / URL
-    r"|\b\d+(?:\.\d+)?\s*(?:%|vs\.?|versus|!=|≠|>|<)\s*"
-    r"(?:\d+(?:\.\d+)?\s*%?)?"                          # a comparison
-    r"|\b\d+\.\d+\b|\bn\s*=\s*\d+|\bp\s*[=<>]\s*0?\.\d+")  # a value
+    # A bare statistic ("pressure 1.5", "p<.05", "2.0 vs 3.0") is not
+    # re-runnable evidence; a real computation also names the artifact or the
+    # check, which the alternatives above already accept (F036).
+)
 
 
 def _defect_audit_drop_reason_ok(reason) -> bool:

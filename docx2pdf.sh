@@ -264,7 +264,18 @@ case "$timeout_s" in
         ;;
 esac
 # `10#` so a leading zero is read as decimal, not as octal arithmetic.
+# A value beyond bash's signed 64-bit range wraps NEGATIVE, and the `> 0`
+# gate below then silently disabled the cap (F063). Reject an implausibly long
+# value before the conversion and a negative result after it.
+if (( ${#timeout_s} > 19 )); then
+    echo "Error: DOCX2PDF_TIMEOUT is too large: $timeout_s" >&2
+    exit 2
+fi
 timeout_s=$((10#$timeout_s))
+if (( timeout_s < 0 )); then
+    echo "Error: DOCX2PDF_TIMEOUT is too large: $timeout_s" >&2
+    exit 2
+fi
 TIMEOUT_BIN="$(command -v timeout || true)"
 if (( timeout_s > 0 )) && [[ -z "$TIMEOUT_BIN" && -n "${DOCX2PDF_TIMEOUT:-}" ]]; then
     echo "Warning: DOCX2PDF_TIMEOUT is set but 'timeout' is not installed; running unbounded" >&2
@@ -315,6 +326,13 @@ _body_nonws=$(tail -c +$(( _hdr_len + 1 )) -- "$PDF_TMP" \
     | head -c $(( _eof_off - _hdr_len )) | tr -d '[:space:]' | wc -c)
 if (( _body_nonws == 0 )); then
     echo "Error: the converter wrote no PDF body between the header and %%EOF: $PDF" >&2
+    exit 1
+fi
+# A one-byte body (`%PDF-1.4\nx\n%%EOF\n`) is not a rendered document. Require
+# the minimal object structure every real PDF carries (F065).
+if ! LC_ALL=C grep -aq 'obj' -- "$PDF_TMP" \
+        || ! LC_ALL=C grep -aq 'endobj' -- "$PDF_TMP"; then
+    echo "Error: the converter wrote no PDF object structure: $PDF" >&2
     exit 1
 fi
 # Re-check the destination immediately before the rename: `mv` follows a

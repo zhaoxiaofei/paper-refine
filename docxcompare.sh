@@ -280,7 +280,18 @@ case "$timeout_s" in
         ;;
 esac
 # `10#` so a leading zero is read as decimal, not as octal arithmetic.
+# A value beyond bash's signed 64-bit range wraps NEGATIVE, and the `> 0`
+# gate below then silently disabled the cap (F063). Reject an implausibly long
+# value before the conversion and a negative result after it.
+if (( ${#timeout_s} > 19 )); then
+    echo "Error: DOCXCOMPARE_TIMEOUT is too large: $timeout_s" >&2
+    exit 2
+fi
 timeout_s=$((10#$timeout_s))
+if (( timeout_s < 0 )); then
+    echo "Error: DOCXCOMPARE_TIMEOUT is too large: $timeout_s" >&2
+    exit 2
+fi
 TIMEOUT_BIN="$(command -v timeout || true)"
 if (( timeout_s > 0 )) && [[ -z "$TIMEOUT_BIN" && -n "${DOCXCOMPARE_TIMEOUT:-}" ]]; then
     echo "Warning: DOCXCOMPARE_TIMEOUT is set but 'timeout' is not installed; running unbounded" >&2
@@ -319,6 +330,8 @@ for required in ("[Content_Types].xml", "word/document.xml", "word/_rels/documen
     if required not in names:
         raise SystemExit(1)
 ET.fromstring(z.read("[Content_Types].xml"))
+rels = z.read("word/_rels/document.xml.rels")
+ET.fromstring(rels)
 doc = z.read("word/document.xml")
 ET.fromstring(doc)
 raise SystemExit(0 if doc.strip() else 1)'         "$OUTPUT_TMP" 2>/dev/null; then

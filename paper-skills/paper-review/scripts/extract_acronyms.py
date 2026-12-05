@@ -66,6 +66,10 @@ import argparse
 import json
 import os
 import re
+
+# The converter appends `[[FIELD: ...]]` provenance for Zotero field
+# instructions; their words are not corpus prose or acronyms (F037).
+_FIELD_MARKER_RE = re.compile(r"\[\[FIELD:.*?\]\]", re.S)
 import sys
 from collections import defaultdict
 
@@ -975,6 +979,7 @@ def main():
         except OSError as e:
             print("WARNING: file-unreadable: %s: %s" % (fname, e), file=sys.stderr)
             continue
+        text = _FIELD_MARKER_RE.sub("", text)
         text = blank_tex_verbatim(text)
         lines = text.split("\n")
         if fname.lower().endswith((".tex.txt", ".ltx.txt")):

@@ -468,7 +468,9 @@ def test_mcp_and_install_sources():
     conv = source("mcp-docx-converter/index.js")
     comp = source("mcp-docx-compare/index.js")
     check("F022 cleanup unlinks the symlink instead of its resolved target",
-          "unlinkSync(spawnOutput)" in comp and "unlinkSync(finalPdf)" in conv)
+          "lstatSync(_out).isSymbolicLink()" in comp and "unlinkSync(_out)" in comp
+          and "lstatSync(finalPdf).isSymbolicLink()" in conv
+          and "unlinkSync(finalPdf)" in conv)
     check("F023 a resolved non-.docx input is refused",
           "resolves to a non-.docx file" in conv)
     check("F024 merge frees the kept server name for replacement",

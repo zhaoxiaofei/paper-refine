@@ -206,6 +206,11 @@ def resume_gate(ctx: Ctx, rec: dict, cmd: list) -> tuple:
         used = int(attempts.get(key) or 0)
     except (TypeError, ValueError):
         used = 0
+    # Write the normalized shape back: the caller re-reads the raw record and
+    # `int((rec.get("resume_attempts") or {}).get(key) ...)` still crashed on a
+    # list/non-numeric budget (F116).
+    attempts[key] = used
+    rec["resume_attempts"] = attempts
     if used >= RESUME_ATTEMPT_LIMIT:
         why = (f"{used} continuation(s) already spent on this session "
                f"(limit {RESUME_ATTEMPT_LIMIT})")

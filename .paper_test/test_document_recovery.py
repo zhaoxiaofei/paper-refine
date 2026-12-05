@@ -273,7 +273,7 @@ def main() -> int:
     (rev17 / "DIFF_LEDGER.md").write_text(
         "| id | donor | location | size | verdict | revalidated | artifact | "
         "finding effect |\n|---|---|---|---|---|---|---|---|\n"
-        "| D1 | a1 | (whole package) | small | keep-self | rejected | "
+        "| D1 | w1 | (whole package) | small | keep-self | rejected | "
         "self/(unchanged) | none |\n", encoding="utf-8")
     (rev17 / "CHANGELOG.md").write_text("# changelog\n")
     (sb17 / "_pipeline_done.json").write_text(json.dumps(

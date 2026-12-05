@@ -353,10 +353,10 @@ def test_integration_postcheck():
     ok = nb.postcheck(ctx, rec)
     check("CR1b a complete integration run passes its postcheck", ok,
           str((rec.get("postcheck") or {}).get("errors")))
-    # the ledger must mention every donor
-    # A VALID ledger table that simply omits donor a2: the donor-coverage
-    # warning is what this check pins (an empty/unparseable ledger is now a
-    # hard failure of its own -- F11).
+    # The ledger must mention every donor. C087/F115 lifted a missing donor
+    # row from a warning to a HARD failure (the stage prompt's own check), so
+    # a valid-looking ledger that omits a donor no longer certifies the run.
+    # A VALID ledger table that simply omits donor a2:
     write(out / "DIFF_LEDGER.md",
           "| id | donor | location | size | verdict | revalidated | artifact | "
           "finding effect |\n|---|---|---|---|---|---|---|---|\n"
@@ -367,9 +367,9 @@ def test_integration_postcheck():
                          {"stage": "integrate", "run_id": rec["id"], "round": 1,
                           "status": "complete", "summary": {"donors_read": 2}})
     ok = nb.postcheck(ctx, rec)
-    warns = " ".join((rec.get("postcheck") or {}).get("warnings", []))
-    check("CR1b a donor missing from the ledger is REPORTED (warning)", ok and "donor" in warns,
-          warns[:160])
+    errors = " ".join((rec.get("postcheck") or {}).get("errors", []))
+    check("CR1b a donor missing from the ledger is a HARD failure", not ok and "donor" in errors,
+          errors[:160])
     # a missing ledger is a failure
     tmp2 = scratch("paper_cr_ipc2_")
     ctx2 = build_round1_root(tmp2)

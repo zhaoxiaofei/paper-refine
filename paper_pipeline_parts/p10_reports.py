@@ -49,7 +49,10 @@ def write_raw_scores(ctx: Ctx, rounds_data: list) -> Path:
     rows = []
     for rd in rounds_data:
         for rec in ctx.runs(kind="judge", round_no=rd["round"]):
-            sj = rec.get("scores") or {}
+            sj = rec.get("scores")
+            # A judge record's `scores` is schema-accepted as any JSON value;
+            # `.get` on a list/string aborted the whole audit writer (F013).
+            sj = sj if isinstance(sj, dict) else {}
             lm = rec.get("label_map") or {}
             for comp in sj.get("comparisons") or []:
                 if not isinstance(comp, dict):

@@ -70,7 +70,7 @@ source ./activate-deps.sh          # export PAPER_REFINE_ROOT / PAPER_REFINE_DEP
 or into the generated dependency files. (The harness MCP registrations necessarily name an
 absolute server path, because a harness starts its servers from its own working directory.) The
 script also probes the optional system tools
-(Zotero Desktop, Word/PowerShell, LibreOffice, Poppler, Ghostscript, ImageMagick, TeX Live,
+(PowerShell for Word automation, LibreOffice, Poppler, Ghostscript, ImageMagick, TeX Live,
 `codex`/`dsh`/`claude`) and prints the exact missing command instead of installing an OS package.
 Use `--dry-run` to see the plan, `--offline` to reuse existing checkouts, and `--help` for
 the switches that skip conda, Node, the external checkouts or the agent-tooling
@@ -4008,7 +4008,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 339 suites (a few
+any failure. They are independent, so run them in parallel — 341 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

@@ -2567,11 +2567,19 @@ def _visual_caveat_is_global(text: str) -> bool:
         "rendering is impossible", "rendering is unavailable",
         "rendering impossible", "rendering unavailable",
         "could not be rendered", "unable to render")
+    _exception = re.compile(r"(?i)\b(?:except|but|other\s+than|excluding)\b")
+    _page_specific = re.compile(
+        r"(?i)\b(?:page|figure|table|section|row)\s+\d+\b"
+        r"|\b(?:that|this|one|the\s+single)\s+(?:page|figure|table|section|row)\b")
     for m in re.finditer(r"(?i)not\s+visually\s+verified", blob):
         sent = blob[max(0, m.start() - 100):m.end() + 180]
-        if _quantified.search(sent) or _handoff.search(sent):
+        # "all pages except page 4" excludes a page: not global (F105).
+        if _quantified.search(sent) and not _exception.search(sent):
             return True
-        if any(w in sent.lower() for w in _unavailable):
+        if _handoff.search(sent):
+            return True
+        if any(w in sent.lower() for w in _unavailable) \
+                and not _page_specific.search(sent):
             return True
     return False
 
@@ -2980,7 +2988,18 @@ def _cached_visual_render(cache: Path, choice: str) -> tuple:
         attempts = int(stored.get("attempts") or 1)
     except (TypeError, ValueError):
         attempts = 1
-    if stored.get("ok") or attempts >= VISUAL_MAX_RENDER_ATTEMPTS:
+    if stored.get("ok"):
+        # An `ok` record whose rendered files were deleted/replaced is not
+        # reusable (F082).
+        recorded = ([str(stored["pdf"])] if stored.get("pdf") else []) + (
+            [str(p) for p in stored.get("pngs") or []]
+            if isinstance(stored.get("pngs"), list) else [])
+        for rel in recorded:
+            p = Path(rel)
+            if not (p if p.is_absolute() else cache / p).is_file():
+                return None, attempts
+        return stored, attempts
+    if attempts >= VISUAL_MAX_RENDER_ATTEMPTS:
         return stored, attempts
     return None, attempts
 
@@ -5032,8 +5051,14 @@ def _input_digests(rec: dict) -> set:
     the digest also covers an empty file that was inherited verbatim.
     """
     digests = set()
-    for _area, man in (rec.get("inputs_manifest") or {}).items():
-        for _rel, dig in ((man or {}).get("files") or {}).items():
+    _manifest = rec.get("inputs_manifest")
+    if not isinstance(_manifest, dict):
+        return digests
+    for _area, man in _manifest.items():
+        if not isinstance(man, dict):
+            # A nested area value can be any JSON value (F010/F011).
+            continue
+        for _rel, dig in (man.get("files") or {}).items():
             if dig:
                 digests.add(dig)
     return digests
@@ -5048,8 +5073,13 @@ def _input_doc_keys(rec: dict) -> set:
     agent's own empty/truncated output is still reported as unfinished.
     """
     keys = set()
-    for _area, man in (rec.get("inputs_manifest") or {}).items():
-        for rel in ((man or {}).get("files") or {}):
+    _manifest = rec.get("inputs_manifest")
+    if not isinstance(_manifest, dict):
+        return keys
+    for _area, man in _manifest.items():
+        if not isinstance(man, dict):
+            continue
+        for rel in (man.get("files") or {}):
             keys.add(_doc_key(Path(rel).name))
     return keys
 
@@ -5167,7 +5197,7 @@ def _structured_output_scan(ctx: Ctx, rec: dict) -> tuple:
             # target even though the file was then rejected (F19).
             probs.append(_structured_problem_for(rel, p))
             continue
-        if rel not in contract:
+        if rel not in contract and _contract_rel_for(kind, sb, rel) not in contract:
             try:
                 dig = sha256_file(p)
                 inherited = dig in input_digests
@@ -6014,11 +6044,24 @@ def enforce_readonly_raw_data(ctx: Ctx, cand_dir: Path, warns: list) -> dict:
         warns.append(msg)
         return {"present": True, "files": len(want), "restored": [], "dropped": [],
                 "failures": [msg] + list(want_failures)}
-    # The pristine area EXISTS (checked above) even when it carries no file:
+    # The pristine area EXISTS even when it carries no file:
     # `want` being empty must not skip the candidate scan, or a package may add
     # arbitrary files under raw-data/ whenever the author's directory is empty
     # (F119). The rest of this function then sees every candidate entry as an
     # extra and drops it.
+    if not want and not area.is_dir():
+        # An EMPTY pristine area is still a directory entry (F104). A MISSING
+        # entry is restored and recorded as a deviation -- stage packages do not
+        # copy empty input directories, so failing them would break every
+        # ordinary stage. A FILE (or link) squatting on the path is a Rule 14
+        # violation and fails.
+        squatting = area.is_symlink() or area.exists()
+        msg = _restore_empty_evidence_area(
+            area, f"READ-ONLY raw data: the package did not carry the empty {name}/ "
+                  f"directory entry ({{state}}); it was restored")
+        warns.append(msg)
+        return {"present": True, "files": 0, "restored": [], "dropped": [],
+                "failures": [msg] if squatting else []}
     if area.is_symlink():
         # The sandbox INPUT links this area to the canonical copy; a package
         # that carries the link onward must be verified, never written through.
@@ -6296,6 +6339,16 @@ def enforce_readonly_feedback_area(ctx: Ctx, cand_dir: Path, warns: list,
     # under an EMPTY feedback area (the raw-data sibling was fixed for the same
     # shape, F119/F161).
     area = cand_dir / area_name
+    if not want and not area.is_dir():
+        # Same empty-area directory-entry rule as raw-data (F104): a missing
+        # entry is restored as a recorded deviation; a file/symlink squat fails.
+        squatting = area.is_symlink() or area.exists()
+        msg = _restore_empty_evidence_area(
+            area, f"READ-ONLY {label} review feedback: the package did not carry the "
+                  f"empty {area_name}/ directory entry ({{state}}); it was restored")
+        warns.append(msg)
+        return {"present": True, "files": 0, "restored": [], "dropped": [],
+                "failures": [msg] if squatting else []}
     if area.is_symlink():
         try:
             same = area.resolve() == src.resolve()
@@ -8007,8 +8060,21 @@ def review_seeded_row_pins(ctx: Ctx, base: Path) -> dict:
         mod = _format_module()
         if mod is None or not hasattr(mod, "reference_integrity_rows"):
             raise RuntimeError("the format module's reference_integrity_rows is unavailable")
+        _ref_gaps = []
         refs = mod.reference_integrity_rows(
-            corpus_text_documents([(base, "", ())], raw_text=True, include_bib=True))
+            corpus_text_documents([(base, "", ())], raw_text=True,
+                                  include_bib=True, problems=_ref_gaps))
+        if _ref_gaps:
+            # Do not pin a reference table from a partial corpus and call it
+            # complete: an unreadable source document is a named gap (F091).
+            pins.setdefault("artifacts/M2_references.md", []).append({
+                "columns": ["document", "entry", "identifier"], "count": 0,
+                "label": "M2",
+                "error": ("the M2 reference seed could not read "
+                          + ", ".join(f"{g['document']} ({g['error']})"
+                                      for g in _ref_gaps[:5])
+                          + "; the M2 table's seeded rows are UNKNOWN, not clean"),
+            })
         add("artifacts/M2_references.md",
             ["document", "entry", "identifier"], refs or [], "M2",
             # The renderer substitutes these two display placeholders for an
@@ -8042,7 +8108,13 @@ def review_seeded_row_pins(ctx: Ctx, base: Path) -> dict:
         if mod is None:
             raise RuntimeError("the format module is unavailable")
         num_rows = [dict(r) for r in ((ev.get("numbers") or {}).get("rows") or [])]
-        docs = corpus_text_documents([(base, "", CORPUS_EXCLUDE_TOP)])
+        _num_gaps = []
+        docs = corpus_text_documents([(base, "", CORPUS_EXCLUDE_TOP)],
+                                     problems=_num_gaps)
+        if _num_gaps:
+            raise RuntimeError(
+                "unreadable corpus document(s): "
+                + ", ".join(f"{g['document']} ({g['error']})" for g in _num_gaps[:5]))
         add("artifacts/M4_numbers.md", ["document", "paragraph", "number", "unit"],
             num_rows, "M4", identity=_number_identity)
         add("artifacts/NUMBERS_LEDGER.md", ["document", "paragraph", "number", "unit"],
@@ -9696,7 +9768,19 @@ def placeholder_residual_report(ctx: Ctx, sb: Path, sources: list, label: str,
                 "answered_kinds": [], "handoff_markers": 0,
                 "handoff_marker_files": [], "handoff_marker_unparsed": [],
                 "handoff_marker_scan_error": msg}
-    docs = corpus_text_documents(sources)
+    _text_gaps = []
+    # `author_to_complete: document` treats a hand-off marker as the author's
+    # own checklist, so an unreadable document is UNKNOWN state, not a gating
+    # defect (the existing marker scan below uses the same mode branch); the
+    # readme/off policies still gate it (F091/F03).
+    _atc = author_to_complete_mode_of(ctx)
+    docs = corpus_text_documents(sources, problems=_text_gaps)
+    if _text_gaps:
+        (warns if _atc == "document" or not enforce else errs).append(
+            f"{label}: {len(_text_gaps)} corpus document(s) could not be read, so "
+            f"their hand-off-marker state is UNKNOWN, not clean (e.g. "
+            + "; ".join(f"{g['document']}: {g['error']}" for g in _text_gaps[:5])
+            + ")")
     searchable = []
     for name, rows in docs:
         for r in mod.placeholder_ledger([x[0] for x in rows]):
@@ -9740,7 +9824,6 @@ def placeholder_residual_report(ctx: Ctx, sb: Path, sources: list, label: str,
         # report no error, so the stage passed with its marker state unknown.
         scan_error = f"{type(e).__name__}: {e}"
         all_markers = {}
-    _atc = author_to_complete_mode_of(ctx)
     unparsed_markers = list(all_markers.get("unparsed") or [])
     # A PDF/PPT is an accepted submission RENDERING the pipeline does not edit:
     # it is reported as unparsed, but it must not fail a normal package that
@@ -9802,47 +9885,6 @@ def placeholder_residual_report(ctx: Ctx, sb: Path, sources: list, label: str,
                      f"evidence in the sandbox -- run with `setup --placeholder-lookup online` "
                      f"so the pipeline can answer them")
     return report
-def number_provenance_report(sb: Path, sources: list) -> dict:
-    """Numbers in the abstract/legends that no shipped table proves (advisory)."""
-    mod = _format_module()
-    if mod is None:
-        return {}
-    proved = {}
-    for rel in ("work/NUMBERS_LEDGER.md", f"{GUIDED_REVIEW_DIR}/work/NUMBERS_LEDGER.md"):
-        for row in parse_markdown_table(sb / rel):
-            if str(row.get("source") or "").strip():
-                proved[str(row.get("number") or "").strip()] = str(row.get("source"))
-    unsourced = []
-    for name, rows in corpus_text_documents(sources):
-        # A COVER LETTER is not the abstract/legend surface this report is about.
-        # `section_kinds` types every letter body paragraph as "front", so the
-        # letter was counted here (134 "unsourced" numbers on the neohet package,
-        # the first example a letter sentence). A number the letter quotes is
-        # the letter's to justify, not the manuscript's ledger.
-        if mod.is_cover_letter_doc(Path(name).name):
-            continue
-        paras = [r[0] for r in rows]
-        kinds = mod.section_kinds(paras, [r[2] for r in rows])
-        for i, text in enumerate(paras):
-            # "front" is the author/title line and supplementary .tex source,
-            # not abstract/legend prose: counting it produced 760 of 765
-            # "unsourced" numbers (mostly ORCID fragments) on a real package.
-            if kinds[i] not in ("abstract", "legend"):
-                continue
-            # An ORCID is an identifier, never a result to prove; its digit
-            # groups were split into 0000/0002/9684/5643.
-            if re.search(r"\b\d{4}-\d{4}-\d{4}-\d{3}[\dX]\b", text):
-                continue
-            for m in mod.NUMBER_RE.finditer(text):
-                num = m.group(0)
-                if num.replace(",", "") in ("0", "1", "2", "3"):
-                    continue
-                if num in proved:
-                    continue
-                unsourced.append({"document": name, "number": num,
-                                  "sentence": re.sub(r"\s+", " ", text)[:110]})
-    return {"unsourced": len(unsourced), "proved": len(proved),
-            "examples": unsourced[:8]}
 AUDIT_ID_RE = re.compile(r"^AU-\d+$")
 
 # =====================================================================

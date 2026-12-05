@@ -877,12 +877,23 @@ def judge_conflicts_markdown(data: dict) -> str:
         lines.append("")
         lines.append(F"- [ ] **Manual check required**: {c.get('manual_check')}")
         lines.append(F"- Comparison: `{c.get('member')}` vs `{c.get('opponent')}`")
-        lines.append("- Judges: " + ", ".join(F"`{j}`" for j in (c.get("judges") or [])))
+        # A string `judges` is one judge, not one character per judge; a
+        # malformed scalar is rendered once (F020).
+        _judges = c.get("judges")
+        if isinstance(_judges, str):
+            _judges = [_judges]
+        elif not isinstance(_judges, list):
+            _judges = []
+        lines.append("- Judges: " + ", ".join(F"`{j}`" for j in _judges))
         lines.append(F"- Conflict: {c.get('summary')}")
         evidence = c.get("evidence") or []
-        if evidence:
+        if isinstance(evidence, list) and evidence:
             lines.append("- Evidence:")
             for e in evidence:
+                # A malformed evidence member is any JSON value; `.get` on a
+                # string aborted the cache-hit re-render (F019).
+                if not isinstance(e, dict):
+                    continue
                 who = F"`{e.get('judge_run')}` " if e.get("judge_run") else ""
                 lines.append(F"    - {who}[{e.get('side')}]: {e.get('text')}")
         lines.append("")

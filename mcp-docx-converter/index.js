@@ -1,12 +1,13 @@
 // ~/mcp-docx-converter/index.js
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { accessSync, constants, existsSync, lstatSync, mkdtempSync, rmSync, unlinkSync } from 'node:fs';
+import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync,
+         mkdtempSync, rmSync, unlinkSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as z from 'zod/v4';
-import { allowedRoots, containedSpawnPath, containsPath, realOrResolved,
-         strayRemovalAllowed,
+import { allowedRoots, containedSpawnPath, containsPath, installContainedFile,
+         realOrResolved, strayRemovalAllowed,
          stageContainedInput } from './containment.mjs';
 import { pdfKey } from './in-flight.mjs';
 
@@ -128,7 +129,9 @@ serveStdio(() => {
       // NON-containment branch too, so the Windows-pid fallback file has a
       // destination (F73).
       let finalPdf = abs.replace(/\.docx$/i, '.pdf');
+      let stagedPdf = '';
       let stagingDir = '';
+      let stagingRoot = '';
       if (ALLOWED_ROOTS.length) {
         try {
           const real = containedSpawnPath(abs, ALLOWED_ROOTS);
@@ -156,8 +159,17 @@ serveStdio(() => {
           // the validated PDF's directory: Word writes the PDF there, so that
           // path mapping is known to work (os.tmpdir() is not necessarily
           // shared with Windows on WSL).
-          stagingDir = mkdtempSync(path.join(path.dirname(finalPdf),
-                                             '.docx-mcp-convert-'));
+          stagingRoot = mkdtempSync(path.join(path.dirname(finalPdf),
+                                               '.docx-mcp-convert-'));
+          // The child never receives the caller's PDF path: it writes a private
+          // file inside the stage, and installContainedFile() copies the bytes
+          // to the validated destination through an fd-bound write (F028). The
+          // private root is read-only so the stage cannot be renamed away and
+          // replaced by an outside symlink under the output path.
+          stagingDir = path.join(stagingRoot, 'out');
+          mkdirSync(stagingDir, { mode: 0o700 });
+          chmodSync(stagingRoot, 0o500);
+          stagedPdf = path.join(stagingDir, 'output.pdf');
           // mkdtemp followed the path string: a directory component swapped
           // after containedSpawnPath() would create the private stage (and the
           // copied manuscript) outside the roots. Verify where it really is
@@ -169,14 +181,20 @@ serveStdio(() => {
           spawnPath = stageContainedInput(real, ALLOWED_ROOTS, stagingDir,
                                           'input.docx');
         } catch (error) {
-          if (stagingDir) rmSync(stagingDir, { recursive: true, force: true });
+          if (stagingRoot) { try { chmodSync(stagingRoot, 0o700); } catch { /* gone */ } }
+          if (stagingRoot) rmSync(stagingRoot, { recursive: true, force: true });
           return {
             content: [{ type: 'text', text: `refused: ${error.message}` }],
             isError: true,
           };
         }
         if (!existsSync(spawnPath)) {
-          rmSync(stagingDir, { recursive: true, force: true });
+          // Mirror the compare server's refusal: `stagingDir` is inside the
+          // 0500 `stagingRoot`, so removing only the inner directory leaves
+          // the private stage behind (the outer finally does not run on this
+          // early return). Restore write permission and remove the whole root.
+          if (stagingRoot) { try { chmodSync(stagingRoot, 0o700); } catch { /* gone */ } }
+          if (stagingRoot) rmSync(stagingRoot, { recursive: true, force: true });
           return {
             content: [{ type: 'text', text: `refused: docxPath must be an existing absolute `
                                             + `.docx file: ${spawnPath}` }],
@@ -194,13 +212,14 @@ serveStdio(() => {
       // cap used to cut a long conversion short while its own comment still
       // described a 300 s caller that no longer exists (F043/F15). 870 s leaves
       // the caller 30 s to receive the server's own timeout report.
-      const windowsPidFile = windowsPidPath(finalPdf);
-      const tempRecordFile = tempRecordPath(finalPdf);
+      const childPdf = stagedPdf || finalPdf;
+      const windowsPidFile = windowsPidPath(childPdf);
+      const tempRecordFile = tempRecordPath(childPdf);
       const run = () => runFile(CONVERTER,
-                                  finalPdf ? [spawnPath, finalPdf] : [spawnPath],
+                                  childPdf ? [spawnPath, childPdf] : [spawnPath],
                                   { timeout: 870_000, maxBuffer: 4 * 1024 * 1024,
                                     windowsPidFile, tempRecordFile,
-                                    tempOutputPath: finalPdf });
+                                    tempOutputPath: childPdf });
       const previous = inFlight.get(key) ?? Promise.resolve();
       const next = previous.catch(() => {}).then(run);
       inFlight.set(key, next);
@@ -208,11 +227,23 @@ serveStdio(() => {
       try {
         // 调用 docx2pdf.sh 脚本；脚本内部会处理路径转换和 PowerShell 调用。
         const { stdout, stderr } = await next;
-        // The child wrote the derived PDF at a path validated before it ran; a
-        // writer inside the allowed root can swap a directory component in
-        // between and redirect the write outside DOCX_MCP_ALLOWED_ROOTS. Check
-        // where the PDF really landed, remove a stray file, and refuse instead
-        // of reporting a contained success (F046).
+        // The child wrote into the private stage, not the caller's path. Install
+        // those bytes through an fd-bound destination write so a swapped output
+        // parent cannot redirect the child outside the roots (F028).
+        if (ALLOWED_ROOTS.length && stagedPdf) {
+          try {
+            installContainedFile(stagedPdf, finalPdf, ALLOWED_ROOTS);
+          } catch (error) {
+            return {
+              content: [{ type: 'text', text: `refused: the PDF could not be installed `
+                                              + `inside DOCX_MCP_ALLOWED_ROOTS: `
+                                              + `${error.message}` }],
+              isError: true,
+            };
+          }
+        }
+        // Check where the PDF really landed, remove a stray file, and refuse
+        // instead of reporting a contained success (F046).
         if (ALLOWED_ROOTS.length && finalPdf && existsSync(finalPdf)
             && !containsPath(finalPdf, ALLOWED_ROOTS)) {
           // Never delete the RESOLVED target of an outside-root symlink: that
@@ -268,7 +299,8 @@ serveStdio(() => {
         if (tempRecordFile) {
           try { rmSync(tempRecordFile, { force: true }); } catch { /* gone */ }
         }
-        if (stagingDir) rmSync(stagingDir, { recursive: true, force: true });
+        if (stagingRoot) { try { chmodSync(stagingRoot, 0o700); } catch { /* gone */ } }
+        if (stagingRoot) rmSync(stagingRoot, { recursive: true, force: true });
         if (inFlight.get(key) === next) inFlight.delete(key);
       }
     }

@@ -74,9 +74,9 @@
   (artwork-versus-legend consistency, a headline statistic against the correction
   the paper states, availability-locator finality, figure-source-data coverage,
   disclosure/provenance completeness) and M36 (the Zotero live-field refresh
-  parity check) are required coverage rows with their own artifacts, defined in
+  parity check) are required coverage rows defined in
   `paper-review/references/sweeps.md` and enforced by the pipeline's review
-  contract.
+  contract; M36 also carries its own `**Artifact.**` specification.
 - **New rule families.** `FMT-R1`–`R5` (reference-entry shape), `FMT-O1`
   (display-item first-mention order; profile-gated by `numbering: "citation"`),
   `FMT-X2` (front-matter glue), `FMT-L1` (profile-declared leftover phrases),

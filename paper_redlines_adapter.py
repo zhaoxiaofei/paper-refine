@@ -336,8 +336,9 @@ def main(argv):
     # 3) a CLI entry point inside the module.
     entry = getattr(redlines, "main", None)
     if callable(entry):
+        ret = None
         try:
-            entry(["redlines", base, revised, stage])   # argv[0] for argparse-shaped mains
+            ret = entry(["redlines", base, revised, stage])   # argv[0] for argparse-shaped mains
         except SystemExit as exc:
             # A backend that exits NON-ZERO is a failed probe, whatever it left
             # behind: `wrote()` only asks whether a non-empty OUT exists, so a
@@ -351,6 +352,12 @@ def main(argv):
                 drop_partial(stage, "redlines.main")
         except Exception as exc:                               # noqa: BLE001
             print("redlines.main failed: %s" % exc, file=sys.stderr)
+            drop_partial(stage, "redlines.main")
+        # A PLAIN RETURN is the other failure spelling: a shim that writes a
+        # partial file and `return 1`s was accepted because only SystemExit was
+        # inspected (F084). Only 0/None plus a valid DOCX may commit.
+        if ret not in (0, None):
+            print("redlines.main returned %s" % (ret,), file=sys.stderr)
             drop_partial(stage, "redlines.main")
         if wrote(stage):
             print("python-redlines:main")

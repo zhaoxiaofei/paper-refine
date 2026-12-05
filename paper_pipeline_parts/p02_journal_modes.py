@@ -441,7 +441,15 @@ def journal_feedback_paths(ctx: Ctx) -> list:
             # same-named file outside the root (and broke reproducibility); a
             # missing path now reaches the caller's "does not exist" error.
             p = ctx.root / p
-        out.append(p)
+        # AGENTS.md rule 11: a root reads only files it carries. A hand-edited
+        # `../` or absolute value must not escape the root (F021).
+        resolved = p.resolve()
+        if not is_within(resolved, ctx.root.resolve()):
+            die(f"journal_feedback entry {s!r} resolves outside the pipeline root "
+                f"({resolved}); the root may read only the files it carries.\n"
+                f"       Copy the letter under the root (setup --journal-feedback does "
+                f"this) and record a root-relative path instead.")
+        out.append(resolved)
     return out
 
 
@@ -2539,7 +2547,8 @@ def zotero_mode_of(ctx) -> str:
             or "").strip().lower()
     if v and v not in ZOTERO_MODES:
         die(f"pipeline_config.json records zotero {v!r}, which is not one of "
-            f"{', '.join(ZOTERO_MODES)}. Fix it with `set-zotero <mode>`.")
+            f"{', '.join(ZOTERO_MODES)}. Fix it in pipeline_config.json "
+            f"(or re-run `setup --zotero <mode>`).")
     return v or DEFAULT_ZOTERO_MODE
 
 
@@ -2978,8 +2987,8 @@ def placeholder_lookup_of(ctx) -> str:
             or "").strip().lower()
     if v and v not in PLACEHOLDER_LOOKUP_MODES:
         die(f"pipeline_config.json records placeholder_lookup {v!r}, which is not one of "
-            f"{', '.join(PLACEHOLDER_LOOKUP_MODES)}. Fix it with "
-            f"`set-placeholder-lookup <mode>`.")
+            f"{', '.join(PLACEHOLDER_LOOKUP_MODES)}. Fix it in pipeline_config.json "
+            f"(or re-run `setup --placeholder-lookup <mode>`).")
     return v or DEFAULT_PLACEHOLDER_LOOKUP
 
 

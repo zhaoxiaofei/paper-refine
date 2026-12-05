@@ -257,7 +257,16 @@ def _run_audit_note_cell(rec: dict) -> str:
         return ""
     post = rec.get("postcheck")
     warnings = post.get("warnings", []) if isinstance(post, dict) else []
-    return (rec.get("last_error") or "; ".join(warnings))[:60]
+    # A damaged record can carry a non-string `last_error` or non-string
+    # warning members; slicing/joining them aborted the report (F014).
+    last_error = rec.get("last_error")
+    if last_error:
+        last_error = str(last_error)
+    else:
+        last_error = ""
+    if not isinstance(warnings, list):
+        warnings = []
+    return (last_error or "; ".join(str(w) for w in warnings))[:60]
 
 
 def _run_audit_postcheck_cell(rec: dict) -> str:
@@ -273,3 +282,617 @@ def _run_audit_postcheck_cell(rec: dict) -> str:
     return "ok" if post.get("ok") else "ERR"
 
 
+def _contract_rel_for(kind: str, sb: Path, rel: str) -> str:
+    """The contract spelling of a structured-output path (F103)."""
+    if (kind == "revision_repair"
+            and str(rel).startswith(REPAIR_POST_DIR + "/")
+            and (sb / REPAIR_POST_DIR).is_dir()
+            and not (sb / REVISED_DIR).is_dir()):
+        return REVISED_DIR + str(rel)[len(REPAIR_POST_DIR):]
+    return rel
+
+
+def _restore_empty_evidence_area(area: Path, message: str) -> str:
+    """Restore an EMPTY evidence area's directory entry and return the note (F104)."""
+    _squat = area.is_symlink() or area.exists()
+    if _squat:
+        with contextlib.suppress(OSError):
+            area.unlink()
+    try:
+        area.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return message.format(state=("a file was removed" if _squat else "it was missing"))
+
+
+def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
+                            final_clean: dict) -> str:
+    """The SIBLING status document that always accompanies final-clean-version_<root>/.
+
+    The verdict, the blockers, the champion identity and the package digests --
+    written next to the directory, never inside it (anything inside would become
+    manuscript content in the next run).
+    """
+    cert = certification or {}
+    fc = final_clean or {}
+    verdict = certification_label(cert)
+    pin = final.get("pin") or {}
+    stored = final.get("stored") or {}
+    _pub = final_clean_dirname(ctx.root)
+    L = [f"# {_pub} — status", ""]
+    L.append(f"Generated: {utcnow()}  |  pipeline root: `{ctx.root}`  |  "
+             f"orchestrator v{VERSION}")
+    L.append("")
+    L.append(f"**Certification: {verdict}.**")
+    L.append("")
+    L.append(f"- champion: `{stored.get('champion')}` (round {stored.get('round')}); "
+             f"pin `{pin.get('id') or stored.get('pin_id')}`, digest "
+             f"`{str(pin.get('digest'))[:12]}`")
+    # THE LENGTH STATUS (2026-10-16). `decision.json` has carried the M19
+    # `length_note` all along -- including "OVER-VENUE-LIMIT (inside the
+    # pipeline's margin)" -- and the SIBLING README, the one document the author
+    # actually reads beside the package, did not: the 2026-10-15b CNB package
+    # went out with a 3,726-word main text against Nature Biotechnology's own
+    # 3,000-word limit and a title page declaring 3,745, and no delivered line
+    # said so. The margin is the pipeline's own relaxation, so a submission that
+    # uses it MUST be visible where the package is handed over.
+    _lens = (fc or {}).get("lengths") or final.get("lengths") or {}
+    _note = (length_note(_lens) if _lens
+             else str(final.get("length_note") or "").strip())
+    if _note:
+        L.append(f"- length status (M19): {_note}")
+    # A legacy decision.json can carry a bare string here; iterating it wrote
+    # one bullet per CHARACTER (F090). decision_report normalizes the same way.
+    _blockers = cert.get("blockers")
+    if isinstance(_blockers, str):
+        _blockers = [_blockers]
+    _notes = cert.get("notes")
+    if isinstance(_notes, str):
+        _notes = [_notes]
+    if _blockers:
+        L.append("- blockers (why the decision is not certified):")
+        L.extend(f"  - {b}" for b in _blockers)
+    if _notes:
+        L.append("- notes:")
+        L.extend(f"  - {n}" for n in _notes)
+    L.append(f"- this decision's exit code: {cert.get('exit_code')}")
+    if fc.get("skipped"):
+        L.append(f"- `{_pub}/`: NOT (re)built by this decision -- {fc['skipped']}")
+    else:
+        L.append(f"- `{_pub}/`: {fc.get('action', 'published')}; "
+                 f"{fc.get('files', '?')} file(s), digest `{str(fc.get('digest'))[:12]}`"
+                 + f", {fc.get('raw_data_untouched', 0)} raw-data file(s) untouched")
+        _zip = fc.get("zip") or {}
+        if _zip.get("ok") and _zip.get("path"):
+            L.append(f"- the same package is compressed at `{_zip['path']}` "
+                     f"({_zip.get('files', '?')} file(s), {_zip.get('bytes', '?')} bytes); "
+                     f"the directory is kept in place.")
+        elif _zip.get("path") and not _zip.get("ok"):
+            L.append(f"- NO package archive was written ({_zip.get('error') or 'unknown error'})"
+                     f"; the directory is kept in place.")
+    hygiene = fc.get("hygiene") or {}
+    stripped = hygiene.get("stripped_bookkeeping") or []
+    if stripped:
+        L.append(f"- the pipeline's own by-product(s) were NOT published (stripped by name): "
+                 + ", ".join(f"`{n}`" for n in stripped[:8])
+                 + (" …" if len(stripped) > 8 else ""))
+    word_owner = hygiene.get("removed_word_owner_files") or []
+    if word_owner:
+        L.append(f"- {len(word_owner)} Word owner (lock) file(s) were NOT published (a Word "
+                 f"by-product -- it holds the opening user's name and is not a document): "
+                 + ", ".join(f"`{n}`" for n in word_owner[:8])
+                 + (" …" if len(word_owner) > 8 else ""))
+    present_owner = [
+        rel for rel in (hygiene.get("present_non_shippable") or [])
+        if is_word_owner_name(Path(rel).name)
+    ]
+    if present_owner:
+        L.append(f"- {len(present_owner)} Word owner (lock) file(s) remain in the judged bytes "
+                 f"and cannot be removed without breaking the champion identity; the journal "
+                 f"submission assembly excludes them: "
+                 + ", ".join(f"`{n}`" for n in present_owner[:8]))
+    junk = hygiene.get("removed_platform_junk") or []
+    if junk:
+        L.append(f"- {len(junk)} operating-system by-product file(s) were NOT published (a "
+                 f"download/desktop stub such as `<name>:Zone.Identifier` or `.DS_Store`: no "
+                 f"content, and a name that reads like a file the submission does not "
+                 f"contain): " + ", ".join(f"`{n}`" for n in junk[:8])
+                 + (" …" if len(junk) > 8 else ""))
+    bytecode = hygiene.get("removed_bytecode_cache") or []
+    if bytecode:
+        L.append(f"- {len(bytecode)} Python bytecode cache file(s) (`*.pyc`) were NOT published "
+                 f"(a side effect of RUNNING a helper script -- never a deliverable): "
+                 + ", ".join(f"`{n}`" for n in bytecode[:8])
+                 + (" …" if len(bytecode) > 8 else ""))
+    dangling = hygiene.get("non_submitted_references") or []
+    # A coverage gap is NOT a dangling reference: the file could not be read, so
+    # the PKG-2 scan never ran on it. Printing it under "the author must repair
+    # these" with a `None` reference reported a defect nobody found (F247).
+    _pkg2_gap = [r for r in dangling if r.get("coverage_gap") or r.get("gap")]
+    _measured = [r for r in dangling
+                 if not (r.get("coverage_gap") or r.get("gap"))]
+    _pkg2 = [r for r in _measured if str(r.get("rule") or "PKG-2") != "PKG-3"]
+    _pkg3 = [r for r in _measured if str(r.get("rule") or "") == "PKG-3"]
+    if _pkg2_gap:
+        L.append(f"- {len(_pkg2_gap)} document(s) could NOT be scanned for dangling "
+                 f"references (coverage gap, advisory -- PKG-2 was not evaluated on them):")
+        for _row in _pkg2_gap[:8]:
+            L.append(f"  - `{_row.get('file')}`: {_row.get('detail')}")
+    if _pkg2:
+        _pub_rule = "publication preserves the scored digest"
+        L.append(f"- **{len(_pkg2)} dangling reference(s) (PKG-2) remain in the judged "
+                 f"bytes** -- {_pub_rule}, so the author must repair these before upload:")
+        for _row in _pkg2[:12]:
+            L.append(f"  - `{_row.get('file')}` line {_row.get('line')}: "
+                     f"`{_row.get('reference')}` -- {_row.get('detail')}")
+    if _pkg3:
+        L.append(f"- {len(_pkg3)} name(s) the package carries nowhere (PKG-3, advisory): "
+                 f"confirm the locator or drop the pointer -- this is not a must-repair "
+                 f"PKG-2 row:")
+        for _row in _pkg3[:12]:
+            L.append(f"  - `{_row.get('file')}` line {_row.get('line')}: "
+                     f"`{_row.get('reference')}` -- {_row.get('detail')}")
+    held_readmes = hygiene.get("held_internal_readme_notes") or []
+    if held_readmes:
+        L.append(f"- {len(held_readmes)} `README*.md`/`README*.txt` file(s) carrying a revision "
+                 f"session's own working notes were NOT published (held outside the package at "
+                 f"`reports/{README_NOTE_HOLD_DIRNAME}/`; the author's documentation is carried "
+                 f"by the corpus, but a note that narrates how the package was produced may "
+                 f"not ship): " + ", ".join(f"`{r.get('file')}`" for r in held_readmes[:6])
+                 + (" …" if len(held_readmes) > 6 else ""))
+        for r in held_readmes[:3]:
+            _row = (r.get("rows") or [{}])[0]
+            L.append(f"  - `{r.get('file')}` line {_row.get('line')}: "
+                     f"{str(_row.get('evidence'))[:160]}")
+    decl = hygiene.get("submission_declaration") or {}
+    if decl.get("policy") == "filename-prefix":
+        L.append(f"- the SUBMITTED SET is the filename-prefix set: file names starting "
+                 f"with `{decl.get('prefix') or SUBMISSION_FILE_PREFIX}` "
+                 f"({decl.get('submitted_count', len(decl.get('files') or []))} file(s); every "
+                 f"submission-surface check above was made against that set -- the other "
+                 f"{len(decl.get('carried_not_submitted') or [])} carried file(s) are not part "
+                 f"of the submission)")
+    elif decl.get("declared"):
+        L.append(f"- the SUBMITTED SET comes from the package's own `{decl.get('readme')}`: "
+                 + " / ".join(f"`{p}`" for p in decl.get("patterns") or [])
+                 + f" ({decl.get('submitted_count', len(decl.get('files') or []))} file(s); every "
+                   f"submission-surface check above was made against that set -- the other "
+                   f"{len(decl.get('carried_not_submitted') or [])} carried file(s) are not part "
+                   f"of the submission)")
+    elif decl.get("ignored_reason"):
+        L.append(f"- the submission-set declaration was IGNORED "
+                 f"({decl['ignored_reason']}); the submission-surface checks used the pipeline's "
+                 f"own model (the corpus minus the evidence areas, `code/` and the author's "
+                 f"READMEs)")
+    internal = hygiene.get("internal_artifacts") or []
+    # A too-large file's PKG-1 row is a coverage gap, not a finding: printing it
+    # under "must remove or rewrite" accused the package of material nobody read
+    # (F11). The gap is reported in its own paragraph.
+    _internal_gaps = [r for r in internal if r.get("gap") or r.get("coverage_gap")]
+    internal = [r for r in internal if not (r.get("gap") or r.get("coverage_gap"))]
+    if _internal_gaps:
+        L.append("")
+        L.append(f"**{len(_internal_gaps)} file(s) could NOT be scanned for internal "
+                 f"material (PKG-1 coverage gap) -- whether they carry the pipeline's own "
+                 f"ledger/report text is UNKNOWN; inspect them by hand:**")
+        for r in _internal_gaps[:12]:
+            L.append(f"  - `{r.get('file')}`: {str(r.get('detail'))[:240]}")
+    if internal:
+        L.append("")
+        L.append(f"**{len(internal)} internal-artifact finding(s) in the published package "
+                 f"(PKG-1) -- the author must remove or rewrite these before submitting:**")
+        for r in internal[:12]:
+            L.append(f"  - `{r.get('file')}` line {r.get('line')}: {r.get('detail')}")
+        if len(internal) > 12:
+            L.append(f"  - … and {len(internal) - 12} more (see reports/decision.json)")
+    ref_strip = hygiene.get("removed_dangling_references") or {}
+    if ref_strip.get("removed"):
+        L.append("")
+        _strip_artifact = str(ref_strip.get("artifact") or "").strip()
+        L.append(f"Dangling references: {ref_strip['removed']} sentence(s) that pointed at "
+                 f"content this submission does not carry (the analysis code, the raw data, "
+                 f"the review feedback, a README) were REMOVED from the to-be-submitted "
+                 f"document(s) -- a submitted file may not refer to what it does not ship. "
+                 f"The removal ran in the stage that wrote the champion, BEFORE it was pinned: "
+                 f"the published bytes already carry the repair (publication itself preserves "
+                 f"the judged bytes). The removed sentences are recorded verbatim in "
+                 f"`reports/decision.json` (`final_clean.hygiene.removed_dangling_references`)"
+                 + (f" and in `{_strip_artifact}`" if _strip_artifact else "") + ":")
+        for f in (ref_strip.get("files") or [])[:12]:
+            for s in (f.get("removed") or [])[:4]:
+                L.append(f"  - `{f.get('file')}`: {str(s)[:200]}")
+    if ref_strip.get("removed_links"):
+        L.append("")
+        L.append(f"Local-path links: {ref_strip['removed_links']} attached-template link(s) "
+                 f"pointing at a path on somebody's own machine (the venue's Word template "
+                 f"carries one into every restyled package) were REMOVED from the package "
+                 f"part(s) that named them:")
+        for f in (ref_strip.get("files") or [])[:12]:
+            for s in (f.get("removed_links") or [])[:4]:
+                L.append(f"  - `{f.get('file')}`: {str(s)[:200]}")
+    if ref_strip.get("remaining"):
+        L.append("")
+        L.append(f"**{len(ref_strip['remaining'])} dangling reference(s) could NOT be removed "
+                 f"mechanically (PKG-2) -- a structural file or a sentence carrying a live "
+                 f"citation field; the author must repair them:**")
+        for r in ref_strip["remaining"][:12]:
+            L.append(f"  - `{r.get('file')}` line {r.get('line')}: `{r.get('reference')}`")
+    # REV-1/REV-2: the champion's OWN open items (2026-10-15). This block is the
+    # reason the readme exists: a CERTIFIED verdict answers "did the process
+    # hold?", never "is anything left for the author". Without it the readme said
+    # "submission-ready" while the revision had handed the author 7-9 items --
+    # and the only pointer to them was a path inside the run's sandbox.
+    oi = (fc.get("open_items") or {})
+    oi_items = list(oi.get("items") or [])
+    oi_dropped = list(oi.get("discarded") or [])
+    if oi_items or oi_dropped or (oi.get("manual_steps") and oi.get("manual_steps_items")):
+        L.append("")
+        L.append(f"**Open item(s) the champion's own revision handed to the author "
+                 f"({len(oi_items)} unresolved"
+                 + (f", {len(oi_dropped)} discarded without the auditor's support"
+                    if oi_dropped else "")
+                 + ") -- the pipeline cannot fix these offline. They are readiness findings: "
+                   "under `decide --require-ready` they are certification blockers, and "
+                   "without that gate they are reported outside the process verdict:**")
+        if oi.get("run"):
+            L.append(f"  - source: the champion's producing run `{oi['run']}` "
+                     f"({oi.get('kind') or 'stage'}); its hand-off list is copied beside this "
+                     f"file as `{FINAL_CLEAN_STEPS_NAME}`")
+        for it in oi_items[:14]:
+            L.append(f"  - `{it.get('id')}` [{it.get('status')}] "
+                     f"{it.get('check') or ''} {it.get('severity') or ''}".rstrip()
+                     + (f" -- {str(it.get('location'))[:160]}" if it.get("location") else ""))
+        if len(oi_items) > 14:
+            L.append(f"  - … and {len(oi_items) - 14} more (see `readiness.open_items` in "
+                     f"`reports/decision.json` and `{FINAL_CLEAN_STEPS_NAME}`)")
+        for it in oi_dropped[:6]:
+            L.append(f"  - `{it.get('id')}` [DISCARDED by the reviser, auditor verdict "
+                     f"`{it.get('audit_verdict') or 'none'}`] "
+                     + (f"-- {str(it.get('location'))[:160]}" if it.get("location") else ""))
+    _all_pdfs = hygiene.get("pdf_artifacts") or []
+    # A coverage gap (the inspector failed) is not an artifact finding: it says
+    # FMT-PDF1..3 were NOT evaluated, and printing it under "an unreadable
+    # export" accused the package of a defect nobody measured (F163).
+    pdfs = [r for r in _all_pdfs if not (r.get("gap") or r.get("advisory"))]
+    pdf_gaps = [r for r in _all_pdfs if r.get("gap") or r.get("advisory")]
+    prov = hygiene.get("display_provenance") or []
+    if prov:
+        L.append("")
+        L.append(f"**{len(prov)} display-item provenance contradiction(s) (PKG-5) -- two shipped "
+                 f"surfaces attribute the same item to different tools; the author must say which "
+                 f"side is right:**")
+        for r in prov[:12]:
+            L.append(f"  - `{r.get('file')}` [{r.get('rule')}] {r.get('item')}: "
+                     f"{str(r.get('detail'))[:300]}")
+    contr = hygiene.get("contradictions") or []
+    if contr:
+        L.append("")
+        L.append(f"**{len(contr)} self-contradiction(s) in the published package (PKG-6/7/8/9) "
+                 f"-- the same submission makes two statements that cannot both hold; the "
+                 f"author must decide which is true:**")
+        for r in contr[:12]:
+            L.append(f"  - `{r.get('file')}` [{r.get('rule')}]: {str(r.get('evidence'))[:220]}")
+    if pdfs:
+        L.append("")
+        L.append(f"**{len(pdfs)} PDF artifact finding(s) in the published package "
+                 f"(FMT-PDF*) -- a form that renders blank or an unreadable export:**")
+        for r in pdfs[:12]:
+            L.append(f"  - `{r.get('document')}` [{r.get('rule')}]: {r.get('detail')}")
+        if len(pdfs) > 12:
+            L.append(f"  - … and {len(pdfs) - 12} more (see reports/decision.json)")
+    if pdf_gaps:
+        L.append("")
+        L.append(f"- {len(pdf_gaps)} PDF(s) could NOT be inspected (coverage gap, advisory -- "
+                 f"FMT-PDF1..3 were not evaluated on them):")
+        for r in pdf_gaps[:8]:
+            L.append(f"  - `{r.get('document')}`: {r.get('detail')}")
+    xfa_exports = hygiene.get("xfa_exports") or []
+    if xfa_exports:
+        L.append("")
+        L.append("Readable rendering(s) of the form answers (generated by the pipeline, so the "
+                 "answers can be reviewed even where the PDF shell shows the Adobe placeholder):")
+        for r in xfa_exports[:8]:
+            L.append(f"  - `{r.get('document')}` -> `{r.get('export')}`")
+    zu = hygiene.get("zotero_unlinked") or {}
+    live_fields = hygiene.get("zotero_live_fields") or []
+    unlinked = zu.get("documents") or []
+    fields_before = sum((zu.get("fields_before") or {}).values()) if isinstance(
+        zu.get("fields_before"), dict) else 0
+    if zu.get("requested") and not live_fields and unlinked:
+        L.append("")
+        L.append(f"Citation fields: refreshed and UNLINKED in the published copy "
+                 f"({len(unlinked)} document(s), {fields_before} field(s) flattened to plain "
+                 f"citation text carrying the verified numbering) — no Word/Zotero conversion "
+                 f"can renumber it. The pinned copies in this run keep the live fields.")
+    elif zu.get("requested") and live_fields:
+        L.append("")
+        L.append(f"**Citation fields: flattening was requested but {len(live_fields)} document(s) "
+                 f"still carry live fields** (the offline refresh refused them; see "
+                 f"`readiness.findings` and the formatter's `zotero_refresh.skip`): "
+                 + ", ".join(f"`{r.get('file')}` ({r.get('fields')})" for r in live_fields[:6]))
+    elif zu and zu.get("requested") is False and fields_before and live_fields:
+        L.append("")
+        L.append(f"Citation fields: refreshed and left LIVE in the published copy "
+                 f"({fields_before} field(s)) — publication preserves the judged bytes, so "
+                 f"unlinking them in the final submission file is the author's own step. To "
+                 f"have the pipeline flatten every candidate BEFORE it is judged, set "
+                 f"`format_policy.unlink_zotero_fields: true` (or the stage-side "
+                 f"`unlink_zotero_fields_at_publish`) and re-run; `decide` cannot flatten a "
+                 f"judged package.")
+    package_findings = cert.get("package_findings") or []
+    _blocking = [f for f in package_findings if not f.get("advisory")]
+    _advisory = [f for f in package_findings if f.get("advisory")]
+    if cert.get("certified") and _blocking:
+        L.append("")
+        L.append(f"**Submission readiness: NOT READY -- {len(_blocking)} package-level "
+                 f"finding(s) above (including every open review item the champion's own "
+                 f"revision handed to the author) must be resolved (or explicitly waived) "
+                 f"before this package "
+                 f"is uploaded.** The pipeline fixed everything it can fix offline (Zotero "
+                 f"numbering/bibliography, reference-entry facts, formatting); the remaining "
+                 f"items are listed here and in `reports/decision.json` "
+                 f"(`readiness.findings`). `decide --require-ready` turns them into blockers.")
+    if _blocking:
+        # The NOT READY sentence above says the items are "listed here"; print
+        # them in EVERY certification state, not only when certified (F241).
+        L.append("")
+        L.append(f"{len(_blocking)} BLOCKING package-level item(s) (the readiness verdict):")
+        for _f in _blocking[:14]:
+            L.append(f"  - `{_f.get('document') or '(package)'}` [{_f.get('rule')}]: "
+                     f"{str(_f.get('detail'))[:260]}")
+        if len(_blocking) > 14:
+            L.append(f"  - … and {len(_blocking) - 14} more (see `readiness.findings`)")
+    elif cert.get("submission_ready") is False:
+        L.append("")
+        L.append("**Submission readiness: see `reports/decision.json` `readiness` block.**")
+    if _advisory:
+        L.append("")
+        L.append(f"{len(_advisory)} ADVISORY item(s) (reported, never gated -- the pipeline "
+                 f"cannot decide them):")
+        for _f in _advisory[:10]:
+            L.append(f"  - `{_f.get('document')}` [{_f.get('rule')}]: "
+                     f"{str(_f.get('detail'))[:220]}")
+        if len(_advisory) > 10:
+            L.append(f"  - … and {len(_advisory) - 10} more")
+    L.append("")
+    if not (final_clean or {}).get("files"):
+        L.append(f"> **`{_pub}/` was NOT published.** "
+                 + (f"The reason: {final_clean.get('skipped')}. " if final_clean and
+                    final_clean.get("skipped") else ""))
+        _stale = str((final_clean or {}).get("stale_dir") or "")
+        if _stale:
+            # The skip branches never touch `dst`, so an OLDER package can still
+            # be on disk. Saying "there is no champion directory" beside it was
+            # false, and the stale bytes are the obvious `setup --source` target
+            # (F039): name it and say it is not this decision's.
+            L.append(f"> A directory from an EARLIER decision is still on disk at "
+                     f"`{_stale}`. It is NOT this decision's output, its bytes were not "
+                     f"verified here, and it must not be used as the next run's "
+                     f"`--source`.")
+        else:
+            L.append("There is no champion directory to start the next run from; the decision "
+                     "and its blockers above are the record of this run.")
+    elif cert.get("certified"):
+        _named = list(cert.get("named_gaps") or [])
+        if cert.get("submission_ready") is False:
+            L.append("This directory is the champion corpus. The panel completed and signed "
+                     "the comparison; the readiness findings above still block upload. "
+                     f"`setup --source {ctx.root / final_clean_dirname(ctx.root)}` starts the "
+                     "next run from these bytes.")
+        elif _named:
+            # A certified decision with an operator-chosen gap is NOT a clean
+            # round (AGENTS.md rule 10): name the gap here, beside the package.
+            L.append(f"This directory is the champion corpus. The decision is certified, "
+                     f"but it carries {len(_named)} named gap(s) -- "
+                     + "; ".join(_named)
+                     + f". `setup --source {ctx.root / final_clean_dirname(ctx.root)}` starts "
+                     f"the next run from it; this round is NOT reported clean.")
+        else:
+            L.append(f"This directory is the certified champion corpus: "
+                     f"`setup --source {ctx.root / final_clean_dirname(ctx.root)}` starts the "
+                     f"next run from it.")
+    else:
+        L.append("> **Do not treat this directory as a certified answer.** It is the champion "
+                 "corpus this decision produced; the blockers above say why the decision was "
+                 "not signed. Inspect it, or start the next run from it only after resolving "
+                 "them.")
+    L.append("")
+    L.append("(This file is a SIBLING of the directory on purpose: the directory must stay a "
+             "byte-clean manuscript corpus, so anything written into it would become manuscript "
+             "content in the next run.)")
+    return "\n".join(L)
+
+
+def _ooxml_word_readability(data: bytes) -> str:
+    """The reason a `.docx`/`.docm` payload is not a readable Word package.
+
+    A readable ZIP is not an OOXML package: an empty zip, a renamed `.xlsx`, or
+    a package missing its content-types/document part used to be rewritten and
+    called sanitized. Returns "" for a readable Word package, else a named
+    reason. Used by the judge-view transform (F127); the lower-level sanitizer
+    still accepts partial parts for the OOXML unit transforms.
+    """
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = set(z.namelist())
+            if "[Content_Types].xml" not in names:
+                return "missing [Content_Types].xml"
+            if "word/document.xml" not in names:
+                return "missing word/document.xml"
+            try:
+                ET.fromstring(z.read("word/document.xml"))
+            except ET.ParseError as e:
+                return f"word/document.xml is not parseable: {e}"
+    except (zipfile.BadZipFile, OSError, KeyError, RuntimeError,
+            NotImplementedError) as e:
+        return f"not a readable OOXML zip ({e})"
+    return ""
+
+
+def corpus_text_documents(sources: list, raw_text: bool = False,
+                          include_bib: bool = False,
+                          problems: list = None) -> list:
+    """[(document name, [(text, is_reference, is_heading)])] for the corpus.
+
+    `problems`, when a list, receives `{document, error}` for every source
+    document that could not be read. A corrupt submitted document used to be
+    dropped silently, making it indistinguishable from a document with no prose
+    (F091).
+
+    DOCX text is read with the full paragraph map (styles drive the reference
+    and heading flags); .tex/.md text goes through the same LaTeX stripping the
+    style rules use. Stage scratch (`work/`) and bookkeeping are skipped, exactly
+    like every other corpus scan.
+
+    `raw_text` hands a TEXT source over as ONE row holding the file's own bytes
+    (decoded), and `include_bib` adds `*.bib` to the suffixes read. The M2
+    reference seed reads that view and every other scan keeps the stripped one:
+    the paragraph reader folds each paragraph onto one line and strips the LaTeX
+    scaffolding, which destroys the `\\bibitem{key}` marker a LaTeX bibliography
+    is found by -- so a `thebibliography` documented ZERO entries on the
+    production path, and a `.bib` file (whose `@type{key,` markers the same
+    reader knows) was never read at all.
+    """
+    mod = _format_module()
+    out = []
+    # The same later-source-override filter `corpus_manifest` applies by
+    # construction (its {path: digest} map) and the DOCX branch of
+    # scan_format_in_sources applies explicitly: without it a path provided by
+    # two sources was read TWICE -- every paragraph of the collided document
+    # fed the placeholder / number-provenance / prose scans under one name, from
+    # stale bytes the corpus builder never ships.
+    overrides = corpus_source_overrides(sources)
+    for i, (src, prefix, excluded) in enumerate(sources):
+        if not src.is_dir() or mod is None:
+            continue
+        for p in _docx_files_under(src):
+            if not p.is_file() or p.name.startswith("~$") or _is_aux_doc(p.name) \
+                    or is_bookkeeping_name(p.name):
+                continue
+            rel = p.relative_to(src).as_posix()
+            if (prefix + rel) in overrides[i]:
+                continue                      # a later source provides this path
+            if excluded and excluded_corpus_component(rel, excluded):
+                continue
+            if is_non_manuscript_rel(rel):
+                # Evidence areas and feedback/response documents are never
+                # submission prose: placeholder and number-provenance scans read
+                # the submission documents only.
+                continue
+            if is_code_rel(prefix + rel):
+                # `code/` is revision content, never manuscript prose (F066).
+                continue
+            if "work" in rel.split("/")[:-1]:
+                continue
+            try:
+                with zipfile.ZipFile(p) as z:
+                    # errors="replace", like every other reader: a legacy byte
+                    # must not throw a UnicodeDecodeError straight past the
+                    # unreadable-package guard and abort the whole scan.
+                    raw = _docx_xml_part(z, "word/document.xml")
+                if raw is None:
+                    if problems is not None:
+                        problems.append({"document": prefix + rel,
+                                         "error": "the DOCX has no word/document.xml"})
+                    continue
+                xml = _decode_text_source(raw, "replace")
+            except (zipfile.BadZipFile, KeyError, OSError, RuntimeError,
+                    NotImplementedError) as e:
+                if problems is not None:
+                    problems.append({"document": prefix + rel,
+                                     "error": f"{type(e).__name__}: {e}"})
+                continue
+            rows = []
+            for _p0, _p1, para in mod.paragraphs(xml):
+                style = mod.elem_val(mod.ppr_of(para), "pStyle")
+                rows.append((mod.text_of(para), style == "Bibliography",
+                             _style_id_is_heading(style)))
+            out.append((prefix + rel, rows))
+        suffixes = (".tex", ".ltx", ".md", ".markdown", ".txt") \
+            + ((".bib",) if include_bib else ())
+        for p in _files_under_ci(src, suffixes):
+            if _is_aux_doc(p.name) or is_bookkeeping_name(p.name):
+                continue
+            if (prefix + p.relative_to(src).as_posix()) in overrides[i]:
+                continue                      # a later source provides this path
+            rel = p.relative_to(src).as_posix()
+            if excluded and excluded_corpus_component(rel, excluded):
+                continue
+            if is_non_manuscript_rel(rel):
+                continue        # evidence area, not submission prose (see above)
+            if is_code_rel(prefix + rel):
+                # `code/` is revision content, never manuscript prose: the
+                # `.txt`/`.md` branch used to omit the guard the DOCX branch
+                # above already applies, so a code-source note entered the
+                # number/term/outline/placeholder ledgers as submission prose
+                # (F108).
+                continue
+            if "work" in rel.split("/")[:-1]:
+                continue
+            if raw_text:
+                raw = read_text_bounded(p)
+                if raw is None:
+                    if problems is not None:
+                        problems.append({"document": prefix + rel,
+                                         "error": "the text source is unreadable or "
+                                                  "over the package-text budget"})
+                    continue
+                out.append((prefix + rel, [(raw, False, False)]))
+                continue
+            # Read once so an unreadable/oversized source is a NAMED gap, not
+            # an empty paragraph list that looks like clean prose (F091).
+            raw = read_text_bounded(p)
+            if raw is None:
+                if problems is not None:
+                    problems.append({"document": prefix + rel,
+                                     "error": "the text source is unreadable or over "
+                                              "the package-text budget"})
+                continue
+            paras = text_source_paragraphs(p, raw=raw)
+            out.append((prefix + rel, [(t, False, False) for t in paras]))
+    return out
+
+
+def number_provenance_report(sb: Path, sources: list) -> dict:
+    """Numbers in the abstract/legends that no shipped table proves (advisory)."""
+    mod = _format_module()
+    if mod is None:
+        return {}
+    proved = {}
+    for rel in ("work/NUMBERS_LEDGER.md", f"{GUIDED_REVIEW_DIR}/work/NUMBERS_LEDGER.md"):
+        for row in parse_markdown_table(sb / rel):
+            if str(row.get("source") or "").strip():
+                proved[str(row.get("number") or "").strip()] = str(row.get("source"))
+    unsourced = []
+    _text_gaps = []
+    for name, rows in corpus_text_documents(sources, problems=_text_gaps):
+        # A COVER LETTER is not the abstract/legend surface this report is about.
+        # `section_kinds` types every letter body paragraph as "front", so the
+        # letter was counted here (134 "unsourced" numbers on the neohet package,
+        # the first example a letter sentence). A number the letter quotes is
+        # the letter's to justify, not the manuscript's ledger.
+        if mod.is_cover_letter_doc(Path(name).name):
+            continue
+        paras = [r[0] for r in rows]
+        kinds = mod.section_kinds(paras, [r[2] for r in rows])
+        for i, text in enumerate(paras):
+            # "front" is the author/title line and supplementary .tex source,
+            # not abstract/legend prose: counting it produced 760 of 765
+            # "unsourced" numbers (mostly ORCID fragments) on a real package.
+            if kinds[i] not in ("abstract", "legend"):
+                continue
+            # An ORCID is an identifier, never a result to prove; its digit
+            # groups were split into 0000/0002/9684/5643.
+            if re.search(r"\b\d{4}-\d{4}-\d{4}-\d{3}[\dX]\b", text):
+                continue
+            for m in mod.NUMBER_RE.finditer(text):
+                num = m.group(0)
+                if num.replace(",", "") in ("0", "1", "2", "3"):
+                    continue
+                if num in proved:
+                    continue
+                unsourced.append({"document": name, "number": num,
+                                  "sentence": re.sub(r"\s+", " ", text)[:110]})
+    return {"unsourced": len(unsourced), "proved": len(proved),
+            "examples": unsourced[:8],
+            "text_gaps": _text_gaps}

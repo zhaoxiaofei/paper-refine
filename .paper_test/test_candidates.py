@@ -93,7 +93,9 @@ if fake:
         p = m.group(1).replace("''", "'")
         if p[:2].lower() == "c:":
             target = "/" + p[2:].replace("\\", "/").lstrip("/")
-    open(target, "wb").write(b"%PDF-1.4\n% fake render\n" + b"x" * 2048 + b"\n%%EOF\n")
+    open(target, "wb").write(
+        b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
+        b"trailer\n<< /Root 1 0 R >>\n" + b"%" + b"x" * 2040 + b"\n%%EOF\n")
 sys.exit(int(os.environ.get("PS_RC", "0")))
 '''
 

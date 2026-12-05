@@ -489,9 +489,14 @@ def test_mcp_cleanup_never_deletes_outside_file() -> None:
         res = {}
         with contextlib.suppress(Exception):
             res = json.loads(proc.stdout.strip().splitlines()[-1])
-        check("F009 the swap is refused and the pre-existing outside file survives",
-              proc.returncode == 0 and res.get("isError") is True and victim.exists(),
-              f"res={res} exists={victim.exists()}")
+        # F028's fix gives the child a private, read-only-rooted staging path:
+        # the fake script can no longer rename it, so the write lands in the
+        # stage and is installed to the allowed output; a refusal is also
+        # acceptable, but the outside file must be byte-identical either way.
+        check("F009 the staging swap cannot overwrite the pre-existing outside file",
+              proc.returncode == 0 and victim.read_text() == "PRE-EXISTING"
+              and (res.get("isError") is True or out.read_text() == "NEW"),
+              f"res={res} exists={victim.exists()} victim={victim.read_text()!r}")
     finally:
         helpers.cleanup()
 

@@ -314,6 +314,15 @@ function readServers(opts) {
     try {
       const parsed = JSON.parse(fs.readFileSync(opts.serversJson, 'utf8'));
       if (!Array.isArray(parsed)) die(`${opts.serversJson} must contain a JSON array`);
+      // Every element must be a server OBJECT with a name: a `null` entry
+      // crashed later in `server.name` (F073).
+      const bad = parsed.findIndex((server) => !server || typeof server !== 'object'
+        || Array.isArray(server) || typeof server.name !== 'string'
+        || !server.name.trim());
+      if (bad >= 0) {
+        die(`${opts.serversJson}: entry ${bad} is not a server object with a `
+            + `non-empty string "name"`);
+      }
       return parsed;
     } catch (error) {
       die(`could not read ${opts.serversJson}: ${error.message}`);
@@ -908,10 +917,16 @@ function main() {
     die(`${patchFile} does not exist; initialize the profile with "dsh ${opts.profile} --from-default-profile headless" first`);
   }
 
-  const dshBin = which('dsh');
-  if (!dshBin) die('the "dsh" command was not found on PATH');
   const env = { ...process.env, DSH_HOME: opts.dshHome };
-  const version = dshVersion(dshBin, env);
+  // --remove only rewrites the profile text, and a dry run only prints it;
+  // neither needs the dsh CLI unless the verification step runs (F074).
+  let dshBin = null;
+  let version = null;
+  if (!opts.remove || (opts.verify && !opts.dryRun)) {
+    dshBin = which('dsh');
+    if (!dshBin) die('the "dsh" command was not found on PATH');
+    version = dshVersion(dshBin, env);
+  }
 
   function checkPluginResolvable(pluginName) {
     if (path.isAbsolute(pluginName)) {
@@ -994,24 +1009,30 @@ function main() {
   const entries = [];
   const skipped = [];
 
-  for (const server of servers) {
-    if (opts.only.size > 0 && !opts.only.has(server.name)) continue;
-    if (opts.exclude.has(server.name)) continue;
-    // A --merge re-imports a server that is already in the kept block under the
-    // SAME requested name. uniqueName would otherwise pick `<name>-2`, so the
-    // kept row would never be replaced (F024). Free the name so transformServer
-    // reuses it; emitBlock then drops the kept row it replaces.
-    const requested = slug(`${opts.prefix || ''}${server.name || 'server'}`);
-    if (opts.merge && keep.some((item) => item.serverName === requested)) {
+  // Free a kept row's name/id ONCE per requested name, before the loop. Doing
+  // it inside the loop let two selected servers that slug to the same name
+  // both reuse it, emitting duplicate serverName/id rows (F075).
+  if (opts.merge) {
+    const requestedNames = new Set();
+    for (const server of servers) {
+      if (opts.only.size > 0 && !opts.only.has(server.name)) continue;
+      if (opts.exclude.has(server.name)) continue;
+      requestedNames.add(slug(`${opts.prefix || ''}${server.name || 'server'}`));
+    }
+    for (const requested of requestedNames) {
+      if (!keep.some((item) => item.serverName === requested)) continue;
       usedNames.delete(requested);
-      // The kept row is about to be REPLACED, so its id is free too. Leaving
-      // it in usedIds made uniqueId pick `<id>-2` on one run and flip back to
-      // `<id>` the next, a non-idempotent patch on every --merge (F012).
+      // The kept row is about to be REPLACED, so its id is free too.
       for (const item of keep) {
         if (item.serverName !== requested) continue;
         for (const id of collectExistingIds(item.lines.join('\n'))) usedIds.delete(id);
       }
     }
+  }
+
+  for (const server of servers) {
+    if (opts.only.size > 0 && !opts.only.has(server.name)) continue;
+    if (opts.exclude.has(server.name)) continue;
     const result = transformServer(server, opts, usedNames, usedIds, plugin.name);
     if (result.skipped) {
       skipped.push({ name: server.name, reason: result.reason });

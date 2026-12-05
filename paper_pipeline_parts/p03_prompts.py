@@ -3669,11 +3669,24 @@ def prior_failure_text(rec: dict, limit: int = 16000, archive_pointer: str = "")
     now, one per line, together with the attempt's warnings and a pointer to the
     attempt's own preserved sandbox.
     """
-    log = rec.get("attempts_log") or []
-    last = next((e for e in reversed(log) if not e.get("ok")), None) or {}
-    pc = rec.get("postcheck") or {}
-    errs = [str(e) for e in (last.get("errors") or pc.get("errors") or [])]
-    warns = [str(w) for w in (last.get("warnings") or pc.get("warnings") or [])]
+    def _as_messages(value) -> list:
+        if isinstance(value, str):
+            return [value]
+        if isinstance(value, list):
+            return [str(v) for v in value]
+        return []
+
+    log = rec.get("attempts_log")
+    log = log if isinstance(log, list) else []
+    last = next((e for e in reversed(log)
+                 if isinstance(e, dict) and not e.get("ok")), None) or {}
+    pc = rec.get("postcheck")
+    pc = pc if isinstance(pc, dict) else {}
+    # A damaged record can carry a scalar postcheck and a STRING errors value;
+    # `.get` on the former and per-character iteration of the latter aborted
+    # or shredded the previous-attempt block (F087).
+    errs = _as_messages(last.get("errors")) or _as_messages(pc.get("errors"))
+    warns = _as_messages(last.get("warnings")) or _as_messages(pc.get("warnings"))
     parts = []
     if errs:
         n = last.get("n_errors") or len(errs)

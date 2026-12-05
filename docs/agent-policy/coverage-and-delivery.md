@@ -82,8 +82,9 @@ itself, and rule 3 governs whether the venue requires it.
 
 The areas are not one kind: raw data and review feedback stay read-only inputs under rule 2, never
 revised and never submitted; the analysis code is revision content, revised and evaluated like any
-other file and submitted only when the operator asks for it; the author's README files are carried
-by the corpus and never submitted. (`Submitted` means the assembled journal submission, not the
+other file but never part of the assembled submission (the filename-prefix policy governs; the
+legacy `set-submit-code` preference is recorded but does not ship it); the author's README files
+are carried by the corpus and never submitted. (`Submitted` means the assembled journal submission, not the
 published corpus: the corpus is the judged corpus under rule 5 and may carry the analysis code and
 the read-only evidence areas the submission omits.) The rule binds one direction only — the
 submitted side is aligned with what actually ships, and an excluded area is never widened, edited or
@@ -95,10 +96,13 @@ extended so that a dangling reference appears to resolve.
 publishable champion corpus exists — a champion or pin on disk, a non-empty corpus, and, when the
 pin records a digest, a corpus digest that matches it — and its sibling
 `final-clean-version.readme.md` records, when publication reporting completes, the certification verdict or the reason
-no package was published. Neither means the decision passed. A fourth condition applies only when the
-operator asks for post-pin Zotero-field flattening (`--unlink-zotero-fields`): the flattening must be
-available, otherwise the copy is skipped with that explicit reason instead of publishing unflattened
-bytes that claim the requested treatment.
+no package was published. Neither means the decision passed. `decide` refuses
+`--unlink-zotero-fields`: `final-clean-version_<root name>/` must be the champion pin's bytes, and a
+post-pin flatten would publish a different artifact (that refusal names the reason and the
+pre-run route). Request field flattening before `run` with
+`format_policy.unlink_zotero_fields` (or its compatibility key
+`format_policy.unlink_zotero_fields_at_publish`), so every candidate is flattened before it is
+scored.
 
 When there is no publishable champion corpus the directory is not written, the sibling readme says
 why, and no unjudged bytes are presented as the champion. Certified means the panel was complete,

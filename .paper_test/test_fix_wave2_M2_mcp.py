@@ -96,7 +96,10 @@ def test_f14_servers_use_staging():
         check(f"{rel} stages a validated input",
               "stageContainedInput(" in src
               and "mkdtempSync(" in src
-              and "rmSync(stagingDir" in src)
+              # The private stage is now two-level: the child writes into
+              # `out/` inside a 0500 `stagingRoot`, so cleanup removes the
+              # root (F028/F046).
+              and "rmSync(stagingRoot" in src)
         check(f"{rel} keys/validates on the real input, not the staged path",
               "inFlightKey(realOriginal" in src or "finalPdf ? finalPdf.toLowerCase()" in src
               # `finalPdf` is derived from the validated real input (and is
@@ -175,7 +178,12 @@ def _fake_bin(d: Path, mode: str) -> Path:
                            + '><w:body/><w:p/></w:document>')
         elif mode == "pdf":
             out = re.search(r"\$pdf\s*=\s*'(.*)'", script).group(1)
-            open(linux(out), "wb").write(b"%PDF-1.4\n" + b"x" * 2048 + b"\n%%EOF\n")
+            # docx2pdf.sh now requires a minimal PDF object structure, not just
+            # the %PDF-/%%EOF markers (C050/F065): a real rendered document
+            # carries at least one object.
+            open(linux(out), "wb").write(
+                b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
+                b"trailer\n<< /Root 1 0 R >>\n%%EOF\n")
         sys.exit(0)
         """).lstrip().replace("__MODE__", mode), encoding="utf-8")
     (b / "wslpath").chmod(0o755)

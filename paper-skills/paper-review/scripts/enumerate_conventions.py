@@ -248,7 +248,10 @@ def read_text_files(corpus: str):
                 continue        # evidence / feedback / response text is not the manuscript
             try:
                 text = open(path, encoding="utf-8", errors="replace").read()
-            except OSError:
+            except OSError as e:
+                # A silently skipped corpus file certified a PARTIALLY unread
+                # ledger (F133). Name it like the sibling extractors do.
+                print(f"WARNING: file-unreadable: {rel}: {e}", file=sys.stderr)
                 continue
             if rel.lower().endswith((".tex", ".tex.txt", ".ltx", ".ltx.txt")):
                 text = latex_source_text(text)

@@ -664,6 +664,20 @@ def _rpr_signature(atom) -> str:
     return _RPR_RSID_RE.sub("", str((atom or {}).get("rpr") or ""))
 
 
+def _container_signature(atom) -> str:
+    """The non-run container's identity (a hyperlink's r:id, a control's tag).
+
+    Equal-range emission compares only per-character run formatting today, so
+    a hyperlink whose TARGET changed under unchanged text was copied verbatim
+    with no ins/del (F085). Serializing the container (rsid bookkeeping
+    stripped) makes that difference visible to the equal-range fallback.
+    """
+    element = (atom or {}).get("element")
+    if element is None or element.tag == _w("r"):
+        return ""
+    return _RPR_RSID_RE.sub("", ET.tostring(element, encoding="unicode"))
+
+
 def _char_rpr_signature(spans: list, start: int, end: int):
     """Per-character rPr of `text[start:end]`, or None when a gap exists."""
     sig, pos = [], start
@@ -672,7 +686,8 @@ def _char_rpr_signature(spans: list, start: int, end: int):
         if span is None:
             return None
         count = min(end, span[1]) - pos
-        sig.extend([_rpr_signature(span[2])] * count)
+        value = _rpr_signature(span[2]) + _container_signature(span[2])
+        sig.extend([value] * count)
         pos += count
     return sig
 
@@ -1072,6 +1087,9 @@ def _content_type_entries(raw: bytes) -> list:
     retained base-only part got no content type.
     """
     text = (raw or b"").decode("utf-8", "replace")
+    # A commented-out entry is not an entry; scanning raw XML let a comment in
+    # the revised table suppress the base's real Default/Override (F025).
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
     return [m.group(0) for m in _CONTENT_TYPE_ENTRY_RE.finditer(text)]
 
 
@@ -1084,6 +1102,11 @@ def _content_type_key(entry: str) -> tuple:
     value = ""
     if key_m:
         value = key_m.group(1) if key_m.group(1) is not None else key_m.group(2)
+    # A PartName is a URI: `/word/media/image%201.png` and
+    # `/word/media/image 1.png` name the SAME part. Comparing the raw spelling
+    # kept a dangling Override and emitted two content types for one part
+    # (F024). `Extension` is not a URI but is harmless to decode.
+    value = url_unquote(value)
     return ((tag_m.group(1) if tag_m else ""), value.lower())
 
 
@@ -1121,6 +1144,19 @@ def _merge_content_types(base_raw: bytes, rev_raw: bytes) -> bytes:
         pfx = root_m.group("pfx") or ""
         payload = "".join(_content_type_entry_with_prefix(e, pfx) for e in extras)
         text = text[:root_m.start()] + payload + text[root_m.start():]
+    elif extras:
+        # A legal self-closing root (`<Types/>`) has no closing tag for the
+        # insertion point, so every base entry used to be dropped (F026).
+        empty_m = re.search(
+            r"<(?P<pfx>[A-Za-z_][\w.-]*:)?Types(?P<attrs>[^>]*?)/>", text)
+        if empty_m:
+            pfx = empty_m.group("pfx") or ""
+            payload = "".join(_content_type_entry_with_prefix(e, pfx) for e in extras)
+            text = (text[:empty_m.start()]
+                    + f"<{pfx}Types{empty_m.group('attrs')}>"
+                    + payload
+                    + f"</{pfx}Types>"
+                    + text[empty_m.end():])
     return text.encode("utf-8")
 
 
@@ -1409,8 +1445,10 @@ def builtin_tracked_changes(base_docx: Path, revised_docx: Path, out_docx: Path)
     # content-type entry. The union makes every r:id/r:embed in the retained
     # base body resolvable (F50); keeping the revised-only behavior left
     # dangling ids and Word reported unreadable content.
+    _rev_names_lower = {n.lower() for n in rev_parts}
     _dropped_here = {n.lower() for n in base_parts
-                     if n.lower().startswith("docprops/thumbnail.")}
+                     if n.lower().startswith("docprops/thumbnail.")
+                     and n.lower() not in _rev_names_lower}
 
     def _rel_target_part(source_part: str, target: str) -> str:
         """The package part a relationship Target names, or ""."""
@@ -1442,28 +1480,39 @@ def builtin_tracked_changes(base_docx: Path, revised_docx: Path, out_docx: Path)
         revised package (F251).
         """
         keep, stack = set(), []
+        # OPC part names are case-insensitive (ISO/IEC 29500-2), and the
+        # pruner below already lowercases both sides. Comparing the target
+        # exactly kept a base-only media part out of the retained set for a
+        # legal case-variant Target, then pruned its relationship while the
+        # retained body still carried the r:embed (F122).
+        base_lower = {n.lower(): n for n in base_parts}
+        rev_lower = {n.lower() for n in rev_parts}
+        keep_lower = set()
 
         def _add(source: str, rels: list) -> None:
             for rel in rels:
                 if str(rel.get("TargetMode") or "").lower() == "external":
                     continue
                 name = _rel_target_part(source, rel.get("Target"))
-                if (name and name in base_parts and name not in rev_parts
-                        and name not in keep):
-                    keep.add(name)
-                    stack.append(name)
+                lname = name.lower()
+                if (lname and lname in base_lower and lname not in rev_lower
+                        and lname not in keep_lower):
+                    keep_lower.add(lname)
+                    keep.add(base_lower[lname])
+                    stack.append(base_lower[lname])
 
         _add(source_part, entries)
         seen = set()
         while stack:
             part = stack.pop()
-            if part in seen:
+            if part.lower() in seen:
                 continue
-            seen.add(part)
+            seen.add(part.lower())
             rels_name = _rels_part_for(part)
-            if rels_name in base_parts:
-                keep.add(rels_name)
-                _add(part, _rel_entries(base_parts[rels_name]))
+            real_rels = base_lower.get(rels_name.lower())
+            if real_rels is not None:
+                keep.add(real_rels)
+                _add(part, _rel_entries(base_parts[real_rels]))
         return keep
 
     _merged_rels = None

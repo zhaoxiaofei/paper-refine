@@ -7,7 +7,8 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { allowedRoots, containsPath, containedSpawnPath,
-         stageContainedInput, strayRemovalAllowed } from './containment.mjs';
+         installContainedFile, stageContainedInput,
+         strayRemovalAllowed } from './containment.mjs';
 
 const fails = [];
 function check(name, fn) {
@@ -150,6 +151,43 @@ try {
     // outside, which is exactly the F010 destructive escape.
     assert.equal(containsPath(victim, allowedRoots(root)), false);
     assert.equal(strayRemovalAllowed(victim, allowedRoots(root)), false);
+  });
+  check('installContainedFile copies a finished file inside the roots', () => {
+    const src = path.join(stage, 'finished.docx');
+    writeFileSync(src, 'redline-bytes');
+    const dest = path.join(root, 'installed.docx');
+    installContainedFile(src, dest, allowedRoots(root));
+    assert.equal(readFileSync(dest, 'utf8'), 'redline-bytes');
+  });
+  check('installContainedFile refuses a destination outside the roots', () => {
+    const src = path.join(stage, 'finished2.docx');
+    writeFileSync(src, 'x');
+    const dest = path.join(outside, 'stolen.docx');
+    assert.throws(() => installContainedFile(src, dest, allowedRoots(root)),
+                  /outside DOCX_MCP_ALLOWED_ROOTS/);
+    assert.equal(existsSync(dest), false);
+  });
+  check('installContainedFile refuses a swapped output parent and writes nothing outside', () => {
+    const src = path.join(stage, 'finished3.docx');
+    writeFileSync(src, 'redline');
+    const outDir = path.join(root, 'out');
+    mkdirSync(outDir);
+    const victim = path.join(outside, 'redline.docx');
+    rmSync(outDir, { recursive: true, force: true });
+    symlinkSync(outside, outDir);
+    assert.throws(() => installContainedFile(src, path.join(outDir, 'redline.docx'),
+                                             allowedRoots(root)),
+                  /outside DOCX_MCP_ALLOWED_ROOTS/);
+    assert.equal(existsSync(victim), false);
+  });
+  check('installContainedFile refuses a final-component symlink', () => {
+    const src = path.join(stage, 'finished4.docx');
+    writeFileSync(src, 'x');
+    const linkOut = path.join(root, 'final-link.docx');
+    symlinkSync(outsideDoc, linkOut);
+    assert.throws(() => installContainedFile(src, linkOut, allowedRoots(root)),
+                  /outside DOCX_MCP_ALLOWED_ROOTS|symlink/);
+    assert.equal(readFileSync(outsideDoc, 'utf8'), 'SECRET-OUTSIDE');
   });
   check('a "/" root allows any absolute path (the allow-everything spelling)', () => {
     const roots = allowedRoots(path.sep);

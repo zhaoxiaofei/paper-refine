@@ -14,8 +14,8 @@ content digests of every PAYLOAD file in DIR. Payload = every file except:
     was compared against (`original`, a version id such as a1/w2/a3, or a
     published round winner such as winner1);
   * (for the naming evidence only) any name inside a READ-ONLY evidence area --
-    raw-data/, human_review_feedback/: those areas keep the
-    ORIGINAL file names, so a 7-hex token in one of them belongs to the run
+    raw-data/, human_review_feedback/, llm_review_feedback/: those areas keep
+    the ORIGINAL file names, so a 7-hex token in one of them belongs to the run
     that produced the source corpus, never to this package (keep in step with
     paper_pipeline.revision_token_for_dir, whose `hex_tokens`/`tokens_seen`
     apply the same rule while the token VALUE still hashes every payload file);
@@ -181,7 +181,7 @@ def tree_files(root: Path, gaps: list = None, owner_root: Path = None) -> list:
 
     Keep in step with paper_pipeline._iter_tree_files(follow_dir_links=True): a
     sandbox package carries its READ-ONLY evidence areas (raw-data/,
-    human_review_feedback/) as symlinks to the root's canonical copy (see
+    human_review_feedback/, llm_review_feedback/) as symlinks to the root's canonical copy (see
     ensure_pristine_input), and the payload must see the same files whether the
     area is linked or copied. An ancestor-inode set keeps a link cycle finite.
 

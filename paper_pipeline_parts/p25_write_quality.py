@@ -171,27 +171,80 @@ def _write_mandate(kind: str) -> str:
     }[kind]
 
 
-#: Process-local key for write-quality receipts.  A receipt lives in the
-#: agent-writable sandbox, so its `status: done` cannot be trusted on shape
-#: alone: a stage could pre-create the receipt and an empty session tree with
-#: the matching digest and skip the independent auditor (F09).  The key never
-#: leaves this process, so a receipt from another process is not reused (the
-#: audit simply runs again).
+#: Key for write-quality receipts.  A receipt lives in the agent-writable
+#: sandbox, so its `status: done` cannot be trusted on shape alone: a stage
+#: could pre-create the receipt and an empty session tree with the matching
+#: digest and skip the independent auditor (F09).  The key is persisted in an
+#: ORCHESTRATOR-owned area of the run root so a receipt written by an earlier
+#: `conform`/`add-venue` process is still authentic in a later one (a
+#: process-local key rejected the orchestrator's own completed audit and forced
+#: `--publish-only`/manual adoption to re-run an agent). A hand-written receipt
+#: has no MAC for that root key and is still refused.
 _WRITE_RECEIPT_KEY = secrets.token_bytes(32)
+_WRITE_RECEIPT_KEY_NAME = ".write_quality_receipt_key"
 _WRITE_RECEIPT_MAC = "_pipeline_receipt_mac"
 
 
-def _write_receipt_mac(receipt: dict) -> str:
+def _write_receipt_key_path(anchor: Path):
+    """The orchestrator-owned key file for `anchor`, or None when there is no
+    persistent root to anchor it to."""
+    try:
+        root = _enclosing_run_root(anchor)
+    except (OSError, RuntimeError):
+        root = None
+    if root is not None:
+        return root / _WRITE_RECEIPT_KEY_NAME
+    p = Path(anchor)
+    # A no-root add-venue staging lives at <profiles_dir>/.add-venue/<run>/;
+    # <profiles_dir> is the operator's store, not the agent-writable sandbox.
+    if p.parent.name == ".add-venue":
+        return p.parent.parent / _WRITE_RECEIPT_KEY_NAME
+    return None
+
+
+def _write_receipt_key(anchor: Path) -> bytes:
+    path = _write_receipt_key_path(anchor)
+    if path is None:
+        return _WRITE_RECEIPT_KEY
+    try:
+        data = path.read_bytes()
+    except OSError:
+        data = b""
+    if len(data) >= 32:
+        return data
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        pass
+    except OSError:
+        # An unwritable root must not make an otherwise valid audit fail:
+        # fall back to the process-local key (a receipt from another process
+        # is then simply not reusable).
+        return _WRITE_RECEIPT_KEY
+    else:
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(secrets.token_bytes(32))
+        except OSError:
+            return _WRITE_RECEIPT_KEY
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return _WRITE_RECEIPT_KEY
+    return data if len(data) >= 32 else _WRITE_RECEIPT_KEY
+
+
+def _write_receipt_mac(receipt: dict, anchor: Path) -> str:
     body = {k: v for k, v in receipt.items() if k != _WRITE_RECEIPT_MAC}
     payload = json.dumps(body, sort_keys=True, ensure_ascii=True,
                          separators=(",", ":")).encode("utf-8")
-    return hmac.new(_WRITE_RECEIPT_KEY, payload, hashlib.sha256).hexdigest()
+    return hmac.new(_write_receipt_key(anchor), payload, hashlib.sha256).hexdigest()
 
 
-def _write_receipt_authentic(receipt: dict) -> bool:
+def _write_receipt_authentic(receipt: dict, anchor: Path) -> bool:
     mac = receipt.get(_WRITE_RECEIPT_MAC)
     return (isinstance(mac, str) and bool(mac)
-            and hmac.compare_digest(mac, _write_receipt_mac(receipt)))
+            and hmac.compare_digest(mac, _write_receipt_mac(receipt, anchor)))
 
 
 def _quality_stage_receipt(session: Path) -> Path:
@@ -209,7 +262,7 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
     previous = read_json(receipt, revive=False, lenient=True) or {}
     if not isinstance(previous, dict):
         raise ValueError(f"malformed quality receipt: {receipt}")
-    if previous and not _write_receipt_authentic(previous):
+    if previous and not _write_receipt_authentic(previous, session):
         # Agent-writable sandbox: an unauthenticated receipt is data, not the
         # orchestrator's record. Ignore its claims and run the audit (F09).
         previous = {}
@@ -263,7 +316,7 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
             failed = {**previous, "id": auxiliary["id"],
                       "status": "failed", "attempts": attempts,
                       "last_error": auxiliary["last_error"]}
-            failed[_WRITE_RECEIPT_MAC] = _write_receipt_mac(failed)
+            failed[_WRITE_RECEIPT_MAC] = _write_receipt_mac(failed, session)
             write_json_atomic(receipt, failed)
             exhausted = attempt == max_attempts
             recover_stage_incident(
@@ -285,7 +338,7 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
         saved = {**previous, "id": auxiliary["id"], "status": "done",
                  "attempts": attempts, "checked": checked,
                  "metadata": metadata, "output_digest": output_digest}
-        saved[_WRITE_RECEIPT_MAC] = _write_receipt_mac(saved)
+        saved[_WRITE_RECEIPT_MAC] = _write_receipt_mac(saved, session)
         write_json_atomic(receipt, saved)
         return checked, metadata
 
@@ -643,6 +696,10 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
         result["error"] = str(exc)
     if selected is not None:
         raise ValueError(result["error"])
+    # RESULT.json lives in the agent-writable sandbox: authenticate it with the
+    # process-local key, exactly like the per-stage receipts, so a hand-run
+    # session cannot mint a `done` record and skip the independent audit (F110).
+    result[_WRITE_RECEIPT_MAC] = _write_receipt_mac(result, sb)
     write_json_atomic(quality / "RESULT.json", result)
     if result["status"] != "done":
         raise ValueError("mandatory independent write audit failed: " + result["error"])
@@ -657,6 +714,13 @@ def write_quality_problem(sb: Path, kind: str, rec: dict = None, output: str = N
     try:
         record = (rec.get("write_quality") or {}) if rec is not None else _write_read_json(
             sb / WRITE_QUALITY_DIR / "RESULT.json")
+        if rec is None and not _write_receipt_authentic(record, sb):
+            # Shape is not provenance: a forged RESULT.json with the matching
+            # digest and empty input_digests was accepted from the manual
+            # conform sandbox and skipped the mandatory independent audit
+            # (F110). Only a receipt this process's auditor wrote is trusted.
+            return ("mandatory independent write audit is missing/invalid: "
+                    "RESULT.json is not an authenticated audit receipt")
         if (sb / WRITE_QUALITY_DIR / "RECHECK").exists():
             return "independent write quality has a pending check"
         if record.get("status") != "done" or record.get("role") != kind:

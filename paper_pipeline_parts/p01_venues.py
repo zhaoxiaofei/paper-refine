@@ -3751,9 +3751,10 @@ def _snapshot_profile(cfg: dict, venue_id: str, root=None, problems: list = None
     # keys; the lookup only needs to run when one of the two is actually
     # missing. A complete snapshot with a readable profile must not be reported
     # as an inheritance failure just because the file was removed (F020).
-    _needs_type_counting = any(
+    _article_types = snapshot.get("article_types")
+    _needs_type_counting = isinstance(_article_types, list) and any(
         isinstance(entry, dict) and entry.get("counting") is None
-        for entry in (snapshot.get("article_types") or []))
+        for entry in _article_types)
     # Inheritance from the profile FILE is a best effort for an older snapshot.
     # A file that was deleted/moved later must not turn a usable recorded
     # snapshot into a --strict-venue failure: the README promises the snapshot

@@ -102,7 +102,10 @@ safe_write_file() {
         return 1
     fi
     chmod 0644 "$tmp" 2>/dev/null || true
-    mv -f -- "$tmp" "$dest" || return 1
+    if ! mv -f -- "$tmp" "$dest"; then
+        rm -f -- "$tmp"
+        return 1
+    fi
     # A symlinked directory at the destination would still let mv follow it;
     # the final regular-file check makes the no-op visible either way.
     [ -f "$dest" ] && [ ! -d "$dest" ] || return 1

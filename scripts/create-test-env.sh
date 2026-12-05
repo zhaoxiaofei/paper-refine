@@ -56,7 +56,7 @@ for arg in "$@"; do
   case "${arg}" in
     --recreate) RECREATE=1 ;;
     --force-delete-prefix=*) FORCE_DELETE_PREFIX="${arg#*=}" ;;
-    -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "error: unknown argument ${arg}" >&2; exit 2 ;;
   esac
 done

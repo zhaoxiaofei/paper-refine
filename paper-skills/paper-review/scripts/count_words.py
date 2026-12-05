@@ -147,6 +147,11 @@ TEX_EXTS = (".tex", ".ltx")
 # "whole file" M19 row (F277); recognise the converted suffixes instead.
 CONVERTED_TEX_SUFFIXES = (".tex.txt", ".ltx.txt")
 CONVERTED_DOC_SUFFIXES = (".docx.txt", ".xlsx.txt")
+
+# The converter keeps Zotero/live-field instructions as `[[FIELD: ...]]` so they
+# stay out of the corpus; the COUNTERS must strip the marker itself or its words
+# and acronyms are counted as prose (F037).
+_FIELD_MARKER_RE = re.compile(r"\[\[FIELD:.*?\]\]", re.S)
 # A synthetic part marker written by convert_corpus.py ("### corpus-marker:
 # header (word/header1.xml)").  Page furniture (running heads/footers) is not
 # the authors' prose, and a marker line is never a word.
@@ -387,6 +392,7 @@ def _tex_expand_includes(text: str, base: Path, seen=None, source: Path = None,
             child_text = child.read_text(encoding="utf-8-sig", errors="replace")
         except OSError:
             return match.group(0)
+        child_text = _FIELD_MARKER_RE.sub("", child_text)
         if child_text in stack:
             return match.group(0)
         try:
@@ -492,6 +498,10 @@ def tex_lines(text: str):
     removes exactly the legend's words). The kind is `figure`/`table`, so the
     caller subtracts only the caption kinds its venue excludes (F04).
     """
+    # Strip the converter's Zotero field-instruction marker here as well as in
+    # main(): a direct caller (and the CLI both) must never count its words or
+    # acronyms (F037).
+    text = _FIELD_MARKER_RE.sub("", str(text or ""))
     lines, captions, abstract_end = [], [], None
     env_kind = None
     raw_lines = blank_math_environments(text or "").splitlines()
@@ -573,7 +583,12 @@ def tex_lines(text: str):
         m = TEX_SECTION.match(line)
         if m:
             lines.append(m.group(1).strip())
-            continue
+            # A legal line may carry prose after the closing brace
+            # (`\section{Results}We found 42 cases ...`); the old unconditional
+            # `continue` dropped it from every count (F128).
+            line = line[m.end():].strip()
+            if not line:
+                continue
         # A legal line may carry SEVERAL caption groups
         # (`\\caption{A.}\\caption{B.}`): the single `search` handled only the
         # first, leaving the second legend's words in the main-text count while
@@ -1027,6 +1042,13 @@ def main(argv=None) -> int:
             print(f"error: cannot read --venue-profile {args.venue_profile} "
                   f"(resolved {profile_path}): {e}", file=sys.stderr)
             return 2
+        # A syntactically valid but schema-invalid profile used to abort the
+        # whole M19 run with AttributeError; the pipeline's normalizer rejects
+        # it cleanly, and so does this reader (F132).
+        if not isinstance(profile, dict):
+            print(f"error: --venue-profile {args.venue_profile} must be a JSON object "
+                  f"(got {type(profile).__name__})", file=sys.stderr)
+            return 2
         # The profile's article_types table is authoritative; a profile written in
         # the older single-type shape (top-level length_limits) is read as one
         # entry, and a type that carries no numbers keeps cap: null.
@@ -1069,6 +1091,10 @@ def main(argv=None) -> int:
                                  ((entry or {}).get("label"), type_id) if x]
         limits = ((entry or {}).get("length_limits")
                   if types else (profile or {}).get("length_limits")) or {}
+        if not isinstance(limits, dict):
+            print(f"error: --venue-profile {args.venue_profile} has a non-object "
+                  f"`length_limits` ({type(limits).__name__})", file=sys.stderr)
+            return 2
         if types:
             # The pipeline copies a venue-level length_limits block into the
             # DEFAULT type's missing/null abstract/main-text slots
@@ -1168,6 +1194,12 @@ def main(argv=None) -> int:
                 if isinstance(block, dict):
                     cover = block
                     cover_configured = True
+        if cover and not isinstance(cover, dict):
+            print(f"error: --venue-profile {args.venue_profile} has a non-object "
+                  f"`cover_letter` ({type(cover).__name__}); the documented form is "
+                  f"an object with min/max", file=sys.stderr)
+            return 2
+
         def _profile_number(value, key):
             """A profile's numeric limit, or None (with a warning) when malformed."""
             if value is None:
@@ -1275,6 +1307,7 @@ def main(argv=None) -> int:
                 # BOM; read as plain utf-8 it turns the first line into
                 # "\ufeffAbstract" and the abstract heading is never seen.
                 text = p.read_text(encoding="utf-8-sig", errors="replace")
+                text = _FIELD_MARKER_RE.sub("", text)
             except OSError as e:
                 print(f"error: cannot read {name}: {e}", file=sys.stderr)
                 failed = True

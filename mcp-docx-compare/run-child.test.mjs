@@ -278,7 +278,10 @@ if (typeof runner.runFile === 'function') {
       ['-e', "require('fs').writeFileSync(process.env.DOCX_MCP_TEMP_RECORD, "
              + "process.env.DOCX_MCP_TEMP_OUTPUT);"
              + "setTimeout(() => process.exit(0), 5000);"],
-      { timeout: 80, killGraceMs: 1000, tempRecordFile: record,
+      // 3000 ms, not 80: the child must first start Node and write the temp
+      // record before the SIGKILL. Under parallel load 80 ms fired first, so
+      // the record was absent and this check failed spuriously (F078).
+      { timeout: 3000, killGraceMs: 1000, tempRecordFile: record,
         tempOutputPath: output,
         env: { ...process.env, DOCX_MCP_TEMP_OUTPUT: leaked } },
     );

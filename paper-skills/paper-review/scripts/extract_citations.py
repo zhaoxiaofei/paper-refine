@@ -108,7 +108,8 @@ AY_CIT_RE = re.compile(
     r"(?P<a1>" + _AY_NAME + r")\s+et al\.?\s*,?\s*\(?(?P<y1>(?:1[5-9]|20)\d{2}[a-z]?)\)?"
     r"|(?P<a2>" + _AY_NAME + r")\s+(?:and|&)\s+(?P<a2b>" + _AY_NAME +
     r")\s*,?\s*\(?(?P<y2>(?:1[5-9]|20)\d{2}[a-z]?)\)?"
-    r"|\((?P<a3>" + _AY_NAME + r")(?:\s+(?:et al\.?|and|&)\s+" + _AY_NAME + r")?\s*,\s*"
+    r"|\((?P<a3>" + _AY_NAME + r")(?:\s+(?:et al\.?|and|&)\s+"
+    r"(?P<a3b>" + _AY_NAME + r"))?\s*,\s*"
     r"(?P<y3>(?:1[5-9]|20)\d{2}[a-z]?)\)"
     r"|(?P<a4>" + _AY_NAME + r")\s+\((?P<y4>(?:1[5-9]|20)\d{2}[a-z]?)\)")
 # A parenthetical cluster `(Smith, 2019; Jones, 2020)` is two author-year
@@ -453,6 +454,10 @@ def ay_callout(m):
         return m.group(0), "%s and %s" % (m.group("a2"), m.group("a2b")), m.group("y2")
     if m.group("y4"):
         return m.group(0), m.group("a4"), m.group("y4")
+    # The parenthetical branch used a non-capturing second name, so
+    # `(Smith & Jones, 2019)` lost Jones (F136).
+    if m.group("a3b"):
+        return m.group(0), "%s and %s" % (m.group("a3"), m.group("a3b")), m.group("y3")
     return m.group(0), m.group("a3"), m.group("y3")
 
 
@@ -644,7 +649,8 @@ def main():
                     prev = ref_entries[-1] if ref_entries else None
                     is_wrapped = ((s[:1].islower()
                                    and not NOBILIARY_ENTRY_RE.match(s))
-                                  or bool(JOURNAL_TAIL_RE.match(s)))
+                                  or (bool(JOURNAL_TAIL_RE.match(s))
+                                      and not _ENTRY_AUTHOR_RE.match(s)))
                     if prev and prev["file"] == fname and prev_line.strip() \
                             and is_wrapped:
                         prev["text"] = (prev["text"] + " " + s)[:300]  # wrapped entry
@@ -759,8 +765,24 @@ def main():
                 cited_by_file[c["file"]].append(r)
     all_cited = {n for nums in cited_by_file.values() for n in nums}
 
+    # A reference region with entries but NO readable list numbers is not a
+    # clean "0 lists": Word's automatic list numbering (`w:numPr` /
+    # word/numbering.xml) is not rendered by the corpus converter, so a
+    # normally auto-numbered reference list reaches here as bare paragraphs.
+    # Reporting every numeric call-out as "cited, not listed" is a false
+    # finding; name the check UNRESOLVED instead (F130).
+    ref_files = {e["file"] for e in ref_entries}
+    m2_unresolved_by_file = {}
+    for f in sorted(ref_files - set(lists_by_file)):
+        if cited_by_file.get(f):
+            m2_unresolved_by_file[f] = (
+                "the reference region has entries but no readable list numbers "
+                "(DOCX automatic list numbering is not rendered); the numeric "
+                "orphan/cited check is UNRESOLVED, not clean")
     orphan_callouts_by_file = {}
     for f, nums in cited_by_file.items():
+        if f in m2_unresolved_by_file:
+            continue
         space = set(lists_by_file[f]) if f in lists_by_file else all_listed
         orphans = sorted({n for n in nums if n not in space})
         if orphans:
@@ -1002,7 +1024,9 @@ def main():
         # two identical entries were never reported (F97). Keep None in the
         # group; the duplicate test is "the same text occurs twice".
         key = re.sub(r"\W+", " ", (e.get("text") or "")).strip().lower()
-        if len(key) < 20:
+        # A short but complete entry ("A. One. 2019.") is a real duplicate; the
+        # old 20-character floor silently skipped it (F040).
+        if not key:
             continue
         _by_text.setdefault(e["file"], {}).setdefault(key, []).append(e.get("num"))
     for f, groups in _by_text.items():
@@ -1109,6 +1133,8 @@ def main():
            "cited)%s" % (
                len(suspect_brackets),
                "" if not suspect_brackets else " (recorded in the JSON as suspect_brackets)")]
+    for f, why in sorted(m2_unresolved_by_file.items()):
+        md.append("- Numeric citation check UNRESOLVED for %s (%s)" % (f, why))
     if tex_unresolved:
         md.append("- LaTeX citations UNRESOLVED (unable — not a clean pass): the corpus carries "
                   "\\cite call-outs but no \\bibitem/.bib key list, so the LaTeX orphan/uncited "
@@ -1124,6 +1150,7 @@ def main():
                    "tex_nocite_keys": {f: sorted(set(keys)) for f, keys in nocite_keys.items()},
                    "orphan_callouts": orphan_callouts,
                    "orphan_callouts_by_file": orphan_callouts_by_file,
+                   "m2_unresolved_by_file": m2_unresolved_by_file,
                    "uncited_entries": uncited_entries,
                    "uncited_entries_by_list": uncited_by_list,
                    "tex_orphan_keys": tex_orphans,
@@ -1141,6 +1168,8 @@ def main():
     print("M2 artifact: %d ref entries (%d list(s)), %d call-outs. Orphans: %s | Uncited: %s" % (
         len(ref_entries), len(lists_by_file), len(callouts),
         orphan_callouts or "none", uncited_entries or "none")
+        + ("" if not m2_unresolved_by_file else
+           " | numeric check UNRESOLVED for: " + ", ".join(sorted(m2_unresolved_by_file)))
         + ("" if not (tex_callouts or tex_bibitems) else
            " | LaTeX keys: %d call-out(s), orphans: %s, uncited \\bibitem(s): %s%s" % (
                len(tex_callouts), tex_orphans or "none", tex_uncited or "none",

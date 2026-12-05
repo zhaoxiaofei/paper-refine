@@ -63,6 +63,22 @@
 # markers, with a backup, instead of failing; see repair_dsh_managed_block.
 set -euo pipefail
 
+# Every switch is an environment variable; arguments used to be ignored
+# silently, so `--help` installed anyway (F070).
+case "${1:-}" in
+    -h|--help)
+        sed -n '2,63p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+    "")
+        ;;
+    *)
+        echo "error: unknown argument: ${1}" >&2
+        echo "usage: bash install_agent_tooling.sh [--help]" >&2
+        exit 2
+        ;;
+esac
+
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 # Absolute, normalized path for a directory (created when absent), expanding a
@@ -436,8 +452,15 @@ if [ "$dsh_enabled" = 1 ]; then
             exit 1
         }
         cp -r -- "$src" "$stage_dsh/$name"
+        # JSON-escape the path: a checkout directory carrying a quote,
+        # backslash or newline made the provenance file invalid JSON (F072).
+        src_json="${src//\\/\\\\}"
+        src_json="${src_json//\"/\\\"}"
+        src_json="${src_json//$'\n'/\\n}"
+        src_json="${src_json//$'\r'/\\r}"
+        src_json="${src_json//$'\t'/\\t}"
         printf '{\n  "source": "local:%s",\n  "version": "%s",\n  "installedAt": "%s"\n}\n' \
-            "$src" "$new_version" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            "$src_json" "$new_version" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             > "$stage_dsh/$name/.dshx.json"
     done
 fi
@@ -1431,7 +1454,13 @@ if [ "$dsh_enabled" = 1 ]; then
     elif [ ! -d "$dsh_home/profiles" ]; then
         echo "skipped the dsh MCP install: no profiles under $dsh_home/profiles" >&2
     else
-        servers_json="$dsh_home/.paper-skills-servers.$$.json"
+        # mktemp creates the name with O_EXCL and a random suffix. The old
+        # PID-predictable `.$$.json` could be pre-planted as a symlink, and
+        # fs.writeFileSync followed it and overwrote the target (F030).
+        servers_json="$(mktemp "$dsh_home/.paper-skills-servers.XXXXXX.json")" || {
+            echo "error: cannot create a private servers JSON under $dsh_home" >&2
+            exit 1
+        }
         # The rows are passed as name/command/script triples, the same arrays
         # the Codex half uses, so both harnesses are written from one list.
         row_args=()

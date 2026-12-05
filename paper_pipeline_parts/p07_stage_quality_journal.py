@@ -1527,8 +1527,10 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
     strict = strict_dispositions(ctx)
     if led["rows"]:
         if led["donors_absent"]:
-            warns.append(f"integrate: DIFF_LEDGER.md does not name donor(s) "
-                         f"{', '.join(led['donors_absent'][:4])} in its `donor` column")
+            # The stage prompt calls a missing donor row the failure mode this
+            # stage exists to prevent; a warning let it certify (F115).
+            errs.append(f"integrate: DIFF_LEDGER.md does not name donor(s) "
+                        f"{', '.join(led['donors_absent'][:4])} in its `donor` column")
         if led["expect_both_levels"] and not led["both_levels"]:
             warns.append(f"integrate: the pool contains both rewrite levels (structural and "
                          f"sentence-level) but DIFF_LEDGER.md has only the size class(es) "
@@ -1540,8 +1542,9 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
                    f"the row cannot be re-checked")
             (errs if strict else warns).append(msg)
         if led["missing_finding"]:
-            warns.append(f"integrate: {len(led['missing_finding'])} ledger row(s) do not state "
-                         f"their `finding effect` (preserves/undoes <id> or none)")
+            # The prompt's hard check: every row states its `finding effect`.
+            errs.append(f"integrate: {len(led['missing_finding'])} ledger row(s) do not state "
+                        f"their `finding effect` (preserves/undoes <id> or none)")
         if led["missing_verdict"]:
             errs.append(f"integrate: {len(led['missing_verdict'])} ledger row(s) carry no "
                         f"`verdict` (port / keep-self / synthesize / ignore-cosmetic) -- the "
@@ -1562,8 +1565,10 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
                         "so a legacy ledger cannot legitimize a port; record the column and the "
                         "confirmed/rejected verdict")
         elif led["legacy_no_revalidated"]:
-            warns.append("integrate: legacy DIFF_LEDGER.md has no `revalidated` column; "
-                         "new runs must record one (this legacy ledger is not treated as a port)")
+            # A missing `revalidated` column is not provably legacy; a new run
+            # must record it, so this is a hard failure, not a warning (F114).
+            errs.append("integrate: DIFF_LEDGER.md has no `revalidated` column; "
+                        "new runs must record one (Rule 1B cannot be enforced)")
         elif led["missing_revalidated"]:
             errs.append(f"integrate: {len(led['missing_revalidated'])} ledger row(s) carry no "
                         f"`revalidated` verdict (Rule 1B requires confirmed/rejected per item)")

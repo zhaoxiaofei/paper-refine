@@ -4489,10 +4489,14 @@ def cmd_set_revision_mode(args) -> None:
                     "cold_start_review": (str(ctx.cfg.get("cold_start_review")).lower()
                                           if "cold_start_review" in ctx.cfg else None),
                     "rounds": int(ctx.cfg.get("rounds") or DEFAULTS["rounds"]),
-                    "judges": list(ctx.cfg.get("judges") or DEFAULTS["judges"]),
-                    "rewrites": list(ctx.cfg.get("rewrites") or DEFAULTS["rewrites"]),
-                    "revises": list(ctx.cfg.get("revises") or DEFAULTS["revises"]),
-                    "integrators": list(ctx.cfg.get("integrators") or DEFAULTS["integrators"]),
+                    # A hand-edited root carries the scalar spelling the plan
+                    # readers accept (judges=2); `list(2)` crashed the mode
+                    # change (F088). Normalize through the same helpers.
+                    "judges": counts_of(ctx.cfg, "judges", config_rounds(cfg=ctx.cfg)),
+                    "rewrites": counts_of(ctx.cfg, "rewrites", config_rounds(cfg=ctx.cfg)),
+                    "revises": counts_of(ctx.cfg, "revises", config_rounds(cfg=ctx.cfg)),
+                    "integrators": masks_of(ctx.cfg, "integrators",
+                                            config_rounds(cfg=ctx.cfg)),
                     "round_indices": (list(ctx.cfg.get("round_indices"))
                                       if ctx.cfg.get("round_indices") else None),
                     # The scoped mode also forces champion_select=revise and may
@@ -4507,21 +4511,29 @@ def cmd_set_revision_mode(args) -> None:
             if rounds != 1:
                 ctx.cfg["rounds"] = 1
                 forced.append("rounds=1")
-            _judges = list(ctx.cfg.get("judges") or DEFAULTS["judges"])
-            if len(_judges) != 1:
-                ctx.cfg["judges"] = _judges[:1]
-                forced.append(f"judges={_judges[:1]} (one round)")
+            _judges = counts_of(ctx.cfg, "judges", 1)
+            _configured = ctx.cfg.get("judges")
+            _configured = (list(_configured) if isinstance(_configured, (list, tuple))
+                           else ([] if _configured is None else [_configured]))
+            if _configured != _judges:
+                # `counts_of(..., 1)` is ALWAYS one entry, so the old
+                # `len(_judges) != 1` test never fired and a three-round
+                # `judges: [2,1,1]` survived a one-round scoped mode (F088).
+                # Compare the CONFIGURED list with the normalized one-round
+                # plan, and keep the pre-truncation plan in the restore record.
+                ctx.cfg["judges"] = _judges
+                forced.append(f"judges={_judges} (one round)")
             _scope = list(ctx.cfg.get("review_scope") or DEFAULTS["review_scope"])
             if len(_scope) != 1:
                 ctx.cfg["review_scope"] = _scope[:1]
                 forced.append(f"review_scope={_scope[:1]} (one round)")
-            if list(ctx.cfg.get("rewrites") or []) != [0]:
+            if counts_of(ctx.cfg, "rewrites", 1) != [0]:
                 ctx.cfg["rewrites"] = [0]
                 forced.append("rewrites=0")
-            if list(ctx.cfg.get("revises") or []) != [1]:
+            if counts_of(ctx.cfg, "revises", 1) != [1]:
                 ctx.cfg["revises"] = [1]
                 forced.append("revises=1")
-            if list(ctx.cfg.get("integrators") or []) != [0]:
+            if masks_of(ctx.cfg, "integrators", 1) != [0]:
                 ctx.cfg["integrators"] = [0]
                 forced.append("integrators=0")
             if ctx.cfg.pop("round_indices", None) is not None:

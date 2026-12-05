@@ -277,7 +277,8 @@ def execution_profile_of(ctx) -> str:
     raw = str((getattr(ctx, "cfg", None) or {}).get("execution_profile") or "").strip().lower()
     if raw and raw not in (PROFILE_HIGH, PROFILE_MEDIUM):
         die(f"pipeline_config.json records execution_profile {raw!r}, which is not one of "
-            f"{PROFILE_HIGH}, {PROFILE_MEDIUM}. Fix it with `set-execution-profile <mode>`.")
+            f"{PROFILE_HIGH}, {PROFILE_MEDIUM}. Fix it in pipeline_config.json "
+            f"(or re-run `setup --execution-profile <mode>`).")
     return raw or PROFILE_HIGH
 
 

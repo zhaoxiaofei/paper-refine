@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import http.client
 import json
+import re
 from typing import Any
 
 from agent_common import model_runtime as rt
@@ -132,13 +133,23 @@ def _install_prep_proxy_short_read_guard() -> None:
     rt._PrepProxyHandler = _ShortReadGuardedPrepProxyHandler
 
 
+def _extend_credential_set(module, attribute: str, extra: frozenset) -> None:
+    """Add `extra` to a module-level credential-name set, idempotently."""
+    current = getattr(module, attribute, None)
+    if isinstance(current, frozenset) and not extra <= current:
+        setattr(module, attribute, current | extra)
+
+
 def _install_credential_key_vocabulary() -> None:
-    """F003: treat signature/OAuth query-key spellings as credentials.
+    """F003/F022: treat signature/OAuth query-key spellings as credentials.
 
     ``_credential_key`` reads the module-level ``_CREDENTIAL_KEY_NAMES`` set by
     name at call time, so extending the module attribute here covers every
     caller (``endpoint_credentials``, ``split_endpoint_credentials`` and the
-    probe/pair paths) without touching the submodule.
+    probe/pair paths) without touching the submodule. ``recovery`` and
+    ``llm_retry`` carry hand-mirrored copies of the same vocabulary; leaving
+    them unextended let a diagnostic or the retry proxy print/forward the new
+    secret spellings (F022).
     """
     extra = frozenset({
         "sig", "signature", "xamzsignature", "xamzcredential", "xamzsecuritytoken",
@@ -149,15 +160,122 @@ def _install_credential_key_vocabulary() -> None:
         "xgoogsignature", "xgoogcredential", "xgoogsecuritytoken",
         "sessiontoken", "jwt", "ticket", "code", "sas", "sastoken", "idtoken",
     })
-    current = getattr(rt, "_CREDENTIAL_KEY_NAMES", None)
-    if not isinstance(current, frozenset) or extra <= current:
+    _extend_credential_set(rt, "_CREDENTIAL_KEY_NAMES", extra)
+    # Both mirrors are read at call time, so extending them here keeps the
+    # three predicates in agreement (F022).
+    from agent_common import llm_retry as _llm_retry
+    from agent_common import recovery as _recovery
+
+    _extend_credential_set(_recovery, "_CREDENTIAL_KEY_NAMES", extra)
+    _extend_credential_set(_llm_retry, "_CREDENTIAL_QUERY_NAMES", extra)
+
+
+def _install_recovery_triple_slash_redaction() -> None:
+    """F023: mask userinfo in the malformed triple-slash URL form.
+
+    ``_redact_textual_userinfo`` accepts at most two leading slashes, so
+    ``http:///user:pw@host/v1`` left the password in a durable diagnostic.
+    Clients parse that form as a credential URL (RFC 3986 allows an empty
+    authority). The replacement keeps the original behaviour for the forms it
+    already handled and extends the prefix to any run of slashes.
+    """
+    from agent_common import recovery as _recovery
+
+    if getattr(_recovery._redact_textual_userinfo,
+               "_paper_triple_slash_fix", False):
         return
-    rt._CREDENTIAL_KEY_NAMES = current | extra
+    # Do not shadow a submodule that already fixed the form itself.
+    if "pw" not in _recovery._redact_textual_userinfo("http:///user:pw@host/v1"):
+        return
+
+    def _redact_textual_userinfo(base: str) -> str:
+        match = re.match(
+            r"^(?P<prefix>(?:[A-Za-z][A-Za-z0-9+.\-]*:)?/*)(?P<rest>.*)$",
+            base,
+        )
+        if match is None:
+            return base
+        prefix, rest = match.group("prefix"), match.group("rest")
+        authority, separator, tail = rest.partition("/")
+        if "@" in authority:
+            userinfo, _at, host = authority.rpartition("@")
+            user, colon, _password = userinfo.partition(":")
+            authority = (
+                user + ":<redacted>@" + host
+                if colon
+                else "<redacted>@" + host
+            )
+        return prefix + authority + separator + tail
+
+    _redact_textual_userinfo._paper_triple_slash_fix = True
+    _recovery._redact_textual_userinfo = _redact_textual_userinfo
+
+
+def _install_endpoint_fragment_credentials() -> None:
+    """F079: a credential in a URL FRAGMENT must be split/rejected too.
+
+    ``split_endpoint_credentials`` masked userinfo and credential-named query
+    values but passed ``parsed.fragment`` through, and ``endpoint_credentials``
+    never inspected it, so ``https://gw/v1#api_key=SECRET`` reached the adapter
+    argv/patch. Treat a credential-named fragment pair like a query pair.
+    """
+    import urllib.parse
+
+    if getattr(rt.split_endpoint_credentials, "_paper_fragment_fix", False):
+        return
+
+    def _fragment_secrets(fragment: str):
+        if not fragment:
+            return None, None
+        pairs = rt._query_pairs(fragment)
+        secrets = [value for key, value in pairs if rt._credential_key(key)]
+        if not secrets:
+            return None, None
+        kept = [(key, value) for key, value in pairs
+                if not rt._credential_key(key)]
+        return (urllib.parse.urlencode(kept) if kept else ""), secrets[0]
+
+    _orig_split = rt.split_endpoint_credentials
+    _orig_credentials = rt.endpoint_credentials
+
+    def split_endpoint_credentials(url):
+        safe, secret = _orig_split(url)
+        try:
+            parsed = urllib.parse.urlsplit(safe)
+        except ValueError:
+            return safe, secret
+        if not parsed.fragment:
+            return safe, secret
+        new_fragment, fragment_secret = _fragment_secrets(parsed.fragment)
+        if fragment_secret is None:
+            return safe, secret
+        safe = urllib.parse.urlunsplit(
+            (parsed.scheme, parsed.netloc, parsed.path, parsed.query,
+             new_fragment or "")
+        )
+        return safe, secret or fragment_secret
+
+    def endpoint_credentials(url):
+        found = _orig_credentials(url)
+        if found:
+            return found
+        try:
+            parsed = urllib.parse.urlsplit(str(url or ""))
+        except ValueError:
+            return ""
+        _new, fragment_secret = _fragment_secrets(parsed.fragment)
+        return "fragment parameter" if fragment_secret else ""
+
+    split_endpoint_credentials._paper_fragment_fix = True
+    rt.split_endpoint_credentials = split_endpoint_credentials
+    rt.endpoint_credentials = endpoint_credentials
 
 
 def install() -> None:
     """Install the parent-tracked patches; safe to call on every import."""
     _install_credential_key_vocabulary()
+    _install_endpoint_fragment_credentials()
+    _install_recovery_triple_slash_redaction()
     _install_agent_selection_repr()
     _install_prep_proxy_short_read_guard()
 

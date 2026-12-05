@@ -3454,6 +3454,13 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
                     continue
                 text = p.read_text("utf-8", "replace")
             except OSError:
+                # A submitted text document that cannot be read is a COVERAGE
+                # GAP, like the DOCX/PDF/too-large branches; silently skipping
+                # it certified a partially unread package (F089).
+                rows.append({"rule": "PKG-2", "file": rel, "line": 1,
+                             "detail": (f"{rel}: the file could not be read, so its "
+                                        f"non-submitted references were NOT checked"),
+                             "coverage_gap": True, "fix": "manual"})
                 continue
             lines = text.splitlines()
         elif ext == ".pdf":
@@ -6169,396 +6176,6 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
                 zip=write_final_clean_zip(dst, zip_path), action="created")
 
 
-def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
-                            final_clean: dict) -> str:
-    """The SIBLING status document that always accompanies final-clean-version_<root>/.
-
-    The verdict, the blockers, the champion identity and the package digests --
-    written next to the directory, never inside it (anything inside would become
-    manuscript content in the next run).
-    """
-    cert = certification or {}
-    fc = final_clean or {}
-    verdict = certification_label(cert)
-    pin = final.get("pin") or {}
-    stored = final.get("stored") or {}
-    _pub = final_clean_dirname(ctx.root)
-    L = [f"# {_pub} — status", ""]
-    L.append(f"Generated: {utcnow()}  |  pipeline root: `{ctx.root}`  |  "
-             f"orchestrator v{VERSION}")
-    L.append("")
-    L.append(f"**Certification: {verdict}.**")
-    L.append("")
-    L.append(f"- champion: `{stored.get('champion')}` (round {stored.get('round')}); "
-             f"pin `{pin.get('id') or stored.get('pin_id')}`, digest "
-             f"`{str(pin.get('digest'))[:12]}`")
-    # THE LENGTH STATUS (2026-10-16). `decision.json` has carried the M19
-    # `length_note` all along -- including "OVER-VENUE-LIMIT (inside the
-    # pipeline's margin)" -- and the SIBLING README, the one document the author
-    # actually reads beside the package, did not: the 2026-10-15b CNB package
-    # went out with a 3,726-word main text against Nature Biotechnology's own
-    # 3,000-word limit and a title page declaring 3,745, and no delivered line
-    # said so. The margin is the pipeline's own relaxation, so a submission that
-    # uses it MUST be visible where the package is handed over.
-    _lens = (fc or {}).get("lengths") or final.get("lengths") or {}
-    _note = (length_note(_lens) if _lens
-             else str(final.get("length_note") or "").strip())
-    if _note:
-        L.append(f"- length status (M19): {_note}")
-    if cert.get("blockers"):
-        L.append("- blockers (why the decision is not certified):")
-        L.extend(f"  - {b}" for b in cert["blockers"])
-    if cert.get("notes"):
-        L.append("- notes:")
-        L.extend(f"  - {n}" for n in cert["notes"])
-    L.append(f"- this decision's exit code: {cert.get('exit_code')}")
-    if fc.get("skipped"):
-        L.append(f"- `{_pub}/`: NOT (re)built by this decision -- {fc['skipped']}")
-    else:
-        L.append(f"- `{_pub}/`: {fc.get('action', 'published')}; "
-                 f"{fc.get('files', '?')} file(s), digest `{str(fc.get('digest'))[:12]}`"
-                 + f", {fc.get('raw_data_untouched', 0)} raw-data file(s) untouched")
-        _zip = fc.get("zip") or {}
-        if _zip.get("ok") and _zip.get("path"):
-            L.append(f"- the same package is compressed at `{_zip['path']}` "
-                     f"({_zip.get('files', '?')} file(s), {_zip.get('bytes', '?')} bytes); "
-                     f"the directory is kept in place.")
-        elif _zip.get("path") and not _zip.get("ok"):
-            L.append(f"- NO package archive was written ({_zip.get('error') or 'unknown error'})"
-                     f"; the directory is kept in place.")
-    hygiene = fc.get("hygiene") or {}
-    stripped = hygiene.get("stripped_bookkeeping") or []
-    if stripped:
-        L.append(f"- the pipeline's own by-product(s) were NOT published (stripped by name): "
-                 + ", ".join(f"`{n}`" for n in stripped[:8])
-                 + (" …" if len(stripped) > 8 else ""))
-    word_owner = hygiene.get("removed_word_owner_files") or []
-    if word_owner:
-        L.append(f"- {len(word_owner)} Word owner (lock) file(s) were NOT published (a Word "
-                 f"by-product -- it holds the opening user's name and is not a document): "
-                 + ", ".join(f"`{n}`" for n in word_owner[:8])
-                 + (" …" if len(word_owner) > 8 else ""))
-    present_owner = [
-        rel for rel in (hygiene.get("present_non_shippable") or [])
-        if is_word_owner_name(Path(rel).name)
-    ]
-    if present_owner:
-        L.append(f"- {len(present_owner)} Word owner (lock) file(s) remain in the judged bytes "
-                 f"and cannot be removed without breaking the champion identity; the journal "
-                 f"submission assembly excludes them: "
-                 + ", ".join(f"`{n}`" for n in present_owner[:8]))
-    junk = hygiene.get("removed_platform_junk") or []
-    if junk:
-        L.append(f"- {len(junk)} operating-system by-product file(s) were NOT published (a "
-                 f"download/desktop stub such as `<name>:Zone.Identifier` or `.DS_Store`: no "
-                 f"content, and a name that reads like a file the submission does not "
-                 f"contain): " + ", ".join(f"`{n}`" for n in junk[:8])
-                 + (" …" if len(junk) > 8 else ""))
-    bytecode = hygiene.get("removed_bytecode_cache") or []
-    if bytecode:
-        L.append(f"- {len(bytecode)} Python bytecode cache file(s) (`*.pyc`) were NOT published "
-                 f"(a side effect of RUNNING a helper script -- never a deliverable): "
-                 + ", ".join(f"`{n}`" for n in bytecode[:8])
-                 + (" …" if len(bytecode) > 8 else ""))
-    dangling = hygiene.get("non_submitted_references") or []
-    # A coverage gap is NOT a dangling reference: the file could not be read, so
-    # the PKG-2 scan never ran on it. Printing it under "the author must repair
-    # these" with a `None` reference reported a defect nobody found (F247).
-    _pkg2_gap = [r for r in dangling if r.get("coverage_gap") or r.get("gap")]
-    _measured = [r for r in dangling
-                 if not (r.get("coverage_gap") or r.get("gap"))]
-    _pkg2 = [r for r in _measured if str(r.get("rule") or "PKG-2") != "PKG-3"]
-    _pkg3 = [r for r in _measured if str(r.get("rule") or "") == "PKG-3"]
-    if _pkg2_gap:
-        L.append(f"- {len(_pkg2_gap)} document(s) could NOT be scanned for dangling "
-                 f"references (coverage gap, advisory -- PKG-2 was not evaluated on them):")
-        for _row in _pkg2_gap[:8]:
-            L.append(f"  - `{_row.get('file')}`: {_row.get('detail')}")
-    if _pkg2:
-        _pub_rule = "publication preserves the scored digest"
-        L.append(f"- **{len(_pkg2)} dangling reference(s) (PKG-2) remain in the judged "
-                 f"bytes** -- {_pub_rule}, so the author must repair these before upload:")
-        for _row in _pkg2[:12]:
-            L.append(f"  - `{_row.get('file')}` line {_row.get('line')}: "
-                     f"`{_row.get('reference')}` -- {_row.get('detail')}")
-    if _pkg3:
-        L.append(f"- {len(_pkg3)} name(s) the package carries nowhere (PKG-3, advisory): "
-                 f"confirm the locator or drop the pointer -- this is not a must-repair "
-                 f"PKG-2 row:")
-        for _row in _pkg3[:12]:
-            L.append(f"  - `{_row.get('file')}` line {_row.get('line')}: "
-                     f"`{_row.get('reference')}` -- {_row.get('detail')}")
-    held_readmes = hygiene.get("held_internal_readme_notes") or []
-    if held_readmes:
-        L.append(f"- {len(held_readmes)} `README*.md`/`README*.txt` file(s) carrying a revision "
-                 f"session's own working notes were NOT published (held outside the package at "
-                 f"`reports/{README_NOTE_HOLD_DIRNAME}/`; the author's documentation is carried "
-                 f"by the corpus, but a note that narrates how the package was produced may "
-                 f"not ship): " + ", ".join(f"`{r.get('file')}`" for r in held_readmes[:6])
-                 + (" …" if len(held_readmes) > 6 else ""))
-        for r in held_readmes[:3]:
-            _row = (r.get("rows") or [{}])[0]
-            L.append(f"  - `{r.get('file')}` line {_row.get('line')}: "
-                     f"{str(_row.get('evidence'))[:160]}")
-    decl = hygiene.get("submission_declaration") or {}
-    if decl.get("policy") == "filename-prefix":
-        L.append(f"- the SUBMITTED SET is the filename-prefix set: file names starting "
-                 f"with `{decl.get('prefix') or SUBMISSION_FILE_PREFIX}` "
-                 f"({decl.get('submitted_count', len(decl.get('files') or []))} file(s); every "
-                 f"submission-surface check above was made against that set -- the other "
-                 f"{len(decl.get('carried_not_submitted') or [])} carried file(s) are not part "
-                 f"of the submission)")
-    elif decl.get("declared"):
-        L.append(f"- the SUBMITTED SET comes from the package's own `{decl.get('readme')}`: "
-                 + " / ".join(f"`{p}`" for p in decl.get("patterns") or [])
-                 + f" ({decl.get('submitted_count', len(decl.get('files') or []))} file(s); every "
-                   f"submission-surface check above was made against that set -- the other "
-                   f"{len(decl.get('carried_not_submitted') or [])} carried file(s) are not part "
-                   f"of the submission)")
-    elif decl.get("ignored_reason"):
-        L.append(f"- the submission-set declaration was IGNORED "
-                 f"({decl['ignored_reason']}); the submission-surface checks used the pipeline's "
-                 f"own model (the corpus minus the evidence areas, `code/` and the author's "
-                 f"READMEs)")
-    internal = hygiene.get("internal_artifacts") or []
-    # A too-large file's PKG-1 row is a coverage gap, not a finding: printing it
-    # under "must remove or rewrite" accused the package of material nobody read
-    # (F11). The gap is reported in its own paragraph.
-    _internal_gaps = [r for r in internal if r.get("gap") or r.get("coverage_gap")]
-    internal = [r for r in internal if not (r.get("gap") or r.get("coverage_gap"))]
-    if _internal_gaps:
-        L.append("")
-        L.append(f"**{len(_internal_gaps)} file(s) could NOT be scanned for internal "
-                 f"material (PKG-1 coverage gap) -- whether they carry the pipeline's own "
-                 f"ledger/report text is UNKNOWN; inspect them by hand:**")
-        for r in _internal_gaps[:12]:
-            L.append(f"  - `{r.get('file')}`: {str(r.get('detail'))[:240]}")
-    if internal:
-        L.append("")
-        L.append(f"**{len(internal)} internal-artifact finding(s) in the published package "
-                 f"(PKG-1) -- the author must remove or rewrite these before submitting:**")
-        for r in internal[:12]:
-            L.append(f"  - `{r.get('file')}` line {r.get('line')}: {r.get('detail')}")
-        if len(internal) > 12:
-            L.append(f"  - … and {len(internal) - 12} more (see reports/decision.json)")
-    ref_strip = hygiene.get("removed_dangling_references") or {}
-    if ref_strip.get("removed"):
-        L.append("")
-        _strip_artifact = str(ref_strip.get("artifact") or "").strip()
-        L.append(f"Dangling references: {ref_strip['removed']} sentence(s) that pointed at "
-                 f"content this submission does not carry (the analysis code, the raw data, "
-                 f"the review feedback, a README) were REMOVED from the to-be-submitted "
-                 f"document(s) -- a submitted file may not refer to what it does not ship. "
-                 f"The removal ran in the stage that wrote the champion, BEFORE it was pinned: "
-                 f"the published bytes already carry the repair (publication itself preserves "
-                 f"the judged bytes). The removed sentences are recorded verbatim in "
-                 f"`reports/decision.json` (`final_clean.hygiene.removed_dangling_references`)"
-                 + (f" and in `{_strip_artifact}`" if _strip_artifact else "") + ":")
-        for f in (ref_strip.get("files") or [])[:12]:
-            for s in (f.get("removed") or [])[:4]:
-                L.append(f"  - `{f.get('file')}`: {str(s)[:200]}")
-    if ref_strip.get("removed_links"):
-        L.append("")
-        L.append(f"Local-path links: {ref_strip['removed_links']} attached-template link(s) "
-                 f"pointing at a path on somebody's own machine (the venue's Word template "
-                 f"carries one into every restyled package) were REMOVED from the package "
-                 f"part(s) that named them:")
-        for f in (ref_strip.get("files") or [])[:12]:
-            for s in (f.get("removed_links") or [])[:4]:
-                L.append(f"  - `{f.get('file')}`: {str(s)[:200]}")
-    if ref_strip.get("remaining"):
-        L.append("")
-        L.append(f"**{len(ref_strip['remaining'])} dangling reference(s) could NOT be removed "
-                 f"mechanically (PKG-2) -- a structural file or a sentence carrying a live "
-                 f"citation field; the author must repair them:**")
-        for r in ref_strip["remaining"][:12]:
-            L.append(f"  - `{r.get('file')}` line {r.get('line')}: `{r.get('reference')}`")
-    # REV-1/REV-2: the champion's OWN open items (2026-10-15). This block is the
-    # reason the readme exists: a CERTIFIED verdict answers "did the process
-    # hold?", never "is anything left for the author". Without it the readme said
-    # "submission-ready" while the revision had handed the author 7-9 items --
-    # and the only pointer to them was a path inside the run's sandbox.
-    oi = (fc.get("open_items") or {})
-    oi_items = list(oi.get("items") or [])
-    oi_dropped = list(oi.get("discarded") or [])
-    if oi_items or oi_dropped or (oi.get("manual_steps") and oi.get("manual_steps_items")):
-        L.append("")
-        L.append(f"**Open item(s) the champion's own revision handed to the author "
-                 f"({len(oi_items)} unresolved"
-                 + (f", {len(oi_dropped)} discarded without the auditor's support"
-                    if oi_dropped else "")
-                 + ") -- the pipeline cannot fix these offline. They are readiness findings: "
-                   "under `decide --require-ready` they are certification blockers, and "
-                   "without that gate they are reported outside the process verdict:**")
-        if oi.get("run"):
-            L.append(f"  - source: the champion's producing run `{oi['run']}` "
-                     f"({oi.get('kind') or 'stage'}); its hand-off list is copied beside this "
-                     f"file as `{FINAL_CLEAN_STEPS_NAME}`")
-        for it in oi_items[:14]:
-            L.append(f"  - `{it.get('id')}` [{it.get('status')}] "
-                     f"{it.get('check') or ''} {it.get('severity') or ''}".rstrip()
-                     + (f" -- {str(it.get('location'))[:160]}" if it.get("location") else ""))
-        if len(oi_items) > 14:
-            L.append(f"  - … and {len(oi_items) - 14} more (see `readiness.open_items` in "
-                     f"`reports/decision.json` and `{FINAL_CLEAN_STEPS_NAME}`)")
-        for it in oi_dropped[:6]:
-            L.append(f"  - `{it.get('id')}` [DISCARDED by the reviser, auditor verdict "
-                     f"`{it.get('audit_verdict') or 'none'}`] "
-                     + (f"-- {str(it.get('location'))[:160]}" if it.get("location") else ""))
-    _all_pdfs = hygiene.get("pdf_artifacts") or []
-    # A coverage gap (the inspector failed) is not an artifact finding: it says
-    # FMT-PDF1..3 were NOT evaluated, and printing it under "an unreadable
-    # export" accused the package of a defect nobody measured (F163).
-    pdfs = [r for r in _all_pdfs if not (r.get("gap") or r.get("advisory"))]
-    pdf_gaps = [r for r in _all_pdfs if r.get("gap") or r.get("advisory")]
-    prov = hygiene.get("display_provenance") or []
-    if prov:
-        L.append("")
-        L.append(f"**{len(prov)} display-item provenance contradiction(s) (PKG-5) -- two shipped "
-                 f"surfaces attribute the same item to different tools; the author must say which "
-                 f"side is right:**")
-        for r in prov[:12]:
-            L.append(f"  - `{r.get('file')}` [{r.get('rule')}] {r.get('item')}: "
-                     f"{str(r.get('detail'))[:300]}")
-    contr = hygiene.get("contradictions") or []
-    if contr:
-        L.append("")
-        L.append(f"**{len(contr)} self-contradiction(s) in the published package (PKG-6/7/8/9) "
-                 f"-- the same submission makes two statements that cannot both hold; the "
-                 f"author must decide which is true:**")
-        for r in contr[:12]:
-            L.append(f"  - `{r.get('file')}` [{r.get('rule')}]: {str(r.get('evidence'))[:220]}")
-    if pdfs:
-        L.append("")
-        L.append(f"**{len(pdfs)} PDF artifact finding(s) in the published package "
-                 f"(FMT-PDF*) -- a form that renders blank or an unreadable export:**")
-        for r in pdfs[:12]:
-            L.append(f"  - `{r.get('document')}` [{r.get('rule')}]: {r.get('detail')}")
-        if len(pdfs) > 12:
-            L.append(f"  - … and {len(pdfs) - 12} more (see reports/decision.json)")
-    if pdf_gaps:
-        L.append("")
-        L.append(f"- {len(pdf_gaps)} PDF(s) could NOT be inspected (coverage gap, advisory -- "
-                 f"FMT-PDF1..3 were not evaluated on them):")
-        for r in pdf_gaps[:8]:
-            L.append(f"  - `{r.get('document')}`: {r.get('detail')}")
-    xfa_exports = hygiene.get("xfa_exports") or []
-    if xfa_exports:
-        L.append("")
-        L.append("Readable rendering(s) of the form answers (generated by the pipeline, so the "
-                 "answers can be reviewed even where the PDF shell shows the Adobe placeholder):")
-        for r in xfa_exports[:8]:
-            L.append(f"  - `{r.get('document')}` -> `{r.get('export')}`")
-    zu = hygiene.get("zotero_unlinked") or {}
-    live_fields = hygiene.get("zotero_live_fields") or []
-    unlinked = zu.get("documents") or []
-    fields_before = sum((zu.get("fields_before") or {}).values()) if isinstance(
-        zu.get("fields_before"), dict) else 0
-    if zu.get("requested") and not live_fields and unlinked:
-        L.append("")
-        L.append(f"Citation fields: refreshed and UNLINKED in the published copy "
-                 f"({len(unlinked)} document(s), {fields_before} field(s) flattened to plain "
-                 f"citation text carrying the verified numbering) — no Word/Zotero conversion "
-                 f"can renumber it. The pinned copies in this run keep the live fields.")
-    elif zu.get("requested") and live_fields:
-        L.append("")
-        L.append(f"**Citation fields: flattening was requested but {len(live_fields)} document(s) "
-                 f"still carry live fields** (the offline refresh refused them; see "
-                 f"`readiness.findings` and the formatter's `zotero_refresh.skip`): "
-                 + ", ".join(f"`{r.get('file')}` ({r.get('fields')})" for r in live_fields[:6]))
-    elif zu and zu.get("requested") is False and fields_before and live_fields:
-        L.append("")
-        L.append(f"Citation fields: refreshed and left LIVE in the published copy "
-                 f"({fields_before} field(s)) — publication preserves the judged bytes, so "
-                 f"unlinking them in the final submission file is the author's own step. To "
-                 f"have the pipeline flatten every candidate BEFORE it is judged, set "
-                 f"`format_policy.unlink_zotero_fields: true` (or the stage-side "
-                 f"`unlink_zotero_fields_at_publish`) and re-run; `decide` cannot flatten a "
-                 f"judged package.")
-    package_findings = cert.get("package_findings") or []
-    _blocking = [f for f in package_findings if not f.get("advisory")]
-    _advisory = [f for f in package_findings if f.get("advisory")]
-    if cert.get("certified") and _blocking:
-        L.append("")
-        L.append(f"**Submission readiness: NOT READY -- {len(_blocking)} package-level "
-                 f"finding(s) above (including every open review item the champion's own "
-                 f"revision handed to the author) must be resolved (or explicitly waived) "
-                 f"before this package "
-                 f"is uploaded.** The pipeline fixed everything it can fix offline (Zotero "
-                 f"numbering/bibliography, reference-entry facts, formatting); the remaining "
-                 f"items are listed here and in `reports/decision.json` "
-                 f"(`readiness.findings`). `decide --require-ready` turns them into blockers.")
-    if _blocking:
-        # The NOT READY sentence above says the items are "listed here"; print
-        # them in EVERY certification state, not only when certified (F241).
-        L.append("")
-        L.append(f"{len(_blocking)} BLOCKING package-level item(s) (the readiness verdict):")
-        for _f in _blocking[:14]:
-            L.append(f"  - `{_f.get('document') or '(package)'}` [{_f.get('rule')}]: "
-                     f"{str(_f.get('detail'))[:260]}")
-        if len(_blocking) > 14:
-            L.append(f"  - … and {len(_blocking) - 14} more (see `readiness.findings`)")
-    elif cert.get("submission_ready") is False:
-        L.append("")
-        L.append("**Submission readiness: see `reports/decision.json` `readiness` block.**")
-    if _advisory:
-        L.append("")
-        L.append(f"{len(_advisory)} ADVISORY item(s) (reported, never gated -- the pipeline "
-                 f"cannot decide them):")
-        for _f in _advisory[:10]:
-            L.append(f"  - `{_f.get('document')}` [{_f.get('rule')}]: "
-                     f"{str(_f.get('detail'))[:220]}")
-        if len(_advisory) > 10:
-            L.append(f"  - … and {len(_advisory) - 10} more")
-    L.append("")
-    if not (final_clean or {}).get("files"):
-        L.append(f"> **`{_pub}/` was NOT published.** "
-                 + (f"The reason: {final_clean.get('skipped')}. " if final_clean and
-                    final_clean.get("skipped") else ""))
-        _stale = str((final_clean or {}).get("stale_dir") or "")
-        if _stale:
-            # The skip branches never touch `dst`, so an OLDER package can still
-            # be on disk. Saying "there is no champion directory" beside it was
-            # false, and the stale bytes are the obvious `setup --source` target
-            # (F039): name it and say it is not this decision's.
-            L.append(f"> A directory from an EARLIER decision is still on disk at "
-                     f"`{_stale}`. It is NOT this decision's output, its bytes were not "
-                     f"verified here, and it must not be used as the next run's "
-                     f"`--source`.")
-        else:
-            L.append("There is no champion directory to start the next run from; the decision "
-                     "and its blockers above are the record of this run.")
-    elif cert.get("certified"):
-        _named = list(cert.get("named_gaps") or [])
-        if cert.get("submission_ready") is False:
-            L.append("This directory is the champion corpus. The panel completed and signed "
-                     "the comparison; the readiness findings above still block upload. "
-                     f"`setup --source {ctx.root / final_clean_dirname(ctx.root)}` starts the "
-                     "next run from these bytes.")
-        elif _named:
-            # A certified decision with an operator-chosen gap is NOT a clean
-            # round (AGENTS.md rule 10): name the gap here, beside the package.
-            L.append(f"This directory is the champion corpus. The decision is certified, "
-                     f"but it carries {len(_named)} named gap(s) -- "
-                     + "; ".join(_named)
-                     + f". `setup --source {ctx.root / final_clean_dirname(ctx.root)}` starts "
-                     f"the next run from it; this round is NOT reported clean.")
-        else:
-            L.append(f"This directory is the certified champion corpus: "
-                     f"`setup --source {ctx.root / final_clean_dirname(ctx.root)}` starts the "
-                     f"next run from it.")
-    else:
-        L.append("> **Do not treat this directory as a certified answer.** It is the champion "
-                 "corpus this decision produced; the blockers above say why the decision was "
-                 "not signed. Inspect it, or start the next run from it only after resolving "
-                 "them.")
-    L.append("")
-    L.append("(This file is a SIBLING of the directory on purpose: the directory must stay a "
-             "byte-clean manuscript corpus, so anything written into it would become manuscript "
-             "content in the next run.)")
-    return "\n".join(L)
-
-
 def write_final_clean_readme(ctx: Ctx, certification: dict, final: dict,
                              final_clean: dict) -> Path:
     """Write `<root>/final-clean-version.readme.md`; always called by `decide`."""
@@ -8722,13 +8339,15 @@ def cmd_status(args) -> None:
                       + (", ".join(_jfb) if _jfb else "(auto-detected in the corpus)"))
         else:
             print("               no journal feedback is read in this mode")
-        _jsub = (ctx.state.get("journal") or {}).get("submission_dir")
+        _journal_state = ctx.state.get("journal")
+        _journal_state = _journal_state if isinstance(_journal_state, dict) else {}
+        _jsub = _journal_state.get("submission_dir")
         if _jsub:
             print(f"               submission package: {_jsub}"
                   f" (raw-data/ excluded, README*.md/.txt excluded"
                   + ("" if submit_code_of(ctx) else ", code/ excluded")
                   + f"; response "
-                  f"{'included' if (ctx.state.get('journal') or {}).get('response') else 'not written'})")
+                  f"{'included' if _journal_state.get('response') else 'not written'})")
     # Filesystem-level numbers only: walking an 11 GB sandbox tree here would make
     # `status` take minutes. Exact per-sandbox sizes are what `prune` reports.
     try:
@@ -8742,21 +8361,33 @@ def cmd_status(args) -> None:
     rows = []
     for r in range(1, ctx.rounds_count() + 1):
         rr = ctx.round_get(r)
+        # A schema-accepted record can carry a number/list here; the value is
+        # used as a dict key and concatenated into a string (F004).
         champ = rr.get("champion") or ""
+        champ = champ if isinstance(champ, str) else str(champ)
         champ_rep = rr.get("champion_rep") or champ
+        champ_rep = champ_rep if isinstance(champ_rep, str) else str(champ_rep)
         _stats = rr.get("stats")
         _stats = _stats if isinstance(_stats, dict) else {}
         champ_stat = _stats.get(champ_rep)
         champ_stat = champ_stat if isinstance(champ_stat, dict) else {}
         med = champ_stat.get("median")
         mean = champ_stat.get("mean")
+        # A per-version panel records the scalar as null and the truth in the
+        # map; print the documented spelling instead of `-` (F101).
+        _spv = rr.get("scores_per_version")
+        _spv_map = rr.get("scores_per_version_by_version")
+        _spv_label = (str(_spv) if _spv is not None
+                      else "per-version (see scores_per_version_by_version)"
+                      if isinstance(_spv_map, dict) and _spv_map else "-")
         rows.append([r, rr.get("status"), len(status_round_field(rr)),
-                     rr.get("scores_per_version") or "-",
+                     _spv_label,
                      (champ or "-") + ("" if champ == champ_rep else f" (=base {champ_rep})"),
                      f"{med:g}" if isinstance(med, (int, float)) else "-",
                      f"{mean:.2f}" if isinstance(mean, (int, float)) else "-",
                      rr.get("pin_path") or "-", rr.get("winner_dir") or "-",
-                     f"{champ_stat.get('author_placeholders') or 0}"])
+                     (f"{champ_stat.get('author_placeholders') or 0}"
+                      if _stats else "-")])
     if rows:
         print(_tbl(rows, ["ROUND", "STATUS", "FIELD", "SCORES/VER", "CHAMPION", "MEDIAN",
                           "MEAN", "PIN", "WINNER DIR", "HAND-OFF"]))
@@ -8775,11 +8406,17 @@ def cmd_status(args) -> None:
         else:
             post = "ok" if pc.get("ok") else "ERR"
         note = rec.get("last_error") or ""
-        if not note and pc.get("warnings"):
-            note = pc["warnings"][0]
+        # A damaged record can carry a non-string last_error or a non-list
+        # warnings value; slicing/joining them aborted the read-only report
+        # (F002). The loader validates neither member.
+        if not isinstance(note, str):
+            note = str(note)
+        warnings = pc.get("warnings")
+        if not note and isinstance(warnings, list) and warnings:
+            note = str(warnings[0])
         if rec["kind"] == "judge" and rec.get("target_id"):
             note = f"target={rec['target_id']} " + note
-        print(f"{rec['id']:<24}{rec['kind']:<10}{rec.get('round', '-'):<5}"
+        print(f"{str(rec.get('id') or '-'):<24}{rec['kind']:<10}{rec.get('round', '-'):<5}"
               f"{rec['status']:<9}{attempt_split_cell(rec):<9}"
               f"{fmt_dur(rec.get('last_duration')):<9}{post:<7}{note[:60]}")
     print("  FULL+AUX = full stage launches + scoped-repair/continuation/re-verify sessions "
@@ -8796,7 +8433,11 @@ def cmd_status(args) -> None:
     pend = [r for r in ctx.runs() if r["status"] in ("pending", "failed", "stale")]
     gapped = []
     for r in range(1, ctx.rounds_count() + 1):
-        gaps = (ctx.round_get(r).get("panel_gaps") or {}).get("gaps") or []
+        # `panel_gaps` is schema-accepted as any JSON value; `.get` on a string
+        # and joining non-string gap members aborted `status` (F003).
+        _pg = ctx.round_get(r).get("panel_gaps")
+        _gaps = _pg.get("gaps") if isinstance(_pg, dict) else None
+        gaps = [str(g) for g in _gaps] if isinstance(_gaps, list) else []
         if gaps:
             gapped.append(r)
             print(f"[status] round {r}: JUDGE PANEL INCOMPLETE for {', '.join(gaps)} -- the round "
@@ -9165,11 +8806,21 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                      "findings": [{"detail": "no round has completed, so there is no "
                                               "published package to assess"}]}
         try:
+            _no_certification = {"certified": False, "submission_ready": False,
+                                 "exit_code": 2,
+                                 "hash_checks": ("skipped" if hash_checks_skipped()
+                                                 else "verified")}
+            if hash_checks_skipped():
+                _no_certification["notes"] = [hash_skip_note()]
             write_json_atomic(ctx.reports_dir / "decision.json", {
                 "generated": utcnow(), "pipeline_root": str(ctx.root),
                 "version": VERSION, "problems": list(problems), "rounds": [],
-                "certification": {"certified": False, "submission_ready": False,
-                                  "exit_code": 2},
+                "integrity": {"pristine_ok": pok, "pristine_detail": pdetail,
+                              "pinned_errors": perrs,
+                              "hash_checks": ("skipped" if hash_checks_skipped()
+                                              else "verified"),
+                              "hash_checks_note": hash_skip_note() or None},
+                "certification": _no_certification,
                 "readiness": _no_round, "exit_code": 2})
         except OSError as e:
             print(f"[decide] WARNING: could not write reports/decision.json: {e}")
@@ -9196,9 +8847,14 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                 "no champion, no judge panel and no published package to assess.",
                 "",
                 "## 0. Integrity", "",
-                f"- pristine original: {'ok' if pok else 'CHANGED'} ({pdetail})",
-                f"- pinned champion chain: {'ok' if not perrs else 'CHANGED'} "
-                f"({len(ctx.state.get('pinned') or [])} pinned version(s))",
+                (f"- pristine original: not verified (--skip-hash)"
+                 if hash_checks_skipped()
+                 else f"- pristine original: {'ok' if pok else 'CHANGED'} ({pdetail})"),
+                (f"- pinned champion chain: not verified (--skip-hash) "
+                 f"({len(ctx.state.get('pinned') or [])} pinned version(s))"
+                 if hash_checks_skipped()
+                 else f"- pinned champion chain: {'ok' if not perrs else 'CHANGED'} "
+                      f"({len(ctx.state.get('pinned') or [])} pinned version(s))"),
             ]
             for e in perrs:
                 _rep.append(f"  - {e}")
@@ -9227,11 +8883,16 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         # bare exit 2 (and could not tell whether the readme was skipped or
         # forgotten).
         try:
+            _readme_cert = {"certified": False, "submission_ready": False,
+                            "blockers": list(problems) or ["no round has completed"],
+                            "exit_code": 2,
+                            "hash_checks": ("skipped" if hash_checks_skipped()
+                                            else "verified")}
+            if hash_checks_skipped():
+                _readme_cert["notes"] = [hash_skip_note()]
             _readme = write_final_clean_readme(
                 ctx,
-                {"certified": False, "submission_ready": False,
-                 "blockers": list(problems) or ["no round has completed"],
-                 "exit_code": 2},
+                _readme_cert,
                 {},
                 {"skipped": "there is no completed round yet, so no champion/pin exists"})
             print(f"[decide] status readme -> {_readme.relative_to(ctx.root).as_posix()}")
@@ -9863,8 +9524,12 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
               f"mean={f'{mean:.3f}' if mean is not None else '-'} "
               f"winner={rd['stored'].get('winner_dir') or rd['stored'].get('pin_path')}")
     pin = final["pin"] or {}
+    # A done round can record neither a winner_dir nor a pin_path; Path / None
+    # aborted `decide` after the ranking was already computed (F006).
+    _final_ref = final["stored"].get("winner_dir") or final["stored"].get("pin_path")
+    _final_path = ctx.root / _final_ref if _final_ref else "(no published winner recorded)"
     print(f"[decide] FINAL (round {final['round']}/{R}): {final['stored'].get('champion')} "
-          f"-> {ctx.root / (final['stored'].get('winner_dir') or final['stored'].get('pin_path'))} "
+          f"-> {_final_path} "
           f"(digest {str(pin.get('digest'))[:12]})")
     print(f"[decide] report:   {ctx.reports_dir / 'DECISION_REPORT.md'}")
     print(f"[decide] decision: {ctx.reports_dir / 'decision.json'}")

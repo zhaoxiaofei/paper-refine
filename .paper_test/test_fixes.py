@@ -229,7 +229,7 @@ for kind, files, expect_fail in (("revise", ["revision_report.json"], False),
     (sb / "non_revised").mkdir()
     ledger = ("| id | donor | location | size | verdict | revalidated | artifact | "
               "finding effect |\n|---|---|---|---|---|---|---|---|\n"
-              "| D1 | a1 | (whole package) | small | keep-self | rejected | "
+              "| D1 | w1 | (whole package) | small | keep-self | rejected | "
               "self/(unchanged) | none |\n")
     for f in files:
         (sb / out_dir / f).write_text(

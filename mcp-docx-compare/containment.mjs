@@ -6,8 +6,8 @@
 // while `execFile` opens the target outside the root. Both sides are therefore
 // resolved with `realpath` before the comparison. Kept dependency-free (node:
 // core only) so the rule is unit-testable without the MCP SDK installed.
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync,
-         realpathSync, statSync, writeSync } from 'node:fs';
+import { closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync,
+         readSync, realpathSync, statSync, writeSync } from 'node:fs';
 import * as path from 'node:path';
 
 export function realOrResolved(p) {
@@ -127,6 +127,97 @@ export function strayRemovalAllowed(target, roots) {
   }
 }
 
+
+/** Copy a finished file into a validated destination with an fd-bound write.
+ *
+ * `containedSpawnPath()` returns a path STRING, so handing the caller's output
+ * path to a child leaves a check-then-use window: a writer inside the allowed
+ * root can swap a directory component and the child writes OUTSIDE the roots.
+ * The child therefore writes into a private staging directory, and this helper
+ * installs the bytes. The destination's parent is opened as a directory (the
+ * final component with O_NOFOLLOW) and the bytes go to that descriptor through
+ * /proc/self/fd on Linux, so a later swap of the path string cannot redirect
+ * the write (F028). `roots` empty means containment is off.
+ */
+export function installContainedFile(src, dest, roots) {
+  if (!roots || !roots.length) {
+    const out = openSync(dest, constants.O_WRONLY | constants.O_CREAT
+                              | constants.O_TRUNC, 0o644);
+    try { _copyInto(src, out); } finally { closeSync(out); }
+    return dest;
+  }
+  const abs = realOrResolved(dest);
+  if (!isInside(abs, roots)) {
+    throw new Error(`${dest} is outside DOCX_MCP_ALLOWED_ROOTS`);
+  }
+  const dir = path.dirname(abs);
+  const base = path.basename(abs);
+  if (!base || base === '.' || base === '..' || base.includes(path.sep)) {
+    throw new Error(`${dest} does not name a file in an allowed root`);
+  }
+  let dfd;
+  try {
+    dfd = openSync(dir, constants.O_RDONLY
+                        | (constants.O_DIRECTORY || 0)
+                        | (constants.O_NOFOLLOW || 0));
+  } catch (error) {
+    if (error && (error.code === 'ELOOP' || error.code === 'EMLINK')) {
+      throw new Error(`${dir} is a symlink (it escapes DOCX_MCP_ALLOWED_ROOTS)`);
+    }
+    throw error;
+  }
+  try {
+    if (process.platform === 'linux') {
+      let opened = null;
+      try { opened = realpathSync(`/proc/self/fd/${dfd}`); } catch { opened = null; }
+      if (opened && !isInside(opened, roots)) {
+        throw new Error(`${dir} changed while it was opened (it escapes `
+                        + `DOCX_MCP_ALLOWED_ROOTS)`);
+      }
+    }
+    // The directory descriptor pins the parent; the final component is opened
+    // under it with O_NOFOLLOW, so a swapped path string or a planted final
+    // symlink cannot redirect the write.
+    const target = process.platform === 'linux'
+      ? `/proc/self/fd/${dfd}/${base}` : path.join(dir, base);
+    let out;
+    try {
+      out = openSync(target, constants.O_WRONLY | constants.O_CREAT
+                            | constants.O_TRUNC | (constants.O_NOFOLLOW || 0), 0o644);
+    } catch (error) {
+      if (error && (error.code === 'ELOOP' || error.code === 'EMLINK')) {
+        throw new Error(`${dest} is a symlink (it escapes DOCX_MCP_ALLOWED_ROOTS)`);
+      }
+      throw error;
+    }
+    try { _copyInto(src, out); } finally { closeSync(out); }
+    return abs;
+  } finally {
+    closeSync(dfd);
+  }
+}
+
+function _copyInto(src, out) {
+  const fd = openSync(src, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error(`${src} is not a regular file`);
+    const buf = Buffer.allocUnsafe(1 << 20);
+    for (;;) {
+      let n;
+      try { n = readSync(fd, buf, 0, buf.length, null); }
+      catch (error) { if (error && error.code === 'EINTR') continue; throw error; }
+      if (n === 0) break;
+      let off = 0;
+      while (off < n) {
+        try { off += writeSync(out, buf, off, n - off); }
+        catch (error) { if (error && error.code === 'EINTR') continue; throw error; }
+      }
+    }
+    try { fsyncSync(out); } catch { /* best effort */ }
+  } finally {
+    closeSync(fd);
+  }
+}
 
 /** Re-resolve an EXACT path immediately before it is handed to the child.
  *

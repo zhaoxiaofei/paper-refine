@@ -501,6 +501,12 @@ def begin_recovery(args, *, bind=True):
     if command in RECOVERY_READ_ONLY_COMMANDS:
         _RECOVERY_SESSION = None
         return None
+    # `set-venue --list` is an informational command that takes no root; the
+    # argparse default made `--root` look explicit and it wrote a fallback
+    # RECOVERY.md (F053). Commands without a root have no session.
+    if command == "set-venue" and bool(getattr(args, "list", False)):
+        _RECOVERY_SESSION = None
+        return None
     raw_root = getattr(args, "root", None)
     if raw_root is None:
         _RECOVERY_SESSION = None

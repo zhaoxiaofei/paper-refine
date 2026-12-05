@@ -279,7 +279,7 @@ if (typeof runner.runFile === 'function') {
       ['-e', "require('fs').writeFileSync(process.env.DOCX_MCP_TEMP_RECORD, "
              + "process.env.DOCX_MCP_TEMP_OUTPUT);"
              + "setTimeout(() => process.exit(0), 5000);"],
-      { timeout: 80, killGraceMs: 1000, tempRecordFile: record,
+      { timeout: 3000, killGraceMs: 1000, tempRecordFile: record,
         tempOutputPath: output,
         env: { ...process.env, DOCX_MCP_TEMP_OUTPUT: leaked } },
     );

@@ -348,7 +348,13 @@ def test_retry_and_prune(root: Path, src: Path, tmp: Path):
           (prune.stdout + prune.stderr)[-300:])
     left = [p.name for p in (root / "runs").iterdir()
             if p.is_dir() and not p.name.startswith("_")]
-    check("RO5 no sandbox is left behind", not left, str(left))
+    # A pin's `produced_by_run` is the champion-producing sandbox `decide`
+    # re-reads for the author's open items; `--keep-latest 0` keeps it (F099).
+    state = json.loads((root / "state.json").read_text(encoding="utf-8"))
+    keep = {pin.get("produced_by_run") for pin in (state.get("pinned") or [])
+            if isinstance(pin, dict) and pin.get("produced_by_run")}
+    check("RO5 prune leaves only the champion-producing sandbox", set(left) == keep,
+          f"left={left} keep={sorted(keep)}")
     # B. retry rebuilds a run whose re-copied raw_data is read-only again.
     root2, src2 = setup_round_root(tmp, name="retry-root", src_name="retry-src")
     check("RO5 the retry fixture runs a round", run_round(root2).returncode == 0)

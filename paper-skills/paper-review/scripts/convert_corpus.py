@@ -81,11 +81,13 @@ _CORPUS_NAME_RESERVE = len(".__12345678") + len(".txt")
 
 def _bounded_corpus_stem(stem: str, rel: str) -> tuple:
     """Return (stem, truncated) with a generated name that always fits NAME_MAX."""
-    encoded = stem.encode("utf-8")
+    # A non-UTF-8 filename reaches here with surrogate escapes; `encode("utf-8")`
+    # raised UnicodeEncodeError and aborted the whole conversion (F134).
+    encoded = stem.encode("utf-8", "surrogateescape")
     budget = NAME_MAX_BYTES - _CORPUS_NAME_RESERVE
     if len(encoded) <= budget:
         return stem, False
-    digest = hashlib.sha256(rel.encode("utf-8")).hexdigest()[:8]
+    digest = hashlib.sha256(rel.encode("utf-8", "surrogateescape")).hexdigest()[:8]
     suffix = ".__" + digest
     budget -= len(suffix.encode("utf-8"))
     return encoded[:budget].decode("utf-8", "ignore") + suffix, True
@@ -129,7 +131,12 @@ LLM_FEEDBACK_DIR = "llm_review_feedback"
 # optionally kept inside the feedback area. It is EVIDENCE (an earlier,
 # reviewer-visible version), never the current submission.
 ORIGINAL_SUBMISSION_DIRNAME = "original_submission"
-EVIDENCE_DIRNAMES = RAW_DATA_DIRNAMES + (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR)
+# An authored response-to-reviewers file at the submission root is NOT
+# submission prose (it is a reply about an earlier revision). It gets its own
+# non-submission area so it can never enter WORK/corpus/ (F038).
+AUTHORED_REPLY_AREA = "authored_reply"
+EVIDENCE_DIRNAMES = RAW_DATA_DIRNAMES + (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR,
+                                         AUTHORED_REPLY_AREA)
 # `<evidence area>.disabled` / `.off` is INERT: not submission content and not
 # readable evidence -- the documented off-switch for `llm_review_feedback/`.
 DISABLED_EVIDENCE_SUFFIXES = ("disabled", "off")
@@ -915,6 +922,23 @@ def plain_copy(path: str) -> tuple:
                 return raw.decode(enc), []
             except UnicodeDecodeError as e:
                 return "", ["unable — %s decode failed: %s" % (enc, e)]
+    if b"\x00" in raw and len(raw) >= 2:
+        # A Windows "Save as text" UTF-16LE file without a BOM decodes as UTF-8
+        # with NUL-separated mojibake; the pipeline decoder's alternating-NUL
+        # ratio is ported here (F129).
+        even_nul = raw[0::2].count(0)
+        odd_nul = raw[1::2].count(0)
+        quarter = len(raw) // 4
+        if odd_nul > quarter and even_nul <= quarter:
+            try:
+                return raw.decode("utf-16-le"), ["detected BOM-less UTF-16LE"]
+            except UnicodeDecodeError as e:
+                return "", ["unable — BOM-less UTF-16LE decode failed: %s" % e]
+        if even_nul > quarter and odd_nul <= quarter:
+            try:
+                return raw.decode("utf-16-be"), ["detected BOM-less UTF-16BE"]
+            except UnicodeDecodeError as e:
+                return "", ["unable — BOM-less UTF-16BE decode failed: %s" % e]
     try:
         return raw.decode("utf-8"), []
     except UnicodeDecodeError as e:
@@ -1488,6 +1512,17 @@ def main():
             entry["notes"].append(
                 "%s evidence area — not part of the submission; converted text goes to "
                 "WORK/%s/, never WORK/corpus/" % (area, EVIDENCE_DIRNAME))
+        elif REPLY_NAME_RE.search(os.path.basename(rel)):
+            # A top-level `response_to_reviewers.md` is an authored reply about
+            # a PREVIOUS revision, not editable submission prose; treating it as
+            # submission made the review sweep and count it (F038).
+            entry["area"] = AUTHORED_REPLY_AREA
+            entry["role"] = "response to reviewers (authored reply; not submission prose)"
+            entry["editable"] = False
+            entry["notes"].append(
+                "authored response-to-reviewers text — a reply about an earlier revision, "
+                "never the authors' current submission; not swept, counted or edited; "
+                "converted text goes to WORK/%s/" % EVIDENCE_DIRNAME)
         else:
             entry["area"] = "submission"
             entry["role"] = guess_role(rel)
@@ -1545,7 +1580,8 @@ def main():
         md.append("| %s | %s | %s | %s | %s | %d | %s | %s |" % (
             e["path"], e["area"], e["role"], e["ext"], "yes" if e["editable"] else "no",
             e["size_bytes"], e["status"], notes.replace("|", "\\|")))
-    with open(os.path.join(work, "inventory.md"), "w", encoding="utf-8") as f:
+    with open(os.path.join(work, "inventory.md"), "w", encoding="utf-8",
+              errors="backslashreplace") as f:
         f.write("\n".join(md) + "\n")
 
     js = [{"path": e["path"], "area": e["area"], "role": e["role"], "ext": e["ext"],

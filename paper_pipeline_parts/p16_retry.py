@@ -93,6 +93,23 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
                 keep_ids.add(rid)
         if rrec.get("scoped") and rrec.get("journal_mode"):
             keep_ids.add(rid_for_fresh(r, revise_vid(1)))
+    # A pin names the run that produced its champion (`produced_by_run`).
+    # `decide` re-reads that run's sandbox for the revision ledger, the audit
+    # verdict, MANUAL_STEPS.md and the repair plan; deleting it made the open
+    # author items UNKNOWN and blocked a previously ready package (F099). Keep
+    # every pinned producing run, so `--keep-latest 0` is disk reclamation, not
+    # evidence loss.
+    keep_champion_ids = set()
+    for r in range(1, R + 1):
+        rrec = ctx.round_get(r) or {}
+        if str(rrec.get("status")) != "done":
+            continue
+        pin = (find_pin(ctx, rrec.get("pin_id"))
+               if getattr(ctx, "state", None) else None) or rrec.get("pin") or {}
+        rid = pin.get("produced_by_run") if isinstance(pin, dict) else None
+        if rid and ctx.run(rid) is not None:
+            keep_champion_ids.add(rid)
+
     def has_protected_evidence(sandbox):
         return any(
             p.is_dir() and not p.is_symlink()
@@ -122,7 +139,7 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
         elif not round_is_done(ctx, r):
             skipped_open.append(rec["id"])
             continue
-        if rec["id"] in keep_ids:
+        if rec["id"] in keep_ids or rec["id"] in keep_champion_ids:
             continue
         sb = ctx.sandbox_of(rec)
         if ((ctx.round_get(r) or {}).get("review_archive_error")
@@ -158,6 +175,10 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
     if keep_ids:
         print(f"[prune] {len(keep_ids)} journal-stage sandbox(es) are kept: a completed root "
               f"re-reads them to rebuild journal_submission/")
+    if keep_champion_ids:
+        print(f"[prune] {len(keep_champion_ids)} champion-producing sandbox(es) are kept: "
+              f"`decide` re-reads their revision ledger/audit/MANUAL_STEPS to reconstruct "
+              f"the author's open items")
     if skipped_open:
         print(f"[prune] {len(skipped_open)} run(s) belong to rounds that are not complete and "
               f"are never pruned: {', '.join(skipped_open[:6])}"
@@ -181,8 +202,9 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
         print(f"  ... and {len(archives) - 20} more attempt archives")
     if not args.yes:
         print("[prune] DRY RUN: nothing was deleted. Re-run with --yes to reclaim the space "
-              "above. (`decide` keeps working: judge sheets live in state.json; the attempt "
-              "history stays readable from state.json's attempts_log.)")
+              "above. (`decide` keeps working: judge sheets live in state.json, the attempt "
+              "history stays readable from state.json's attempts_log, and the pinned "
+              "champion-producing sandboxes above are never pruned.)")
         return
     freed = 0
     failed = []
