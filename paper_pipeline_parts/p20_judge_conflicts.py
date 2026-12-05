@@ -825,7 +825,13 @@ def _conflict_dict_rows(value) -> tuple:
 
 def judge_conflicts_markdown(data: dict) -> str:
     """The per-round MANUAL TODO list (checkbox items) for the report files."""
-    r = int(data.get("round") or 0)
+    # `round` is schema-accepted as any JSON value; int() on a non-numeric
+    # string/list aborted the manual-check renderer. Numeric strings stay
+    # accepted (the legacy spelling), everything else renders as round 0.
+    try:
+        r = int(data.get("round") or 0)
+    except (TypeError, ValueError):
+        r = 0
     conflicts, dropped = _conflict_dict_rows(data.get("conflicts"))
     counts = data.get("counts")
     if not isinstance(counts, dict) or dropped:

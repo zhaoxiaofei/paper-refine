@@ -6906,7 +6906,10 @@ def logic_rows(paras: list, is_ref: list = None) -> list:
 
 
 _SCI_P_RE = re.compile(
-    r"(?P<mant>[\d.]+)\s*(?:"
+    # The mantissa is bounded: an unbounded `[\d.]+` backtracks once per
+    # character on a long digit run with no exponent (5.5 s for 20k digits in
+    # a table cell). 64 characters covers any real mantissa.
+    r"(?P<mant>[\d.]{1,64})\s*(?:"
     r"(?:[×x]|\\times)\s*10\s*\^?\s*\{?\s*(?P<sign>[+−-])?\s*(?P<exp>\d+)\s*\}?"
     r"|[eE](?P<sign2>[+−-])?(?P<exp2>\d+))")
 _PLAIN_P_RE = re.compile(r"^(?P<p>\d+(?:\.\d+)?)$")

@@ -7150,7 +7150,15 @@ def collect_residuals(ctx: Ctx) -> dict:
                 add(f"{rid}: {len(led['missing_artifact'])} integration ledger row(s) carry no "
                     f"per-difference artifact", gate=True)
         if kind == "guided_review":
-            for rel, probs in sorted((rec.get("artifact_quality") or {}).items()):
+            # `artifact_quality` is schema-accepted as any JSON value; `.items`
+            # on a scalar aborted the residual gate before the decision report.
+            _quality = rec.get("artifact_quality")
+            if _quality is not None and not isinstance(_quality, dict):
+                add(f"{rid}: the recorded decision-artifact quality is malformed "
+                    f"({type(_quality).__name__}, expected an object), so its per-artifact "
+                    f"problem list cannot be read", gate=True)
+                _quality = {}
+            for rel, probs in sorted(_quality.items()):
                 # `artifact_quality_report` only records an artifact that HAS
                 # problems, so an empty/non-list value is a malformed record.
                 # Indexing it raised IndexError and aborted `decide` before any
@@ -7540,10 +7548,22 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
             _ledger = _repair.get("ledger") or {}
             L.append(f"- bounded repair: done ({_repair.get('rows', '?')} planned row(s)"
                      + (f"; ledger {_ledger}" if _ledger else "") + ")")
-        if stored.get("field_dropped"):
-            L.append("- field deduplication (by content digest, first occurrence wins):")
-            for d in stored["field_dropped"]:
-                L.append(f"  - `{d['id']}` dropped — {d['reason']}")
+        # `field_dropped` is schema-accepted as any JSON value; iterating a
+        # string and indexing its characters (or a list of non-objects) aborted
+        # the report after the expensive scan had already run.
+        _dropped = stored.get("field_dropped")
+        if isinstance(_dropped, list):
+            if _dropped:
+                L.append("- field deduplication (by content digest, first occurrence wins):")
+                for d in _dropped:
+                    if isinstance(d, dict):
+                        L.append(f"  - `{d.get('id')}` dropped — {d.get('reason')}")
+                    else:
+                        L.append("  - a malformed deduplication entry could not be "
+                                 f"rendered: {str(d)[:120]}")
+        elif _dropped:
+            L.append("- field deduplication: the recorded value is DAMAGED and could not be "
+                     f"rendered ({type(_dropped).__name__})")
         if stored.get("panel_gaps"):
             L.append("- PANEL GAPS recorded for this round (the round was decided only after the "
                      "panel was restored; if the gaps are still listed in the run audit, re-run "
@@ -7553,10 +7573,18 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         L.append("")
         rows = []
         champ_rep = stored.get("champion_rep") or stored.get("champion")
-        tiebreak_inputs = stored.get("tiebreak_inputs") or {}
+        # Both readers below were `(value or {})`/`(value or [])`: a truthy
+        # scalar passed straight through to `.get`/iteration and aborted the
+        # report. A non-object/non-list record is treated as absent here.
+        _tiebreak = stored.get("tiebreak_inputs")
+        tiebreak_inputs = _tiebreak if isinstance(_tiebreak, dict) else {}
+        _selection = stored.get("selection")
+        _selection = _selection if isinstance(_selection, dict) else {}
+        _ranking = _selection.get("ranking")
+        _ranking = _ranking if isinstance(_ranking, list) else []
         base_reps = {str(t.get("rep") or t.get("id"))
-                     for t in ((stored.get("selection") or {}).get("ranking") or [])
-                     if t.get("is_base")}
+                     for t in _ranking
+                     if isinstance(t, dict) and t.get("is_base")}
         for vid in agg["field"]:
             s = agg["stats"][vid]
             ti = tiebreak_inputs.get(vid) or {}
@@ -8504,7 +8532,13 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # must hold the same root lock as run/retry/prune/redline.
     ctx._champion_select_override = str(getattr(args, "champion_select", None) or "")
     ensure_decision_write_quality(ctx)
-    venue_profile_of(ctx)          # the report names the venue and quotes its limits
+    # The report names the venue and quotes its limits. An invalid recorded
+    # article type/profile snapshot raises VenueProfileError; uncaught, `decide`
+    # printed a traceback instead of the same named refusal setup/set-* give.
+    try:
+        venue_profile_of(ctx)
+    except VenueProfileError as e:
+        die(str(e), code=2)
     if getattr(args, "unlink_zotero_fields", False):
         die("decide cannot unlink Zotero fields after the round has been judged: "
             f"{final_clean_dirname(ctx.root)}/ must be the champion pin's bytes, and a post-pin "
@@ -8521,7 +8555,11 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         # archive it instead of letting `status` report it (F46).
         archive_decision_artifacts(
             ctx, "a concern-scoped revision has no champion decision")
-        j = (ctx.state.get("journal") or {})
+        # A truthy non-object `state.journal` passed the `or {}` default and
+        # `.get` aborted the concern-scoped decision. `status` already guards
+        # the same field; use the same shape here.
+        j = ctx.state.get("journal")
+        j = j if isinstance(j, dict) else {}
         print(f"[decide] revision mode {journal_mode_of(ctx)!r} "
               f"(option {JOURNAL_MODES[journal_mode_of(ctx)]['option']}): a concern-scoped "
               f"revision has no judge panel and no champion decision.")
@@ -8566,7 +8604,12 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             incomplete_rounds.append(r)
             problems.append(f"round {r}: status={rrec.get('status')!r} (not complete)")
             continue
-        _plan_mode = str((rrec.get("plan") or {}).get("champion_select") or "").lower()
+        # A round's `plan` is schema-accepted as any JSON value; `.get` on a
+        # scalar aborted the whole decision report before any round was read.
+        _round_plan = rrec.get("plan")
+        if not isinstance(_round_plan, dict):
+            _round_plan = {}
+        _plan_mode = str(_round_plan.get("champion_select") or "").lower()
         if rrec.get("auto_promoted") or _plan_mode in ("revise", "integrate"):
             # NO JUDGE PANEL: this round was auto-promoted. Re-derive the target
             # from the round's OWN recorded plan (never from today's config),
@@ -8612,7 +8655,16 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                                 "winner": find_winner(ctx, r), "stored": rrec,
                                 "mismatch": mismatch, "auto_promoted": True})
             continue
-        field = rrec.get("field") or []
+        # `status` tolerates a scalar field as "no field", but `decide` must
+        # RE-DERIVE the ranking from it: the scalar reached `list(field_ids)`
+        # and aborted the report (and later readers). A completed round cannot
+        # be decided from a field that is not a list, so name the damage.
+        _round_field = rrec.get("field")
+        if _round_field is not None and not isinstance(_round_field, (list, tuple)):
+            die(f"state.json is damaged: round {r} has a non-list 'field' "
+                f"({_round_field!r}); its decision cannot be re-derived.\n"
+                f"       {ctx.state_path}", code=2)
+        field = status_round_field(rrec)
         # Re-derive the round with the ranking key it was DECIDED with. These
         # two values are mutable configuration (`set-dedup-mode`,
         # `set-tiebreak-defect-floor`); reading today's config re-ranked a past

@@ -54,7 +54,11 @@ def write_raw_scores(ctx: Ctx, rounds_data: list) -> Path:
             # `.get` on a list/string aborted the whole audit writer (F013).
             sj = sj if isinstance(sj, dict) else {}
             lm = rec.get("label_map") or {}
-            for comp in sj.get("comparisons") or []:
+            # `comparisons` is agent-written and only the object wrapper is
+            # guarded: a scalar here used to abort the raw-score audit write.
+            _comparisons = sj.get("comparisons")
+            _comparisons = _comparisons if isinstance(_comparisons, list) else []
+            for comp in _comparisons:
                 if not isinstance(comp, dict):
                     continue
                 label = comp.get("opponent_label")

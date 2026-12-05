@@ -210,7 +210,11 @@ JOURNAL_RE = re.compile(
     r"Lancet(?:\s+[A-Z][A-Za-z]*)?|"
     r"EMBO\s+[A-Z][A-Za-z]*|Scientific\s+Reports|Mol(?:\.|ecular)\s+Cell)\b")
 URL_RE = re.compile(
-    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+    # The e-mail local part is bounded (RFC 5321 caps it at 64 octets). The
+    # unbounded `+` retried every suffix at every character of a long unbroken
+    # token, so `spelling_nonprose_mask` was quadratic (6.7 s for a 50k token)
+    # and every scan that calls it stalled.
+    r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
     r"|https?://[^\s<>\"]+|www\.[^\s<>\"]+|\bdoi:[^\s]+", re.I)
 
 PARA_TOKENS = re.compile(r"<w:p(?=[\s/>])|</w:p\s*>")
@@ -507,6 +511,78 @@ def unesc(text: str) -> str:
     return ref_re.sub(repl, text or "")
 
 
+# Policy keys the formatter READS but POLICY_DEFAULTS does not seed (they are
+# venue-profile blocks the pipeline derives scalars from): (expected type,
+# nested-numeric key).
+_POLICY_EXTRA_KEYS = {
+    "image_dpi": ("dict", "min_dpi"),
+    "figure_text": ("dict", "min_pt"),
+    "cover_letter": ("dict", None),
+    "page_budget": ("dict", None),
+    "venue_derivation_gaps": ("list", None),
+    "unlink_zotero_fields_at_publish": ("bool", None),
+}
+
+
+def _policy_is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _policy_type_ok(value, expected: str) -> bool:
+    checks = {"bool": lambda v: isinstance(v, bool),
+              "str": lambda v: isinstance(v, str),
+              "list": lambda v: isinstance(v, list),
+              "dict": lambda v: isinstance(v, dict),
+              "number": _policy_is_number}
+    return checks.get(expected, lambda v: True)(value)
+
+
+def _policy_problems(data: dict) -> list:
+    """Every unknown key / wrong-typed value in a `--policy` object.
+
+    `setup --format-policy` already rejects both before a root exists. The
+    standalone formatter merged any dict, then crashed later in `float()` /
+    iteration with no named flag error (or silently ignored a typo), so the two
+    entry points disagreed about the same schema.
+    """
+    problems = []
+    known = set(POLICY_DEFAULTS) | set(_POLICY_EXTRA_KEYS)
+    unknown = sorted(k for k in data if k not in known)
+    if unknown:
+        problems.append("unknown key(s): " + ", ".join(unknown)
+                        + "; known keys are " + ", ".join(sorted(known)))
+    for key, value in data.items():
+        if key not in known:
+            continue            # already reported above; no default to compare
+        if key in _POLICY_EXTRA_KEYS:
+            expected, nested = _POLICY_EXTRA_KEYS[key]
+            if not _policy_type_ok(value, expected):
+                problems.append(f"{key}={value!r} (expected {expected})")
+            elif nested and nested in value and not _policy_is_number(value[nested]):
+                problems.append(f"{key}.{nested}={value[nested]!r} (expected a number)")
+            continue
+        default = POLICY_DEFAULTS[key]
+        expected = ("number" if _policy_is_number(default)
+                    else {bool: "bool", str: "str", list: "list",
+                          dict: "dict"}.get(type(default), "value"))
+        if not _policy_type_ok(value, expected):
+            problems.append(f"{key}={value!r} (expected {expected})")
+            continue
+        if key in ("tables", "figures") and isinstance(value, dict):
+            special = value.get("special")
+            if special is not None and not isinstance(special, list):
+                problems.append(f"{key}.special (expected a list)")
+            elif isinstance(special, list):
+                for i, entry in enumerate(special):
+                    if not isinstance(entry, dict):
+                        problems.append(f"{key}.special[{i}] (expected an object)")
+        if key == "references" and isinstance(value, dict):
+            flag = value.get("flag_preprints")
+            if flag is not None and not isinstance(flag, bool):
+                problems.append(f"{key}.flag_preprints={flag!r} (expected a boolean)")
+    return problems
+
+
 def load_policy(path) -> dict:
     pol = dict(POLICY_DEFAULTS)
     # The keys the caller actually WROTE, not merely the ones the merged dict
@@ -528,6 +604,11 @@ def load_policy(path) -> dict:
         if not isinstance(data, dict):
             print(f"error: --policy {path} must be a JSON object, not "
                   f"{type(data).__name__}", file=sys.stderr)
+            raise SystemExit(2)
+        _bad = _policy_problems(data)
+        if _bad:
+            print(f"error: --policy {path} has invalid override(s): "
+                  + "; ".join(_bad), file=sys.stderr)
             raise SystemExit(2)
         pol.update(data)
         configured = set(data)

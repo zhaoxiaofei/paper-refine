@@ -526,7 +526,10 @@ def candidate_tiebreak_inputs(ctx: Ctx, r: int, vid: str) -> tuple:
     would reward under-reporting exactly like scoring a hand-off placeholder as a
     defect.
     """
-    stored = (ctx.round_get(r).get("tiebreak_inputs") or {}).get(vid)
+    # The round's `tiebreak_inputs` is schema-accepted as any JSON value; `.get`
+    # on a truthy scalar aborted champion selection/re-derivation.
+    _stored_tiebreak = ctx.round_get(r).get("tiebreak_inputs")
+    stored = _stored_tiebreak.get(vid) if isinstance(_stored_tiebreak, dict) else None
     if isinstance(stored, dict):
         crit = stored.get("critical_remaining", MISSING_TIEBREAK)
         writing = stored.get("writing_remaining", MISSING_TIEBREAK)
@@ -1443,7 +1446,12 @@ def decide_advisories(ctx: Ctx) -> dict:
             recovery.append({"run": rec.get("id"),
                              "version": rec.get("produces") or rec.get("id"),
                              "count": len(restored), "files": sorted(restored)[:8]})
-        warns = ((rec.get("postcheck") or {}).get("warnings") or [])
+        # `postcheck` is schema-accepted as any JSON value; `.get` on a scalar
+        # aborted the advisory roll-up before the decision report existed.
+        _post = rec.get("postcheck")
+        warns = ((_post.get("warnings") if isinstance(_post, dict) else None) or [])
+        if not isinstance(warns, (list, tuple)):
+            warns = []
         if any(("not visually verified" in str(w).lower()
                 or "no pdf renderer" in str(w).lower()) for w in warns):
             visual.append(rec.get("id"))

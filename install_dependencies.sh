@@ -22,9 +22,12 @@
 #
 # What it does not install
 #   System packages (Zotero Desktop, Microsoft Word, LibreOffice, Poppler,
-#   Ghostscript, ImageMagick, TeX Live, codex/dsh). It probes for them and
-#   prints the exact missing command; installing an operating-system package is
-#   the operator's decision.
+#   Ghostscript, ImageMagick, TeX Live, codex/dsh). The PATH commands among
+#   them are probed at the end and a missing one is printed; installing an
+#   operating-system package is the operator's decision. Zotero Desktop and
+#   Microsoft Word are application prerequisites, not PATH commands, so this
+#   script does NOT probe them: their DOCX/Zotero stages report the missing
+#   Word/COM renderer or Zotero bridge when they run.
 #
 # Usage
 #   ./install_dependencies.sh                 # install/refresh everything it can

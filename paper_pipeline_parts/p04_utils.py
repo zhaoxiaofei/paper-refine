@@ -616,7 +616,12 @@ def frozen_snapshot_root(path=None) -> dict:
     if not ((holder / "state.json").is_file() or (holder / "pipeline_config.json").is_file()):
         return {}
     rec = _read_pipeline_registry(holder / "state.json")
-    origin = rec.get("pipeline") or {}
+    # `state.pipeline` is schema-accepted as any JSON value; `.get` on a
+    # scalar here aborted the snapshot note before
+    # `root_pipeline_staleness` could report the damage.
+    origin = rec.get("pipeline")
+    if not isinstance(origin, dict):
+        origin = {}
     frozen_at = str(origin.get("frozen_at") or "")
     # A root set up before the freeze instant was recorded falls back to the
     # frozen file's mtime, but a copy2-based freeze preserves the MAINTAINED
@@ -667,7 +672,21 @@ def root_pipeline_staleness(ctx: Ctx, *, compare_origin: bool = True) -> dict:
     recorded path that still hashes to the recorded value is therefore not proof:
     `frozen_sha256` is what the next command in this root will actually execute.
     """
-    recorded = (ctx.state or {}).get("pipeline") or {}
+    # `state.pipeline` and `pipeline.modules` are schema-accepted as any JSON
+    # value; `.get` on a scalar and `dict(modules)` on a non-mapping aborted
+    # `status`/`decide` with AttributeError/TypeError/ValueError. A malformed
+    # registry is reported as damage, not allowed to take the report down.
+    _raw_recorded = (ctx.state or {}).get("pipeline")
+    _damage = None
+    if _raw_recorded is not None and not isinstance(_raw_recorded, dict):
+        _damage = (f"'pipeline' has type {type(_raw_recorded).__name__}, "
+                   f"expected an object")
+    recorded = _raw_recorded if isinstance(_raw_recorded, dict) else {}
+    _raw_modules = recorded.get("modules")
+    if _raw_modules is not None and not isinstance(_raw_modules, dict):
+        _damage = (f"'pipeline.modules' has type {type(_raw_modules).__name__}, "
+                   f"expected an object")
+    _modules = _raw_modules if isinstance(_raw_modules, dict) else {}
     origin_path = str(recorded.get("path") or "")
     frozen = ctx.root / "paper_pipeline.py"
     out = {"frozen": str(frozen) if frozen.is_file() else None,
@@ -675,7 +694,8 @@ def root_pipeline_staleness(ctx: Ctx, *, compare_origin: bool = True) -> dict:
            "recorded_sha256": str(recorded.get("sha256") or "") or None,
            "origin_sha256": None, "origin_differs": False, "snapshot_of_root": None,
            "frozen_sha256": None, "frozen_differs": False,
-           "recorded_modules": dict(recorded.get("modules") or {}),
+           "recorded_modules": dict(_modules),
+           "recorded_pipeline_damage": _damage,
            "frozen_modules": module_manifest(ctx.root),
            "maintained_modules": {}, "module_diffs": []}
     if frozen.is_file():
@@ -793,6 +813,13 @@ def _sync_code_hint(root, maintained_path=None) -> str:
 def pipeline_snapshot_note(ctx: Ctx) -> str:
     """One paragraph for `status`: which code this root actually runs."""
     st = root_pipeline_staleness(ctx)
+    if st.get("recorded_pipeline_damage"):
+        # The registry cannot even describe the frozen bundle. Report the bad
+        # field by name instead of silently treating the record as absent.
+        return (f"[pipeline] **WARNING**: state.json records a damaged pipeline "
+                f"registry ({st['recorded_pipeline_damage']}), so the frozen bundle's "
+                f"recorded origin and digests cannot be checked. Restore state.json "
+                f"from a backup.")
     if not st.get("frozen"):
         return ""
     if st.get("recorded_module_diffs"):
@@ -3571,8 +3598,19 @@ def format_policy_of(ctx: Ctx) -> dict:
     """
     mod = _format_module()
     policy = dict(getattr(mod, "POLICY_DEFAULTS", {}) or {}) if mod else {}
-    configured = (ctx.cfg or {}).get("format_policy") or {}
+    # `config.format_policy` is schema-accepted as any JSON value; `.update`
+    # on a scalar raised ValueError/TypeError while `decide` was preparing the
+    # publication scan. Only an object carries policy overrides.
+    configured = (ctx.cfg or {}).get("format_policy")
+    if not isinstance(configured, dict):
+        configured = {}
     policy.update(configured)
+    # The nested blocks are read with `.get`/`float` by the formatter (and by
+    # `scan_format_in_sources`); a scalar here is malformed config and used to
+    # escape as AttributeError/ValueError. Treat it as "no block stated".
+    for _block_key in ("image_dpi", "figure_text"):
+        if _block_key in policy and not isinstance(policy[_block_key], dict):
+            policy[_block_key] = {}
     if "unlink_zotero_fields" in configured:
         # Normalise the documented off spellings ONCE, here: the formatter's
         # field-continuity fence reads this key with raw truthiness, so the
@@ -3585,7 +3623,10 @@ def format_policy_of(ctx: Ctx) -> dict:
     if "min_image_dpi" not in configured:
         _dpi = (policy.get("image_dpi") or {}).get("min_dpi")
         if _dpi:
-            policy["min_image_dpi"] = float(_dpi)
+            try:
+                policy["min_image_dpi"] = float(_dpi)
+            except (TypeError, ValueError):
+                pass            # a non-numeric min_dpi states no rule
     if "empty_paragraph_slots" not in configured:
         policy["empty_paragraph_slots"] = _venue_empty_paragraph_slots(ctx)
     if "cover_letter" not in configured:
@@ -3621,7 +3662,10 @@ def publication_format_policy(ctx: Ctx, policy: dict, cli_flatten: bool = False)
     value to report or refuse a request whose timing is incompatible with the
     pin.
     """
-    cfg = (ctx.cfg or {}).get("format_policy") or {}
+    # `config.format_policy` is schema-accepted as any JSON value; `.get` on a
+    # truthy scalar aborted the final publication after the round was decided.
+    _cfg = (ctx.cfg or {}).get("format_policy")
+    cfg = _cfg if isinstance(_cfg, dict) else {}
     # `_policy_flag` reads the formatter's documented off spellings ("off",
     # "false", "no", "0"); raw truthiness turned every one of them ON.
     flatten = (True if cli_flatten else
@@ -3883,7 +3927,11 @@ def _policy_flag(policy, key: str, default: bool) -> bool:
     formatter falls back to the default, so this scanner must too (`bool(None)`
     used to make null mean false here and default there).
     """
-    value = (policy or {}).get(key, default)
+    if not isinstance(policy, dict):
+        # A malformed `config.format_policy`/policy block states no flag; a
+        # boolean reader must not be the place that raises AttributeError.
+        return default
+    value = policy.get(key, default)
     if value is None:
         return default
     if isinstance(value, str):
@@ -4271,9 +4319,14 @@ def scan_format_in_sources(sources: list, policy=None) -> dict:
                         "fix": "manual", "protected": False, "tier": "advisory"})
             else:
                 try:
-                    min_text_pt = float(policy.get("min_figure_text_pt")
-                                        or (policy.get("figure_text") or {}).get("min_pt")
-                                        or 0)
+                    # A scalar `figure_text` block is malformed policy, not a
+                    # reason to raise AttributeError out of the scan.
+                    _figure_text = policy.get("figure_text")
+                    min_text_pt = float(
+                        policy.get("min_figure_text_pt")
+                        or (_figure_text.get("min_pt") if isinstance(_figure_text, dict)
+                            else None)
+                        or 0)
                 except (TypeError, ValueError):
                     min_text_pt = 0.0
                     rows.append({

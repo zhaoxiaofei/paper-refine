@@ -672,7 +672,16 @@ def _clean_display_rules(raw, prefix: str, problems: list):
         problems.append(f"{prefix}.caption {caption!r} is not one of "
                         f"{', '.join(DISPLAY_CAPTION_SIDES)}")
     specials, seen = [], set()
-    for i, entry in enumerate(raw.get("special") or []):
+    raw_special = raw.get("special")
+    # `special` is profile DATA and must be a list of entries. Iterating a
+    # scalar (e.g. "special": 5) raised TypeError out of `setup` instead of the
+    # documented profile refusal; the batch validator reports it and the rest
+    # of the profile is still checked.
+    if raw_special is not None and not isinstance(raw_special, list):
+        problems.append(f"{prefix}.special must be a list of objects, or null "
+                        f"(got {type(raw_special).__name__})")
+        raw_special = []
+    for i, entry in enumerate(raw_special or []):
         if not isinstance(entry, dict):
             problems.append(f"{prefix}.special[{i}] must be an object")
             continue

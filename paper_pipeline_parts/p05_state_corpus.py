@@ -967,6 +967,15 @@ class Ctx:
                     die(f"state.json is not a round-pipeline registry: run record {rid!r} "
                         f"carries no 'kind'/'round' field.\n"
                         f"       Point --root at a root created by this script's `setup`.")
+                # `kind` was only checked for PRESENCE here; a list/dict/None
+                # then reached `rec["kind"]:<10` in `status` (and direct
+                # indexing in retry/prune) and aborted the read-only report with
+                # a bare format TypeError. It is a string in every real record,
+                # so a non-string is damage and is named here once.
+                if not isinstance(rec.get("kind"), str) or not rec["kind"].strip():
+                    die(f"state.json is damaged: run record {rid!r} has a non-string 'kind' "
+                        f"({rec.get('kind')!r}).\n       {self.state_path}\n"
+                        f"       Restore state.json from a backup.")
                 # A record without a sandbox path crashed later with a bare
                 # KeyError deep inside a command (e.g. status/retry) instead of
                 # naming the damaged record. Validate the fields every command
@@ -1543,6 +1552,13 @@ def pinned_integrity(ctx: Ctx) -> list:
         name = rrec.get("winner_dir")
         if not name:
             errs.append(f"round {r} is complete but records no published winner directory")
+            continue
+        # `winner_dir` is only checked for truthiness: a non-zero int/object
+        # reached `ctx.root / name` and aborted the very command whose job is
+        # to REPORT a damaged chain with TypeError. Name the bad field instead.
+        if not isinstance(name, str):
+            errs.append(f"round {r} records a non-string winner directory ({name!r}); "
+                        f"refusing to verify it")
             continue
         d = ctx.root / name
         # `winner_dir` is state data: an absolute or `../outside` value used to
