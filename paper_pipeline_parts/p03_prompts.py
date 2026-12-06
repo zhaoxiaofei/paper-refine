@@ -1379,7 +1379,8 @@ def _prefer_rewrite_policy_block(insertions_allowed: bool = True,
 def prompt_content_edit_policy_matches(prompt: Path, insertions_allowed: bool = True,
                                         deletions_allowed: bool = True,
                                         prefer_rewrite: bool = False,
-                                        soft_deletions: bool = False) -> bool:
+                                        soft_deletions: bool = False,
+                                        prefer_repair=None) -> bool:
     """Does an already-materialized PROMPT.md state the CURRENT policy?
 
     Prompt files are written once, when a sandbox is materialized. If the
@@ -1390,14 +1391,24 @@ def prompt_content_edit_policy_matches(prompt: Path, insertions_allowed: bool = 
     a default prompt (no policy block) and a matching strict prompt are left
     untouched, so the historical prompt bytes never change.
     """
+    if prefer_repair is None:
+        # The prompt builders read the invocation's mode from the same global
+        # (content_edit_policy_block does exactly this).
+        prefer_repair = prefer_repair_active()
     text = read_text_bounded(prompt)
     if text is None:
         return False
     has_block = "=== CONTENT-EDIT POLICY (operator benchmark constraint) ===" in text
-    if (insertions_allowed and deletions_allowed and not prefer_rewrite
-            and not soft_deletions):
-        return not has_block
+    # The DEFAULT root carries the prefer-repair section, so a prompt with that
+    # section HAS the block. Comparing only `not has_block` made every default
+    # prompt read as stale and rewrote it on every resume/retry (F034).
+    wants_block = (not (insertions_allowed and deletions_allowed)
+                   or prefer_rewrite
+                   or bool(soft_deletions and deletions_allowed)
+                   or bool(prefer_repair))
     if not has_block:
+        return not wants_block
+    if not wants_block:
         return False
     # The block names each forbidden direction exactly once, in its own
     # `NO INSERTIONS:` / `NO DELETIONS:` paragraph, the prefer mode once in its
@@ -1407,7 +1418,9 @@ def prompt_content_edit_policy_matches(prompt: Path, insertions_allowed: bool = 
             and ("NO DELETIONS:" in text) == (not deletions_allowed)
             and (("PREFER REWRITE OVER DELETION." in text) == prefer_rewrite)
             and (("SOFT DELETIONS ARE LIMITED TO REMOVABLE UNITS." in text)
-                 == bool(soft_deletions and deletions_allowed)))
+                 == bool(soft_deletions and deletions_allowed))
+            and (("REPAIR A DETERMINABLE DEFECT IN PLACE; DO NOT DEFER IT." in text)
+                 == bool(prefer_repair)))
 
 
 def content_edit_policy_from_prompt(prompt: Path):

@@ -1602,6 +1602,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="package-relative path(s) or glob(s) to declare (matched against the "
                           "path and the bare file name). With no operand, prints the current "
                           "declarations and the files they resolve to")
+    phf.add_argument("--show", action="store_true",
+                     help="print the current declarations and the files they resolve to")
     phf.add_argument("--clear", action="store_true",
                      help="remove every placeholder-file declaration and exit")
     phf.add_argument("--force", action="store_true",

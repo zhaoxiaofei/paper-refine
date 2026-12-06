@@ -573,8 +573,17 @@ def _mark_paragraph(ppr, tag: str, counter: list, ts: str) -> None:
         rpr = ET.SubElement(ppr, _w("rPr"))
     for existing in rpr.findall(_w(tag)):
         rpr.remove(existing)
-    # CT_ParaRPr puts ins/del FIRST, before the character properties.
-    rpr.insert(0, _track_change(tag, counter, ts))
+    # CT_ParaRPr orders w:ins BEFORE w:del. Inserting at 0 always produced
+    # `[w:del, w:ins]` when the base paragraph mark already carried w:ins,
+    # which is schema-invalid (F067).
+    _new = _track_change(tag, counter, ts)
+    if tag == "del":
+        _idx = 0
+        while _idx < len(rpr) and rpr[_idx].tag == _w("ins"):
+            _idx += 1
+        rpr.insert(_idx, _new)
+    else:
+        rpr.insert(0, _new)
 
 
 def _wrap_para(p, tag: str, del_text: bool, counter: list, ts: str):
@@ -1079,6 +1088,28 @@ _CONTENT_TYPE_ENTRY_RE = re.compile(
     r"</(?:[A-Za-z_][\w.-]*:)?(?:Default|Override)\s*>", re.S)
 
 
+def _decode_ooxml_xml(raw: bytes) -> tuple:
+    """(text, codec, had_bom) for an OOXML XML part.
+
+    OOXML parts may be UTF-16 with a BOM; decoding them as UTF-8 produced
+    replacement characters and NUL bytes, so the merged part was unparseable
+    (F068).
+    """
+    raw = raw or b""
+    if raw.startswith(b"\xff\xfe"):
+        return raw[2:].decode("utf-16-le", "replace"), "utf-16-le", True
+    if raw.startswith(b"\xfe\xff"):
+        return raw[2:].decode("utf-16-be", "replace"), "utf-16-be", True
+    return raw.decode("utf-8", "replace"), "utf-8", False
+
+
+def _encode_ooxml_xml(text: str, codec: str, had_bom: bool) -> bytes:
+    out = text.encode(codec, "replace")
+    if had_bom:
+        out = (b"\xff\xfe" if codec == "utf-16-le" else b"\xfe\xff") + out
+    return out
+
+
 def _content_type_entries(raw: bytes) -> list:
     """Every Default/Override element, in either XML spelling (F03).
 
@@ -1087,7 +1118,7 @@ def _content_type_entries(raw: bytes) -> list:
     old self-closing/double-quote regex missed the other spellings, so a
     retained base-only part got no content type.
     """
-    text = (raw or b"").decode("utf-8", "replace")
+    text = _decode_ooxml_xml(raw)[0]
     # A commented-out entry is not an entry; scanning raw XML let a comment in
     # the revised table suppress the base's real Default/Override (F025).
     text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
@@ -1129,7 +1160,9 @@ def _merge_content_types(base_raw: bytes, rev_raw: bytes) -> bytes:
     """
     if not rev_raw:
         return base_raw
-    text = rev_raw.decode("utf-8", "replace")
+    # Preserve the revised part's own encoding (UTF-16 is legal OOXML) or the
+    # re-encoded UTF-8 output corrupts it (F068).
+    text, _codec, _had_bom = _decode_ooxml_xml(rev_raw)
     have = {_content_type_key(e) for e in _content_type_entries(rev_raw)}
     extras = []
     for e in _content_type_entries(base_raw):
@@ -1158,7 +1191,7 @@ def _merge_content_types(base_raw: bytes, rev_raw: bytes) -> bytes:
                     + payload
                     + f"</{pfx}Types>"
                     + text[empty_m.end():])
-    return text.encode("utf-8")
+    return _encode_ooxml_xml(text, _codec, _had_bom)
 
 
 def builtin_tracked_changes(base_docx: Path, revised_docx: Path, out_docx: Path) -> dict:
@@ -1533,9 +1566,14 @@ def builtin_tracked_changes(base_docx: Path, revised_docx: Path, out_docx: Path)
     # merged relationships is DROPPED: remove its pointers too, because a
     # relationship/Override naming a missing part is an OPC integrity
     # violation (Word answers "unreadable content").
+    # OPC part names are CASE-INSENSITIVE: a base `Image1.PNG` and a revised
+    # `image1.png` are the same part, and the exact-case test here put the
+    # revised part's lowercased name in `dropped`, pruning its relationships
+    # while the body kept the r:embed (F011).
+    _rev_part_names_lower = {n.lower() for n in rev_parts}
     _dropped_parts = _dropped_here | {
         n.lower() for n in base_parts
-        if n not in rev_parts and n not in _keep_base_only}
+        if n.lower() not in _rev_part_names_lower and n not in _keep_base_only}
     if _merged_rels is not None:
         _merged_rels = _prune_dropped_part_references(
             _merged_rels, _DOCUMENT_RELS_PART, _dropped_parts, [])
@@ -1700,7 +1738,11 @@ def redline_minimal_weight(base: Path, revised: Path) -> dict:
         # order-of-magnitude over-marked and is rejected (F250).
         base_texts = [_para_text(p) for p in base_body.iter(_w("p"))]
         rev_texts = [_para_text(p) for p in rev_body.iter(_w("p"))]
-    except (OSError, zipfile.BadZipFile, KeyError, ET.ParseError, AttributeError):
+    except (OSError, zipfile.BadZipFile, KeyError, ET.ParseError, AttributeError,
+            ValueError, LookupError):
+        # `ET.fromstring` raises ValueError/LookupError for a document declaring
+        # a multi-byte/unknown encoding; this helper documents that it never
+        # raises, and `redline_fidelity` calls it unguarded (F013).
         return {"ins": 0, "del": 0}
     ins = dele = 0
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(

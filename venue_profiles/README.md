@@ -185,7 +185,8 @@ in-text citations. `counting.main_text.excludes` names the kinds left out;
 `table-captions` is a display-caption kind for a venue whose rule covers table
 captions as well as figure legends (Frontiers quotes "figure and table
 captions"), and it is opt-in: the historical default excludes figure legends
-only. `scripts/count_words.py` (with `--venue-profile`/`--article-type`) and the
+only. `paper-skills/paper-review/scripts/count_words.py` (with
+`--venue-profile`/`--article-type`) and the
 pipeline's code-side M19 scan both read it, so the count an agent takes and the
 count the orchestrator records agree. With no block anywhere no convention is
 recorded: every section is counted, and the M19 payload records that as a gap --

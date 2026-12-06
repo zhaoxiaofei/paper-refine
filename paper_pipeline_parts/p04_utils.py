@@ -2029,7 +2029,14 @@ def _atomic_write_bytes(tmp: Path, dst: Path, write, binary: bool = False,
             # Apply the final mode BEFORE writing: the temp is created
             # 0o666-minus-umask, so a secret-bearing registry was readable (F059).
             if mode is not None:
-                os.fchmod(f.fileno(), int(mode))
+                # os.fchmod is Unix-only; on native Windows the first state
+                # save / rewrite raised AttributeError. chmod on the reserved
+                # temp is the portable fallback (the temp cannot be swapped:
+                # its inode is re-proved before the replace).
+                if hasattr(os, "fchmod"):
+                    os.fchmod(f.fileno(), int(mode))
+                else:
+                    os.chmod(tmp, int(mode))
             write(f)
             f.flush()
             if fsync:
@@ -9410,14 +9417,22 @@ def iqr_of(vals: list) -> float:
     unusable in the same way. Both return +inf, which every order key ranks
     after a real IQR (and after the `None` 99.0 fallback).
     """
-    if len(vals) >= 2:
+    if len(vals) < 2:
+        # A single (or empty) panel is only a valid IQR of 0.0 when every
+        # member is a finite number: a one-element NaN/Infinity panel is
+        # uncomputable and must take the WORST value like the >= 2 branch
+        # (F137's trap reappeared below the length cut).
         try:
-            q = statistics.quantiles(vals, n=4, method="inclusive")
-            value = float(q[2] - q[0])
+            finite = all(math.isfinite(float(v)) for v in vals)
         except Exception:                                        # noqa: BLE001
             return float("inf")
-        return value if math.isfinite(value) else float("inf")
-    return 0.0
+        return 0.0 if finite else float("inf")
+    try:
+        q = statistics.quantiles(vals, n=4, method="inclusive")
+        value = float(q[2] - q[0])
+    except Exception:                                            # noqa: BLE001
+        return float("inf")
+    return value if math.isfinite(value) else float("inf")
 
 
 def is_within(child: Path, parent: Path) -> bool:

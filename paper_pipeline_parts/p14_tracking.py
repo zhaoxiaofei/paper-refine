@@ -506,6 +506,22 @@ def write_docx_logging_fallback(base: Path, cand: Path, out: Path, baseline: str
                 + _before_after_lines(base, cand))
         except Exception as e2:                                 # noqa: BLE001
             return {"ok": False, "error": f"the logging fallback failed too: {e2}"}
+    # A copied candidate that is not readable OOXML is not a usable fallback:
+    # the manifest/README presented it as one while Word could not open it
+    # (F012). Validate and replace it with the minimal readable package.
+    _ok, _why = docx_is_readable(out)
+    if not _ok:
+        try:
+            _write_minimal_docx(out, [
+                note,
+                f"[the revised document is not a readable OOXML package: {_why}]"]
+                + _before_after_lines(base, cand))
+        except Exception as e2:                                 # noqa: BLE001
+            return {"ok": False, "error": f"the logging fallback failed too: {e2}"}
+        _ok, _why = docx_is_readable(out)
+        if not _ok:
+            return {"ok": False,
+                    "error": f"the logging fallback is not a readable .docx: {_why}"}
     return {"ok": True, "out": out}
 
 
@@ -999,6 +1015,18 @@ def tracking_entry_is_fresh(ctx: Ctx, entry: dict, baselines: list, srcs: list) 
             out_check = _raw_out if _raw_out.is_absolute() else ctx.root / _raw_out
             if not _tracking_regular_file(out_check):
                 return False
+            # Byte identity of the tracked copy itself (recorded by
+            # track_one_pair since F069; a legacy row with no digest is stale
+            # and regenerated once rather than trusted by name).
+            _digest_field = "fallback_sha256" if fallback else "out_sha256"
+            _want_digest = c.get(_digest_field)
+            if not _want_digest:
+                return False
+            try:
+                if sha256_file(out_check) != _want_digest:
+                    return False
+            except OSError:
+                return False
             in_pkg_path = (contained_under_or_none(ctx.root, c.get("in_package"))
                            if c.get("in_package") else None)
             if c.get("in_package"):
@@ -1024,6 +1052,27 @@ def tracking_entry_is_fresh(ctx: Ctx, entry: dict, baselines: list, srcs: list) 
                     sib = _raw_in if _raw_in.is_absolute() else ctx.root / _raw_in
                 if not _tracking_regular_file(sib):
                     return False
+                if fallback:
+                    # The in-package logging fallback is a produced tracking
+                    # copy too: bind its bytes, or a zero-byte/truncated one is
+                    # certified fresh (F069).
+                    _want_fb = c.get("in_package_fallback_sha256")
+                    if not _want_fb:
+                        return False
+                    try:
+                        if sha256_file(sib) != _want_fb:
+                            return False
+                    except OSError:
+                        return False
+                else:
+                    _want_in = c.get("in_package_sha256")
+                    if not _want_in:
+                        return False
+                    try:
+                        if sha256_file(sib) != _want_in:
+                            return False
+                    except OSError:
+                        return False
             if c.get("pdf_ok"):
                 # The compiled marked-up PDF is part of the same auxiliary
                 # family: a row whose PDF vanished is refreshed, not reused.
@@ -1384,6 +1433,18 @@ def compile_tracking_pdfs(ctx: Ctx, entry: dict, *, quiet: bool = False) -> None
                         # our own auxiliary is made writable before the rewrite.
                         tracking_force_writable(target)
                         target.write_text(new_text, encoding="utf-8")
+                # The rewire CHANGES the tracked copy's bytes after
+                # track_one_pair recorded their digest. Refreshing the digest
+                # here keeps the row fresh on the next call; leaving the
+                # pre-rewrite hash made every stage re-run the tools forever
+                # (the F069 byte-identity check).
+                for _field, _target in (
+                        ("out_sha256", ctx.root / str(c.get("out") or "")),
+                        ("in_package_sha256", src)):
+                    try:
+                        c[_field] = sha256_file(_target)
+                    except OSError:
+                        c[_field] = ""
         except OSError as e:                                 # noqa: BLE001
             c["pdf_ok"], c["pdf_error"] = (
                 False, f"the tracking .tex could not be rewritten: {e}")
@@ -1395,7 +1456,15 @@ def compile_tracking_pdfs(ctx: Ctx, entry: dict, *, quiet: bool = False) -> None
             pkg = pkg.parent
         out_pdf = src.with_suffix(TRACKING_PDF_EXT)
         digest = sha256_file(src)
-        earlier = memo.get(digest)
+        # The directory is part of the identity: two rows can carry
+        # byte-identical tracking `.tex` in DIFFERENT package dirs, and the
+        # includes they were rewired against are directory-relative (F016).
+        try:
+            _memo_dir = src.parent.relative_to(ctx.root).as_posix()
+        except ValueError:                                   # pragma: no cover
+            _memo_dir = src.parent.as_posix()
+        _memo_key = (digest, _memo_dir)
+        earlier = memo.get(_memo_key)
         if earlier is not None:
             try:
                 # copy2 follows a symlink planted at the in-package PDF and
@@ -1472,7 +1541,7 @@ def compile_tracking_pdfs(ctx: Ctx, entry: dict, *, quiet: bool = False) -> None
                 if not quiet:
                     print(f"  [track] PDF WARNING: could not mirror "
                           f"{c.get('revised_rel')}: {e}")
-        memo.setdefault(digest, out_pdf)
+        memo.setdefault(_memo_key, out_pdf)
 
 
 def track_one_pair(ctx: Ctx, r: int, vid: str, token: str, ext: str, pair: dict,
@@ -1574,11 +1643,20 @@ def track_one_pair(ctx: Ctx, r: int, vid: str, token: str, ext: str, pair: dict,
                                 "ok": True,
                                 "detail": f"the same pair was already tracked as "
                                           f"{memo[key]}; the copy is byte-identical"}]
+            try:
+                rec["out_sha256"] = sha256_file(persist_out)
+            except OSError:
+                rec["out_sha256"] = ""
             if in_pkg_out is not None:
                 try:
                     _tracking_write_copy(persist_out, in_pkg_out)
                 except OSError as e:                            # noqa: BLE001
                     rec["warning"] = f"the in-package copy failed: {e}"
+                else:
+                    try:
+                        rec["in_package_sha256"] = sha256_file(in_pkg_out)
+                    except OSError:
+                        rec["in_package_sha256"] = ""
             return rec
     if pair["base_digest"] == pair["cand_digest"] and ext == ".docx":
         # Byte-identical pair: no difference to mark. The built-in writer emits a
@@ -1623,12 +1701,23 @@ def track_one_pair(ctx: Ctx, r: int, vid: str, token: str, ext: str, pair: dict,
         rec["attempts"], rec["warning"] = res.get("attempts") or [], res.get("warning")
         if memo is not None:
             memo.setdefault(key, rec["out"])
+        # Bind the copy's BYTES, not only its name: a zero-byte/truncated
+        # tracked copy with the right name was certified fresh forever (F069).
+        try:
+            rec["out_sha256"] = sha256_file(persist_out)
+        except OSError:
+            rec["out_sha256"] = ""
         if in_pkg_out is not None:
             try:
                 _tracking_write_copy(persist_out, in_pkg_out)
             except OSError as e:                                # noqa: BLE001
                 rec["warning"] = ((rec.get("warning") or "")
                                   + f"; the in-package copy failed: {e}").strip("; ")
+            else:
+                try:
+                    rec["in_package_sha256"] = sha256_file(in_pkg_out)
+                except OSError:
+                    rec["in_package_sha256"] = ""
         return rec
     # The real comparison failed: write the LOGGING fallback (never a file that
     # looks like a tracked copy).
@@ -1658,6 +1747,10 @@ def track_one_pair(ctx: Ctx, r: int, vid: str, token: str, ext: str, pair: dict,
         rec["tool"] = None
         rec["fallback"] = Path(persist_fallback).name
         rec["fallback_out"] = persist_fallback.relative_to(ctx.root).as_posix()
+        try:
+            rec["fallback_sha256"] = sha256_file(persist_fallback)
+        except OSError:
+            rec["fallback_sha256"] = ""
         rec["warning"] = f"difference tracking failed ({reason}); the logging fallback was written"
         if in_pkg_out is not None:
             in_pkg_fb = in_pkg_out.parent / f"{cand.stem}{fb_suffix}"
@@ -1666,6 +1759,13 @@ def track_one_pair(ctx: Ctx, r: int, vid: str, token: str, ext: str, pair: dict,
                 _tracking_write_copy(persist_fallback, in_pkg_fb)
             except OSError as e:                                # noqa: BLE001
                 rec["warning"] += f"; the in-package fallback failed: {e}"
+            else:
+                # Bind the in-package fallback's BYTES, not only its name: a
+                # zero-byte/truncated sibling was certified fresh (F069).
+                try:
+                    rec["in_package_fallback_sha256"] = sha256_file(in_pkg_fb)
+                except OSError:
+                    rec["in_package_fallback_sha256"] = ""
     else:
         rec["warning"] = (f"difference tracking failed ({reason}) AND the logging fallback "
                           f"failed: {fb.get('error')}")

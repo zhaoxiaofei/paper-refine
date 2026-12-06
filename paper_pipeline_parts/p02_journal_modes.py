@@ -3385,10 +3385,16 @@ def _relaxation_pct_text(spec) -> str:
     """
     try:
         pct = (float(spec.get("relaxation")) - 1.0) * 100.0
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return ""
-    if abs(pct - round(pct)) < 1e-9:
-        return str(int(round(pct)))
+    try:
+        if abs(pct - round(pct)) < 1e-9:
+            return str(int(round(pct)))
+    except (OverflowError, ValueError):
+        # A hand-constructed profile can still carry 1e308: an infinite margin
+        # has no honest percentage spelling, so omit it rather than crash every
+        # renderer (F029).
+        return ""
     return f"{pct:.4f}".rstrip("0").rstrip(".")
 
 
@@ -7059,7 +7065,8 @@ def page_budget_rule(profile=None) -> str:
     if not rules:
         return PAGE_BUDGET_GAP_RULE
     return PAGE_BUDGET_DECLARED_RULE.format(
-        source=block.get("source") or "(source not recorded)", rules="; ".join(rules))
+        source=escape_prompt_data(block.get("source") or "(source not recorded)"),
+        rules="; ".join(rules))
 
 
 def page_budget_inspection(profile=None) -> str:
@@ -7069,7 +7076,8 @@ def page_budget_inspection(profile=None) -> str:
     if not rules:
         return PAGE_BUDGET_GAP_INSPECTION
     return PAGE_BUDGET_DECLARED_INSPECTION.format(
-        rules="; ".join(rules), source=block.get("source") or "")
+        rules="; ".join(rules),
+        source=escape_prompt_data(block.get("source") or ""))
 
 
 def defect_class_rule(profile=None) -> str:
@@ -7461,8 +7469,12 @@ def derived_outputs_rule(profile=None) -> str:
     state a format -- the rule then keeps its packaging conclusion either way).
     """
     prof = _as_profile(profile)
-    pdf_note = (prof.data["submission"].get("pdf_note")
-                or f"{prof.label} does not state which submission formats it accepts")
+    # Profile text is DATA: hold its `@@` sequences out of the later template
+    # passes (the project-wide escape/restore pair), or a note carrying
+    # `@@SELFCHECK@@`/`@@RUN_ID@@` was executed as prompt syntax (F030).
+    pdf_note = escape_prompt_data(
+        prof.data["submission"].get("pdf_note")
+        or f"{prof.label} does not state which submission formats it accepts")
     return """DERIVED BUILD OUTPUTS — never the authoritative content:
   * ".aux", ".blg", ".bcf", ".log", ".out", ".synctex.gz", ".run.xml", ".fls", ".fdb_latexmk" and a
     compiled PDF of an editable source are BY-PRODUCTS of a build, not manuscript content. Judge

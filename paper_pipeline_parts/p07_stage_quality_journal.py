@@ -9251,12 +9251,12 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     # EMPTY submission, not a legacy "submit everything" package. Refuse before
     # copying anything and name the rename the operator must do (the pipeline
     # never renames a source file).
-    if target.is_dir() and not decl.get("files"):
-        die(f"the submission policy submits only file names starting with "
-            f"{SUBMISSION_FILE_PREFIX!r}, and this package carries none: the submission "
-            f"would be EMPTY. Rename the intended documents in the --source directory "
-            f"(for example submit-main.docx, submit-supp.pdf) and re-run; the pipeline "
-            f"does not rename source files. ({decl.get('ignored_reason') or ''})")
+    if target.is_dir() and (not decl.get("files") or decl.get("coverage_gaps")):
+        die(f"refusing to publish an EMPTY or INCOMPLETE submission: "
+            f"files={len(decl.get('files') or [])}, "
+            f"unreadable={list(decl.get('coverage_gaps') or [])[:4]}; rename the intended "
+            f"documents to {SUBMISSION_FILE_PREFIX!r}* and fix permissions (the pipeline "
+            f"does not rename source files). ({decl.get('ignored_reason') or ''})")
     dropped_by_declaration = []
     copy_into(target, stage, exclude_top=("work",), skip_aux=True,
               strip_bookkeeping=True, root=ctx.root)

@@ -916,3 +916,124 @@ def number_provenance_report(sb: Path, sources: list) -> dict:
     return {"unsourced": len(unsourced), "proved": len(proved),
             "examples": unsourced[:8],
             "text_gaps": _text_gaps}
+
+# --- moved from p06 to keep the ordered part under its 10,000-line cap ---
+
+def _marker_stage_ok(kind, stage) -> bool:
+    # A marker that names NO stage cannot prove it belongs to this stage: only
+    # a ROOT marker may omit it (the run context identifies the stage there);
+    # a stray candidate must name it (F023).
+    if stage is None or not str(stage).strip():
+        return False
+    allowed = _MARKER_STAGE_ALIASES.get(str(kind or ""), {str(kind or "")})
+    return str(stage) in allowed
+
+
+def _signal_names_this_run(data, rec: dict, name: str) -> bool:
+    """Does this candidate signal name THIS run (and stage) and nothing else?
+
+    Deliberately strict: the stage is what makes a stray file unambiguous (a
+    revise sandbox carries the auditor's `audit/` copy, so a marker that names
+    `audit` must never be adopted as the reviser's own), and a `run_id` that
+    names another run is another session's property. A file that does not parse
+    is never adopted.
+    """
+    if not isinstance(data, dict):
+        return False
+    if name == SCORES_FILE:
+        # The judge's sheet carries an OPAQUE target token while the run record
+        # holds the raw version id: comparing the two id spaces rejected every
+        # modern stray sheet. A sheet that names THIS run is this run's signal;
+        # an ANONYMOUS sheet names nothing and is never adopted (F189).
+        rid, tid = data.get("run_id"), data.get("target_id")
+        if rid is not None:
+            return rid == rec.get("id")
+        if tid is not None:
+            # The token is the value the judge was actually issued; compare it
+            # FIRST. A sheet naming the raw version id is still this run's (the
+            # judge-sheet validator warns about the contract but accepts it), so
+            # that spelling stays accepted as the fallback.
+            token = rec.get("judge_target_token")
+            if token and tid == token:
+                return True
+            return not rec.get("target_id") or tid == rec.get("target_id")
+        return False
+    elif not _marker_stage_ok(rec.get("kind"), data.get("stage")):
+        return False
+    # A stray/anonymous marker is another run's property: requiring the exact
+    # run id (with the stage test above) stops `{"status":"complete"}` from
+    # being adopted as this run's completion signal (F023).
+    return data.get("run_id") == rec.get("id")
+
+
+def _cache_member(cache: Path, rel) -> Path:
+    """`rel` as a path UNDER `cache`, or None when it escapes the cache.
+
+    The cache manifest is agent-writable data: an absolute or `../` entry was
+    used as a read/write path, copying attacker-chosen bytes outside the
+    sandbox (F052).
+    """
+    try:
+        p = Path(str(rel or ""))
+    except (TypeError, ValueError):
+        return None
+    if not str(rel or "") or p.is_absolute():
+        return None
+    try:
+        (cache / p).resolve().relative_to(cache.resolve())
+    except (OSError, ValueError, RuntimeError):
+        return None
+    return p
+
+
+def _input_digests(rec: dict) -> set:
+    """sha256 of every read-only INPUT file of a run, whatever its path.
+
+    Content, not path, is what identifies an inherited file: the revise stage is
+    REQUIRED to copy the base's documents into revised/, so the same bytes appear
+    under a different relative path, and a path-keyed index would fail to
+    recognize them (a false failure of a correctly-produced package). Matching on
+    the digest also covers an empty file that was inherited verbatim.
+    """
+    digests = set()
+    _manifest = rec.get("inputs_manifest")
+    if not isinstance(_manifest, dict):
+        return digests
+    for _area, man in _manifest.items():
+        if not isinstance(man, dict):
+            # A nested area value can be any JSON value (F010/F011).
+            continue
+        files = man.get("files")
+        if not isinstance(files, dict):
+            # `files` itself is schema-accepted as any JSON value; a list/string
+            # raised AttributeError and an int TypeError on every structured
+            # postcheck of the damaged run (F024).
+            continue
+        for _rel, dig in files.items():
+            if isinstance(dig, str) and dig:
+                digests.add(dig)
+    return digests
+
+
+def _input_doc_keys(rec: dict) -> set:
+    """Version-token-stripped basenames of the run's read-only input files.
+
+    Used only for EMPTY files, whose bytes carry no information (every empty file
+    has the same digest): an empty file counts as inherited only when the input
+    tree already carried a file of that (version-token-insensitive) name, so an
+    agent's own empty/truncated output is still reported as unfinished.
+    """
+    keys = set()
+    _manifest = rec.get("inputs_manifest")
+    if not isinstance(_manifest, dict):
+        return keys
+    for _area, man in _manifest.items():
+        if not isinstance(man, dict):
+            continue
+        files = man.get("files")
+        if not isinstance(files, dict):
+            continue
+        for rel in files:
+            if isinstance(rel, str) and rel:
+                keys.add(_doc_key(Path(rel).name))
+    return keys

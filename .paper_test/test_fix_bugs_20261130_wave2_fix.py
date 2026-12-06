@@ -247,6 +247,9 @@ def test_retry_conform_selection() -> None:
 
     class _Ctx:
         root = "."
+        # retry_targets_for_selection now consults the journal finalization
+        # record (F044); the real Ctx always carries `.state`.
+        state = {}
 
         def rounds_count(self):
             return 1

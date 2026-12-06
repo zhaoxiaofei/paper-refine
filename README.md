@@ -963,7 +963,8 @@ highest first:
 1. the flags of the command being run (`setup --venue/--journal`);
 2. `<root>/pipeline_config.json` (the authoritative record for the root);
 3. `<root>/venue_profiles/<id>.json`, then the profiles shipped next to the
-   script, then the built-in fallback inside `paper_pipeline.py` — for a root that
+   script, then the built-in fallback inside
+   `paper_pipeline_parts/p01_venues.py` — for a root that
    has not recorded a snapshot yet;
 4. the profile's `default_journal` when no journal is recorded, and the
    profile's `default_article_type` when no article type is recorded;
@@ -4011,7 +4012,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 344 suites (a few
+any failure. They are independent, so run them in parallel — 345 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

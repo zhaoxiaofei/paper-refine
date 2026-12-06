@@ -2050,16 +2050,19 @@ def cmd_set_venue(args) -> None:
     # value. Returning from the show branch first silently discarded
     # --journal/--article-type/--profile and exited 0 (F239).
     if show and not venue_arg and journal_arg is None and not article_arg and not profile_file:
-        ctx = Ctx(_venue_command_root(args, "set-venue"),
-                  strict_venue=bool(getattr(args, "strict_venue", False)))
+        # A --show must list a broken root, never refuse it (F043).
+        ctx = Ctx(_venue_command_root(args, "set-venue"), strict_venue=False)
         captured = io.StringIO()
         with contextlib.redirect_stdout(captured):
             ctx.load()
         notes = [ln for ln in captured.getvalue().splitlines() if ln.strip()]
         _print_venue_show(ctx, bool(getattr(args, "json", False)), notes)
         return
-    ctx = Ctx(_venue_command_root(args, "set-venue"),
-              strict_venue=bool(getattr(args, "strict_venue", False)))
+    # Load a MUTATOR non-strictly: `set-venue --strict-venue` is exactly the
+    # repair the strict refusal names, and a strict load died before it could
+    # write. The strict verdict is re-applied after the write below (F043).
+    _strict = bool(getattr(args, "strict_venue", False))
+    ctx = Ctx(_venue_command_root(args, "set-venue"), strict_venue=False)
     ctx.load()
     profile_payload = None
     profile_source = None
@@ -2290,6 +2293,11 @@ def cmd_set_venue(args) -> None:
     print(f"[set-venue] journal: {journal or '(not set -- run `set-journal <name>`)'}")
     print(f"[set-venue] caption suggestion: {caption_limit} "
           f"({'operator-set' if caption_source == 'operator' else 'the venue profile default'})")
+    if _strict:
+        _, _remaining = venue_config_findings(ctx)
+        if _remaining:
+            die("--strict-venue: the venue/journal configuration still has problems after "
+                "the change: " + "; ".join(_remaining[:4]), code=2)
     if not journal:
         print("[set-venue] note:    no journal configured; the prompts will say "
               "\"the target journal\".")
@@ -2430,8 +2438,8 @@ def cmd_set_journal(args) -> None:
     show = bool(getattr(args, "show", False))
     name = str(getattr(args, "journal", None) or "").strip()
     if show and not name:
-        ctx = Ctx(_venue_command_root(args, "set-journal"),
-                  strict_venue=bool(getattr(args, "strict_venue", False)))
+        # A --show must list a broken root, never refuse it (F043).
+        ctx = Ctx(_venue_command_root(args, "set-journal"), strict_venue=False)
         captured = io.StringIO()
         with contextlib.redirect_stdout(captured):
             ctx.load()
@@ -2441,8 +2449,10 @@ def cmd_set_journal(args) -> None:
     if not name:
         die("set-journal needs a journal name, e.g. `set-journal \"Nature Biotechnology\"` "
             "(or `set-journal --show` to print the current one)", code=2)
-    ctx = Ctx(_venue_command_root(args, "set-journal"),
-              strict_venue=bool(getattr(args, "strict_venue", False)))
+    # Load non-strictly so the repair command can run; `--strict-venue` is
+    # re-applied after the journal is written (F043).
+    _strict = bool(getattr(args, "strict_venue", False))
+    ctx = Ctx(_venue_command_root(args, "set-journal"), strict_venue=False)
     ctx.load()
     begin_run_log("set-journal", ctx.root, sys.argv)
     journal = _validate_journal_name(name)
@@ -2467,6 +2477,11 @@ def cmd_set_journal(args) -> None:
     print(f"[set-journal] journal: {journal} (venue {venue_id_of(ctx)})")
     if mismatch:
         print(f"[set-journal] warning: {mismatch}")
+    if _strict:
+        _, _remaining = venue_config_findings(ctx)
+        if _remaining:
+            die("--strict-venue: the venue/journal configuration still has problems after "
+                "the change: " + "; ".join(_remaining[:4]), code=2)
 
 
 ADD_VENUE_PROMPT = """\
@@ -3586,8 +3601,15 @@ def cmd_add_venue(args) -> None:
     if not VENUE_ID_RE.match(vid or ""):
         die(f"add-venue needs a slug venue id (letters, digits, '.', '_', '+', '-'): "
             f"got {vid!r}", code=2)
+    # `common` ALWAYS sets `root` to ./paper_rounds, so treating it as a
+    # pipeline root made the documented "next to this script" default
+    # unreachable and silently created ./paper_rounds/venue_profiles. Only an
+    # explicitly supplied --root chooses a pipeline store (F042).
+    _root_given = any(a == "--root" or a.startswith("--root=")
+                      for a in sys.argv[1:])
     dest_arg = Path(getattr(args, "profiles_dir", None)
-                    or venue_profiles_write_dir(getattr(args, "root", None))).expanduser()
+                    or venue_profiles_write_dir(
+                        getattr(args, "root", None) if _root_given else None)).expanduser()
     # A symlinked --profiles-dir used to be followed by `resolve()`/`mkdir` and
     # every profile/README write landed in the link's target while the command
     # reported the named store (F206). Refuse before resolving.
@@ -4056,6 +4078,9 @@ def cmd_set_placeholder_file(args) -> None:
     patterns = [str(x).strip() for x in (getattr(args, "patterns", None) or [])
                 if str(x).strip()]
     current = [str(x) for x in ((ctx.cfg or {}).get("placeholder_files") or [])]
+    if getattr(args, "show", False) and patterns:
+        die("--show takes no pattern operand: it prints the current declarations. Run "
+            "without --show to add one.", code=2)
     _mutating = bool(getattr(args, "clear", False)) or bool(patterns)
     if _mutating and ctx.state.get("runs") and not getattr(args, "force", False):
         # Declarations change which corpus files are EVIDENCE for every later
@@ -5145,10 +5170,17 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
         # backend executable, and do not pretend a manual panel is waiting.
         judge_cmd, judge_manual = None, True
         judge_label = "skipped"
-        print("[run] judge panel: SKIPPED -- " +
-              ("concern-scoped revision mode has no panel" if journal_is_scoped(ctx) else
-               f"--champion-select {_csel_run} auto-promotes the revised submission "
-               "(PROVISIONAL; no panel scores are produced)"))
+        # A selection that merely omits the judge wave has NOT auto-promoted
+        # anything: only a no-judge champion mode does that (F045).
+        if journal_is_scoped(ctx):
+            _skip_note = "concern-scoped revision mode has no panel"
+        elif _csel_run != "judge":
+            _skip_note = (f"--champion-select {_csel_run} auto-promotes the revised "
+                          f"submission (PROVISIONAL; no panel scores are produced)")
+        else:
+            _skip_note = ("this invocation's --only selection does not include the judge "
+                          "wave; no panel scores are produced for it")
+        print("[run] judge panel: SKIPPED -- " + _skip_note)
     else:
         _judge_cli_h = getattr(args, "judge_agent_harness", None)
         _judge_cli_m = getattr(args, "judge_agent_model", None)

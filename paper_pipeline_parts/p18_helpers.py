@@ -1904,6 +1904,12 @@ def _non_editable_entries(sources: list) -> dict:
                 continue
             if is_evidence_rel(rel):
                 continue
+            if is_non_manuscript_rel(rel):
+                # A response-to-reviewers / reviewer-comments document is
+                # never submission content; `collect_documents` already
+                # filters it, so without this the ADDED direction reported
+                # such a PDF as an invented manuscript file (F096).
+                continue
             if is_author_to_complete_readme_name(p.name):
                 continue
             if is_bookkeeping_name(p.name):
@@ -2248,9 +2254,11 @@ def ensure_pristine_input(ctx: Ctx, dst: Path) -> dict:
            for name in EVIDENCE_DIRNAMES):
         raise OSError(f"refusing to replace protected evidence copies in {dst}; "
                       "preserve the old sandbox and rebuild in a fresh one")
-    if dst.exists() and not rmtree_force(dst, ignore_errors=True):
-        # copy_into overwrites by NAME but never deletes a stale entry, so a
-        # wipe that failed must not be merged into a "rebuilt" copy (F146).
+    if ((dst.exists() or dst.is_symlink())
+            and not rmtree_force(dst, ignore_errors=True)):
+        # A DANGLING symlink has exists() == False; skipping the wipe made the
+        # following mkdir raise FileExistsError forever (F103). The sibling
+        # rebuild helpers use the same predicate.
         raise RuntimeError(
             f"refusing to rebuild {dst}: the stale tree could not be removed, so "
             f"copying into it would merge stale content with the fresh copy")

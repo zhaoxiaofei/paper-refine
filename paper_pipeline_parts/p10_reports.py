@@ -353,6 +353,13 @@ def archive_review_outputs(ctx: Ctx, r: int) -> Path:
     `prior_round/`, which made the convergence gate vacuous.
     """
     dst = ctx.reports_dir / f"round{int(r)}_review"
+    # `mkdir(exist_ok=True)` accepts a symlink to an EXISTING directory and
+    # `shutil.copy2` follows the parent, so a planted link redirected the
+    # round's review deliverables outside the root. The atomic writers already
+    # refuse a symlinked parent; this branch must too (F041).
+    if dst.is_symlink():
+        raise OSError(f"review archive incomplete: {dst} is a symlink; refusing to write "
+                      f"the round's review deliverables through it")
     failures = []
     audit = review_audit_run(ctx, r)
     if audit is not None and audit.get("status") == "done":

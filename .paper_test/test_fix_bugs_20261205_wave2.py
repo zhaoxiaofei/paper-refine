@@ -394,6 +394,9 @@ def c098():
         "base_rel": "manuscript.tex", "revised_rel": "manuscript.tex",
         "base_digest": dg(base / "manuscript.tex"),
         "cand_digest": dg(rev / "manuscript.tex"),
+        # F069: the freshness gate binds the copy's own bytes, so a hand-built
+        # row must carry the digest like a real one.
+        "out_sha256": dg(out / "manuscript.tracking-original.tex"),
         "out": "REVISED/manuscript.tracking-original.tex"}], "skipped": []}
     ctx = SimpleNamespace(root=root)
     baselines = [("original", [(base, "", ())], "")]

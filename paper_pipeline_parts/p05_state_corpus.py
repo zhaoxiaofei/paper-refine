@@ -2163,10 +2163,20 @@ def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
         text = read_text_bounded(p)
         if text is None:
             continue
-        new_text = text
-        for old_name, new_name in pairs:
-            if old_name and old_name != new_name:
-                new_text = new_text.replace(old_name, new_name)
+        # External URLs are identifiers, not package paths: the name pass used
+        # to rewrite `https://example.org/pkg/main.tex` and thereby change the
+        # content token (F005). Hold every URL out of all replacements.
+        _urls = []
+
+        def _stash_url(m):
+            _urls.append(m.group(0))
+            return "\ue000%d\ue001" % (len(_urls) - 1)
+
+        new_text = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]+",
+                          _stash_url, text)
+        # Rewrite the COMMAND ARGUMENTS first: a full-name pass before this one
+        # produced `main-<token>-<token>.tex`, because the already-tokenized
+        # argument still contained the old stem (F005).
         if stem_pairs and p.suffix.lower() in (".tex", ".ltx"):
             def _arg(m):
                 inner = m.group(2)
@@ -2175,6 +2185,11 @@ def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
                         inner = inner.replace(old_stem, new_stem)
                 return m.group(1) + inner + m.group(3)
             new_text = _ref_cmd.sub(_arg, new_text)
+        for old_name, new_name in pairs:
+            if old_name and old_name != new_name:
+                new_text = new_text.replace(old_name, new_name)
+        for i, url in enumerate(_urls):
+            new_text = new_text.replace("\ue000%d\ue001" % i, url)
         if new_text != text:
             # A tracking/staged package may inherit 0444 from its source; the
             # orchestrator owns this auxiliary and must be able to repoint it.
@@ -2315,13 +2330,27 @@ def apply_revision_token_to_dir(dirp: Path) -> dict:
         return {"ok": False, "token": token, "renames": {},
                 "error": f"token rename failed: {e}"}
     _rewrite_token_refs(dirp, renames)
+
+    def _rollback_renames() -> None:
+        """Undo a verified-bad naming pass (names AND text references)."""
+        for rel, new_rel in reversed(moved):
+            with contextlib.suppress(OSError):
+                os.replace(dirp / new_rel, dirp / rel)
+        with contextlib.suppress(OSError, ValueError):
+            _rewrite_token_refs(dirp, {new: old for old, new in renames.items()})
+
     after = revision_token_for_dir(dirp)
     if str(after.get("token") or "") != token:
+        # The renames are already on disk: returning `renames: {}` while
+        # leaving the package renamed made the caller believe nothing was
+        # applied (F005). Restore the pre-pass names and references.
+        _rollback_renames()
         return {"ok": False, "token": token, "renames": {},
                 "error": (f"the content token changed during the naming pass "
                           f"({token} -> {after.get('token')}); the names were applied to "
                           f"a package whose bytes changed")}
     if after.get("doc_hex_tokens") and set(after["doc_hex_tokens"]) != {token}:
+        _rollback_renames()
         return {"ok": False, "token": token, "renames": {},
                 "error": (f"not every editable document carries {token}: "
                           f"{after.get('doc_hex_tokens')}")}
@@ -4046,7 +4075,17 @@ def _blank_xmp_fields(stream: bytes) -> bytes:
                 b"xmp:CreatorTool", b"pdf:Producer", b"dc:title", b"dc:description",
                 b"dc:creator", b"dc:contributor", b"dc:publisher", b"dc:rights",
                 b"xmpMM:DocumentID", b"xmpMM:InstanceID", b"xmpMM:OriginalDocumentID",
-                b"xmpMM:DerivedFrom", b"pdf:Keywords", b"dc:subject"):
+                b"xmpMM:DerivedFrom", b"pdf:Keywords", b"dc:subject",
+                # The ELEMENT form of the same identity-bearing properties the
+                # attribute pass below already blanks; only the attribute form
+                # was listed, so `<photoshop:City>`/`<Iptc4xmpCore:...>` survived
+                # a "clean" sanitize (F009).
+                b"photoshop:Credit", b"photoshop:AuthorsPosition",
+                b"photoshop:CaptionWriter", b"photoshop:City",
+                b"photoshop:Country", b"photoshop:Headline", b"photoshop:Source",
+                b"photoshop:State", b"photoshop:TransmissionReference",
+                b"Iptc4xmpCore:CreatorContactInfo", b"Iptc4xmpCore:CountryCode",
+                b"Iptc4xmpCore:Location"):
         pat = re.compile(rb"(<" + tag + rb"\b[^>]*>)(.*?)(</" + tag + rb"\s*>)", re.S)
         stream = pat.sub(lambda m: m.group(1) + b" " * len(m.group(2)) + m.group(3), stream)
     # The same properties are also written as rdf:Description ATTRIBUTES; the
@@ -4503,8 +4542,8 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
 
 
 _RTF_IDENTITY_RE = re.compile(
-    rb"\{\\(?:\*\\)?(?:author|company|title|operator|manager|subject|keywords|doccomm|"
-    rb"category|hlinkbase)(?=[^A-Za-z])")
+    rb"\\(?:\*\\)?(?:author|company|title|operator|manager|subject|keywords|doccomm|"
+    rb"category|hlinkbase|template|staticval)(?=[^A-Za-z])", re.I)
 
 
 def _sanitize_rtf_bytes(data: bytes) -> tuple:
@@ -4525,7 +4564,10 @@ def _sanitize_rtf_bytes(data: bytes) -> tuple:
             break
         start = m.end()
         # Find the closing brace of THIS group, honoring \{ \} escapes and
-        # nested groups (an RTF value may contain formatting runs).
+        # nested groups (an RTF value may contain formatting runs). The match
+        # no longer requires a brace directly before the keyword: Word writes
+        # `{\info\author Jane}` and userprops/template destinations, which
+        # the old `\{\author` pattern never saw (F007).
         depth, j = 1, start
         while j < len(data) and depth:
             ch = data[j:j + 1]
@@ -4541,7 +4583,11 @@ def _sanitize_rtf_bytes(data: bytes) -> tuple:
             return data, ["unbalanced RTF group; metadata left as is"]
         close = j - 1
         if data[start:close].strip(b" \t\r\n"):
-            data = data[:start] + b" " * (close - start) + data[close:]
+            # Keep the group BRACES so the RTF stays structurally valid; blank
+            # everything else (nested value groups included).
+            blank = bytes((c if c in (ord("{"), ord("}"), 10, 13) else 32)
+                          for c in data[start:close])
+            data = data[:start] + blank + data[close:]
         pos = close + 1
     return data, []
 
@@ -4553,6 +4599,8 @@ _SVG_TOOL_ATTR_RE = re.compile(
     rb"(?:\"[^\"]*\"|'[^']*')")
 
 _SVG_DC_NS = b"http://purl.org/dc/elements/1.1/"
+_SVG_DCTERMS_NS = b"http://purl.org/dc/terms/"
+_SVG_IPTC_NS = b"http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/"
 _SVG_RDF_NS = b"http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 _SVG_DC_LOCALS = (b"contributor", b"coverage", b"creator", b"date", b"description",
                   b"format", b"identifier", b"language", b"publisher", b"relation",
@@ -4587,6 +4635,12 @@ def _sanitize_svg_bytes(raw: bytes) -> tuple:
         return raw, ["not a readable SVG document; metadata left as is"]
     dc_prefixes = _svg_bound_prefixes(raw, _SVG_DC_NS)
     rdf_prefixes = _svg_bound_prefixes(raw, _SVG_RDF_NS)
+    # Dublin Core TERMS and IPTC XMP are DIFFERENT namespaces from dc: and
+    # survived the prefix pass, so a legal `<dcterms:creator>` reached the blind
+    # view with no note (F008).
+    dcterms_prefixes = _svg_bound_prefixes(raw, _SVG_DCTERMS_NS)
+    iptc_prefixes = _svg_bound_prefixes(raw, _SVG_IPTC_NS)
+    meta_prefixes = list(dict.fromkeys(dc_prefixes + dcterms_prefixes + iptc_prefixes))
     out = _SVG_METADATA_RE.sub(b"", raw)
     out = _SVG_COMMENT_RE.sub(b"", out)
     out = _SVG_TOOL_ATTR_RE.sub(b"", out)
@@ -4595,7 +4649,7 @@ def _sanitize_svg_bytes(raw: bytes) -> tuple:
     # reach the judge view byte-for-byte (F027).
     out = re.sub(rb"(?is)<dc:[A-Za-z_][\w.-]*\b[^>]*>.*?</dc:[A-Za-z_][\w.-]*\s*>",
                  b"", out)
-    for prefix in dc_prefixes:
+    for prefix in meta_prefixes:
         if prefix:
             q = re.escape(prefix)
             out = re.sub(rb"(?is)<" + q + rb":[A-Za-z_][\w.-]*\b[^>]*>.*?</" + q
@@ -4614,13 +4668,15 @@ def _sanitize_svg_bytes(raw: bytes) -> tuple:
     out = re.sub(rb"(?is)<(title|desc)\b[^>]*>.*?</\1\s*>", b"", out)
     # A metadata ATTRIBUTE in the same namespace (`d:creator="Alice"`) is not
     # an element and survives the element pass.
-    for prefix in dc_prefixes + rdf_prefixes:
+    for prefix in meta_prefixes + rdf_prefixes:
         if prefix:
             out = re.sub(rb"(?i)\s+" + re.escape(prefix)
                          + rb":[\w:-]+\s*=\s*(?:\"[^\"]*\"|'[^']*')", b"", out)
     notes = []
-    residual = bool(re.search(rb"(?is)<metadata\b|<dc:[A-Za-z_]", out))
-    for prefix in dc_prefixes + rdf_prefixes:
+    residual = bool(re.search(
+        rb"(?is)<metadata\b|<dc:[A-Za-z_]|<dcterms:[A-Za-z_]|<Iptc4xmpCore:[A-Za-z_]",
+        out))
+    for prefix in meta_prefixes + rdf_prefixes:
         if prefix and re.search(rb"(?is)<" + re.escape(prefix) + rb":[A-Za-z_]", out):
             residual = True
     if residual:
@@ -5209,8 +5265,17 @@ def bump_attempt(rec: dict) -> int:
     re-verifies between three launches), which reads as if the retry policy had
     overrun.
     """
-    rec["attempts"] = int(rec.get("attempts") or 0) + 1
-    rec["attempts_done"] = int(rec.get("attempts_done") or 0) + 1
+    def _counter(name: str) -> int:
+        # `attempts`/`attempts_done` are schema-accepted as arbitrary JSON and
+        # `Ctx.load` does not normalize them; a hand-edited non-numeric counter
+        # aborted run/retry before the attempt was recorded (F055).
+        try:
+            return int(rec.get(name) or 0)
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
+    rec["attempts"] = _counter("attempts") + 1
+    rec["attempts_done"] = _counter("attempts_done") + 1
     return rec["attempts_done"]
 
 
@@ -5341,11 +5406,20 @@ def sandbox_attempts(rec: dict) -> list:
     """
     out = []
     for e in rec.get("attempts_log") or []:
+        # `attempts_log` is schema-accepted as any JSON value: a string member
+        # or a non-numeric `attempt` must be ignored, never crash the archive
+        # of a failed sandbox (F053).
+        if not isinstance(e, dict):
+            continue
         if e.get("sandbox_moved_to") or (e.get("archive") and e.get("archived")):
             out = []
             continue
-        if e.get("attempt"):
-            out.append(int(e["attempt"]))
+        try:
+            n = int(e.get("attempt") or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if n:
+            out.append(n)
     return out
 
 
@@ -5917,8 +5991,16 @@ def failed_attempt_total(ctx: Ctx) -> int:
     report with two retried stages said "6 recorded" (this run). The count is
     the number of `attempts_log` entries whose `ok` is false.
     """
-    return sum(1 for rec in ctx.runs()
-               for h in (rec.get("attempts_log") or []) if not h.get("ok"))
+    total = 0
+    for rec in ctx.runs():
+        # `attempts_log` is schema-accepted as any JSON value; the history
+        # renderer already coerces it to a list. An integer here used to raise
+        # TypeError instead of counting as an empty history (F008/F06).
+        history = rec.get("attempts_log")
+        history = history if isinstance(history, list) else []
+        total += sum(1 for h in history
+                     if isinstance(h, dict) and not h.get("ok"))
+    return total
 
 
 def attempt_history_lines(ctx: Ctx, indent: str = "  ", limit: int = 40) -> list:
@@ -5950,15 +6032,24 @@ def attempt_history_lines(ctx: Ctx, indent: str = "  ", limit: int = 40) -> list
             out.append(f"{indent}  malformed history member(s) ignored: "
                        f"{malformed} attempt(s), {malformed_repairs} repair(s)")
         for h in failed[:limit]:
-            first = ((h.get("errors") or [None])[0]
-                     or f"agent process failed: {h.get('last_error') or 'no message'}")
+            raw_errors = h.get("errors")
+            # `errors` is schema-accepted as any JSON value: an object or a
+            # list of non-strings raised KeyError/TypeError while `status`
+            # rendered a damaged-but-legal state.
+            if isinstance(raw_errors, dict):
+                raw_errors = list(raw_errors.values())
+            elif not isinstance(raw_errors, list):
+                raw_errors = [] if raw_errors is None else [raw_errors]
+            errors = [str(x) for x in raw_errors if x is not None and str(x)]
+            first = (errors[0] if errors
+                     else f"agent process failed: {h.get('last_error') or 'no message'}")
             # `source` already names a reconstruction when there is one; the flag is
             # only for records written by hand (see backfill_attempts-style repairs).
             origin = (" (reconstructed)" if h.get("reconstructed")
                       and "reconstruct" not in str(h.get("source") or "").lower() else "")
             out.append(f"{indent}  attempt {h.get('attempt')} "
                        f"({fmt_dur(h.get('duration'))}, "
-                       f"{len(h.get('errors') or [])} problem(s), "
+                       f"{len(errors)} problem(s), "
                        f"{h.get('source', 'postcheck')}{origin}): {first[:240]}")
             kept = h.get("sandbox_moved_to") or h.get("archive") or ""
             if h.get("archive_pruned"):
@@ -6268,6 +6359,7 @@ def materialize_review(ctx: Ctx, r: int, part: str = "a") -> dict:
     if (sb / "concerns").is_dir():
         inputs["concerns"] = hash_manifest(sb / "concerns")
     prior_files = prior_round_file_sources(prior) if prior is not None else {}
+    prior_gaps = []
     if not prior_files:
         # No current prior review (or it carries no files): a prior_round/ left
         # by an earlier materialization is STALE and must not be recorded or
@@ -6275,16 +6367,41 @@ def materialize_review(ctx: Ctx, r: int, part: str = "a") -> dict:
         if (sb / "prior_round").exists() or (sb / "prior_round").is_symlink():
             rmtree_force(sb / "prior_round", ignore_errors=True)
     else:
-        want_prior = {name: sha256_file(src) for name, src in prior_files.items()}
-        if want_prior and not dir_matches(sb / "prior_round", want_prior):
+        # An unreadable archived prior-round file is a NAMED gap, not an
+        # exception out of materialization (F058).
+        want_prior = {}
+        for name, src in prior_files.items():
+            try:
+                want_prior[name] = sha256_file(src)
+            except OSError as e:
+                prior_gaps.append(f"{name}: {e}")
+        if not want_prior:
+            # `prior_files` was non-empty but EVERY source is unreadable: the
+            # carry-over is empty, so a `prior_round/` left by an earlier
+            # materialization is STALE and must not be recorded or shown to
+            # this round's reviewer (same invariant as the branch above).
+            if (sb / "prior_round").exists() or (sb / "prior_round").is_symlink():
+                rmtree_force(sb / "prior_round", ignore_errors=True)
+        elif not dir_matches(sb / "prior_round", want_prior):
             # A partial carry-over copy is rebuilt, not trusted: the review must
             # reconcile EVERY prior finding, and a silently truncated
             # prior_round/ would make that reconciliation vacuous.
             if (sb / "prior_round").exists():
                 rmtree_force(sb / "prior_round", ignore_errors=True)
             (sb / "prior_round").mkdir(parents=True, exist_ok=True)
-            for name, src in prior_files.items():
-                shutil.copy2(src, sb / "prior_round" / name)
+            for name in want_prior:
+                src = prior_files[name]
+                try:
+                    shutil.copy2(src, sb / "prior_round" / name)
+                except OSError as e:
+                    prior_gaps.append(f"{name}: {e}")
+        if prior_gaps:
+            print("[warn] prior_round: unreadable file(s) omitted from the carry-over: "
+                  + "; ".join(prior_gaps[:4]), file=sys.stderr)
+            recover_stage_incident(
+                "INPUT_UNREADABLE", "prior-round review carry-over", prior_gaps,
+                action="omit the unreadable file and record the coverage gap",
+                effect="the prior-round review input is incomplete")
     if (sb / "prior_round").is_dir():
         inputs["prior_round"] = hash_manifest(sb / "prior_round")
     # The previous round's auditor leaves unresolved observations for the next
@@ -6393,6 +6510,8 @@ def materialize_review(ctx: Ctx, r: int, part: str = "a") -> dict:
                        upstream_run_id=rid_a1(r), source_id=a1.get("source_id"))
     rec["inputs_manifest"] = inputs
     rec["review_a_findings"] = review_a_findings
+    if prior_gaps:
+        rec["prior_round_gaps"] = list(prior_gaps)
     return rec
 
 
@@ -7404,6 +7523,11 @@ def cold_start_review_upstream_doc(ctx: Ctx, r: int) -> dict:
             return doc
     doc = read_json(ctx.reports_dir / archive / "findings_extra.json",
                     revive=False, lenient=True)
+    if isinstance(doc, list):
+        # A bare list is a documented accepted shape (see
+        # `_frozen_review_copy_problem`); normalizing it here keeps its frozen
+        # rows in the cold-start merge instead of replacing them (F057).
+        doc = {"findings": [f for f in doc if isinstance(f, dict)]}
     return doc if isinstance(doc, dict) else {}
 
 
@@ -7461,6 +7585,8 @@ def cold_start_merged_review_doc(ctx: Ctx, r: int, base_doc) -> tuple:
     rows = cold_start_findings_rows(ctx, r)
     if not rows:
         return None, [], {}
+    if isinstance(base_doc, list):
+        base_doc = {"findings": [f for f in base_doc if isinstance(f, dict)]}
     doc = base_doc if isinstance(base_doc, dict) else {}
     block = doc.get("cold_start_merge")
     if isinstance(block, dict) and str(block.get("source") or "") == rid_cold_start_review(r):
@@ -8843,15 +8969,37 @@ def _input_freshness_problems(ctx: Ctx, rec: dict) -> list:
             probs.append(mismatch(pristine_dirname(sb), ctx.source_manifest))
         prior = prior_review_dir(ctx, r)
         if prior is not None and (sb / "prior_round").is_dir():
-            expected = {name: sha256_file(src)
-                        for name, src in prior_round_file_sources(prior).items()}
+            # An unreadable previous-round source has no digest to compare; the
+            # materializer omitted it with a recorded gap, so comparing the
+            # readable subset is the honest check (F058).
+            expected = {}
+            for name, src in prior_round_file_sources(prior).items():
+                try:
+                    expected[name] = sha256_file(src)
+                except OSError:
+                    continue
             if expected and hash_manifest(sb / "prior_round").get("files") != expected:
                 probs.append("prior_round/ no longer matches the archived prior review")
         # The SAME predicate the materializer copies with (one source of truth).
         prior_audit_obs = prior_audit_observations(ctx, r - 1) if r > 1 else None
         prior_audit_copy = sb / "prior_audit" / "UNRESOLVED.md"
         if prior_audit_obs is not None:
-            if (not prior_audit_copy.is_file()
+            _src_readable = True
+            try:
+                with open(prior_audit_obs, "rb") as _fh:
+                    _fh.read(1)
+            except OSError:
+                _src_readable = False
+            if not _src_readable:
+                # The materializer stages an explicit UNREADABLE gap row
+                # instead of the verbatim copy; accept that shape, or every
+                # invocation resets the completed review (F056).
+                _staged = sb / "prior_audit" / "OBSERVATIONS.md"
+                _staged_text = read_text_bounded(_staged) if _staged.is_file() else None
+                if _staged_text is None or "UNREADABLE prior-audit" not in _staged_text:
+                    probs.append("prior_audit/OBSERVATIONS.md does not record the "
+                                 "unreadable prior audit")
+            elif (not prior_audit_copy.is_file()
                     or sha256_file(prior_audit_copy) != sha256_file(prior_audit_obs)):
                 probs.append("prior_audit/UNRESOLVED.md no longer matches the prior audit")
         elif (sb / "prior_audit").is_dir():

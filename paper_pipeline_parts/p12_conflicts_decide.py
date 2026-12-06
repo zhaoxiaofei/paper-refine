@@ -343,7 +343,16 @@ def _extglob_to_regex(pat: str):
         out, i, n = [], 0, len(text)
         while i < n:
             c = text[i]
-            if c == "*":
+            if c == "*" and text.startswith("**", i):
+                # `**` is the documented directory-crossing form (`raw-data/**/
+                # ACT*hap*`); a single `*` never crosses `/` (F036).
+                if text.startswith("**/", i):
+                    out.append("(?:.*/)?")     # zero or more directories
+                    i += 2                     # the loop's i += 1 eats the '/'
+                else:
+                    out.append(".*")
+                    i += 1                     # the loop's i += 1 eats the 2nd '*'
+            elif c == "*":
                 out.append("[^/]*")
             elif c == "?":
                 out.append("[^/]")
@@ -408,6 +417,15 @@ def _extglob_to_regex(pat: str):
         return re.compile("^" + _translate(str(pat or "")) + "$")
     except (ValueError, IndexError, re.error):
         return None
+
+
+_PLACEHOLDER_GLOB_CACHE = {}
+def _placeholder_glob_regex(pat: str):
+    """Compiled path-aware glob for a declared placeholder, or None."""
+    key = str(pat)
+    if key not in _PLACEHOLDER_GLOB_CACHE:
+        _PLACEHOLDER_GLOB_CACHE[key] = _extglob_to_regex(key)
+    return _PLACEHOLDER_GLOB_CACHE[key]
 
 
 MANUSCRIPT_DOC_EXTS = (".docx", ".doc", ".pdf", ".tex", ".ltx", ".md", ".txt")
@@ -483,29 +501,26 @@ def prefix_submission_set(root: Path) -> dict:
         return out
     carried, submitted, prefix_present = [], [], False
     refused_symlinks = []
+    walk_gaps, walk_symlinks = [], []
     try:
-        entries = sorted(root.rglob("*"))
+        # A gap-aware walk: `Path.rglob` silently swallows a PermissionError
+        # while listing a directory, so a `submit*` file under it vanished from
+        # BOTH the submitted set and `carried_not_submitted` and the
+        # "no file name starts with submit" diagnostic was false (F001).
+        entries = sorted(_iter_tree_files(root, gaps=walk_gaps, symlinks=walk_symlinks))
     except OSError as exc:
         out["declared"] = False
         out["ignored_reason"] = f"the package could not be walked ({exc})"
         return out
+    for link_rel in walk_symlinks:
+        # Record the entry even though it cannot be submitted: skipping it
+        # before `carried` made the package claim "no file name starts with
+        # submit" while a `submit-*.docx` link sat there.
+        carried.append(link_rel)
+        if _submission_prefix_name(Path(link_rel).name):
+            prefix_present = True
+            refused_symlinks.append(link_rel)
     for q in entries:
-        try:
-            is_link = q.is_symlink()
-            if is_link:
-                # Record the entry even though it cannot be submitted: skipping
-                # it before `carried` made the package claim "no file name
-                # starts with submit" while a `submit-*.docx` link sat there.
-                link_rel = q.relative_to(root).as_posix()
-                carried.append(link_rel)
-                if _submission_prefix_name(q.name):
-                    prefix_present = True
-                    refused_symlinks.append(link_rel)
-                continue
-            if not q.is_file():
-                continue
-        except OSError:
-            continue
         rel = q.relative_to(root).as_posix()
         carried.append(rel)
         name = q.name
@@ -522,12 +537,21 @@ def prefix_submission_set(root: Path) -> dict:
         submitted.append(rel)
     out["files"] = submitted
     out["prefix_present"] = prefix_present
+    if walk_gaps:
+        # A partial walk must be VISIBLE, never a silent clean result.
+        out["coverage_gaps"] = list(walk_gaps)
     if refused_symlinks:
         out["refused_symlinks"] = refused_symlinks
     _submitted = set(submitted)
     out["carried_not_submitted"] = [rel for rel in carried if rel not in _submitted]
     if not submitted:
-        if refused_symlinks and not [r for r in carried if _submission_prefix_name(
+        if walk_gaps:
+            out["ignored_reason"] = (
+                f"the package walk was INCOMPLETE (unreadable director"
+                f"{'y' if len(walk_gaps) == 1 else 'ies'}: "
+                f"{', '.join(str(g) for g in walk_gaps[:4])}); the submission cannot be "
+                f"declared empty from a partial scan")
+        elif refused_symlinks and not [r for r in carried if _submission_prefix_name(
                 Path(r).name) and r not in refused_symlinks]:
             out["ignored_reason"] = (
                 f"the only file name(s) starting with {SUBMISSION_FILE_PREFIX!r} are "
@@ -566,6 +590,10 @@ def declared_submission_set(root: Path) -> dict:
     legacy["prefix_present"] = bool(prefix.get("prefix_present"))
     legacy["prefix"] = SUBMISSION_FILE_PREFIX
     legacy["policy"] = legacy.get("policy") or "legacy-readme-fallback"
+    if prefix.get("coverage_gaps"):
+        # An incomplete prefix walk must not be hidden by the legacy fallback:
+        # the scans and the publication gate read this field (F001).
+        legacy["coverage_gaps"] = list(prefix["coverage_gaps"])
     return legacy
 
 
@@ -812,7 +840,17 @@ def declared_placeholder_paths(root: Path, extra=()) -> dict:
         rel = p.relative_to(root).as_posix()
         base = Path(rel).name
         for pat in uniq:
-            if fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(base, pat):
+            # Path-aware: `fnmatch`'s `*` crosses `/`, so `raw-data/*.tsv`
+            # wrongly marked `raw-data/sub/real.tsv` a placeholder (F036).
+            _rx = _placeholder_glob_regex(pat)
+            if _rx is not None:
+                matched = bool(_rx.match(rel) or _rx.match(base))
+            else:
+                # An unparseable pattern is matched only against the bare name
+                # (where `/` cannot appear), preserving the narrow old match
+                # instead of silently widening it.
+                matched = fnmatch.fnmatchcase(base, pat)
+            if matched:
                 out["files"].append(rel)
                 out["reasons"][rel] = f"declared by the operator (`{pat}`)"
                 break
@@ -5268,6 +5306,19 @@ def package_display_item_rows(root: Path, areas=None, limit: int = 20) -> list:
                                f"and check the cited figures by hand")})
                 continue
             doc_rels.append(rel)
+        elif p.suffix.lower() == ".pdf":
+            # A PDF-only submission used to contribute NO cited labels while
+            # any figure file existed, so PKG-4 read clean with no gap (F040).
+            lines = _pdf_text(p).splitlines()
+            if not lines:
+                rows.append({
+                    "rule": "PKG-4", "severity": "low", "fix": "none", "file": rel,
+                    "line": 0, "gap": True, "advisory": True,
+                    "detail": (f"{rel}: the submitted PDF could not be converted to text "
+                               f"(pdftotext unavailable or a scanned PDF), so the display "
+                               f"items it cites were NOT checked against the package; "
+                               f"open it and check the cited figures by hand")})
+                continue
         elif p.suffix.lower() in PACKAGE_TEXT_EXTS:
             try:
                 if p.stat().st_size > PACKAGE_TEXT_BYTES_LIMIT:
@@ -5668,7 +5719,26 @@ def write_final_clean_zip(dirp: Path, zip_path: Path) -> dict:
     ztmp = None
     n_files = 0
     skipped_links = []
+    walk_gaps = []
     try:
+        # `rglob` silently swallows a PermissionError while listing a
+        # subdirectory, so the delivered archive could omit content while the
+        # status readme said the package was archived (F051). Detect the gaps
+        # with the same gap-aware walk every other manifest uses.
+        with contextlib.suppress(OSError):
+            _iter_tree_files(dirp, gaps=walk_gaps)
+        # Detect the gaps BEFORE writing: an incomplete archive must never be
+        # left at (or displace a previous complete archive at) the published
+        # path. The old flow replaced zip_path first and only then returned
+        # ok=False, so "NOT written" contradicted the bytes on disk (F051).
+        if walk_gaps:
+            return {"path": str(zip_path), "files": 0, "bytes": 0,
+                    "skipped_links": skipped_links, "coverage_gaps": list(walk_gaps),
+                    "error": ("the package archive is INCOMPLETE: unreadable director"
+                              f"{'y' if len(walk_gaps) == 1 else 'ies'} "
+                              f"{', '.join(str(g) for g in walk_gaps[:4])} could not be "
+                              f"listed; no archive was written"),
+                    "ok": False}
         # Reserve INSIDE the try: tmp_path_for() can raise OSError (ENOSPC,
         # EDQUOT, EACCES, a non-directory parent), and a reservation failure
         # must become the documented {ok: False} record rather than aborting
@@ -5971,8 +6041,14 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # form whose software list omits the paper's tools, and a cover letter that
     # denies a prior submission the package itself documents.
     try:
+        # The declared SUBMITTED set, not every carried file: a non-submitted
+        # cover_letter.docx/main.tex is never received by the journal, so a
+        # PKG-14 row about it blocked a package for a file it does not ship
+        # (F039). An undeclared root keeps the historical every-file fallback.
+        _decl_subs, _is_submitted = declared_submission_filter(tmp)
         _submitted_docs = [rr.relative_to(tmp).as_posix() for rr in _iter_tree_files(tmp)
-                           if rr.is_file()]
+                           if rr.is_file()
+                           and _is_submitted(rr.relative_to(tmp).as_posix())]
         _pkg_texts = _package_document_texts(tmp)
         hygiene["package_consistency"] = {
             "column_near_misses": scan_column_name_near_misses(tmp),
@@ -7574,11 +7650,16 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         elif _dropped:
             L.append("- field deduplication: the recorded value is DAMAGED and could not be "
                      f"rendered ({type(_dropped).__name__})")
-        if stored.get("panel_gaps"):
+        # `panel_gaps` is schema-accepted as any JSON value: `.get` on a
+        # truthy string/list aborted the report after decision.json/publication
+        # (F038).
+        _pg = stored.get("panel_gaps")
+        if isinstance(_pg, dict) and _pg:
             L.append("- PANEL GAPS recorded for this round (the round was decided only after the "
                      "panel was restored; if the gaps are still listed in the run audit, re-run "
                      "the failing judge session):")
-            for g in stored["panel_gaps"].get("gaps") or []:
+            _pg_gaps = _pg.get("gaps")
+            for g in (_pg_gaps if isinstance(_pg_gaps, list) else []):
                 L.append(f"  - `{g}` was short of directed scores")
         L.append("")
         rows = []
@@ -7872,7 +7953,10 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
              f"no-progress fallback crowns it when nothing else qualifies, so a gate on it would "
              f"contradict the fallback.")
     L.append("")
-    plan = stored.get("plan") or {}
+    # `plan` is schema-accepted as any JSON value and the reader below assumed
+    # an object, aborting the report after decide wrote decision.json (F037).
+    plan = stored.get("plan")
+    plan = plan if isinstance(plan, dict) else {}
     pool = list(plan.get("pool") or [])
     int_recorded = plan.get("integrated") is not None
     ran_int = [v for v in (plan.get("integrated") or []) if is_integrated_vid(v)]

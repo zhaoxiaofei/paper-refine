@@ -507,6 +507,13 @@ def _clean_length_limits(limits, prefix: str, problems: list):
                 problems.append(f"{prefix}.{key}: base * relaxation is not a finite "
                                 f"word limit (base={base!r}, relaxation={relaxation!r})")
                 relaxation = None
+            elif not math.isfinite((float(relaxation) - 1.0) * 100.0):
+                # 1e308 x 1 is a finite cap, but the MARGIN PERCENTAGE is inf and
+                # round(inf) raised OverflowError in every prompt renderer
+                # (F029). Reject it here, where --list can name it.
+                problems.append(f"{prefix}.{key}: relaxation {relaxation!r} is too large to "
+                                f"express as a finite percentage margin")
+                relaxation = None
         if pairing_error:
             problems.append(f"{prefix}.{key}: 'base' and 'relaxation' must be given "
                             f"together (or both null)")
@@ -693,7 +700,7 @@ def _clean_display_rules(raw, prefix: str, problems: list):
             continue
         try:
             re.compile(match)
-        except re.error as e:
+        except (re.error, RecursionError, OverflowError) as e:
             problems.append(f"{prefix}.special[{i}].match {match!r} is not a regular "
                             f"expression: {e}")
         if match.lower() in seen:
@@ -889,7 +896,7 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
     for pat in patterns:
         try:
             re.compile(pat)
-        except re.error as e:
+        except (re.error, RecursionError, OverflowError) as e:
             problems.append(f"journal_patterns entry {pat!r} is not a regular expression: {e}")
     prompt = out.get("prompt")
     if prompt is None:
@@ -3506,8 +3513,12 @@ def venue_norm_block(venue_id, root=None, transfer: bool = False,
     except OSError:
         return ""
     digest = sha256_file(pack / VENUE_NORM_FILE)
-    text = (VENUE_NORM_RULES.replace("@@NORM@@", summary)
+    # Venue-pack prose is DATA: hold its `@@` sequences out of the second
+    # template pass, or a literal `@@TRANSFER@@` in the pack was replaced (or
+    # deleted) as syntax (F033).
+    text = (VENUE_NORM_RULES.replace("@@NORM@@", escape_prompt_data(summary))
             .replace("@@TRANSFER@@", VENUE_TRANSFER_RULES if transfer else ""))
+    text = restore_venue_literals(text)
     files = (official_template_files(venue_id, root, manuscript_names=manuscript_names)
              if venue_templates_enabled() else {})
     word = files.get("word") or {}

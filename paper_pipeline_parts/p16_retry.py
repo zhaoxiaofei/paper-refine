@@ -419,6 +419,25 @@ def retry_targets_for_selection(ctx: Ctx, only) -> tuple:
         else:
             add(template_rec)
 
+    # The journal response/audit/repair runs are FINALIZATION stages, not plan
+    # entries. `run --only response` drives them, so `retry --runs response`
+    # must reset them instead of reporting "this round plans no response stage"
+    # (F044). Only an EXPLICIT naming selects them, exactly like `run`.
+    _final_r = journal_finalization_round(ctx)
+    for _stage, _rid in ((("response", rid_response(_final_r)),
+                          ("response_audit", rid_response_audit(_final_r)),
+                          ("response_repair", rid_response_repair(_final_r)))
+                         if journal_needs_response(ctx) else ()):
+        if not (getattr(only, "all_stages", False)
+                or only_names_explicit_stage(only, _stage)):
+            continue
+        rec = ctx.run(_rid)
+        if rec is None:
+            notes.append(f"{_rid}: the {_stage} stage has no run record yet "
+                         f"(nothing to reset)")
+        else:
+            add(rec)
+
     for r in range(1, ctx.rounds_count() + 1):
         if not only.covers_round(r):
             continue

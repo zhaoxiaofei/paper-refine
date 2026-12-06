@@ -327,7 +327,8 @@ def test_tracking_and_sandbox() -> None:
     post = src("paper_pipeline_parts/p06_postchecks.py")
     check("F051 template visuals use safe_mkdir + atomic copies",
           "safe_mkdir(sb / VISUAL_TEMPLATE_DIR)" in post
-          and "write_bytes_atomic(dest / rec[\"pdf\"]" in post)
+          and "write_bytes_atomic(dest / _pdf_rel.name" in post
+          and "write_bytes_atomic(dest / _png_rel.name" in post)
     prof = src("paper_pipeline_parts/p19_profiles.py")
     check("F065 the frozen-review tree uses safe_mkdir",
           "safe_mkdir(sb / GUIDED_REVIEW_DIR)" in prof)

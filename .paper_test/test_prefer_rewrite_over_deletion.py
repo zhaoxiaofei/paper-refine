@@ -103,8 +103,12 @@ def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="prefer_rewrite_"))
     prompt = tmp / "PROMPT.md"
     prompt.write_text("a default prompt with no policy block\n", encoding="utf-8")
+    # `prefer_repair_over_manual` is ON by default (3.11.8), so the default
+    # BUILD adds its section. This check isolates the prefer-REWRITE mode, so
+    # it must disable the other policy explicitly (as the block check above).
     check("default prompt matches off",
-          pp.prompt_content_edit_policy_matches(prompt, True, True, False))
+          pp.prompt_content_edit_policy_matches(
+              prompt, True, True, False, prefer_repair=False))
     prompt.write_text(legacy, encoding="utf-8")
     check("legacy strict prompt matches off",
           pp.prompt_content_edit_policy_matches(prompt, False, False, False))

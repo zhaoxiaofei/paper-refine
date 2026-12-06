@@ -128,9 +128,12 @@ def latex_root_documents(dirp: Path, gaps: list = None) -> list:
         # environments and inline \verb/\lstinline too, or a fragment whose
         # only `\documentclass` sits in one is compiled standalone (R08).
         _visible = strip_tex_comment(head)
-        _visible = _strip_tex_if_false(_visible)
+        # Remove non-compiled regions BEFORE interpreting `\iffalse`: a
+        # literal `\iffalse` inside verbatim/lstlisting used to truncate the
+        # file and hide the real `\documentclass` (F014).
         _visible = _TEX_NONCOMPILED_ENV_RE.sub("", _visible)
         _visible = _TEX_INLINE_VERB_RE.sub("", _visible)
+        _visible = _strip_tex_if_false(_visible)
         if re.search(r"\\documentclass\b", _visible):
             out.append(rel.as_posix())
     return out

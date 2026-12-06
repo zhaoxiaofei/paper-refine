@@ -85,47 +85,6 @@ _MARKER_STAGE_ALIASES = {
 }
 
 
-def _marker_stage_ok(kind, stage) -> bool:
-    if stage is None:
-        return True
-    allowed = _MARKER_STAGE_ALIASES.get(str(kind or ""), {str(kind or "")})
-    return str(stage) in allowed
-
-
-def _signal_names_this_run(data, rec: dict, name: str) -> bool:
-    """Does this candidate signal name THIS run (and stage) and nothing else?
-
-    Deliberately strict: the stage is what makes a stray file unambiguous (a
-    revise sandbox carries the auditor's `audit/` copy, so a marker that names
-    `audit` must never be adopted as the reviser's own), and a `run_id` that
-    names another run is another session's property. A file that does not parse
-    is never adopted.
-    """
-    if not isinstance(data, dict):
-        return False
-    if name == SCORES_FILE:
-        # The judge's sheet carries an OPAQUE target token while the run record
-        # holds the raw version id: comparing the two id spaces rejected every
-        # modern stray sheet. A sheet that names THIS run is this run's signal;
-        # an ANONYMOUS sheet names nothing and is never adopted (F189).
-        rid, tid = data.get("run_id"), data.get("target_id")
-        if rid is not None:
-            return rid == rec.get("id")
-        if tid is not None:
-            # The token is the value the judge was actually issued; compare it
-            # FIRST. A sheet naming the raw version id is still this run's (the
-            # judge-sheet validator warns about the contract but accepts it), so
-            # that spelling stays accepted as the fallback.
-            token = rec.get("judge_target_token")
-            if token and tid == token:
-                return True
-            return not rec.get("target_id") or tid == rec.get("target_id")
-        return False
-    elif not _marker_stage_ok(rec.get("kind"), data.get("stage")):
-        return False
-    return data.get("run_id") in (None, rec.get("id"))
-
-
 def stray_signal_note(sb: Path, rec: dict, name: str) -> str:
     """One sentence naming a stray signal file, or "" when there is none."""
     p = stray_signal_path(sb, rec.get("kind"), name)
@@ -1264,6 +1223,16 @@ def _discovery_decision_cell(line: str, pid: str) -> str:
         # `\|` inside an evidence cell into a column boundary, shifting the
         # decision column and crediting a decision word to the wrong cell (F086).
         cells = _table_line_cells(line)
+        # The row's IDENTITY is its first id-bearing cell. A later decision cell
+        # that does not itself name `pid` disposes that identity, not some id
+        # merely mentioned in the first cell: `| F-001 is PORTED into X-001 |
+        # PORTED |` used to credit X-001 (F060).
+        _row_ids = []
+        for _cell in cells:
+            for _rid in re.findall(r"\b(?:X|F|AU|R)-\d+\b", _cell):
+                if _rid not in _row_ids:
+                    _row_ids.append(_rid)
+        _first_id = _row_ids[0] if _row_ids else None
         for i, cell in enumerate(cells):
             # The id is matched as a WHOLE token: a substring test let F-1
             # consume F-10's row/cell (R05).
@@ -1289,6 +1258,10 @@ def _discovery_decision_cell(line: str, pid: str) -> str:
                 _cand_ids = set(re.findall(r"\b(?:X|F|AU|R)-\d+\b", cand))
                 if _cand_ids and pid not in _cand_ids:
                     continue
+                if pid != _first_id and pid not in _cand_ids:
+                    # A bare decision word in a later row disposes the row's
+                    # first id, never an id mentioned only in its identity cell.
+                    continue
                 # The decision cell must START with the token: a decision word
                 # ANYWHERE in a later evidence/note cell (`the donor DROPPED this
                 # row`) is not this row's disposition (F086).
@@ -1312,7 +1285,7 @@ def discovery_ledger_missing(ledger_text: str, ids) -> list:
     itself prints for an auditor-dropped id (`dropped -- not in force`): without
     it a compliant integrator was reported as never reconciling those ids (F117).
     """
-    lines = str(ledger_text or "").splitlines()
+    lines = _mask_fenced_blocks(str(ledger_text or "")).splitlines()
     missing = []
     for pid in (str(i) for i in (ids or ())):
         disposed = False
@@ -2572,7 +2545,24 @@ def _visual_caveat_is_global(text: str) -> bool:
         r"(?i)\b(?:page|figure|table|section|row)\s+\d+\b"
         r"|\b(?:that|this|one|the\s+single)\s+(?:page|figure|table|section|row)\b")
     for m in re.finditer(r"(?i)not\s+visually\s+verified", blob):
-        sent = blob[max(0, m.start() - 100):m.end() + 180]
+        # Scope the window to the caveat's OWN sentence/clause: a fixed
+        # 100-character look-back picked up `All pages were checked` from the
+        # previous sentence and made a page-specific caveat global, disabling
+        # the render/template gates (F025).
+        _start = max(0, m.start() - 120)
+        # Sentence boundaries only: a `;` joins clauses of ONE sentence, and
+        # "no renderer used; pages not visually verified" is still global.
+        _last = max((blob.rfind(ch, _start, m.start()) for ch in ".!?\n"),
+                    default=-1)
+        if _last >= _start:
+            _start = _last + 1
+        _end = m.end()
+        _limit = min(len(blob), m.end() + 180)
+        while _end < _limit and blob[_end] not in ".!?\n":
+            _end += 1
+        if _end < len(blob):
+            _end += 1                       # keep the terminator for `_handoff`
+        sent = blob[_start:_end]
         # "all pages except page 4" excludes a page: not global (F105).
         if _quantified.search(sent) and not _exception.search(sent):
             return True
@@ -2995,8 +2985,8 @@ def _cached_visual_render(cache: Path, choice: str) -> tuple:
             [str(p) for p in stored.get("pngs") or []]
             if isinstance(stored.get("pngs"), list) else [])
         for rel in recorded:
-            p = Path(rel)
-            if not (p if p.is_absolute() else cache / p).is_file():
+            p = _cache_member(cache, rel)
+            if p is None or not (cache / p).is_file():
                 return None, attempts
         return stored, attempts
     if attempts >= VISUAL_MAX_RENDER_ATTEMPTS:
@@ -3043,11 +3033,15 @@ def seed_template_visuals(ctx: Ctx, sb: Path) -> dict:
                    "source": str(path), "sha256": digest, "attempts": attempts + 1}
             write_json_atomic(cache / "manifest.json", rec)
         dest = safe_mkdir(out / role)
-        if rec.get("pdf") and (cache / rec["pdf"]).is_file():
-            write_bytes_atomic(dest / rec["pdf"], read_regular_file(cache / rec["pdf"]))
+        _pdf_rel = _cache_member(cache, rec.get("pdf")) if rec.get("pdf") else None
+        if _pdf_rel is not None and (cache / _pdf_rel).is_file():
+            write_bytes_atomic(dest / _pdf_rel.name,
+                               read_regular_file(cache / _pdf_rel))
         for png in rec.get("pngs") or []:
-            if (cache / png).is_file():
-                write_bytes_atomic(dest / Path(png).name, read_regular_file(cache / png))
+            _png_rel = _cache_member(cache, png)
+            if _png_rel is not None and (cache / _png_rel).is_file():
+                write_bytes_atomic(dest / _png_rel.name,
+                                   read_regular_file(cache / _png_rel))
         manifest["documents"].append({
             "role": role, "source": Path(path).name, "sha256": digest,
             "renderer": rec.get("renderer"), "pages": rec.get("pages"),
@@ -3269,7 +3263,9 @@ def cover_letter_row_survival_problems(ctx: Ctx, sb: Path) -> list:
                 f"({', '.join(sorted(want)[:3])}) the review must dispose"]
     # Rows are per DOCUMENT, not per mention: three rows about one letter do not
     # dispose the other two letters.
-    rows_cl = [ln for ln in text.splitlines()
+    # A fenced example row is an ILLUSTRATION, not a disposition (F026): mask
+    # fenced blocks before collecting the surviving rows.
+    rows_cl = [ln for ln in _mask_fenced_blocks(text).splitlines()
                if ln.strip().startswith("|") and "FMT-CL1" in ln.upper()]
     def _row_names_document(wanted: str, line: str) -> bool:
         """The row names THIS document, not a longer name containing it.
@@ -4396,7 +4392,11 @@ def check_review_contract(ctx: Ctx, sb: Path, fj, errs: list, warns: list,
     # 4. finding ids must be unique and stable.
     findings = fj.get("findings")
     if isinstance(findings, list):
-        ids = [str(f.get("id") or "") for f in findings if isinstance(f, dict)]
+        # Normalize BEFORE the uniqueness/empty checks: the audit's
+        # `frozen_finding_ids` strips, so `' F-001'` and `'F-001'` used to pass
+        # both checks here and then collapse into one audit row (F063).
+        ids = [str(f.get("id") or "").strip()
+               for f in findings if isinstance(f, dict)]
         dupes = sorted({i for i in ids if i and ids.count(i) > 1})
         empty = sum(1 for i in ids if not i)
         if dupes:
@@ -5039,49 +5039,6 @@ STRUCTURED_OUTPUT_ROOTS = {
     "concerns": ("concerns",),
     "response": ("response",),
 }
-
-
-def _input_digests(rec: dict) -> set:
-    """sha256 of every read-only INPUT file of a run, whatever its path.
-
-    Content, not path, is what identifies an inherited file: the revise stage is
-    REQUIRED to copy the base's documents into revised/, so the same bytes appear
-    under a different relative path, and a path-keyed index would fail to
-    recognize them (a false failure of a correctly-produced package). Matching on
-    the digest also covers an empty file that was inherited verbatim.
-    """
-    digests = set()
-    _manifest = rec.get("inputs_manifest")
-    if not isinstance(_manifest, dict):
-        return digests
-    for _area, man in _manifest.items():
-        if not isinstance(man, dict):
-            # A nested area value can be any JSON value (F010/F011).
-            continue
-        for _rel, dig in (man.get("files") or {}).items():
-            if dig:
-                digests.add(dig)
-    return digests
-
-
-def _input_doc_keys(rec: dict) -> set:
-    """Version-token-stripped basenames of the run's read-only input files.
-
-    Used only for EMPTY files, whose bytes carry no information (every empty file
-    has the same digest): an empty file counts as inherited only when the input
-    tree already carried a file of that (version-token-insensitive) name, so an
-    agent's own empty/truncated output is still reported as unfinished.
-    """
-    keys = set()
-    _manifest = rec.get("inputs_manifest")
-    if not isinstance(_manifest, dict):
-        return keys
-    for _area, man in _manifest.items():
-        if not isinstance(man, dict):
-            continue
-        for rel in (man.get("files") or {}):
-            keys.add(_doc_key(Path(rel).name))
-    return keys
 
 
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
@@ -6049,8 +6006,9 @@ def enforce_readonly_raw_data(ctx: Ctx, cand_dir: Path, warns: list) -> dict:
     # arbitrary files under raw-data/ whenever the author's directory is empty
     # (F119). The rest of this function then sees every candidate entry as an
     # extra and drops it.
-    if not want and not area.is_dir():
-        # An EMPTY pristine area is still a directory entry (F104). A MISSING
+    if not want and (not area.is_dir() or area.is_symlink()):
+        # An EMPTY pristine area is still a directory entry (F104); a SYMLINK to
+        # another directory made `is_dir()` true and skipped the restore (F028). A MISSING
         # entry is restored and recorded as a deviation -- stage packages do not
         # copy empty input directories, so failing them would break every
         # ordinary stage. A FILE (or link) squatting on the path is a Rule 14
@@ -6339,8 +6297,8 @@ def enforce_readonly_feedback_area(ctx: Ctx, cand_dir: Path, warns: list,
     # under an EMPTY feedback area (the raw-data sibling was fixed for the same
     # shape, F119/F161).
     area = cand_dir / area_name
-    if not want and not area.is_dir():
-        # Same empty-area directory-entry rule as raw-data (F104): a missing
+    if not want and (not area.is_dir() or area.is_symlink()):
+        # Same empty-area directory-entry rule as raw-data (F104/F028): a missing
         # entry is restored as a recorded deviation; a file/symlink squat fails.
         squatting = area.is_symlink() or area.exists()
         msg = _restore_empty_evidence_area(
@@ -7469,7 +7427,7 @@ def disposition_artifact_problems(rows: list, widths=None, header_width: int = 0
     for r in filled:
         text = re.sub(r"\s+", " ", str(r.get(key)).strip().lower())
         by_text.setdefault(text, []).append(r)
-    for text, same in sorted(by_text.items(), key=lambda kv: -len(kv[1]))[:2]:
+    for text, same in sorted(by_text.items(), key=lambda kv: -len(kv[1])):
         n = len(same)
         if (n >= DISPOSITION_BOILERPLATE_HARD_ROWS
             or (n >= DISPOSITION_BOILERPLATE_MIN_ROWS
@@ -7510,7 +7468,7 @@ def disposition_artifact_problems(rows: list, widths=None, header_width: int = 0
         # require a real boilerplate pattern.
         if re.search(r"[a-z]{2,}", skel):
             by_skel.setdefault(skel, []).append(r)
-    for skel, same in sorted(by_skel.items(), key=lambda kv: -len(kv[1]))[:2]:
+    for skel, same in sorted(by_skel.items(), key=lambda kv: -len(kv[1])):
         n = len(same)
         if n < DISPOSITION_BOILERPLATE_MIN_ROWS:
             continue
@@ -7674,18 +7632,22 @@ def artifact_quality_report(review_dir: Path, require_files: bool = False,
                 # a session could delete the code-derived rows and emit the same
                 # number of invented rows with a real disposition. Every seeded
                 # row's identity cells must be PRESENT in the delivered table.
-                _want_ids = {tuple(_seed_cell(c) for c in row) for row in _seed_ids}
-                _have_ids = set()
+                # MULTISETS: two seeded rows may share an identity (a repeated
+                # number/caption in one document), and a set collapsed them so
+                # deleting one copy was invisible (F065).
+                _want_ids = Counter(tuple(_seed_cell(c) for c in row)
+                                    for row in _seed_ids)
+                _have_ids = Counter()
                 for _b in _matching:
                     for _r in _b["rows"]:
-                        _have_ids.add(tuple(_seed_cell(_r.get(c, "")) for c in _cols))
-                _missing = sorted(_want_ids - _have_ids)
+                        _have_ids[tuple(_seed_cell(_r.get(c, "")) for c in _cols)] += 1
+                _missing = sorted((_want_ids - _have_ids).elements())
                 if _missing:
                     _label = str((_pin or {}).get("label") or "").strip()
                     _named = f" for the `{_label}` table" if _label else ""
                     _shown = "; ".join(" | ".join(row) for row in _missing[:3])
                     report.setdefault(rel, []).append(
-                        f"is missing {len(_missing)} of the {len(_want_ids)} code-seeded "
+                        f"is missing {len(_missing)} of the {sum(_want_ids.values())} code-seeded "
                         f"row identity(ies){_named} (columns: {', '.join(_cols)}): the "
                         f"seeded rows were DELETED or REPLACED, not disposed -- re-emit "
                         f"every seeded row with its own verdict in the `disposition` "
@@ -8657,7 +8619,8 @@ def repairable_artifact_failure(ctx: Ctx, rec: dict) -> list:
         return []
     if attempt_number(rec) in (rec.get("repair_attempts") or []):
         return []
-    pc = rec.get("postcheck") or {}
+    pc = rec.get("postcheck")
+    pc = pc if isinstance(pc, dict) else {}
     errors = [str(e) for e in (pc.get("errors") or [])]
     if not errors:
         return []
@@ -9533,7 +9496,8 @@ def prepare_resume_session(ctx: Ctx, rec: dict, argv: list, key: str, reason: st
         rec.pop("revision_chain", None)
     resumed_cli = str(mode or "cli") != "sandbox"
     used = int((rec.get("resume_attempts") or {}).get(key) or 0)
-    problems = list((rec.get("postcheck") or {}).get("errors") or [])
+    _pc = rec.get("postcheck")
+    problems = list((_pc if isinstance(_pc, dict) else {}).get("errors") or [])
     write_text_atomic(sb / RESUME_PROMPT_FILE,
                       resume_prompt(rec, problems, reason, used,
                                     author_to_complete=author_to_complete_mode_of(ctx),

@@ -27,9 +27,15 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
     try:
         # Its OWN process group: a timeout must kill the whole chain
         # (bash -> PowerShell -> Word), not only the node wrapper (F29).
+        # BINARY pipes: the line/queue caps below promise BYTES, but a text
+        # stream counts characters, so a multibyte line could hold ~4x the
+        # documented bound (and `readline(n)` bounded characters). Decode each
+        # framed line after reading it. Keep the stream BUFFERED (`bufsize=-1`):
+        # an unbuffered raw stream implements `readline` with one `read(1)` per
+        # byte, so a few MiB reply took seconds and a flooding server could not
+        # be classified inside the protocol timeout.
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, bufsize=1,
-                                encoding="utf-8", errors="replace",
+                                stderr=subprocess.PIPE, bufsize=-1,
                                 env=launch_env, cwd=launch_cwd,
                                 **_render_popen_kwargs())
     except OSError as e:
@@ -63,17 +69,21 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
     def pump(stream) -> None:
         try:
             while True:
-                line = stream.readline(MAX_MCP_LINE_BYTES + 1)
-                if not line:
+                raw = stream.readline(MAX_MCP_LINE_BYTES + 1)
+                if not raw:
                     break
-                if len(line) > MAX_MCP_LINE_BYTES:
+                if len(raw) > MAX_MCP_LINE_BYTES:
                     # Stop reading: the reply itself is over budget, and
                     # waiting for more only turns this into a timeout.
                     oversized.set()
                     flooded.set()
                     break
+                line = raw.decode("utf-8", "replace")
                 with queue_lock:
-                    if queued_bytes[0] + len(line) > MAX_MCP_QUEUED_BYTES:
+                    # The queue budget is a BYTE budget too (F71): `len(line)`
+                    # counts characters, so a multibyte payload could queue
+                    # ~4x the documented bound before `flooded` was set.
+                    if queued_bytes[0] + len(raw) > MAX_MCP_QUEUED_BYTES:
                         flooded.set()
                         continue
                     try:
@@ -81,7 +91,7 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
                     except queue.Full:
                         flooded.set()
                     else:
-                        queued_bytes[0] += len(line)
+                        queued_bytes[0] += len(raw)
         finally:
             try:
                 lines.put_nowait(None)
@@ -91,22 +101,23 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
     def pump_err(stream) -> None:
         try:
             while True:
-                line = stream.readline(MAX_MCP_LINE_BYTES + 1)
-                if not line:
+                raw = stream.readline(MAX_MCP_LINE_BYTES + 1)
+                if not raw:
                     break
-                if len(line) > MAX_MCP_LINE_BYTES:
+                if len(raw) > MAX_MCP_LINE_BYTES:
                     stderr_flooded.set()
                     continue
-                stderr_bytes[0] += len(line)
+                stderr_bytes[0] += len(raw)
                 if stderr_bytes[0] > MAX_MCP_STDERR_TOTAL:
                     stderr_flooded.set()
                     continue
-                err_tail.append(line[-MAX_MCP_STDERR_KEEP:])
+                err_tail.append(raw.decode("utf-8", "replace")[-MAX_MCP_STDERR_KEEP:])
         except (OSError, ValueError):
             pass
 
     threading.Thread(target=pump, args=(proc.stdout,), daemon=True).start()
-    threading.Thread(target=pump_err, args=(proc.stderr,), daemon=True).start()
+    err_reader = threading.Thread(target=pump_err, args=(proc.stderr,), daemon=True)
+    err_reader.start()
 
     def stop_tree() -> None:
         """Kill the server AND its grandchildren (F29)."""
@@ -168,7 +179,7 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
         return {"ok": False, "error": "; ".join(bits)}
 
     def send(obj: dict) -> None:
-        proc.stdin.write(json.dumps(obj) + "\n")
+        proc.stdin.write((json.dumps(obj) + "\n").encode("utf-8"))
         proc.stdin.flush()
 
     def wait_for(rid: int, deadline: float):
@@ -184,7 +195,11 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
                 return None
             with queue_lock:
                 if queued_bytes[0]:
-                    queued_bytes[0] = max(0, queued_bytes[0] - len(line))
+                    # Release the same BYTE cost pump() charged. Valid UTF-8
+                    # re-encodes to the framed length; the replacement char is
+                    # 3 bytes, so an invalid byte is over-released, never under.
+                    queued_bytes[0] = max(
+                        0, queued_bytes[0] - len(line.encode("utf-8")))
             line = line.strip()
             if not line.startswith("{"):
                 # Log lines before the reply are tolerated; a megabyte of them
@@ -228,6 +243,15 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
         if rep.get("error"):
             return {"ok": False, "error": f"the MCP tool {tool} failed: {rep['error']}"}
         out = {"ok": True, "result": rep.get("result") or {}}
+        # The stderr pump is a separate thread: on a spawned test server that
+        # writes its flood and then exits, this thread may not have run yet
+        # when the reply arrives, so the warning was lost (R04). Give only the
+        # already-terminating readers a short grace; a live server's open
+        # stderr is not waited for.
+        if proc.poll() is not None:
+            err_reader.join(timeout=1.0)
+        else:
+            err_reader.join(timeout=0.05)
         flood_warnings = []
         if flooded.is_set():
             flood_warnings.append("the server flooded its stdout; excess output was dropped")
@@ -416,7 +440,7 @@ def _page_png_names(out_dir: Path, stem: str) -> list:
     # EXACT `stem-<page>.png`: the old prefix test also kept another document's
     # pages when `main.tex` and `main.docx` shared an output directory
     # (`main-docx-1.png`), mixing two documents into one visual pass.
-    pat = re.compile(r"^" + re.escape(stem) + r"-\d+\.png$", re.I)
+    pat = re.compile(r"^" + re.escape(stem) + r"-\d+\.png$")
     return sorted((p.name for p in Path(out_dir).iterdir()
                    if p.is_file() and pat.match(p.name)), key=key)
 
@@ -523,13 +547,20 @@ def _run_render_subprocess(argv, timeout, cwd=None, env=None):
         _kill_render_tree(proc)
         with contextlib.suppress(subprocess.TimeoutExpired):
             proc.wait(timeout=30)              # reap; never leave a zombie
+    # One SHARED deadline: joining each reader in turn multiplied the bound by
+    # the number of pipes a descendant could keep open.
+    deadline = time.monotonic() + 10
     for thread in readers:
-        thread.join(timeout=10)
+        thread.join(timeout=max(0.0, deadline - time.monotonic()))
     for thread, pipe in zip(readers, (proc.stdout, proc.stderr)):
         if thread.is_alive():
-            with contextlib.suppress(OSError):
-                pipe.close()
-        thread.join(timeout=2)
+            # Never close a pipe a live reader still owns: BufferedReader.close
+            # waits on the reader's lock, so a descendant that escaped the
+            # process group and still holds the pipe made this block forever
+            # after the timeout. The daemon reader exits at EOF/process exit.
+            continue
+        with contextlib.suppress(OSError):
+            pipe.close()
     out_b = buffers.get("out", b"")
     err_b = buffers.get("err", b"")
     if over_budget.is_set() or len(out_b) > cap or len(err_b) > cap:
@@ -575,6 +606,15 @@ def _render_output_body_problem(path: Path) -> str:
         _before = tail[:_eof]
     if not _before.strip():
         return "no PDF body between the %PDF- header and the %%EOF trailer"
+    # A ONE-BYTE body (`%PDF-1.4\nx\n%%EOF\n`) carries both markers and no
+    # content at all, yet satisfied the visual gate. Require either a PDF
+    # object or more than one body byte: several backend stubs emit a
+    # marker-free textual body, and object streams may compress the page tree.
+    # A literal `find` (not `\d+\s+\d+\s+obj`): on a multi-megabyte run of
+    # digits the backtracking pattern took quadratic-to-cubic time and hung
+    # every render check (a 5 MiB numeric body stalled here for 1800s).
+    if b" obj" not in data and len(_before.strip()) < 2:
+        return "no PDF object in the body"
     return ""
 
 

@@ -579,7 +579,9 @@ def tiebreak_defect_floor_of(ctx) -> int:
     raw = (getattr(ctx, "cfg", None) or {}).get("tiebreak_defect_floor")
     try:
         floor = int(raw) if raw is not None else DEFAULT_TIEBREAK_DEFECT_FLOOR
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # JSON `1e400` loads as float('inf'); int(inf) raises OverflowError and
+        # aborted pinning/decision re-derivation (see also p29's guards).
         floor = DEFAULT_TIEBREAK_DEFECT_FLOOR
     return max(0, floor)
 
@@ -3783,8 +3785,13 @@ def _repair_spans_cover(pre: Path, cur: Path, rel: str, quotes: list,
                 else _repair_file_text(pre / pre_rel))
     cur_text = _repair_file_text(cur / rel)
     if pre_text is None or cur_text is None:
-        # A binary/opaque file (DOCX media, an embedded object, a scanned PDF)
-        # cannot be covered by a text quote: accept no bounded repair of it.
+        # A binary/opaque file (an embedded object, a scanned PDF) has no text
+        # to quote: the documented FILE-LEVEL bound applies, so the confirmed
+        # row authorizes the file's change (F018). A text extension or a DOCX
+        # that cannot be read still fails closed.
+        _suf = Path(str(rel)).suffix.lower()
+        if _suf not in _REPAIR_TEXT_EXTS and _suf != ".docx":
+            return None
         return ("the changed file is binary/opaque, so its change is not covered by a "
                 "confirmed textual quote")
     if str(rel).lower().endswith(".docx") \
@@ -4011,7 +4018,13 @@ def _repair_location_regions(text: str, location, norm_text: str = None):
     m = re.search(r"(?i)(?<![A-Za-z0-9])(?:line|ln|l)\.?\s*(\d+)\b", loc)
     if m is None:
         m = re.search(r":(\d+)$", loc)
-    if m is not None and "\n" in text:
+    if m is not None:
+        if "\n" not in text:
+            # An explicit line locator cannot be resolved in a newline-free
+            # file; returning [] made the caller read it as "no usable
+            # locator" and accept ANY occurrence of the repeated value. Fail
+            # closed as the docstring promises (F019).
+            return None
         n = int(m.group(1))
         lines = text.splitlines(keepends=True)
         if 1 <= n <= len(lines):
