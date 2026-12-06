@@ -318,45 +318,60 @@ def f06() -> None:
 
     good = tmp / "good"
     good.mkdir()
-    (good / "manuscript-a1b2c3d.md").write_text("body\n", encoding="utf-8")
+    (good / "manuscript-0x123456789ab0.md").write_text("body\n", encoding="utf-8")
     info = mod.revision_token(good)
-    truthy("a1b2c3d" in info.get("tokens_seen", []), info)
+    truthy("0x123456789ab0" in info.get("tokens_seen", []), info)
 
-    # The generator must never emit a token the naming rule would read as a
-    # document identity (an all-decimal 7-character sha256 slice).
-    digest = "1234567" + "89abcdef"
+    # An old seven-character hex ending is ordinary filename text, not a token.
+    old7 = tmp / "old7"
+    old7.mkdir()
+    (old7 / "manuscript-a1b2c3d.md").write_text("body\n", encoding="utf-8")
+    info = mod.revision_token(old7)
+    truthy("a1b2c3d" not in info.get("tokens_seen", []), info)
+
+    # The token is '0x' + the FIRST 12 lowercase hex digits, with no a-f rule:
+    # leading zeros and an all-digit prefix are valid.
+    digest = "12345678901234567890abcdef"
     for label, fn in (("script", mod.content_token_from_digest),
                       ("pipeline", pipe._content_token_from_digest)):
         token = fn(digest)
-        eq(len(token), 7, f"{label} len")
-        truthy(any(c in "abcdef" for c in token), f"{label} token={token!r}")
+        eq(len(token), 14, f"{label} len")
+        eq(token, "0x123456789012", f"{label} token")
+        eq(fn("000123456789abcdef"), "0x000123456789", f"{label} leading zero")
     eq(mod.content_token_from_digest(digest),
        pipe._content_token_from_digest(digest), "the two generators agree")
 
-    # The content hash must not erase a numeric identity either.
+    # The content hash must not erase a numeric identity, and it does not strip
+    # an old seven-character ending; it does strip the 0x+12 token.
     for label, fn in (("script", mod.content_token_free),
                       ("pipeline", pipe._normalize_version_refs)):
         eq(fn(b"SI-Table-1234567.xlsx", []), b"SI-Table-1234567.xlsx",
            f"{label} identity kept")
-        eq(fn(b"SI-Table-a1b2c3d.xlsx", []), b"SI-Table.xlsx",
+        eq(fn(b"SI-Table-a1b2c3d.xlsx", []), b"SI-Table-a1b2c3d.xlsx",
+           f"{label} old 7-hex kept")
+        eq(fn(b"SI-Table-0x123456789abc.xlsx", []), b"SI-Table.xlsx",
            f"{label} real token stripped")
 
-    # R02: the two sibling version-suffix regexes must apply the same a-f rule,
-    # so a numeric document identity is never merged with a different document.
+    # R02: the two sibling version-suffix regexes apply the same grammar, so a
+    # numeric document identity is never merged with a different document.
     eq(pipe._doc_stem_key("main-1234567.docx"), "main-1234567", "numeric stem")
-    eq(pipe._doc_stem_key("main-a1b2c3d.docx"), "main", "real token stem")
+    eq(pipe._doc_stem_key("main-a1b2c3d.docx"), "main-a1b2c3d", "old 7-hex stem")
+    eq(pipe._doc_stem_key("main-0x123456789abc.docx"), "main", "real token stem")
     eq(pipe._duplicate_role_key("main-1234567.docx"), "main-1234567",
        "numeric duplicate role")
     truthy(pipe._duplicate_role_key("main-1234567.docx")
            != pipe._duplicate_role_key("main.docx"), "numeric identity merged")
-    eq(pipe._duplicate_role_key("main-a1b2c3d.docx"), "main", "real token role")
+    eq(pipe._duplicate_role_key("main-0x123456789abc.docx"), "main",
+       "real token role")
     truthy(not pipe._is_view_excluded_file("main.pdf", ["main-1234567.docx"]),
            "numeric identity PDF wrongly excluded")
-    truthy(pipe._is_view_excluded_file("main.pdf", ["main-a1b2c3d.docx"]),
+    truthy(not pipe._is_view_excluded_file("main.pdf", ["main-a1b2c3d.docx"]),
+           "old 7-hex PDF wrongly excluded")
+    truthy(pipe._is_view_excluded_file("main.pdf", ["main-0x123456789abc.docx"]),
            "real token PDF source not excluded")
 
     # R01: every shipped statement of the algorithm must describe the actual
-    # a-f window rule, and the documented derivation must match both tools.
+    # 0x+12 derivation, and the documented derivation must match both tools.
     for rel in (
         "paper-skills/paper-revise/scripts/revision_token.py",
         "paper-skills/paper-revise/SKILL.md",
@@ -368,12 +383,14 @@ def f06() -> None:
     ):
         text = (WS / rel).read_text(encoding="utf-8")
         truthy("first 7 hex" not in text.lower(), f"{rel} still documents first-7")
-        truthy("a-f" in text, f"{rel} does not document the a-f rule")
-        truthy("7-character block" in text or "7-character SHA-256 block" in text,
-               f"{rel} does not document the 7-character block")
+        flat = " ".join(text.split())
+        truthy("0x" in flat and "12 lowercase hex" in flat,
+               f"{rel} does not document the 0x+12 rule")
+        truthy("7-character block" not in text,
+               f"{rel} still documents the 7-character block")
     outer = "842833373bc5f8b1484f9c454048449c9443bb85278a92f318d58c38f893cae7"
-    eq(mod.content_token_from_digest(outer), "73bc5f8", "documented window rule")
-    eq(pipe._content_token_from_digest(outer), "73bc5f8", "pipeline window rule")
+    eq(mod.content_token_from_digest(outer), "0x842833373bc5", "documented rule")
+    eq(pipe._content_token_from_digest(outer), "0x842833373bc5", "pipeline rule")
     check("F06/R01/R02 numeric identity, sibling regexes and token docs", lambda: None)
 
 

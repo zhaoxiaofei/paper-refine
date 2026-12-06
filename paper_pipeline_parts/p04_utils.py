@@ -7479,7 +7479,7 @@ def code_side_evidence(ctx: Ctx, corpus_dir: Path, label: str, sources: list = N
             "files": sorted(man["files"]),
             # The TOKEN string, not the whole report dict: the one consumer
             # (the EVIDENCE_PACK writer) interpolates this field, and the
-            # prompts tell sessions to quote a 7-hex token -- a Python dict repr
+            # prompts tell sessions to quote a revision token -- a Python dict repr
             # was noise exactly where a token was promised.
             "revision_token": (revision_token_for_dir(corpus_dir) or {}).get("token")}
     except Exception as e:                                            # noqa: BLE001
@@ -9159,9 +9159,9 @@ def _doc_rename_key(rel: str) -> str:
     `_doc_key` folds case so the loose grouping can spot rename families; that
     is too coarse for the one-to-one fallback in `document_set_check`, where
     `Main.docx` -> `main.docx` was silently the same name (F26). This key keeps
-    the case but still strips the documented version tokens (`-<7 hex>`, `-vN`
-    and the legacy `-a`/`-b` arm letters -- those ARE the version grammar, see
-    DOC_TOKEN_RE) plus the provenance suffixes.
+    the case but still strips the documented version tokens (`-0x<12 hex>`,
+    `-vN` and the legacy `-a`/`-b` arm letters -- those ARE the version grammar,
+    see DOC_TOKEN_RE) plus the provenance suffixes.
     """
     p = Path(rel)
     stem = DOC_TOKEN_RE.sub("", p.stem)

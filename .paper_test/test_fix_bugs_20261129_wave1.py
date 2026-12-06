@@ -915,7 +915,7 @@ def _docx_para_package(root: Path, name: str, paras) -> None:
 def test_deletion_audit_survives_a_token_rename():
     """F61 -- the revision renames every document to its own content token.
 
-    `mainText-fe8409b.docx` -> `mainText-6902c1b.docx` is the SAME document, so
+    `mainText-0xfe8409b12345.docx` -> `mainText-0x6902c1babcde.docx` is the SAME document, so
     an unchanged paragraph must not be seeded as a deleted one. Keying the
     survival test on the exact relative path seeded the WHOLE manuscript (161
     rows on a real 90-paragraph corpus, 1,023 on another), and the auditor --
@@ -928,13 +928,13 @@ def test_deletion_audit_survives_a_token_rename():
     base, revised = root / "base", root / "revised"
     paras = ["The cohort comprised 137 patients in total this year.",
              "Dose was 55 mg in total and was well tolerated."]
-    _docx_para_package(base, "mainText-fe8409b.docx", paras)
-    _docx_para_package(revised, "mainText-6902c1b.docx", paras)
+    _docx_para_package(base, "mainText-0xfe8409b12345.docx", paras)
+    _docx_para_package(revised, "mainText-0x6902c1babcde.docx", paras)
     rows = pp.deletion_audit_rows(base, revised)
     check("F61 an unchanged paragraph in a renamed document seeds no row",
           rows == [], str([r["paragraph"][:60] for r in rows])[:200])
     # One genuinely edited paragraph must still seed exactly one row.
-    _docx_para_package(revised, "mainText-6902c1b.docx",
+    _docx_para_package(revised, "mainText-0x6902c1babcde.docx",
                        [paras[0], "Dose was 65 mg in total and was well tolerated."])
     rows = pp.deletion_audit_rows(base, revised)
     check("F61 an edited paragraph still seeds its row",
@@ -951,11 +951,11 @@ def test_deletion_audit_is_still_document_scoped():
     root = scratch("w1_deldocscope_")
     base, revised = root / "base", root / "revised"
     para = "The assay was repeated three times on independent days."
-    _docx_para_package(base, "mainText-fe8409b.docx", [para])
-    _docx_para_package(base, "supplement-fe8409b.docx",
+    _docx_para_package(base, "mainText-0xfe8409b12345.docx", [para])
+    _docx_para_package(base, "supplement-0xfe8409b12345.docx",
                        ["Supplementary note one is unrelated to the rest."])
-    _docx_para_package(revised, "mainText-6902c1b.docx", [])
-    _docx_para_package(revised, "supplement-6902c1b.docx",
+    _docx_para_package(revised, "mainText-0x6902c1babcde.docx", [])
+    _docx_para_package(revised, "supplement-0x6902c1babcde.docx",
                        [para, "Supplementary note one is unrelated to the rest."])
     rows = pp.deletion_audit_rows(base, revised)
     check("F62 the paragraph that left its own document is seeded",
@@ -987,9 +987,9 @@ def test_positional_pairing_survives_a_token_rename():
         (d / name).write_text("# Bench\n\n" + text + "\n", encoding="utf-8")
         return d
 
-    base = package("base", "mainText-fe8409b.md", base_txt)
-    renamed = package("renamed", "mainText-6902c1b.md", cand_txt)
-    moved = package("moved", "appendix-6902c1b.md", cand_txt)
+    base = package("base", "mainText-0xfe8409b12345.md", base_txt)
+    renamed = package("renamed", "mainText-0x6902c1babcde.md", cand_txt)
+    moved = package("moved", "appendix-0x6902c1babcde.md", cand_txt)
 
     bu = pp._content_unit_sentences(base)
     cu = pp._content_unit_sentences(renamed)

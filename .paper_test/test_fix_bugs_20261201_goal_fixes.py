@@ -296,17 +296,17 @@ def test_a12_submitted_tokens():
     root = _scratch("a12_")
     (root / "README.md").write_text(
         "Only files whose names match the following Bash extglob pattern will be "
-        "submitted:\n\n`cnb-*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]"
-        "[0-9a-f].@(docx|pdf|tex)`\n", encoding="utf-8")
-    (root / "cnb-1-a-e831b80.docx").write_text("x", encoding="utf-8")
-    (root / "cnb-2-b-a1bb00b.pdf").write_text("x", encoding="utf-8")
-    (root / "cnb-3-c-1234abc.tex").write_text("x", encoding="utf-8")
+        "submitted:\n\n`cnb-*-0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].@(docx|pdf|tex)`\n",
+        encoding="utf-8")
+    (root / "cnb-1-a-0xe831b8012345.docx").write_text("x", encoding="utf-8")
+    (root / "cnb-2-b-0xa1bb00b67890.pdf").write_text("x", encoding="utf-8")
+    (root / "cnb-3-c-0x0123456789ab.tex").write_text("x", encoding="utf-8")
     (root / "notes.md").write_text("x", encoding="utf-8")
     toks = pp.submitted_filename_tokens(root)
-    check("A12 the submitted set is grouped by version token, any file type",
-          toks == {"e831b80": ["cnb-1-a-e831b80.docx"],
-                   "a1bb00b": ["cnb-2-b-a1bb00b.pdf"],
-                   "1234abc": ["cnb-3-c-1234abc.tex"]}, str(toks))
+    check("A12 the submitted set is grouped by revision token, any file type",
+          toks == {"0xe831b8012345": ["cnb-1-a-0xe831b8012345.docx"],
+                   "0xa1bb00b67890": ["cnb-2-b-0xa1bb00b67890.pdf"],
+                   "0x0123456789ab": ["cnb-3-c-0x0123456789ab.tex"]}, str(toks))
 
 
 
@@ -334,7 +334,7 @@ def test_a14_dedupe_keeps_stronger_action():
 
 
 # ---------------------------------------------------------------------------
-# A15 -- the submitted-token scan needs a declaration and 7-hex tokens
+# A15 -- the submitted-token scan needs a declaration and 0x+12 tokens
 # ---------------------------------------------------------------------------
 def test_a15_submitted_token_guards():
     bare = _scratch("a15a_")
@@ -345,13 +345,12 @@ def test_a15_submitted_token_guards():
     root = _scratch("a15b_")
     (root / "README.md").write_text(
         "Only files whose names match the following Bash extglob pattern will be "
-        "submitted:\n\n`cnb-*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]"
-        "[0-9a-f].@(docx|pdf)`\n", encoding="utf-8")
+        "submitted:\n\n`cnb-*-0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].@(docx|pdf)`\n", encoding="utf-8")
     (root / "cnb-1-a.docx").write_text("x", encoding="utf-8")
-    (root / "cnb-2-b-abcdef1.pdf").write_text("x", encoding="utf-8")
+    (root / "cnb-2-b-0xabcdef123456.pdf").write_text("x", encoding="utf-8")
     toks = pp.submitted_filename_tokens(root)
     check("A15 a legacy one-letter suffix is not a version token",
-          toks == {"abcdef1": ["cnb-2-b-abcdef1.pdf"]}, str(toks))
+          toks == {"0xabcdef123456": ["cnb-2-b-0xabcdef123456.pdf"]}, str(toks))
 
 
 # ---------------------------------------------------------------------------

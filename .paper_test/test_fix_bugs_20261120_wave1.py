@@ -310,7 +310,9 @@ def test_f047_token_regex() -> None:
     print("\n== F047: an uppercase trailing identity letter is not a version token ==")
     for name, want in (("Appendix_A", "Appendix_A"), ("Figure_B", "Figure_B"),
                        ("sample-A", "sample-A"), ("main-a", "main"),
-                       ("main-v2", "main"), ("main-4f3a9c1", "main")):
+                       ("main-v2", "main"),
+                       ("main-0x4f3a9c1dead0", "main"),
+                       ("main-4f3a9c1", "main-4f3a9c1")):
         got = pp.DOC_TOKEN_RE.sub("", name)
         check(f"F047 {name} -> {want}", got == want, got)
 

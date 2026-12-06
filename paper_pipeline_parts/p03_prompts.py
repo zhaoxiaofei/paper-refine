@@ -125,12 +125,16 @@ Explicit requirements that override skill defaults where they conflict:
    2. Working copies: for every editable document that needs revision (doc/docx/tex/bib; never
       pdf/png), create a copy inside a new folder named revised/ (create it if missing). Naming
       rule (my explicit instruction): every document of this revision carries ONE version token —
-      a 7-character content-hash (7 lowercase hex digits) computed by the bundled tool
-      `paper-revise/scripts/revision_token.py revised/` over the content of all payload files. Run
-      the tool FIRST, then apply the token to every editable document by REPLACING its trailing
-      version token ("-a.docx" → "-<token>.docx", "manuscript_v2.tex" → "manuscript_<token>.tex")
-      or APPENDING the token when the basename has none ("refs.bib" → "refs-<token>.bib"), repoint
-      the references, and re-run the tool with `--verify <token>`. Do NOT increment letters or
+      a 14-character content-hash (`0x` followed by the first 12 lowercase hex digits of the
+      normalized package SHA-256 digest, leading zeros preserved and an all-digit prefix accepted)
+      computed by the bundled tool `paper-revise/scripts/revision_token.py revised/` over the
+      content of all payload files. Run the tool FIRST, then apply the token to every editable
+      document by REPLACING a trailing `-0x[0-9a-f]{12}` token ("main-0x0123456789ab.docx" →
+      "main-0x<new>.docx") or a legacy trailing version token ("-a.docx" → "-<token>.docx",
+      "manuscript_v2.tex" → "manuscript_<token>.tex"), or APPENDING the token when the basename has
+      none ("refs.bib" → "refs-<token>.bib"), repoint the references, and re-run the tool with
+      `--verify <token>`. Only a trailing `-0x[0-9a-f]{12}` on a filename stem is the token; an
+      old seven-character hex ending is ordinary filename text. Do NOT increment letters or
       digits any more ("-a.docx" must never become "-b.docx"; the old increment instruction is
       withdrawn). A trailing NUMBER that is part of a document's identity (SI-Table-1.csv,
       Figure-3.xlsx) is never a version token. The only other rename allowed is the collision
@@ -1663,17 +1667,19 @@ Explicit requirements that override skill defaults where they conflict:
   1. Naming — ONE content-hash version token per package (read this whole rule before renaming):
      the legacy letter/digit INCREMENT rule is WITHDRAWN (never turn "-a.docx" into "-b.docx" or
      "manuscript_v2.tex" into "manuscript_v3.tex"). Instead every payload document of this revision
-     carries the SAME 7-character content-hash token, produced by the bundled tool:
+     carries the SAME 14-character content-hash token (`0x` + the first 12 lowercase hex digits
+     of the normalized package SHA-256 digest), produced by the bundled tool:
 
          python3 <paper-revise>/scripts/revision_token.py <the revised/ directory>
 
-     The token is the first 7-character block of SHA-256 over the sorted content digests of the
-     payload files that carries at least one a-f character (an all-decimal 7-digit block is a
-     document identity, never a token; your own reports, the difference-tracking auxiliaries --
-     current *.tracking-<token>.<ext> / *.logging-<token>.<ext> auxiliaries -- and the
-     work/ scratch are excluded; file NAMES do not enter the hash, and existing version-token
+     The token is `0x` followed by the first 12 lowercase hex digits of SHA-256 over the sorted
+     content digests of the payload files; leading zeros are preserved and an all-digit prefix is
+     a valid token, never a document identity (your own reports, the difference-tracking
+     auxiliaries -- current *.tracking-<token>.<ext> / *.logging-<token>.<ext> auxiliaries -- and
+     the work/ scratch are excluded; file NAMES do not enter the hash, and existing version-token
      references inside file contents are REMOVED first (the marker and its separator), so
-     APPLYING the token does not change it). Run the tool BEFORE renaming; then call it again with
+     APPLYING the token does not change it). An old seven-character hex ending is ordinary
+     filename text now. Run the tool BEFORE renaming; then call it again with
      `--verify <token>` after the rename/repoint pass and require the OK line.
      Apply the token to EVERY editable manuscript document (doc/docx/tex/bib/md/txt/xlsx):
        * an existing trailing version token is REPLACED: "...-a.docx" -> "...-<token>.docx",
@@ -2193,11 +2199,12 @@ introduce a finding, improvement or third reading that is absent from self/ and 
 reading you prefer is recorded for the manual list or a later review, never patched here. The result
 must contain exactly ONE copy of each document.
 RENAMING (this is what the file names must show, and the pipeline's content deduplication depends
-on it): the whole integrated package carries ONE content-hash version token -- the 7-character
-token produced by `paper-revise/scripts/revision_token.py` over this package's payload content
-(legacy letter/digit INCREMENTS are withdrawn: never turn ...-b.docx into ...-c.docx). Apply the
-token to every editable document by replacing its trailing version token or appending "-<token>"
-when it has none, repoint every LaTeX
+on it): the whole integrated package carries ONE content-hash version token -- the 14-character
+token (`0x` + the first 12 lowercase hex digits of the package SHA-256 digest) produced by
+`paper-revise/scripts/revision_token.py` over this package's payload content (legacy letter/digit INCREMENTS are withdrawn: never turn
+...-b.docx into ...-c.docx). Apply the token to every editable document by replacing a trailing
+`-0x[0-9a-f]{12}` (or legacy) version token or appending "-<token>" when it has none; an old
+seven-character hex ending is ordinary filename text, not a token. Repoint every LaTeX
 \\input/\\include/\\includegraphics/\\addbibresource/\\bibliography reference and build script, and
 record the rename in integrated/DIFF_LEDGER.md; verify with `revision_token.py <integrated>
 --verify <token>` (it must print OK -- the tool REMOVES version-token references, so applying
@@ -2421,11 +2428,14 @@ the original.
      the cross-reference so numbering stays coherent; never renumber a family of items.
   4. ONE COPY OF EACH DOCUMENT, ONE CONTENT-HASH VERSION TOKEN PER PACKAGE: every document you
      carry into rewritten/ keeps its ROLE and body, and the whole package gets ONE token -- the
-     7-character content-hash printed by `paper-revise/scripts/revision_token.py <rewritten/>` over
-     the package's payload content. Apply it to every editable document by REPLACING its trailing
+     14-character content hash (`0x` + the first 12 lowercase hex digits of the package SHA-256
+     digest) printed by `paper-revise/scripts/revision_token.py <rewritten/>` over the package's
+     payload content.
+     Apply it to every editable document by REPLACING a trailing `-0x[0-9a-f]{12}` (or legacy)
      version token ("...-b.docx" -> "...-<token>.docx", "manuscript_v2.tex" ->
      "manuscript_<token>.tex") or APPENDING it when the basename has none; the legacy letter/digit
-     INCREMENT rule is withdrawn (never ...-b.docx -> ...-c.docx). A trailing NUMBER that is part
+     INCREMENT rule is withdrawn (never ...-b.docx -> ...-c.docx). An old seven-character hex
+     ending is ordinary filename text, not a token. A trailing NUMBER that is part
      of a document's identity (SI-Table-1.csv, Figure-3.xlsx) is not a version token and never
      shifts. Repoint every LaTeX \\input/\\include/\\includegraphics/\\addbibresource/\\bibliography
      reference and every build script, list the rename in rewritten/CHANGELOG.md, and verify with
@@ -5022,8 +5032,8 @@ apply a format-clean paraphrase of the plan's `correct` that preserves every wor
 and quote the APPLIED text in the ledger exactly: the plan's values, not its punctuation, bind. If a confirmed repair
 cannot be made honestly, record that row as `rejected` with reason `unable — <what the author must
 check>` and leave the text as it is.
-TOKEN RENAMES ARE BOOKKEEPING, NOT A REPAIR. If your edits change the content-derived 7-hex
-version token (or replace a legacy `-a`/`-vN` token), you may apply the new token to every editable
+TOKEN RENAMES ARE BOOKKEEPING, NOT A REPAIR. If your edits change the content-derived
+0x+12-hex version token (or replace a legacy `-a`/`-vN` token), you may apply the new token to every editable
 document filename (and to its `.tracking-*`/`.logging-*` auxiliaries) after the text edits. Keep exactly one copy of each
 document: the applied-change audit pairs the old and new names by the token-less document
 identity, but a stale duplicate, a renamed non-token file, or a rename that carries a different

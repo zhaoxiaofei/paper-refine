@@ -166,7 +166,7 @@ Outputs land in `./revised/` (originals untouched, sha256-verified):
 
 | file | content |
 |---|---|
-| revised copies of your files | the same documents renamed with the package's 7-character content-hash version token (R2; originals never mutated) |
+| revised copies of your files | the same documents renamed with the package's 14-character `0x`+12-hex content-hash version token (R2; originals never mutated) |
 | `CHANGELOG.md` | per finding ID: exact before → after text |
 | `MANUAL_STEPS.md` | everything that needs the author: unverifiable refs, figures to regenerate, scientific-judgement wordings — each item is one row in the classified TODO table (TODO item ID, importance, author action, description); the orchestrator derives `MANUAL_TODO.csv` from it. The table lives in the run's manual-list file — `README-AUTHOR-TO-COMPLETE.md` by default (the `readme` hand-off policy), `MANUAL_STEPS.md` under the `document` or `off` policy — and the two files share ONE id space, so an id may appear in only one of them |
 | `REVISION_REPORT.md` + `revision_report.json` | ledger, coverage table with evidence, placeholder list, checksum confirmation |
@@ -280,7 +280,7 @@ paper-skills/
 │   ├── SKILL.md                     # R0–V pipeline, hard rules
 │   ├── references/ledger.md         # A1–A9 artifact specs
 │   ├── references/edit_rules.md     # E1–E13, P1, C
-│   └── scripts/revision_token.py    # the 7-char content-hash version token
+│   └── scripts/revision_token.py    # the 0x+12-hex content-hash version token
 ├── tests/                           # validate_skill.py, probe_regressions.py,
 │                                    #   probe_hardcases.py
 └── prompts/                         # standalone prompt fallbacks
@@ -334,12 +334,14 @@ paper-skills/
   M21–M36 already adopted);
   IDs are stable, never renumbered.
 - **File naming**: `paper-revise` gives each revision package ONE version token:
-  the 7-character content-hash printed by `paper-revise/scripts/revision_token.py`
-  (the first 7-character SHA-256 block over the sorted payload content digests
-  that carries at least one a-f character -- an all-decimal 7-digit block is a
-  document identity, never a token; reports, auxiliaries and `work/` excluded,
-  names ignored, existing version-token references normalized before hashing
-  so applying the token does not change it). Every editable document carries
-  it, replacing a trailing `-a`/`_v2` token or appended when the basename has
-  none. Letter/digit increments are withdrawn; the only other rename is the
+  the 14-character `0x` + first-12-lowercase-hex content hash printed by
+  `paper-revise/scripts/revision_token.py` (`0x` followed by the first 12
+  lowercase hex digits of SHA-256 over the sorted payload content digests;
+  leading zeros are preserved and an all-digit prefix is a valid token, never a
+  document identity; reports, auxiliaries and `work/` excluded, names ignored,
+  existing version-token references normalized before hashing so applying the
+  token does not change it). Every editable document carries it, replacing a
+  trailing `-0x[0-9a-f]{12}` (or legacy `-a`/`_v2`) token or appended when the
+  basename has none. Only a trailing `-0x[0-9a-f]{12}` is the token; an old
+  seven-character hex ending is ordinary filename text. Letter/digit increments are withdrawn; the only other rename is the
   `_rev2` collision fallback.

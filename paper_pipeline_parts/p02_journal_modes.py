@@ -1355,8 +1355,8 @@ TRACKING_AUX_NAME_RE = re.compile(
     r"\.(?:tracking|logging)-(?:original|winner[0-9]+|[awi][0-9]+)"
     r"\.(?:docx|tex|bib|pdf)$", re.IGNORECASE)
 # Trailing version token on a basename stem: the CURRENT content-hash token
-# ("-4f3a9c1"/"_4f3a9c1", 7 lowercase hex characters) or the LEGACY version
-# tokens ("-b", "_v2", "-v10") that older packages carry. The legacy
+# (`-0x` + 12 lowercase hex characters, 14 characters total) or the LEGACY
+# version tokens (`-b`, `_v2`, "-v10") that older packages carry. The legacy
 # single-letter alternative is LOWERCASE only: the legacy increments were
 # "-a"/"-b"-style arm letters, while an uppercase trailing letter is an
 # IDENTITY label (`Appendix_A.docx`, `Figure_B.pdf`) and must not be renamed to
@@ -1364,12 +1364,11 @@ TRACKING_AUX_NAME_RE = re.compile(
 # shipped `paper-revise/scripts/revision_token.py` narrows the same alternative
 # to `[a-z]`, and the two readers must agree on one package.
 # A PLAIN trailing number ("-1", "-3") is NOT a version token: SI-Table-1.csv
-# and Figure-3.xlsx are distinct documents and must never be merged.
-# A PLAIN 7-digit number is a document IDENTITY, not a version token: the
-# 7-hex alternative must therefore carry at least one a-f, the same rule the
-# shipped revision_token.py applies (F06).
+# and Figure-3.xlsx are distinct documents and must never be merged. An old
+# seven-character hex ending is ordinary filename text now: it is neither a
+# token nor a compatibility fallback.
 DOC_TOKEN_RE = re.compile(
-    r"(?:[-_](?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}|[-_][vV]\d+|[-_][a-z])$")
+    r"(?:-0x[0-9a-f]{12}|[-_][vV]\d+|[-_][a-z])$")
 # Source/provenance suffixes that describe where a document came from, not a
 # different submission role. A content-token rename may legitimately change
 # these (`mainText-FrontiersTemplate-zotero-<old>` ->
@@ -1404,18 +1403,18 @@ VIEW_STRIP_DERIVED_SUFFIXES = tuple(s for s in DERIVED_BUILD_SUFFIXES if s != ".
 # beside a figure PDF is not a source/derived pair.
 VIEW_DERIVED_SOURCE_EXTS = (".doc", ".docx", ".tex", ".ltx", ".rtf", ".md")
 
-# An all-decimal 7-digit suffix is a document IDENTITY (F06), so only a 7-hex
-# token carrying at least one a-f is stripped as a version token here.
+# The current revision token and the explicit `-vN` spelling identify a derived
+# output's source. An old seven-character hex ending is ordinary text now.
 DERIVED_DOC_VERSION_RE = re.compile(
-    r"(?:[-_](?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}|[-_][vV]\d+)$")
+    r"(?:-0x[0-9a-f]{12}|[-_][vV]\d+)$")
 
 
 def _doc_stem_key(name: str) -> str:
     """A basename's stem without a content/addressing version token.
 
     A single trailing letter is not a version token here: `figure-a.pdf` is not
-    a rendering of `figure.docx`. Only the 7-hex content token and the explicit
-    `-vN` spelling identify a derived output's source.
+    a rendering of `figure.docx`. Only the 0x+12-hex content token and the
+    explicit `-vN` spelling identify a derived output's source.
     """
     return DERIVED_DOC_VERSION_RE.sub("", Path(name).stem).lower()
 

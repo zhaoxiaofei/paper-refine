@@ -443,10 +443,10 @@ def main() -> int:
     print("== D13: token + provenance-suffix rename is ONE document ==")
     tmp = scratch("paper_rec_d13_")
     base = tmp / "base"
-    old = base / "neohetero-16-2-mainText-FrontiersTemplate-zotero-cd3034d.docx"
+    old = base / "neohetero-16-2-mainText-FrontiersTemplate-zotero-0xcd3034d12345.docx"
     make_docx(old, "main text before revision")
     sb = tmp / "sandbox"
-    new = sb / "revised" / "neohetero-16-2-mainText-9a2cc25.docx"
+    new = sb / "revised" / "neohetero-16-2-mainText-0x9a2cc25abcde.docx"
     make_docx(new, "main text after revision")
     pre = nb.document_set_check([(base, "", ())], [(sb / "revised", "", ())])
     check("D13 the old token family is not reported lost",

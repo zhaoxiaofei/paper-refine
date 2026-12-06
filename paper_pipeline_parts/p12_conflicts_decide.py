@@ -624,10 +624,10 @@ def declared_submission_filter(root: Path):
 # publication-side check also covers legacy names and names whose token alone
 # does not reveal the role.
 DUP_ROLE_DOC_EXTS = (".doc", ".docx", ".pdf", ".tex", ".ltx", ".md", ".txt")
-# An all-decimal 7-digit suffix is a document IDENTITY, never a version token
-# (F06): only a 7-hex token carrying at least one a-f is removed here.
+# The current revision token is `-0x` + 12 lowercase hex digits; a plain
+# trailing number or an old seven-character hex ending is document text now.
 DUP_ROLE_VERSION_RE = re.compile(
-    r"(?:[-_](?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}|[-_][vV]\d+)$")
+    r"(?:-0x[0-9a-f]{12}|[-_][vV]\d+)$")
 DUP_ROLE_PROVENANCE_SUFFIX_RE = DOC_PROVENANCE_SUFFIX_RE
 
 
@@ -4824,7 +4824,7 @@ def truncated_identifier_rows(texts, limit: int = 8) -> list:
     Only a STRICT PREFIX relation counts (`c30bc1ab...2fd` vs the full
     `c30bc1ab...2fdc9ddb`): that is what makes one surface's value provably the
     other's truncated form rather than a different object. Short hex-like tokens
-    are skipped -- a 7-hex token is a legitimate abbreviation, and the pipeline
+    are skipped -- a token-looking run is a legitimate abbreviation, and the pipeline
     would drown in them.
     """
     runs = []
@@ -6840,9 +6840,9 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                            f"item(s). It is outside the judged directory so publication can "
                            f"preserve the champion digest; supply each item and delete the "
                            f"checklist when it is empty")})
-    # SUB-1: mixed 7-hex version tokens across the SUBMITTED set. The token is
+    # SUB-1: mixed revision tokens across the SUBMITTED set. The token is
     # a package id, so a rebuilt derived PDF that keeps the source token (the
-    # 2026-12-01 SI PDF was rebuilt with 0.027 but stayed `a1bb00b`) makes the
+    # 2026-12-01 SI PDF was rebuilt with 0.027 but kept an old token) makes the
     # journal package ambiguous. Advisory, because a read-only submitted PDF
     # the revision did not regenerate legitimately keeps its source token --
     # but the author must see which file carries which token.
@@ -6855,7 +6855,7 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                                 for tok, rels in sorted(_tok_map.items()))
             findings.append({
                 "rule": "SUB-1", "advisory": True, "document": "",
-                "detail": ("the submitted set carries more than one 7-hex version token, so "
+                "detail": ("the submitted set carries more than one revision token, so "
                            "the journal package does not read as one version: "
                            + _detail
                            + ". Rename a rebuilt derived PDF to the package token; a "

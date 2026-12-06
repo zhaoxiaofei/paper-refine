@@ -161,15 +161,19 @@ def test_f02_prune_malformed_attempts_log() -> None:
 
 # ------------------------------------------------------------------ F03
 def test_f03_all_decimal_token() -> None:
-    print("== F03: an all-decimal 7-digit suffix is a document identity ==")
+    print("== F03: a plain 7-digit suffix is identity; the 0x token is not ==")
     check("identity keeps 1234567", pp._repair_identity_rel("main-1234567.docx")
           == "main-1234567.docx")
     check("family keeps 1234567", pp._repair_stem_family("SI-Table-1234567.xlsx")
           == "SI-Table-1234567")
-    check("token move refuses all-decimal",
+    check("token move refuses a plain number",
           pp._repair_token_move_ok("main-a.docx", "main-1234567.docx", "") is False)
-    check("7-hex token still folds", pp._repair_identity_rel("main-8b75803.docx")
+    check("the new token still folds", pp._repair_identity_rel("main-0x8b75803a1b2c.docx")
           == "main.docx")
+    check("an all-digit 0x token is still a token",
+          pp._repair_identity_rel("main-0x123456789012.docx") == "main.docx")
+    check("an old 7-hex ending is ordinary filename text",
+          pp._repair_identity_rel("main-8b75803.docx") == "main-8b75803.docx")
 
 
 # ------------------------------------------------------------------ F04

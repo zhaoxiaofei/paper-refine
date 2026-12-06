@@ -3445,7 +3445,7 @@ def zotero_field_continuity_check(base_dir: Path, out_dir: Path, label: str,
     def doc_map(root: Path, gaps: list) -> tuple:
         """({pairing key: path}, collisions) for one side of the comparison.
 
-        The version-token-free key pairs `manuscript-4f3a9c1.docx` with
+        The version-token-free key pairs `manuscript-0x4f3a9c1dead0.docx` with
         `manuscript.docx`, but two DIFFERENT documents can strip to one key
         (`appendix-a.docx` / `appendix-b.docx`): the dict comprehension kept
         only the last, so one document was never field-checked at all. The

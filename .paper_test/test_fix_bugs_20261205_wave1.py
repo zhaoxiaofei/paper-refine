@@ -273,7 +273,7 @@ def f044_f061_docs():
     truthy("41-check coverage table" in skills)
     truthy("M31–M36" in skills)
     truthy("Python (3.9+)" in skills)
-    truthy("7-character content-hash version token" in skills)
+    truthy("14-character `0x`+12-hex content-hash version token" in skills)
     token = (WS / "paper-skills" / "paper-revise" / "scripts" /
              "revision_token.py").read_text()
     truthy("human_review_feedback/, llm_review_feedback/" in token)

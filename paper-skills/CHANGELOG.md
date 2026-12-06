@@ -1,3 +1,18 @@
+## 0.37 — the revision token is `0x` + 12 lowercase hex digits (2026-12-07)
+
+The manuscript revision token is now the 14-character string `0x` followed by
+the first 12 lowercase hexadecimal digits of the existing normalized package
+SHA-256 digest. Leading zeros are preserved and an all-digit prefix is a valid
+token. Only a trailing `-0x[0-9a-f]{12}` on a filename stem is recognised.
+
+The old seven-character content-hash grammar is removed rather than kept as a
+compatibility fallback: `scripts/revision_token.py`, the pipeline's document
+matchers, the rename pass, the reference repointing and `--verify` all use the
+new format, and an old seven-character hex ending is ordinary filename text.
+Applying the token remains stable because version-token references are removed
+before hashing, including the second argument of `\import`/`\subimport` and
+`\inputminted`.
+
 # Changelog
 
 ## 0.36 — the offline Zotero refresh: the formatter repairs the fields (2026-10-11)

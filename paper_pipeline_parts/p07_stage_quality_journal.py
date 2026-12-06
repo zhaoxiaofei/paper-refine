@@ -9095,7 +9095,7 @@ def scoped_scope_problems(ctx: Ctx, sb: Path, rev: Path, pipeline_changed=(),
     authorized_paths = {_ledger_rel(p) for p in authorized}
     added = sorted(set(got) - set(want))
     dropped = sorted(set(want) - set(got))
-    # A version-token rename (`main-4f3a9c1.docx` -> `main-9b2c7e4.docx`) is
+    # A version-token rename (`main-0x4f3a9c1dead0.docx` -> `main-0x9b2c7e4f00a1.docx`) is
     # the SAME document. Pair it by the stripped key ONLY when exactly one
     # dropped and one added path share that key; a collision means two real
     # documents (or a genuine drop + add) and the exact-path verdict stands.
@@ -9237,7 +9237,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     # WHAT THE OPERATOR DECLARES AS SUBMITTED (2026-10-15): read the package's own
     # README BEFORE the copy, because that file is itself stripped as non-submitted
     # below. It may state the submitted set as a glob ("Only files whose names match
-    # `cnb-*-[0-9a-f]{7}.@(docx|pdf)` will be submitted ... Submitted files must
+    # `cnb-*-0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].@(docx|pdf)` will be submitted ... Submitted files must
     # not refer to any non-submitted files"). The assembly copy is what ships, so it
     # is narrowed to that set when the declaration is plausible -- otherwise
     # `journal_submission/` would carry `.tex`/`.bib` sources and figure assets the

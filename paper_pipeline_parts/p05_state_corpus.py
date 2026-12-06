@@ -1858,24 +1858,27 @@ def corpus_content_fingerprint(ctx: Ctx, r: int, vid: str) -> str:
 
 
 # ---------------------------------------------------------------------
-# Revision token: the 7-character content-hash version ID of a package.
+# Revision token: the 14-character content-hash version ID of a package.
 #
 # The revision stages name every editable document with ONE token derived from
-# the package's content (replacing the legacy letter/digit increments): the
-# first 7-character block of SHA-256 over the sorted content digests of the
-# payload files that carries at least one a-f (an all-decimal 7-digit block is
-# a document identity, never a token), with the payload defined exactly like a
-# version corpus (no
+# the package's content (replacing the legacy letter/digit increments): `0x`
+# followed by the FIRST 12 lowercase hexadecimal digits of SHA-256 over the
+# sorted content digests of the payload files. Leading zeros are preserved and
+# an all-digit prefix is a valid token (it is not a document identity), with the
+# payload defined exactly like a version corpus (no
 # work/ scratch, no difference-tracking auxiliaries -- see TRACKING_AUX_NAME_RE
 # -- and no self-written reports) and with NAMES ignored. A version marker
-# inside file CONTENTS (a repointed LaTeX \bibliography{refs-4f3a9c1.bib} or
-# \addbibresource{refs-4f3a9c1.bib}, say) is REMOVED before hashing, so
-# applying the token does not change it -- in BOTH apply paths: the replaced
+# inside file CONTENTS (a repointed LaTeX \bibliography{refs-0x0123456789ab.bib}
+# or \addbibresource{refs-0x0123456789ab.bib}, say) is REMOVED before hashing,
+# so applying the token does not change it -- in BOTH apply paths: the replaced
 # trailing token ("ms-a.tex" -> "ms-<T>.tex") and the token-less APPEND
-# ("refs.bib" -> "refs-<T>.bib"), whose old "<VERSION>" substitution left
-# "refs" and "refs-<T>" with DIFFERENT normalized bytes. The same algorithm is
+# ("refs.bib" -> "refs-<T>.bib"). The same algorithm is
 # shipped to the agents as paper-revise/scripts/revision_token.py, and the test
 # suite asserts the two implementations agree.
+#
+# Only a trailing `-0x[0-9a-f]{12}` on a filename stem is the token. An old
+# seven-character hex ending is ordinary filename text now: it is neither
+# stripped in document matching nor rewritten in content references.
 # ---------------------------------------------------------------------
 # ---------------------------------------------------------------------
 # A payload file larger than this is skipped by BOTH token implementations
@@ -1883,7 +1886,7 @@ def corpus_content_fingerprint(ctx: Ctx, r: int, vid: str) -> str:
 # may contain data files, and hashing one whole into memory was unbounded (F10).
 MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
 
-DOCHASH_HEX7_RE = re.compile(r"^[0-9a-f]{7}$")
+DOCHASH_TOKEN_RE = re.compile(r"^0x[0-9a-f]{12}$")
 
 
 def _payload_files_of_dir(dirp: Path) -> list:
@@ -1917,21 +1920,34 @@ def _normalize_version_refs(data: bytes, tokens) -> bytes:
     """Version-token REFERENCES in file bytes, with the marker REMOVED.
 
     Only reference-like occurrences are touched -- never a bare "-x" in prose:
-      1. any token (or 7-hex token) immediately followed by a file extension;
-      2. any token inside a LaTeX reference command's argument.
+      1. a trailing `-0x[0-9a-f]{12}` (or an actual applied/legacy token)
+         immediately followed by a file extension;
+      2. an actual applied/legacy token, or the new `-0x...` spelling, inside a
+         LaTeX reference command's argument -- EVERY brace group, so the second
+         argument of \\import/\\subimport and \\inputminted is covered too.
+         Only the exact `-0x...` spelling is a token reference: an `_0x...`
+         reference is ordinary text.
     Removing the marker (with its separator) keeps the hash stable when the
-    token is applied: "fig1.png" and "fig1-4f3a9c1.png" both normalize to
-    "fig1.png", and "refs.bib" and "refs-4f3a9c1.bib" alike -- the sibling
-    `<VERSION>` substitution could not make the token-less append path stable.
-    A prose "-a" ("panel-a") is still untouched.
+    token is applied: "fig1.png" and "fig1-0x0123456789ab.png" both normalize
+    to "fig1.png", and "refs.bib" and "refs-0x0123456789ab.bib" alike -- the
+    sibling `<VERSION>` substitution could not make the token-less append path
+    stable. A prose "-a" ("panel-a") is still untouched. A raw seven-character
+    hex ending is ordinary filename text now and stays in the hashed bytes.
     """
-    alts = [re.escape(str(t).encode()) for t in sorted(set(tokens), key=len, reverse=True) if t]
-    # A 7-hex token carries at least one a-f; an all-decimal 7-digit suffix is
-    # a document IDENTITY (R2) and stays in the hashed bytes (F06).
-    alts.append(rb"(?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}")
-    tok = rb"(?:" + b"|".join(alts) + rb")"
+    # The new token is always recognised as `-0x` + exactly 12 lowercase hex
+    # digits (the hard-coded piece below); an underscore, upper-case X or an
+    # 11/13-digit run is not a token. A caller-supplied token that already has
+    # that shape therefore needs NO `[-_]` alternative: an `_0x...` reference is
+    # ordinary text. `[-_]` remains only for the legacy letter/digit values, so
+    # the shipped skill's content_token_free stays byte-for-byte in step.
+    alts = [re.escape(str(t).encode()) for t in sorted(set(tokens), key=len, reverse=True)
+            if t and not DOCHASH_TOKEN_RE.match(str(t))]
+    pieces = [rb"-0x[0-9a-f]{12}"]
+    if alts:
+        pieces.append(rb"[-_](?:" + b"|".join(alts) + rb")")
+    tok = rb"(?:" + b"|".join(pieces) + rb")"
     # A remote URL is not a version-tokenized package file: its path segment
-    # may happen to look like a 7-hex token, and erasing it changed a distinct
+    # may happen to look like a token, and erasing it changed a distinct
     # external identifier (F77). Stash URLs, normalize local references, then
     # restore them byte-identically.
     _urls = []
@@ -1941,42 +1957,34 @@ def _normalize_version_refs(data: bytes, tokens) -> bytes:
         return b"\x00VIEWURL%d\x00" % (len(_urls) - 1)
 
     data = re.sub(rb"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>)]+", _stash_url, data)
-    data = re.sub(rb"([-_])" + tok + rb"(?=\.[A-Za-z][A-Za-z0-9]{0,9}\b)",
-                  rb"", data)
+    data = re.sub(tok + rb"(?=\.[A-Za-z][A-Za-z0-9]{0,9}\b)", rb"", data)
     cmd = re.compile(
         rb"(\\(?:input|include|subfile|bibliography|bibliographystyle|addbibresource|"
         rb"includegraphics|lstinputlisting|inputminted|externaldocument|subimport|import)\b"
-        rb"[^{}]*?\{)([^{}]*)(\})")
+        rb"[^{}]*?)((?:\s*\{[^{}]*\})+)")
 
-    def _arg(m):
-        inner = re.sub(rb"([-_])" + tok + rb"(?![0-9A-Za-z_])", rb"", m.group(2))
-        return m.group(1) + inner + m.group(3)
+    def _args(m):
+        inner = re.sub(tok + rb"(?![0-9A-Za-z_])", rb"", m.group(2))
+        return m.group(1) + inner
 
-    data = cmd.sub(_arg, data)
+    data = cmd.sub(_args, data)
     for _i, _url in enumerate(_urls):
         data = data.replace(b"\x00VIEWURL%d\x00" % _i, _url)
     return data
 
 
 def _content_token_from_digest(digest: str) -> str:
-    """A 7-character content token that always carries an a-f letter.
+    """The 14-character content token: '0x' + the digest's first 12 hex digits.
 
-    `DOC_TOKEN_RE` refuses an all-decimal 7-character token (R2: a trailing
-    NUMBER is a document identity), so the pipeline must never emit one: a
-    sha256 slice is all-digits by chance roughly 3.7% of the time. Keep this
-    algorithm identical to
+    There is no a-f window rule any more: an all-digit prefix is a valid token,
+    and leading zeros are preserved. Keep this algorithm identical to
     `paper-skills/paper-revise/scripts/revision_token.content_token_from_digest`
     -- the two implementations must derive the same token for the same package.
     """
-    text = str(digest or "")
-    for start in range(0, max(0, len(text) - 6), 7):
-        candidate = text[start:start + 7]
-        if re.search(r"[a-f]", candidate):
-            return candidate
+    text = str(digest or "").strip().lower()
     if not text:
         return ""
-    # Unreachable for a real 64-character sha256 digest; keep the guarantee.
-    return text[:6] + "a"
+    return "0x" + text[:12]
 
 
 def revision_token_for_dir(dirp: Path) -> dict:
@@ -2025,16 +2033,16 @@ def revision_token_for_dir(dirp: Path) -> dict:
     # file (the raw data included), so it stays equal to what the agents compute
     # with paper-revise/scripts/revision_token.py.
     hex_tokens = sorted({t for rel, t in named
-                         if t and DOCHASH_HEX7_RE.match(t) and not is_evidence_rel(rel)})
+                         if t and DOCHASH_TOKEN_RE.match(t) and not is_evidence_rel(rel)})
     doc_hex_tokens = sorted({t for rel, t in named
-                             if t and DOCHASH_HEX7_RE.match(t)
+                             if t and DOCHASH_TOKEN_RE.match(t)
                              and not is_evidence_rel(rel)
                              and Path(rel).suffix.lower() in EDITABLE_DOC_EXTS
                              and Path(rel).suffix.lower() != ".csv"
                              and not any(part in ("code", "figures")
                                          for part in Path(rel).parts[:-1])})
     # The naming rule is about editable manuscript DOCUMENTS, not data files:
-    # a CSV measurement table may legitimately carry a 7-hex row/family id.
+    # a CSV measurement table may legitimately carry a token-looking row id.
     # `doc_hex_tokens` is therefore the naming evidence; `hex_tokens` remains
     # the diagnostic list of every token-looking payload name.
     consistent = bool(doc_hex_tokens) and all(t == token for t in doc_hex_tokens)
@@ -2044,7 +2052,8 @@ def revision_token_for_dir(dirp: Path) -> dict:
                      f"from the content hash: {'; '.join(unreadable[:3])}"
                      + (f" (+{len(unreadable) - 3} more)" if len(unreadable) > 3 else ""))
     if not hex_tokens:
-        notes.append("no 7-hex filename token yet (legacy letter/digit tokens or none applied)")
+        notes.append("no 0x+12-hex token in any payload filename (legacy letter tokens, "
+                     "or none applied yet)")
     elif not consistent:
         notes.append(f"filename token(s) {hex_tokens} do not match the content-derived token "
                      f"{token}")
@@ -2124,33 +2133,43 @@ def _token_path_has_symlink_parent(dirp: Path, p: Path) -> bool:
     return path_real == root_real or root_real not in path_real.parents
 
 
-def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
-    r"""Repoint text references from the old names to the tokenized names.
+_TOKEN_REF_COMMANDS = (
+    "input|include|subfile|bibliography|bibliographystyle|addbibresource|"
+    "includegraphics|lstinputlisting|inputminted|externaldocument|subimport|import")
+# The extension a reference command's base name may omit. An extensionless
+# argument is only matched against a renamed file with one of these suffixes,
+# so `\input{main}` can never be repointed at a renamed `main.md`.
+_TOKEN_REF_EXTS = {
+    "input": (".tex", ".ltx"), "include": (".tex", ".ltx"),
+    "subfile": (".tex", ".ltx"), "import": (".tex", ".ltx"),
+    "subimport": (".tex", ".ltx"), "externaldocument": (".tex", ".ltx"),
+    "bibliography": (".bib",), "addbibresource": (".bib",),
+    "bibliographystyle": (".bst",),
+    "includegraphics": (".pdf", ".png", ".jpg", ".jpeg", ".eps", ".svg",
+                        ".tif", ".tiff"),
+    "lstinputlisting": (".tex", ".ltx", ".txt", ".py", ".r", ".m", ".csv"),
+    "inputminted": (".py", ".r", ".m", ".tex", ".txt", ".json", ".csv"),
+}
+_TOKEN_REF_CMD_RE = re.compile(
+    r"(\\(?P<cmd>" + _TOKEN_REF_COMMANDS + r")\b[^{}]*?)"
+    r"(?P<args>(?:\s*\{[^{}]*\})+)")
+_TOKEN_REF_GROUP_RE = re.compile(r"\{([^{}]*)\}")
 
-    The naming pass is only useful if `\input{}`/`\includegraphics{}`/
-    `\addbibresource{}` and the stage's own JSON ledgers name the files that
-    actually exist. Binary documents are never re-read; only text files.
-    """
-    pairs = []
-    stem_pairs = []
-    for old, new in renames.items():
-        old_p, new_p = Path(old), Path(new)
-        pairs.append((old_p.name, new_p.name))
-        if old_p.suffix.lower() in (".tex", ".ltx"):
-            # A bare stem is a file reference only inside a LaTeX command
-            # argument; replacing it in prose would corrupt text AND change the
-            # content token outside the reference normalizer.
-            stem_pairs.append((old_p.stem, new_p.stem))
-    if not pairs:
-        return
-    # Replace the longest reference first: `main-8b75803.md` is a prefix of a
-    # provenance-suffixed sibling and must not be rewritten inside it.
-    pairs.sort(key=lambda pair: len(pair[0]), reverse=True)
-    stem_pairs.sort(key=lambda pair: len(pair[0]), reverse=True)
-    _ref_cmd = re.compile(
-        r"(\\(?:input|include|subfile|bibliography|bibliographystyle|addbibresource|"
-        r"includegraphics|lstinputlisting|inputminted|externaldocument|subimport|import)"
-        r"\b[^{}]*?\{)([^{}]*)(\})")
+
+def _token_pkg_rel(value) -> str:
+    """A package-relative POSIX path, normalised ('' for the root)."""
+    text = str(value or "").replace("\\", "/").strip()
+    if not text:
+        return ""
+    text = posixpath.normpath(text)
+    while text.startswith("./"):
+        text = text[2:]
+    return "" if text == "." else text
+
+
+def _token_text_payload_files(dirp: Path):
+    """(path, package-relative path) for every text file the pass may rewrite."""
+    dirp = Path(dirp)
     for p in _iter_tree_files(dirp, follow_dir_links=True):
         if (p.is_symlink() or not p.is_file()
                 or _token_path_has_symlink_parent(dirp, p)
@@ -2160,9 +2179,196 @@ def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
         rel = p.relative_to(dirp).as_posix()
         if is_evidence_rel(rel) or any(part == "work" for part in Path(rel).parts[:-1]):
             continue
-        text = read_text_bounded(p)
-        if text is None:
+        yield p, rel
+
+
+def _snapshot_token_text_files(dirp: Path) -> dict:
+    """Byte images of every text file the reference pass may rewrite.
+
+    The rollback path used to restore names only; a rewrite that ran before a
+    failed content-token check left the rewritten bytes on disk (F05/F06).
+    """
+    snap = {}
+    for p, rel in _token_text_payload_files(dirp):
+        try:
+            snap[rel] = read_regular_file(p, max_bytes=MAX_JSON_BYTES)
+        except OSError:
             continue
+    return snap
+
+
+def _restore_token_text_files(dirp: Path, snapshot: dict) -> None:
+    """Put back the snapshotted bytes after their names have been rolled back."""
+    for rel, data in snapshot.items():
+        p = Path(dirp) / rel
+        try:
+            if (p.is_file() and not p.is_symlink()
+                    and read_regular_file(p, max_bytes=MAX_JSON_BYTES) == data):
+                continue
+            with contextlib.suppress(OSError):
+                p.chmod(p.stat().st_mode | 0o200)
+            write_bytes_atomic(p, data)
+        except OSError:
+            continue
+
+
+def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
+    r"""Repoint text references from the old names to the tokenized names.
+
+    The naming pass is only useful if `\input{}`/`\includegraphics{}`/
+    `\addbibresource{}` and the stage's own JSON ledgers name the files that
+    actually exist. Binary documents are never re-read; only text files.
+
+    A reference is rewritten only when its resolved PATH is one of the files
+    that was actually renamed. Replacing a bare stem as an unbounded substring
+    used to corrupt `main-supp` into `main-<T>-supp-<T>`, repoint
+    `\input{code/main.tex}` although `code/main.tex` had not been renamed, and
+    invent a new name for an unrenamed `main-fig.pdf` (F02). Both the command
+    argument pass and the whole-text pass therefore split the directory prefix
+    from the base and match complete paths.
+    """
+    dirp = Path(dirp)
+    old_exact = {}
+    old_noext = {}
+    old_basename = {}
+    for old, new in renames.items():
+        old_rel = _token_pkg_rel(old)
+        new_rel = _token_pkg_rel(new)
+        if not old_rel or not new_rel or old_rel == new_rel:
+            continue
+        old_exact[old_rel] = new_rel
+        old_path = Path(old_rel)
+        if old_path.suffix:
+            old_noext.setdefault(old_path.with_suffix("").as_posix(), []).append(
+                (old_rel, new_rel))
+        old_basename.setdefault(old_path.name, []).append((old_rel, new_rel))
+    if not old_exact:
+        return
+
+    def _find(arg: str, tf_rel: str, cmd: str, dir_prefix: str = ""):
+        """(old_rel, new_rel) when `arg` names a renamed file from `tf_rel`."""
+        raw = (dir_prefix or "") + str(arg or "")
+        raw = raw.replace("\\", "/").strip()
+        if not raw or raw.startswith("/") or "://" in raw:
+            return None
+        raw = posixpath.normpath(raw)
+        if raw in ("", "."):
+            return None
+        tf_dir = Path(tf_rel).parent.as_posix()
+        candidates = []
+        for base in ("", "" if tf_dir in ("", ".") else tf_dir):
+            cand = posixpath.normpath(posixpath.join(base, raw)) if base else raw
+            while cand.startswith("./"):
+                cand = cand[2:]
+            if cand and cand not in candidates:
+                candidates.append(cand)
+        exts = _TOKEN_REF_EXTS.get(cmd, ())
+        for cand in candidates:
+            if cand in old_exact:
+                return cand, old_exact[cand]
+            if Path(cand).suffix:
+                # An explicit extension that did not match exactly is a
+                # different file, not a rename candidate.
+                continue
+            for old_rel, new_rel in old_noext.get(cand, ()):
+                if not exts or Path(old_rel).suffix.lower() in exts:
+                    return old_rel, new_rel
+        return None
+
+    def _rewrite_arg(arg: str, tf_rel: str, cmd: str, dir_prefix: str = "") -> str:
+        found = _find(arg, tf_rel, cmd, dir_prefix)
+        stripped = str(arg or "").strip()
+        if not found or not stripped:
+            return arg
+        old_rel, new_rel = found
+        prefix, sep, base = stripped.replace("\\", "/").rpartition("/")
+        new_base = Path(new_rel).name
+        if not Path(base).suffix:
+            new_base = Path(new_base).stem
+        return prefix + sep + new_base
+
+    def _rewrite_comma_list(text: str, tf_rel: str, cmd: str) -> str:
+        out = []
+        for part in str(text or "").split(","):
+            token = part.strip()
+            if not token:
+                out.append(part)
+                continue
+            new = _rewrite_arg(token, tf_rel, cmd)
+            if new == token:
+                out.append(part)
+                continue
+            lead = part[:len(part) - len(part.lstrip())]
+            trail = part[len(part.rstrip()):]
+            out.append(lead + new + trail)
+        return ",".join(out)
+
+    def _command_pass(text: str, tf_rel: str) -> str:
+        def _repl(m):
+            cmd = m.group("cmd").lower()
+            groups = _TOKEN_REF_GROUP_RE.findall(m.group("args"))
+            if not groups:
+                return m.group(0)
+            first = groups[0]
+            rewritten = []
+            for idx, group in enumerate(groups):
+                if cmd in ("import", "subimport", "inputminted"):
+                    # The FILE is the second brace group; the first is the
+                    # directory (import) or the language (inputminted).
+                    if idx == 1:
+                        rewritten.append(_rewrite_arg(
+                            group, tf_rel, cmd,
+                            dir_prefix=first if cmd in ("import", "subimport") else ""))
+                    else:
+                        rewritten.append(group)
+                elif cmd in ("bibliography", "addbibresource"):
+                    rewritten.append(_rewrite_comma_list(group, tf_rel, cmd))
+                elif idx == 0:
+                    rewritten.append(_rewrite_arg(group, tf_rel, cmd))
+                else:
+                    rewritten.append(group)
+            it = iter(rewritten)
+            args = _TOKEN_REF_GROUP_RE.sub(
+                lambda mm: "{" + next(it) + "}", m.group("args"))
+            return m.group(1) + args
+        return _TOKEN_REF_CMD_RE.sub(_repl, text)
+
+    def _whole_text_pass(text: str) -> str:
+        # Replace the longest basename first; the boundaries and the resolved
+        # path check keep a sibling (`main-supp.tex`) and a same-named file in
+        # another directory (`code/main.tex`) out of the rewrite.
+        for old_rel, new_rel in sorted(
+                old_exact.items(), key=lambda item: len(Path(item[0]).name),
+                reverse=True):
+            old_name = Path(old_rel).name
+            new_name = Path(new_rel).name
+            if old_name == new_name:
+                continue
+            pattern = re.compile(
+                r"(?<![A-Za-z0-9_.-])((?:[A-Za-z0-9_.\-]+/)*)"
+                + re.escape(old_name) + r"(?![A-Za-z0-9_.-])")
+
+            def _repl(m):
+                prefix = m.group(1)
+                candidate = _token_pkg_rel(prefix + old_name)
+                if candidate in old_exact:
+                    return prefix + new_name
+                if not prefix and len(old_basename.get(old_name) or []) == 1:
+                    return new_name
+                return m.group(0)
+
+            text = pattern.sub(_repl, text)
+        return text
+
+    for p, rel in _token_text_payload_files(dirp):
+        try:
+            raw = read_regular_file(p, max_bytes=MAX_JSON_BYTES)
+        except OSError:
+            continue
+        # surrogateescape round-trips arbitrary bytes: a Latin-1 byte is never
+        # replaced by U+FFFD, so a file we do not actually rewrite stays
+        # byte-identical even when its reference is repointed (F05).
+        text = raw.decode("utf-8", "surrogateescape")
         # External URLs are identifiers, not package paths: the name pass used
         # to rewrite `https://example.org/pkg/main.tex` and thereby change the
         # content token (F005). Hold every URL out of all replacements.
@@ -2172,30 +2378,24 @@ def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
             _urls.append(m.group(0))
             return "\ue000%d\ue001" % (len(_urls) - 1)
 
-        new_text = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]+",
-                          _stash_url, text)
+        work = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]+", _stash_url, text)
         # Rewrite the COMMAND ARGUMENTS first: a full-name pass before this one
         # produced `main-<token>-<token>.tex`, because the already-tokenized
         # argument still contained the old stem (F005).
-        if stem_pairs and p.suffix.lower() in (".tex", ".ltx"):
-            def _arg(m):
-                inner = m.group(2)
-                for old_stem, new_stem in stem_pairs:
-                    if old_stem and old_stem != new_stem:
-                        inner = inner.replace(old_stem, new_stem)
-                return m.group(1) + inner + m.group(3)
-            new_text = _ref_cmd.sub(_arg, new_text)
-        for old_name, new_name in pairs:
-            if old_name and old_name != new_name:
-                new_text = new_text.replace(old_name, new_name)
+        work = _command_pass(work, rel)
+        work = _whole_text_pass(work)
         for i, url in enumerate(_urls):
-            new_text = new_text.replace("\ue000%d\ue001" % i, url)
-        if new_text != text:
+            work = work.replace("\ue000%d\ue001" % i, url)
+        try:
+            new_raw = work.encode("utf-8", "surrogateescape")
+        except UnicodeEncodeError:
+            continue
+        if new_raw != raw:
             # A tracking/staged package may inherit 0444 from its source; the
             # orchestrator owns this auxiliary and must be able to repoint it.
             with contextlib.suppress(OSError):
                 p.chmod(p.stat().st_mode | 0o200)
-            write_text_atomic(p, new_text)
+            write_bytes_atomic(p, new_raw)
 
 
 def is_tokenizable_package_doc(rel: str) -> bool:
@@ -2223,13 +2423,13 @@ def is_tokenizable_package_doc(rel: str) -> bool:
 
 
 def apply_revision_token_to_dir(dirp: Path) -> dict:
-    """Re-apply the content-derived 7-hex token to an accepted package.
+    """Re-apply the content-derived 0x+12-hex token to an accepted package.
 
     The revision/revision-repair agents are asked to apply the token, but a
     bounded repair that edits bytes in place often leaves the PRE-repair token
     on every filename: the `neohet-to18` 2026-11-29 repair had
-    `revised_prerepair/` and `revised/` both carrying `8b75803` while the
-    post-repair content token was `52b6de1`. A stale token is not a content
+    `revised_prerepair/` and `revised/` both carrying an old token while the
+    post-repair content token had changed. A stale token is not a content
     edit, but it makes the pre/post packages look identical and lets a stale
     name travel into the judged candidate. This pass makes the post-repair
     package's naming truthful.
@@ -2271,6 +2471,12 @@ def apply_revision_token_to_dir(dirp: Path) -> dict:
         rel = p.relative_to(dirp).as_posix()
         if is_evidence_rel(rel) or any(part == "work" for part in Path(rel).parts[:-1]):
             continue
+        if any(part in ("code", "figures") for part in Path(rel).parts[:-1]):
+            # The auxiliary loop applies the SAME naming boundary as
+            # is_tokenizable_package_doc: a `.tracking-*`/`.logging-*` file
+            # under code/ or figures/ is package content, not a manuscript
+            # auxiliary, and must keep its name (F07).
+            continue
         if (not TRACKING_AUX_NAME_RE.search(p.name)
                 or p.name.lower() in _TOKEN_PACKAGE_READMES
                 or is_bookkeeping_name(p.name)
@@ -2303,6 +2509,19 @@ def apply_revision_token_to_dir(dirp: Path) -> dict:
     # Two-phase rename: a destination may itself be another source name.
     staged = {}
     moved = []
+    # The rollback contract covers BYTES as well as names: the reference pass
+    # may rewrite several files before a failure or a changed content token is
+    # detected, and restoring only the names left the rewritten bytes behind
+    # (F05/F06).
+    snapshot = _snapshot_token_text_files(dirp)
+
+    def _rollback_renames() -> None:
+        """Undo a failed naming pass (names AND text-reference bytes)."""
+        for rel, new_rel in reversed(moved):
+            with contextlib.suppress(OSError):
+                os.replace(dirp / new_rel, dirp / rel)
+        _restore_token_text_files(dirp, snapshot)
+
     try:
         for i, rel in enumerate(sorted(sources)):
             src = dirp / rel
@@ -2329,15 +2548,16 @@ def apply_revision_token_to_dir(dirp: Path) -> dict:
                 os.replace(tmp, dirp / rel)
         return {"ok": False, "token": token, "renames": {},
                 "error": f"token rename failed: {e}"}
-    _rewrite_token_refs(dirp, renames)
-
-    def _rollback_renames() -> None:
-        """Undo a verified-bad naming pass (names AND text references)."""
-        for rel, new_rel in reversed(moved):
-            with contextlib.suppress(OSError):
-                os.replace(dirp / new_rel, dirp / rel)
-        with contextlib.suppress(OSError, ValueError):
-            _rewrite_token_refs(dirp, {new: old for old, new in renames.items()})
+    try:
+        _rewrite_token_refs(dirp, renames)
+    except (OSError, RuntimeError) as e:
+        # A read-only directory/full disk must not escape the documented
+        # `{ok, token, renames, error}` contract after the names were moved:
+        # restore the names and the pre-pass bytes, then report the failure
+        # (F06).
+        _rollback_renames()
+        return {"ok": False, "token": token, "renames": {},
+                "error": f"token reference rewrite failed: {e}"}
 
     after = revision_token_for_dir(dirp)
     if str(after.get("token") or "") != token:
@@ -2361,8 +2581,8 @@ def _record_revision_token(rec: dict, dirp: Path, warns: list,
                            errs: list = None, pipeline_changed: bool = False) -> None:
     """Record a package's content-hash version token.
 
-    A package that carries no 7-hex token (a legacy letter/digit name, or an
-    agent that has not applied the naming rule) is recorded as-is WITHOUT a
+    A package that carries no 0x+12-hex token (a legacy letter/digit name, or
+    an agent that has not applied the naming rule) is recorded as-is WITHOUT a
     warning: older conventions stay readable. A filename token that CONTRADICTS
     the content-derived token is a real inconsistency; it is a stage ERROR when
     the caller can fail and more than one editable-document token survived (a
@@ -2386,16 +2606,15 @@ def _record_revision_token(rec: dict, dirp: Path, warns: list,
             msg = (f"revision token mismatch: filename token(s) {info['tokens_seen']} vs the "
                    f"content-derived token {info['token']} -- the package was edited after its "
                    f"token was applied, or a token was copied from another package")
-        # More than one 7-hex token on EDITABLE DOCUMENTS is never a naming
+        # More than one revision token on EDITABLE DOCUMENTS is never a naming
         # nuisance: it means the same document family travelled twice (a stale
         # pre-revision copy plus the renamed copy). That is exactly the
-        # NeoHeteroclitic 2026-10-17 package: both `...mainText-9915d6e.docx`
-        # and the old `...mainText-FrontiersTemplate-zotero-bbb4e84.docx`
-        # matched the submitted set and would both reach the journal. A warning
-        # let the stage pass; the naming contract says ONE copy of each
-        # document, so this is a stage error whenever the caller can fail.
+        # NeoHeteroclitic 2026-10-17 package: two name families matched the
+        # submitted set and would both reach the journal. A warning let the
+        # stage pass; the naming contract says ONE copy of each document, so
+        # this is a stage error whenever the caller can fail.
         if errs is not None and len(info.get("doc_hex_tokens") or []) > 1:
-            errs.append(msg + "; the package carries more than one 7-hex token on editable "
+            errs.append(msg + "; the package carries more than one revision token on editable "
                         "documents, so at least one stale copy survived -- keep the current "
                         "copy and remove the old one")
         else:

@@ -5733,7 +5733,7 @@ def _raw_data_key(rel: str) -> str:
 
     A package carries the raw data under the file names its BASE used -- which,
     in a root set up from an earlier run's output corpus, are that run's token
-    names (`dataset_summary-4f3a9c1.tsv`), and the documents in the package
+    names (`dataset_summary-0x4f3a9c1dead0.tsv`), and the documents in the package
     reference exactly those names. Matching by this key therefore restores the
     BYTES without ever renaming a file out from under a LaTeX \\input.
     """
@@ -5830,7 +5830,7 @@ def raw_data_pairs(want: dict, got: dict) -> tuple:
     makes every file of a token-colliding pair visible. A pristine file with no
     exact counterpart falls back to `_raw_data_key` (the token-stripped name),
     so a package carrying the base's token names
-    (`dataset_summary-4f3a9c1.tsv`) is matched instead of overwritten; the
+    (`dataset_summary-0x4f3a9c1dead0.tsv`) is matched instead of overwritten; the
     fallback is used only when EXACTLY ONE candidate file is left for that key,
     because a wrong pairing would write one file's bytes over another's and
     restoring is the safe outcome.
@@ -6490,7 +6490,7 @@ def raw_data_advisories(ctx: Ctx) -> list:
         got = raw_data_entries(d)
         # Same pairing as `enforce_readonly_raw_data`: exact paths first,
         # then the token-insensitive fallback -- a package that carries the
-        # base's token names (`dataset_summary-4f3a9c1.tsv`) is compliant,
+        # base's token names (`dataset_summary-0x4f3a9c1dead0.tsv`) is compliant,
         # and reading it by exact path alone reported it as a deviation.
         pairs, extras = raw_data_pairs(want, got)
         bad = sorted(rel for rel, dig, _crel, cdig in pairs if cdig != dig)

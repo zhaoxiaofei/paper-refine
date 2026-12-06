@@ -268,11 +268,14 @@ def test_f116_f125_f131_venue_types():
 
 
 def test_f183_duplicate_role_key():
-    check("F183 a hex token before -v2 is removed",
-          pp._duplicate_role_key("mainText-abc1234-v2.docx") == "maintext")
-    check("F183 a hex token before provenance is removed",
-          pp._duplicate_role_key("mainText-9915d6e-FrontiersTemplate-zotero.docx")
+    check("F183 a revision token before -v2 is removed",
+          pp._duplicate_role_key("mainText-0xabc1234d5678-v2.docx") == "maintext")
+    check("F183 a revision token before provenance is removed",
+          pp._duplicate_role_key(
+              "mainText-0x9915d6eabcde-FrontiersTemplate-zotero.docx")
           == "maintext")
+    check("F183 an old 7-hex ending is ordinary filename text",
+          pp._duplicate_role_key("mainText-abc1234-v2.docx") == "maintext-abc1234")
 
 
 def test_f130_pprchange_base_only():

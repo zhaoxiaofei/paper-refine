@@ -80,9 +80,11 @@ GOLDEN = {
     # token (the SI PDF was rebuilt but kept the source `a1bb00b` name).
     # Regenerated 2026-12-06 for R01: the token derivation text now states the
     # 7-character a-f window rule instead of the stale "first 7 hex" claim.
-    "revise": "de17c0bbda2fcadf",
-    "integrate": "859e16fde0029f65",
-    "rewrite": "0848356c3e3a9000",
+    # Regenerated 2026-12-07 for the operator-mandated 0x+12-hex token: the
+    # revise/rewrite/integrate prompts now name the 14-character format.
+    "revise": "15df9c4dce189f82",
+    "integrate": "bb4f6025289f6386",
+    "rewrite": "23943746fadfcbc2",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses
@@ -103,7 +105,7 @@ GOLDEN = {
     # documented as bookkeeping, not an unplanned edit. Regenerated again for
     # the same 2026-11-30 format-clean/filename-only repair contract.
     # Regenerated 2026-12-01 for the same derived-PDF token rule.
-    "revision_repair": "51153886b108388d",
+    "revision_repair": "1383dd6aa0dea1e4",
     "repair_verify": "519ea0b23b72eb5e",
     "feedback": "d29107e64caa19b7",
     "concerns": "94e529543f470933",

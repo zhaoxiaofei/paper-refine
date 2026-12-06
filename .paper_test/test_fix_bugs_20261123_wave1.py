@@ -683,7 +683,7 @@ def t_f59():
 
 
 def t_f64():
-    eq(pipe.docx_document_role("letter-to-the-editor-4f3a9c1.docx",
+    eq(pipe.docx_document_role("letter-to-the-editor-0x4f3a9c1dead0.docx",
                                ["letter to the editor"]), "main")
     eq(pipe.docx_document_role("letter-to-the-editor-final.docx",
                                ["letter to the editor"]), "main")

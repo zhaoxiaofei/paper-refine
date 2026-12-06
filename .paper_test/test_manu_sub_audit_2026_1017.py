@@ -272,8 +272,8 @@ def test_author_to_complete_policy():
           held == [] and held_readme.is_file(), str(held))
     # Duplicate submission roles and stale version tokens.
     dup = scratch("atc_dup_")
-    write_docx(dup / "ms-2-mainText-aaaaaaa.docx", ["current main text"])
-    write_docx(dup / "ms-2-mainText-FrontiersTemplate-zotero-bbbbbbb.docx",
+    write_docx(dup / "ms-2-mainText-0xaaaaaaaaaaaa.docx", ["current main text"])
+    write_docx(dup / "ms-2-mainText-FrontiersTemplate-zotero-0xbbbbbbbbbbbb.docx",
                ["stale template copy"])
     dup_rows = pp.duplicate_submission_role_rows(dup)
     check("PKG-26 reports a stale pre-revision document beside the current one",
@@ -299,8 +299,8 @@ def test_author_to_complete_policy():
     rec = {}
     rt_errs = []
     pp._record_revision_token(rec, dup, [], errs=rt_errs)
-    check("two editable-document 7-hex tokens fail the stage",
-          bool(rt_errs) and "more than one 7-hex token" in rt_errs[0], str(rt_errs))
+    check("two editable-document revision tokens fail the stage",
+          bool(rt_errs) and "more than one revision token" in rt_errs[0], str(rt_errs))
     # The publisher-side README is built from recorded ledger/marker items.
     pub = scratch("atc_pub_")
     write_docx(pub / "ms-2-mainText-ccccccc.docx",
@@ -453,7 +453,7 @@ def test_author_to_complete_policy():
     (tok_dir / "README-AUTHOR-TO-COMPLETE.md").unlink()
     tok_without = pp.revision_token_for_dir(tok_dir)["token"]
     check("the hand-off README is not part of the content-hash token",
-          tok_with == tok_changed == tok_without and len(tok_with) == 7,
+          tok_with == tok_changed == tok_without and len(tok_with) == 14,
           f"{tok_with}/{tok_changed}/{tok_without}")
 
 

@@ -373,14 +373,21 @@ def test_f171_uppercase_identity_label_is_not_a_token():
         check(f"F171 {name} carries no version token",
               rt.filename_token(name) is None, repr(rt.filename_token(name)))
     for name, tok in (("manuscript-a.docx", "a"), ("ms-a.md", "a"),
-                      ("supp-v2.tex", "v2"), ("paper-4f3a9c1.docx", "4f3a9c1")):
+                      ("supp-v2.tex", "v2"),
+                      ("paper-0x0123456789ab.docx", "0x0123456789ab")):
         check(f"F171 {name} still carries {tok!r}",
               rt.filename_token(name) == tok, repr(rt.filename_token(name)))
+    check("F171 an old 7-hex ending is ordinary filename text now",
+          rt.filename_token("paper-4f3a9c1.docx") is None,
+          repr(rt.filename_token("paper-4f3a9c1.docx")))
     check("F171 an identity label reference is not normalized away",
           rt.content_token_free(b"See Appendix_A.docx and Fig_A.png", []) ==
           b"See Appendix_A.docx and Fig_A.png")
-    check("F171 a real 7-hex reference is still normalized",
-          rt.content_token_free(b"See refs-4f3a9c1.bib", []) == b"See refs.bib")
+    check("F171 a real 0x+12 reference is still normalized",
+          rt.content_token_free(b"See refs-0x0123456789ab.bib", []) == b"See refs.bib")
+    check("F171 an old 7-hex reference is ordinary text",
+          rt.content_token_free(b"See refs-4f3a9c1.bib", []) ==
+          b"See refs-4f3a9c1.bib")
 
 
 # ---------------------------------------------------------------- F172

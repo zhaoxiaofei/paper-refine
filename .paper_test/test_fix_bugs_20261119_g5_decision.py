@@ -416,13 +416,14 @@ def test_f081_zotero_scan_gap():
 # ---------------------------------------------------------------------------
 def test_f085_duplicate_role_across_directories():
     root = scratch("g5_f085_")
-    write_docx(root / "ms-2-mainText-aaaaaaa.docx", ["current main text"])
-    write_docx(root / "supplementary" / "ms-2-mainText-bbbbbbb.docx", ["stale copy"])
+    write_docx(root / "ms-2-mainText-0xaaaaaaaabbbb.docx", ["current main text"])
+    write_docx(root / "supplementary" / "ms-2-mainText-0xbbbbbbbbcccc.docx", ["stale copy"])
     rows = pp.duplicate_submission_role_rows(root)
     check("F085 a stale same-role copy in another directory is reported",
           len(rows) == 1 and rows[0]["rule"] == "PKG-26"
-          and "ms-2-mainText-aaaaaaa.docx" in rows[0]["detail"]
-          and "supplementary/ms-2-mainText-bbbbbbb.docx" in rows[0]["detail"], str(rows))
+          and "ms-2-mainText-0xaaaaaaaabbbb.docx" in rows[0]["detail"]
+          and "supplementary/ms-2-mainText-0xbbbbbbbbcccc.docx" in rows[0]["detail"],
+          str(rows))
 
 
 # ---------------------------------------------------------------------------

@@ -870,14 +870,15 @@ def _name_is_type_manuscript(name: str, type_names=()) -> bool:
         if re.fullmatch(r"(?:v|rev|version|revision|draft)? ?\d{1,3}", rest):
             return True
         # Mirror the pipeline's `_name_is_article_type_manuscript()` suffixes
-        # (F64 added final/draft/revised and the 7-hex content token there).
-        # The standalone M19 counter did not, so a renamed article-type
-        # manuscript fell through to the cover-letter bound (F31).
+        # (F64 added final/draft/revised and the content token there). The
+        # standalone M19 counter did not, so a renamed article-type manuscript
+        # fell through to the cover-letter bound (F31). An old seven-character
+        # hex ending is ordinary filename text now.
         if re.fullmatch(r"(?:final|draft|revised|revision)", rest):
             return True
-        if re.fullmatch(r"[0-9a-f]{7}", rest.replace(" ", "")):
+        if re.fullmatch(r"0x[0-9a-f]{12}", rest.replace(" ", "")):
             return True
-        if re.fullmatch(r"(?:final|draft|revised) ?[0-9a-f]{7}", rest):
+        if re.fullmatch(r"(?:final|draft|revised) ?0x[0-9a-f]{12}", rest):
             return True
     return False
 

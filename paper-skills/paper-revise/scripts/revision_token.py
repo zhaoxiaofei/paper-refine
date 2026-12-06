@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""The 7-character content-hash version token of a revision package.
+"""The 14-character content-hash version token of a revision package.
 
     python3 revision_token.py DIR [--json] [--verify TOKEN]
 
-The token is the first 7-character block of SHA-256 over the SORTED content
-digests of every PAYLOAD file in DIR that carries at least one lowercase
-a-f character (the digest is scanned in successive 7-character blocks, so an
-all-decimal block is never returned: an all-decimal 7-digit suffix is a
-document identity, not a version token). Payload = every file except:
+The token is `0x` followed by the FIRST 12 lowercase hexadecimal digits of
+SHA-256 over the SORTED content digests of every PAYLOAD file in DIR. Leading
+zeros are preserved and an all-digit prefix is a valid token (it is not a
+document identity). Payload = every file except:
 
   * the pipeline's/your own reports: CHANGELOG.md, MANUAL_STEPS.md,
     REVISION_REPORT.md, revision_report.json, DIFF_LEDGER.md, REWRITE_REPORT.md,
@@ -18,7 +17,7 @@ document identity, not a version token). Payload = every file except:
     published round winner such as winner1);
   * (for the naming evidence only) any name inside a READ-ONLY evidence area --
     raw-data/, human_review_feedback/, llm_review_feedback/: those areas keep
-    the ORIGINAL file names, so a 7-hex token in one of them belongs to the run
+    the ORIGINAL file names, so a token in one of them belongs to the run
     that produced the source corpus, never to this package (keep in step with
     paper_pipeline.revision_token_for_dir, whose `hex_tokens`/`tokens_seen`
     apply the same rule while the token VALUE still hashes every payload file);
@@ -41,10 +40,11 @@ naming pass.
 
 Applying the token (the naming rule of paper-revise, step R2): for every editable
 manuscript document replace a trailing version token ("-a", "_v2", an existing
-"-<7hex>") with "-<token>", or append "-<token>" before the extension when the
-basename has none. All payload documents of one package carry the SAME token.
-Legacy letter tokens remain readable by the pipeline, but new revisions do not
-produce them.
+"-0x<12 hex>") with "-<token>", or append "-<token>" before the extension when
+the basename has none. All payload documents of one package carry the SAME token.
+Only a trailing `-0x[0-9a-f]{12}` on a filename stem is the token; an old
+seven-character hex ending is ordinary filename text. Legacy letter tokens
+remain readable by the pipeline, but new revisions do not produce them.
 
 Exit status: 0 (also when --verify matches, and for a package with no payload
 files); 1 on a verify mismatch, or when payload files exist but none could be
@@ -137,44 +137,41 @@ AUX_NAME_RE = re.compile(r"\.(?:tracking|logging)-(?:original|winner[0-9]+|[awi]
 # `setup` renames a source's pre-rename `raw_data/` in the new root.
 EVIDENCE_DIRS = {"raw-data", "human_review_feedback", "llm_review_feedback"}
 
-# "-a" / "_v2" / "_V2" / "-4f3a9c1" at the very end of a stem (the version slot).
-# The legacy single-letter alternative is LOWERCASE only: the legacy increments
-# were "-a"/"-b"-style arm letters, while an uppercase trailing letter is an
-# IDENTITY label (`Appendix_A.docx`, `Figure_B.pdf`, `sample-A.txt`) and must
-# not be renamed to `Appendix_<token>.docx` nor stripped from the hashed bytes
-# (F171).
-# The 7-hex alternative must carry at least one a-f: an all-decimal 7-digit
-# trailing number is a document IDENTITY (`SI-Table-1234567.xlsx`, SKILL.md R2),
-# never an applied content token, and treating it as one reported a legitimate
-# name as a mismatched version token (F06).
-TOKEN_RE = re.compile(r"^(?P<base>.*?)[-_](?P<tok>(?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}"
-                      r"|[a-z]|[vV]\d+)$")
-HEX7_RE = re.compile(r"[0-9a-f]{7}")
+# "-a" / "_v2" / "_V2" / "-0x<12 hex>" at the very end of a stem (the version
+# slot). The legacy single-letter alternative is LOWERCASE only: the legacy
+# increments were "-a"/"-b"-style arm letters, while an uppercase trailing
+# letter is an IDENTITY label (`Appendix_A.docx`, `Figure_B.pdf`, `sample-A.txt`)
+# and must not be renamed to `Appendix_<token>.docx` nor stripped from the
+# hashed bytes (F171).
+# Only `-0x` + EXACTLY 12 lowercase hex digits is the current token: an
+# underscore, an upper-case `X`, an 11/13-digit run or an old seven-character
+# hex ending is ordinary filename text (not a compatibility fallback). The
+# `[-_]` separator remains only for the legacy arm-letter / vN alternatives;
+# the new token is introduced by a HYPHEN alone, exactly like the pipeline's
+# paper_pipeline.DOC_TOKEN_RE.
+TOKEN_RE = re.compile(r"^(?P<base>.*?)(?:-(?P<tok>0x[0-9a-f]{12})"
+                      r"|[-_](?P<legacy>[a-z]|[vV]\d+))$")
+TOKEN_VALUE_RE = re.compile(r"^0x[0-9a-f]{12}$")
 
 
 def content_token_from_digest(digest: str) -> str:
-    """A 7-character content token that always carries an a-f letter.
+    """The 14-character content token: '0x' + the digest's first 12 hex digits.
 
-    `TOKEN_RE` refuses an all-decimal 7-character token (it is an identity, not
-    a version), so the generator must never emit one: a sha256 slice is
-    all-digits by chance roughly 3.7% of the time. Consume the digest in
-    7-character windows until one carries a letter.
+    The old a-f window rule is gone: an all-digit prefix is a valid token and
+    leading zeros are preserved. Keep this algorithm identical to
+    `paper_pipeline._content_token_from_digest` -- the two implementations must
+    derive the same token for the same package.
     """
-    text = str(digest or "")
-    for start in range(0, max(0, len(text) - 6), 7):
-        candidate = text[start:start + 7]
-        if re.search(r"[a-f]", candidate):
-            return candidate
+    text = str(digest or "").strip().lower()
     if not text:
         return ""
-    # Unreachable for a real 64-character sha256 digest; keep the guarantee.
-    return text[:6] + "a"
+    return "0x" + text[:12]
 
 
 # The naming rule applies to editable manuscript DOCUMENTS only. A data table
-# may legitimately carry a 7-hex row/family id, and analysis code/artwork is
-# package content rather than a document; an old token on one of those names is
-# not naming evidence and must not make the package inconsistent.
+# may legitimately carry a token-looking row/family id, and analysis code/artwork
+# is package content rather than a document; a token-looking run on one of those
+# names is not naming evidence and must not make the package inconsistent.
 DOCUMENT_EXTS = {".doc", ".docx", ".tex", ".ltx", ".bib", ".md", ".txt",
                  ".xlsx", ".rtf"}
 
@@ -336,7 +333,7 @@ def filename_token(name: str):
     """The version token a payload file name carries, or None."""
     stem = Path(name).stem
     m = TOKEN_RE.match(stem)
-    return m.group("tok") if m else None
+    return (m.group("tok") or m.group("legacy")) if m else None
 
 
 def is_evidence_rel(rel: str) -> bool:
@@ -362,21 +359,35 @@ def content_token_free(data: bytes, tokens) -> bytes:
     """Bytes with version-token REFERENCES removed (so the hash is stable).
 
     Only reference-like occurrences are touched -- never a bare "-x" in prose:
-      1. any token (or 7-hex token) immediately followed by a file extension;
-      2. any token inside a LaTeX reference command's argument.
+      1. a trailing `-0x[0-9a-f]{12}` (or an actual applied/legacy token)
+         immediately followed by a file extension;
+      2. an actual applied/legacy token, or the new `-0x...` spelling, inside a
+         LaTeX reference command's argument -- EVERY brace group, so the second
+         argument of \\import/\\subimport and \\inputminted is covered too.
+         Only the exact `-0x...` spelling is a token reference: an `_0x...`
+         reference is ordinary text.
 
     Removing the marker (with its separator) is what makes the hash stable
     under the token-less APPEND path too: "refs.bib" and "refs-<T>.bib" both
     normalize to "refs.bib", where the old "<VERSION>" substitution left the
-    un-tokened and the tokened spelling with DIFFERENT bytes.
+    un-tokened and the tokened spelling with DIFFERENT bytes. A raw
+    seven-character hex ending is ordinary filename text now and stays in the
+    hashed bytes (keep in step with the pipeline twin's
+    `_normalize_version_refs`).
     """
-    alts = [re.escape(t.encode()) for t in sorted(set(tokens), key=len, reverse=True) if t]
-    # A 7-hex token carries at least one a-f; an all-decimal 7-digit suffix is
-    # a document IDENTITY (R2) and stays in the hashed bytes (F06).
-    alts.append(rb"(?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}")
-    tok = rb"(?:" + b"|".join(alts) + rb")"
+    # The exact `-0x` + 12-hex spelling is always covered by the hard-coded
+    # piece below, so a caller-supplied token that already has that shape needs
+    # NO separator alternative: an `_0x...` reference is ordinary filename
+    # text. `[-_]` remains only for the legacy letter/digit values so
+    # "..._v2"/"...-a" references stay stable.
+    alts = [re.escape(t.encode()) for t in sorted(set(tokens), key=len, reverse=True)
+            if t and not TOKEN_VALUE_RE.fullmatch(t)]
+    pieces = [rb"-0x[0-9a-f]{12}"]
+    if alts:
+        pieces.append(rb"[-_](?:" + b"|".join(alts) + rb")")
+    tok = rb"(?:" + b"|".join(pieces) + rb")"
     # A remote URL is not a version-tokenized package file: its path segment
-    # may happen to look like a 7-hex token, and erasing it changed a distinct
+    # may happen to look like a token, and erasing it changed a distinct
     # external identifier (the pipeline twin stashes URLs the same way).
     _urls = []
 
@@ -385,18 +396,17 @@ def content_token_free(data: bytes, tokens) -> bytes:
         return b"\x00VIEWURL%d\x00" % (len(_urls) - 1)
 
     data = re.sub(rb"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>)]+", _stash_url, data)
-    data = re.sub(rb"([-_])" + tok + rb"(?=\.[A-Za-z][A-Za-z0-9]{0,9}\b)",
-                  rb"", data)
+    data = re.sub(tok + rb"(?=\.[A-Za-z][A-Za-z0-9]{0,9}\b)", rb"", data)
     cmd = re.compile(
         rb"(\\(?:input|include|subfile|bibliography|bibliographystyle|addbibresource|"
         rb"includegraphics|lstinputlisting|inputminted|externaldocument|subimport|import)\b"
-        rb"[^{}]*?\{)([^{}]*)(\})")
+        rb"[^{}]*?)((?:\s*\{[^{}]*\})+)")
 
-    def _arg(m):
-        inner = re.sub(rb"([-_])" + tok + rb"(?![0-9A-Za-z_])", rb"", m.group(2))
-        return m.group(1) + inner + m.group(3)
+    def _args(m):
+        inner = re.sub(tok + rb"(?![0-9A-Za-z_])", rb"", m.group(2))
+        return m.group(1) + inner
 
-    data = cmd.sub(_arg, data)
+    data = cmd.sub(_args, data)
     for _i, _url in enumerate(_urls):
         data = data.replace(b"\x00VIEWURL%d\x00" % _i, _url)
     return data
@@ -451,9 +461,9 @@ def revision_token(root: Path, owner_root: Path = None) -> dict:
     # evidence (its token belongs to the corpus the evidence came from); it
     # still takes part in the content hash above, exactly like the pipeline.
     hex_tokens = sorted({t for rel, t in named
-                         if t and HEX7_RE.fullmatch(t) and not is_evidence_rel(rel)})
+                         if t and TOKEN_VALUE_RE.fullmatch(t) and not is_evidence_rel(rel)})
     doc_hex_tokens = sorted({t for rel, t in named
-                             if t and HEX7_RE.fullmatch(t)
+                             if t and TOKEN_VALUE_RE.fullmatch(t)
                              and not is_evidence_rel(rel)
                              and Path(rel).suffix.lower() in DOCUMENT_EXTS
                              and not any(part in ("code", "figures")
@@ -467,8 +477,8 @@ def revision_token(root: Path, owner_root: Path = None) -> dict:
                      + ("y" if len(dir_gaps) == 1 else "ies")
                      + " skipped: " + "; ".join(dir_gaps[:3]))
     if not hex_tokens:
-        notes.append("no 7-hex token in any payload filename (legacy letter tokens, or none "
-                     "applied yet)")
+        notes.append("no 0x+12-hex token in any payload filename (legacy letter tokens, "
+                     "or none applied yet)")
     elif not consistent:
         notes.append(f"filename token(s) {hex_tokens} do not match the content-derived token "
                      f"{token}")

@@ -185,9 +185,9 @@ def test_f024():
     (sb2 / "base").mkdir(parents=True)
     (sb2 / "revised").mkdir()
     (sb2 / "base" / "manuscript.txt").write_text("original\n", encoding="utf-8")
-    (sb2 / "revised" / "manuscript-9b2c7e4.txt").write_text("original\n", encoding="utf-8")
+    (sb2 / "revised" / "manuscript-0x9b2c7e4abcde.txt").write_text("original\n", encoding="utf-8")
     (sb2 / "revised" / "revision_report.json").write_text(
-        json.dumps([{"id": "C1", "files": ["manuscript-9b2c7e4.txt"]}]), encoding="utf-8")
+        json.dumps([{"id": "C1", "files": ["manuscript-0x9b2c7e4abcde.txt"]}]), encoding="utf-8")
     check("a version-token rename is not add+delete",
           pp.scoped_scope_problems(None, sb2, sb2 / "revised") == [])
 

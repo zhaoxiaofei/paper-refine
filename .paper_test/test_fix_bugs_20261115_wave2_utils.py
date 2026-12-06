@@ -611,9 +611,9 @@ def test_f129():
     tmp = scratch("w2utils_f129_")
     base, cand = tmp / "base", tmp / "cand"
     base.mkdir(), cand.mkdir()
-    (base / "mainText-4f3a9c1.docx").write_text("identical placeholder bytes")
+    (base / "mainText-0x4f3a9c1abcde.docx").write_text("identical placeholder bytes")
     (base / "supplementary.docx").write_text("identical placeholder bytes")
-    (cand / "mainText-9b2c1d3.docx").write_text("identical placeholder bytes EDITED")
+    (cand / "mainText-0x9b2c1d3f0123.docx").write_text("identical placeholder bytes EDITED")
     (cand / "supplementary.docx").write_text("identical placeholder bytes")
     got = pp.document_set_check([(base, "", ())], [(cand, "", ())])
     check("F129 no document is falsely reported missing", got["missing"] == [], str(got))

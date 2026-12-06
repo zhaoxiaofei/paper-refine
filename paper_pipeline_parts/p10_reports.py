@@ -558,11 +558,11 @@ def revision_verify_warnings(ctx: Ctx, round_no=None) -> list:
 # ---------------------------------------------------------------------
 
 def submitted_filename_tokens(root: Path) -> dict:
-    """{7-hex token: [submitted rel paths]} for the package's submitted set.
+    """{revision token: [submitted rel paths]} for the package's submitted set.
 
     The submitted set is the filename-prefix rule (`submit*` files); a legacy
     package may still declare its set with a README glob. Any submitted file
-    type can ship, so every submitted name is scanned for the 7-hex token. A
+    type can ship, so every submitted name is scanned for the 0x+12-hex token. A
     rebuilt derived PDF must carry the package token, but a read-only file the
     revision did not regenerate keeps its source token -- the readiness row
     names both instead of pretending the set is uniformly named.
@@ -592,7 +592,7 @@ def submitted_filename_tokens(root: Path) -> dict:
         if not is_submitted(rel):
             continue
         m = DOC_TOKEN_RE.search(p.stem)
-        if m and DOCHASH_HEX7_RE.match(m.group(0)[1:]):
+        if m and DOCHASH_TOKEN_RE.match(m.group(0)[1:]):
             tok = m.group(0)[1:]
             out.setdefault(tok, []).append(rel)
     return out

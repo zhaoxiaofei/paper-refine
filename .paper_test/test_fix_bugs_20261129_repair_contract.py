@@ -4,7 +4,7 @@
 Run:  python3 .paper_test/test_fix_bugs_20261129_repair_contract.py
 
 1. A TOKEN-ONLY RENAME IS PACKAGE BOOKKEEPING. `neohet-to18` applied both
-   confirmed repairs, recomputed the content token `8b75803` -> `34f7a5d`,
+   confirmed repairs, recomputed the content token `0x0123456789ab` -> `0xfedcba987654`,
    and renamed the payload and its `.tracking-*` auxiliaries. The
    applied-change audit compared literal paths, so every old name looked
    deleted and every new name looked unplanned; the repair failed even though
@@ -78,12 +78,12 @@ def _violations(pre, cur, rows, confirmed, **kwargs):
     """Run `_revised_repair_violations` with the fixture package token.
 
     The 2026-11-30 wave-1 fix binds a token rename to the CONTENT-derived
-    package token; these synthetic fixtures name their token `34f7a5d`, so the
+    package token; these synthetic fixtures name their token `0xfedcba987654`, so the
     package-level token is pinned here instead of recomputing it from the
     fixture bytes.
     """
     old = nb.revision_token_for_dir
-    nb.revision_token_for_dir = lambda p: {"token": "34f7a5d", "consistent": True}
+    nb.revision_token_for_dir = lambda p: {"token": "0xfedcba987654", "consistent": True}
     try:
         return nb._revised_repair_violations(pre, cur, rows, confirmed, **kwargs)
     finally:
@@ -94,18 +94,18 @@ def test_token_rename_scope() -> None:
     print()
     print("== a token-only rename is the same document for the applied-change audit ==")
     for raw, want in (
-        ("main-8b75803.docx", "main.docx"),
-        ("main-8b75803.tracking-a1.docx", "main.tracking-a1.docx"),
-        ("main.v2-8b75803.tracking-a1.docx", "main.v2.tracking-a1.docx"),
-        ("main-8b75803.logging-original.docx", "main.logging-original.docx"),
-        ("main-FrontiersTemplate-zotero-8b75803.docx",
+        ("main-0x0123456789ab.docx", "main.docx"),
+        ("main-0x0123456789ab.tracking-a1.docx", "main.tracking-a1.docx"),
+        ("main.v2-0x0123456789ab.tracking-a1.docx", "main.v2.tracking-a1.docx"),
+        ("main-0x0123456789ab.logging-original.docx", "main.logging-original.docx"),
+        ("main-FrontiersTemplate-zotero-0x0123456789ab.docx",
          "main-FrontiersTemplate-zotero.docx"),
         ("main-a.docx", "main.docx"),
         ("main_v2.docx", "main.docx"),
         ("Figure-A.docx", "Figure-A.docx"),
         ("data-2024-abc.docx", "data-2024-abc.docx"),
-        # A data table is not a version-token document: its 7-hex suffix is
-        # part of the table's identity, not the package id.
+        # A data table is not a version-token document: an old 7-hex ending is
+        # ordinary text and part of the table's identity, not the package id.
         ("measurements-1234abc.csv", "measurements-1234abc.csv"),
     ):
         check(f"{raw!r} -> {want!r}", nb._repair_identity_rel(raw) == want,
@@ -115,37 +115,37 @@ def test_token_rename_scope() -> None:
     pre, cur = tmp / "pre", tmp / "cur"
     pre.mkdir()
     cur.mkdir()
-    (pre / "main-8b75803.md").write_text("preamble alpha beta postamble\n", encoding="utf-8")
-    (cur / "main-34f7a5d.md").write_text("preamble gamma beta postamble\n", encoding="utf-8")
-    (pre / "cover-8b75803.md").write_text("same cover\n", encoding="utf-8")
-    (cur / "cover-34f7a5d.md").write_text("same cover\n", encoding="utf-8")
+    (pre / "main-0x0123456789ab.md").write_text("preamble alpha beta postamble\n", encoding="utf-8")
+    (cur / "main-0xfedcba987654.md").write_text("preamble gamma beta postamble\n", encoding="utf-8")
+    (pre / "cover-0x0123456789ab.md").write_text("same cover\n", encoding="utf-8")
+    (cur / "cover-0xfedcba987654.md").write_text("same cover\n", encoding="utf-8")
     _ledger(cur)
-    rows = [_row("main-8b75803.md")]
+    rows = [_row("main-0x0123456789ab.md")]
     check("the confirmed edit passes after the token rename",
           _violations(pre, cur, rows, {"RP-001"}) == [],
           _violations(pre, cur, rows, {"RP-001"}))
     check("a pure token rename of an unmodified document is not an edit",
-          "cover-34f7a5d.md" not in _violations(
+          "cover-0xfedcba987654.md" not in _violations(
               pre, cur, rows, {"RP-001"}),
           _violations(pre, cur, rows, {"RP-001"}))
 
     # A content change under a new token is not made legitimate by the rename.
-    (pre / "other-8b75803.md").write_text("old\n", encoding="utf-8")
-    (cur / "other-34f7a5d.md").write_text("new\n", encoding="utf-8")
+    (pre / "other-0x0123456789ab.md").write_text("old\n", encoding="utf-8")
+    (cur / "other-0xfedcba987654.md").write_text("new\n", encoding="utf-8")
     bad = _violations(pre, cur, rows, {"RP-001"}, with_reasons=True)
     check("an unplanned content change under a new token is still reported",
-          "other-34f7a5d.md" in bad
-          and "renamed from other-8b75803.md" in bad.get("other-34f7a5d.md", ""),
+          "other-0xfedcba987654.md" in bad
+          and "renamed from other-0x0123456789ab.md" in bad.get("other-0xfedcba987654.md", ""),
           bad)
 
     # Two copies of one document identity are ambiguous: fail closed.
-    (pre / "dup-8b75803.md").write_text("one\n", encoding="utf-8")
-    (cur / "dup-8b75803.md").write_text("one\n", encoding="utf-8")
-    (cur / "dup-34f7a5d.md").write_text("one\n", encoding="utf-8")
+    (pre / "dup-0x0123456789ab.md").write_text("one\n", encoding="utf-8")
+    (cur / "dup-0x0123456789ab.md").write_text("one\n", encoding="utf-8")
+    (cur / "dup-0xfedcba987654.md").write_text("one\n", encoding="utf-8")
     bad = _violations(pre, cur, rows, {"RP-001"}, with_reasons=True)
     check("a stale duplicate token copy is rejected, not paired",
-          "dup-34f7a5d.md" in bad
-          and "more than one file" in bad.get("dup-34f7a5d.md", ""),
+          "dup-0xfedcba987654.md" in bad
+          and "more than one file" in bad.get("dup-0xfedcba987654.md", ""),
           bad)
 
 
@@ -153,11 +153,11 @@ def test_token_move_guard() -> None:
     print()
     print("== only the content-token replacement is a token rename ==")
     for src, dst, want in (
-        ("main-8b75803.md", "main-34f7a5d.md", True),
-        ("main-a.md", "main-34f7a5d.md", True),
+        ("main-0x0123456789ab.md", "main-0xfedcba987654.md", True),
+        ("main-a.md", "main-0xfedcba987654.md", True),
         ("main-a.md", "main-b.md", False),
         ("main_v2.md", "main_v3.md", False),
-        ("main-8b75803.md", "main.md", False),
+        ("main-0x0123456789ab.md", "main.md", False),
     ):
         check(f"{src!r} -> {dst!r} is token move={want}",
               nb._repair_token_move_ok(src, dst) is want,
@@ -173,11 +173,11 @@ def test_token_move_guard() -> None:
     check("a legacy a->b increment is not a token rename",
           "legacy-b.md" in bad and "legacy-a.md" in bad, bad)
 
-    # A legacy name replaced by the new 7-hex content token is legitimate.
+    # A legacy name replaced by the new 0x+12 content token is legitimate.
     (cur / "legacy-b.md").unlink()
-    (cur / "legacy-34f7a5d.md").write_text("same\n", encoding="utf-8")
+    (cur / "legacy-0xfedcba987654.md").write_text("same\n", encoding="utf-8")
     bad = _violations(pre, cur, [], set(), with_reasons=True)
-    check("a legacy name replaced by the 7-hex content token is bookkeeping",
+    check("a legacy name replaced by the 0x+12 content token is bookkeeping",
           bad == {}, bad)
 
     # Two unchanged legacy copies are not silently paired, but they are also
@@ -199,16 +199,16 @@ def test_bookkeeping_identity_ignored() -> None:
     pre, cur = tmp / "pre", tmp / "cur"
     (pre / "work").mkdir(parents=True)
     (cur / "work").mkdir(parents=True)
-    (pre / "main-8b75803.md").write_text("preamble alpha beta postamble\n", encoding="utf-8")
-    (cur / "main-34f7a5d.md").write_text("preamble gamma beta postamble\n", encoding="utf-8")
+    (pre / "main-0x0123456789ab.md").write_text("preamble alpha beta postamble\n", encoding="utf-8")
+    (cur / "main-0xfedcba987654.md").write_text("preamble gamma beta postamble\n", encoding="utf-8")
     # A derived scratch copy of the same document must not create an ambiguity
     # with the payload document.
-    (pre / "work" / "main-8b75803.md").write_text(
+    (pre / "work" / "main-0x0123456789ab.md").write_text(
         "preamble alpha beta postamble\n", encoding="utf-8")
-    (cur / "work" / "main-34f7a5d.md").write_text(
+    (cur / "work" / "main-0xfedcba987654.md").write_text(
         "preamble gamma beta postamble\n", encoding="utf-8")
     _ledger(cur)
-    bad = _violations(pre, cur, [_row("main-8b75803.md")],
+    bad = _violations(pre, cur, [_row("main-0x0123456789ab.md")],
                                         {"RP-001"}, with_reasons=True)
     check("the scratch copy is ignored by the identity audit", bad == {}, bad)
 
@@ -305,30 +305,30 @@ def test_token_reapplication_and_postdir() -> None:
     tmp = scratch("repair_postdir_")
     pkg = tmp / "pkg"
     pkg.mkdir()
-    (pkg / "main-8b75803.md").write_text("preamble alpha beta postamble\n", encoding="utf-8")
-    (pkg / "cover-8b75803.md").write_text("same cover\n", encoding="utf-8")
-    (pkg / "main-8b75803.tracking-original.tex").write_text("tracked\n", encoding="utf-8")
+    (pkg / "main-0x0123456789ab.md").write_text("preamble alpha beta postamble\n", encoding="utf-8")
+    (pkg / "cover-0x0123456789ab.md").write_text("same cover\n", encoding="utf-8")
+    (pkg / "main-0x0123456789ab.tracking-original.tex").write_text("tracked\n", encoding="utf-8")
     (pkg / "README.md").write_text("package readme\n", encoding="utf-8")
     (pkg / "code").mkdir()
     (pkg / "code" / "README_RERUN.md").write_text("code readme\n", encoding="utf-8")
-    (pkg / "code" / "helper-8b75803.md").write_text("code doc\n", encoding="utf-8")
+    (pkg / "code" / "helper-0x0123456789ab.md").write_text("code doc\n", encoding="utf-8")
     before = nb.revision_token_for_dir(pkg)
     res = nb.apply_revision_token_to_dir(pkg)
     check("the post-repair token application succeeds", res.get("ok"), res)
     new_token = res.get("token") or ""
     check("the content token is the new one",
-          new_token and new_token != "8b75803", new_token)
+          new_token and new_token != "0x0123456789ab", new_token)
     check("the editable document names now carry the new token",
           (pkg / f"main-{new_token}.md").is_file()
           and (pkg / f"cover-{new_token}.md").is_file()
-          and not (pkg / "main-8b75803.md").exists(), sorted(p.name for p in pkg.iterdir()))
+          and not (pkg / "main-0x0123456789ab.md").exists(), sorted(p.name for p in pkg.iterdir()))
     check("the tracking auxiliary stem is retokenized",
           (pkg / f"main-{new_token}.tracking-original.tex").is_file(),
           sorted(p.name for p in pkg.iterdir()))
     check("the package README and code-area documents keep their names",
           (pkg / "README.md").is_file()
           and (pkg / "code" / "README_RERUN.md").is_file()
-          and (pkg / "code" / "helper-8b75803.md").is_file(),
+          and (pkg / "code" / "helper-0x0123456789ab.md").is_file(),
           sorted(p.relative_to(pkg).as_posix() for p in pkg.rglob("*")))
     after = nb.revision_token_for_dir(pkg)
     check("the renamed package is internally consistent",
@@ -337,7 +337,7 @@ def test_token_reapplication_and_postdir() -> None:
     # The verifier's plan must name the post-repair files.
     (pkg / "revision_audit").mkdir()
     (pkg / "revision_audit" / "REPAIR_PLAN.json").write_text(json.dumps({"rows": [{
-        "id": "RP-001", "file": "revised/main-8b75803.md",
+        "id": "RP-001", "file": "revised/main-0x0123456789ab.md",
         "location": "p1", "wrong": "alpha", "correct": "gamma",
         "basis": "fixture", "edit": "replace", "evidence": "fixture",
     }]}), encoding="utf-8")
@@ -352,14 +352,14 @@ def test_token_reapplication_and_postdir() -> None:
     root = tmp / "root"
     sb = root / "runs" / "r1_a2r_repair"
     (sb / "revised").mkdir(parents=True)
-    (sb / "revised" / "main-8b75803.md").write_text(
+    (sb / "revised" / "main-0x0123456789ab.md").write_text(
         "preamble alpha beta postamble\n", encoding="utf-8")
     (sb / "revised" / "REPAIR_LEDGER.json").write_text(json.dumps({"rows": []}),
                                                        encoding="utf-8")
     shutil.copytree(sb / "revised", sb / "revised_prerepair")
     (sb / "revision_audit").mkdir()
     (sb / "revision_audit" / "REPAIR_PLAN.json").write_text(json.dumps({"rows": [{
-        "id": "RP-001", "file": "revised/main-8b75803.md",
+        "id": "RP-001", "file": "revised/main-0x0123456789ab.md",
         "location": "p1", "wrong": "alpha", "correct": "gamma",
         "basis": "fixture", "edit": "replace", "evidence": "fixture",
     }]}), encoding="utf-8")
@@ -383,9 +383,9 @@ def test_token_reapplication_and_postdir() -> None:
     check("the accepted package is moved to revised_postrepair/",
           ok and post.is_dir() and not (sb / "revised").exists(), errs)
     check("the pre- and post-repair packages carry different filename tokens",
-          all("-8b75803" in p.name for p in (sb / "revised_prerepair").iterdir()
+          all("-0x0123456789ab" in p.name for p in (sb / "revised_prerepair").iterdir()
               if p.suffix == ".md")
-          and all("-8b75803" not in p.name for p in post.iterdir() if p.suffix == ".md"),
+          and all("-0x0123456789ab" not in p.name for p in post.iterdir() if p.suffix == ".md"),
           sorted(p.name for p in post.iterdir()))
     check("the repair record points downstream at the post package",
           rep.get("repair_package") == "runs/r1_a2r_repair/revised_postrepair"
@@ -394,7 +394,7 @@ def test_token_reapplication_and_postdir() -> None:
           (rep.get("repair_package"), nb.output_dir_of(rep)))
     retargeted = json.loads((sb / "revision_audit" / "REPAIR_PLAN.json").read_text())
     check("the verifier plan names the post-repair token",
-          "-8b75803" not in retargeted["rows"][0]["file"],
+          "-0x0123456789ab" not in retargeted["rows"][0]["file"],
           retargeted["rows"][0]["file"])
 
 

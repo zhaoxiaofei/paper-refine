@@ -135,10 +135,10 @@ def test_scripts() -> None:
           acronyms._comma_definitions("IQR, interquartile range") != {})
     check("F31 the pipeline's article-type suffixes are shared",
           words._name_is_type_manuscript("Article-final.docx", ["Article"])
-          and words._name_is_type_manuscript("Article-abc1234.docx", ["Article"])
+          and words._name_is_type_manuscript("Article-0xabc1234def00.docx", ["Article"])
           and not words.is_cover_letter(
               "Dear Editor,\nPlease consider our manuscript.\n",
-              "Article-abc1234.docx", ["Article"]))
+              "Article-0xabc1234def00.docx", ["Article"]))
 
 
 def test_repair_regressions() -> None:

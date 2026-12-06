@@ -3385,12 +3385,13 @@ def _package_rel_under_revised(value: str) -> str:
 
 
 _REPAIR_VERSION_TOKEN_RE = re.compile(
-    r"(?:[-_](?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}|[-_][vV]\d+|[-_][a-z])$")
+    r"(?:-0x[0-9a-f]{12}|[-_][vV]\d+|[-_][a-z])$")
 _REPAIR_HEX_TOKEN_RE = re.compile(
-    r"[-_](?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}(?=\.|$)")
+    r"-0x[0-9a-f]{12}(?=\.|$)")
 # The token naming rule is about manuscript DOCUMENTS, not data files. A CSV
-# row id or a hash-suffixed measurement table may legitimately carry a 7-hex
-# token too; folding those names would invent a document-identity collision.
+# row id or a hash-suffixed measurement table may legitimately carry a
+# token-looking run too; folding those names would invent a document-identity
+# collision. An old seven-character hex ending is ordinary filename text.
 _REPAIR_TOKEN_NAME_EXTS = {".docx", ".doc", ".pdf", ".tex", ".ltx", ".md",
                            ".txt", ".rtf", ".odt", ".bib", ".xlsx"}
 _REPAIR_TRACKING_AUX_RE = re.compile(
@@ -3413,19 +3414,21 @@ def _repair_identity_rel(rel: str) -> str:
     """The DOCUMENT a package-relative path names, with its token removed.
 
     The revision token is a content-derived package id: applying it renames
-    every payload document (`main-8b75803.docx` -> `main-34f7a5d.docx`, and the
-    same token before a `.tracking-*`/`.logging-*` auxiliary suffix). The
+    every payload document (`main-0x0123456789ab.docx` ->
+    `main-0xfedcba987654.docx`, and the same token before a
+    `.tracking-*`/`.logging-*` auxiliary suffix). The
     applied-change audit must compare document identity, not literal spelling,
     or a legitimate token application is reported as an unplanned
     delete+add of every document (the `neohet-to18` 2026-11-29 failure).
 
-    Only the documented version token is removed: a trailing `-<7hex>`, a
-    legacy `-<vN>` or a lowercase arm letter `-a` (the grammar the revision
-    token tool replaces). A provenance suffix (`-FrontiersTemplate-zotero`),
-    a numbered identity (`Figure-3`) and every other character stay
-    significant, so `main-a.docx` and `main-b.docx` are the same document
-    under the legacy token grammar but `other-34f7a5d.docx` never matches a
-    plan row for `main-8b75803.docx`.
+    Only the documented version token is removed: a trailing
+    `-0x<12hex>`, a legacy `-<vN>` or a lowercase arm letter `-a` (the grammar
+    the revision token tool replaces). A provenance suffix
+    (`-FrontiersTemplate-zotero`), a numbered identity (`Figure-3`) and every
+    other character stay significant, so `main-a.docx` and `main-b.docx` are
+    the same document under the legacy token grammar but
+    `other-0xfedcba987654.docx` never matches a plan row for
+    `main-0x0123456789ab.docx`.
     """
     text = str(rel or "")
     m = _REPAIR_TRACKING_AUX_RE.match(text)
@@ -3451,10 +3454,10 @@ def _repair_stem_family(rel: str) -> str:
 def _repair_token_move_ok(src: str, dst: str, package_token: str = "") -> bool:
     """May a bounded repair move `src` to `dst` as a token-only rename?
 
-    The naming rule writes the content-derived 7-hex token. Replacing a legacy
-    `-a`/`-v2` with that token is legitimate; incrementing `-a` to `-b` or
-    `-v2` to `-v3` is explicitly forbidden. A move whose destination has no
-    7-hex token is therefore not a token rename, even when the token-less
+    The naming rule writes the content-derived 0x+12-hex token. Replacing a
+    legacy `-a`/`-v2` with that token is legitimate; incrementing `-a` to `-b`
+    or `-v2` to `-v3` is explicitly forbidden. A move whose destination has no
+    revision token is therefore not a token rename, even when the token-less
     document identity matches.
     """
     if str(src or "") == str(dst or ""):
@@ -3464,8 +3467,8 @@ def _repair_token_move_ok(src: str, dst: str, package_token: str = "") -> bool:
         return False
     if package_token:
         # The rename must carry the package's CONTENT-DERIVED token, not any
-        # 7-hex spelling: `notes-deadbee.md` used to pass while the package
-        # token was 6942fdd, escaping the unplanned-change gate.
+        # token-looking spelling: a stale or invented token used to pass while
+        # the package token differed, escaping the unplanned-change gate.
         return match.group(0).lstrip("-_").lower() == str(package_token).lower()
     return True
 
@@ -4452,8 +4455,8 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
     # A token-only rename is package bookkeeping, not a manuscript edit. The
     # revision token is a CONTENT-DERIVED package id: applying it renames every
     # payload document. The audit pairs a post-repair path with its pre-repair
-    # twin by the token-less identity (`main-8b75803.docx` ==
-    # `main-34f7a5d.docx`), so a legitimate re-tokenize is not reported as an
+    # twin by the token-less identity (`main-0x8b75803a1b2c.docx` ==
+    # `main-0x34f7a5d9c8e1.docx`), so a legitimate re-tokenize is not reported as an
     # unplanned delete+add of every document. Every BYTE change is still bound
     # to a confirmed row below. An identity that gained or lost a path while
     # carrying more than one path is ambiguous (a stale token copy survived)
@@ -4628,7 +4631,7 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
             bad.setdefault(rel, "the confirmed row's file was deleted; a replacement "
                                 "row does not authorize removing the file")
             continue
-        # EXACT document match after removing the 7-hex token: a confirmed row
+        # EXACT document match after removing the revision token: a confirmed row
         # names a document, never a directory, and the token may be re-applied.
         # The old prefix match let one row ("figures") legitimize arbitrary
         # edits across the whole subtree.

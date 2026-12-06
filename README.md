@@ -1865,8 +1865,9 @@ because they need a judgment the code cannot make.
   different main texts. The comparison removes the version token and source
   suffixes (`FrontiersTemplate`, `zotero`, `original`, `revised`, …), keeps the
   extension, and is scoped to the package's own submitted set. A second,
-  distinct 7-hex token on editable documents also fails the producing stage's
-  postcheck. At publication the author checklist is rebuilt from current open
+  distinct `0x`+12-hex token on editable documents also fails the producing
+  stage's postcheck; an old seven-character hex ending is ordinary filename
+  text, not a token. At publication the author checklist is rebuilt from current open
   items in a marked block, so resolved rows cannot linger; markers outside the
   `submit*` submission set do not become author work.
 
@@ -2721,8 +2722,8 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 | review | 126 KB | 55 KB | 56% |
 | cold_start_review | 63 KB | 27 KB | 56% |
 | audit | 92 KB | 48 KB | 47% |
-| revise | 124 KB | 69 KB | 44% |
-| integrate | 114 KB | 61 KB | 46% |
+| revise | 125 KB | 70 KB | 44% |
+| integrate | 115 KB | 61 KB | 46% |
 | rewrite | 105 KB | 61 KB | 42% |
 | judge | 105 KB | 74 KB | 29% |
 | revision_audit | 42 KB | 20 KB | 53% |

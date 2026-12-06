@@ -66,7 +66,7 @@ role that owns it.
   its `write_quality/repair/LEDGER.json`. It never edits the manuscript for a response writer, the
   source or template for a conformer, or the published venue store. ONE pass only, against the same
   confirmed rows, never re-planned or re-audited by the repairer. Applying the package's
-  content-derived 7-hex token (including replacing a legacy `-a`/`-vN` spelling with it) is bookkeeping,
+  content-derived `0x`+12-hex token (including replacing a legacy `-a`/`-vN` spelling with it) is bookkeeping,
   not a repair: the applied-change audit pairs
   the pre- and post-repair paths by the token-less document identity, so a consistent re-tokenize
   does not read as an unconfirmed delete+add, while a duplicate the repair introduces, a non-token

@@ -453,6 +453,15 @@ def _style_id_is_heading(style) -> bool:
 #   sidecar string and degenerate intervals in a shipped source table all
 #   survived every layer in real runs -- and the discovery round's own probes
 #   had read the very table and reported "no anomalies".
+# 3.11.9 (unreleased) -- the manuscript revision token is `0x` + the first 12 lowercase hex
+# digits of the existing normalized package SHA-256 digest, 14 characters in
+# all. Leading zeros are preserved and an all-digit prefix is accepted (it is
+# not a document identity). Only a trailing `-0x[0-9a-f]{12}` on a filename
+# stem is recognised; the old seven-character hex grammar -- parsing,
+# generation, validation and compatibility fallbacks -- is removed, so an old
+# seven-character ending is ordinary filename text. The bundled
+# `paper-revise/scripts/revision_token.py`, the document matchers, the rename
+# pass, the reference repointing and `--verify` use the same format.
 VERSION = "3.11.8"
 STATE_VERSION = 3
 # The driver executes these siblings; a root freezes all of them. Recording only

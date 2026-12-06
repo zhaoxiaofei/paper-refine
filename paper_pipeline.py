@@ -323,20 +323,21 @@ RULES CARRIED INTO EVERY PROMPT (AND WHERE THEY COME FROM)
       sibling <root>/final-clean-version.readme.md.
     * ONE CONTENT-HASH VERSION TOKEN PER PACKAGE (replaces the old letter/digit
       increments): every producing stage names all of its editable documents
-      with the SAME 7-character token, the first 7-character SHA-256 block
-      over the package's sorted payload-content digests that carries at least
-      one a-f -- an all-decimal 7-digit block is a document identity, never a
-      token (the tool is shipped as
+      with the SAME 14-character token -- `0x` followed by the first 12
+      lowercase hex digits of SHA-256 over the package's sorted
+      payload-content digests. Leading zeros are preserved and an all-digit
+      prefix is a valid token (the tool is shipped as
       `paper-skills/paper-revise/scripts/revision_token.py`; reports, auxiliaries and `work/`
       are excluded, file NAMES do not enter the hash, and version-token
       references inside contents are normalized before hashing, so applying the
       token never changes it -- `--verify` proves that). The orchestrator
-      recognises 7-hex tokens when matching documents (legacy letter/digit
-      names keep working), records each producing run's token, warns when a
-      filename token contradicts the content, and reports the final winner's
-      token. The judge views remain ANONYMIZED (placeholder names): a content
-      hash identifies a package but does not hide a document's real basename,
-      which is where author/project identity lives.
+      recognises only a trailing `-0x[0-9a-f]{12}` when matching documents
+      (legacy letter/digit names keep working; an old seven-character hex
+      ending is ordinary filename text), records each producing run's token,
+      warns when a filename token contradicts the content, and reports the
+      final winner's token. The judge views remain ANONYMIZED (placeholder
+      names): a content hash identifies a package but does not hide a
+      document's real basename, which is where author/project identity lives.
     * EVERY ARM IS AN ORDINARY CANDIDATE: rewrites (alternative organizations
       of the base's content, created before the review, never revisions of the
       frozen finding list), reviewed-and-revised candidates and integrated

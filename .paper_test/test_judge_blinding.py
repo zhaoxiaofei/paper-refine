@@ -405,7 +405,8 @@ def test_derived_output_rule():
     check("a PDF beside its .docx is excluded",
           nb._is_view_excluded_file("manuscript.pdf", ["manuscript.docx", "manuscript.pdf"]))
     check("a PDF beside its .tex is excluded (version tokens ignored)",
-          nb._is_view_excluded_file("supp-4f3a9c1.pdf", ["supp-b.tex", "supp-4f3a9c1.pdf"]))
+          nb._is_view_excluded_file("supp-0x4f3a9c1dead0.pdf",
+                                     ["supp-0x4f3a9c1dead0.tex", "supp-0x4f3a9c1dead0.pdf"]))
     check("a figure PDF with no editable source stays",
           not nb._is_view_excluded_file("Fig1.pdf", ["Fig1.png", "data.tsv"]))
     check("a .txt beside a figure PDF is not a source/derived pair",

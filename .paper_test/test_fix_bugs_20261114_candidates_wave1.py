@@ -340,7 +340,7 @@ def test_revision_token_unreadable_dir() -> None:
           any("unreadable director" in n for n in info.get("notes") or []),
           f"{info.get('notes')} stdout={out.stdout[:300]}")
     check("F18 the readable payload is still hashed",
-          len(info.get("token") or "") == 7, str(info.get("token")))
+          len(info.get("token") or "") == 14, str(info.get("token")))
 
 
 # ---------------------------------------------------------------- F20

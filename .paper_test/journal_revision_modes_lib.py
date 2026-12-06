@@ -617,9 +617,9 @@ def test_j5_narrative():
     # A version-token rename is the same document, not add + delete.
     (sb / "revised" / "other.txt").unlink()
     (sb / "revised" / "submit-manuscript.txt").unlink()
-    (sb / "revised" / "submit-manuscript-9b2c7e4.txt").write_text("revised text\n", encoding="utf-8")
+    (sb / "revised" / "submit-manuscript-0x9b2c7e4abcde.txt").write_text("revised text\n", encoding="utf-8")
     (sb / "revised" / "revision_report.json").write_text(
-        json.dumps([{"id": "C1", "files": ["submit-manuscript-9b2c7e4.txt"]}]), encoding="utf-8")
+        json.dumps([{"id": "C1", "files": ["submit-manuscript-0x9b2c7e4abcde.txt"]}]), encoding="utf-8")
     errs = nb.scoped_scope_problems(None, sb, sb / "revised")
     check("J5 a version-token rename is not add+delete and passes when named",
           not errs, str(errs))

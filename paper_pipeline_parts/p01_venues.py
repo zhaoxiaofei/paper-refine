@@ -1844,15 +1844,17 @@ def _name_is_article_type_manuscript(name, type_names=()) -> bool:
             rest = norm[len(t) + 1:]
             if re.fullmatch(r"(?:v|rev|version|revision|draft)? ?\d{1,3}", rest):
                 return True
-            # The pipeline's own revision token (7 hex), a `.final`/`_final`
-            # spelling and a combined form are version suffixes too; without
-            # this, a renamed article-type manuscript fell through to the
-            # `letter` -> cover branch (F64).
+            # The pipeline's own revision token (0x + 12 hex), a
+            # `.final`/`_final` spelling and a combined form are version
+            # suffixes too; without this, a renamed article-type manuscript
+            # fell through to the `letter` -> cover branch (F64). An old
+            # seven-character hex ending is ordinary filename text and is no
+            # longer accepted as a version suffix here.
             if re.fullmatch(r"(?:final|draft|revised|revision)", rest):
                 return True
-            if re.fullmatch(r"[0-9a-f]{7}", rest.replace(" ", "")):
+            if re.fullmatch(r"0x[0-9a-f]{12}", rest.replace(" ", "")):
                 return True
-            if re.fullmatch(r"(?:final|draft|revised) ?[0-9a-f]{7}", rest):
+            if re.fullmatch(r"(?:final|draft|revised) ?0x[0-9a-f]{12}", rest):
                 return True
     return False
 
