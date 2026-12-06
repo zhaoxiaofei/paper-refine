@@ -989,7 +989,14 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
                 problems.append("image_dpi.min_dpi must be a number")
                 min_dpi = 0
             else:
-                min_dpi = float(_dpi)
+                try:
+                    min_dpi = float(_dpi)
+                except (OverflowError, ValueError, TypeError):
+                    # A JSON integer need not be finite/representable: a
+                    # 400-digit number is a VALID JSON number but `float()`
+                    # raises OverflowError. Report it as a profile problem
+                    # instead of aborting the whole listing/load (F04).
+                    min_dpi = 0
             if not math.isfinite(min_dpi) or min_dpi <= 0:
                 problems.append("image_dpi.min_dpi must be a finite number > 0 when the "
                                 "block is present")
@@ -1013,7 +1020,10 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
                 problems.append("figure_text.min_pt must be a number")
                 min_pt = 0
             else:
-                min_pt = float(_pt)
+                try:
+                    min_pt = float(_pt)
+                except (OverflowError, ValueError, TypeError):
+                    min_pt = 0
             if not math.isfinite(min_pt) or min_pt <= 0:
                 problems.append("figure_text.min_pt must be a finite number > 0 when the "
                                 "block is present")

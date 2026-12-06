@@ -526,7 +526,21 @@ _POLICY_EXTRA_KEYS = {
 
 
 def _policy_is_number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    """A finite real number.
+
+    JSON carries unbounded integers: a 400-digit value types as a number but
+    `float()` raises OverflowError, so validation must reject it instead of
+    passing it to `load_policy`, which then aborted the documented `--policy`
+    path with a traceback (F06). NaN/Infinity are not valid JSON but a
+    hand-written Python-side policy can carry them; they are not numbers a
+    formatting rule can use.
+    """
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, ValueError, TypeError):
+        return False
 
 
 def _policy_type_ok(value, expected: str) -> bool:
@@ -654,12 +668,18 @@ def load_policy(path) -> dict:
         _dpi = (_dpi_block.get("min_dpi")
                 if isinstance(_dpi_block, dict) else None)
         if _dpi:
-            pol["min_image_dpi"] = float(_dpi)
+            try:
+                pol["min_image_dpi"] = float(_dpi)
+            except (OverflowError, ValueError, TypeError):
+                pol.pop("min_image_dpi", None)
     if "min_figure_text_pt" not in configured or pol.get("min_figure_text_pt") is None:
         _ft_block = pol.get("figure_text")
         _pt = (_ft_block.get("min_pt") if isinstance(_ft_block, dict) else None)
         if _pt:
-            pol["min_figure_text_pt"] = float(_pt)
+            try:
+                pol["min_figure_text_pt"] = float(_pt)
+            except (OverflowError, ValueError, TypeError):
+                pol.pop("min_figure_text_pt", None)
     return pol
 
 
@@ -1648,12 +1668,19 @@ def _field_result_spans(xml: str) -> list:
     # element's own content, not a fldChar separate region. The spelling fixer
     # rewrote those results because this walk only knew complex fields.
     simple_stack = []
-    for m in re.finditer(r"<w:fldSimple\b[^>]*>|</w:fldSimple\s*>", scan):
-        tag = m.group(0)
-        if tag.startswith("</"):
+    # Use the same QUOTE-AWARE child-tag tokenizer as `field_ranges()`. A
+    # `<w:fldSimple\b[^>]*>` regex stops at a `>` inside a quoted `w:instr`
+    # value, so a nested/self-closing field stole the outer close and the outer
+    # field result was left unprotected -- the fixer then edited live field text
+    # (F44).
+    for m in _CHILD_TAG_RE.finditer(scan):
+        closing, name, rest = m.group(1), m.group(2), m.group(3)
+        if name != "w:fldSimple":
+            continue
+        if closing:
             if simple_stack:
                 out.append((simple_stack.pop(), m.start()))
-        elif not tag.rstrip().endswith("/>"):
+        elif not (rest or "").rstrip().endswith("/"):
             simple_stack.append(m.end())
     return out
 

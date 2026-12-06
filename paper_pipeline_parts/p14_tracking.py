@@ -110,9 +110,19 @@ def stored_tracking_entries(out_root: Path) -> dict:
     stored = read_json(out_root / TRACKING_MANIFEST) or {}
     if not isinstance(stored, dict):
         stored = {}
-    return {(str(v.get("round")), str(v.get("version"))): v
-            for v in stored.get("versions") or []
-            if isinstance(v, dict)}
+    out = {}
+    for v in stored.get("versions") or []:
+        if not isinstance(v, dict):
+            continue
+        entry = dict(v)
+        # A scalar `skipped`/`comparisons` is a damaged member, not a list: the
+        # writer's `setdefault("skipped", [])` then returned the scalar and the
+        # first `row not in skipped`/`.append` raised (F13).
+        for key in ("comparisons", "skipped"):
+            if not isinstance(entry.get(key), list):
+                entry[key] = []
+        out[(str(entry.get("round")), str(entry.get("version")))] = entry
+    return out
 
 
 def merge_tracking_entries(ctx: Ctx, entries: list, *, tool: str = "auto",
@@ -730,7 +740,10 @@ def run_difference_tracking(ctx: Ctx, rounds=None, versions=None, tool: str = "a
             row = {
                 "source": "this invocation",
                 "reason": "the version's sources were not found; the earlier rows were kept"}
-            skipped = old.setdefault("skipped", [])
+            skipped = old.get("skipped")
+            if not isinstance(skipped, list):
+                skipped = []
+            old["skipped"] = skipped
             # Re-running after a prune must not append the IDENTICAL skip row
             # again: the manifest grew without bound (F085).
             if row not in skipped:

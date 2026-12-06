@@ -273,13 +273,16 @@ paper-skills/
 │   ├── references/discovery.md      # D0–D5 discovery round
 │   └── scripts/                     # convert_corpus, extract_{acronyms,
 │                                    #   citations,numbers,occurrences},
-│                                    #   count_words,
+│                                    #   count_words, evidence_names,
+│                                    #   manuscript_words,
 │                                    #   enumerate_conventions
 ├── paper-revise/
 │   ├── SKILL.md                     # R0–V pipeline, hard rules
 │   ├── references/ledger.md         # A1–A9 artifact specs
 │   ├── references/edit_rules.md     # E1–E13, P1, C
 │   └── scripts/revision_token.py    # the 7-char content-hash version token
+├── tests/                           # validate_skill.py, probe_regressions.py,
+│                                    #   probe_hardcases.py
 └── prompts/                         # standalone prompt fallbacks
     ├── identify_issues.prompt.md
     └── adress_issues.prompt.md

@@ -788,7 +788,11 @@ def internal_artifact_rows(root: Path, limit: int = 40) -> list:
     root = Path(root)
     if not root.is_dir():
         return rows
-    for p in sorted(root.rglob("*")):
+    # `rglob` silently skips an unreadable subdirectory, so a package that hides
+    # internal material there looked CLEAN. The shared walker records the gap;
+    # turn it into a named coverage row instead of a partial clean result (F19).
+    _gaps: list = []
+    for p in _iter_tree_files(root, gaps=_gaps):
         if not p.is_file() or p.is_symlink():
             continue
         rel = p.relative_to(root).as_posix()
@@ -856,4 +860,13 @@ def internal_artifact_rows(root: Path, limit: int = 40) -> list:
                     "fix": "manual"})
                 if len(rows) >= limit:
                     return rows
+    for _gap in sorted(set(_gaps)):
+        if len(rows) >= limit:
+            break
+        rows.append({
+            "rule": "PKG-1", "severity": "low", "fix": "none",
+            "file": str(_gap), "line": 0, "gap": True, "advisory": True,
+            "detail": (f"{_gap}: the directory could not be listed, so the files it "
+                       f"hides were NOT scanned for internal working material; inspect "
+                       f"it by hand")})
     return rows

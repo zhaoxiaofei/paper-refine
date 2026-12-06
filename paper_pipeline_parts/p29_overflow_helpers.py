@@ -5,6 +5,8 @@
 # repository's 10,000-line limit; behaviour is unchanged.
 from __future__ import annotations
 
+import zlib
+
 
 _TEMPLATE_PLACEHOLDER_RE = re.compile(
     r"(?i)(?:^|\b)(?:insert|enter|type|replace|add|provide)\b[^.!?]{0,80}\b"
@@ -703,6 +705,22 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
     return "\n".join(L)
 
 
+def list_regular_names(path, on_gap=None, label: str = "") -> set:
+    """Basenames of the regular FILES directly under `path`.
+
+    An unreadable directory is a COVERAGE GAP, not an empty directory: when
+    `on_gap` is given it receives the named reason and the caller gets an empty
+    set instead of a PermissionError escaping the check (F25).
+    """
+    try:
+        return {p.name for p in Path(path).iterdir() if p.is_file()}
+    except OSError as e:
+        if on_gap is not None:
+            on_gap(f"{label or path}: the directory could not be listed "
+                   f"({type(e).__name__}: {e}); its files were NOT inspected")
+        return set()
+
+
 def _ooxml_word_readability(data: bytes) -> str:
     """The reason a `.docx`/`.docm` payload is not a readable Word package.
 
@@ -724,7 +742,9 @@ def _ooxml_word_readability(data: bytes) -> str:
             except ET.ParseError as e:
                 return f"word/document.xml is not parseable: {e}"
     except (zipfile.BadZipFile, OSError, KeyError, RuntimeError,
-            NotImplementedError) as e:
+            NotImplementedError, zlib.error, EOFError) as e:
+        # A corrupt DEFLATE stream raises zlib.error from ZipFile.read(), not
+        # BadZipFile; `docx_is_readable` already treats it as unreadable (F21).
         return f"not a readable OOXML zip ({e})"
     return ""
 
@@ -797,7 +817,7 @@ def corpus_text_documents(sources: list, raw_text: bool = False,
                     continue
                 xml = _decode_text_source(raw, "replace")
             except (zipfile.BadZipFile, KeyError, OSError, RuntimeError,
-                    NotImplementedError) as e:
+                    NotImplementedError, zlib.error, EOFError) as e:
                 if problems is not None:
                     problems.append({"document": prefix + rel,
                                      "error": f"{type(e).__name__}: {e}"})

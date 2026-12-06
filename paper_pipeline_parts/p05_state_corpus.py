@@ -9414,22 +9414,25 @@ def scientific_cell_value(text: str):
     bare_base = False
     exp = re.match(r"\s*(?:\\times|×)\s*10\s*\^?\s*\{?\s*([+-]?\d+)\s*\}?",
                    _normalize_math_minus(s[m.end():]))
-    if exp:
-        exponent = int(exp.group(1))
-    elif tail.strip() == "10":
-        # `10^{-4}`: the exponent attaches to the base without `\times`, so
-        # the cell is 10**-4, not 10*10**-4 (F010).
-        bare = re.match(r"\s*\^\s*\{?\s*([+-]?\d+)\s*\}?",
-                        _normalize_math_minus(s[m.end():]))
-        if bare:
-            exponent = int(bare.group(1))
-            bare_base = True
-    if exponent is not None:
-        try:
+    try:
+        if exp:
+            exponent = int(exp.group(1))
+        elif tail.strip() == "10":
+            # `10^{-4}`: the exponent attaches to the base without `\times`, so
+            # the cell is 10**-4, not 10*10**-4 (F010).
+            bare = re.match(r"\s*\^\s*\{?\s*([+-]?\d+)\s*\}?",
+                            _normalize_math_minus(s[m.end():]))
+            if bare:
+                exponent = int(bare.group(1))
+                bare_base = True
+        if exponent is not None:
             value = (10.0 ** exponent) if bare_base else value * (10.0 ** exponent)
-        except OverflowError:
-            # A hostile/typo'd exponent must fail the ROW, not the whole scan.
-            return None
+    except (OverflowError, ValueError):
+        # A hostile/typo'd exponent must fail the ROW, not the whole scan. The
+        # `int()` conversion itself is inside this guard: Python 3.11+ refuses
+        # an integer STRING over 4300 digits with ValueError, and the old
+        # conversion sat outside the try so one cell aborted every scan (F07).
+        return None
     return value
 
 

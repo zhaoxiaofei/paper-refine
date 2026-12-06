@@ -5827,7 +5827,9 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
             "leave the live fields for the author.")
     if src is None:
         return _skip("neither the published winner nor the pin is present on disk")
-    if tmp.exists():
+    # A DANGLING symlink is not `exists()`; the copy helper then refused the
+    # symlinked destination and `publish_final_clean` aborted `decide` (F08).
+    if tmp.is_symlink() or tmp.exists():
         rmtree_force(tmp)
     copy_into(src, tmp, exclude_top=CORPUS_EXCLUDE_TOP, skip_aux=True,
               strip_bookkeeping=True, root=ctx.root)
@@ -7107,7 +7109,10 @@ def collect_residuals(ctx: Ctx) -> dict:
         if rec.get("status") != "done":
             continue
         kind, rid = rec.get("kind"), rec.get("id")
-        res = rec.get("residual") or {}
+        # `Ctx.load` does not validate run members: a truthy scalar here is a
+        # damaged record, not an AttributeError out of `decide` (F09).
+        _res = rec.get("residual")
+        res = _res if isinstance(_res, dict) else {}
         if kind in ("revise", "integrate", "rewrite", "revision_repair"):
             _atc = author_to_complete_mode_of(ctx)
             if res.get("handoff_marker_scan_error"):
@@ -7145,7 +7150,8 @@ def collect_residuals(ctx: Ctx) -> dict:
             add(f"{rid}: {res['unsourced_numbers_in_abstract_legends']} number(s) in the "
                 f"abstract/legends are not proved by any shipped data table", gate=False)
         if kind == "integrate":
-            led = rec.get("diff_ledger") or {}
+            _led = rec.get("diff_ledger")
+            led = _led if isinstance(_led, dict) else {}
             for undo in (led.get("undoes") or [])[:4]:
                 add(f"{rid}: an integration ledger row would UNDO a resolved finding ({undo})",
                     gate=True)
@@ -7175,7 +7181,8 @@ def collect_residuals(ctx: Ctx) -> dict:
             for prob in (rec.get("discovery_contract") or []):
                 add(f"{rid}: discovery round: {str(prob)[:160]}", gate=True)
         if kind == "cold_start_review":
-            pr = rec.get("cold_start_review") or {}
+            _pr = rec.get("cold_start_review")
+            pr = _pr if isinstance(_pr, dict) else {}
             if pr.get("mismatches"):
                 add(f"{rid}: {len(pr['mismatches'])} probe verifier(s) whose re-run did not "
                     f"reproduce the declared value "
@@ -8677,8 +8684,12 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         # today's mode re-aggregated a past round under it (F035).
         _recorded_rule = rrec.get("anti_regression_rule") or next(
             (s.get("anti_regression_rule") for s in (rrec.get("stats") or {}).values()), None)
+        # A legacy round that predates the record was decided with the
+        # historical default. Passing None made `aggregate_round` read TODAY's
+        # config, so changing `--vs-original-rule` re-ranked a past decision
+        # (the sibling `dedup` is defaulted the same way) (F27).
         agg = aggregate_round(ctx, r, field, dedup=rrec.get("dedup_mode") or "off",
-                              rule=_recorded_rule)
+                              rule=_recorded_rule or VS_ORIGINAL_RULE)
         # Keep every decided round's own raw-score file present and current, even
         # for roots whose round predates it (the same file `run` writes at
         # aggregation time).

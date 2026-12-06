@@ -2584,6 +2584,10 @@ def fix_package(src: Path, out: Path, policy: dict) -> dict:
     # a partial package at the requested path).
     tmp_out = out.with_name(f".{out.name}.tmp-{os.getpid()}-{os.urandom(4).hex()}")
     try:
+        # `--out` may name a path in a directory that does not exist yet: the
+        # report command's atomic writer creates it, but this staging ZIP was
+        # opened first, so FileNotFoundError aborted the fix (F46).
+        out.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(tmp_out, "w", zipfile.ZIP_DEFLATED) as z:
             for name, data in parts_new.items():
                 z.writestr(name, data)

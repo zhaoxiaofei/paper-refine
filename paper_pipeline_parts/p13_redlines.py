@@ -12,7 +12,8 @@ from __future__ import annotations
 #   from-base          the round's own starting document (runs/r<R>_a1/base/)
 #   from-original      the pristine original (non_revised/)
 #   from-setup-source  the directory passed to `setup --source` (when it still
-#                      exists; otherwise non_revised/ and the manifest says so)
+#                      exists; otherwise this comparison is SKIPPED and the
+#                      manifest says so)
 # Pairs are matched like the document-set check (version-token-insensitive name
 # plus content), so "manuscript-o.docx" -> "manuscript-p.docx" is one document.
 # Tool chain: the docx-compare MCP tool (Word's own CompareDocuments engine,
@@ -1614,7 +1615,10 @@ def redline_markup_weight(docx: Path) -> dict:
     """Words the tracked-changes document marks: {"ins": n, "del": n}."""
     try:
         _, base_root = _docx_root(docx)
-    except (OSError, zipfile.BadZipFile, KeyError, ET.ParseError):
+    except (OSError, zipfile.BadZipFile, KeyError, ET.ParseError, ValueError):
+        # `ET.fromstring` raises ValueError (not ParseError) for a document
+        # declaring a multi-byte encoding; `docx_is_readable` already catches
+        # it and this helper promises the same non-throwing contract (F12).
         return {"ins": 0, "del": 0}
 
     def marked_words(root, wrapper: str, text_tag: str) -> int:
@@ -1737,7 +1741,7 @@ def _docx_body_paragraph_texts(path: Path):
         return ([_para_text(p) for p in body.iter(_w("p"))]
                 if body is not None else [])
     except (OSError, zipfile.BadZipFile, KeyError, ET.ParseError,
-            AttributeError, RuntimeError):
+            AttributeError, RuntimeError, ValueError):
         return None
 
 
@@ -2130,6 +2134,28 @@ def _md_code(text) -> str:
     return f"{ticks}{pad}{text}{pad}{ticks}"
 
 
+def _redline_version_rows(manifest) -> list:
+    """The manifest's version rows that are objects.
+
+    The redline manifest is read back from disk and may be hand-edited; a
+    scalar/`null` row used to reach `v.get` and abort the README/report (F11).
+    """
+    rows = manifest.get("versions") if isinstance(manifest, dict) else None
+    return [v for v in rows if isinstance(v, dict)] if isinstance(rows, list) else []
+
+
+def _redline_comparisons(v) -> list:
+    """The comparison rows of one version that are objects (missing -> [])."""
+    rows = v.get("comparisons") if isinstance(v, dict) else None
+    return [c for c in rows if isinstance(c, dict)] if isinstance(rows, list) else []
+
+
+def _redline_skipped(v) -> list:
+    """The skipped rows of one version that are objects (missing -> [])."""
+    rows = v.get("skipped") if isinstance(v, dict) else None
+    return [s for s in rows if isinstance(s, dict)] if isinstance(rows, list) else []
+
+
 def redline_readme(manifest: dict) -> str:
     L = ["# Tracked changes (redlines)", "",
          f"Generated: {manifest['generated']}  |  requested tool: `{manifest['tool']}`", "",
@@ -2157,8 +2183,8 @@ def redline_readme(manifest: dict) -> str:
          "caveat here.", "",
          "| round | version | source | pair | basis | tool | result |",
          "|---|---|---|---|---|---|---|"]
-    for v in manifest["versions"]:
-        for c in v.get("comparisons") or []:
+    for v in _redline_version_rows(manifest):
+        for c in _redline_comparisons(v):
             _result = ("skipped (tool=none)" if c.get("skipped")
                        else ("ok" if c.get("ok") else "FAILED"))
             L.append(f"| {v.get('round')} | {v.get('version')} | {c.get('source')} | "
@@ -2168,8 +2194,9 @@ def redline_readme(manifest: dict) -> str:
     L += ["", "`ok` means the backend exited 0 AND the file it wrote is a readable OOXML package "
               "(a zip whose `word/document.xml` parses) -- a text dump, a truncated zip or a "
               "marker file is reported as FAILED.", ""]
-    warn_rows = [(v.get("round"), v.get("version"), c) for v in manifest["versions"]
-                 for c in v.get("comparisons") or [] if c.get("warning")]
+    warn_rows = [(v.get("round"), v.get("version"), c)
+                 for v in _redline_version_rows(manifest)
+                 for c in _redline_comparisons(v) if c.get("warning")]
     if warn_rows:
         L += ["## Caveats on files that were still written", ""]
         for r, vid, c in warn_rows:
@@ -2179,7 +2206,8 @@ def redline_readme(manifest: dict) -> str:
     if manifest["notes"]:
         L += ["", "## Notes", ""] + [f"- {n}" for n in manifest["notes"]]
     L += ["", "## Skipped", ""]
-    skipped = [(v["round"], v["version"], s) for v in manifest["versions"] for s in v["skipped"]]
+    skipped = [(v.get("round"), v.get("version"), s)
+               for v in _redline_version_rows(manifest) for s in _redline_skipped(v)]
     if not skipped:
         L.append("- (none)")
     for r, vid, s in skipped:
@@ -2219,13 +2247,13 @@ def run_redlines(ctx: Ctx, rounds=None, versions=None, tool: str = "auto",
             else:
                 source_note = (f"the setup --source directory {str(src_setup)!r} no longer "
                                f"matches the setup-time manifest (it changed on disk); "
-                               f"'from-setup-source' used the pristine copy")
+                               f"the 'from-setup-source' comparison was SKIPPED")
         except OSError as e:                                     # noqa: BLE001
             source_note = (f"the setup --source directory {str(src_setup)!r} could not be "
-                           f"re-hashed ({e}); 'from-setup-source' used the pristine copy")
+                           f"re-hashed ({e}); the 'from-setup-source' comparison was SKIPPED")
     else:
         source_note = (f"the setup --source directory {str(src_setup)!r} no longer exists; "
-                       f"'from-setup-source' used the pristine copy")
+                       f"the 'from-setup-source' comparison was SKIPPED")
     manifest = {"generated": utcnow(), "pipeline_root": str(ctx.root), "tool": tool,
                 "redline_cmd": redline_cmd,
                 "sources": {"from-base": "the round's own base (runs/r<R>_a1/base/)",
@@ -2233,13 +2261,13 @@ def run_redlines(ctx: Ctx, rounds=None, versions=None, tool: str = "auto",
                                                "(a{k}r vs a{k})"),
                             "from-original": "the pristine original (non_revised/)",
                             "from-setup-source": (str(src_setup) if source_sources else
-                                                  "MISSING/UNVERIFIED -- used non_revised/ "
-                                                  "instead (see notes)")},
+                                                  "MISSING/UNVERIFIED -- comparison SKIPPED "
+                                                  "(see notes)")},
                 "versions": [], "notes": []}
     if not source_sources:
         manifest["notes"].append(source_note or
                                  f"the setup --source directory {str(src_setup)!r} is unusable; "
-                                 f"'from-setup-source' used the pristine copy")
+                                 f"the 'from-setup-source' comparison was SKIPPED")
     for r in rounds:
         # `all` means every candidate the round REALLY produced: the pool minus
         # the base, plus the integration arms its integrator mask selected (a
@@ -2272,13 +2300,13 @@ def run_redlines(ctx: Ctx, rounds=None, versions=None, tool: str = "auto",
                            ("from-original", [(ctx.pristine, "", ())], None),
                            ("from-setup-source", source_sources or [(ctx.pristine, "", ())],
                             None if source_sources
-                            else "setup source path missing; used non_revised")]
+                            else "setup source path missing; comparison SKIPPED")]
             else:
                 sources = [("from-base", corpus_sources(ctx, r, A1_ID), None),
                            ("from-original", [(ctx.pristine, "", ())], None),
                            ("from-setup-source", source_sources or [(ctx.pristine, "", ())],
                             None if source_sources
-                            else "setup source path missing; used non_revised")]
+                            else "setup source path missing; comparison SKIPPED")]
             for label, base_sources, note in sources:
                 if not any(s.is_dir() for s, _p, _e in base_sources):
                     entry["skipped"].append({"source": label, "reason": "no base corpus"})
@@ -2484,21 +2512,22 @@ def _cmd_redline_locked(ctx: Ctx, args) -> None:
 
     # The manifest ACCUMULATES across invocations, so a `--round 2` run must not
     # report (or exit 4 for) a stored failure from another round (F37).
-    ok_n = sum(1 for v in manifest["versions"] if _selected(v)
-               for c in v["comparisons"] if c["ok"])
-    fail_n = sum(1 for v in manifest["versions"] if _selected(v)
-                 for c in v["comparisons"] if not c["ok"] and not c.get("skipped"))
+    ok_n = sum(1 for v in _redline_version_rows(manifest) if _selected(v)
+               for c in _redline_comparisons(v) if c.get("ok"))
+    fail_n = sum(1 for v in _redline_version_rows(manifest) if _selected(v)
+                 for c in _redline_comparisons(v)
+                 if not c.get("ok") and not c.get("skipped"))
     have_versions = {(v.get("round"), str(v.get("version")))
-                     for v in manifest["versions"]
+                     for v in _redline_version_rows(manifest)
                      if _selected(v)
                      and str(v.get("status") or "") != "not materialized"}
     missing_versions = ([vid for vid in versions
                          if not any(ver == vid for _r, ver in have_versions)]
                         if versions is not None else [])
-    skip_n = sum(1 for v in manifest["versions"] if _selected(v)
-                 for c in v["comparisons"] if c.get("skipped"))
-    warn_n = sum(1 for v in manifest["versions"] if _selected(v)
-                 for c in v["comparisons"] if c.get("warning"))
+    skip_n = sum(1 for v in _redline_version_rows(manifest) if _selected(v)
+                 for c in _redline_comparisons(v) if c.get("skipped"))
+    warn_n = sum(1 for v in _redline_version_rows(manifest) if _selected(v)
+                 for c in _redline_comparisons(v) if c.get("warning"))
     print(f"[redline] {ok_n} tracked-changes docx written, {fail_n} failed"
           + (f", {skip_n} skipped (tool=none)" if skip_n else "")
           + (f", {warn_n} with caveats (see README)" if warn_n else ""))

@@ -333,8 +333,10 @@ def apply_guideline_to_gate_problems(ctx, problems: list) -> list:
 
     Blocker strings are the pipeline's own prose; matching a target against
     their text is the same rule the readiness findings use. `tolerate` and
-    `ignore` both stop the item from gating, but the returned list keeps a
-    one-line marker so a reader of decision.json sees that an override ran.
+    `ignore` both stop the item from gating: the matched item is REMOVED from
+    the returned list and recorded on `state["guideline_gate_overrides"]` (which
+    decision.json reports). The returned list never carries a marker -- any
+    non-empty list is a blocker to `decide_certification`.
     """
     if not isinstance(problems, list):
         return problems
@@ -596,11 +598,21 @@ def legacy_declared_submission_set(root: Path) -> dict:
                 # has no backticks; the prose guard only rejects a prose line
                 # that merely CONTAINS a backticked example.
                 _bare_glob = "`" not in line and bool(globs_in(line))
-                if not seen_glob and not _glob_first and not _bare_glob:
+                # A leading code span makes a pattern row only when the span IS
+                # the line: a prose sentence can BEGIN with a backticked example
+                # ("`fig-*.png` is unrelated") and must still hit the prose
+                # guard below (F20 round 2).
+                _outside = re.sub(r"`[^`]*`", "", line).strip()
+                _pattern_line = (_glob_first or _bare_glob
+                                 or (line.startswith("`") and not _outside))
+                if not _pattern_line:
                     # A prose sentence carrying an inline example glob
                     # ("Unrelated examples: `fig-*.png`") is not a pattern block
                     # of this declaration: stop before absorbing it (F223).
-                    _prose_only = re.sub(r"`[^`]*`", "", line).strip()
+                    # This guard must ALSO run after the first declaration glob:
+                    # an earlier `not seen_glob` gate let the first glob open the
+                    # set and every later prose example widen it (F20).
+                    _prose_only = _outside
                     if _prose_only and not line.endswith(":") \
                             and re.search(r"[A-Za-z]{3,}", _prose_only):
                         break

@@ -38,7 +38,8 @@ def header_lines(*, generated, root, version, config_line, venue_lines, certific
                 _why = ["no blockers were recorded, but the decision is not certified"]
         L.append("")
         L.append(f"**Certification: {_verdict}.** " + "; ".join(str(x) for x in _why))
-        _cv = _cert.get("clean_version") or {}
+        _cv_raw = _cert.get("clean_version")
+        _cv = _cv_raw if isinstance(_cv_raw, dict) else {}
         if _cv.get("published"):
             L.append(f"- `{clean_dirname}/`: published by this decision "
                      f"({_cv.get('status') or _verdict.lower()}); status in "

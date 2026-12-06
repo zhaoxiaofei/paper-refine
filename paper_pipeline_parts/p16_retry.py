@@ -211,7 +211,12 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
     removed_sandboxes = 0
     for rid, _r, sb, size in targets:
         rec = ctx.run(rid)
-        quality = (rec or {}).get("write_quality") or {}
+        # `Ctx.load` does not validate run members: a string/list here is a
+        # malformed record, not a reason to crash AFTER the sandbox has been
+        # removed and before state is saved (F02).
+        quality = (rec or {}).get("write_quality")
+        if not isinstance(quality, dict):
+            quality = {}
         if rec and rec.get("kind") == "revise" and quality.get("status") == "done":
             quality_error = required_writer_problem(ctx, rec)
             if quality_error:
@@ -289,6 +294,8 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
         if rec.get("id") not in pruned_runs:
             continue
         for entry in rec.get("attempts_log") or []:
+            if not isinstance(entry, dict):
+                continue            # malformed member: no archive claim to update
             if entry.get("archived"):
                 entry["archive_pruned"] = True
     ctx.log("pruned", detail=f"{removed_sandboxes} sandbox(es), {freed / 1e9:.2f} GB")

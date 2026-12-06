@@ -538,7 +538,8 @@ def revision_verify_warnings(ctx: Ctx, round_no=None) -> list:
             continue
         if round_no is not None and int(rec.get("round") or 0) != int(round_no):
             continue
-        for w in (rec.get("repair_verify") or {}).get("warnings") or []:
+        _rv = rec.get("repair_verify")
+        for w in ((_rv.get("warnings") if isinstance(_rv, dict) else None) or []):
             out.append(f"{rec.get('id')}: {w}")
     return out
 

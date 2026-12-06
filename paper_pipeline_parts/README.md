@@ -5,7 +5,7 @@
 concatenation at runtime: imports, constants, forward references and
 monkeypatching behave exactly as they did in the single-file source. Every part
 it executes is a real Python file (each carries
-`from __future__ import annotations`) and every file is under 10,000 lines.
+`from __future__ import annotations`) and every file is at most 10,000 lines.
 
 | part | responsibility |
 |---|---|

@@ -54,10 +54,11 @@ In this order, first match wins:
 2. `<script dir>/venue_profiles/<id>.json` — shipped with the pipeline copy
    that is running (`setup` copies this directory into the root, so a
    self-contained root has both);
-3. the built-in fallback inside `paper_pipeline.py` (`nature-biotechnology` and
-   `generic`). The fallback covers those two profiles only: the loader still
-   requires the `paper_pipeline_parts/` bundle beside it, so a single-file copy
-   of the script does NOT run.
+3. the built-in fallback defined in
+   `paper_pipeline_parts/p01_venues.py` (`nature-biotechnology` and `generic`);
+   `paper_pipeline.py` is only the loader. The fallback covers those two
+   profiles only, and the loader still requires the `paper_pipeline_parts/`
+   bundle beside it, so a single-file copy of the script does NOT run.
 
 The **snapshot in `pipeline_config.json` wins over all three** for a root that
 already recorded one: editing a profile file never silently changes the rules

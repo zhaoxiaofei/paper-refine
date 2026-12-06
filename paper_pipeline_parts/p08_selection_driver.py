@@ -2199,7 +2199,7 @@ def _serve_selfcheck(sb: Path, rec: dict, stop: threading.Event) -> None:
 
 def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
                         prompt_name: str = PROMPT_FILE, log_name: str = "_agent.log",
-                        archive_marker: bool = True) -> dict:
+                        archive_marker: bool = True, attempt: int = None) -> dict:
     """Run one agent session in `sb` and return {rc, dur, error, log}.
 
     `prompt_name`/`log_name` let the scoped ARTIFACT-REPAIR session use its own
@@ -2379,7 +2379,8 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
     safe_exc = exc if exc is None else redact_secrets(exc)
     try:
         append_text_no_follow(logf,
-                              f"\n===== attempt {next_attempt_number(rec)} start {started_at} =====\n"
+                              f"\n===== attempt {attempt or next_attempt_number(rec)} "
+                              f"start {started_at} =====\n"
                               f"cmd: {safe_cmd}{truncation}\n"
                               f"max_turns: {max_turns}\n--- stdout ---\n{safe_out}\n"
                               f"--- stderr ---\n{safe_err}\n"
@@ -3382,8 +3383,9 @@ def _package_rel_under_revised(value: str) -> str:
 
 
 _REPAIR_VERSION_TOKEN_RE = re.compile(
-    r"(?:[-_][0-9a-fA-F]{7}|[-_][vV]\d+|[-_][a-z])$")
-_REPAIR_HEX_TOKEN_RE = re.compile(r"[-_][0-9a-fA-F]{7}(?=\.|$)")
+    r"(?:[-_](?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}|[-_][vV]\d+|[-_][a-z])$")
+_REPAIR_HEX_TOKEN_RE = re.compile(
+    r"[-_](?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}(?=\.|$)")
 # The token naming rule is about manuscript DOCUMENTS, not data files. A CSV
 # row id or a hash-suffixed measurement table may legitimately carry a 7-hex
 # token too; folding those names would invent a document-identity collision.

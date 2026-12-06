@@ -207,9 +207,13 @@ def redact_secrets(text: str) -> str:
     # URL userinfo / credential query parameters, in case a transcript carries
     # one. The scheme is matched case-insensitively: an upper-case `HTTPS://`
     # used to keep its userinfo (F059).
-    text = re.sub(r"(?i)(https?://)[^/\s:@]+:[^/\s@]+@", r"\1[REDACTED]@", text)
+    # `/+` (not the literal `//`) also covers a malformed triple-slash
+    # authority (`https:///user:pw@host`), which used to pass through verbatim;
+    # `#` is the same parameter separator as `?`/`&` for a credential carried in
+    # a URL fragment (F01).
+    text = re.sub(r"(?i)(https?:/+)[^/\s:@]+:[^/\s@]+@", r"\1[REDACTED]@", text)
     text = re.sub(
-        r"(?i)([?&](?:api[_-]?key|apikey|key|token|access[_-]?token|auth|"
+        r"(?i)([?&#](?:api[_-]?key|apikey|key|token|access[_-]?token|auth|"
         r"authorization|password|secret|sig|signature|x-(?:amz|goog)-[a-z-]+)=)"
         r"[^&\s'\"]+",
         r"\1[REDACTED]", text)
@@ -358,7 +362,10 @@ def start_run_log(cmd: str, root, argv=None) -> Path:
         header = (f"# paper_pipeline {cmd} -- {utcnow()}\n"
                   f"# root: {Path(root).resolve()}\n"
                   f"# argv: {' '.join(redact_argv(argv))}\n")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        # A root filename decoded to surrogates (undecodable bytes on disk)
+        # cannot be encoded as strict UTF-8; the log header must not lose the
+        # command over it (F29).
+        with os.fdopen(fd, "w", encoding="utf-8", errors="backslashreplace") as f:
             f.write(header)
         return path
     except OSError:
@@ -3625,8 +3632,8 @@ def format_policy_of(ctx: Ctx) -> dict:
         if _dpi:
             try:
                 policy["min_image_dpi"] = float(_dpi)
-            except (TypeError, ValueError):
-                pass            # a non-numeric min_dpi states no rule
+            except (TypeError, ValueError, OverflowError):
+                pass            # a non-numeric/overflowing min_dpi states no rule
     if "empty_paragraph_slots" not in configured:
         policy["empty_paragraph_slots"] = _venue_empty_paragraph_slots(ctx)
     if "cover_letter" not in configured:
@@ -4254,7 +4261,7 @@ def scan_format_in_sources(sources: list, policy=None) -> dict:
         if images:
             try:
                 width = float(policy.get("figure_print_width_in") or 6.5)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 width = 6.5
                 rows.append({
                     "rule": "FMT-IM4", "severity": "low",
@@ -4327,7 +4334,7 @@ def scan_format_in_sources(sources: list, policy=None) -> dict:
                         or (_figure_text.get("min_pt") if isinstance(_figure_text, dict)
                             else None)
                         or 0)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     min_text_pt = 0.0
                     rows.append({
                         "rule": "FMT-IM6", "severity": "low",

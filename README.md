@@ -345,7 +345,7 @@ can ship.
 | `set-champion-select judge\|revise\|integrate` | how a future round's champion is chosen: the panel (default), or the no-judge auto-promotion of the revised / integrated revised submission (PROVISIONAL; see the champion-selection section) |
 | `set-tiebreak-defect-floor N` / `set-dedup-mode off\|location` | calibration of the selection key |
 | `set-submit-code off\|on` | records the LEGACY preference; it does not change the filename-prefix submission. `code/` is revision content the stages revise and the judges evaluate, but it never ships (`journal_submission/` strips it like `raw-data/`) and the response letter may not cite it |
-| `retry --run ID` / `retry --runs SELECTION` / `prune --keep-latest N` | reset one session, or the same subset `run --only` would drive / reclaim disk from old sandboxes |
+| `retry --run ID` / `retry --runs SELECTION` / `prune --keep-latest N --yes` | reset one session, or the same subset `run --only` would drive / reclaim disk from old sandboxes (`prune` is a dry run without `--yes`) |
 | `redline --root ROOT` / `track --root ROOT` | (re)write the tracked-changes `.docx` tree / the difference-tracking copies (`*.tracking-*`) plus the persistent PDF renders |
 | `--zotero off\|read\|edit\|apply` (`setup`; default `edit`) | the Zotero policy every stage prompt repeats: the stage tries the `zot` CLI first, then the Zotero MCP service, and the Zotero skill only as the fallback when both are unavailable; `off` = the run policy forbids all Zotero tooling and every stage prompt says so; the pipeline does NOT uninstall the operator's MCP registration or skill, so a machine that must be incapable of Zotero access should install with `install_dependencies.sh --no-zotero-mcp --no-external`, `read` = resolve citations read-only, `edit` = the revised copy may add/edit/delete citation fields (the library stays read-only), `apply` = as `edit` plus the one allowed library write through the `zot` CLI. Whichever mode is set, the code-side field-continuity gate fails a stage that drops, unlinks or malforms a live field |
 | `--vs-original-rule {median,sign}` (`setup`) | the anti-regression gate's rule: `median` (default) compares a pair's median directed score; `sign` instead requires the exact one-sided sign test over the pair's directed scores to be significant. The pair carries `2*judges` scores, so the sign rule needs at least 3 judges: at 2 judges the smallest attainable one-sided p (4/4 losses) is 0.0625, and `setup` refuses that combination rather than shipping a gate that can never reject |
@@ -2239,8 +2239,11 @@ sentence-local rule missed. These rules now enumerate them; the tests are in
   Reporting Summary are PDFs; the scan previously opened only DOCX/text).
 * **`sync-code --root <root>`** copies the maintained module bundle
   (`paper_pipeline.py`, `paper_docx_format.py`, `paper_redlines_adapter.py`,
-  `paper_qwen_agent.py`, `paper_dots_agent.py`, `paper_model_agent.py`) into a
-  root and records their digests. A
+  `paper_qwen_agent.py`, `paper_dots_agent.py`, `paper_model_agent.py`,
+  `paper_dsh_runtime.py`, `paper_agent_runtime_patch.py`, `docx2pdf.sh`,
+  `docxcompare.sh`, plus the ordered `paper_pipeline_parts/` and
+  `paper_docx_format_parts/` trees and the `agent-common/` runtime assets) into
+  a root and records their digests. A
   post-manifest root whose maintained modules have changed refuses a
   state-changing command until it is synced or recreated; `status` prints the
   same warning. `setup` records the module manifest, so a new driver with an
@@ -3927,7 +3930,7 @@ its four integration runs never started.
 | path | purpose |
 |---|---|
 | `paper_pipeline.py` | thin loader for the orchestrator; it executes the ordered `paper_pipeline_parts/` in its own globals (setup / run / run-decide / decide / retry / status / selfcheck / prune / redline / track) |
-| `paper_pipeline_parts/` | the orchestrator's implementation, split by domain (prelude, venues, journal modes, prompts, utilities, state/corpus, postchecks, stage quality, selection/driver, setup, reports, audits, conflicts/decide, redlines, tracking, PDF, retry, CLI) — every file is under 10,000 lines |
+| `paper_pipeline_parts/` | the orchestrator's implementation, split by domain (prelude, venues, journal modes, prompts, utilities, state/corpus, postchecks, stage quality, selection/driver, setup, reports, audits, conflicts/decide, redlines, tracking, PDF, retry, CLI) — every file is at most 10,000 lines |
 | `agent-common/` | the required runtime submodule (`agent_common/model_runtime.py`, `llm_retry.py`, `llm_policy.json`, `model_catalog.json`, `dsh_events.py`); initialize it with `git submodule update --init --recursive` — the loader refuses to start without it |
 | `pairwise_scores.py` | builds a per-round directed score workbook from `reports/round*_raw_scores.csv`; uses each judge's `own` frame and never invents the opposite direction from the derived `received` row |
 | `paper_docx_format.py` | thin loader for the OOXML style/formatting scanner, fixer and blank-page checker |
@@ -4008,7 +4011,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 343 suites (a few
+any failure. They are independent, so run them in parallel — 344 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

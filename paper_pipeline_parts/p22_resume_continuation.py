@@ -151,7 +151,9 @@ def resume_unfinished_reason(ctx: Ctx, rec: dict) -> str:
     # the session is not unfinished, so it is not a continuation candidate.
     if str(rec.get("last_failure_kind") or "") in NOT_AN_UNFINISHED_SESSION:
         return ""
-    errors = [str(e) for e in ((rec.get("postcheck") or {}).get("errors") or [])]
+    _postcheck = rec.get("postcheck")
+    errors = [str(e) for e in ((_postcheck.get("errors") if isinstance(_postcheck, dict)
+                                else None) or [])]
     if not errors:
         if rec.get("last_error"):
             return ("the agent process failed before the attempt could be judged: "

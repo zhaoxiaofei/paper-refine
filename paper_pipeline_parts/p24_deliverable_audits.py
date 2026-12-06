@@ -718,7 +718,9 @@ def concern_audit_artifact_problems(audit, concern_ids, sb: Path) -> list:
         if not _defect_basis_ok(row.get("evidence")):
             errs.append(f"concern {cid}: `evidence` is empty or a rubber stamp; name a "
                         f"location, verbatim quote or re-runnable check")
-        defects = [d for d in (row.get("defects") or []) if isinstance(d, dict)]
+        _raw_defects = row.get("defects")
+        defects = [d for d in (_raw_defects if isinstance(_raw_defects, list) else [])
+                   if isinstance(d, dict)]
         _types = {str(d.get("type") or "").strip() for d in defects}
         if verdict == "dropped":
             _bad = _types - {"not-human", "not-a-demand"}
@@ -774,12 +776,14 @@ def postcheck_concern_audit(ctx: Ctx, rec: dict):
                 if not isinstance(_r, dict):
                     continue
                 _cid = str(_r.get("id") or "")
-                _verdict = str(_r.get("verdict"))
+                _verdict = str(_r.get("verdict") or "").strip()
                 if _verdict not in ("confirmed", "defective", "dropped"):
                     continue
                 _row = _by_id.get(_cid) or {}
+                _raw_defects = _r.get("defects")
                 _types = {str(d.get("type") or "").strip()
-                          for d in (_r.get("defects") or []) if isinstance(d, dict)}
+                          for d in (_raw_defects if isinstance(_raw_defects, list) else [])
+                          if isinstance(d, dict)}
                 _author_bad = (not str(_row.get("author") or "").strip()
                                or _cid in _unverified)
                 if _verdict == "confirmed" and _author_bad:
@@ -804,9 +808,12 @@ def postcheck_concern_audit(ctx: Ctx, rec: dict):
             rows = [r for r in (audit.get("rows") or []) if isinstance(r, dict)]
             rec["concern_audit"] = {
                 "rows": len(rows),
-                "confirmed": sum(1 for r in rows if str(r.get("verdict")) == "confirmed"),
-                "defective": sum(1 for r in rows if str(r.get("verdict")) == "defective"),
-                "dropped": sum(1 for r in rows if str(r.get("verdict")) == "dropped"),
+                "confirmed": sum(1 for r in rows
+                                 if str(r.get("verdict") or "").strip() == "confirmed"),
+                "defective": sum(1 for r in rows
+                                 if str(r.get("verdict") or "").strip() == "defective"),
+                "dropped": sum(1 for r in rows
+                               if str(r.get("verdict") or "").strip() == "dropped"),
             }
             if rec["concern_audit"]["dropped"]:
                 warns.append(f"the concern audit dropped {rec['concern_audit']['dropped']} "
@@ -981,7 +988,8 @@ def _repair_counts_problems(doc, rows, rel: str, keys) -> list:
         if _k in ("input", "kept"):
             continue
         if _k == "rejected":
-            want[_k] = sum(1 for r in rows if str(r.get("verdict") or "") == "rejected")
+            want[_k] = sum(1 for r in rows
+                           if str(r.get("verdict") or "").strip() == "rejected")
         else:
             want[_k] = sum(1 for r in rows if str(r.get("action") or "") == _k)
     for _k in keys:
@@ -1057,7 +1065,10 @@ def concern_repair_ledger_problems(sb: Path, audit, original_rows, repaired_rows
                 and new.get(cid) != orig.get(cid):
             errs.append(f"repair row {cid!r}: a no-change/kept row must be byte-identical to "
                         f"the generated concern")
-        av = str((audit_rows.get(cid) or {}).get("verdict") or "")
+        # The audit VALIDATOR accepts a padded verdict (it strips), so the
+        # repair's comparison must strip both sides too or no repair row can
+        # ever match `"defective "` (F24).
+        av = str((audit_rows.get(cid) or {}).get("verdict") or "").strip()
         _recorded_av = str(row.get("audit_verdict") or "").strip()
         if cid in audit_rows and _recorded_av != av:
             # The repair's record of what the audit said must be true (F048).
@@ -1243,8 +1254,9 @@ def postcheck_concern_repair(ctx: Ctx, rec: dict):
                                 revive=False, lenient=True) or {}
         repair_rows = _rows_by_id(repair_doc.get("rows") if isinstance(repair_doc, dict) else [])
         dropped_ids = {cid for cid, a in audit_rows.items()
-                       if str(a.get("verdict")) == "dropped"
-                       and str((repair_rows.get(cid) or {}).get("verdict")) == "confirmed"}
+                       if str(a.get("verdict") or "").strip() == "dropped"
+                       and str((repair_rows.get(cid) or {}).get("verdict")
+                               or "").strip() == "confirmed"}
         if dropped_ids:
             _findings_doc = read_json(sb / FINDINGS_REL, revive=False, lenient=True) or {}
             if not isinstance(_findings_doc, dict):
@@ -1531,7 +1543,9 @@ def postcheck_response_draft(ctx: Ctx, rec: dict):
     if not isinstance(data, dict):
         errs.append(f"{JOURNAL_RESPONSE_MAP_REL} is missing/unparsable")
     else:
-        map_rows = [x for x in (data.get("rows") or []) if isinstance(x, dict)]
+        _raw_rows = data.get("rows")
+        map_rows = [x for x in (_raw_rows if isinstance(_raw_rows, list) else [])
+                    if isinstance(x, dict)]
         got = [str(x.get("id") or "") for x in map_rows]
         if sorted(got) != sorted(want):
             errs.append(f"{JOURNAL_RESPONSE_MAP_REL} must carry exactly the repaired concern "
@@ -1723,7 +1737,9 @@ def response_audit_artifact_problems(audit, concern_ids, sb: Path) -> list:
         if not _defect_basis_ok(row.get("evidence")):
             errs.append(f"response {cid}: `evidence` is empty or a rubber stamp; name a "
                         f"location, verbatim quote or re-runnable check")
-        defects = [d for d in (row.get("defects") or []) if isinstance(d, dict)]
+        _raw_defects = row.get("defects")
+        defects = [d for d in (_raw_defects if isinstance(_raw_defects, list) else [])
+                   if isinstance(d, dict)]
         if verdict == "confirmed" and defects:
             errs.append(f"response {cid}: verdict 'confirmed' must carry no defects")
         elif verdict == "defective":
@@ -1784,8 +1800,10 @@ def postcheck_response_audit(ctx: Ctx, rec: dict):
             rows = [r for r in (audit.get("rows") or []) if isinstance(r, dict)]
             rec["response_audit"] = {
                 "rows": len(rows),
-                "confirmed": sum(1 for r in rows if str(r.get("verdict")) == "confirmed"),
-                "defective": sum(1 for r in rows if str(r.get("verdict")) == "defective"),
+                "confirmed": sum(1 for r in rows
+                                 if str(r.get("verdict") or "").strip() == "confirmed"),
+                "defective": sum(1 for r in rows
+                                 if str(r.get("verdict") or "").strip() == "defective"),
             }
             if rec["response_audit"]["defective"]:
                 warns.append(f"the response audit found {rec['response_audit']['defective']} "
@@ -1970,7 +1988,10 @@ def response_repair_ledger_problems(sb: Path, audit, ledger_ids) -> list:
             errs.append(f"response repair row {cid!r}: `evidence` is empty")
         if cid not in ledger_ids:
             errs.append(f"response repair row {cid!r}: not a repaired concern id")
-        av = str((audit_rows.get(cid) or {}).get("verdict") or "")
+        # The audit VALIDATOR accepts a padded verdict (it strips), so the
+        # repair's comparison must strip both sides too or no repair row can
+        # ever match `"defective "` (F24).
+        av = str((audit_rows.get(cid) or {}).get("verdict") or "").strip()
         _recorded_av = str(row.get("audit_verdict") or "").strip()
         if cid in audit_rows and _recorded_av != av:
             # The repair's record of what the audit said must be true (F048).
@@ -2492,7 +2513,9 @@ def response_local_problems(sb: Path, target: Path = None,
             errs.append(f"response {cid!r}: the block carries no non-empty **Response:** "
                         f"line answering the concern; every block must say what the authors "
                         f"did, or why they did not")
-        changes = [c for c in (row.get("changes") or []) if isinstance(c, dict)]
+        _raw_changes = row.get("changes")
+        changes = [c for c in (_raw_changes if isinstance(_raw_changes, list) else [])
+                   if isinstance(c, dict)]
         new_data = response_new_data_paths(row.get("new_data"))
         map_paths = {str(c.get("file") or "").strip() for c in changes
                      if str(c.get("file") or "").strip()} | set(new_data)

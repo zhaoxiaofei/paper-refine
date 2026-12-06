@@ -4838,7 +4838,7 @@ def journal_ledger_problems(ctx: Ctx, sb: Path, errs: list, warns: list,
         """The labels whose files are ACTUALLY staged under `d`, deterministic."""
         if not d.is_dir():
             return []
-        actual = {p.name for p in d.iterdir() if p.is_file()}
+        actual = list_regular_names(d, errs.append, label=f"{d}: staged feedback")
         out, known_labels, known_names = [], set(), set()
         for label in labels or ():
             lab = str(label or "").strip()

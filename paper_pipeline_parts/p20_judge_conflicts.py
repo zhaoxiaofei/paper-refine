@@ -100,8 +100,24 @@ def _conflict_numbers(text, floor: float = 10.0) -> set:
     # tokens, not negative numbers, and two reasons citing different ids used to
     # manufacture a numeric contradiction.
     text = re.sub(r"\b[A-Z]{1,4}-\d+\b", " ", text)
+    # A labelled display/section reference (`Table 2.1`, `Fig. 3`, `Section
+    # 2.1.3`, `Eq. 4`) is an IDENTIFIER, not a measured value: two judges
+    # naming different tables are not reporting a numeric contradiction (F14).
+    text = re.sub(
+        r"(?i)\b(?:tables?|tabs?\.?|figs?\.?|figures?|sections?|sect\.|"
+        r"chapters?|ch\.|equations?|eqs?\.|extended\s+data(?:\s+(?:figs?\.?|"
+        r"figures?|tables?))?)\s+\d+(?:[.\-\u2013]\d+)*", " ", text)
+    # A dotted version/IP-like token (`v2.1.3`, `1.2.3`) is an identifier too.
+    text = re.sub(r"\b\d+(?:\.\d+){2,}\b", " ", text)
     out = set()
     for m in _JUDGE_CONFLICT_NUMBER_RE.finditer(text):
+        # An ASCII hyphen glued to a word is a hyphenated IDENTIFIER
+        # (`miR-21`, `COVID-19`, `IL-6`), not a negative number. U+2212 is a
+        # real minus and stays signed (F087); the ASCII hyphen after a letter
+        # is the ambiguous spelling this guard resolves (F14).
+        if m.group(1) == "-" and m.start() > 0 \
+                and (text[m.start() - 1].isalnum() or text[m.start() - 1] == "_"):
+            continue
         raw = (m.group(1) + m.group(2)) if m.group(1) else m.group(3)
         tok = raw.replace("\u2212", "-").replace("\u2013", "-").rstrip(",").replace(",", "")
         try:
@@ -855,7 +871,10 @@ def judge_conflicts_markdown(data: dict) -> str:
         "After fixing a sheet's input, re-judge it with `retry --run <ID>` and re-decide.",
         "",
     ]
-    cov = data.get("coverage") or {}
+    _cov = data.get("coverage")
+    # A hand-edited/partial report may carry a scalar here; the sibling `counts`
+    # member is shape-checked, and rendering must not abort (F30).
+    cov = _cov if isinstance(_cov, dict) else {}
     if cov:
         lines.append(
             F"Coverage: {cov.get('comparisons_extracted', 0)} of "
@@ -1570,7 +1589,11 @@ def backfill_round_raw_scores(ctx: Ctx) -> list:
         rec = ctx.round_rec(r)
         if rec.get("status") != "done" or not (rec.get("field") or []):
             continue
-        if rec.get("auto_promoted") or (rec.get("plan") or {}).get("champion_select") not in (
+        _plan = rec.get("plan")
+        # `Ctx.load` does not validate `plan`: a scalar here is a damaged record,
+        # not an AttributeError during `run` setup (F32).
+        plan = _plan if isinstance(_plan, dict) else {}
+        if rec.get("auto_promoted") or plan.get("champion_select") not in (
                 None, "judge"):
             # An auto-promoted round has no judge sheets: aggregating it would
             # write empty score/census files that look like a scored panel.

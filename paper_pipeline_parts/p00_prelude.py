@@ -528,7 +528,7 @@ PIPELINE_REQUIRED_PARTS = (
     # all-or-nothing requirement: `paper_docx_format.py` executes whatever
     # `p[0-9][0-9]_*.py` it finds and has no completeness check of its own, so a
     # root missing one passed this preflight and died later with a `NameError`
-    # (`paper_docx_format.py --version` -> `name 'main' is not defined`) (F89).
+    # (`paper_docx_format.py --help` -> `name 'main' is not defined`) (F89).
     # `PIPELINE_ASSET_DIRS` carries the directory; every file below is checked
     # beside the loader by `_missing_bundle_assets`.
     "paper_docx_format_parts/p00_core.py",

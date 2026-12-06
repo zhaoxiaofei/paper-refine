@@ -982,7 +982,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "`guided_review`, the run id `r<r>_guided_review` and the area "
                          "`guided_review/`. Refused with a concern-scoped revision mode, "
                          "with --review-split, "
-                         "with `--cold-start-review off` (no finding source would remain) "
+                         "with `--cold-start-review off` ONLY when the schedule also has no "
+                         "rewrite arm (otherwise setup plans zero revisions and records a "
+                         "NAMED GAP: both review sources are off), "
                          "and outside a "
                          "full-scope round")
     ps.add_argument("--no-guided-review",
@@ -2478,6 +2480,19 @@ def agent_session_plan(ctx: Ctx, only=None) -> list:
             and not any(s.get("id") == TEMPLATE_REWRITE_DIRNAME
                         for s in rows[0]["producing"]):
         rows[0]["producing"].insert(0, dict(_tpl_entry))
+    if _tpl_entry is not None and not rows:
+        # `--only conform` on a transfer/init root selects the ONE-SHOT
+        # template stage, which is not a round-plan entry: every round failed
+        # `selects_round`, `rows` stayed empty, and the dry plan reported zero
+        # sessions although `run --only conform` stages one (F26). Attach it to
+        # a round-less pseudo row so the count is truthful.
+        rows.append({
+            "round": 0, "status": "planned", "champion": None,
+            "champion_select": "revise", "judge_panel": False,
+            "judges_per_version": 0, "judges_enabled": JUDGES_ENABLED_ALL,
+            "integrators": "0x0", "field": [], "field_exact": True,
+            "judges_selected": False, "producing": [dict(_tpl_entry)], "judge": [],
+        })
     return rows
 
 
@@ -2545,17 +2560,23 @@ def cmd_agents(args) -> None:
         print(note)
     np_ = sum(len(x["producing"]) for x in rows)
     nj = sum(len(x["judge"]) for x in rows)
+    # A round-less row carries the one-shot template stage; it is a session, not
+    # a round (F26).
+    round_rows = [x for x in rows if int(x.get("round") or 0) > 0]
     what = (f"--only {only.label()}" if only is not None else
             "every planned session")
     print(f"[agents] root: {ctx.root}")
     print(f"[agents] {what}: {np_} producing + {nj} judge session(s) over "
-          f"{len(rows)} of {ctx.rounds_count()} round(s)"
+          f"{len(round_rows)} of {ctx.rounds_count()} round(s)"
           + ("  [--pending: finished sessions hidden]" if getattr(args, "pending", False) else ""))
     candidates = []
     for row in rows:
         print()
-        print(f"round {row['round']}/{ctx.rounds_count()}  status={row['status']}  "
-              f"champion={row['champion'] or '-'}  integrators={row['integrators']}")
+        if int(row.get("round") or 0) > 0:
+            print(f"round {row['round']}/{ctx.rounds_count()}  status={row['status']}  "
+                  f"champion={row['champion'] or '-'}  integrators={row['integrators']}")
+        else:
+            print(f"template-first stage (before round 1)  status={row['status']}")
         for s in row["producing"]:
             note = "" if s["agent"] else "   (no agent: the round's base copy)"
             print(f"  {s['id']:<26} {s['label'] or s['stage']:<22} {s['status']}{note}")

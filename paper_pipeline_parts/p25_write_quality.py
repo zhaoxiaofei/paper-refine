@@ -18,6 +18,17 @@ def _write_manifest(root: Path) -> dict:
     """An exact regular-file inventory; links/special files cannot hide edits."""
     if root.is_symlink() or not root.is_dir():
         raise ValueError(f"not a regular artifact directory: {root}")
+    # `Path.rglob` SWALLOWS a PermissionError while descending, so an unreadable
+    # subtree used to vanish from the "exact regular-file inventory" and two
+    # different bytes sets could compare equal. Probe with os.walk (whose
+    # onerror runs) and refuse an incomplete inventory instead (F18).
+    _walk_errors: list = []
+    for _r, _d, _f in os.walk(root, onerror=_walk_errors.append):
+        pass
+    if _walk_errors:
+        first = _walk_errors[0]
+        raise ValueError(f"unreadable directory in authoring artifact: "
+                         f"{getattr(first, 'filename', None) or first}")
     files = {}
     for entry in sorted(root.rglob("*")):
         if entry.is_symlink() or not (entry.is_dir() or entry.is_file()):
@@ -957,7 +968,7 @@ def _write_fresh_command(cmd: list) -> list:
 
 def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
                         prompt_name: str = PROMPT_FILE, log_name: str = "_agent.log",
-                        archive_marker: bool = True) -> dict:
+                        archive_marker: bool = True, attempt: int = None) -> dict:
     author = rec.get("kind") in WRITE_ARTIFACTS and prompt_name in (PROMPT_FILE, RESUME_PROMPT_FILE)
     if author:
         rec.pop("write_quality", None)
@@ -969,7 +980,8 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
             previous.unlink()
         elif previous.exists():
             _archive_write_quality(sb)
-    result = _execute_attempt_raw(sb, rec, cmd, timeout, prompt_name, log_name, archive_marker)
+    result = _execute_attempt_raw(sb, rec, cmd, timeout, prompt_name, log_name,
+                                   archive_marker, attempt=attempt)
     if author and result.get("rc") == 0 and not result.get("error"):
         try:
             # The response writer's single bounded repair is the semantic

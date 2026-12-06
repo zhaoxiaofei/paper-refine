@@ -2691,6 +2691,11 @@ def _merge_readme_row(staged: Path, dest: Path, vid: str,
         rows = [f"| `{vid}` | {desc} |"]
         synthesized = True
     row = rows[0]
+    if dest.is_dir():
+        # A directory at the destination is not a README to merge; the atomic
+        # replace below raised IsADirectoryError and aborted `add-venue` (F28).
+        return ("refused (the destination README is a directory; it was neither read "
+                "nor replaced)")
     if not dest.is_file():
         write_text_atomic(dest, row + "\n")
         return "created"
@@ -3022,7 +3027,10 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
             prompt = sb / PROMPT_FILE
             write_text_atomic(prompt, prior + "\n\n" + prompt.read_text(encoding="utf-8"))
         print(f"[{stage}] template-first stage: attempt {n}/{max_attempts}")
-        res = _execute_attempt_in(sb, rec, cmd, timeout)
+        # `bump_attempt` ran BEFORE this session, so `next_attempt_number(rec)`
+        # would label the FIRST attempt "attempt 2" while the console says 1/N
+        # (F38). Pass the number this loop is actually running.
+        res = _execute_attempt_in(sb, rec, cmd, timeout, attempt=n)
         ok, errs = accept(sb, res, rec)
         if ok:
             rec["status"] = "done"
@@ -4460,6 +4468,12 @@ def cmd_set_revision_mode(args) -> None:
                 ctx.cfg.setdefault("scoped_mode_restore", {
                     "audit": str(ctx.cfg.get("audit", DEFAULT_AUDIT) or DEFAULT_AUDIT),
                     "revision_audit": str(ctx.cfg.get("revision_audit", "on") or "on").lower(),
+                    # The chain reader uses this key, and an explicit `off` is
+                    # the operator's opt-out. Omitting it from the snapshot made
+                    # the restore branch re-enable the chain with its `or "on"`
+                    # fallback, silently overriding that decision (F23).
+                    "revision_audit_chain": str(
+                        ctx.cfg.get("revision_audit_chain", "on") or "on").lower(),
                     # Record the RAW policy (None when the root predates the key):
                     # a legacy root must get the key back as ABSENT, not as the
                     # current default `on` (F23).

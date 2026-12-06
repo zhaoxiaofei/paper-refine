@@ -5815,7 +5815,12 @@ def manual_todo_markdown_table(rows: list) -> str:
         else:
             values = [row.get("id", ""), row.get("importance", ""),
                       row.get("action", ""), row.get("description", "")]
-        cells = [str(v).replace("|", "\\|").replace("\n", " ") for v in values]
+        # Escape the ESCAPE character before the pipe: a value carrying a
+        # literal backslash immediately before `|` rendered `\\|`, which the
+        # reader decodes as an escaped backslash + a REAL cell separator, so the
+        # writer's own row became unparsable (F22). `md_table_cell` is the shared
+        # escaping contract the other Markdown tables already use.
+        cells = [md_table_cell(v) for v in values]
         out.append("| " + " | ".join(cells) + " |")
     return "\n".join(out) + "\n"
 
