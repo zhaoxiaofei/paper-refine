@@ -78,7 +78,9 @@ GOLDEN = {
     # no longer names revised/DIFF_LEDGER.md.
     # Regenerated 2026-12-01: a rebuilt derived PDF must carry the package
     # token (the SI PDF was rebuilt but kept the source `a1bb00b` name).
-    "revise": "48e3bbb9841fe659",
+    # Regenerated 2026-12-06 for R01: the token derivation text now states the
+    # 7-character a-f window rule instead of the stale "first 7 hex" claim.
+    "revise": "de17c0bbda2fcadf",
     "integrate": "859e16fde0029f65",
     "rewrite": "0848356c3e3a9000",
     # Back to the pre-retry-block value: the judge is the ONE stage that must

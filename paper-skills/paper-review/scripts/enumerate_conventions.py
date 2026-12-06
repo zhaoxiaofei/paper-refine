@@ -45,6 +45,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import sys
 from collections import Counter, defaultdict
 
@@ -247,6 +248,11 @@ def read_text_files(corpus: str):
             if _non_manuscript(rel):
                 continue        # evidence / feedback / response text is not the manuscript
             try:
+                # open() on a FIFO blocks forever before `except OSError` can
+                # run; a corpus entry that is not a regular file is a recorded
+                # gap, never a read.
+                if not stat.S_ISREG(os.lstat(path).st_mode):
+                    raise OSError("not a regular file")
                 text = open(path, encoding="utf-8", errors="replace").read()
             except OSError as e:
                 # A silently skipped corpus file certified a PARTIALLY unread
@@ -270,12 +276,39 @@ def read_text_files(corpus: str):
     return out
 
 
+def _read_regular_text(path):
+    """UTF-8 text of one regular file, refusing links and special files.
+
+    `--families` is operator input; open() on a FIFO blocked the tool forever.
+    Open once with O_NOFOLLOW/O_NONBLOCK and prove the DESCRIPTOR is regular.
+    """
+    fd = None
+    try:
+        fd = os.open(Path(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"not a regular file: {path}")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks).decode("utf-8")
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
 def load_families(path):
     """Optional project families: [{"family": ..., "variants": [...]}, ...]."""
     if not path:
         return []
-    with open(path, encoding="utf-8") as fh:
-        data = json.load(fh)
+    data = json.loads(_read_regular_text(path))
     fams = []
     for row in data if isinstance(data, list) else [data]:
         if not isinstance(row, dict):
@@ -523,11 +556,26 @@ def main(argv=None):
     if not docs:
         print("no text files under %s" % corpus, file=sys.stderr)
         return 2
-    families = CURATED_FAMILIES + load_families(args.families)
+    try:
+        families = CURATED_FAMILIES + load_families(args.families)
+    except (OSError, ValueError) as e:
+        # A missing file, malformed JSON, a directory or a FIFO is a bad
+        # operator argument, not a traceback: use the same named exit-2
+        # refusal as a missing corpus (F05).
+        print(f"ERROR: --families {args.families} is not readable JSON: {e}",
+              file=sys.stderr)
+        return 2
     rows = collect_family_rows(docs, families)
     candidates = collect_candidates(docs, min_count=args.min_count)
     hyphens = collect_hyphen_families(docs)
-    md, js, dec = write_outputs(rows, candidates, hyphens, out_dir)
+    try:
+        md, js, dec = write_outputs(rows, candidates, hyphens, out_dir)
+    except OSError as e:
+        # An uncreatable OUTPUT directory (typo, read-only mount, full disk)
+        # used to escape as a traceback instead of this tool's named refusal.
+        print(f"ERROR: cannot create/write artifacts in {out_dir}: {e}",
+              file=sys.stderr)
+        return 2
     print("occurrence rows: %d (%d families)" % (len(rows), len({r["family"] for r in rows})))
     print("candidate families: %d; hyphen families: %d" % (len(candidates), len(hyphens)))
     print("Artifacts: %s, %s, %s" % (md, js, dec))

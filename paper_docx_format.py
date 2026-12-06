@@ -34,10 +34,12 @@ Design rules, each one the result of an observed failure:
   untouched bytes stay untouched.
 * every edit is collected against one parse of the current XML and applied from
   the END of the document backwards, so earlier offsets stay valid.
-* `fix` verifies itself: `w:t` text is unchanged unless the policy asks for
-  punctuation normalization, the parts stay byte-identical, the package still
-  parses (plus `docx validate` when that CLI is installed), and a re-scan shows
-  every mechanical finding gone. The LIVE-FIELD FENCE additionally requires
+* `fix` verifies itself: `w:t` text is unchanged except for (a) punctuation
+  normalization the policy asks for and (b) the recorded mechanical hygiene
+  edits (stray-space/doubled-word cleanup, FMT-P4/FMT-G1), which the verifier
+  accepts through `text_diff_only_recorded_edits`; the parts stay byte-identical,
+  the package still parses (plus `docx validate` when that CLI is installed),
+  and a re-scan shows every mechanical finding gone. The LIVE-FIELD FENCE additionally requires
   every Zotero field signature (kind, citationID, instruction, begin/separate/
   end balance) to come through the repair unchanged -- a fix that would add,
   remove or unbalance a field fails its own verification and the original file

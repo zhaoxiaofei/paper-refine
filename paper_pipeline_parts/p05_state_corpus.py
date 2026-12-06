@@ -800,7 +800,10 @@ class Ctx:
         PermissionError (F01).
         """
         if not self.root.is_dir():
-            die(f"pipeline root not found: {self.root}  (run `setup` first)")
+            # A mistyped --root is a usage error, exactly like the sibling
+            # unreadable-root refusal below; `die`'s default code 1 told a
+            # wrapper script the run had failed (F09).
+            die(f"pipeline root not found: {self.root}  (run `setup` first)", code=2)
         try:
             _legacy = legacy_input_area_problems(self.root)
         except OSError as _root_exc:
@@ -1859,8 +1862,10 @@ def corpus_content_fingerprint(ctx: Ctx, r: int, vid: str) -> str:
 #
 # The revision stages name every editable document with ONE token derived from
 # the package's content (replacing the legacy letter/digit increments): the
-# first 7 hex characters of SHA-256 over the sorted content digests of the
-# payload files, with the payload defined exactly like a version corpus (no
+# first 7-character block of SHA-256 over the sorted content digests of the
+# payload files that carries at least one a-f (an all-decimal 7-digit block is
+# a document identity, never a token), with the payload defined exactly like a
+# version corpus (no
 # work/ scratch, no difference-tracking auxiliaries -- see TRACKING_AUX_NAME_RE
 # -- and no self-written reports) and with NAMES ignored. A version marker
 # inside file CONTENTS (a repointed LaTeX \bibliography{refs-4f3a9c1.bib} or
@@ -1921,7 +1926,9 @@ def _normalize_version_refs(data: bytes, tokens) -> bytes:
     A prose "-a" ("panel-a") is still untouched.
     """
     alts = [re.escape(str(t).encode()) for t in sorted(set(tokens), key=len, reverse=True) if t]
-    alts.append(rb"[0-9a-f]{7}")
+    # A 7-hex token carries at least one a-f; an all-decimal 7-digit suffix is
+    # a document IDENTITY (R2) and stays in the hashed bytes (F06).
+    alts.append(rb"(?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}")
     tok = rb"(?:" + b"|".join(alts) + rb")"
     # A remote URL is not a version-tokenized package file: its path segment
     # may happen to look like a 7-hex token, and erasing it changed a distinct
@@ -1949,6 +1956,27 @@ def _normalize_version_refs(data: bytes, tokens) -> bytes:
     for _i, _url in enumerate(_urls):
         data = data.replace(b"\x00VIEWURL%d\x00" % _i, _url)
     return data
+
+
+def _content_token_from_digest(digest: str) -> str:
+    """A 7-character content token that always carries an a-f letter.
+
+    `DOC_TOKEN_RE` refuses an all-decimal 7-character token (R2: a trailing
+    NUMBER is a document identity), so the pipeline must never emit one: a
+    sha256 slice is all-digits by chance roughly 3.7% of the time. Keep this
+    algorithm identical to
+    `paper-skills/paper-revise/scripts/revision_token.content_token_from_digest`
+    -- the two implementations must derive the same token for the same package.
+    """
+    text = str(digest or "")
+    for start in range(0, max(0, len(text) - 6), 7):
+        candidate = text[start:start + 7]
+        if re.search(r"[a-f]", candidate):
+            return candidate
+    if not text:
+        return ""
+    # Unreachable for a real 64-character sha256 digest; keep the guarantee.
+    return text[:6] + "a"
 
 
 def revision_token_for_dir(dirp: Path) -> dict:
@@ -1988,7 +2016,8 @@ def revision_token_for_dir(dirp: Path) -> dict:
                          + (f" (+{len(unreadable) - 5} more)" if len(unreadable) > 5 else ""))
         return {"token": "", "files": 0, "tokens_seen": [], "consistent": False,
                 "unreadable": list(unreadable), "notes": notes}
-    token = hashlib.sha256("\n".join(sorted(digs)).encode("utf-8")).hexdigest()[:7]
+    token = _content_token_from_digest(
+        hashlib.sha256("\n".join(sorted(digs)).encode("utf-8")).hexdigest())
     # The READ-ONLY raw-data directory keeps the ORIGINAL file names: any version
     # token a name inside it carries belongs to the run that produced the source
     # corpus, never to this package, so it is not this package's naming evidence.

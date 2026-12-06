@@ -1377,8 +1377,12 @@ def main():
             os.unlink(_generated)
         elif os.path.isdir(_generated):
             shutil.rmtree(_generated, ignore_errors=True)
-    os.makedirs(corpus_dir, exist_ok=True)
-    os.makedirs(evidence_dir, exist_ok=True)
+    try:
+        os.makedirs(corpus_dir, exist_ok=True)
+        os.makedirs(evidence_dir, exist_ok=True)
+    except OSError as e:
+        print("ERROR: cannot create the corpus under %s: %s" % (work, e))
+        sys.exit(2)
 
     files = []
     skipped_links = []
@@ -1568,9 +1572,13 @@ def main():
                     "corpus text written as %s.__%s.txt -- another file converts to the "
                     "same flattened corpus name" % (stem, suffix))
             used_names.add(stem)
-            os.makedirs(os.path.dirname(out_txt), exist_ok=True)
-            with open(out_txt, "w", encoding="utf-8") as f:
-                f.write(entry["text"] if entry["text"] else "(empty file)")
+            try:
+                os.makedirs(os.path.dirname(out_txt), exist_ok=True)
+                with open(out_txt, "w", encoding="utf-8") as f:
+                    f.write(entry["text"] if entry["text"] else "(empty file)")
+            except OSError as e:
+                print("ERROR: cannot write the corpus text %s: %s" % (out_txt, e))
+                sys.exit(2)
 
     md = ["# File inventory", "",
           "| path | area | role | ext | editable | size | conversion status | notes |",
@@ -1580,16 +1588,19 @@ def main():
         md.append("| %s | %s | %s | %s | %s | %d | %s | %s |" % (
             e["path"], e["area"], e["role"], e["ext"], "yes" if e["editable"] else "no",
             e["size_bytes"], e["status"], notes.replace("|", "\\|")))
-    with open(os.path.join(work, "inventory.md"), "w", encoding="utf-8",
-              errors="backslashreplace") as f:
-        f.write("\n".join(md) + "\n")
-
     js = [{"path": e["path"], "area": e["area"], "role": e["role"], "ext": e["ext"],
            "editable": e["editable"], "size_bytes": e["size_bytes"],
            "status": e["status"], "notes": sorted(set(e["notes"]))}
           for e in inventory]
-    with open(os.path.join(work, "inventory.json"), "w", encoding="utf-8") as f:
-        json.dump(js, f, indent=2)
+    try:
+        with open(os.path.join(work, "inventory.md"), "w", encoding="utf-8",
+                  errors="backslashreplace") as f:
+            f.write("\n".join(md) + "\n")
+        with open(os.path.join(work, "inventory.json"), "w", encoding="utf-8") as f:
+            json.dump(js, f, indent=2)
+    except OSError as e:
+        print("ERROR: cannot write the inventory under %s: %s" % (work, e))
+        sys.exit(2)
 
     n_ev = sum(1 for e in inventory if e["area"] in EVIDENCE_DIRNAMES)
     print("Inventoried %d files (%d submission, %d evidence-area)."

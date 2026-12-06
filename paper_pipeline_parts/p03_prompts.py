@@ -1654,9 +1654,10 @@ Explicit requirements that override skill defaults where they conflict:
 
          python3 <paper-revise>/scripts/revision_token.py <the revised/ directory>
 
-     The token is the first 7 hex characters of SHA-256 over the sorted content digests of the
-     payload files (your own reports, the difference-tracking auxiliaries -- current
-     *.tracking-<token>.<ext> / *.logging-<token>.<ext> auxiliaries -- and the
+     The token is the first 7-character block of SHA-256 over the sorted content digests of the
+     payload files that carries at least one a-f character (an all-decimal 7-digit block is a
+     document identity, never a token; your own reports, the difference-tracking auxiliaries --
+     current *.tracking-<token>.<ext> / *.logging-<token>.<ext> auxiliaries -- and the
      work/ scratch are excluded; file NAMES do not enter the hash, and existing version-token
      references inside file contents are REMOVED first (the marker and its separator), so
      APPLYING the token does not change it). Run the tool BEFORE renaming; then call it again with

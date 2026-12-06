@@ -543,7 +543,11 @@ def main():
         print("ERROR: artifacts path is a symlink or not a directory (or an ancestor "
               "component escapes the output directory): %s" % art_dir)
         sys.exit(2)
-    os.makedirs(art_dir, exist_ok=True)
+    try:
+        os.makedirs(art_dir, exist_ok=True)
+    except OSError as e:
+        print("ERROR: cannot create artifacts dir %s: %s" % (art_dir, e))
+        sys.exit(2)
 
     callouts = []       # every in-text citation instance
     ref_entries = []    # every reference-list entry
@@ -1140,30 +1144,34 @@ def main():
                   "\\cite call-outs but no \\bibitem/.bib key list, so the LaTeX orphan/uncited "
                   "checks above did not run; the reference list is not in the corpus")
 
-    with open(os.path.join(art_dir, "M2_citations.md"), "w", encoding="utf-8") as f:
-        f.write("\n".join(md) + "\n")
-    with open(os.path.join(art_dir, "M2_citations.json"), "w", encoding="utf-8") as f:
-        json.dump({"ref_entries": ref_entries, "callouts": callouts,
-                   "bib_entries": bib_entries,
-                   "tex_callouts": tex_callouts,
-                   "tex_bibitem_entries": tex_bibitems,
-                   "tex_nocite_keys": {f: sorted(set(keys)) for f, keys in nocite_keys.items()},
-                   "orphan_callouts": orphan_callouts,
-                   "orphan_callouts_by_file": orphan_callouts_by_file,
-                   "m2_unresolved_by_file": m2_unresolved_by_file,
-                   "uncited_entries": uncited_entries,
-                   "uncited_entries_by_list": uncited_by_list,
-                   "tex_orphan_keys": tex_orphans,
-                   "tex_orphan_keys_by_file": tex_orphans_by_file,
-                   "tex_uncited_keys": tex_uncited,
-                   "tex_uncited_by_context": {k: sorted(v) for k, v in
-                                              tex_uncited_by_context.items()},
-                   "tex_unresolved": tex_unresolved,
-                   "duplicate_entries": duplicate_entries,
-                   "duplicate_entry_text": duplicate_entry_text,
-                   "duplicate_tex_keys": duplicate_tex_keys,
-                   "order_violations": order_violations,
-                   "suspect_brackets": suspect_brackets}, f, indent=2)
+    try:
+        with open(os.path.join(art_dir, "M2_citations.md"), "w", encoding="utf-8") as f:
+            f.write("\n".join(md) + "\n")
+        with open(os.path.join(art_dir, "M2_citations.json"), "w", encoding="utf-8") as f:
+            json.dump({"ref_entries": ref_entries, "callouts": callouts,
+                       "bib_entries": bib_entries,
+                       "tex_callouts": tex_callouts,
+                       "tex_bibitem_entries": tex_bibitems,
+                       "tex_nocite_keys": {f: sorted(set(keys)) for f, keys in nocite_keys.items()},
+                       "orphan_callouts": orphan_callouts,
+                       "orphan_callouts_by_file": orphan_callouts_by_file,
+                       "m2_unresolved_by_file": m2_unresolved_by_file,
+                       "uncited_entries": uncited_entries,
+                       "uncited_entries_by_list": uncited_by_list,
+                       "tex_orphan_keys": tex_orphans,
+                       "tex_orphan_keys_by_file": tex_orphans_by_file,
+                       "tex_uncited_keys": tex_uncited,
+                       "tex_uncited_by_context": {k: sorted(v) for k, v in
+                                                  tex_uncited_by_context.items()},
+                       "tex_unresolved": tex_unresolved,
+                       "duplicate_entries": duplicate_entries,
+                       "duplicate_entry_text": duplicate_entry_text,
+                       "duplicate_tex_keys": duplicate_tex_keys,
+                       "order_violations": order_violations,
+                       "suspect_brackets": suspect_brackets}, f, indent=2)
+    except OSError as e:
+        print("ERROR: cannot write artifacts in %s: %s" % (art_dir, e))
+        sys.exit(2)
 
     print("M2 artifact: %d ref entries (%d list(s)), %d call-outs. Orphans: %s | Uncited: %s" % (
         len(ref_entries), len(lists_by_file), len(callouts),

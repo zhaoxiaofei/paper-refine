@@ -27,11 +27,9 @@ def _sandbox_run_record(sb: Path, run_id: str):
     """
     if not run_id:
         return None
-    try:
-        raw = (Path(sb).parent.parent / "state.json").read_text(encoding="utf-8")
-        state = json.loads(raw)
-    except (OSError, ValueError):
-        return None
+    # read_json refuses a FIFO/non-regular state.json instead of blocking in
+    # open(); a raw read_text() hung the selfcheck pre-flight forever.
+    state = read_json(Path(sb).parent.parent / "state.json")
     runs = state.get("runs") if isinstance(state, dict) else None
     rec = runs.get(run_id) if isinstance(runs, dict) else None
     return rec if isinstance(rec, dict) else None

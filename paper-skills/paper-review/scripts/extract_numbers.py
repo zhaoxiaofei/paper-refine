@@ -534,7 +534,11 @@ def main():
         print("ERROR: artifacts path is a symlink or not a directory (or an ancestor "
               "component escapes the output directory): %s" % art_dir)
         sys.exit(2)
-    os.makedirs(art_dir, exist_ok=True)
+    try:
+        os.makedirs(art_dir, exist_ok=True)
+    except OSError as e:
+        print("ERROR: cannot create artifacts dir %s: %s" % (art_dir, e))
+        sys.exit(2)
 
     metrics = defaultdict(list)     # (label, value) -> occurrences
     accessions = defaultdict(list)
@@ -713,15 +717,19 @@ def main():
     else:
         md.append("- none.")
 
-    with open(os.path.join(art_dir, "M4_numbers.md"), "w", encoding="utf-8") as f:
-        f.write("\n".join(md) + "\n")
-    with open(os.path.join(art_dir, "M4_numbers.json"), "w", encoding="utf-8") as f:
-        json.dump({"metrics": [{"label": k[0], "value": k[1], "occurrences": v}
-                               for k, v in sorted(metrics.items())],
-                   "accessions": dict(accessions), "versions": dict(versions),
-                   "auto_conflicts": conflicts,
-                   "cross_context_divergences": candidates,
-                   "descending_ranges": descending_ranges}, f, indent=2)
+    try:
+        with open(os.path.join(art_dir, "M4_numbers.md"), "w", encoding="utf-8") as f:
+            f.write("\n".join(md) + "\n")
+        with open(os.path.join(art_dir, "M4_numbers.json"), "w", encoding="utf-8") as f:
+            json.dump({"metrics": [{"label": k[0], "value": k[1], "occurrences": v}
+                                   for k, v in sorted(metrics.items())],
+                       "accessions": dict(accessions), "versions": dict(versions),
+                       "auto_conflicts": conflicts,
+                       "cross_context_divergences": candidates,
+                       "descending_ranges": descending_ranges}, f, indent=2)
+    except OSError as e:
+        print("ERROR: cannot write artifacts in %s: %s" % (art_dir, e))
+        sys.exit(2)
     print("M4 artifact: %d metric values, %d accessions, %d versions, %d conflicts, %d cross-context divergence candidates, %d descending ranges." % (
         len(metrics), len(accessions), len(versions), len(conflicts), len(candidates),
         len(descending_ranges)))

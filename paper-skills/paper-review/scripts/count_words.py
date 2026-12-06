@@ -46,7 +46,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import stat
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
@@ -961,6 +963,37 @@ def cover_letter_words(text: str) -> int:
     return count_words(" ".join(body))
 
 
+def _read_regular_text(path: Path, encoding: str, errors: str = "strict") -> str:
+    """Text of one regular file, refusing links and special files.
+
+    `Path.read_text()`/`open()` on a FIFO blocks forever before the caller's
+    `except OSError` can run, so a planted pipe at the manuscript or
+    `--venue-profile` path hung the whole M19 reader. Open once with
+    O_NOFOLLOW/O_NONBLOCK and prove the DESCRIPTOR is a regular file (the same
+    guard the pipeline's `read_text_bounded` applies).
+    """
+    fd = None
+    try:
+        fd = os.open(Path(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"not a regular file: {path}")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks).decode(encoding, errors)
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
 def _venue_profile_path(value: str) -> Path:
     """The profile FILE a `--venue-profile` argument names.
 
@@ -1037,7 +1070,7 @@ def main(argv=None) -> int:
     if args.venue_profile:
         profile_path = _venue_profile_path(args.venue_profile)
         try:
-            profile = json.loads(profile_path.read_text(encoding="utf-8"))
+            profile = json.loads(_read_regular_text(profile_path, "utf-8"))
         except (OSError, ValueError) as e:
             print(f"error: cannot read --venue-profile {args.venue_profile} "
                   f"(resolved {profile_path}): {e}", file=sys.stderr)
@@ -1049,6 +1082,50 @@ def main(argv=None) -> int:
             print(f"error: --venue-profile {args.venue_profile} must be a JSON object "
                   f"(got {type(profile).__name__})", file=sys.stderr)
             return 2
+        # Nested fields are consumed below, so validate their shape here: a
+        # scalar `article_types` escaped as TypeError and a truthy non-object
+        # `counting.main_text` as AttributeError, both as tracebacks instead of
+        # this reader's clean exit-2 refusal (F03).
+        _article_types = profile.get("article_types")
+        if _article_types is not None and not isinstance(_article_types, list):
+            print(f"error: --venue-profile {args.venue_profile} is invalid: "
+                  f"`article_types` must be a list (got "
+                  f"{type(_article_types).__name__})", file=sys.stderr)
+            return 2
+        if isinstance(_article_types, list):
+            for _i, _entry in enumerate(_article_types):
+                if not isinstance(_entry, dict):
+                    print(f"error: --venue-profile {args.venue_profile} is invalid: "
+                          f"`article_types[{_i}]` must be an object (got "
+                          f"{type(_entry).__name__})", file=sys.stderr)
+                    return 2
+                _entry_counting = _entry.get("counting")
+                if _entry_counting is not None and not isinstance(_entry_counting, dict):
+                    print(f"error: --venue-profile {args.venue_profile} is invalid: "
+                          f"`article_types[{_i}].counting` must be an object (got "
+                          f"{type(_entry_counting).__name__})", file=sys.stderr)
+                    return 2
+                if isinstance(_entry_counting, dict):
+                    _entry_main = _entry_counting.get("main_text")
+                    if _entry_main is not None and not isinstance(_entry_main, dict):
+                        print(f"error: --venue-profile {args.venue_profile} is invalid: "
+                              f"`article_types[{_i}].counting.main_text` must be an "
+                              f"object (got {type(_entry_main).__name__})",
+                              file=sys.stderr)
+                        return 2
+        _counting = profile.get("counting")
+        if _counting is not None and not isinstance(_counting, dict):
+            print(f"error: --venue-profile {args.venue_profile} is invalid: "
+                  f"`counting` must be an object (got "
+                  f"{type(_counting).__name__})", file=sys.stderr)
+            return 2
+        if isinstance(_counting, dict):
+            _main_text = _counting.get("main_text")
+            if _main_text is not None and not isinstance(_main_text, dict):
+                print(f"error: --venue-profile {args.venue_profile} is invalid: "
+                      f"`counting.main_text` must be an object (got "
+                      f"{type(_main_text).__name__})", file=sys.stderr)
+                return 2
         # The profile's article_types table is authoritative; a profile written in
         # the older single-type shape (top-level length_limits) is read as one
         # entry, and a type that carries no numbers keeps cap: null.
@@ -1275,6 +1352,18 @@ def main(argv=None) -> int:
     out, failed = [], False
     for name in args.files:
         p = Path(name)
+        # Refuse ANY special file before dispatching on its extension: a FIFO
+        # named `.docx` would otherwise block inside the ZIP reader, so the
+        # text-only guard below is not enough (F01).
+        try:
+            if not stat.S_ISREG(os.lstat(p).st_mode):
+                print(f"error: {name} is not a regular file", file=sys.stderr)
+                failed = True
+                continue
+        except OSError as e:
+            print(f"error: cannot read {name}: {e}", file=sys.stderr)
+            failed = True
+            continue
         if is_evidence_path(name):
             print(f"error: {name} is raw-data EVIDENCE (or editors'/reviewers' feedback), "
                   f"not a submission document — it is never counted against an "
@@ -1306,7 +1395,9 @@ def main(argv=None) -> int:
                 # utf-8-sig: a Windows-authored manuscript can start with a UTF-8
                 # BOM; read as plain utf-8 it turns the first line into
                 # "\ufeffAbstract" and the abstract heading is never seen.
-                text = p.read_text(encoding="utf-8-sig", errors="replace")
+                # The helper (not Path.read_text) refuses a FIFO instead of
+                # blocking inside open().
+                text = _read_regular_text(p, "utf-8-sig", "replace")
                 text = _FIELD_MARKER_RE.sub("", text)
             except OSError as e:
                 print(f"error: cannot read {name}: {e}", file=sys.stderr)

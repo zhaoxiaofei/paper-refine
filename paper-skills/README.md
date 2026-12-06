@@ -332,9 +332,11 @@ paper-skills/
   IDs are stable, never renumbered.
 - **File naming**: `paper-revise` gives each revision package ONE version token:
   the 7-character content-hash printed by `paper-revise/scripts/revision_token.py`
-  (first 7 hex of SHA-256 over the sorted payload content digests; reports,
-  auxiliaries and `work/` excluded, names ignored, existing version-token
-  references normalized before hashing so applying the token does not change
-  it). Every editable document carries it, replacing a trailing `-a`/`_v2`
-  token or appended when the basename has none. Letter/digit increments are
-  withdrawn; the only other rename is the `_rev2` collision fallback.
+  (the first 7-character SHA-256 block over the sorted payload content digests
+  that carries at least one a-f character -- an all-decimal 7-digit block is a
+  document identity, never a token; reports, auxiliaries and `work/` excluded,
+  names ignored, existing version-token references normalized before hashing
+  so applying the token does not change it). Every editable document carries
+  it, replacing a trailing `-a`/`_v2` token or appended when the basename has
+  none. Letter/digit increments are withdrawn; the only other rename is the
+  `_rev2` collision fallback.

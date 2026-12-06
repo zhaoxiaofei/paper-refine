@@ -1365,7 +1365,11 @@ TRACKING_AUX_NAME_RE = re.compile(
 # to `[a-z]`, and the two readers must agree on one package.
 # A PLAIN trailing number ("-1", "-3") is NOT a version token: SI-Table-1.csv
 # and Figure-3.xlsx are distinct documents and must never be merged.
-DOC_TOKEN_RE = re.compile(r"(?:[-_][0-9a-f]{7}|[-_][vV]\d+|[-_][a-z])$")
+# A PLAIN 7-digit number is a document IDENTITY, not a version token: the
+# 7-hex alternative must therefore carry at least one a-f, the same rule the
+# shipped revision_token.py applies (F06).
+DOC_TOKEN_RE = re.compile(
+    r"(?:[-_](?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}|[-_][vV]\d+|[-_][a-z])$")
 # Source/provenance suffixes that describe where a document came from, not a
 # different submission role. A content-token rename may legitimately change
 # these (`mainText-FrontiersTemplate-zotero-<old>` ->
@@ -1400,7 +1404,10 @@ VIEW_STRIP_DERIVED_SUFFIXES = tuple(s for s in DERIVED_BUILD_SUFFIXES if s != ".
 # beside a figure PDF is not a source/derived pair.
 VIEW_DERIVED_SOURCE_EXTS = (".doc", ".docx", ".tex", ".ltx", ".rtf", ".md")
 
-DERIVED_DOC_VERSION_RE = re.compile(r"(?:[-_][0-9a-f]{7}|[-_][vV]\d+)$")
+# An all-decimal 7-digit suffix is a document IDENTITY (F06), so only a 7-hex
+# token carrying at least one a-f is stripped as a version token here.
+DERIVED_DOC_VERSION_RE = re.compile(
+    r"(?:[-_](?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}|[-_][vV]\d+)$")
 
 
 def _doc_stem_key(name: str) -> str:

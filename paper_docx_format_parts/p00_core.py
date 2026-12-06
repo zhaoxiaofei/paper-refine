@@ -11,6 +11,7 @@ import os
 import posixpath
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -583,6 +584,37 @@ def _policy_problems(data: dict) -> list:
     return problems
 
 
+def _read_regular_text(path):
+    """UTF-8 text of one regular file, refusing links and special files.
+
+    `--policy` was read with `Path.read_text()`, so a FIFO at the path blocked
+    the formatter forever before the existing `except OSError` could run. Open
+    once with O_NOFOLLOW/O_NONBLOCK and prove the DESCRIPTOR is a regular file
+    (the same guard the pipeline's `read_text_bounded` applies).
+    """
+    p = Path(path)
+    fd = None
+    try:
+        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"not a regular file: {p}")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks).decode("utf-8")
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
 def load_policy(path) -> dict:
     pol = dict(POLICY_DEFAULTS)
     # The keys the caller actually WROTE, not merely the ones the merged dict
@@ -597,7 +629,7 @@ def load_policy(path) -> dict:
         # Every other bad CLI input exits 2 with a message; a missing or
         # malformed --policy used to escape as a raw traceback.
         try:
-            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            data = json.loads(_read_regular_text(path))
         except (OSError, ValueError) as e:
             print(f"error: cannot read --policy {path}: {e}", file=sys.stderr)
             raise SystemExit(2)

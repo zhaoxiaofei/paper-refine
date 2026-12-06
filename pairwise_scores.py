@@ -804,8 +804,14 @@ def write_workbook(cubes, notes, output: Path, how: str) -> None:
                 )
                 break
 
-    output.parent.mkdir(parents=True, exist_ok=True)
-    workbook.save(output)
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        workbook.save(output)
+    except OSError as e:
+        # A typo, an unwritable mount or a full disk is a bad --output, not a
+        # traceback out of the workbook writer.
+        print(f"error: cannot write {output}: {e}", file=sys.stderr)
+        raise SystemExit(2) from e
 
 
 def print_preview(cubes, how: str) -> None:

@@ -3,8 +3,11 @@
 
     python3 revision_token.py DIR [--json] [--verify TOKEN]
 
-The token is the first 7 lowercase hex characters of SHA-256 over the SORTED
-content digests of every PAYLOAD file in DIR. Payload = every file except:
+The token is the first 7-character block of SHA-256 over the SORTED content
+digests of every PAYLOAD file in DIR that carries at least one lowercase
+a-f character (the digest is scanned in successive 7-character blocks, so an
+all-decimal block is never returned: an all-decimal 7-digit suffix is a
+document identity, not a version token). Payload = every file except:
 
   * the pipeline's/your own reports: CHANGELOG.md, MANUAL_STEPS.md,
     REVISION_REPORT.md, revision_report.json, DIFF_LEDGER.md, REWRITE_REPORT.md,
@@ -140,8 +143,34 @@ EVIDENCE_DIRS = {"raw-data", "human_review_feedback", "llm_review_feedback"}
 # IDENTITY label (`Appendix_A.docx`, `Figure_B.pdf`, `sample-A.txt`) and must
 # not be renamed to `Appendix_<token>.docx` nor stripped from the hashed bytes
 # (F171).
-TOKEN_RE = re.compile(r"^(?P<base>.*?)[-_](?P<tok>[0-9a-f]{7}|[a-z]|[vV]\d+)$")
+# The 7-hex alternative must carry at least one a-f: an all-decimal 7-digit
+# trailing number is a document IDENTITY (`SI-Table-1234567.xlsx`, SKILL.md R2),
+# never an applied content token, and treating it as one reported a legitimate
+# name as a mismatched version token (F06).
+TOKEN_RE = re.compile(r"^(?P<base>.*?)[-_](?P<tok>(?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}"
+                      r"|[a-z]|[vV]\d+)$")
 HEX7_RE = re.compile(r"[0-9a-f]{7}")
+
+
+def content_token_from_digest(digest: str) -> str:
+    """A 7-character content token that always carries an a-f letter.
+
+    `TOKEN_RE` refuses an all-decimal 7-character token (it is an identity, not
+    a version), so the generator must never emit one: a sha256 slice is
+    all-digits by chance roughly 3.7% of the time. Consume the digest in
+    7-character windows until one carries a letter.
+    """
+    text = str(digest or "")
+    for start in range(0, max(0, len(text) - 6), 7):
+        candidate = text[start:start + 7]
+        if re.search(r"[a-f]", candidate):
+            return candidate
+    if not text:
+        return ""
+    # Unreachable for a real 64-character sha256 digest; keep the guarantee.
+    return text[:6] + "a"
+
+
 # The naming rule applies to editable manuscript DOCUMENTS only. A data table
 # may legitimately carry a 7-hex row/family id, and analysis code/artwork is
 # package content rather than a document; an old token on one of those names is
@@ -342,7 +371,9 @@ def content_token_free(data: bytes, tokens) -> bytes:
     un-tokened and the tokened spelling with DIFFERENT bytes.
     """
     alts = [re.escape(t.encode()) for t in sorted(set(tokens), key=len, reverse=True) if t]
-    alts.append(rb"[0-9a-f]{7}")
+    # A 7-hex token carries at least one a-f; an all-decimal 7-digit suffix is
+    # a document IDENTITY (R2) and stays in the hashed bytes (F06).
+    alts.append(rb"(?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}")
     tok = rb"(?:" + b"|".join(alts) + rb")"
     # A remote URL is not a version-tokenized package file: its path segment
     # may happen to look like a 7-hex token, and erasing it changed a distinct
@@ -414,7 +445,8 @@ def revision_token(root: Path, owner_root: Path = None) -> dict:
                          + " skipped: " + "; ".join(dir_gaps[:3]))
         return {"token": "", "files": len(files), "tokens_seen": [],
                 "consistent": False, "notes": notes}
-    token = hashlib.sha256("\n".join(sorted(digs)).encode("utf-8")).hexdigest()[:7]
+    token = content_token_from_digest(
+        hashlib.sha256("\n".join(sorted(digs)).encode("utf-8")).hexdigest())
     # A name inside a READ-ONLY evidence area is NOT this package's naming
     # evidence (its token belongs to the corpus the evidence came from); it
     # still takes part in the content hash above, exactly like the pipeline.

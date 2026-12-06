@@ -323,8 +323,10 @@ RULES CARRIED INTO EVERY PROMPT (AND WHERE THEY COME FROM)
       sibling <root>/final-clean-version.readme.md.
     * ONE CONTENT-HASH VERSION TOKEN PER PACKAGE (replaces the old letter/digit
       increments): every producing stage names all of its editable documents
-      with the SAME 7-character token, the first 7 hex of SHA-256 over the
-      package's sorted payload-content digests (the tool is shipped as
+      with the SAME 7-character token, the first 7-character SHA-256 block
+      over the package's sorted payload-content digests that carries at least
+      one a-f -- an all-decimal 7-digit block is a document identity, never a
+      token (the tool is shipped as
       `paper-skills/paper-revise/scripts/revision_token.py`; reports, auxiliaries and `work/`
       are excluded, file NAMES do not enter the hash, and version-token
       references inside contents are normalized before hashing, so applying the

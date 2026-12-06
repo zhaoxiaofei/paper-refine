@@ -473,7 +473,11 @@ def main():
         stem = "%s_%s" % (slugify(targets[0][1]),
                           hashlib.md5(joined.encode("utf-8")).hexdigest()[:6])
     out_dir = os.path.abspath(args.out) if args.out else work
-    os.makedirs(out_dir, exist_ok=True)
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+    except OSError as e:
+        print("ERROR: cannot create artifact dir %s: %s" % (out_dir, e))
+        sys.exit(2)
     out_md = os.path.join(out_dir, "occurrences_%s.md" % stem)
     out_js = os.path.join(out_dir, "occurrences_%s.json" % stem)
     md = ["# Occurrence enumeration (artifact)", ""]
@@ -489,10 +493,14 @@ def main():
                 "Y" if o["exact"] else "N",
                 o["excerpt"].replace("|", "\\|")))
         md.append("")
-    with open(out_md, "w", encoding="utf-8") as f:
-        f.write("\n".join(md) + "\n")
-    with open(out_js, "w", encoding="utf-8") as f:
-        json.dump(all_results, f, indent=2)
+    try:
+        with open(out_md, "w", encoding="utf-8") as f:
+            f.write("\n".join(md) + "\n")
+        with open(out_js, "w", encoding="utf-8") as f:
+            json.dump(all_results, f, indent=2)
+    except OSError as e:
+        print("ERROR: cannot write artifacts in %s: %s" % (out_dir, e))
+        sys.exit(2)
     for block in all_results:
         print("Target %r: %d occurrences (%d inexact variants)" % (
             block["target"], block["n"],

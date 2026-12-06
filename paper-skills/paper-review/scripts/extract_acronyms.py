@@ -947,7 +947,11 @@ def main():
         print("ERROR: artifacts path is a symlink or not a directory (or an ancestor "
               "component escapes the output directory): %s" % art_dir)
         sys.exit(2)
-    os.makedirs(art_dir, exist_ok=True)
+    try:
+        os.makedirs(art_dir, exist_ok=True)
+    except OSError as e:
+        print("ERROR: cannot create artifacts dir %s: %s" % (art_dir, e))
+        sys.exit(2)
 
     extras = load_extra_tokens(work)
     patterns = [("strict", TOKEN_RE), ("gene-symbol", GENE_SYMBOL_RE), ("cell-type", CELL_TYPE_RE)]
@@ -1245,10 +1249,14 @@ def main():
             inst["excerpt"].replace("|", "\\|"), note))
     if not lf_rows:
         md.append("| — | — | — | — | no long-form re-use detected |")
-    with open(os.path.join(art_dir, "M1_acronyms.md"), "w", encoding="utf-8") as f:
-        f.write("\n".join(md) + "\n")
-    with open(os.path.join(art_dir, "M1_acronyms.json"), "w", encoding="utf-8") as f:
-        json.dump(rows, f, indent=2)
+    try:
+        with open(os.path.join(art_dir, "M1_acronyms.md"), "w", encoding="utf-8") as f:
+            f.write("\n".join(md) + "\n")
+        with open(os.path.join(art_dir, "M1_acronyms.json"), "w", encoding="utf-8") as f:
+            json.dump(rows, f, indent=2)
+    except OSError as e:
+        print("ERROR: cannot write artifacts in %s: %s" % (art_dir, e))
+        sys.exit(2)
 
     n_audit = sum(1 for r in rows if not r["exempt"])
     n_lf = len(lf_rows)

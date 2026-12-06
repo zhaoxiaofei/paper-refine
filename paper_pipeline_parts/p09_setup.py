@@ -506,57 +506,34 @@ def cmd_setup(args) -> None:
                         else venue_profile.caption_default)
     format_policy = {}
     if getattr(args, "format_policy", None):
+        # A FIFO at the path used to block inside Path.read_text() before the
+        # handler below could run; read_text_bounded refuses a non-regular file.
+        _policy_text = read_text_bounded(Path(args.format_policy).expanduser())
+        if _policy_text is None:
+            die(f"--format-policy {args.format_policy!r} is not readable JSON: "
+                "not a regular file, or over the read budget", code=2)
         try:
-            format_policy = json.loads(
-                Path(args.format_policy).expanduser().read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
+            format_policy = json.loads(_policy_text)
+        except ValueError as e:
             die(f"--format-policy {args.format_policy!r} is not readable JSON: {e}", code=2)
         if not isinstance(format_policy, dict):
             die("--format-policy must be a JSON object of overrides, "
                 f"e.g. {{\"url_style\": \"plain\"}} (got {type(format_policy).__name__})", code=2)
-        # Validate against the formatter's own defaults: a typo (`url_stlye`)
-        # silently did nothing, and a wrong-typed value (`caption_line:
-        # "not-an-int"`) reached the fixer and corrupted the output. Reject both
-        # at setup, while the root does not exist yet.
+        # Validate against the formatter's OWN schema (POLICY_DEFAULTS plus
+        # `_POLICY_EXTRA_KEYS` and its nested type rules). A one-key copy here
+        # rejected the five venue blocks the pipeline itself writes into every
+        # sandbox's format_policy.json, so the canonical file could not be
+        # round-tripped through `setup --format-policy` (F10).
         _fmt_mod = _format_module()
-        _policy_defaults = dict(getattr(_fmt_mod, "POLICY_DEFAULTS", {}) or {}) \
-            if _fmt_mod is not None else {}
-        # Not a formatter POLICY_DEFAULTS member, but a documented BOOLEAN
-        # switch (README) that `_policy_flag` reads as bool(value): without a
-        # type entry a non-empty list/object/number was accepted and silently
-        # enabled the irreversible unlink (F011).
-        _policy_extra = {"unlink_zotero_fields_at_publish": "bool"}
-        _unknown = sorted(k for k in format_policy
-                          if k not in _policy_defaults and k not in _policy_extra)
-        if _unknown:
-            die(f"--format-policy has unknown key(s): {', '.join(_unknown)}; known keys are "
-                f"{', '.join(sorted(set(_policy_defaults) | set(_policy_extra)))}", code=2)
-        _bad_types = []
-        for _k, _v in format_policy.items():
-            if _k in _policy_extra:
-                _ok = isinstance(_v, bool)
-                _expected = _policy_extra[_k]
-            elif _k in _policy_defaults:
-                _d = _policy_defaults[_k]
-                if isinstance(_d, bool):
-                    _ok = isinstance(_v, bool)
-                elif isinstance(_d, (int, float)):
-                    _ok = isinstance(_v, (int, float)) and not isinstance(_v, bool)
-                elif isinstance(_d, str):
-                    _ok = isinstance(_v, str)
-                elif isinstance(_d, list):
-                    _ok = isinstance(_v, list)
-                elif isinstance(_d, dict):
-                    _ok = isinstance(_v, dict)
-                else:                                  # pragma: no cover
-                    _ok = True
-                _expected = type(_d).__name__
-            else:
-                continue
-            if not _ok:
-                _bad_types.append(f"{_k}={_v!r} (expected {_expected})")
-        if _bad_types:
-            die("--format-policy has invalid value(s): " + "; ".join(_bad_types), code=2)
+        _policy_problems = (getattr(_fmt_mod, "_policy_problems", None)
+                            if _fmt_mod is not None else None)
+        if _policy_problems is None:
+            die("--format-policy cannot be validated: paper_docx_format.py is not "
+                "available beside this loader", code=2)
+        _problems = _policy_problems(format_policy)
+        if _problems:
+            die("--format-policy has invalid override(s): " + "; ".join(_problems),
+                code=2)
     format_fix = str(getattr(args, "format_fix", DEFAULT_FORMAT_FIX) or
                      DEFAULT_FORMAT_FIX).strip().lower()
     # `--strict-artifacts [on|fix|off]` (absent = the default policy). The config

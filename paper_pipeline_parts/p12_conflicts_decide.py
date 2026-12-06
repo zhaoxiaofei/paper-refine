@@ -596,7 +596,10 @@ def declared_submission_filter(root: Path):
 # publication-side check also covers legacy names and names whose token alone
 # does not reveal the role.
 DUP_ROLE_DOC_EXTS = (".doc", ".docx", ".pdf", ".tex", ".ltx", ".md", ".txt")
-DUP_ROLE_VERSION_RE = re.compile(r"(?:[-_][0-9a-f]{7}|[-_][vV]\d+)$")
+# An all-decimal 7-digit suffix is a document IDENTITY, never a version token
+# (F06): only a 7-hex token carrying at least one a-f is removed here.
+DUP_ROLE_VERSION_RE = re.compile(
+    r"(?:[-_](?=[0-9a-f]{0,6}[a-f])[0-9a-f]{7}|[-_][vV]\d+)$")
 DUP_ROLE_PROVENANCE_SUFFIX_RE = DOC_PROVENANCE_SUFFIX_RE
 
 
