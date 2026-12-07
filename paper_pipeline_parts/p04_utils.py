@@ -2382,22 +2382,28 @@ def backoff_delay(base, attempt_no: int, cap=None) -> float:
     """
     try:
         base, attempt_no = float(base or 0), int(attempt_no or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
-    if base <= 0 or attempt_no <= 0:
+    if not math.isfinite(base) or base <= 0 or attempt_no <= 0:
         return 0.0
     delay = base * (2 ** (attempt_no - 1))
     try:
         cap = float(cap or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         cap = 0.0
     return min(delay, cap) if cap > 0 else delay
 
 
 def wait_backoff(seconds: float, cap, label: str, ids: list, ctx: "Ctx" = None) -> None:
     """Sleep before a retry wave, visibly and interruptibly."""
-    if seconds <= 0:
+    # `time.sleep(inf)` raises OverflowError; clamp to the caller's finite cap.
+    try:
+        seconds = float(seconds)
+        if not math.isfinite(seconds):
+            seconds = float(cap or 0)
+    except (TypeError, ValueError, OverflowError):
         return
+    if not math.isfinite(seconds) or seconds <= 0: return
     cap_note = f", cap {fmt_dur(cap)}" if cap and float(cap) > 0 else ""
     print(f"  [{label}] backoff {fmt_dur(seconds)} before retrying {', '.join(ids)} "
           f"(exponential{cap_note})")

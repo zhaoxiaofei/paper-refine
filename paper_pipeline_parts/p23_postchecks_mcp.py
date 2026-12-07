@@ -696,7 +696,33 @@ def render_docx_visual(docx: Path, out_dir: Path, renderer=None,
                 "error": "no renderer produced a PDF: "
                          + "; ".join(f"{f['renderer']}: {f['error']}" for f in failures)[:300]}
     name, exe = renderer
-    out_dir.mkdir(parents=True, exist_ok=True)
+    # `out_dir` is the CONTAINMENT boundary of this render: a link (or a
+    # non-directory) at that path used to be followed by mkdir/mkdtemp/
+    # shutil.move, writing outside the requested directory while returning
+    # ok=True (F17). A symlinked ancestor may be the operator's legitimate root
+    # spelling, but the final component must be a real directory.
+    if out_dir.is_symlink():
+        return {"ok": False, "renderer": name,
+                "error": f"refusing to render into a symlinked output directory: {out_dir}"}
+    try:
+        # The final-component check above cannot see a link higher up: with an
+        # absent final component `is_symlink()` is False, and a symlinked
+        # ancestor redirected mkdir(parents=True)/mkdtemp/shutil.move outside
+        # while this function returned ok=True (F17). Walk every existing
+        # component; the walk stops at the registered run root, so a legitimate
+        # symlinked root spelling above that anchor stays accepted (F128/F07).
+        _refuse_symlinked_parent(out_dir / "_")
+    except OSError as e:
+        return {"ok": False, "renderer": name,
+                "error": f"refusing to render through a symlinked output path: {e}"}
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        # A regular file at the cache/output path raised FileExistsError out of
+        # the render chain instead of the documented failure result (F19).
+        return {"ok": False, "renderer": name,
+                "error": (f"cannot create the output directory {out_dir} "
+                          f"({type(e).__name__}: {e})")}
     if name == "none" or exe is None:
         return {"ok": False, "renderer": "none", "error": "no DOCX->PDF renderer on PATH"}
     tmp = Path(tempfile.mkdtemp(prefix="vrender_", dir=str(out_dir)))
@@ -772,6 +798,14 @@ def render_docx_visual(docx: Path, out_dir: Path, renderer=None,
                     "error": f"the renderer produced a non-render ({_body})"
                              + (f": {detail}" if detail else "")}
         final_pdf = out_dir / (docx.stem + ".pdf")
+        # Mirror docx2pdf.sh's destination guard: `shutil.move` FOLLOWS a
+        # symlink to a directory and moves the bytes INSIDE it, returning
+        # success while no regular PDF exists at the documented path (F18).
+        if final_pdf.is_symlink() or (final_pdf.exists()
+                                      and not final_pdf.is_file()):
+            return {"ok": False, "renderer": name,
+                    "error": ("refusing to replace a symlinked/non-regular "
+                              f"destination: {final_pdf}")}
         # Check the page count BEFORE installing the bytes: a renderer that
         # produced a 0-page PDF used to overwrite the previous valid render at
         # final_pdf and only THEN return ok=False, so a later fallback failure

@@ -1807,6 +1807,20 @@ def config_rounds(ctx=None, cfg=None) -> int:
     return max(1, rounds or len(DEFAULTS["rewrites"]))
 
 
+def config_stop_after_no_progress(cfg=None) -> int:
+    """The configured adaptive-stop threshold (0 = disabled).
+
+    `pipeline_config.json` may carry a hand-edited non-finite value: `1e400`
+    revives as inf and `int(inf)` raises OverflowError, which used to abort
+    `run` at the END of a round (after the round's sessions had run) instead of
+    treating the unusable rule as off (F11).
+    """
+    try:
+        return max(0, int((cfg or {}).get("stop_after_no_progress") or 0))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 def round_index(r: int, rounds: int) -> int:
     """The 0-based list index of round `r`, clamped into the configured range."""
     return max(0, min(int(r) - 1, max(1, int(rounds)) - 1))
@@ -2539,7 +2553,10 @@ def caption_limit_of(ctx) -> int:
         return prof.caption_default if prof is not None else DEFAULT_CAPTION_LIMIT
     try:
         v = int(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # 1e400 revives as inf; int(inf) raised OverflowError instead of the
+        # documented config error, so `set-venue`/`status` could not repair it
+        # (F07).
         die(f"pipeline_config.json records caption_limit={raw!r} with "
             f"caption_limit_source 'operator'; it is not an integer. Repair the "
             f"config (an explicit 0 means no cap).", code=2)

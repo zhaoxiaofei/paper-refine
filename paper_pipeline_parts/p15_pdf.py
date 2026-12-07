@@ -1027,15 +1027,21 @@ def pdf_readme(manifest: dict) -> str:
 
 def pdf_summary(manifest: dict, rounds=None) -> None:
     """One-line summary of a PDF manifest (failures are warnings, never errors)."""
+    def _round_int(value, default=None):
+        try:
+            return int(value)
+        except (TypeError, ValueError, OverflowError):
+            # `1e400` revives as inf; int(inf) raised OverflowError out of a
+            # summary that promises to degrade, never raise (F10).
+            return default
+
     # An EXPLICIT empty list means NO rounds (the documented contract of
     # run_pdf_conversion); collapsing it to None summarised every set (F024).
-    rounds = None if rounds is None else {int(r) for r in rounds}
+    rounds = (None if rounds is None
+              else {r for r in (_round_int(x) for x in rounds) if r is not None})
 
     def _round_of(entry):
-        try:
-            return int(entry.get("round") or 0)
-        except (TypeError, ValueError):
-            return 0
+        return _round_int(entry.get("round") or 0, 0)
 
     # A stored/hand-edited set may omit `documents` or carry a non-numeric
     # `round`; the summary is an audit aid and must degrade to an empty set,

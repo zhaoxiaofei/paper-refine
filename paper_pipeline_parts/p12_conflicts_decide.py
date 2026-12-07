@@ -4477,10 +4477,21 @@ def strip_dangling_references_in_dir(dirp: Path, areas, label: str,
     if artifacts_dir is not None and (report["removed"] or report["removed_links"]
                                       or report["remaining"]):
         name = artifact_name or f"PKG2_{label}.json"
+        _artifact_path = Path(artifacts_dir) / name
         try:
-            write_json_atomic(Path(artifacts_dir) / name, report)
-        except OSError:
-            pass
+            write_json_atomic(_artifact_path, report)
+        except OSError as e:
+            # The removal record is the operator's audit trail: silently
+            # swallowing the write left a failed `ok` with no explanation of
+            # which references could not be removed (F26). Carry the failure in
+            # the report AND the caller's warning list.
+            _why = (f"PKG-2: the removal record for {label} could not be written to "
+                    f"{_artifact_path} ({type(e).__name__}: {e}); the run record above "
+                    f"still lists the removals, but the standalone audit artifact is "
+                    f"missing -- fix the artifacts directory and re-run")
+            report.setdefault("warnings", []).append(_why)
+            if warns is not None:
+                warns.append(_why)
     return report
 
 

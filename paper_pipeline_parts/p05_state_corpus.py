@@ -5612,7 +5612,10 @@ def attempt_number(rec: dict) -> int:
     """The 1-based number of the attempt the record's live sandbox belongs to."""
     try:
         return max(1, int(rec.get("attempts_done") or 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # `_json_revive` turns "Infinity"/"NaN" into non-finite floats;
+        # int(inf) raised OverflowError out of every attempt-number reader
+        # (F03/F15).
         return 1
 
 
@@ -5620,7 +5623,7 @@ def next_attempt_number(rec: dict) -> int:
     """The number the NEXT attempt of this run will carry (see `attempt_number`)."""
     try:
         return max(1, int(rec.get("attempts_done") or 0) + 1)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 1
 
 
@@ -5741,7 +5744,11 @@ def record_attempt(ctx: Ctx, rec: dict, ok: bool, errors=None, warnings=None,
         "max_turns": rec.get("max_turns"),
         "turn_cap_hit": rec.get("turn_cap_hit"),
         "turn_cap_enforced": rec.get("turn_cap_enforced"),
-        "checked_at": (rec.get("postcheck") or {}).get("checked_at"),
+        # `postcheck` is schema-accepted as any JSON value (p08:1459): a list
+        # or scalar made the FAILURE path raise AttributeError and lost the
+        # attempt record instead of recording the malformed shape (F03).
+        "checked_at": ((rec.get("postcheck") or {}).get("checked_at")
+                       if isinstance(rec.get("postcheck"), dict) else None),
         # Filled in when the failed sandbox is actually kept (moved): the attempt
         # record must not claim a path that does not exist yet (`sandbox_attempts`
         # reads this field to tell which attempts share the live sandbox).
@@ -5749,8 +5756,16 @@ def record_attempt(ctx: Ctx, rec: dict, ok: bool, errors=None, warnings=None,
         "sandbox_moved_to": None,
         "agent_log": None,
     }
-    history = rec.setdefault("attempts_log", [])
-    if history and history[-1].get("attempt") == entry["attempt"]:
+    # `attempts_log` is schema-accepted as any JSON value: a string/scalar
+    # made `history[-1].get` (or `.append`) raise, so a damaged/legacy state
+    # could not record its next attempt (F04). Replace a malformed container;
+    # keep a malformed MEMBER so the history renderer still counts it.
+    history = rec.get("attempts_log")
+    if not isinstance(history, list):
+        history = []
+        rec["attempts_log"] = history
+    if (history and isinstance(history[-1], dict)
+            and history[-1].get("attempt") == entry["attempt"]):
         history[-1] = entry                  # the same attempt, re-postchecked
     else:
         history.append(entry)
@@ -5798,8 +5813,15 @@ def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
     root = ctx.root.resolve()
     inside = sandbox_attempts(rec) or [n]
     dest = failed_sandbox_dir(ctx, rec)
-    history = rec.get("attempts_log") or []
-    entry = next((e for e in reversed(history) if e.get("attempt") == n), None)
+    # `attempts_log` is schema-accepted as any JSON value (F04): normalize the
+    # container before `reversed`/`.append`, and skip a malformed member so a
+    # failed sandbox is still archived instead of aborting the retry (F05).
+    history = rec.get("attempts_log")
+    if not isinstance(history, list):
+        history = []
+        rec["attempts_log"] = history
+    entry = next((e for e in reversed(history)
+                  if isinstance(e, dict) and e.get("attempt") == n), None)
     record = dict(entry or {"attempt": n, "ok": False, "errors": [], "warnings": []})
     record.update({"run_id": rec.get("id"), "kind": rec.get("kind"), "round": rec.get("round"),
                    "sandbox": str(sb.relative_to(root)) if sb.is_dir() else None,

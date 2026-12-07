@@ -2567,7 +2567,9 @@ def run_redlines(ctx: Ctx, rounds=None, versions=None, tool: str = "auto",
     def _coerce_round(value):
         try:
             return int(value or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            # A stored `Infinity` round (1e400 in a hand-edited/manifest file)
+            # is unusable like a string: drop the row as stale (F08).
             return None
 
     # A stored row with a non-numeric `round` is malformed, not a reason to

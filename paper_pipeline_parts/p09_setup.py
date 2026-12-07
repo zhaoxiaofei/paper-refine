@@ -2225,7 +2225,9 @@ def cmd_set_venue(args) -> None:
                             if caption_source == "operator"
                             and ctx.cfg.get("caption_limit") is not None
                             else profile.caption_default)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # 1e400 revives as inf; int(inf) raised OverflowError before this named
+        # refusal, so the command that must repair the config aborted (F07).
         die(f"the recorded caption_limit {ctx.cfg.get('caption_limit')!r} is not numeric; "
             f"fix the config value (or clear it) before changing the venue.", code=2)
     if journal and getattr(args, "strict_venue", False) \
@@ -4102,7 +4104,11 @@ def cmd_set_placeholder_file(args) -> None:
     ctx.load()
     patterns = [str(x).strip() for x in (getattr(args, "patterns", None) or [])
                 if str(x).strip()]
-    current = [str(x) for x in ((ctx.cfg or {}).get("placeholder_files") or [])]
+    # One scalar is ONE pattern: iterating `"raw-data/*"` produced the single
+    # characters r, a, w, ... and `*` then declared every file a placeholder,
+    # changing which files count as evidence (F16). `_placeholder_globs_from_ctx`
+    # is the same normalizer the evidence pack already uses.
+    current = _placeholder_globs_from_ctx(ctx)
     if getattr(args, "show", False) and patterns:
         die("--show takes no pattern operand: it prints the current declarations. Run "
             "without --show to add one.", code=2)
@@ -4529,7 +4535,9 @@ def cmd_set_revision_mode(args) -> None:
                     # current default `on` (F23).
                     "cold_start_review": (str(ctx.cfg.get("cold_start_review")).lower()
                                           if "cold_start_review" in ctx.cfg else None),
-                    "rounds": int(ctx.cfg.get("rounds") or DEFAULTS["rounds"]),
+                    # `config_rounds` is the one reader that catches Infinity
+                    # (1e400) as well as a non-numeric value (F12).
+                    "rounds": config_rounds(cfg=ctx.cfg),
                     # A hand-edited root carries the scalar spelling the plan
                     # readers accept (judges=2); `list(2)` crashed the mode
                     # change (F088). Normalize through the same helpers.
@@ -4548,7 +4556,7 @@ def cmd_set_revision_mode(args) -> None:
                     "review_scope": list(ctx.cfg.get("review_scope")
                                          or DEFAULTS["review_scope"]),
                 })
-            rounds = int(ctx.cfg.get("rounds") or 1)
+            rounds = config_rounds(cfg=ctx.cfg)
             if rounds != 1:
                 ctx.cfg["rounds"] = 1
                 forced.append("rounds=1")
@@ -5691,7 +5699,9 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
                 streak += 1
             else:
                 break
-        stop_k = int((ctx.cfg or {}).get("stop_after_no_progress") or 0)
+        # The same guarded conversion the decision report uses: an Infinity
+        # value means "off", never an OverflowError at the end of a round (F11).
+        stop_k = config_stop_after_no_progress(cfg=ctx.cfg)
         more_rounds = any(rr > r and (only is None or only.covers_round(rr))
                           for rr in range(1, R + 1))
         if stop_k and streak >= stop_k and more_rounds:

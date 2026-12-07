@@ -3017,6 +3017,23 @@ def seed_template_visuals(ctx: Ctx, sb: Path) -> dict:
         except OSError:
             continue
         cache = ctx.root / VISUAL_CACHE_DIRNAME / digest[:2] / digest
+        # F19/F17: `_cached_visual_render` reads through this path and the
+        # mkdir/glob/unlink below follow it, so a regular file raised
+        # FileExistsError out of the caller and a symlinked cache let
+        # glob/unlink delete a file in the link target before
+        # render_docx_visual's own guard ran. Validate the chain first (the
+        # walk stops at the registered run root, so a legitimate symlinked root
+        # spelling still works) and record a clean, named skip.
+        try:
+            _refuse_symlinked_parent(cache / "_")
+            if cache.exists() and not cache.is_dir():
+                raise OSError(f"{cache} exists and is not a directory")
+        except OSError as e:
+            manifest["documents"].append({
+                "role": role, "source": Path(path).name, "sha256": digest,
+                "renderer": None, "pages": 0, "pdf": None, "ok": False,
+                "error": f"refusing to use the visual cache: {e}"})
+            continue
         rec, attempts = _cached_visual_render(cache, choice)
         if rec is None:
             cache.mkdir(parents=True, exist_ok=True)
@@ -9646,7 +9663,14 @@ def finish_repair_session(ctx: Ctx, rec: dict, flight: dict, res: dict) -> dict:
         postcheck(ctx, rec, source="artifact-repair")
         record["ok"] = rec["status"] == "done"
         record["postcheck_errors"] = list((rec.get("postcheck") or {}).get("errors") or [])
-    rec.setdefault("repairs", []).append(record)
+    # `repairs` is schema-accepted as any JSON value (p05:6243): a scalar made
+    # this append raise AFTER the repair ran, losing its record and skipping
+    # the artifact_repair update/save (F06). Replace a malformed container.
+    repairs = rec.get("repairs")
+    if not isinstance(repairs, list):
+        repairs = []
+        rec["repairs"] = repairs
+    repairs.append(record)
     rec["artifact_repair"] = {"attempt": record["attempt"], "problems": record["problems"],
                               "status": "done" if record["ok"] else "failed",
                               "started": record["started"], "finished": record["finished"],

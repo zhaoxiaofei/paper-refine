@@ -573,20 +573,86 @@ def test_f21_f22_f23():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+_F24_JUNK = b"JUNKJUNK\n%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n"
+_F24_GOOD = b"""%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+endobj
+xref
+0 4
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+trailer
+<< /Size 4 /Root 1 0 R >>
+startxref
+190
+%%EOF
+"""
+
+
+def _docx2pdf_stub_run(tmp: Path, mode: str):
+    """Run the REAL docx2pdf.sh with a stub powershell.exe/wslpath on PATH.
+
+    The stub PowerShell decodes the -EncodedCommand the script builds and writes
+    the PDF body the script asked for, so the script's own output guard is the
+    oracle -- not a substring of its source (F24).
+    """
+    tmp.mkdir(parents=True, exist_ok=True)
+    bin_dir = tmp / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "powershell.exe"
+    stub.write_text(
+        "#!" + sys.executable + "\n"
+        "import base64, os, re, sys\n"
+        "args = sys.argv[1:]\n"
+        "enc = args[args.index('-EncodedCommand') + 1] if '-EncodedCommand' in args else ''\n"
+        "script = base64.b64decode(enc).decode('utf-16-le') if enc else ''\n"
+        "m = re.search(r\"\\$pdf\\s*=\\s*'(.*)'\", script)\n"
+        "assert m, script[:200]\n"
+        "pdf = m.group(1).replace(\"''\", \"'\")\n"
+        "data = " + repr(_F24_JUNK) + " if os.environ.get('FB24_MODE') == 'junk' else "
+        + repr(_F24_GOOD) + "\n"
+        "open(pdf, 'wb').write(data)\n")
+    stub.chmod(0o755)
+    # `wslpath -w <path>` is identity: the stub "Windows" path is the same
+    # Linux path, which the stub above can write without a real WSL mount.
+    wsl = bin_dir / "wslpath"
+    wsl.write_text('#!/bin/sh\nprintf \'%s\\n\' "$2"\n')
+    wsl.chmod(0o755)
+    docx = tmp / "fake.docx"
+    docx.write_bytes(b"PK\\x03\\x04fake")
+    out = tmp / "out.pdf"
+    env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ.get("PATH", ""),
+               FB24_MODE=mode)
+    proc = subprocess.run(["bash", str(ROOT / "docx2pdf.sh"), str(docx), str(out)],
+                          cwd=str(tmp), env=env, capture_output=True, text=True,
+                          timeout=120)
+    return proc, out
+
+
 def test_f24_f29_f30_f31_f32_f33_f35():
     tmp = tmpdir("f24")
     try:
-        junk = tmp / "junk.pdf"
-        junk.write_bytes(b"JUNKJUNK\n%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n")
-        head = subprocess.run(["head", "-c", "5", str(junk)],
-                              capture_output=True).stdout
-        check("F24 a junk-prefixed PDF fails the offset-zero rule",
-              head != b"%PDF-")
+        junk_proc, _ = _docx2pdf_stub_run(tmp / "junk", "junk")
+        out_text = junk_proc.stdout + junk_proc.stderr
+        check("F24 docx2pdf.sh rejects a junk-prefixed PDF through its real guard",
+              junk_proc.returncode == 1 and "no PDF header" in out_text,
+              f"rc={junk_proc.returncode} {out_text[-200:]}")
+        good_proc, good_pdf = _docx2pdf_stub_run(tmp / "good", "good")
+        check("F24 docx2pdf.sh still installs a valid PDF",
+              good_proc.returncode == 0 and good_pdf.is_file()
+              and good_pdf.read_bytes().startswith(b"%PDF-"),
+              f"rc={good_proc.returncode} {(good_proc.stdout + good_proc.stderr)[-200:]}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    docx2pdf = (ROOT / "docx2pdf.sh").read_text()
-    check("F24 docx2pdf.sh compares the first 5 bytes to %PDF-",
-          'head -c 5' in docx2pdf)
     export = (ROOT / "scripts" / "export-test-env.sh").read_text()
     check("F29 the conda temp is removed when safe_write fails",
           "if ! safe_write" in export and "rm -f -- \"${_conda_list_tmp}\"" in export)

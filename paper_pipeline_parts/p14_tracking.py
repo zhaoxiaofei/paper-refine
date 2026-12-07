@@ -1956,7 +1956,9 @@ def _tracking_round_int(value):
     """
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # A stored `Infinity` round is unusable like a string: ignore the row
+        # instead of aborting the read-only summary (F09).
         return None
 
 
