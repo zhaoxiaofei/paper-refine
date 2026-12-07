@@ -1798,7 +1798,10 @@ def config_rounds(ctx=None, cfg=None) -> int:
     cfg = (cfg if cfg is not None else getattr(ctx, "cfg", None)) or {}
     try:
         rounds = int(cfg.get("rounds") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # 1e400 revives as inf; int(inf) raises OverflowError and every command
+        # that reads the round count would abort instead of using the
+        # documented default (F23).
         rounds = 0
     return max(1, rounds or len(DEFAULTS["rewrites"]))
 

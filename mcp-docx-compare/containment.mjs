@@ -7,7 +7,8 @@
 // resolved with `realpath` before the comparison. Kept dependency-free (node:
 // core only) so the rule is unit-testable without the MCP SDK installed.
 import { closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync,
-         readSync, realpathSync, statSync, writeSync } from 'node:fs';
+         readSync, realpathSync, renameSync, statSync, unlinkSync,
+         writeSync } from 'node:fs';
 import * as path from 'node:path';
 
 export function realOrResolved(p) {
@@ -141,19 +142,30 @@ export function strayRemovalAllowed(target, roots) {
  */
 export function installContainedFile(src, dest, roots) {
   if (!roots || !roots.length) {
-    const out = openSync(dest, constants.O_WRONLY | constants.O_CREAT
-                              | constants.O_TRUNC, 0o644);
-    try { _copyInto(src, out); } finally { closeSync(out); }
-    return dest;
+    const abs = path.resolve(dest);
+    return _installAtomic(src, path.dirname(abs), path.basename(abs), abs, null);
   }
-  const abs = realOrResolved(dest);
+  // Resolve only the ANCESTORS of the destination: following the final
+  // component turned a planted `<input>.pdf -> <input>.docx` link into a write
+  // THROUGH the link, so the install truncated the manuscript and reported
+  // success (F02). The name is replaced atomically below instead.
+  const dir = realOrResolved(path.dirname(dest));
+  const base = path.basename(dest);
+  if (!base || base === '.' || base === '..' || base.includes(path.sep)) {
+    throw new Error(`${dest} does not name a file in an allowed root`);
+  }
+  const abs = path.join(dir, base);
   if (!isInside(abs, roots)) {
     throw new Error(`${dest} is outside DOCX_MCP_ALLOWED_ROOTS`);
   }
-  const dir = path.dirname(abs);
-  const base = path.basename(abs);
-  if (!base || base === '.' || base === '..' || base.includes(path.sep)) {
-    throw new Error(`${dest} does not name a file in an allowed root`);
+  try {
+    if (lstatSync(abs).isSymbolicLink()) {
+      throw new Error(`${dest} is a symlink; refusing to write through the final `
+                      + `component`);
+    }
+  } catch (error) {
+    if (error && error.code === 'ENOENT') { /* a new destination */ }
+    else throw error;
   }
   let dfd;
   try {
@@ -175,26 +187,44 @@ export function installContainedFile(src, dest, roots) {
                         + `DOCX_MCP_ALLOWED_ROOTS)`);
       }
     }
-    // The directory descriptor pins the parent; the final component is opened
-    // under it with O_NOFOLLOW, so a swapped path string or a planted final
-    // symlink cannot redirect the write.
-    const target = process.platform === 'linux'
-      ? `/proc/self/fd/${dfd}/${base}` : path.join(dir, base);
-    let out;
-    try {
-      out = openSync(target, constants.O_WRONLY | constants.O_CREAT
-                            | constants.O_TRUNC | (constants.O_NOFOLLOW || 0), 0o644);
-    } catch (error) {
-      if (error && (error.code === 'ELOOP' || error.code === 'EMLINK')) {
-        throw new Error(`${dest} is a symlink (it escapes DOCX_MCP_ALLOWED_ROOTS)`);
-      }
-      throw error;
-    }
-    try { _copyInto(src, out); } finally { closeSync(out); }
-    return abs;
+    return _installAtomic(src, dir, base, abs, dfd);
   } finally {
     closeSync(dfd);
   }
+}
+
+/** Copy `src` beside the destination, then rename into place.
+ *
+ * The destination is not opened or truncated until a complete copy exists, so
+ * a missing/unreadable source (or a full disk) leaves the caller's previous
+ * output intact (F04). `rename` replaces a final-component symlink itself
+ * instead of following it, and the temporary name is created with O_EXCL so a
+ * planted name cannot be appended to.
+ */
+function _installAtomic(src, dir, base, abs, dfd) {
+  const viaFd = process.platform === 'linux' && dfd !== null && dfd !== undefined;
+  const parent = viaFd ? `/proc/self/fd/${dfd}` : dir;
+  const tmpPath = path.join(parent, `.${base}.tmp.${process.pid}.`
+                              + Math.random().toString(36).slice(2, 10));
+  const target = path.join(parent, base);
+  // Keep the mode of the file being replaced (it may be a deliberately
+  // restricted output); a new destination keeps the historical 0644.
+  let mode = 0o644;
+  try { mode = statSync(abs).mode & 0o777; } catch { /* new destination */ }
+  let out = null;
+  try {
+    out = openSync(tmpPath, constants.O_WRONLY | constants.O_CREAT
+                          | constants.O_EXCL | (constants.O_NOFOLLOW || 0), mode);
+    _copyInto(src, out);
+    closeSync(out);
+    out = null;
+    renameSync(tmpPath, target);
+  } catch (error) {
+    if (out !== null) { try { closeSync(out); } catch { /* already closed */ } }
+    try { unlinkSync(tmpPath); } catch { /* never created / already gone */ }
+    throw error;
+  }
+  return abs;
 }
 
 function _copyInto(src, out) {

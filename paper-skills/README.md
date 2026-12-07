@@ -1,6 +1,6 @@
 # paper-review + paper-revise — Codex Skills for Manuscript Submissions (any venue or journal)
 
-**Package version:** 0.36 (the offline Zotero refresh: the formatter repairs the fields; see CHANGELOG.md) — installed by
+**Package version:** 0.37 (the 14-character `0x`+12-hex revision token; see CHANGELOG.md) — installed by
 `install_agent_tooling.sh` as the directory `paper-skills-<YYYY-MMDD>-<commit>` (the date and
 short commit are recorded at install time; see `install_agent_tooling.sh`). The version lives here, not in the skill frontmatter. If more
 than one copy of this package is installed, check this line and retire the

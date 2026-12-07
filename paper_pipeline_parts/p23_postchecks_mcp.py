@@ -215,6 +215,14 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
                 # A deeply nested line raises RecursionError, not ValueError:
                 # letting it escape crashed the orchestrator mid-render instead
                 # of degrading to the next backend with a recorded error (F072).
+                #
+                # A malformed line that happens to start with `{` was skipped
+                # WITHOUT charging junk_bytes, so a server flooding unterminated
+                # objects bypassed the 1 MiB flooded-stream budget (F30).
+                junk_bytes[0] += len(line)
+                if junk_bytes[0] > MAX_MCP_JUNK_BYTES:
+                    flooded.set()
+                    return None
                 continue
             # JSON-RPC ids are per DIRECTION: a legal server->client REQUEST
             # (e.g. `ping`) may carry the same id as our tools/call. Only a

@@ -893,7 +893,10 @@ class Ctx:
                     f"requires a fresh --root: existing sandboxes are not auto-adopted.")
             try:
                 found = int(st.get("version") or 0)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
+                # int(float('inf')) raises OverflowError: a non-finite JSON
+                # value revived from "Infinity" must be the named damage
+                # refusal, not a traceback (F21).
                 found = 0
             if found > STATE_VERSION:
                 die(f"state.json records version {found}, but this script writes version "
@@ -991,7 +994,7 @@ class Ctx:
                         f"registry automatically.")
                 try:
                     _round_no = int(rec["round"])
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     die(f"state.json is damaged: run record {rid!r} has a non-numeric 'round' "
                         f"({rec['round']!r}).\n       {self.state_path}")
                 # Validate AND normalise: a legacy/hand-edited JSON string "1"
@@ -2151,7 +2154,12 @@ _TOKEN_REF_EXTS = {
     "inputminted": (".py", ".r", ".m", ".tex", ".txt", ".json", ".csv"),
 }
 _TOKEN_REF_CMD_RE = re.compile(
-    r"(\\(?P<cmd>" + _TOKEN_REF_COMMANDS + r")\b[^{}]*?)"
+    # Optional [...] arguments are part of the command PREFIX, not of the
+    # brace-group list: `\addbibresource[location={local}]{refs}` used to make
+    # `{local}` group 0, so the real `{refs}` was never rewritten (F36). One
+    # level of nested brackets is allowed (`language={[LaTeX]TeX}`).
+    r"(\\(?P<cmd>" + _TOKEN_REF_COMMANDS + r")\b"
+    r"(?:[^{}\[\]]|\[(?:[^\[\]]|\[[^\[\]]*\])*\])*?)"
     r"(?P<args>(?:\s*\{[^{}]*\})+)")
 _TOKEN_REF_GROUP_RE = re.compile(r"\{([^{}]*)\}")
 

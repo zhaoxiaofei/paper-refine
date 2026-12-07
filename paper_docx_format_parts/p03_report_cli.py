@@ -1028,7 +1028,10 @@ def analyse_package(path: Path, policy: dict) -> dict:
                 if m:
                     app_pages = int(m.group(1))
     except (zipfile.BadZipFile, KeyError, ET.ParseError, UnicodeDecodeError, OSError,
-            RuntimeError, NotImplementedError, ValueError) as e:
+            RuntimeError, NotImplementedError, ValueError, zlib.error, EOFError) as e:
+        # zlib.error (a corrupt DEFLATE member) and EOFError (a truncated
+        # stream) are not OSError subclasses: they escaped the FMT-X1 refusal
+        # and produced a traceback instead of an unreadable-package row (F25).
         # RuntimeError is what `zipfile` raises for an ENCRYPTED entry (and
         # NotImplementedError for an unsupported compression method): a
         # password-protected .docx is unreadable like any other, not a crash.
@@ -2447,7 +2450,8 @@ def fix_package(src: Path, out: Path, policy: dict) -> dict:
                                  part_rels(pkg, name))
         xml_before = ooxml_part_text(parts["word/document.xml"])
     except (zipfile.BadZipFile, KeyError, ET.ParseError, UnicodeDecodeError, OSError,
-            RuntimeError, NotImplementedError, ValueError) as e:
+            RuntimeError, NotImplementedError, ValueError, zlib.error, EOFError) as e:
+        # A corrupt DEFLATE member raises zlib.error, not OSError (F25).
         return {"source": str(src), "output": str(out), "changes": [], "verified": {},
                 "error": f"unreadable DOCX package: {type(e).__name__}: {e}", "ok": False}
     referenced_aux = referenced_header_footer_parts(parts, xml_before)
@@ -2816,9 +2820,11 @@ def validate_docx_parts(path: Path) -> dict:
                     ET.fromstring(_docx_xml_part_guarded(z, name))
                 except ET.ParseError as e:
                     errs.append(f"{name}: malformed XML ({e})")
-                except (OSError, RuntimeError, NotImplementedError) as e:  # noqa: PERF203
+                except (OSError, RuntimeError, NotImplementedError, zlib.error,
+                        EOFError) as e:  # noqa: PERF203
                     errs.append(f"{name}: unreadable ({e})")
-    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError) as e:
+    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, zlib.error,
+            EOFError) as e:
         errs.append(f"not a readable .docx zip ({type(e).__name__}: {e})")
     schema_ok, schema_detail = validate_package(path)
     if schema_ok is False:

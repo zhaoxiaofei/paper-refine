@@ -1744,7 +1744,7 @@ def build_parser() -> argparse.ArgumentParser:
     # argparse enforces the documented mutual exclusion and exits with the
     # usage code 2 (the manual check in p16 remains as a defence in depth).
     prt_excl = prt.add_mutually_exclusive_group()
-    prt_excl.add_argument("--run", default=None, help="specific run id, e.g. r2_a2_review")
+    prt_excl.add_argument("--run", default=None, help="specific run id, e.g. r2_a2_revise")
     prt_excl.add_argument("--runs", metavar="SELECTION", default=None,
                      help="reset the runs an equivalent `run --only SELECTION` invocation "
                           "selects: the SAME grammar (rounds, stages, ROUND:STAGE, single "

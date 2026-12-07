@@ -427,7 +427,11 @@ def _merge_judge_conflicts(mechanical: list, llm: list) -> list:
         # The judge set is EVIDENCE for a conflict, not part of its identity:
         # keying on it made the auditor's echo of a mechanical row (same pair,
         # same claim, but only the judges it quoted) a second manual check.
-        return (c.get("kind"), str(c.get("member")), str(c.get("opponent")))
+        # The mechanical detector groups UNDIRECTED pairs with sorted(); a
+        # swapped LLM echo therefore keyed differently and became a second
+        # manual check (F35).
+        member, opponent = str(c.get("member")), str(c.get("opponent"))
+        return (c.get("kind"), *sorted((member, opponent)))
 
     def merge_into(old, c):
         if len(str(c.get("summary") or "")) > len(str(old.get("summary") or "")):

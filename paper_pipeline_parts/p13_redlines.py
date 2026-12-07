@@ -264,7 +264,9 @@ def _argv_from_template(template: list, base: Path, revised: Path, out: Path) ->
     # substituted value replaced braces that legitimately came from a file NAME
     # (`manuscript-{out}.docx`) and corrupted the backend argv (F52).
     pattern = re.compile(r"\{(?:base|revised|out|base_name|revised_name|out_name)\}")
-    return [pattern.sub(lambda m: subs[m.group(0)], tok) for tok in template]
+    # A non-string element used to reach pattern.sub() and raise TypeError out
+    # of redline_one_pair, which is documented never to raise (F34).
+    return [pattern.sub(lambda m: subs[m.group(0)], str(tok)) for tok in template]
 
 
 def _redline_popen_kwargs() -> dict:
@@ -464,6 +466,11 @@ def _serialize_document(root, raw: bytes) -> bytes:
     """
     out = ET.tostring(root, encoding="UTF-8", xml_declaration=True)
     wanted = (root.get("{%s}Ignorable" % MC_NS) or "").split()
+    # A prefix may be named ONLY by mc:Choice/@Requires: ElementTree drops its
+    # declaration just the same, and the serialized part then names an
+    # undeclared prefix (F33).
+    for _choice in root.iter("{%s}Choice" % MC_NS):
+        wanted.extend((_choice.get("Requires") or "").split())
     if not wanted:
         return out
     head = _root_start_tag(out.decode("utf-8", "replace"))
@@ -471,7 +478,7 @@ def _serialize_document(root, raw: bytes) -> bytes:
     if not missing:
         return out
     declared = _namespace_declarations(
-        _root_start_tag(raw.decode("utf-8", "replace")))
+        _root_start_tag(_decode_ooxml_xml(raw)[0]))
     for prefix in missing:
         uri = declared.get(prefix)
         if uri:
@@ -484,8 +491,12 @@ def _docx_root(path: Path):
         raw = _docx_xml_part(z, "word/document.xml")
     if raw is None:
         raise OSError("word/document.xml is over the size/entity budget")
+    # A valid UTF-16LE+BOM document.xml decoded as UTF-8 yields NUL bytes and
+    # no declarations, so ElementTree dropped an unused xmlns:w14 while
+    # mc:Ignorable still named it. Use the same codec-aware decoder as the
+    # other OOXML parts (F33).
     for prefix, uri in _namespace_declarations(
-            _root_start_tag(raw.decode("utf-8", "replace"))).items():
+            _root_start_tag(_decode_ooxml_xml(raw)[0])).items():
         try:
             ET.register_namespace(prefix, uri)
         except ValueError:
@@ -2522,8 +2533,10 @@ def _cmd_redline_locked(ctx: Ctx, args) -> None:
             cmd_template = json.loads(args.redline_cmd)
         except ValueError:
             die("--redline-cmd must be a JSON argv list", code=2)
-        if not isinstance(cmd_template, list) or not cmd_template:
-            die("--redline-cmd must be a non-empty JSON argv list with {base}/{revised}/{out}", code=2)
+        if (not isinstance(cmd_template, list) or not cmd_template
+                or not all(isinstance(tok, str) and tok for tok in cmd_template)):
+            die("--redline-cmd must be a non-empty JSON argv list of strings with "
+                "{base}/{revised}/{out}", code=2)
     if args.round is not None and int(args.round) < 1:
         die(f"--round takes a 1-based round number, got {args.round!r}", code=2)
     if args.round is not None and int(args.round) > ctx.rounds_count():

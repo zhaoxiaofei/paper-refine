@@ -6417,6 +6417,15 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
     report = report or {}
     raw_counts = ((report.get("counts_by_status") or report.get("counts") or {})
                   if isinstance(report, dict) else {})
+    if not isinstance(raw_counts, dict):
+        # `(report.get(...) or {})` replaces only FALSY values: a non-empty
+        # list/string reached `.items()` and crashed `decide` with
+        # AttributeError instead of the documented fail-closed refusal (F20).
+        info["error"] = (f"the champion's counts_by_status/counts is not a JSON object "
+                         f"(it is a {type(raw_counts).__name__}); the open author "
+                         f"item status counts are UNKNOWN")
+        info["report_unreadable"] = True
+        return info
     info["statuses"] = {str(k).strip().lower(): int(v)
                         for k, v in raw_counts.items() if is_int(v)}
     coverage = {str(r.get("id")): r for r in _open_item_rows(report)}

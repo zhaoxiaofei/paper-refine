@@ -55,8 +55,11 @@ def _write_setup_marker(root: Path, marker: Path) -> None:
     token = secrets.token_hex(16)
     owner = Path(root) / SETUP_OWNER
     try:
-        owner.write_text(token + "\n", encoding="utf-8")
-        marker.write_text(f"setup started {utcnow()} token {token}\n", encoding="utf-8")
+        # Atomic writes: a direct write_text that crashes mid-write left a
+        # truncated owner/marker, and a crash between the two files left a root
+        # the next setup refused as "not empty" (F24).
+        write_text_atomic(owner, token + "\n")
+        write_text_atomic(marker, f"setup started {utcnow()} token {token}\n")
     except OSError:
         # Do not leave a half marker that makes the root look non-empty while
         # failing the ownership check on the next setup.
@@ -80,14 +83,22 @@ def _interrupted_setup_marker(root: Path, marker: Path) -> bool:
     """
     try:
         text = read_text_bounded(marker)
+    except OSError:
+        text = None
+    try:
         owner = read_text_bounded(Path(root) / SETUP_OWNER)
     except OSError:
         return False
-    if text is None or owner is None:
+    if owner is None or not re.fullmatch(r"[0-9a-f]{32}", owner.strip()):
         return False
-    match = re.match(r"^setup started .*? token ([0-9a-f]{32})\s*$", text.strip())
-    if not match or not hmac.compare_digest(match.group(1), owner.strip()):
-        return False
+    if text is not None:
+        match = re.match(r"^setup started .*? token ([0-9a-f]{32})\s*$", text.strip())
+        if not match or not hmac.compare_digest(match.group(1), owner.strip()):
+            return False
+    # A crash between the two atomic writes (or before the marker's write
+    # completed) leaves a valid owner with no marker. The random owner token
+    # plus the partial-root shape below still prove this is an interrupted
+    # setup, not any non-empty directory (F24).
     root = Path(root)
     return ((root / "pipeline_config.json").is_file()
             or any((root / name).is_dir()
@@ -1082,7 +1093,8 @@ def cmd_setup(args) -> None:
         # disposable: a setup that hit a transient I/O error while hashing or
         # scanning the fresh copy used to leave it behind, and the operator then
         # had to delete it by hand before re-running the same command.
-        if (marker.is_file() and not (root / "state.json").is_file()
+        if ((marker.is_file() or (root / SETUP_OWNER).is_file())
+                and not (root / "state.json").is_file()
                 and _interrupted_setup_marker(root, marker)):
             print(f"[setup] {root} holds an INTERRUPTED setup (see {SETUP_MARKER}, no "
                   f"state.json yet); starting over from the source")
@@ -1572,18 +1584,25 @@ def cmd_setup(args) -> None:
               f"source file).")
     _gl = load_paper_refine_guideline(ctx)
     if _gl.get("found"):
-        try:
-            _gl_digest = sha256_files([Path(_gl["path"])])[0]
-        except OSError:
-            _gl_digest = ""
+        # `found` means "a guideline path exists", not "it was read": a
+        # symlinked/oversized/unreadable file returns found=True with
+        # path=None and records the refusal in `problems`. Path(None) raised
+        # TypeError, which the OSError guard did not catch (F31).
+        _gl_path = _gl.get("path")
+        _gl_digest = ""
+        if _gl_path:
+            try:
+                _gl_digest = sha256_files([Path(_gl_path)])[0]
+            except OSError:
+                _gl_digest = ""
         ctx.cfg["paper_refine_guideline"] = {
-            "path": _gl.get("path"), "sha256": _gl_digest,
+            "path": _gl_path, "sha256": _gl_digest,
             "directives": _gl.get("directives") or [],
             "problems": _gl.get("problems") or []}
         for _p in _gl.get("problems") or ():
             print(f"[setup] WARNING: {PAPER_REFINE_GUIDELINE_NAME}: {_p}")
         print(f"[setup] manual overrides:        {len(_gl.get('directives') or [])} "
-              f"directive(s) from {_gl.get('path')}")
+              f"directive(s) from {_gl_path or '(the guideline was not read)'}")
     # The config lives in pipeline_config.json (and is mirrored into state.json so
     # the state file is self-describing, as the run-record contract requires).
     ctx.state["config"] = ctx.cfg

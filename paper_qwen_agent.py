@@ -10,8 +10,9 @@ OpenAI-compatible vLLM server:
     curl http://127.0.0.1:8000/v1/models
     {"data":[{"id":"qwen3.8-27b", ...}]}
 
-It is selected with `--agent qwen` (or `"agent": "qwen"` in
-pipeline_config.json). The harness is chosen with PAPER_QWEN_HARNESS:
+It is selected with `--agent-model qwen38-27b` (or `"agent_model":
+"qwen38-27b"` in pipeline_config.json). The harness is chosen with
+PAPER_QWEN_HARNESS:
 
     codex  (default)  `codex exec` with a custom `model_provider=qwen` route
     dsh               `dsh --profile headless` with a generated llm-pi-ai patch

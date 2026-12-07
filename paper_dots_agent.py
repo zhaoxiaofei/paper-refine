@@ -11,8 +11,9 @@ serves `dots3-note-prev`:
     model     dots3-note-prev
     key       DOTS_API_KEY
 
-It is selected with `--agent dots` (or `"agent": "dots"` in
-pipeline_config.json). The harness is chosen with PAPER_DOTS_HARNESS:
+It is selected with `--agent-model dots3-note-preview` (or `"agent_model":
+"dots3-note-preview"` in pipeline_config.json). The harness is chosen with
+PAPER_DOTS_HARNESS:
 
     codex  (default)  `codex exec` with a custom `model_provider=dots` route
                       (OpenAI Responses; the route the platform documents for

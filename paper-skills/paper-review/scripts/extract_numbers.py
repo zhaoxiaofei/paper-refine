@@ -25,6 +25,7 @@ stdlib-only. Usage:
 import argparse
 import json
 import os
+import stat
 import re
 import sys
 from collections import defaultdict
@@ -123,7 +124,13 @@ LABEL_PATTERNS = [
     # cannot be read as a metric.
     ("AUC", re.compile(
         r"\bAU(?:C|ROC)\s*(?:(?:was|is|of|approximately|approx\.?|about)\s*)*"
-        r"([0-9](?:\.\d+)?%?)(?!\d|\.\d)", re.I)),
+        # Consume a scientific exponent, or `AUC was 1.2e3` was inventoried as
+        # 1.2 while the explicit `AUC = 1.2e3` read 1200 (F10). The trailing
+        # guard refuses a single-digit count noun (`AUC of 5 patients`), which
+        # the prose form otherwise read as an AUC.
+        r"([0-9](?:\.\d+)?(?:[eE][+\-\u2212]?\d+)?%?)"
+        r"(?!\d|\.\d|[eE]|\s*(?:patients?|participants?|subjects?|samples?|"
+        r"cases?|items?|studies|cohorts?|mice|cells?)\b)", re.I)),
     ("percentage", re.compile(
         # The sign is part of the value: -12.5% is a decrease, not 12.5.
         # Thousands separators are part of the number (12,345% used to match
@@ -555,6 +562,10 @@ def main():
         if role == "references":
             continue  # a reference list is not the authors' own metric source
         try:
+            # A FIFO/device in the corpus blocked the plain open() forever
+            # (F12); name it as the recorded gap the siblings already use.
+            if not stat.S_ISREG(os.lstat(os.path.join(corpus, fname)).st_mode):
+                raise OSError("not a regular file")
             _text = open(os.path.join(corpus, fname), encoding="utf-8",
                          errors="replace").read()
             lines = blank_tex_verbatim(_text).split("\n")

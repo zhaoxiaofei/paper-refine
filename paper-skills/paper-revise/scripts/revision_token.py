@@ -508,9 +508,13 @@ def main(argv=None) -> int:
         # token (every payload unreadable/over budget) must never equal a
         # supplied token, or `--verify ""` from an unset shell variable
         # certifies a package that was never hashed.
-        if not info["token"] and info.get("files"):
-            print("error: no payload file could be read or hashed; the token is empty",
-                  file=sys.stderr)
+        if not info["token"]:
+            # A package with ZERO payload files also has an empty token, so the
+            # old `and info.get("files")` guard let `--verify ""` (an unset
+            # shell variable) certify it as OK (F19). An empty token is never
+            # a valid certification.
+            print("error: the content token is empty (no payload file could be read "
+                  "or hashed); --verify cannot succeed", file=sys.stderr)
             return 1
         ok = info["token"] == args.verify
         print(f"{'OK' if ok else 'MISMATCH'}: content token {info['token']} vs --verify "

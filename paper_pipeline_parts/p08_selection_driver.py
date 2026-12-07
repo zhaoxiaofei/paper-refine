@@ -750,7 +750,10 @@ def select_champion(ctx: Ctx, r: int, agg: dict, floor: int = None) -> dict:
     else:
         try:
             floor = max(0, int(floor))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            # A stored "Infinity"/1e400 revives to inf; int(inf) raises
+            # OverflowError and tiebreak_defect_floor_of already catches it,
+            # so the two floor readers must agree (F22).
             floor = tiebreak_defect_floor_of(ctx)
     # Resolve a fresh arm that deduplicated into a field member so that member
     # can compete in the arm's place (F005): `build_field`'s dropped map carries

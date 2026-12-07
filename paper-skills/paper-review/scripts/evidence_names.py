@@ -115,13 +115,11 @@ def is_evidence(path, feedback, reply, *, science_compounds=_SCIENCE_ROLE_COMPOU
     if (len(parts) > 2 and parts[0].lower() in _SUBMISSION_DIR_NAMES
             and _is_evidence_part(parts[1])):
         return True
-    # The converter FLATTENS an evidence file's directory into its name
-    # ("raw-data/table1.txt" -> "raw-data__table1.txt"); the two sibling
-    # extractors (extract_citations.py, extract_acronyms.py) already gate on
-    # that spelling, and without it raw-data text was counted against the
-    # submission's abstract/main-text limits.
-    if any(parts[-1].startswith(d + "__") for d in EVIDENCE_DIRNAMES):
-        return True
+    # The converter routes evidence text to WORK/evidence/, never WORK/corpus/,
+    # so a flattened-name rule here no longer protects anything: it only
+    # dropped a SUBMISSION file that happened to be named `raw-data__notes.md`
+    # from every sweep, with no warning (F15). Evidence is identified by its
+    # area (the rules above), not by the basename.
     # A cover letter IS a submission document -- and this test must come FIRST,
     # exactly as in extract_citations.py: with the reply/feedback test below it,
     # `cover_letter_response.md` was dropped as reviewers' feedback and the

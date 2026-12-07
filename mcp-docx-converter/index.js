@@ -16,8 +16,23 @@ import { isWsl, runFile, killAllChildren } from './run-child.mjs';
 // F042: on SIGTERM/SIGINT the server kills its in-flight Word/COM tree
 // before exiting, so the Python driver's timeout does not orphan
 // bash -> PowerShell -> Word.
+//
+// Staging roots must be removed HERE, not only in the tool handler's
+// `finally`: the handler calls process.exit() immediately, so a pending
+// conversion's cleanup never runs and `<out>/.docx-mcp-*-*` survives with a
+// full copy of the manuscript inside it (F05).
+const _ACTIVE_STAGING = new Set();
+
+function _removeStaging(root) {
+  if (!root) return;
+  _ACTIVE_STAGING.delete(root);
+  try { chmodSync(root, 0o700); } catch { /* gone */ }
+  try { rmSync(root, { recursive: true, force: true }); } catch { /* gone */ }
+}
+
 const _shutdown = () => {
   try { killAllChildren(); } catch { /* best effort */ }
+  for (const root of [..._ACTIVE_STAGING]) _removeStaging(root);
   process.exit(0);
 };
 process.on('SIGTERM', _shutdown);
@@ -161,6 +176,7 @@ serveStdio(() => {
           // shared with Windows on WSL).
           stagingRoot = mkdtempSync(path.join(path.dirname(finalPdf),
                                                '.docx-mcp-convert-'));
+          _ACTIVE_STAGING.add(stagingRoot);
           // The child never receives the caller's PDF path: it writes a private
           // file inside the stage, and installContainedFile() copies the bytes
           // to the validated destination through an fd-bound write (F028). The
@@ -181,8 +197,7 @@ serveStdio(() => {
           spawnPath = stageContainedInput(real, ALLOWED_ROOTS, stagingDir,
                                           'input.docx');
         } catch (error) {
-          if (stagingRoot) { try { chmodSync(stagingRoot, 0o700); } catch { /* gone */ } }
-          if (stagingRoot) rmSync(stagingRoot, { recursive: true, force: true });
+          _removeStaging(stagingRoot);
           return {
             content: [{ type: 'text', text: `refused: ${error.message}` }],
             isError: true,
@@ -193,8 +208,7 @@ serveStdio(() => {
           // 0500 `stagingRoot`, so removing only the inner directory leaves
           // the private stage behind (the outer finally does not run on this
           // early return). Restore write permission and remove the whole root.
-          if (stagingRoot) { try { chmodSync(stagingRoot, 0o700); } catch { /* gone */ } }
-          if (stagingRoot) rmSync(stagingRoot, { recursive: true, force: true });
+          _removeStaging(stagingRoot);
           return {
             content: [{ type: 'text', text: `refused: docxPath must be an existing absolute `
                                             + `.docx file: ${spawnPath}` }],
@@ -299,8 +313,7 @@ serveStdio(() => {
         if (tempRecordFile) {
           try { rmSync(tempRecordFile, { force: true }); } catch { /* gone */ }
         }
-        if (stagingRoot) { try { chmodSync(stagingRoot, 0o700); } catch { /* gone */ } }
-        if (stagingRoot) rmSync(stagingRoot, { recursive: true, force: true });
+        _removeStaging(stagingRoot);
         if (inFlight.get(key) === next) inFlight.delete(key);
       }
     }

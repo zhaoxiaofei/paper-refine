@@ -245,7 +245,10 @@ MAX_DOCX_PART_BYTES = 64 * 1024 * 1024
 # A binary format this counter cannot read as text. Counting its ZIP bytes with
 # errors="replace" produced a meaningless number (a small DOCX reported 1359
 # words, F06), so an unsupported binary is refused with a real error instead.
-BINARY_DOCUMENT_EXTS = {".pdf", ".doc", ".xls", ".xlsx", ".ppt", ".pptx",
+# `.rtf` is markup, not text: the pipeline already records it as unparsed
+# (LENGTH_UNPARSED_EXTS), while this counter read the control words as prose
+# (F14). Convert it with convert_corpus.py or save a .docx/.txt copy.
+BINARY_DOCUMENT_EXTS = {".pdf", ".doc", ".rtf", ".xls", ".xlsx", ".ppt", ".pptx",
                         ".zip", ".gz", ".tar", ".rar", ".7z"}
 
 
@@ -258,10 +261,14 @@ def _docx_run_hidden(run) -> bool:
     rpr = run.find(_DOCX_W + "rPr")
     if rpr is None:
         return False
-    for v in rpr.findall(_DOCX_W + "vanish"):
-        val = v.get(_DOCX_W + "val")
-        if val is None or str(val).strip().lower() not in ("0", "false", "off", "no"):
-            return True
+    # BOTH vanish forms are hidden text. The pipeline's walker already honours
+    # w:specVanish; this one read only w:vanish, so the same DOCX got two
+    # different M19 counts (F08).
+    for tag in ("vanish", "specVanish"):
+        for v in rpr.findall(_DOCX_W + tag):
+            val = v.get(_DOCX_W + "val")
+            if val is None or str(val).strip().lower() not in ("0", "false", "off", "no"):
+                return True
     return False
 
 
@@ -361,8 +368,16 @@ def docx_paragraph_text(path: Path, include_tables: bool = True):
     return "\n".join(out)
 
 
+# The include DAG is capped exactly like the pipeline's M19 scan: an unbounded
+# recursion raised RecursionError on a deep/crafted chain and the whole counter
+# aborted (F11).
+TEX_MAX_INCLUDE_DEPTH = 32
+TEX_MAX_INCLUDE_EXPANSIONS = 2000
+TEX_MAX_EXPANDED_CHARS = 8 * 1024 * 1024
+
+
 def _tex_expand_includes(text: str, base: Path, seen=None, source: Path = None,
-                         _stack=None):
+                         _stack=None, _budget=None):
     """Inline \\input/\\include/\\subfile children so a multi-file paper counts.
 
     The pipeline's M19 scan expands includes; this counter only stripped the
@@ -383,23 +398,41 @@ def _tex_expand_includes(text: str, base: Path, seen=None, source: Path = None,
             pass
     stack = [] if _stack is None else _stack
     body = strip_tex_comment(text or "")
+    budget = (_budget if _budget is not None
+              else {"chars": len(body), "expansions": 0})
+    if len(stack) >= TEX_MAX_INCLUDE_DEPTH:
+        # Too deep: leave this frame's includes as markup (the same named gap
+        # the pipeline records) instead of recursing forever (F11).
+        return body
     stack.append(body)
 
     def repl(match):
+        if (budget["expansions"] >= TEX_MAX_INCLUDE_EXPANSIONS
+                or budget["chars"] >= TEX_MAX_EXPANDED_CHARS):
+            return match.group(0)       # over budget: leave a named gap
         child = _tex_include_path(base, match.group(1))
         if child is None or child in seen:
             return match.group(0)
         seen.add(child)
+        # Read at most the remaining budget (+1 to detect an overrun): reading
+        # an 800 MB include whole allocated it before any check (F11).
+        remaining = max(0, TEX_MAX_EXPANDED_CHARS - int(budget["chars"]))
         try:
-            child_text = child.read_text(encoding="utf-8-sig", errors="replace")
+            with child.open("r", encoding="utf-8-sig", errors="replace") as handle:
+                child_text = handle.read(remaining + 1)
         except OSError:
+            return match.group(0)
+        if len(child_text) > remaining:
+            budget["chars"] = TEX_MAX_EXPANDED_CHARS
             return match.group(0)
         child_text = _FIELD_MARKER_RE.sub("", child_text)
         if child_text in stack:
             return match.group(0)
+        budget["expansions"] += 1
+        budget["chars"] += len(child_text)
         try:
             return _tex_expand_includes(child_text, base, seen, source=child,
-                                        _stack=stack)
+                                        _stack=stack, _budget=budget)
         finally:
             seen.discard(child)
 
@@ -428,12 +461,34 @@ TEX_MATH_ENV = re.compile(
 
 
 def blank_math_environments(text: str) -> str:
-    """`text` without the bodies of display-math environments.
+    r"""`text` without the bodies of display-math environments.
 
     Each blanked body keeps its own newlines, so the surrounding paragraph
     structure (and therefore the abstract/main-text line accounting) survives.
+    A forward scan (not a lazy regex) so an UNCLOSED environment runs to EOF,
+    exactly like the pipeline: the regex required a matching \end{...} and
+    counted a truncated equation's body as prose (F13).
     """
-    return TEX_MATH_ENV.sub(lambda m: "\n" * m.group(0).count("\n"), text or "")
+    text = str(text or "")
+    begin_re = re.compile(
+        r"\\begin\s*\{(equation\*?|align\*?|alignat\*?|eqnarray\*?|gather\*?|"
+        r"multline\*?|displaymath|math|split|flalign\*?)\}")
+    out, pos = [], 0
+    while True:
+        m = begin_re.search(text, pos)
+        if m is None:
+            out.append(text[pos:])
+            break
+        out.append(text[pos:m.start()])
+        env = m.group(1)
+        end_re = re.compile(r"\\end\s*\{" + re.escape(env) + r"\}")
+        em = end_re.search(text, m.end())
+        stop = len(text) if em is None else em.end()
+        out.append("\n" * text[m.start():stop].count("\n"))
+        pos = stop
+        if em is None:
+            break
+    return "".join(out)
 
 
 def _brace_delta(text: str) -> int:
@@ -1329,10 +1384,18 @@ def main(argv=None) -> int:
             # counts every section in that case; falling back to the NBT
             # default made the two counters disagree (F028).
             counting_excludes = []
-    caps = {"abstract": (lenient_cap(base_abstract, rel_abstract)
-                         if base_abstract is not None and rel_abstract is not None else None),
-            "main text": (lenient_cap(base_main, rel_main)
-                          if base_main is not None and rel_main is not None else None)}
+    try:
+        caps = {"abstract": (lenient_cap(base_abstract, rel_abstract)
+                             if base_abstract is not None and rel_abstract is not None else None),
+                "main text": (lenient_cap(base_main, rel_main)
+                              if base_main is not None and rel_main is not None else None)}
+    except (OverflowError, ValueError) as exc:
+        # `float(base)` for a 400-digit --base-abstract raised OverflowError out
+        # of math.floor() after argument parsing: a traceback instead of the
+        # tool's named refusal (F18).
+        print(f"error: the base word count is too large to relax ({exc}); "
+              f"pass a realistic --base-abstract/--base-main-text", file=sys.stderr)
+        return 2
     if cover_min is not None and cover_max is not None:
         cover_pref = f"the {cover_min}-{cover_max}-word range"
     elif cover_max is not None:

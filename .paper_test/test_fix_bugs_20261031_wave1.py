@@ -505,8 +505,12 @@ def test_docs() -> None:
     check("F65 the installed directory name matches install_skill.sh",
           "paper-skills-<YYYY-MMDD>-<commit>" in skills and
           "paper-skills-v03" not in skills)
-    check("F65 the 0.36 description is the Zotero refresh",
-          "offline Zotero refresh" in skills)
+    # The package line tracks the CURRENT release; 0.37 is the 14-character
+    # `0x`+12-hex revision-token release (F44 of the 2026-12-07 wave). The
+    # 0.36 Zotero-refresh entry remains in CHANGELOG.md as history.
+    check("F65 the current package line describes the 0.37 token release",
+          "**Package version:** 0.37" in skills
+          and "14-character" in skills and "`0x`" in skills)
     ignore = (WS / ".gitignore").read_text("utf-8")
     check("F70 Word owner files are ignored",
           "~$*.docx" in ignore and "~$*.doc" in ignore)

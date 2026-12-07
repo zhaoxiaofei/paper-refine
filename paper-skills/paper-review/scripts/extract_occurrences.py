@@ -31,6 +31,7 @@ import hashlib
 from decimal import Decimal, InvalidOperation
 import json
 import os
+import stat
 import re
 import sys
 import unicodedata
@@ -415,9 +416,16 @@ def main():
                 variants = item.get("variants") or item.get("forms") or []
                 if isinstance(variants, str):
                     variants = [variants]
+                if not isinstance(variants, list):
+                    print(f"ERROR: {vf}: `variants` for {canonical!r} must be a list "
+                          f"of non-empty strings", file=sys.stderr)
+                    sys.exit(2)
                 for v in variants:
-                    if v:
-                        targets.append(("term", str(v)))
+                    if not isinstance(v, str) or not v.strip():
+                        print(f"ERROR: {vf}: every variant for {canonical!r} must be "
+                              f"a non-empty string", file=sys.stderr)
+                        sys.exit(2)
+                    targets.append(("term", v))
             elif isinstance(item, list):
                 for v in item:
                     if v:
@@ -445,6 +453,10 @@ def main():
                 if is_reference_file(fname):
                     continue  # a bibliography file is quoted text, not prose
                 try:
+                    # A FIFO/device in the corpus blocked the plain open() forever
+                    # (F12); name it as the recorded gap the siblings already use.
+                    if not stat.S_ISREG(os.lstat(os.path.join(corpus, fname)).st_mode):
+                        raise OSError("not a regular file")
                     _text = open(os.path.join(corpus, fname), encoding="utf-8",
                                  errors="replace").read()
                     if fname.lower().endswith((".tex", ".tex.txt", ".ltx", ".ltx.txt")):
@@ -468,6 +480,14 @@ def main():
     # write artifacts (multi-target runs get a hash suffix so runs cannot collide)
     if len(targets) == 1:
         stem = slugify(targets[0][1])
+        # `C++` and `C#` both slug to `c`, so two SEPARATE runs overwrote one
+        # another's artifacts (F17). Keep the documented unhashed name for a
+        # target whose spelling the slug can represent, and add the same short
+        # hash the multi-target path uses when it cannot.
+        _target = targets[0][1]
+        if re.sub(r"[A-Za-z0-9 _.-]+", "", _target):
+            stem = "%s_%s" % (stem, hashlib.md5(
+                ("%s:%s" % (targets[0][0], _target)).encode("utf-8")).hexdigest()[:6])
     else:
         joined = "|".join("%s:%s" % (m, t) for m, t in targets)
         stem = "%s_%s" % (slugify(targets[0][1]),

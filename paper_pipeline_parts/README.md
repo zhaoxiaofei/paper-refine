@@ -18,7 +18,7 @@ it executes is a real Python file (each carries
 | `p06_postchecks.py` | completion signals, postchecks, discovery contract, raw-data/artifact checks, opaque-identifier evidence gates |
 | `p07_stage_quality_journal.py` | language/integration quality, journal stages, self-check, the integration `revalidated`/Rule 1B ledger gate |
 | `p08_selection_driver.py` | aggregation, champion selection, pin/winner publication, round driver |
-| `p09_setup.py` | `setup` and the `set-*` commands |
+| `p09_setup.py` | `setup`/`set-*`, `run`, `run-decide`, `conform`, `build-venue-templates`, `add-venue`, `adopt-sweep` |
 | `p10_reports.py` | raw-score, issue-census and defect-list writers, review archives, and decision gap summaries |
 | `p11_defect_audit.py` | the diagnostic LLM defect audit |
 | `p12_conflicts_decide.py` | package-hygiene scans, PKG-2 repair, decision report, `decide`, `status` |

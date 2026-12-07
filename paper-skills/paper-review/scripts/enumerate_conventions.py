@@ -312,9 +312,15 @@ def load_families(path):
     fams = []
     for row in data if isinstance(data, list) else [data]:
         if not isinstance(row, dict):
-            continue
+            raise ValueError("each family row must be a JSON object")
+        variants = row.get("variants")
+        if variants is None:
+            variants = []
+        if not isinstance(variants, list) or not all(
+                isinstance(v, str) and v.strip() for v in variants):
+            raise ValueError("`variants` must be a list of non-empty strings")
         fams.append((str(row.get("family") or "project family"),
-                     [str(v) for v in (row.get("variants") or [])]))
+                     [v for v in variants]))
     return fams
 
 

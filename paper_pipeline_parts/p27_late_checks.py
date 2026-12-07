@@ -417,7 +417,14 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
     elif kind in ("rewrite", "revise", "integrate"):
         pkg = output_dir_of(rec)
         d = sb / pkg
-        if not (d.is_dir() and any(d.iterdir())):
+        try:
+            _has_entries = d.is_dir() and bool(next(iter(d.iterdir()), None))
+        except OSError as exc:
+            # A mode-000 package directory made selfcheck raise PermissionError
+            # instead of reporting the unreadable deliverable (F26).
+            errs.append(f"{pkg}/ cannot be listed ({exc}); its deliverable is UNKNOWN")
+            _has_entries = True          # do not also claim it is empty
+        if not _has_entries:
             errs.append(f"{pkg}/ is empty: this stage's deliverable is the candidate package it "
                         f"writes there")
         # The classified TODO inventory is a postcheck ERROR family for EVERY
@@ -509,8 +516,14 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
             errs.extend(merr)
             warns.extend(mwarn)
         if kind == "integrate":
-            donors = [p.name for p in sorted((sb / "others").iterdir()) if p.is_dir()] \
-                if (sb / "others").is_dir() else []
+            donors = []
+            if (sb / "others").is_dir():
+                try:
+                    donors = [p.name for p in sorted((sb / "others").iterdir())
+                              if p.is_dir()]
+                except OSError as exc:
+                    errs.append(f"integrate: others/ cannot be listed ({exc}); the "
+                                f"donor set is UNKNOWN")
             led = integration_ledger_report(d, donors, expect_both_levels=False)
             if led["rows"] and led["missing_artifact"]:
                 errs.append(f"integrate: {len(led['missing_artifact'])} ledger row(s) carry no "
@@ -629,8 +642,14 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
             # `field/` directories, and the session's opaque token is the sheet's
             # own target_id (the postcheck holds the real value); what this
             # reproduces exactly is everything the session can get wrong.
-            labels = {p.name: p.name for p in sorted((sb / "field").iterdir())
-                      if p.is_dir()} if (sb / "field").is_dir() else {}
+            labels = {}
+            if (sb / "field").is_dir():
+                try:
+                    labels = {p.name: p.name for p in sorted((sb / "field").iterdir())
+                              if p.is_dir()}
+                except OSError as exc:
+                    errs.append(f"judge: field/ cannot be listed ({exc}); the issued "
+                                f"label map is UNKNOWN")
             token = sj.get("target_id")
             jrec = {"id": run_id or sb.name, "kind": "judge",
                     "round": (int(r) if r else None), "label_map": labels,

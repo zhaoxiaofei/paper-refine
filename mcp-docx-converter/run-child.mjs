@@ -113,11 +113,21 @@ export function killProcessTree(child, options = {}) {
                     || (child && child.windowsPidFile);
       const pids = windowsPids(pidFile);
       const failures = [];
+      // ONE aggregate deadline for the whole tree, not 15 s per pid: two hung
+      // taskkill calls added 30 s to the 870 s server cap, so the 5 s grace
+      // timer armed afterwards put the report past the caller's 900 s budget
+      // (F06). The cap below leaves the worst case at 870 + 15 + 5 s.
+      const killDeadline = Date.now() + 15000;
       for (const wp of pids) {
+        const remaining = killDeadline - Date.now();
+        if (remaining <= 0) {
+          failures.push(`taskkill.exe tree deadline (15000ms) expired before pid ${wp}`);
+          break;
+        }
         let result = null;
         try {
           result = run('taskkill.exe', ['/PID', String(wp), '/T', '/F'],
-                       { stdio: 'ignore', timeout: 15000 });
+                       { stdio: 'ignore', timeout: Math.max(1, remaining) });
         } catch (err) {
           failures.push(`taskkill.exe /PID ${wp} failed `
                         + `(${(err && err.message) || err})`);

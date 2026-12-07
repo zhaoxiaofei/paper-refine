@@ -401,7 +401,7 @@ function collectExistingServerNames(text) {
 
 function collectExistingIds(text) {
   const ids = new Set();
-  const re = /^\s*-\s+id:\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_.-]+))\s*$/gm;
+  const re = /^\s*-\s+id:\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_.-]+))\s*(?:#.*)?$/gm;
   let match;
   while ((match = re.exec(text)) !== null) ids.add(match[1] || match[2] || match[3]);
   return ids;

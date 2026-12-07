@@ -2863,9 +2863,40 @@ def die(msg: str, code: int = 1):
 
 # ---- moved from paper_pipeline_parts/p04_utils.py to keep every ordered part under 10,000 lines ----
 _MD_FRONT_MATTER_RE = re.compile(r"\A---[ \t]*\n.*?\n---[ \t]*(?:\n|\Z)", re.S)
-_MD_FENCE_RE = re.compile(r"(?ms)^[ \t]*(```|~~~).*?^[ \t]*\1[ \t]*$")
-_MD_OPEN_FENCE_RE = re.compile(r"(?ms)^[ \t]*(?:```|~~~)[^\n]*\n.*\Z")
 _MD_COMMENT_RE = re.compile(r"(?s)<!--.*?-->")
+
+
+def _blank_md_fences(text: str) -> str:
+    """Blank CommonMark fences, length-aware and line-preserving.
+
+    A fence is 3+ backticks or tildes and is closed only by the SAME character
+    repeated at least as many times. Capturing exactly three (the old
+    _MD_FENCE_RE) left a legal four-backtick block "open", and the unclosed
+    pass then blanked every trailing line to EOF (F09). This is the same
+    scanner count_words.py uses, so the two M19 reads agree.
+    """
+    lines = str(text or "").splitlines(keepends=True)
+    out, i = [], 0
+    while i < len(lines):
+        line = lines[i]
+        m = re.match(r"[ \t]{0,3}(`{3,}|~{3,})", line)
+        if not m:
+            out.append(line)
+            i += 1
+            continue
+        marker = m.group(1)
+        char, length = marker[0], len(marker)
+        out.append("\n" * line.count("\n"))
+        i += 1
+        close_re = re.compile(r"[ \t]{0,3}" + re.escape(char) + "{" + str(length) +
+                              r",}[ \t]*(?:\r?\n)?$")
+        while i < len(lines):
+            out.append("\n" * lines[i].count("\n"))
+            i += 1
+            if close_re.match(lines[i - 1]):
+                break
+        # An UNCLOSED fence runs to EOF; the loop above already blanked it.
+    return "".join(out)
 
 
 def _blank_indented_markdown_code(text: str) -> str:
@@ -2908,8 +2939,7 @@ def _strip_markdown_nonprose(text: str) -> str:
         return "\n" * m.group(0).count("\n")
 
     src = _MD_FRONT_MATTER_RE.sub(_blank, src, count=1)
-    src = _MD_FENCE_RE.sub(_blank, src)
-    src = _MD_OPEN_FENCE_RE.sub(_blank, src)
+    src = _blank_md_fences(src)
     src = _blank_indented_markdown_code(src)
     src = _MD_COMMENT_RE.sub(_blank, src)
     return src

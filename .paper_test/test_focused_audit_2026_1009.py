@@ -620,14 +620,20 @@ def test_count_words_caption_separator():
 
 
 def test_count_words_flattened_evidence():
-    print("\n== E2 a flattened raw-data name is never counted ==")
+    print("\n== E2 a flattened raw-data name IS submission content ==")
+    # convert_corpus routes evidence text to WORK/evidence/, never WORK/corpus/,
+    # so a basename that merely starts with `raw-data__` is an ordinary
+    # submission file; treating it as evidence silently dropped it from every
+    # sweep (F15 of the 2026-12-07 wave).
     tmp = tmpdir("e2")
     (tmp / "raw-data__table1.md").write_text("Abstract\n\nlots of raw data\n", encoding="utf-8")
     run = subprocess.run([sys.executable, str(SCRIPT_DIR / "count_words.py"),
-                          "--section", "main-text", "raw-data__table1.md"],
+                          "--section", "whole", "raw-data__table1.md"],
                          cwd=tmp, capture_output=True, text=True, timeout=120)
-    check("E2 the file is refused as evidence",
-          run.returncode == 1 and "EVIDENCE" in run.stderr, run.stderr[-160:])
+    check("E2 the file is counted as submission content, not refused as evidence",
+          run.returncode == 0 and "EVIDENCE" not in run.stderr
+          and "whole file: 5 words" in run.stdout,
+          run.stderr[-160:] + run.stdout[-240:])
 
 
 def test_rtf_unicode_delimiter():

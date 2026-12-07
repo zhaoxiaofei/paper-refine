@@ -277,7 +277,23 @@ def _concern_ids(sb: Path) -> list:
 
 
 def _rows_by_id(rows) -> dict:
-    return {str(r.get("id") or ""): r for r in (rows or []) if isinstance(r, dict)}
+    # `(rows or [])` iterated a scalar (`"rows": 5`) and raised TypeError out of
+    # every postcheck that re-read an agent-written artifact (F29).
+    if not isinstance(rows, list):
+        return {}
+    return {str(r.get("id") or ""): r for r in rows if isinstance(r, dict)}
+
+
+def _defect_rows(value) -> list:
+    """The audit row's `defects` as a list of objects.
+
+    A scalar member (`"defects": 5`) was iterated directly and raised
+    TypeError out of both repair validators (F27); a malformed member is
+    simply no usable defect row.
+    """
+    if not isinstance(value, list):
+        return []
+    return [d for d in value if isinstance(d, dict)]
 
 
 def _staged_human_names(sb: Path) -> list:
@@ -772,7 +788,7 @@ def postcheck_concern_audit(ctx: Ctx, rec: dict):
             _by_id = _rows_by_id(data.get("concerns"))
             _unverified = set(data.get("unverified_authors") or [])
             _bad_loc = _concern_location_ids(data.get("concerns"), sb)
-            for _r in (audit.get("rows") or []):
+            for _r in _list_member(audit, "rows", CONCERN_AUDIT_JSON_REL)[0]:
                 if not isinstance(_r, dict):
                     continue
                 _cid = str(_r.get("id") or "")
@@ -991,7 +1007,8 @@ def _repair_counts_problems(doc, rows, rel: str, keys) -> list:
             want[_k] = sum(1 for r in rows
                            if str(r.get("verdict") or "").strip() == "rejected")
         else:
-            want[_k] = sum(1 for r in rows if str(r.get("action") or "") == _k)
+            want[_k] = sum(1 for r in rows
+                           if str(r.get("action") or "").strip() == _k)
     for _k in keys:
         if _k == "kept":
             continue
@@ -1105,8 +1122,7 @@ def concern_repair_ledger_problems(sb: Path, audit, original_rows, repaired_rows
                 # is not a repair: the reviser would consume the same defect (F001).
                 errs.append(f"repair row {cid!r}: action 'corrected' but the repaired concern "
                             f"is byte-identical to the generated one")
-            _defs = [d for d in ((audit_rows.get(cid) or {}).get("defects") or [])
-                     if isinstance(d, dict)]
+            _defs = _defect_rows((audit_rows.get(cid) or {}).get("defects"))
             # A `corrected` row must apply the AUDITED replacement, not merely
             # change some byte: an unrelated summary edit left the defect in
             # place and still passed (F001).
@@ -2011,8 +2027,7 @@ def response_repair_ledger_problems(sb: Path, audit, ledger_ids) -> list:
             # row: merely appending the replacement sentence somewhere in the
             # letter left the audited wrong claim in place and shipped it
             # (F011). Bind wrong->correct per field of the row's block/map row.
-            _defs = [d for d in ((audit_rows.get(cid) or {}).get("defects") or [])
-                     if isinstance(d, dict)]
+            _defs = _defect_rows((audit_rows.get(cid) or {}).get("defects"))
             _letter = read_text_bounded(sb / "response" / "RESPONSE_TO_REVIEWERS.md") or ""
             _pre_letter = read_text_bounded(
                 sb / "response_prerepair" / "RESPONSE_TO_REVIEWERS.md") or ""
@@ -2227,7 +2242,9 @@ def postcheck_response_repair(ctx: Ctx, rec: dict):
             # `response_repair_ledger_problems` has already reported the malformed
             # ledger; the scope check must not crash on the same document.
             _doc = {}
-        _rows = [r for r in (_doc.get("rows") or []) if isinstance(r, dict)]
+        _rows = [r for r in _list_member(_doc, "rows",
+                                          RESPONSE_REPAIR_LEDGER_REL)[0]
+                 if isinstance(r, dict)]
         _actions = {str(r.get("action") or "") for r in _rows}
         if _rows and not (_actions & {"corrected"}) \
                 and (sb / "response_prerepair").is_dir():
@@ -2257,13 +2274,17 @@ def postcheck_response_repair(ctx: Ctx, rec: dict):
         try:
             _aud = read_json(ctx.sandbox_of(aud_rec) / RESPONSE_AUDIT_JSON_REL,
                              revive=False, lenient=True) if aud_rec is not None else {}
+            _aud_rows_raw, _aud_rows_bad = _list_member(
+                _aud, "rows", RESPONSE_AUDIT_JSON_REL)
+            if _aud_rows_bad:
+                errs.append(_aud_rows_bad)
             _aud_rows = {str(r.get("id") or ""): r
-                         for r in ((_aud or {}).get("rows") or [])
+                         for r in _aud_rows_raw
                          if isinstance(r, dict)}
         except OSError:
             _aud_rows = {}
         _silent = []
-        for _r in (_ledger.get("rows") or []) if isinstance(_ledger, dict) else []:
+        for _r in _list_member(_ledger, "rows", RESPONSE_REPAIR_LEDGER_REL)[0]:
             if not isinstance(_r, dict):
                 continue
             _rid = str(_r.get("id") or "")

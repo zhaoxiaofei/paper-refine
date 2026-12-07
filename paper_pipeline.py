@@ -160,14 +160,18 @@ AND 28 AT |field| = 8 WITH THE DEFAULT 2 JUDGES)
 
     The field is deduplicated by CONTENT digest, so its size is whatever the
     pinning history and the per-round plan yield (never hardcoded): round r has
-    at most r + 1 + 2*(M_r + N_r) members -- {original}, {pins from earlier
-    rounds}, the round's fresh arms (base, M rewrites, N revisions) and the
-    K = 1 + M + N integrated candidates (of which the round's per-round
-    --integrators mask may select only some), minus everything that deduplicates
-    (the base always merges into the pin or the original). The default plan
-    gives 8 members in round 1 ({original, w1, w2, a2, i1..i4}), 5 in round 2
-    ({original, the round-1 pin, a2, i1, i2} -- M = 0, so the pool is the base
-    plus the revised candidate). Round 3 has M = 0 and integrators 0x0: no
+    at most r + 1 + 2*(M_r + N_r) + R_r members -- {original}, {pins from
+    earlier rounds}, the round's fresh arms (base, M rewrites, N revisions),
+    the K = 1 + M + N integrated candidates (of which the round's per-round
+    --integrators mask may select only some) and the R_r accepted repairs
+    `a{k}r` the round produced and verified -- minus everything that
+    deduplicates (the base always merges into the pin or the original). The
+    default plan gives 8 members in round 1 when the repair plan is empty
+    ({original, w1, w2, a2, i1..i4}); with a produced/verified repair the
+    accepted `a2r` is eligible too, giving 9 members and 2*2*(9-1) = 32
+    directed scores (not 28). Round 2 has 5 members ({original, the round-1
+    pin, a2, i1, i2} -- M = 0, so the pool is the base plus the revised
+    candidate), or 6 with `a2r`. Round 3 has M = 0 and integrators 0x0: no
     integration arm exists, and its field is only the incumbents (the original
     and the earlier pins, after content dedup) plus the revised candidate.
     V-vs-W and W-vs-V are

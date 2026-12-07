@@ -3358,7 +3358,8 @@ def media_pixel_sizes(pkg: zipfile.ZipFile) -> dict:
             continue
         try:
             size = image_pixel_size(pkg.read(name))
-        except (KeyError, OSError, zipfile.BadZipFile):
+        except (KeyError, OSError, zipfile.BadZipFile, zlib.error, EOFError):
+            # A corrupt DEFLATE member is an unreadable size, not a crash (F25).
             size = None
         if not size:
             continue

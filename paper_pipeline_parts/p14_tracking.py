@@ -1881,8 +1881,10 @@ def _cmd_track_locked(ctx: Ctx, args) -> None:
             cmd_template = json.loads(args.redline_cmd)
         except ValueError:
             die("--redline-cmd must be a JSON argv list", code=2)
-        if not isinstance(cmd_template, list) or not cmd_template:
-            die("--redline-cmd must be a non-empty JSON argv list with {base}/{revised}/{out}", code=2)
+        if (not isinstance(cmd_template, list) or not cmd_template
+                or not all(isinstance(tok, str) and tok for tok in cmd_template)):
+            die("--redline-cmd must be a non-empty JSON argv list of strings with "
+                "{base}/{revised}/{out}", code=2)
     if args.round is not None and int(args.round) < 1:
         die(f"--round takes a 1-based round number, got {args.round!r}", code=2)
     if args.round is not None and int(args.round) > ctx.rounds_count():

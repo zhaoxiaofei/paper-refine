@@ -2572,6 +2572,11 @@ def _docx_visible_nodes(el):
             continue
         if child.tag == w + "p":
             continue
+        # A tracked DELETION is not visible in Word's Final view: its body uses
+        # w:delText, and walking it counted the deleted sentence as present
+        # (F08). The skill walker already skipped w:del.
+        if child.tag == w + "del":
+            continue
         if child.tag == w + "r" and _docx_run_hidden(child):
             continue
         yield child

@@ -34,6 +34,7 @@ stdlib-only. Usage:
 import argparse
 import json
 import os
+import stat
 import posixpath
 import re
 import sys
@@ -565,6 +566,10 @@ def main():
         if is_non_manuscript(fname):
             continue  # a letter or a data table carries no manuscript citations
         try:
+            # A FIFO/device in the corpus blocked the plain open() forever
+            # (F12); name it as the recorded gap the siblings already use.
+            if not stat.S_ISREG(os.lstat(os.path.join(corpus, fname)).st_mode):
+                raise OSError("not a regular file")
             text = open(os.path.join(corpus, fname), encoding="utf-8",
                         errors="replace").read()
         except OSError as e:

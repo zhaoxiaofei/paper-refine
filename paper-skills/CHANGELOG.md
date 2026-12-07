@@ -3,7 +3,10 @@
 The manuscript revision token is now the 14-character string `0x` followed by
 the first 12 lowercase hexadecimal digits of the existing normalized package
 SHA-256 digest. Leading zeros are preserved and an all-digit prefix is a valid
-token. Only a trailing `-0x[0-9a-f]{12}` on a filename stem is recognised.
+token. The only CONTENT-HASH token recognised on a filename stem is a
+trailing `-0x[0-9a-f]{12}`. The legacy letter/`_v2` VERSION tokens (`-a`, `_v2`,
+`-v10`) remain recognised for matching and stripping, for backwards
+compatibility with older packages.
 
 The old seven-character content-hash grammar is removed rather than kept as a
 compatibility fallback: `scripts/revision_token.py`, the pipeline's document

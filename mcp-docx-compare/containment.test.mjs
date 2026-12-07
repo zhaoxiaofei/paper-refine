@@ -189,6 +189,29 @@ try {
                   /outside DOCX_MCP_ALLOWED_ROOTS|symlink/);
     assert.equal(readFileSync(outsideDoc, 'utf8'), 'SECRET-OUTSIDE');
   });
+  check('installContainedFile refuses a final-component symlink to an INSIDE file', () => {
+    // The link target is inside the allowed root, so the realpath-only rule
+    // used to accept it and truncate the target (F02): <input>.pdf pointed at
+    // <input>.docx and the install wrote the rendered PDF into the manuscript.
+    const src = path.join(stage, 'finished5.pdf');
+    writeFileSync(src, 'PDF-BYTES');
+    const manuscript = path.join(root, 'manuscript-inside.docx');
+    writeFileSync(manuscript, 'DOCX-BYTES');
+    const link = path.join(root, 'manuscript-inside.pdf');
+    symlinkSync(manuscript, link);
+    assert.throws(() => installContainedFile(src, link, allowedRoots(root)),
+                  /symlink/);
+    assert.equal(readFileSync(manuscript, 'utf8'), 'DOCX-BYTES');
+  });
+  check('installContainedFile keeps the previous output when the source is missing', () => {
+    // The destination used to be opened with O_TRUNC BEFORE the source was
+    // opened, so a failed install left a 0-byte file (F04).
+    const dest = path.join(root, 'previous-output.pdf');
+    writeFileSync(dest, 'PREVIOUS-GOOD-OUTPUT');
+    assert.throws(() => installContainedFile(path.join(stage, 'missing.pdf'), dest,
+                                             allowedRoots(root)));
+    assert.equal(readFileSync(dest, 'utf8'), 'PREVIOUS-GOOD-OUTPUT');
+  });
   check('a "/" root allows any absolute path (the allow-everything spelling)', () => {
     const roots = allowedRoots(path.sep);
     assert.deepEqual(roots, [path.sep]);

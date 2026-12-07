@@ -98,8 +98,10 @@ def test_f14_servers_use_staging():
               and "mkdtempSync(" in src
               # The private stage is now two-level: the child writes into
               # `out/` inside a 0500 `stagingRoot`, so cleanup removes the
-              # root (F028/F046).
-              and "rmSync(stagingRoot" in src)
+              # root (F028/F046). The cleanup goes through `_removeStaging()`,
+              # which also untracks the root for the signal handler (F05).
+              and ("rmSync(stagingRoot" in src
+                   or "_removeStaging(stagingRoot)" in src))
         check(f"{rel} keys/validates on the real input, not the staged path",
               "inFlightKey(realOriginal" in src or "finalPdf ? finalPdf.toLowerCase()" in src
               # `finalPdf` is derived from the validated real input (and is
