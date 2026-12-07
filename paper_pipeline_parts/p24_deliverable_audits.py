@@ -668,6 +668,12 @@ def _concern_location_ids(rows, sb: Path = None) -> set:
         if re.search(r"(?i)(?:^|/)original_submission/", loc):
             out.add(str(row.get("id") or ""))
             continue
+        if disp == "to-fix" and not loc.strip():
+            # The prompt requires every to-fix row to name a location in the
+            # CURRENT base/; an empty one used to be skipped by this audit, so
+            # the only enforcement of that requirement was never reported.
+            out.add(str(row.get("id") or ""))
+            continue
         if base is None or not base.is_dir() or not loc.strip():
             continue
         # Strip a `:line`/`:start-end` suffix, then require a path-like token

@@ -3781,8 +3781,13 @@ def prior_failure_block(rec: dict, sb: Path = None) -> str:
         note = prior_failure_text(rec)
     if not note:
         return PRIOR_FAILURE_NONE
-    log = rec.get("attempts_log") or []
-    last = next((e for e in reversed(log) if not e.get("ok")), None) or {}
+    log = rec.get("attempts_log")
+    log = log if isinstance(log, list) else []
+    # `attempts_log` is schema-accepted as any JSON value and its members are
+    # not validated: a string member raised AttributeError on `.get`, crashing
+    # prompt rendering. Mirror prior_failure_text's isinstance filter.
+    last = next((e for e in reversed(log)
+                 if isinstance(e, dict) and not e.get("ok")), None) or {}
     # A recorded PROCESS failure always carries its message in `errors`
     # (`record_attempt(..., source="process"|"manual-timeout")`), so testing
     # `bool(errors)` alone sent a real timeout the postcheck-rejection text.

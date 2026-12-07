@@ -5,6 +5,8 @@
 # the single-file source.
 from __future__ import annotations
 
+import zlib
+
 # =====================================================================
 # TRACKED CHANGES (REDLINES)
 #
@@ -231,6 +233,16 @@ def _redlines_inproc(base: Path, revised: Path, out: Path) -> dict:
             if error is not None:
                 attempts.append(f"{eng_name}: {type(error).__name__}: {error}")
                 continue
+            # A python-redlines version/shape mismatch that returns None or a
+            # 2-tuple used to raise out of this unpack, skipping the documented
+            # adapter/CLI fallback. Accept only the documented 3-tuple and
+            # record the mismatch as a failed attempt instead.
+            if not (isinstance(payload, (tuple, list)) and len(payload) == 3):
+                attempts.append(
+                    f"{eng_name}: run_redline returned an unusable payload "
+                    f"({type(payload).__name__} of length "
+                    f"{len(payload) if isinstance(payload, (tuple, list)) else 'n/a'})")
+                continue
             data, _stdout, _stderr = payload
             if data:
                 try:
@@ -359,11 +371,14 @@ def docx_is_readable(path: Path) -> tuple:
         ET.fromstring(xml)
         return True, "readable OOXML (word/document.xml parses)"
     except (OSError, KeyError, zipfile.BadZipFile, ET.ParseError, RuntimeError,
-            NotImplementedError, ValueError, LookupError) as e:
+            NotImplementedError, ValueError, LookupError, zlib.error,
+            EOFError) as e:
         # ET.fromstring raises ValueError for an unsupported declared encoding
         # (UTF-32) and LookupError for an unknown one; both escaped the
         # documented `(ok, detail)` contract and aborted every backend's
-        # validation (F51).
+        # validation (F51). `zipfile` raises zlib.error/EOFError while inflating
+        # a corrupt/truncated member, which escaped the never-raises contract
+        # too.
         return False, f"{type(e).__name__}: {str(e)[:160]}"
 
 
@@ -838,6 +853,12 @@ def _ppr_only_change(bp, rp) -> bool:
             and _para_content_bytes(bp) == _para_content_bytes(rp))
 
 
+def _para_child_ppr_bytes(p, tag: str) -> bytes:
+    """The bytes of one `w:pPr` child (a section break, paragraph-mark rPr)."""
+    ppr = p.find(_w("pPr"))
+    return _ppr_bytes(ppr.find(_w(tag))) if ppr is not None else b""
+
+
 def _pPr_for(bp, rp, counter: list, ts: str):
     """The revised `w:pPr`, carrying a `w:pPrChange` when the mark changed.
 
@@ -860,17 +881,72 @@ def _pPr_for(bp, rp, counter: list, ts: str):
     if _ppr_bytes(rp_pr) != _ppr_bytes(old):
         for existing in pr.findall(_w("pPrChange")):
             pr.remove(existing)
-        change = _track_change("pPrChange", counter, ts)
-        old_pr = ET.SubElement(change, _w("pPr"))
+
+        def _local(el):
+            return str(el.tag).rsplit("}", 1)[-1]
+
+        def _put_before(element, tags):
+            """Insert in CT_PPr order: base children, then rPr, sectPr, pPrChange."""
+            index = len(pr)
+            for i, child in enumerate(list(pr)):
+                if _local(child) in tags:
+                    index = i
+                    break
+            pr.insert(index, element)
+
+        def _recorded_change(tag, container, old_element):
+            change = _track_change(tag, counter, ts)
+            recorded = ET.SubElement(change, _w(container))
+            if old_element is not None:
+                for child in list(old_element):
+                    if _local(child) == tag:
+                        continue
+                    recorded.append(copy.deepcopy(child))
+            return change
+
+        # A paragraph-mark rPr difference is represented by w:rPrChange inside
+        # the LIVE w:rPr, not inside CT_PPrChange's CT_PPrBase: the old code
+        # dropped rPr there and wrote an EMPTY pPrChange, so rejecting the
+        # redline silently lost the old paragraph-mark formatting.
+        new_rpr = pr.find(_w("rPr"))
+        old_rpr = old.find(_w("rPr")) if old is not None else None
+        if _ppr_bytes(new_rpr) != _ppr_bytes(old_rpr):
+            if new_rpr is None:
+                new_rpr = ET.Element(_w("rPr"))
+                _put_before(new_rpr, ("sectPr", "pPrChange"))
+            for existing in new_rpr.findall(_w("rPrChange")):
+                new_rpr.remove(existing)
+            new_rpr.append(_recorded_change("rPrChange", "rPr", old_rpr))
+
+        # Section properties carried by the paragraph mark use the same
+        # representation: w:sectPrChange inside the LIVE w:sectPr.
+        new_sect = pr.find(_w("sectPr"))
+        old_sect = old.find(_w("sectPr")) if old is not None else None
+        if _ppr_bytes(new_sect) != _ppr_bytes(old_sect):
+            if new_sect is None:
+                new_sect = ET.Element(_w("sectPr"))
+                _put_before(new_sect, ("pPrChange",))
+            for existing in new_sect.findall(_w("sectPrChange")):
+                new_sect.remove(existing)
+            new_sect.append(_recorded_change("sectPrChange", "sectPr", old_sect))
+
+        # CT_PPrChange records only the CT_PPrBase children; never emit an
+        # empty <w:pPrChange><w:pPr/></w:pPrChange>.
+        old_base = ET.Element(_w("pPr"))
         if old is not None:
             for child in list(old):
-                # CT_PPrChange's pPr is CT_PPrBase: rPr, sectPr and a nested
-                # pPrChange are CT_PPr-only extensions and are schema-invalid
-                # inside the recorded change.
-                if str(child.tag).rsplit("}", 1)[-1] in ("rPr", "sectPr", "pPrChange"):
-                    continue
+                if _local(child) not in ("rPr", "sectPr", "pPrChange"):
+                    old_base.append(copy.deepcopy(child))
+        new_base = ET.Element(_w("pPr"))
+        for child in list(pr):
+            if _local(child) not in ("rPr", "sectPr", "pPrChange"):
+                new_base.append(copy.deepcopy(child))
+        if _ppr_bytes(new_base) != _ppr_bytes(old_base):
+            change = _track_change("pPrChange", counter, ts)
+            old_pr = ET.SubElement(change, _w("pPr"))
+            for child in list(old_base):
                 old_pr.append(copy.deepcopy(child))
-        pr.append(change)
+            pr.append(change)
     return pr
 
 
@@ -1394,15 +1470,21 @@ def builtin_tracked_changes(base_docx: Path, revised_docx: Path, out_docx: Path)
                 if same_para_xml(bp, rp):
                     emit(copy.deepcopy(bp), base_after=k + 1, rev_after=rp_index + 1)
                 else:
-                    # The text is equal, but the paragraph XML is not: a soft
-                    # line break, tab, drawing, field char or formatting-only run
-                    # changed. Copying the base paragraph (the old branch) lost
-                    # that edit from the redline entirely. Whole-paragraph
-                    # markup keeps both contracts: accept-all yields the revised
-                    # paragraph, reject-all yields the base.
-                    emit(_whole_paragraph_change(bp, rp, counter, ts),
-                         base_after=k + 1, rev_after=rp_index + 1)
-                    if not _ppr_only_change(bp, rp):
+                    # The text is equal, but the paragraph XML is not: a run was
+                    # merely re-split (Word/LibreOffice re-save, python-docx), or
+                    # a soft line break, tab, drawing, field char or a
+                    # formatting-only run changed. `_replace_para` emits no
+                    # ins/del for a pure re-split and still falls back to the
+                    # lossless whole-paragraph markup for any real mark change.
+                    new_p = _replace_para(bp, rp, counter, ts)
+                    emit(new_p, base_after=k + 1, rev_after=rp_index + 1)
+                    # A paragraph-carried section break is layout, which this
+                    # writer cannot mark with w:ins/w:del; report it instead of
+                    # silently keeping the revised section on reject-all.
+                    if (_para_child_ppr_bytes(bp, "sectPr")
+                            != _para_child_ppr_bytes(rp, "sectPr")):
+                        non_paragraph_changed = True
+                    if any(e.tag in (_w("ins"), _w("del")) for e in new_p.iter()):
                         n_del += 1
                         n_ins += 1
         elif tag == "delete":
@@ -1417,7 +1499,14 @@ def builtin_tracked_changes(base_docx: Path, revised_docx: Path, out_docx: Path)
         else:
             common = min(i2 - i1, j2 - j1)
             for k in range(common):
-                emit(_replace_para(base_paras[i1 + k], rev_paras[j1 + k], counter, ts),
+                _bp, _rp = base_paras[i1 + k], rev_paras[j1 + k]
+                if (_para_child_ppr_bytes(_bp, "sectPr")
+                        != _para_child_ppr_bytes(_rp, "sectPr")):
+                    # A text edit in a paragraph that also carries the section
+                    # break: the sectPrChange records the layout, and the
+                    # unmarked interior change is reported.
+                    non_paragraph_changed = True
+                emit(_replace_para(_bp, _rp, counter, ts),
                      base_after=i1 + k + 1, rev_after=j1 + k + 1)
                 n_del += 1
                 n_ins += 1
@@ -1664,10 +1753,12 @@ def redline_markup_weight(docx: Path) -> dict:
     """Words the tracked-changes document marks: {"ins": n, "del": n}."""
     try:
         _, base_root = _docx_root(docx)
-    except (OSError, zipfile.BadZipFile, KeyError, ET.ParseError, ValueError):
+    except (OSError, zipfile.BadZipFile, KeyError, ET.ParseError, ValueError,
+            zlib.error, EOFError):
         # `ET.fromstring` raises ValueError (not ParseError) for a document
         # declaring a multi-byte encoding; `docx_is_readable` already catches
         # it and this helper promises the same non-throwing contract (F12).
+        # A corrupt DEFLATE stream raises zlib.error/EOFError from zipfile.
         return {"ins": 0, "del": 0}
 
     def marked_words(root, wrapper: str, text_tag: str) -> int:
@@ -1750,7 +1841,7 @@ def redline_minimal_weight(base: Path, revised: Path) -> dict:
         base_texts = [_para_text(p) for p in base_body.iter(_w("p"))]
         rev_texts = [_para_text(p) for p in rev_body.iter(_w("p"))]
     except (OSError, zipfile.BadZipFile, KeyError, ET.ParseError, AttributeError,
-            ValueError, LookupError):
+            ValueError, LookupError, zlib.error, EOFError):
         # `ET.fromstring` raises ValueError/LookupError for a document declaring
         # a multi-byte/unknown encoding; this helper documents that it never
         # raises, and `redline_fidelity` calls it unguarded (F013).
@@ -1794,7 +1885,7 @@ def _docx_body_paragraph_texts(path: Path):
         return ([_para_text(p) for p in body.iter(_w("p"))]
                 if body is not None else [])
     except (OSError, zipfile.BadZipFile, KeyError, ET.ParseError,
-            AttributeError, RuntimeError, ValueError):
+            AttributeError, RuntimeError, ValueError, zlib.error, EOFError):
         return None
 
 

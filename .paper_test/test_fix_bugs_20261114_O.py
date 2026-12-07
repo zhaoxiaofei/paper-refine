@@ -75,8 +75,13 @@ def over_marked_pair(root):
     make_docx(base, "alpha beta", "1", f"<w:r><w:t>{long_words}</w:t></w:r>")
     a = " ".join(f"word{i}" for i in range(150)) + " "
     b = " ".join(f"word{i}" for i in range(150, 300))
+    # A pure run RE-SPLIT is no longer over-marked (the equal-text branch now
+    # uses the op walk). Give the revised second run a real formatting change
+    # so the built-in writer still takes its lossless whole-paragraph fallback:
+    # this fixture pins the over-marking warning path, not the re-split fix.
     make_docx(rev, "alpha gamma", "2",
-              f'<w:r><w:t xml:space="preserve">{a}</w:t></w:r><w:r><w:t>{b}</w:t></w:r>')
+              f'<w:r><w:t xml:space="preserve">{a}</w:t></w:r>'
+              f'<w:r><w:rPr><w:b/></w:rPr><w:t>{b}</w:t></w:r>')
     return base, rev
 
 

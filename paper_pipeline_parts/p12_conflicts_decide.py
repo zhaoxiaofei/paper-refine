@@ -3948,7 +3948,7 @@ _PKG2_CLAIM_RE = re.compile(
     r"decreas(?:e|ed|es|ing)|reduc(?:e|ed|es|ing)|lower(?:ed|s|ing)?|"
     r"rais(?:e|ed|es|ing)|higher|greater|smaller|larger|longer|shorter|"
     r"faster|slower|better|worse|similar|different|significan(?:t|tly)|"
-    r"demonstrat(?:e|ed|es|ing)|show(?:ed|s|ing)|found|observ(?:e|ed|es|ing)|"
+    r"demonstrat(?:e|ed|es|ing)|show(?:s|ed|ing)?|found|observ(?:e|ed|es|ing)|"
     r"associat(?:e|ed|es|ing)|correlat(?:e|ed|es|ing)|suggest(?:ed|s|ing)?|"
     r"indicat(?:e|ed|es|ing)|support(?:ed|s|ing)?|confirm(?:ed|s|ing)?|"
     r"requir(?:e|ed|es|ing)|enabl(?:e|ed|es|ing)|caus(?:e|ed|es|ing)|"
@@ -7586,11 +7586,17 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                  f"({_stop.get('no_progress_streak')} consecutive no-progress round(s); the "
                  f"stopping rule is pre-registered and the last completed round is the answer).")
     else:
+        try:
+            _stop_after_n = int((ctx.cfg or {}).get('stop_after_no_progress') or 0)
+        except (TypeError, ValueError, OverflowError):
+            # `1e400` in pipeline_config.json revives as inf; int(inf) raised
+            # OverflowError and aborted the decision report after re-derivation.
+            _stop_after_n = 0
         L.append("The round model is fixed-length: exactly "
                  f"{ctx.rounds_count()} rounds ran (or are running). There is no early stop, no "
                  "convergence test, and no skip-ahead on a non-improving round"
                  + ("; `setup --stop-after-no-progress K` turns the pre-registered adaptive stop "
-                    "on." if not int((ctx.cfg or {}).get('stop_after_no_progress') or 0) else "."))
+                    "on." if not _stop_after_n else "."))
     L.append("")
 
     L.append("## 2. Per-round results")
@@ -8411,7 +8417,7 @@ def cmd_status(args) -> None:
         for _x in _raw_indices:
             try:
                 _round_indices.append(int(_x))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 # A scalar or a non-numeric entry is a damaged config value;
                 # `status` must still print the rest instead of raising
                 # TypeError from the comprehension (F43).

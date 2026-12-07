@@ -4513,18 +4513,15 @@ def response_prompt(ctx: Ctx, sb: Path, r: int, target_label: str,
     to_j = str((ctx.cfg or {}).get("journal") or "").strip()
     ids = [str(c.get("id") or "") for c in (concern_ledger.get("concerns") or [])
            if isinstance(c, dict)]
-    # The analysis code is not part of the submission by default: the letter is
-    # a to-be-submitted file, so it must not refer into `code/`. With
-    # `submit_code: on` the area ships and a citation is legitimate.
-    code_rule = ((f"  * `{CODE_DIR}/` ships with this submission (`submit_code: on`): a "
-                  f"`{CODE_DIR}/` path is citeable exactly like any other package file;\n"
-                  if submit_code_of(ctx) else
-                  f"  * `{CODE_DIR}/` is NOT part of the submission (the analysis code is not "
-                  f"submitted in this root): never cite a `{CODE_DIR}/` path in "
-                  f"`changes`/`new_data` -- the letter is a to-be-submitted file and must not "
-                  f"refer into the code directory. Describe a code change in the response "
-                  f"sentence instead, and cite the submission document (Methods/text/legend) "
-                  f"that carries it;\n")
+    # The analysis code is never part of the submission (submit_code_of always
+    # returns False under the filename-prefix policy): the letter is a
+    # to-be-submitted file, so it must not refer into `code/`.
+    code_rule = (f"  * `{CODE_DIR}/` is NOT part of the submission (the analysis code is not "
+                 f"submitted in this root): never cite a `{CODE_DIR}/` path in "
+                 f"`changes`/`new_data` -- the letter is a to-be-submitted file and must not "
+                 f"refer into the code directory. Describe a code change in the response "
+                 f"sentence instead, and cite the submission document (Methods/text/legend) "
+                 f"that carries it;\n"
                  + f"  * `README*.md` / `README*.txt` files are NEVER submitted (the author's "
                    f"own documentation, dropped from the package like `{CODE_DIR}/`): never "
                    f"cite one in `changes`/`new_data`;\n")

@@ -393,7 +393,9 @@ fi
 install_repo() {
     local name=$1 url=$2 dest=$3 ref=$4
     local commit="" _status="" _status_rc=0
-    if [ -d "$dest/.git" ]; then
+    # A linked worktree or submodule has .git as a FILE pointing at the real
+    # gitdir; -d treated it as "not a git checkout".
+    if [ -e "$dest/.git" ]; then
         _status=$(git -C "$dest" status --porcelain 2>/dev/null); _status_rc=$?
         if [ "$OFFLINE" = 0 ] && [ "$_status_rc" -ne 0 ]; then
             # `|| true` used to turn an unreadable index / dubious ownership /
@@ -454,7 +456,8 @@ install_repo() {
             fi
         fi
     fi
-    if [ "$DRY_RUN" = 0 ] && [ -d "$dest/.git" ]; then
+    # .git may be a FILE (linked worktree/submodule); still a checkout.
+    if [ "$DRY_RUN" = 0 ] && [ -e "$dest/.git" ]; then
         commit=$(git -C "$dest" rev-parse HEAD 2>/dev/null || true)
         REPOS_INSTALLED+=("$name=$commit")
         note "$name at ${commit:-unknown}"

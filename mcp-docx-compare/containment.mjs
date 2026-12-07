@@ -11,6 +11,21 @@ import { closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync,
          writeSync } from 'node:fs';
 import * as path from 'node:path';
 
+/** True when the LEXICAL final component is a symlink (ENOENT = not one).
+ *
+ * realOrResolved() follows the final component, so an output symlink checked
+ * AFTER resolution looks like its regular target; callers must lstat the path
+ * they were handed before resolving it.
+ */
+export function finalComponentSymlink(p) {
+  try {
+    return lstatSync(p).isSymbolicLink();
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 export function realOrResolved(p) {
   // A path that does not exist yet (the redline OUTPUT, above all) must still
   // be resolved through its deepest EXISTING ancestor: `realpathSync` alone
@@ -313,7 +328,11 @@ export function stageContainedInput(target, roots, stagingDir, name) {
   const real = containedSpawnPath(target, roots);
   let fd;
   try {
-    fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+    // O_NONBLOCK makes a FIFO open return immediately; the regular-file
+    // check below then refuses it. A blocking O_RDONLY open waited forever for
+    // a writer, before the caller's timeout even exists.
+    fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW || 0)
+                       | (constants.O_NONBLOCK || 0));
   } catch (error) {
     if (error && (error.code === 'ELOOP' || error.code === 'EMLINK')) {
       throw new Error(`${target} is a symlink (it escapes `

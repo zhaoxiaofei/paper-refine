@@ -156,7 +156,13 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
         # Escape the run id: it is a filename component from state.json, and a
         # metacharacter in it (`*`, `?`, `[...]`) used to make this glob match
         # OTHER runs' attempt archives and delete them as this run's.
-        for arch in sorted(ctx.runs_dir.glob(f"{glob.escape(str(rec['id']))}_try*_failed")):
+        _arch_glob = glob.escape(str(rec["id"]))
+        _archives = set(ctx.runs_dir.glob(f"{_arch_glob}_try*_failed"))
+        # `move_failed_sandbox` uses unique_path on collision, producing
+        # `..._failed-2`; the plain `_failed` glob never matched those, so they
+        # survived while state marked the run's attempts pruned.
+        _archives |= set(ctx.runs_dir.glob(f"{_arch_glob}_try*_failed-[0-9]*"))
+        for arch in sorted(_archives):
             if arch.is_dir() and not arch.is_symlink():
                 if has_protected_evidence(arch):
                     protected.append(arch)
@@ -279,27 +285,39 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
             failed.append(str(sb))
             print(f"[prune] FAILED to remove {sb} ({rid}); it still exists")
     archive_seen, archive_failed = set(), set()
-    for rid, _r, arch, size in archives:
-        archive_seen.add(rid)
-        if rmtree_force(arch, ignore_errors=True):
-            freed += size
-            print(f"[prune] removed {arch} ({rid}, attempt archives)")
-        else:
-            archive_failed.add(rid)
-            failed.append(str(arch))
-            print(f"[prune] FAILED to remove {arch} ({rid}, attempt archives); it still exists")
-    # Only a run whose archives are ALL gone may claim its attempts were pruned.
-    pruned_runs = archive_seen - archive_failed
-    for rec in ctx.runs():
-        if rec.get("id") not in pruned_runs:
-            continue
-        for entry in rec.get("attempts_log") or []:
-            if not isinstance(entry, dict):
-                continue            # malformed member: no archive claim to update
-            if entry.get("archived"):
-                entry["archive_pruned"] = True
-    ctx.log("pruned", detail=f"{removed_sandboxes} sandbox(es), {freed / 1e9:.2f} GB")
-    ctx.save_state()
+    try:
+        for rid, _r, arch, size in archives:
+            archive_seen.add(rid)
+            if rmtree_force(arch, ignore_errors=True):
+                freed += size
+                print(f"[prune] removed {arch} ({rid}, attempt archives)")
+            else:
+                archive_failed.add(rid)
+                failed.append(str(arch))
+                print(f"[prune] FAILED to remove {arch} ({rid}, attempt archives); it still exists")
+        # Only a run whose archives are ALL gone may claim its attempts were pruned.
+        pruned_runs = archive_seen - archive_failed
+        for rec in ctx.runs():
+            if rec.get("id") not in pruned_runs:
+                continue
+            # `attempts_log` is schema-accepted as ANY JSON value: a scalar
+            # raised TypeError here, AFTER the archives were deleted and before
+            # the state was saved, so the deleted bytes were lost from
+            # state.json. Normalize the container and skip non-dict members.
+            history = rec.get("attempts_log")
+            history = history if isinstance(history, list) else []
+            for entry in history:
+                if not isinstance(entry, dict):
+                    continue        # malformed member: no archive claim to update
+                if entry.get("archived"):
+                    entry["archive_pruned"] = True
+    finally:
+        # Persist the deletion even if a later record cannot be updated: the
+        # bytes are gone, so the state must not keep claiming they exist.
+        try:
+            ctx.log("pruned", detail=f"{removed_sandboxes} sandbox(es), {freed / 1e9:.2f} GB")
+        finally:
+            ctx.save_state()
     print(f"[prune] reclaimed ~{freed / 1e9:.2f} GB")
     if failed:
         print(f"[prune] {len(failed)} target(s) could NOT be removed; the reclaimed total "
@@ -610,8 +628,10 @@ def _cmd_retry_locked(ctx: Ctx, args) -> None:
             rec["last_error"] = f"{type(e).__name__}: {e}"
             ctx.log("retry-rebuild-failed", rec["id"], str(e)[:200])
             ctx.save_state()
-            archive = next((entry.get("archive") for entry in reversed(
-                rec.get("attempts_log") or []) if entry.get("archive")), None)
+            _history = rec.get("attempts_log")
+            _history = _history if isinstance(_history, list) else []
+            archive = next((entry.get("archive") for entry in reversed(_history)
+                            if isinstance(entry, dict) and entry.get("archive")), None)
             print(f"[retry] {rec['id']}: reset, but its sandbox could not be rebuilt "
                   f"({type(e).__name__}: {e}); state saved"
                   + (f"; the previous attempt is kept at {archive}/" if archive else "")

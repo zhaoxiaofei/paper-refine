@@ -255,7 +255,12 @@ if [[ "${_ps[0]}" -ne 0 || "${_ps[1]}" -ne 0 || "${_ps[2]}" -ne 0 || "${_ps[3]}"
   exit 1
 fi
 if [[ -s "${_conda_list_tmp}" ]]; then
-  safe_write "${STEM}.conda.packages.txt" < "${_conda_list_tmp}"
+  # `set -e` would exit on a safe_write refusal BEFORE the rm, leaking the
+  # conda temp file. Handle the failure explicitly so it is always removed.
+  if ! safe_write "${STEM}.conda.packages.txt" < "${_conda_list_tmp}"; then
+    rm -f -- "${_conda_list_tmp}"
+    exit 1
+  fi
   rm -f -- "${_conda_list_tmp}"
   _no_pypi_tmp="$(mktemp -- "${STEM}.requirements.list_e_no_pypi.txt.tmp.XXXXXXXXXX")"
   # `set -e`/pipefail used to abort on grep's legitimate exit 1 BEFORE the

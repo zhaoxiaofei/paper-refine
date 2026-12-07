@@ -8936,6 +8936,15 @@ def rebuild_sandbox(ctx: Ctx, rec: dict) -> None:
     rec.pop("revision_audit", None)
     rec.pop("revision_repair", None)
     rec.pop("revision_chain", None)
+    # The archived attempt's CLI session id names a conversation about the OLD
+    # sandbox. A continuation that adopted it would resume a superseded
+    # conversation inside the new tree; the no-session continuation budget must
+    # not survive the sandbox replacement either. reset_run_record documents
+    # both for exactly this reason.
+    rec.pop("agent_session_id", None)
+    _resume_attempts = rec.get("resume_attempts")
+    if isinstance(_resume_attempts, dict):
+        _resume_attempts.pop("__continue__", None)
     rec["postcheck"] = None
     rec["last_error"] = None
 

@@ -260,7 +260,7 @@ ENCODED="$(printf '%s' "$PS_SCRIPT" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)"
 # behind by a killed run) or a modal dialog can make this call block forever.
 # The script therefore bounds its own call -- but it must NEVER bound it below
 # the caller's budget, because the CALLER owns the kill policy: the docx-compare
-# MCP server caps this same comparison at 900 s and escalates to taskkill on the
+# MCP server caps this same comparison at 870 s and escalates to taskkill on the
 # recorded Windows pids (F133), the only kill that reaches a Windows
 # powershell.exe/WINWORD from WSL, and the redline chain bounds it at 900 s as
 # well (mcp_compare_docx(timeout=900)).  A 180 s cap here failed a slow-but-valid

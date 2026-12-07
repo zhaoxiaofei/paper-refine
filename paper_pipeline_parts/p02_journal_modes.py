@@ -275,9 +275,10 @@ JOURNAL_SUBMISSION_DIR = "journal_submission"
 # stage may revise it (rule C), the judges evaluate it, and a corpus, a pin and
 # a winner carry it. It is NOT part of the SUBMISSION by default -- the
 # submission copy strips it exactly like the evidence areas, and no
-# to-be-submitted file may refer into it. `setup --submit-code on` (or
-# `set-submit-code on` on an existing root) submits it instead: the copy then
-# carries `code/`, and a response letter may cite a code file like any other.
+# to-be-submitted file may refer into it. `submit_code` is a LEGACY recorded
+# preference with no effect: the filename-prefix policy means only a file whose
+# NAME starts with `submit` is submitted, so `code/` never ships even with
+# `setup --submit-code on`.
 SUBMIT_CODE_MODES = ("on", "off")
 DEFAULT_SUBMIT_CODE = "off"
 
@@ -2548,9 +2549,9 @@ def caption_limit_of(ctx) -> int:
 def zotero_mode_of(ctx) -> str:
     """The configured Zotero tooling policy (off|read|edit|apply).
 
-    An unknown value falls back to the DEFAULT mode, never to the most
-    permissive one: a hand-edited pipeline_config.json must not be able to
-    widen what the agent sessions may do to the operator's library.
+    An unknown value is REFUSED (never silently treated as the most permissive
+    mode): a hand-edited pipeline_config.json must not be able to widen what the
+    agent sessions may do to the operator's library.
     """
     v = str((getattr(ctx, "cfg", None) or {}).get("zotero", DEFAULT_ZOTERO_MODE)
             or "").strip().lower()

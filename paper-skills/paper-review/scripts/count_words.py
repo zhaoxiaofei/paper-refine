@@ -292,7 +292,10 @@ def _docx_visible_nodes(el):
         # A tracked DELETION is not visible in Word's Final view, and a hidden
         # (`w:vanish`) run is not visible either. Both were counted when their
         # text was encoded with w:t (F92/F98).
-        if child.tag == _DOCX_W + "del":
+        if child.tag in (_DOCX_W + "del", _DOCX_W + "moveFrom"):
+            # Word's Final view hides both a tracked deletion and the
+            # moved-FROM position; convert_corpus already drops moveFrom, so
+            # counting it here gave the same package two different word counts.
             continue
         if child.tag == _DOCX_W + "r" and _docx_run_hidden(child):
             continue
@@ -362,6 +365,12 @@ def docx_paragraph_text(path: Path, include_tables: bool = True):
                 parts.append("\n")
             elif node.tag == _DOCX_W + "noBreakHyphen":
                 parts.append("-")
+            elif node.tag == _DOCX_W + "sym":
+                # Mirror the pipeline's walker: a symbol (a Greek letter from
+                # Insert > Symbol) is one rendered character. Skipping it made
+                # the skill's authoritative M19 count differ from the pipeline's
+                # proxy on the SAME .docx.
+                parts.append("\ufffd")
             elif node.tag == _DOCX_W + "t":
                 parts.append(node.text or "")
         out.append("".join(parts))
@@ -561,7 +570,11 @@ def tex_lines(text: str):
     text = _FIELD_MARKER_RE.sub("", str(text or ""))
     lines, captions, abstract_end = [], [], None
     env_kind = None
-    raw_lines = blank_math_environments(text or "").splitlines()
+    # Blank verbatim/listing BODIES BEFORE the math scanner, exactly as the
+    # pipeline's _tex_length_scan does: a literal `\begin{equation}` inside a
+    # code listing otherwise opened a math environment that ran to EOF and
+    # blanked every real prose line after the listing.
+    raw_lines = (text or "").splitlines()
     # A verbatim/listing environment is code, not prose. It was stripped of
     # its command tokens but its BODY stayed, so a code listing inflated the
     # venue's word count (the citation sweep already treats the same text as
@@ -593,7 +606,7 @@ def tex_lines(text: str):
                 _line = _line[:_b.start()]
                 break
         _clean.append(_line)
-    raw_lines = _clean
+    raw_lines = blank_math_environments("\n".join(_clean)).splitlines()
     i, n = 0, len(raw_lines)
     while i < n:
         raw = raw_lines[i]

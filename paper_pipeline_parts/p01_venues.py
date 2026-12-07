@@ -413,9 +413,11 @@ def _clean_counting(counting, prefix: str, problems: list):
             continue
         excludes.append(kind)
     return {"main_text": {"excludes": excludes,
-                          "source": str(main.get("source") or counting.get("source")
-                                        or "").strip(),
-                          "note": str(main.get("note") or "").strip()}}
+                          "source": _profile_str(
+                              main.get("source") or counting.get("source"),
+                              f"{prefix}.main_text.source", problems),
+                          "note": _profile_str(main.get("note"),
+                                               f"{prefix}.main_text.note", problems)}}
 
 
 def _clean_length_limits(limits, prefix: str, problems: list):
@@ -433,7 +435,7 @@ def _clean_length_limits(limits, prefix: str, problems: list):
         problems.append(f"{prefix} must be an object, or null for \"no numbers carried\" "
                         f"(got {type(limits).__name__})")
         return None
-    clean = {"source": str(limits.get("source") or "").strip()}
+    clean = {"source": _profile_str(limits.get("source"), f"{prefix}.source", problems)}
     for key in ("abstract", "main_text"):
         spec = limits.get(key)
         if spec is None:
@@ -455,7 +457,7 @@ def _clean_length_limits(limits, prefix: str, problems: list):
         # provenance of the relaxation). Dropping it here made the note
         # invisible in every normalized limit, so the operator only ever saw
         # the number and never the recorded gap (AGENTS.md rule 3).
-        note = str(spec.get("note") or "").strip()
+        note = _profile_str(spec.get("note"), f"{prefix}.{key}.note", problems)
         if base is None and relaxation is None:
             entry = {"base": None, "relaxation": None}
             if note:
@@ -527,12 +529,16 @@ def _clean_length_limits(limits, prefix: str, problems: list):
     # default type's, handled in length_limits()) from "this type explicitly
     # states no preference" (min/max null): the README documents the latter as
     # none, so the block must survive normalization with its source intact.
-    cover_stated = isinstance(limits.get("cover_letter"), dict)
-    cover = limits.get("cover_letter") or {}
-    if not isinstance(cover, dict):
+    _cover_raw = limits.get("cover_letter")
+    cover_stated = isinstance(_cover_raw, dict)
+    cover = _cover_raw if isinstance(_cover_raw, dict) else {}
+    if _cover_raw is not None and not isinstance(_cover_raw, dict):
+        # `0`/""/[]/false are falsy, so the old `or {}` replaced them BEFORE the
+        # isinstance check: the block was silently dropped with no problem and
+        # the normalized profile lost the key entirely. An explicit `null` is
+        # the documented "no preference" and stays accepted.
         problems.append(f"{prefix}.cover_letter must be an object with 'min' and 'max' "
                         f"(or null for both)")
-        cover = {}
     cover_min = _profile_int(cover.get("min"), f"{prefix}.cover_letter.min", problems,
                              minimum=0)
     cover_max = _profile_int(cover.get("max"), f"{prefix}.cover_letter.max", problems,
@@ -553,7 +559,9 @@ def _clean_length_limits(limits, prefix: str, problems: list):
     if cover_stated:
         clean["cover_letter"] = {"min": cover_min, "max": cover_max,
                                  "total_max": cover_total,
-                                 "source": str(cover.get("source") or "").strip()}
+                                 "source": _profile_str(
+                                     cover.get("source"),
+                                     f"{prefix}.cover_letter.source", problems)}
     return clean
 
 
@@ -575,7 +583,7 @@ def _clean_captions(captions, prefix: str, problems: list):
         "default_cap": _profile_int(
             0 if raw_cap is _CAPTION_CAP_MISSING else raw_cap,
             f"{prefix}.default_cap", problems, minimum=0, allow_none=False) or 0,
-        "source": str(captions.get("source") or "").strip(),
+        "source": _profile_str(captions.get("source"), f"{prefix}.source", problems),
     }
     # An OMITTED key inherits the venue's published limit; an EXPLICIT 0 is
     # the documented "counts only" choice and must survive unchanged.
@@ -616,7 +624,7 @@ def _clean_page_budget(raw, prefix: str, problems: list):
         "cover_letter_max_pages": _profile_int(
             raw.get("cover_letter_max_pages"),
             f"{prefix}.cover_letter_max_pages", problems, minimum=1),
-        "source": str(raw.get("source") or "").strip(),
+        "source": _profile_str(raw.get("source"), f"{prefix}.source", problems),
     }
     if (clean["front_page_keywords"] or clean["cover_letter_max_pages"] is not None) \
             and not clean["source"]:
@@ -715,10 +723,12 @@ def _clean_display_rules(raw, prefix: str, problems: list):
             problems.append(f"{prefix}.special[{i}].caption {s_caption!r} is not one of "
                             f"{', '.join(DISPLAY_CAPTION_SIDES + ('none',))}")
         specials.append({"match": match, "placement": s_placement, "caption": s_caption,
-                         "source": str(entry.get("source") or "").strip(),
-                         "note": str(entry.get("note") or "").strip()})
-    return {"source": str(raw.get("source") or "").strip(),
-            "note": str(raw.get("note") or "").strip(),
+                         "source": _profile_str(
+                             entry.get("source"), f"{prefix}.special[{i}].source", problems),
+                         "note": _profile_str(
+                             entry.get("note"), f"{prefix}.special[{i}].note", problems)})
+    return {"source": _profile_str(raw.get("source"), f"{prefix}.source", problems),
+            "note": _profile_str(raw.get("note"), f"{prefix}.note", problems),
             "placement": placement if placement in DISPLAY_PLACEMENTS else "",
             "caption": caption if caption in DISPLAY_CAPTION_SIDES else "",
             "special": specials}
@@ -789,7 +799,8 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
         clean_types.append({
             "id": type_id,
             "label": entry_label or type_id,
-            "source": str(entry.get("source") or "").strip(),
+            "source": _profile_str(entry.get("source"),
+                                    f"article_types[{i}].source", problems),
             "length_limits": _clean_length_limits(entry.get("length_limits"),
                                                   f"article_types[{type_id}].length_limits",
                                                   problems),
@@ -1009,7 +1020,9 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
                                 "block is present")
             else:
                 clean_image_dpi = {"min_dpi": min_dpi,
-                                   "source": str(image_dpi_raw.get("source") or "").strip()}
+                                   "source": _profile_str(
+                                       image_dpi_raw.get("source"),
+                                       "image_dpi.source", problems)}
     # The venue's own figure-type minimum (FMT-IM6). It is a measured rule with
     # a source, not a pipeline default: a profile that does not state it gets no
     # gate. Validate it here so a typo cannot silently disable the rule.
@@ -1037,7 +1050,9 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
             else:
                 clean_figure_text = {
                     "min_pt": min_pt,
-                    "source": str(figure_text_raw.get("source") or "").strip(),
+                    "source": _profile_str(
+                        figure_text_raw.get("source"),
+                        "figure_text.source", problems),
                 }
 
     # The venue's OWN sentence/paragraph length limits (FMT-T9c/FMT-T9i).
@@ -1132,7 +1147,7 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
         "label": label,
         "short": short,
         "sources": clean_sources,
-        "description": str(out.get("description") or "").strip(),
+        "description": _profile_str(out.get("description"), "description", problems),
         "article_type": default_entry["label"],
         "article_type_id": default_type_id,
         "default_article_type": default_type_id,
@@ -2328,9 +2343,31 @@ def official_template_requirements(venue_id, root=None) -> dict:
             or official.get("statements")
             or str(official.get("documentclass") or "").strip()):
         return {}
-    norm = (data or {}).get("norm") or {}
-    advisory = [str(s.get("title") or "") for s in (norm.get("sections") or [])
-                if isinstance(s, dict) and str(s.get("title") or "").strip()]
+    _raw_norm = data.get("norm") if isinstance(data, dict) else None
+    # `norm` is a hand-editable block like `official`; a list/scalar here used
+    # to reach `.get` and raise AttributeError, hiding the broken pack instead
+    # of naming structure.json as `_validated_official_requirements` does. An
+    # explicit null keeps the documented "no advisory block" meaning, but a
+    # falsy list/number is still a malformed block, not an absent one.
+    if _raw_norm is not None and not isinstance(_raw_norm, dict):
+        raise VenueProfileError(
+            f"{struct_path}: the venue template pack's 'norm' block must be an object "
+            f"(got {type(_raw_norm).__name__}); regenerate it with `build-venue-templates`")
+    norm = _raw_norm if isinstance(_raw_norm, dict) else {}
+    # Only an ABSENT/None block means "no advisory sections": a present falsy
+    # scalar (0, "", false) is malformed, and the old `or []` erased it before
+    # the shape check (F23/R03).
+    _norm_sections = norm.get("sections")
+    if _norm_sections is None:
+        _norm_sections = []
+    if not isinstance(_norm_sections, list) or any(
+            not isinstance(s, dict) or not isinstance(s.get("title", ""), str)
+            for s in _norm_sections):
+        raise VenueProfileError(
+            f"{struct_path}: the venue template pack's 'norm.sections' must be a list of "
+            f"objects with string titles; regenerate it with `build-venue-templates`")
+    advisory = [str(s.get("title") or "") for s in _norm_sections
+                if str(s.get("title") or "").strip()]
     if advisory:
         official = dict(official)
         official["advisory_sections"] = advisory
@@ -3830,14 +3867,13 @@ def _snapshot_profile(cfg: dict, venue_id: str, root=None, problems: list = None
                 f"used: {e}; re-record it with `set-venue {venue_id}`")
         return None
     if prof.id != venue_id:
-        # A snapshot whose id differs from the recorded venue is a BROKEN
-        # snapshot, not "no snapshot": returning None let the caller silently
-        # substitute whatever the on-disk profile now says (the snapshot exists
-        # precisely to freeze those bytes).
-        if problems is not None:
-            problems.append(
-                f"the recorded profile snapshot names venue {prof.id!r}, but this root's "
-                f"venue is {venue_id!r}; re-record it with `set-venue {venue_id}`")
+        # README's compatibility table promises the config wins when the
+        # recorded snapshot names another venue. Ignore the snapshot here so
+        # `venue_profile_base` loads the config's venue; `venue_config_findings`
+        # reports the disagreement (the p01 mismatch note) and tells the
+        # operator to re-record it. Returning None WITH a problem made the
+        # config-wins branch unreachable and every prompt-rendering command
+        # refuse instead.
         return None
     return prof
 

@@ -40,38 +40,30 @@ def capture_agent_session_id(ctx: Ctx, rec: dict) -> str:
         return ""
     log = sb / "_agent.log"
     # The transcript is append-only and can exceed the shared read budget after
-    # two long attempts; the LAST id is at the END, so read a bounded TAIL
-    # instead of treating an over-budget file as empty (F065).
+    # two long attempts. Scan it in bounded chunks and keep the LAST id in
+    # DOCUMENT ORDER: reading only a 16 MiB tail missed an id written before the
+    # window, and the old 64 KiB head fallback then returned an EARLIER attempt's
+    # id even though a newer one existed outside the tail (F065).
+    hits = []
     try:
         with _open_regular_no_follow(log) as fh:
-            fh.seek(0, os.SEEK_END)
-            size = fh.tell()
-            fh.seek(max(0, size - 16 * 1024 * 1024))
-            text = fh.read(16 * 1024 * 1024).decode("utf-8", "replace")
+            carry = ""
+            while True:
+                raw = fh.read(1024 * 1024)
+                if not raw:
+                    break
+                text = carry + raw.decode("utf-8", "replace")
+                chunk_hits = [(m.start(), m.group(1))
+                              for pattern in (SESSION_ID_RE, DSH_SESSION_ID_RE)
+                              for m in pattern.finditer(text)]
+                chunk_hits.sort()
+                hits.extend(chunk_hits)
+                # Keep enough overlap that an id split across the chunk boundary
+                # is still matched exactly once.
+                carry = text[-256:]
     except OSError:
         return ""
-    if not text:
-        return ""
-    hits = [(m.start(), m.group(1))
-            for pattern in (SESSION_ID_RE, DSH_SESSION_ID_RE)
-            for m in pattern.finditer(text)]
-    hits.sort()
-    if hits:
-        return str(hits[-1][1])
-    # dsh emits its `sessionId` ONCE at the HEAD of the NDJSON stream; a log
-    # over 16 MiB lost it entirely because only the tail was scanned (F047).
-    # Fall back to the first 64 KiB (the id is at the stream head) and prefer
-    # the last id on that side.
-    try:
-        with _open_regular_no_follow(log) as fh:
-            head = fh.read(64 * 1024).decode("utf-8", "replace")
-    except OSError:
-        return ""
-    head_hits = [(m.start(), m.group(1))
-                 for pattern in (SESSION_ID_RE, DSH_SESSION_ID_RE)
-                 for m in pattern.finditer(head)]
-    head_hits.sort()
-    return str(head_hits[-1][1]) if head_hits else ""
+    return str(hits[-1][1]) if hits else ""
 
 
 def resume_argv_for(cmd: list, session_id: str) -> list:
@@ -112,6 +104,12 @@ def resume_argv_for(cmd: list, session_id: str) -> list:
                 i += 2                    # drop the option and its value
                 continue
             if tok.startswith("--sandbox=") or tok == "-s":
+                i += 1
+                continue
+            # `codex exec -sworkspace-write` is an ATTACHED short option. The
+            # resume subcommand has no -s at all, so copying it made the
+            # continuation argv invalid. Strip every attached `-s...` token.
+            if tok.startswith("-s") and tok != "-s":
                 i += 1
                 continue
             rest.append(tok)

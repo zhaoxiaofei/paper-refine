@@ -15,8 +15,8 @@ import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync,
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as z from 'zod/v4';
-import { allowedRoots, containedSpawnPath, containsPath, installContainedFile,
-         realOrResolved, strayRemovalAllowed,
+import { allowedRoots, containedSpawnPath, containsPath, finalComponentSymlink,
+         installContainedFile, realOrResolved, strayRemovalAllowed,
          sameFile, stageContainedInput } from './containment.mjs';
 import { derivedOutput, inFlightKey } from './derived-output.mjs';
 
@@ -138,6 +138,17 @@ serveStdio(() => {
       // location; resolve the output through its deepest existing ancestor so
       // the argv, the equality check and the in-flight key all name that one
       // file (`/allowed/out.docx` and `/allowed/link->allowed/out.docx`).
+      // Refuse a final-component output symlink on the LEXICAL path, before
+      // realOrResolved() follows it: otherwise installContainedFile sees the
+      // link's regular TARGET and writes through the link, replacing the
+      // target file's bytes instead of replacing/refusing the link.
+      if (outputPath && finalComponentSymlink(outputPath)) {
+        return {
+          content: [{ type: 'text', text: `refused: outputPath is a symlink; remove it `
+                                          + `or name a regular file: ${outputPath}` }],
+          isError: true,
+        };
+      }
       const absOutput = outputPath ? realOrResolved(outputPath) : '';
       // The existence check is made on the RESOLVED path -- the one execFile
       // opens. `existsSync` on the raw string follows symlinks and `..` through
@@ -228,11 +239,17 @@ serveStdio(() => {
               throw new Error(`the ${label} input resolves to a non-.docx file: ${real}`);
             }
           }
-          finalOutput = absOutput
-            ? containedSpawnPath(absOutput, ALLOWED_ROOTS)
-            : derivedOutput(realOriginal, realRevised);
+          // The DERIVED default is a lexical name too: a symlink planted at
+          // `-vs-...-redline.docx` must be refused before containedSpawnPath
+          // follows it to an arbitrary target inside the allowed roots.
+          const lexicalOutput = absOutput
+            || derivedOutput(realOriginal, realRevised);
+          if (finalComponentSymlink(lexicalOutput)) {
+            throw new Error(`the output ${lexicalOutput} is a symlink; refusing to `
+                            + `write through its target`);
+          }
           // The default output is a write of its own: contain it too.
-          finalOutput = containedSpawnPath(finalOutput, ALLOWED_ROOTS);
+          finalOutput = containedSpawnPath(lexicalOutput, ALLOWED_ROOTS);
           if (!isDocx(finalOutput)) {
             throw new Error(`the output does not name a .docx file: ${finalOutput}`);
           }

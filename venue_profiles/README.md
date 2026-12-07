@@ -149,11 +149,16 @@ so the numbered-figure rule neither renumbers it nor moves it; the shipped
 `tables.special` entry) as a working, explicitly illustrative example.
 
 One compatibility note: a root recorded before these fields existed has a
-profile snapshot without `tables`/`figures` keys. Such a snapshot inherits the
-shipped profile file's blocks (and ONLY those; every other recorded rule still
-wins), each one only when the snapshot does not carry its key at all. A
-snapshot that carries its own key — including an empty block — is
-authoritative, and `set-venue` re-records it as usual.
+profile snapshot without some keys. Such a snapshot inherits each of the
+following blocks from the shipped profile file ONLY when the snapshot does not
+carry that key at all: `tables`, `figures`, `references`, `numbering`,
+`leftover_phrases`, `counting` (plus each article type's own `counting`),
+`figure_text`, `image_dpi`, `style_limits`, `foreign_container_headings` and
+`page_budget`. These are the rules added after the first snapshots; inheriting
+them keeps an older root from scanning with fewer rules than the postcheck
+enforces. Every other recorded rule still wins. A snapshot that carries its own
+key — including an empty block — is authoritative, and `set-venue` re-records
+it as usual.
 
 ### `article_types[]`
 

@@ -244,7 +244,7 @@ ENCODED="$(printf '%s' "$PS_SCRIPT" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)"
 # behind by a killed run) or a modal dialog can make this call block forever.
 # The script therefore bounds its own call -- but it must NEVER bound it below
 # the caller's budget, because the CALLER owns the kill policy: the
-# docx-converter MCP server caps this same conversion at 900 s and escalates to
+# docx-converter MCP server caps this same conversion at 870 s and escalates to
 # taskkill on the recorded Windows pids (F133), the only kill that reaches a
 # Windows powershell.exe/WINWORD from WSL, and render_docx_visual() bounds it at
 # 900 s as well.  A 180 s cap here failed a slow-but-valid render minutes before
@@ -302,7 +302,7 @@ if [[ ! -s "$PDF_TMP" ]]; then
 fi
 # A non-empty file is not a render: a converter that writes one garbage byte
 # and exits 0 must not pass a PDF into the visual/PDF stages.
-if ! head -c 1024 -- "$PDF_TMP" | grep -aq '%PDF-'; then
+if [[ "$(head -c 5 -- "$PDF_TMP")" != "%PDF-" ]]; then
     echo "Error: the converter wrote no PDF header: $PDF" >&2
     exit 1
 fi

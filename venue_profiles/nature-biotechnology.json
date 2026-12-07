@@ -380,7 +380,7 @@
         "supplementary"
       ],
       "source": "https://www.nature.com/nbt/content (checked 2026-10-01), 'Article' format: 'Main text - up to 3,000 words, excluding abstract, Methods, references and figure legends.'",
-      "note": "The Article's main-text count excludes the abstract, Methods, references and figure legends (back matter such as acknowledgements and funding is outside too). This is the pipeline's default convention when a profile states none."
+      "note": "The Article's main-text count excludes the abstract, Methods, references and figure legends (back matter such as acknowledgements and funding is outside too). This is Nature Biotechnology's own convention, not a pipeline fallback: a profile that states no convention counts every section."
     }
   },
   "captions": {

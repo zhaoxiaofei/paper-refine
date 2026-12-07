@@ -124,6 +124,11 @@ def _conflict_numbers(text, floor: float = 10.0) -> set:
             v = float(tok)
         except ValueError:
             continue
+        # `float('9'*400)` is inf, not an exception; int(v) then raised
+        # OverflowError and aborted the mandatory conflict audit on one long
+        # numeric token. A non-finite token is not a comparable number.
+        if not math.isfinite(v):
+            continue
         # The floor is a MAGNITUDE floor: a negative disagreement of the same
         # size is as reportable as its positive twin.
         is_decimal = "." in tok
@@ -1648,7 +1653,10 @@ def _score_model_floor(ctx, floor) -> int:
         return tiebreak_defect_floor_of(ctx)
     try:
         return max(0, int(floor))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # JSON `Infinity`/`1e400` revives as inf and int(inf) raises
+        # OverflowError; a recorded non-finite floor must fall back to the
+        # live config, exactly as the sibling readers already do.
         return tiebreak_defect_floor_of(ctx)
 
 

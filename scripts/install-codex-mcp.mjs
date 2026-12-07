@@ -343,6 +343,17 @@ function readServers(opts) {
     });
     const parsed = JSON.parse(out);
     if (!Array.isArray(parsed)) die('codex mcp list --json did not return an array');
+    // Validate every element exactly like the --servers-json path: a null or
+    // scalar entry reached `server.name` in the --only/merge/main loops and
+    // crashed with a raw TypeError before transformServer's guard could skip it
+    // (F28/R01).
+    const bad = parsed.findIndex((server) => !server || typeof server !== 'object'
+      || Array.isArray(server) || typeof server.name !== 'string'
+      || !server.name.trim());
+    if (bad >= 0) {
+      die(`codex mcp list --json: entry ${bad} is not a server object with a `
+          + `non-empty string "name"`);
+    }
     return parsed;
   } catch (error) {
     const stderr = error.stderr?.toString().trim();
@@ -408,6 +419,9 @@ function collectExistingIds(text) {
 }
 
 function transformServer(server, opts, usedNames, usedIds, pluginName) {
+  if (!server || typeof server !== 'object' || Array.isArray(server)) {
+    return { skipped: true, reason: 'entry is not a server object' };
+  }
   const t = server.transport || {};
   const display = server.name || 'server';
   const warnings = [];
@@ -436,7 +450,10 @@ function transformServer(server, opts, usedNames, usedIds, pluginName) {
 
     const env = Object.create(null);
     for (const [key, value] of Object.entries(t.env || {})) env[key] = String(value);
-    for (const entry of t.env_vars || []) {
+    if (t.env_vars != null && !Array.isArray(t.env_vars)) {
+      warnings.push('ignored malformed transport.env_vars (expected a list)');
+    }
+    for (const entry of (Array.isArray(t.env_vars) ? t.env_vars : [])) {
       const name = typeof entry === 'string' ? entry : entry?.name;
       if (!name) {
         warnings.push('ignored an env_vars entry that has no name');
@@ -593,7 +610,9 @@ function renderEntry(entry) {
  */
 function parseExistingEntries(text) {
   const begin = text.indexOf(BEGIN);
-  const end = text.indexOf(END);
+  // Search for END from BEGIN, not from offset 0: a stray END earlier in the
+  // file sliced an empty block, so --merge kept no existing row.
+  const end = begin >= 0 ? text.indexOf(END, begin) : -1;
   if (begin < 0 || end < begin) return [];
   const lines = text.slice(begin + BEGIN.length, end).split('\n');
   const starts = [];
@@ -694,7 +713,10 @@ function assertMergeable(patchFile, text, keep) {
   }
   const begin = text.indexOf(BEGIN);
   if (begin < 0) return;
-  const end = text.indexOf(END);
+  const end = text.indexOf(END, begin);
+  if (end < begin) {
+    die(`${patchFile}: the managed block has no closing END after its BEGIN marker`);
+  }
   const block = text.slice(begin + BEGIN.length, end);
   const rows = (block.match(/^\s*-\s+id:/gm) || []).length;
   const named = keep.filter((item) => item.serverName).length;
@@ -1034,12 +1056,16 @@ function main() {
     if (opts.only.size > 0 && !opts.only.has(server.name)) continue;
     if (opts.exclude.has(server.name)) continue;
     const result = transformServer(server, opts, usedNames, usedIds, plugin.name);
+    // A null/non-object entry is skipped by transformServer; dereferencing
+    // server.name here would re-introduce the crash the guard prevents.
+    const displayName = (server && typeof server === 'object' && !Array.isArray(server)
+      && server.name) ? String(server.name) : '(unnamed)';
     if (result.skipped) {
-      skipped.push({ name: server.name, reason: result.reason });
+      skipped.push({ name: displayName, reason: result.reason });
       continue;
     }
     entries.push(result.entry);
-    for (const warning of result.warnings) warn(`${server.name}: ${warning}`);
+    for (const warning of result.warnings) warn(`${displayName}: ${warning}`);
   }
 
   // A selection that transforms to zero entries used to emit an empty block:

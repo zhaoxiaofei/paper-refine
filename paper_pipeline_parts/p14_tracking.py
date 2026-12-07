@@ -312,8 +312,26 @@ def _write_minimal_docx(out: Path, paragraphs: list) -> None:
     when the pair itself could not be opened (that is exactly when the fallback
     fires), so the note cannot be smuggled into a broken package.
     """
+    def _xml_safe(text: str) -> str:
+        """Replace characters XML 1.0 forbids with U+FFFD.
+
+        The note embeds the backend's capped stderr verbatim; an ANSI colour
+        escape (ESC) made the fallback unparseable and left the corrupt file on
+        disk beside the manuscript.
+        """
+        out = []
+        for ch in str(text):
+            cp = ord(ch)
+            if (ch in "\t\n\r" or 0x20 <= cp <= 0xD7FF
+                    or 0xE000 <= cp <= 0xFFFD or 0x10000 <= cp <= 0x10FFFF):
+                out.append(ch)
+            else:
+                out.append("\ufffd")
+        return "".join(out)
+
     def esc(text: str) -> str:
-        return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+        return (_xml_safe(text).replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;"))
 
     body = "".join(f'<w:p><w:r><w:t xml:space="preserve">{esc(t)}</w:t></w:r></w:p>'
                    for t in paragraphs)
@@ -520,6 +538,10 @@ def write_docx_logging_fallback(base: Path, cand: Path, out: Path, baseline: str
             return {"ok": False, "error": f"the logging fallback failed too: {e2}"}
         _ok, _why = docx_is_readable(out)
         if not _ok:
+            # Do not leave a corrupt `*.logging-*.docx` beside the manuscript:
+            # callers treat the path's existence as a deliverable.
+            with contextlib.suppress(OSError):
+                Path(out).unlink()
             return {"ok": False,
                     "error": f"the logging fallback is not a readable .docx: {_why}"}
     return {"ok": True, "out": out}

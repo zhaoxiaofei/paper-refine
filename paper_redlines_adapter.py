@@ -80,7 +80,10 @@ def write_out(out_path, data):
             fh.write(data)
         os.replace(tmp, out_path)
         tmp = None
-    except OSError as exc:
+    except (OSError, TypeError) as exc:
+        # A str payload (a shim/older engine returning text) raised TypeError
+        # out of the documented 0/2/4/5/6 contract. Map it to the same output
+        # write failure code as an OSError.
         fail("cannot write output %s: %s" % (out_path, exc), 6)
     finally:
         if tmp is not None:
@@ -151,6 +154,11 @@ def try_engine_api(mod, base, revised, out):
                     print("python_redlines.%s failed: %s" % (eng_name, exc), file=sys.stderr)
                     continue
                 if data:
+                    # A text payload is the redline XML, not an error: encode it
+                    # before the binary write. Without this a backend that
+                    # returns str raised TypeError and exited 1 with a traceback.
+                    if isinstance(data, str):
+                        data = data.encode("utf-8")
                     # `write_out` exits via fail()/SystemExit on a write error;
                     # keep that outside the engine catch above so it still
                     # aborts with the documented output-write code.

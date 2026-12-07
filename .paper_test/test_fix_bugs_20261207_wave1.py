@@ -633,7 +633,10 @@ def test_docs():
     pipe_src = (WS / "paper_pipeline.py").read_text()
     check("F40 the round-1 field doc includes the accepted repair",
           lambda: (eq("R_r accepted repairs" in pipe_src, True),
-                   eq("32" in pipe_src, True)))
+                   # The exact sentence, not a bare '32': paper_pipeline.py
+                   # also carries '32-bit mask', so the old check stayed green
+                   # after the documented repair was reverted to 28.
+                   eq("2*2*(9-1) = 32" in pipe_src, True)))
     changelog = (WS / "paper-skills" / "CHANGELOG.md").read_text()
     check("F41 the CHANGELOG still names the legacy version tokens",
           lambda: eq("legacy letter/`_v2` VERSION tokens" in changelog, True))

@@ -3660,7 +3660,13 @@ def cmd_add_venue(args) -> None:
                  + "-" + os.urandom(3).hex())
         sb = dest / ".add-venue" / f"{vid}-{stamp}"
         sb.mkdir(parents=True, exist_ok=True)
-        prompt = add_venue_prompt(vid, dest, journal=str(getattr(args, "journal", None) or ""),
+        # `setup`, `set-journal` and `set-venue --journal` all validate the
+        # journal as ONE clean line because the prompt interpolates it verbatim.
+        # add-venue interpolated the raw string, so a newline injected arbitrary
+        # instructions into PROMPT.md.
+        _journal_arg = str(getattr(args, "journal", None) or "")
+        _journal = _validate_journal_name(_journal_arg) if _journal_arg else ""
+        prompt = add_venue_prompt(vid, dest, journal=_journal,
                                   article_type=str(getattr(args, "article_type", None) or ""),
                                   want_download=not bool(getattr(args, "no_download", False)))
         (sb / PROMPT_FILE).write_text(prompt, encoding="utf-8")
@@ -5113,9 +5119,9 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
             try:
                 _new_prep = json.loads(_new_prep_raw)
             except ValueError as exc:
-                die(f"--agent-model-prep-json is not valid JSON: {exc}")
+                die(f"--agent-model-prep-json is not valid JSON: {exc}", code=2)
             if not isinstance(_new_prep, dict):
-                die("--agent-model-prep-json must be a JSON object")
+                die("--agent-model-prep-json must be a JSON object", code=2)
     agent_harness, agent_model = _agent_pair_from_options(_new_harness, _new_model)
     # An explicit --agent-cmd wins over --manual: a command the operator spelled
     # must never be silently replaced by manual waiting (same rule as the judge).
@@ -5242,9 +5248,9 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
                 try:
                     _judge_prep = json.loads(_judge_prep_raw)
                 except ValueError as exc:
-                    die(f"--judge-agent-model-prep-json is not valid JSON: {exc}")
+                    die(f"--judge-agent-model-prep-json is not valid JSON: {exc}", code=2)
                 if not isinstance(_judge_prep, dict):
-                    die("--judge-agent-model-prep-json must be a JSON object")
+                    die("--judge-agent-model-prep-json must be a JSON object", code=2)
         judge_manual = False
         if getattr(args, "judge_manual", False) and not args.judge_agent_cmd:
             # An explicit --judge-agent-cmd wins over --judge-manual: it must

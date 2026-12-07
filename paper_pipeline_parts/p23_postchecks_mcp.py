@@ -772,9 +772,16 @@ def render_docx_visual(docx: Path, out_dir: Path, renderer=None,
                     "error": f"the renderer produced a non-render ({_body})"
                              + (f": {detail}" if detail else "")}
         final_pdf = out_dir / (docx.stem + ".pdf")
-        shutil.move(str(pdf), str(final_pdf))
-        pages = _pdf_page_count(final_pdf)
+        # Check the page count BEFORE installing the bytes: a renderer that
+        # produced a 0-page PDF used to overwrite the previous valid render at
+        # final_pdf and only THEN return ok=False, so a later fallback failure
+        # left the failed attempt in place of the last good PDF.
+        pages = _pdf_page_count(pdf)
         page_count_known = pages is not None
+        if page_count_known and pages == 0:
+            return {"ok": False, "renderer": name,
+                    "error": "the renderer produced a PDF with 0 pages (no rendered content)"}
+        shutil.move(str(pdf), str(final_pdf))
         pngs = []
         warnings = []
         if page_images and shutil.which("pdftoppm"):
@@ -806,12 +813,6 @@ def render_docx_visual(docx: Path, out_dir: Path, renderer=None,
             # PDF into `ok: True, pages: 1` when pdftoppm failed (F09).
             if pages is None:
                 pages = len(pngs)
-        if page_count_known and pages == 0:
-            # A PDF with ZERO pages is a non-render even when its header and
-            # trailer are well formed (F69).
-            return {"ok": False, "renderer": name,
-                    "error": "the renderer produced a PDF with 0 pages (no rendered content)",
-                    "warnings": warnings}
         result = {"ok": True, "renderer": name, "pdf": final_pdf.name,
                   "pages": pages or 0, "pngs": pngs}
         if warnings:

@@ -360,7 +360,24 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
         # produce the PDF that is reported.
         with contextlib.suppress(OSError):
             (work / rel).with_suffix(".pdf").unlink()
-        argv = [exe, "-pdf", "-interaction=nonstopmode", "-halt-on-error", Path(rel).name]
+        # Compile from the PACKAGE ROOT, not from the master's own directory:
+        # a root like `sub/main.tex` that says `\input{sec}` or
+        # `\includegraphics{figures/x}` resolves those against the package root.
+        # `-outdir` keeps the PDF beside the master, and TEXINPUTS carries both
+        # the package root and the master's directory so a master-relative
+        # reference still resolves. Passing only `Path(rel).name` from
+        # `work/sub` made the compile fail with "File `sec.tex' not found".
+        _master_dir = Path(rel).parent
+        _outdir = "." if str(_master_dir) in ("", ".") else str(_master_dir)
+        argv = [exe, "-pdf", "-interaction=nonstopmode", "-halt-on-error",
+                f"-outdir={_outdir}", rel]
+        _env = dict(os.environ)
+        _texinputs = [str(work),
+                      str((work / _master_dir).resolve())]
+        if _env.get("TEXINPUTS"):
+            _texinputs.append(_env["TEXINPUTS"])
+        # A trailing separator appends TeX's default search path.
+        _env["TEXINPUTS"] = os.pathsep.join(_texinputs) + os.pathsep
         # latexmk spawns pdflatex/bibtex children. `run_bounded` starts it in its
         # own process group, kills the GROUP on timeout, and drains stdout and
         # stderr through capped reader threads: the old TemporaryFile pair wrote
@@ -369,7 +386,7 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
         # the whole timeout before the budget was ever consulted (F142).
         try:
             proc_rc, out_b, err_b = run_bounded(
-                argv, timeout=timeout, cwd=str((work / rel).parent))
+                argv, timeout=timeout, cwd=str(work), env=_env)
         except ToolOutputOverBudget as e:
             return {"ok": False, "tool": "latexmk", "pages": 0,
                     "error": f"latexmk output over the {MAX_TOOL_OUTPUT_BYTES}-byte budget "

@@ -940,6 +940,11 @@ def pin_champion(ctx: Ctx, r: int, champ_id: str, agg: dict, sel: dict = None) -
     never leave a mix of old and new pinned content on disk.
     """
     pid = pin_id_for(r, champ_id)
+    if not _safe_state_segment(pid):
+        # The champion id is state-derived data, not a trusted path component:
+        # `..`/a slash escaped pins/ and created directories outside the root.
+        die(f"refusing to pin '{champ_id}': its pin id {pid!r} is not one safe "
+            f"path component under {ctx.pins_dir}")
     dst = ctx.pins_dir / pid
     docs = dst / "documents"
     tmp = dst / "documents.tmp"
@@ -1476,7 +1481,7 @@ def _agent_cmd_override(agent_cmd_arg: str, use_env: bool = True):
                 return [str(x) for x in cmd]
         except ValueError:
             pass
-        die("--agent-cmd must be a JSON argv list, e.g. '[\"myagent\",\"--flag\"]'")
+        die("--agent-cmd must be a JSON argv list, e.g. '[\"myagent\",\"--flag\"]'", code=2)
     env = os.environ.get("PAPER_AGENT_CMD") if use_env else None
     if env:
         try:

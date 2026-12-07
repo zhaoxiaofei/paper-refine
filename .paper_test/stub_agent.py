@@ -479,6 +479,19 @@ def _stub_concerns(sb: Path) -> list:
             for p in sorted(tdir.glob("*.txt")):
                 texts.append((author, p.name,
                               p.read_text(encoding="utf-8", errors="replace")))
+    # A to-fix concern must name a location in the CURRENT base/: an empty
+    # location is now reported by the concern audit (F15), so the stub must
+    # produce a compliant row like a real session. Pick a real base file, with
+    # a stable fallback for a fixture that carries none.
+    base_dir = sb / "base"
+    base_file = "submit-manuscript.md"
+    try:
+        for candidate in sorted(base_dir.iterdir()):
+            if candidate.is_file():
+                base_file = candidate.name
+                break
+    except OSError:
+        pass
     rows = []
     for author, fname, text in texts:
         for para in re.split(r"\n\s*\n", text):
@@ -488,8 +501,8 @@ def _stub_concerns(sb: Path) -> list:
             rows.append({"id": f"C{len(rows) + 1}", "source": fname,
                          "author": author, "quote": block[:200],
                          "summary": "stub concern", "action": "text",
-                         "manuscript_location": None, "disposition": "to-fix",
-                         "evidence_needed": ""})
+                         "manuscript_location": f"{base_file}:1",
+                         "disposition": "to-fix", "evidence_needed": ""})
     return rows
 
 

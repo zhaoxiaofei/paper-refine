@@ -2575,7 +2575,10 @@ def _docx_visible_nodes(el):
         # A tracked DELETION is not visible in Word's Final view: its body uses
         # w:delText, and walking it counted the deleted sentence as present
         # (F08). The skill walker already skipped w:del.
-        if child.tag == w + "del":
+        if child.tag in (w + "del", w + "moveFrom"):
+            # Word's Final view hides both a tracked deletion and the moved-FROM
+            # position; convert_corpus drops moveFrom, so counting it here made
+            # the pipeline and the review corpus disagree on the same package.
             continue
         if child.tag == w + "r" and _docx_run_hidden(child):
             continue

@@ -456,12 +456,14 @@ class unittest_skip(Exception):
 
 def main():
     failures = 0
+    skipped = 0
     for name, function in CHECKS:
         tmp = tempfile.mkdtemp(prefix="paper-recovery-test-")
         env = base_env(tmp)
         try:
             function(Path(tmp), env)
         except unittest_skip as exc:
+            skipped += 1
             print("[skip] %s (%s)" % (name, exc))
         except Exception as exc:  # noqa: BLE001 - the harness reports every check
             import traceback
@@ -474,9 +476,16 @@ def main():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     if failures:
-        print("FAIL %d/%d recovery-policy checks failed" % (failures, len(CHECKS)))
+        print("FAIL %d/%d recovery-policy checks failed"
+              % (failures, len(CHECKS)))
         return 1
-    print("OK %d recovery-policy checks passed" % len(CHECKS))
+    # A skip is an UNEXERCISED check, never a pass: say so instead of claiming
+    # every check passed when the cross-repo comparison was skipped.
+    if skipped:
+        print("OK %d recovery-policy checks passed, %d skipped"
+              % (len(CHECKS) - skipped, skipped))
+    else:
+        print("OK %d recovery-policy checks passed" % len(CHECKS))
     return 0
 
 

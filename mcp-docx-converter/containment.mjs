@@ -290,7 +290,11 @@ export function stageContainedInput(target, roots, stagingDir, name) {
   const real = containedSpawnPath(target, roots);
   let fd;
   try {
-    fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+    // O_NONBLOCK makes a FIFO open return immediately; the regular-file
+    // check below then refuses it. A blocking O_RDONLY open waited forever for
+    // a writer, before the caller's timeout even exists.
+    fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW || 0)
+                       | (constants.O_NONBLOCK || 0));
   } catch (error) {
     if (error && (error.code === 'ELOOP' || error.code === 'EMLINK')) {
       throw new Error(`${target} is a symlink (it escapes `

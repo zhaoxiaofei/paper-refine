@@ -60,6 +60,17 @@ CHECK_LINE_RE = re.compile(r"(?im)^\s*(?:\[(?:ok |fail|skip)\]|ok\b|fail\b)")
 # check guard and was reported PASS with its behaviour untested (F90).
 CHECK_REAL_RE = re.compile(r"(?im)^\s*(?:\[(?:ok |fail )\]|ok\b|fail\b)")
 SKIP_LINE_RE = re.compile(r"(?im)^\s*\[skip\]")
+# unittest prints `Ran N tests` and `OK (skipped=N)`; when N skips cover every
+# test the aggregate OK is NOT coverage. A PARTIAL skip still ran the rest, so
+# the aggregate OK remains check evidence (the old CHECK_LINE_RE matched it).
+_UNITTEST_RAN_RE = re.compile(r"(?im)^Ran (\d+) tests? in ")
+_UNITTEST_OK_SKIPPED_RE = re.compile(r"(?im)^OK \(skipped=(\d+)\)")
+
+
+def _unittest_all_skipped(text: str) -> bool:
+    ran = _UNITTEST_RAN_RE.search(text)
+    skipped = _UNITTEST_OK_SKIPPED_RE.search(text)
+    return bool(ran and skipped and int(skipped.group(1)) >= int(ran.group(1)))
 # A FAILure MARKER must start its check line at COLUMN 0: a passing check's
 # detail can quote `[FAIL]` (attempt-history does), and a child process the
 # suite runs can print its own `[FAIL]` line as ordinary output
@@ -185,8 +196,12 @@ def log_text(suite: str, rundir: Path) -> str:
 
 
 def skip_only(suite: str, rundir: Path) -> bool:
-    """True when a suite printed skip lines but no real check line."""
+    """True when a suite printed only skips (no real check line)."""
     text = log_text(suite, rundir)
+    # A unittest suite whose every test was skipped has no per-test evidence:
+    # its aggregate `OK (skipped=N)` must be SKIP, never PASS.
+    if _unittest_all_skipped(text):
+        return True
     return bool(SKIP_LINE_RE.search(text)) and not CHECK_REAL_RE.search(text)
 
 

@@ -439,17 +439,17 @@ def _word_prefix_xml(xml: str) -> str:
                   lambda mm: "<" + mm.group("close") + "w:" + mm.group("name"), out)
 
 
-_VANISH_OFF = frozenset(("false", "0", "off"))
+_VANISH_OFF = frozenset(("false", "0", "off", "no"))
 
 
 def _run_is_hidden(run: str) -> bool:
-    """True when the run carries a `w:vanish` property that is ON.
+    """True when the run carries an ON `w:vanish` or `w:specVanish`.
 
-    `w:vanish` is an OOXML on/off property: `w:val="false"`/`"0"`/`"off"`
+    Both are OOXML on/off properties: `w:val="false"`/`"0"`/`"off"`/`"no"`
     leaves the run VISIBLE. Treating the bare element as "hidden" dropped
-    visible prose from the corpus (R05).
+    visible prose from the corpus (R05); ignoring specVanish kept hidden text.
     """
-    for m in re.finditer(r"<w:vanish\b([^>]*?)/?>", run):
+    for m in re.finditer(r"<w:(?:vanish|specVanish)\b([^>]*?)/?>", run):
         val = re.search(r"\b(?:[\w.-]+:)?val\s*=\s*(?:\"([^\"]*)\"|'([^']*)')",
                         m.group(1))
         if val is None:
