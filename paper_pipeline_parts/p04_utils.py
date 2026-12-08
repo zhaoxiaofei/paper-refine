@@ -2386,11 +2386,12 @@ def backoff_delay(base, attempt_no: int, cap=None) -> float:
         return 0.0
     if not math.isfinite(base) or base <= 0 or attempt_no <= 0:
         return 0.0
-    delay = base * (2 ** (attempt_no - 1))
     try:
         cap = float(cap or 0)
     except (TypeError, ValueError, OverflowError):
         cap = 0.0
+    # 2**1024 exceeds float range; a larger ordinal takes the bounded wait (F17).
+    delay = base * (2 ** (attempt_no - 1)) if attempt_no <= 1024 else (cap if cap > 0 else 0.0)
     return min(delay, cap) if cap > 0 else delay
 
 

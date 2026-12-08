@@ -951,6 +951,15 @@ class Ctx:
                                        or isinstance(pin.get("round"), bool)):
                     die(f"state.json is damaged: pinned entry {i} has a non-integer "
                         f"'round' ({pin.get('round')!r}).\n       {self.state_path}")
+                # `produced_by_run` is consumed as a run-id dict key by
+                # `revision_repair_record`/`unmet_deps`; a list/object reached
+                # `.get()` and aborted decide/prune with an unhashable-key
+                # TypeError instead of naming the damaged pin (F04).
+                if pin.get("produced_by_run") is not None and not isinstance(
+                        pin.get("produced_by_run"), str):
+                    die(f"state.json is damaged: pinned entry {i} has a non-string "
+                        f"'produced_by_run' ({pin.get('produced_by_run')!r}).\n"
+                        f"       {self.state_path}")
             # A root created before the 2026-10 renames records `review`/`probe`
             # (and, after the intermediate rename, `targeted_review`). The current
             # vocabulary has no handler for those kinds, so say so once, here,
@@ -992,6 +1001,14 @@ class Ctx:
                         f"       Restore state.json from a backup (the sandboxes themselves are "
                         f"on disk under {self.runs_dir}); the pipeline never adopts a partial "
                         f"registry automatically.")
+                # `upstream_run_id` is a run-id dict key in `unmet_deps`; a
+                # list/object made `retry` abort with an unhashable-key
+                # TypeError instead of the named damaged-state error (F05).
+                if rec.get("upstream_run_id") is not None and not isinstance(
+                        rec.get("upstream_run_id"), str):
+                    die(f"state.json is damaged: run record {rid!r} has a non-string "
+                        f"'upstream_run_id' ({rec.get('upstream_run_id')!r}).\n"
+                        f"       {self.state_path}")
                 try:
                     _round_no = int(rec["round"])
                 except (TypeError, ValueError, OverflowError):
@@ -1400,6 +1417,16 @@ class Ctx:
 
     # ---- run records ----
     def run(self, rid: str):
+        # A run id is a registry KEY. A damaged state value (a round-embedded
+        # pin's `produced_by_run`, a response's `package_run_id`, ...) or a
+        # programmatic caller must get the named damaged-state error here, not
+        # an unhashable-key TypeError from dict.get (F04/F05). `None` is the
+        # ordinary "no run recorded yet" spelling used by decide/publish
+        # (`ctx.run(open_items.get("run"))`) and must keep returning None.
+        if rid is not None and not isinstance(rid, str):
+            die(f"state.json is damaged: run id {rid!r} is not a string "
+                f"(the run registry is keyed by string run ids).\n"
+                f"       {self.state_path}")
         return self.state["runs"].get(rid)
 
     def runs(self, kind: str = None, round_no: int = None) -> list:
@@ -5475,6 +5502,20 @@ def stash_logs(sb: Path, logs_dir: Path, rid: str, attempt: int = None) -> list:
     return moved
 
 
+def _state_counter(rec: dict, name: str) -> int:
+    """One non-negative integer counter from a run record, 0 when unreadable.
+
+    `attempts`/`attempts_done`/`stage_attempts` and the auxiliary counters are
+    schema-accepted as arbitrary JSON and `Ctx.load` does not normalize them.
+    A hand-edited `Infinity` (or any non-numeric value) must read as 0, never
+    abort a status report or a bump (F01).
+    """
+    try:
+        return int(rec.get(name) or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 def bump_attempt(rec: dict) -> int:
     """Number one session that wrote into the run: since-reset count + total.
 
@@ -5492,17 +5533,11 @@ def bump_attempt(rec: dict) -> int:
     re-verifies between three launches), which reads as if the retry policy had
     overrun.
     """
-    def _counter(name: str) -> int:
-        # `attempts`/`attempts_done` are schema-accepted as arbitrary JSON and
-        # `Ctx.load` does not normalize them; a hand-edited non-numeric counter
-        # aborted run/retry before the attempt was recorded (F055).
-        try:
-            return int(rec.get(name) or 0)
-        except (TypeError, ValueError, OverflowError):
-            return 0
-
-    rec["attempts"] = _counter("attempts") + 1
-    rec["attempts_done"] = _counter("attempts_done") + 1
+    # `attempts`/`attempts_done` are schema-accepted as arbitrary JSON and
+    # `Ctx.load` does not normalize them; a hand-edited non-numeric counter
+    # aborted run/retry before the attempt was recorded (F055).
+    rec["attempts"] = _state_counter(rec, "attempts") + 1
+    rec["attempts_done"] = _state_counter(rec, "attempts_done") + 1
     return rec["attempts_done"]
 
 
@@ -5518,12 +5553,12 @@ def bump_stage_attempt(rec: dict) -> int:
     `bump_continuation`, `bump_reverification`) so that neither the console nor
     the status table can present them as retries of the stage.
     """
-    rec["stage_attempts"] = int(rec.get("stage_attempts") or 0) + 1
+    rec["stage_attempts"] = _state_counter(rec, "stage_attempts") + 1
     return rec["stage_attempts"]
 
 
 def _bump_aux(rec: dict, key: str) -> int:
-    rec[key] = int(rec.get(key) or 0) + 1
+    rec[key] = _state_counter(rec, key) + 1
     return rec[key]
 
 
@@ -5548,10 +5583,7 @@ def bump_reverification(rec: dict) -> int:
 
 def stage_attempts(rec: dict) -> int:
     """The number of FULL stage attempts recorded for the run (cumulative)."""
-    try:
-        return int(rec.get("stage_attempts") or 0)
-    except (TypeError, ValueError):
-        return 0
+    return _state_counter(rec, "stage_attempts")
 
 
 def stage_attempt_count(rec: dict) -> int:
@@ -5563,21 +5595,13 @@ def stage_attempt_count(rec: dict) -> int:
     n = stage_attempts(rec)
     if n:
         return n
-    try:
-        return int(rec.get("attempts") or 0)
-    except (TypeError, ValueError):
-        return 0
+    return _state_counter(rec, "attempts")
 
 
 def auxiliary_sessions(rec: dict) -> int:
     """How many sessions ran for this run WITHOUT being a full stage retry."""
-    total = 0
-    for key in ("scoped_repairs", "continuation_sessions", "reverifications"):
-        try:
-            total += int(rec.get(key) or 0)
-        except (TypeError, ValueError):
-            pass
-    return total
+    return sum(_state_counter(rec, key) for key in
+               ("scoped_repairs", "continuation_sessions", "reverifications"))
 
 
 def auxiliary_session_summary(rec: dict) -> str:
@@ -5586,10 +5610,7 @@ def auxiliary_session_summary(rec: dict) -> str:
     for key, noun in (("scoped_repairs", "scoped repair"),
                       ("continuation_sessions", "continuation"),
                       ("reverifications", "re-verification")):
-        try:
-            n = int(rec.get(key) or 0)
-        except (TypeError, ValueError):
-            n = 0
+        n = _state_counter(rec, key)
         if n:
             parts.append(f"{n} {noun}{'' if n == 1 else 's'}")
     return ", ".join(parts)
@@ -5668,7 +5689,13 @@ def failed_sandbox_dir(ctx: Ctx, rec: dict, attempt: int = None) -> Path:
     # The run id is a filename component from state.json: escape glob
     # metacharacters or a tampered id (`*`) makes this count other runs'
     # archives (F060).
-    n = int(attempt or 0) or (len(list(ctx.runs_dir.glob(
+    try:
+        n = int(attempt or 0)
+    except (TypeError, ValueError, OverflowError):
+        # A non-finite/`1e400` attempt ordinal has no integer spelling; fall
+        # back to the directory count instead of aborting the archive (F19).
+        n = 0
+    n = n or (len(list(ctx.runs_dir.glob(
         f"{glob.escape(rid)}_try*_failed"))) + 1)
     return ctx.runs_dir / (rid + FAILED_SUFFIX_FMT.format(n=n))
 

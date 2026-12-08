@@ -5015,6 +5015,13 @@ def _docx_paragraph_text(paragraph) -> str:
     for node in _docx_visible_nodes(paragraph):
         if node.tag in (DOCX_W_NS + "br", DOCX_W_NS + "cr", DOCX_W_NS + "tab"):
             parts.append("\n")
+        elif node.tag == DOCX_W_NS + "noBreakHyphen":
+            # Same rendering as `_docx_paragraphs`: dropping the hyphen fused
+            # `ten<w:noBreakHyphen/>year` into "tenyear" in the table-row text
+            # while the word/paragraph reader counted a hyphen (F15).
+            parts.append("-")
+        elif node.tag == DOCX_W_NS + "sym":
+            parts.append("\ufffd")
         elif node.tag == DOCX_W_NS + "t":
             parts.append(node.text or "")
     return "".join(parts)

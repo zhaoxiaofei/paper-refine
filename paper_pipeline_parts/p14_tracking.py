@@ -111,7 +111,14 @@ def stored_tracking_entries(out_root: Path) -> dict:
     if not isinstance(stored, dict):
         stored = {}
     out = {}
-    for v in stored.get("versions") or []:
+    # A scalar/object `versions` member is damaged shape, not a row list: the
+    # old `stored.get("versions") or []` handed the scalar to the loop and
+    # raised TypeError out of `track` (F02), exactly like the non-object rows
+    # this function already drops.
+    versions = stored.get("versions")
+    if not isinstance(versions, list):
+        versions = []
+    for v in versions:
         if not isinstance(v, dict):
             continue
         entry = dict(v)
@@ -599,7 +606,12 @@ def redline_index(manifest: dict) -> dict:
     if not isinstance(manifest, dict):
         return {}
     out = {}
-    for v in manifest.get("versions") or []:
+    # A scalar/object `versions` member is damaged shape; skip it instead of
+    # iterating it (F28).
+    versions = manifest.get("versions")
+    if not isinstance(versions, list):
+        versions = []
+    for v in versions:
         if not isinstance(v, dict):
             continue
         for c in v.get("comparisons") or []:

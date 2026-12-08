@@ -2029,12 +2029,17 @@ def _print_venue_show(ctx, as_json: bool, notes=()) -> None:
             print(f"  - {p}")
 
 
+def _has_control_char(text: str) -> bool:
+    """True when `text` carries a C0/C1 control character (CR/LF/TAB included)."""
+    return any(ord(ch) < 0x20 or 0x7f <= ord(ch) <= 0x9f for ch in text)
+
+
 def _validate_journal_name(name: str) -> str:
     """A journal name is free text, but it must be one clean line."""
     text = str(name or "").strip()
     if not text:
         die("the journal name must not be empty (`set-journal \"Journal Name\"`)", code=2)
-    if any(ch in text for ch in "\r\n\t") or len(text) > 160:
+    if _has_control_char(text) or len(text) > 160:
         die(f"the journal name must be one line of at most 160 characters (got {text!r})", code=2)
     return text
 
@@ -2046,7 +2051,7 @@ def _validate_feedback_from(name: str) -> str:
     --journal field has exactly this one-line/length guard for that reason.
     """
     text = str(name or "").strip()
-    if any(ch in text for ch in "\r\n\t") or len(text) > 160:
+    if _has_control_char(text) or len(text) > 160:
         die(f"--journal-feedback-from must be one line of at most 160 characters "
             f"(got {text!r})", code=2)
     return text

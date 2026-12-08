@@ -6499,7 +6499,18 @@ def raw_data_advisories(ctx: Ctx) -> list:
     for r in range(1, ctx.rounds_count() + 1):
         rrec = ctx.state.get("rounds", {}).get(str(int(r))) or {}
         if rrec.get("status") == "done" and rrec.get("winner_dir"):
-            areas.append((rrec["winner_dir"], ctx.root / rrec["winner_dir"]))
+            wname = rrec.get("winner_dir")
+            # `winner_dir` is a state record, not a trusted path: an absolute
+            # or `../` value made decide read and hash raw-data/feedback files
+            # outside --root and name them in the decision (F30). The tracking
+            # path applies the same containment guard.
+            wdir = (contained_under_or_none(ctx.root, wname)
+                    if isinstance(wname, str) else None)
+            if wdir is None:
+                out.append(f"round {r} records winner_dir {wname!r} that escapes --root; "
+                           f"its raw-data and feedback files were not checked")
+                continue
+            areas.append((wname, wdir))
     for label, d in areas:
         if label in seen or not d.is_dir():
             continue
@@ -8438,7 +8449,9 @@ def resume_timeout(timeout) -> int:
     """The continuation's budget: the caller's, or the fallback when absent."""
     try:
         value = int(timeout or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # `1e400` revives as inf; int(inf) raised OverflowError instead of the
+        # documented fallback (F18).
         value = 0
     return value if value > 0 else RESUME_TIMEOUT_MAX
 # The CLI prints its session id in the banner (`session id: <uuid>`), or -- for a

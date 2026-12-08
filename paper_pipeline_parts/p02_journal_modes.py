@@ -2552,6 +2552,12 @@ def caption_limit_of(ctx) -> int:
         prof = venue_profile_of(ctx, required=False)
         return prof.caption_default if prof is not None else DEFAULT_CAPTION_LIMIT
     try:
+        # `int(True)` is 1 and `int(1.5)` truncates to 1, so a blind int()
+        # silently enforced a near-zero cap while the message below promises
+        # the invalid value is refused. A bool/truncating float is not an
+        # integer (the same rule `_style_limit_int` applies, F181/F27).
+        if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
+            raise ValueError("bool or non-integral float")
         v = int(raw)
     except (TypeError, ValueError, OverflowError):
         # 1e400 revives as inf; int(inf) raised OverflowError instead of the

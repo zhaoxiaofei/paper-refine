@@ -2560,8 +2560,9 @@ def run_redlines(ctx: Ctx, rounds=None, versions=None, tool: str = "auto",
     # `versions` value that is an object rather than a list) crashed the
     # accumulation below with AttributeError from a pass whose product is only an
     # audit aid (F018). Drop such entries as stale ONCE, at read time.
+    _prev_versions_raw = _prev.get("versions") if isinstance(_prev, dict) else None
     _prev_versions = [v for v in
-                      ((_prev.get("versions") if isinstance(_prev, dict) else None) or [])
+                      (_prev_versions_raw if isinstance(_prev_versions_raw, list) else [])
                       if isinstance(v, dict)]
 
     def _coerce_round(value):

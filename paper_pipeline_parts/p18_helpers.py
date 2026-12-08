@@ -554,6 +554,11 @@ def _visible_docx_part_texts(xml: str) -> list:
                 parts.append("\n")
             elif node.tag == ns + "noBreakHyphen":
                 parts.append("-")
+            elif node.tag == ns + "sym":
+                # A `w:sym` renders as one glyph, exactly like the sibling
+                # `_paragraph_pairs` reader below; dropping it fused the
+                # surrounding runs into a different word (F14).
+                parts.append("\ufffd")
             elif node.tag == ns + "t":
                 parts.append(node.text or "")
         text = "".join(parts)
@@ -2585,7 +2590,10 @@ def copy_into(src: Path, dst: Path, exclude_top=(), skip_aux: bool = False,
 
 def dir_matches(dst: Path, expected_files: dict) -> bool:
     """True when `dst` is a directory whose files hash exactly like expected_files."""
-    if not dst.is_dir():
+    # `hash_manifest` deliberately hashes a symlink ROOT as empty (it is not
+    # the package the caller named), so an empty source made a destination
+    # that is still a link to an outside empty directory compare equal (F20).
+    if dst.is_symlink() or not dst.is_dir():
         return False
     return dict(hash_manifest(dst, follow_dir_links=True).get("files") or {}) \
         == dict(expected_files or {})

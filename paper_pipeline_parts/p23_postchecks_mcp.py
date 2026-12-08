@@ -303,7 +303,12 @@ def mcp_convert_docx_to_pdf(spec: dict, docx: Path, timeout: float = 300) -> dic
                 "error": f"the MCP tool returned a non-object result "
                          f"({type(result).__name__}); no PDF was produced"}
     if result.get("isError"):
-        text = " ".join(str(c.get("text") or "") for c in result.get("content") or []
+        # `content` is JSON from a foreign server; a scalar/object member is a
+        # protocol violation and must become an empty error text, not the
+        # iterable the join aborts on (F07).
+        content = result.get("content")
+        content = content if isinstance(content, list) else []
+        text = " ".join(str(c.get("text") or "") for c in content
                         if isinstance(c, dict))
         return {"ok": False, "error": f"the MCP tool reported an error: {text[:200]}"}
     pdf = Path(docx).with_suffix(".pdf")
@@ -357,7 +362,11 @@ def mcp_compare_docx(spec: dict, base: Path, revised: Path, out: Path,
                 "error": f"the MCP tool returned a non-object result "
                          f"({type(result).__name__}); no redline was produced"}
     if result.get("isError"):
-        text = " ".join(str(c.get("text") or "") for c in result.get("content") or []
+        # A scalar/object `content` member is a protocol violation: report the
+        # failed backend instead of iterating it and aborting the fallback (F07).
+        content = result.get("content")
+        content = content if isinstance(content, list) else []
+        text = " ".join(str(c.get("text") or "") for c in content
                         if isinstance(c, dict))
         return {"ok": False, "error": f"the MCP tool reported an error: {text[:300]}"}
     if out.is_symlink() or not out.is_file() or out.stat().st_size == 0:

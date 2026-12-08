@@ -1043,10 +1043,13 @@ def pdf_summary(manifest: dict, rounds=None) -> None:
     def _round_of(entry):
         return _round_int(entry.get("round") or 0, 0)
 
-    # A stored/hand-edited set may omit `documents` or carry a non-numeric
-    # `round`; the summary is an audit aid and must degrade to an empty set,
-    # never raise KeyError/ValueError out of `track`.
-    sets = [s for s in (manifest.get("sets") or [])
+    # A stored/hand-edited set may omit `documents`, carry a non-numeric
+    # `round`, or make `sets` a scalar; the summary is an audit aid and must
+    # degrade to an empty set, never raise (F29).
+    raw_sets = manifest.get("sets")
+    if not isinstance(raw_sets, list):
+        raw_sets = []
+    sets = [s for s in raw_sets
             if isinstance(s, dict)
             and (rounds is None or _round_of(s) in rounds)]
     docs = [d for s in sets for d in (s.get("documents") or [])
