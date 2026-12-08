@@ -21,7 +21,13 @@ export function finalComponentSymlink(p) {
   try {
     return lstatSync(p).isSymbolicLink();
   } catch (error) {
-    if (error && error.code === 'ENOENT') return false;
+    // ENOENT: the output does not exist yet. ENOTDIR/EACCES: the parent is a
+    // regular file or is not traversable, so the path cannot name a symlink
+    // this function could resolve; the later containment/write step reports
+    // the bad path through the tool's isError result instead of an unhandled
+    // JSON-RPC error (F11).
+    if (error && (error.code === 'ENOENT' || error.code === 'ENOTDIR'
+                  || error.code === 'EACCES')) return false;
     throw error;
   }
 }

@@ -2407,11 +2407,16 @@ def cover_letter_stamp_rows(path: Path, policy: dict) -> list:
                                        re.finditer(r"<w:pStyle\b[^>]*>", _scan)) if v}
             if want_parts:
                 for name in pkg.namelist():
-                    if not re.match(r"word/(?:header|footer)\w*\.xml$", name):
+                    # A legal descriptive part name may carry a hyphen
+                    # (`word/header-venue-default.xml`); `\w` excluded it, so
+                    # the furniture hash was never matched (F34). The sibling
+                    # readers already use the hyphen-aware class.
+                    if not re.match(r"word/(?:header|footer)[A-Za-z0-9_\-]*\.xml$", name):
                         continue
                     if hashlib.sha256(pkg.read(name)).hexdigest() in want_parts:
                         carried.append(posixpath.basename(name))
-    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError):
+    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError,
+            zlib.error, EOFError):
         return []
     hits = sorted(used_styles & want_styles)
     if not hits and not carried:
@@ -6477,7 +6482,10 @@ def _set_wt_text(para: str, start: int, end: int, text: str) -> str:
     text the pipeline had not written. `rewrite_text_spans` -- the sibling
     emitter -- has always added the attribute for exactly this case.
     """
-    inner_open = para.find(">", start) + 1
+    # The closing `>` may legitimately sit inside a quoted attribute value; a
+    # quote-unaware search truncated the opening tag and spliced broken XML
+    # (F30). The shared quote-aware helper is what the sibling writer uses.
+    inner_open = _tag_end(para, start) + 1
     open_tag = para[start:inner_open]
     if text != text.strip():
         if "xml:space" not in open_tag:

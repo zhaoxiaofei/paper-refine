@@ -200,7 +200,11 @@ def _redlines_inproc(base: Path, revised: Path, out: Path) -> dict:
     """
     try:
         import python_redlines as mod                             # noqa: PLC0415
-    except ImportError as e:
+    except Exception as e:                                        # noqa: BLE001
+        # An optional dependency that is PRESENT but broken (raises
+        # RuntimeError/SyntaxError/OSError at import) is a failed backend like
+        # an absent one; redline_one_pair's contract is that it never raises, so
+        # the caller can fall through to the next backend (F37).
         return {"backend": "python-redlines[docxodus]", "ok": False, "rc": None,
                 "detail": f"python-redlines is not importable: {e}"}
     attempts = []

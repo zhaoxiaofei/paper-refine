@@ -948,7 +948,7 @@ def pin_champion(ctx: Ctx, r: int, champ_id: str, agg: dict, sel: dict = None) -
     dst = ctx.pins_dir / pid
     docs = dst / "documents"
     tmp = dst / "documents.tmp"
-    if tmp.exists():
+    if tmp.is_symlink() or tmp.exists():
         rmtree_force(tmp)
     build_corpus_dir(ctx, r, champ_id, tmp)
     tmp.mkdir(parents=True, exist_ok=True)
@@ -1055,7 +1055,7 @@ def publish_winner(ctx: Ctx, r: int, champ_id: str, pin: dict, agg: dict) -> dic
     """
     dst = winner_dir_of(ctx, r)
     tmp = ctx.root / (WINNER_DIR_FMT.format(r=int(r)) + ".tmp")
-    if tmp.exists():
+    if tmp.is_symlink() or tmp.exists():
         rmtree_force(tmp)
     build_corpus_dir(ctx, r, champ_id, tmp)
     tmp.mkdir(parents=True, exist_ok=True)

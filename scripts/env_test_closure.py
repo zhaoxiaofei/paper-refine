@@ -167,8 +167,11 @@ def main(argv: list) -> int:
               file=sys.stderr)
         return 1
     lines = [f"{n}=={v}" for _k, (n, v) in sorted(seen.items())]
-    out.parent.mkdir(parents=True, exist_ok=True)
     try:
+        # Creating the parent is part of writing the file: outside the handler a
+        # bad --out path escaped as a traceback instead of the documented
+        # "error: could not write" diagnostic (F36).
+        out.parent.mkdir(parents=True, exist_ok=True)
         write_atomic(out, "\n".join(lines) + "\n")
     except OSError as e:
         print(f"error: could not write {out}: {e}", file=sys.stderr)

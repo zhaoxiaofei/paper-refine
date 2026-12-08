@@ -407,7 +407,10 @@ serveStdio(() => {
         if (tempRecordFile) {
           try { rmSync(tempRecordFile, { force: true }); } catch { /* gone */ }
         }
-        _removeStaging(stagingRoot);
+        // The retained pid file lives INSIDE the private stage, so removing the
+        // stage would delete the only record taskkill needs (F08). Keep the
+        // stage alive exactly when its pid file is retained.
+        if (!(keepWindowsPidFile && windowsPidFile)) _removeStaging(stagingRoot);
         if (inFlight.get(key) === next) inFlight.delete(key);
       }
     }

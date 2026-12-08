@@ -186,7 +186,7 @@ def _candidate_key(token: str) -> str:
 # still point at the real file.
 _REF_HEADING_RE = re.compile(
     r"^\s*(?:#{1,6}\s*)?(?:\*{1,2}|_{1,2})?\s*(?:\d+(?:\.\d+)*[.)]?\s*)?"
-    r"(?:references?|bibliography|"
+    r"(?:references?|reference\s+list|bibliography|"
     r"(?:literature|works) cited)\s*(?:\*{1,2}|_{1,2})?"
     r"\s*(?:[:.\u2014\u2013-]\s*|\s*$)", re.I)
 _REF_TEX_HEADING_RE = re.compile(
@@ -195,7 +195,8 @@ _REF_TEX_HEADING_RE = re.compile(
     r"|^\s*\\(?:bibliography|printbibliography)\b", re.I)
 _REF_END_RE = re.compile(
     r"^\s*(?:#{1,6}\s+\S|\\section\*?\s*\{|\\end\{thebibliography\}"
-    r"|(?:abstract|methods?|materials and methods|acknowledg\w*|"
+    r"|(?:abstract|introduction|methods?|results?|discussion|conclusions?|"
+    r"materials and methods|acknowledg\w*|"
     r"author contributions?|data availability|code availability|"
     r"competing interests?|conflicts? of interest|funding|supplementary(?:\s+\w+)?|"
     r"figure legends?)\s*(?::|\s*$))", re.I)
@@ -226,13 +227,18 @@ def _non_manuscript(name: str) -> bool:
 _TEX_VERBATIM_RE = re.compile(
     r"\\begin\{(verbatim\*?|lstlisting|minted|Verbatim\*?)\}"
     r".*?\\end\{\1\}", re.S)
-_TEX_COMMENT_RE = re.compile(r"(?<!\\)%.*$", re.M)
+# An UNESCAPED `%` starts a comment. The escape count is what matters: `\%`
+# is a literal percent sign, while `\\%` is a line break followed by a comment.
+# The old one-backslash lookbehind kept every `\\%` comment, so a variant named
+# only there entered the M26 ledger (F02).
+_TEX_COMMENT_RE = re.compile(r"(?<!\\)((?:\\\\)*)%.*$", re.M)
 
 
 def latex_source_text(text):
     """LaTeX text with comments and verbatim/listing bodies blanked in place."""
     def blank(m):
-        return re.sub(r"[^\n]", " ", m.group(0))
+        kept = m.group(1)
+        return kept + re.sub(r"[^\n]", " ", m.group(0)[len(kept):])
     return _TEX_COMMENT_RE.sub(blank, _TEX_VERBATIM_RE.sub(blank, text or ""))
 
 

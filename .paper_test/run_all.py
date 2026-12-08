@@ -120,7 +120,10 @@ def run_dir_under(path: str = None) -> Path:
                 except OSError as e:
                     usage_error(f"--logs {p} cannot be written ({e}); "
                                 f"choose another directory")
-        p.mkdir(parents=True, exist_ok=True)
+        try:
+            p.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            usage_error(f"--logs {p} cannot be written ({e}); choose another directory")
         return p
     return Path(tempfile.mkdtemp(prefix="paper-tests-"))
 

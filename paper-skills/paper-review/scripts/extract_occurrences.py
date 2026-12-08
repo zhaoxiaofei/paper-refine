@@ -128,13 +128,18 @@ def looks_like_reference_entry(s):
 _TEX_VERBATIM_RE = re.compile(
     r"\\begin\{(verbatim\*?|lstlisting|minted|Verbatim\*?)\}"
     r".*?\\end\{\1\}", re.S)
-_TEX_COMMENT_RE = re.compile(r"(?<!\\)%.*$", re.M)
+# An UNESCAPED `%` starts a comment. The escape count is what matters: `\%`
+# is a literal percent sign, while `\\%` is a line break followed by a comment.
+# The old one-backslash lookbehind kept every `\\%` comment, so a value named
+# only there was enumerated as a manuscript occurrence (F01).
+_TEX_COMMENT_RE = re.compile(r"(?<!\\)((?:\\\\)*)%.*$", re.M)
 
 
 def latex_source_text(text):
     """LaTeX text with comments and verbatim/listing bodies blanked in place."""
     def blank(m):
-        return re.sub(r"[^\n]", " ", m.group(0))
+        kept = m.group(1)
+        return kept + re.sub(r"[^\n]", " ", m.group(0)[len(kept):])
     return _TEX_COMMENT_RE.sub(blank, _TEX_VERBATIM_RE.sub(blank, text or ""))
 
 

@@ -9275,6 +9275,19 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # operator's request); the readme says NOT CERTIFIED and why. When no
     # champion exists there is nothing to publish, and the readme records the
     # skip reason.
+    # A round with no readable cross-judge conflict report is NOT AUDITED. It
+    # must block a CERTIFIED answer, which otherwise coexisted with
+    # judge_conflicts.ok=false (F19). Only the DECIDED rounds are this
+    # decision's audit scope: a pre-registered stop deliberately leaves later
+    # configured rounds unrun, so they have no report to expect and must not
+    # turn the documented FINAL answer into a blocker. A provisional answer is
+    # never certified, and an auto-promoted round ran no judge panel, so its
+    # gap is recorded in decision["judge_conflicts"] below without blocking.
+    _coverage_failures = judge_conflict_coverage_failures(ctx, int(final["round"]))
+    if not provisional:
+        for _msg in _coverage_failures:
+            if not any(_msg in str(_f) for _f in judge_conflict_failures):
+                judge_conflict_failures.append(_msg)
     gate_problems = []
     # A failed cross-judge conflict audit means the required manual-check list
     # was never produced for that round. `decide` used to print a WARNING and
@@ -9454,8 +9467,15 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # The TODO marks a round with no readable conflict report as NOT AUDITED.
     # `decide` must not report ok=true for that same decision: it covers every
     # round the TODO prints, including incomplete rounds and malformed JSON
-    # (F125).
-    for _msg in judge_conflict_coverage_failures(ctx, R):
+    # (F125). Non-provisional failures were already folded into `gate_problems`
+    # before certification above; this keeps the decision record honest for a
+    # provisional answer too (F19). An UNFINISHED run still expects a report for
+    # every configured round, so its record follows the TODO's 1..R scope; a
+    # pre-registered stop deliberately leaves later rounds unrun, so the DECIDED
+    # scope keeps the record in agreement with the certified FINAL answer (R01).
+    _record_coverage_failures = (
+        judge_conflict_coverage_failures(ctx, R) if partial_run else _coverage_failures)
+    for _msg in _record_coverage_failures:
         if not any(_msg in str(_f) for _f in judge_conflict_failures):
             judge_conflict_failures.append(_msg)
     readme_path = write_final_clean_readme(ctx, certification, final, final_clean)
@@ -9674,7 +9694,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                       "panel; the package is a PROVISIONAL (unjudged) hand-off, not a certified "
                       "panel result.")
             tmp = ctx.root / "final.tmp"
-            if tmp.exists():
+            if tmp.is_symlink() or tmp.exists():
                 rmtree_force(tmp)
             # The published copy and `publish_final_clean` use the SAME hygiene
             # rules: tracking auxiliaries and pipeline bookkeeping are not

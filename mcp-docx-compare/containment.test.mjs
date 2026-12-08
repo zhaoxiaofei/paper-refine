@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { allowedRoots, containsPath, containedSpawnPath,
-         installContainedFile, stageContainedInput,
+         finalComponentSymlink, installContainedFile, stageContainedInput,
          strayRemovalAllowed } from './containment.mjs';
 
 const fails = [];
@@ -211,6 +211,18 @@ try {
     assert.throws(() => installContainedFile(path.join(stage, 'missing.pdf'), dest,
                                              allowedRoots(root)));
     assert.equal(readFileSync(dest, 'utf8'), 'PREVIOUS-GOOD-OUTPUT');
+  });
+  check('finalComponentSymlink treats an untraversable parent as "not a symlink"', () => {
+    // lstat raises ENOTDIR/EACCES when the parent is a regular file or cannot
+    // be searched; letting it escape turned a bad outputPath into an unhandled
+    // JSON-RPC error instead of the tool's refused/isError result (F11).
+    const regular = path.join(root, 'plain-file');
+    writeFileSync(regular, 'x');
+    assert.equal(finalComponentSymlink(path.join(regular, 'out.docx')), false);
+    assert.equal(finalComponentSymlink(path.join(root, 'not-created-yet.docx')), false);
+    const link = path.join(root, 'a-real-link.docx');
+    symlinkSync(path.join(root, 'not-created-yet.docx'), link);
+    assert.equal(finalComponentSymlink(link), true);
   });
   check('a "/" root allows any absolute path (the allow-everything spelling)', () => {
     const roots = allowedRoots(path.sep);

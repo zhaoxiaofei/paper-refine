@@ -442,7 +442,9 @@ def main():
     check("D14 review skill guards OUT vs SUBMISSION_DIR", "outside SUBMISSION_DIR" in rev_sk)
     check("D15 all extractors know the 'Reference list' heading",
           all("reference\\s+list" in read(os.path.join(root, "paper-review", "scripts", s))
-              for s in ("extract_acronyms.py", "extract_citations.py", "extract_numbers.py")))
+              for s in ("extract_acronyms.py", "extract_citations.py",
+                        "extract_numbers.py", "enumerate_conventions.py",
+                        "manuscript_words.py")))
     _sw = " ".join(sweeps.split())
     check("D16 the length rule (M19) replaced the blanket exemption",
           "never flag abstract/main-text word limits" not in " ".join(rev_sk.split())

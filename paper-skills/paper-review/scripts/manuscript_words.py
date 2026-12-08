@@ -104,7 +104,8 @@ SECTION_BOUND = re.compile(
     r"results?\s*(?:and|&)\s*discussion|results?|discussion|conclusions?|"
     r"methods?\s*(?:and|&)\s*materials?|materials (?:and|&) methods|online methods?|methods?|"
     r"star methods|experimental procedures|"
-    r"references?|bibliography|(?:literature|works) cited|figure legends?|acknowledg\w*|"
+    r"references?|reference\s+list|bibliography|(?:literature|works) cited|"
+    r"figure legends?|acknowledg\w*|"
     r"author contributions?|"
     r"(?:data|code) availability|competing interests?|conflicts? of interest|funding|"
     r"supplementary (?:information|materials?|methods|figures|tables|notes?))"
@@ -117,7 +118,7 @@ SECTION_KIND_RES = (
         r"materials (?:and|&) methods|online methods?|methods?|"
         r"star methods|experimental procedures)\s*(?:[:.\u2014\u2013-]\s*|\s*$)", re.I)),
     ("references", re.compile(
-        r"^\s*(?:\d+(?:\.\d+)*[.)]?\s*)?(?:references?|bibliography|"
+        r"^\s*(?:\d+(?:\.\d+)*[.)]?\s*)?(?:references?|reference\s+list|bibliography|"
         r"(?:literature|works) cited)\s*"
         r"(?:[:.\u2014\u2013-]\s*|\s*$)", re.I)),
     ("figure-legends", re.compile(

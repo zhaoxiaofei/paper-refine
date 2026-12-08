@@ -7137,7 +7137,8 @@ def repair_layout_package(src: Path, out: Path, policy: dict = None) -> dict:
                 data[n] = raw
             styles = parse_styles(z)
     except (OSError, zipfile.BadZipFile, ET.ParseError, RuntimeError,
-            NotImplementedError, UnicodeDecodeError, ValueError) as exc:
+            NotImplementedError, UnicodeDecodeError, ValueError, zlib.error,
+            EOFError) as exc:
         # An unsupported compression method or a malformed part is an unreadable
         # package like any other, never a traceback out of a documented command.
         report["error"] = f"unreadable DOCX package: {exc}"
@@ -7293,7 +7294,7 @@ def cmd_scan_figures(args) -> int:
             ET.fromstring(xml)
             texts.append("\n".join(text_of(p[2]) for p in paragraphs(xml)))
         except (OSError, zipfile.BadZipFile, KeyError, RuntimeError,
-                NotImplementedError, ET.ParseError) as e:
+                NotImplementedError, ET.ParseError, zlib.error, EOFError) as e:
             # ZipFile.read raises NotImplementedError for an unsupported
             # compression method and RuntimeError for an ENCRYPTED entry: both
             # escaped `main()` as a traceback while every sibling reader already
@@ -7664,7 +7665,7 @@ def cmd_zotero_check(args) -> int:
             for n, text in parts + sorted(style_parts.items()):
                 ET.fromstring(text)
     except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError,
-            ET.ParseError) as e:
+            ET.ParseError, zlib.error, EOFError) as e:
         error = f"unreadable DOCX ({type(e).__name__}: {e})"
         print(f"[FAIL] {path}: {error}")
         # `--json` is the recorded artifact: a consumer must be able to tell an
@@ -7793,7 +7794,8 @@ def cmd_zotero_refresh(args) -> int:
     try:
         res = refresh_zotero_package(Path(args.file), args.out, policy)
     except (OSError, zipfile.BadZipFile, ET.ParseError, RuntimeError,
-            NotImplementedError, UnicodeDecodeError, ValueError) as e:
+            NotImplementedError, UnicodeDecodeError, ValueError, zlib.error,
+            EOFError) as e:
         # `scan`/`fix` report the same unreadable package as FMT-X1 instead of a
         # traceback; the refresh CLI is a documented command and must do the same
         # (an unsupported compression method or a malformed part used to escape).

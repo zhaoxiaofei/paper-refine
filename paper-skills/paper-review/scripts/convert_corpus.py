@@ -1565,7 +1565,8 @@ def main():
                 # Two files can flatten to one corpus name ("figs/notes.md" and
                 # "figs__notes.md"): the second used to overwrite the first, so a
                 # document silently vanished from the review corpus.
-                suffix = hashlib.sha256(rel.encode("utf-8")).hexdigest()[:8]
+                suffix = hashlib.sha256(
+                    rel.encode("utf-8", "surrogateescape")).hexdigest()[:8]
                 out_txt = os.path.join(os.path.dirname(out_txt),
                                        "%s.__%s.txt" % (stem, suffix))
                 entry["notes"].append(

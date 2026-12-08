@@ -20,6 +20,13 @@ check('every created staging root is registered with the shutdown set', () => {
   assert.equal((index.match(/_ACTIVE_STAGING\.add\(stagingRoot\)/g) || []).length,
                creates.length, 'a created staging root is not registered (F05)');
 });
+check('a retained Windows pid file survives the staging cleanup', () => {
+  // The pid file is written INSIDE the private staging root. Removing the root
+  // unconditionally deleted the only taskkill record a failed tree kill prints
+  // (F08), so the finally block must keep the stage while the file is retained.
+  assert.match(index,
+               /if \(!\(keepWindowsPidFile && windowsPidFile\)\) _removeStaging\(stagingRoot\)/);
+});
 check('the signal handler removes tracked staging roots before exit', () => {
   const m = index.match(/const _shutdown = \(\) => \{[\s\S]*?\n\};/);
   assert.ok(m, '_shutdown is missing');

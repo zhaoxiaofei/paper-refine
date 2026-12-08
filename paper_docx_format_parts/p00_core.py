@@ -595,6 +595,25 @@ def _policy_problems(data: dict) -> list:
             flag = value.get("flag_preprints")
             if flag is not None and not isinstance(flag, bool):
                 problems.append(f"{key}.flag_preprints={flag!r} (expected a boolean)")
+        if key == "style_limits" and isinstance(value, dict):
+            # `scan` converts both the paragraph cap and each sentence bar with
+            # `int()`; a JSON `1e400`/`Infinity` (or a huge integer) is a number
+            # the loader accepted and `int()` then raised OverflowError on,
+            # aborting the documented command instead of exiting 2 (F31).
+            cap = value.get("paragraph_words")
+            if cap is not None and not _policy_is_number(cap):
+                problems.append(
+                    f"style_limits.paragraph_words={cap!r} (expected a finite number)")
+            bars = value.get("sentence_words")
+            if bars is not None:
+                if not isinstance(bars, dict):
+                    problems.append("style_limits.sentence_words (expected an object)")
+                else:
+                    for kind, bar in bars.items():
+                        if not _policy_is_number(bar):
+                            problems.append(
+                                f"style_limits.sentence_words.{kind}={bar!r} "
+                                f"(expected a finite number)")
     return problems
 
 
@@ -2319,7 +2338,8 @@ def docx_style_ids(path: Path) -> list:
             if problem:
                 raise OSError(problem)
             xml = ooxml_part_text(_docx_xml_part_guarded(pkg, "word/styles.xml"))
-    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError):
+    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError,
+            zlib.error, EOFError):
         return []
     # XML permits single-quoted attributes: use the shared parser instead of a
     # double-quote-only pattern, which made a legal `w:styleId='Heading1'`
@@ -2354,7 +2374,8 @@ def docx_style_name_map(path: Path) -> dict:
             if problem:
                 raise OSError(problem)
             raw = _docx_xml_part_guarded(pkg, "word/styles.xml")
-    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError):
+    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError,
+            zlib.error, EOFError):
         return {}
     try:
         root = ET.fromstring(raw)
@@ -2427,7 +2448,8 @@ def docx_front_matter_report(path: Path, template: Path = None, containers=()) -
                         if "word/settings.xml" in names else "")
             hf_parts = {n: _docx_xml_part_guarded(pkg, n) for n in names
                         if n.startswith(("word/header", "word/footer")) and n.endswith(".xml")}
-    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError):
+    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError,
+            zlib.error, EOFError):
         return {}
     rel_map = {e["id"]: (e["type"], e["target"]) for e in _rels_entries(rels)}
     # The section that governs page 1 decides the FIRST-PAGE furniture (see
