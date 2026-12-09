@@ -886,6 +886,18 @@ def _load_parts() -> None:
     files = sorted(parts.glob("p[0-9][0-9]_*.py"))
     if not files:
         raise SystemExit(f"{_PARTS_DIRNAME}/ carries no implementation parts")
+    # The required-parts list and the names `_missing_bundle_assets` reads live
+    # in p00, so a bundle missing p00 cannot run that preflight: the loop below
+    # used to exec p01 first and die with `NameError: name 're' is not defined`
+    # instead of the documented refusal (2026-12-09). Require the prelude before
+    # executing anything.
+    if not (parts / "p00_prelude.py").is_file():
+        raise SystemExit(
+            f"{_Path(__file__).name}: the running tree is missing "
+            f"{_PARTS_DIRNAME}/p00_prelude.py beside {_Path(__file__).name}; refusing "
+            "to start a bundle whose stages cannot run. Run the command from the "
+            "maintained checkout (the tree that carries the loaders, their parts and "
+            "the companion modules).")
     preflighted = False
     for part in files:
         code = compile(part.read_text(encoding="utf-8"), str(part), "exec")

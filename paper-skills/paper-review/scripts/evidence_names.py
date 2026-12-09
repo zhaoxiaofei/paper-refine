@@ -27,8 +27,10 @@ def _under_content_dir(parts: list) -> bool:
 
     The absolute-path forms carry no package root, so the deny-list is the only
     signal that the evidence directory is nested below content: `supp/`,
-    `figures/`, `appendix/`, ... Any such component ABOVE the evidence area
-    makes the path submission content (F13).
+    `figures/`, `appendix/`, ... Callers pass ONLY the component immediately
+    above the evidence area / documented SUBMISSION_DIR, so an unrelated
+    ancestor named `work/` or `data/` does not make the path submission content
+    (F13, 2026-12-09).
     """
     return any(part.lower() in _NESTED_CONTENT_DIR_NAMES for part in parts)
 
@@ -40,7 +42,11 @@ def _evidence_after_submission_dir(parts: list) -> bool:
             # The submission directory must sit at the package boundary: a
             # `base/` nested under `supp/` is content, not the documented
             # `./base` (F13).
-            if not _under_content_dir(parts[:i]):
+            # Only the component immediately above the documented
+            # SUBMISSION_DIR is package-relative evidence of nesting. Scanning
+            # the whole absolute prefix misclassified any package below a
+            # `work/`/`data/`/`figures/` ancestor as content (2026-12-09).
+            if not _under_content_dir(parts[max(i - 1, 0):i]):
                 return True
     return False
 
@@ -109,8 +115,15 @@ def is_evidence(path, feedback, reply, *, science_compounds=_SCIENCE_ROLE_COMPOU
     if _ABS_PATH_RE.match(str(path)):
         if _evidence_after_submission_dir(parts):
             return True
+        # The direct evidence area's nesting signal is its immediate parent
+        # (`supp/raw-data`); an unrelated `work/`/`data/` component higher in
+        # the absolute prefix does not make the area submission content.
         if (len(parts) >= 3 and _is_evidence_part(parts[-2])
-                and not _under_content_dir(parts[:-2])):
+                and parts[-3].lower() not in _SUBMISSION_DIR_NAMES
+                and not _under_content_dir(parts[-3:-2])):
+            # When the immediate parent IS a documented SUBMISSION_DIR,
+            # `_evidence_after_submission_dir` above already decided it and
+            # applied the nesting guard.
             return True
     if (len(parts) > 2 and parts[0].lower() in _SUBMISSION_DIR_NAMES
             and _is_evidence_part(parts[1])):

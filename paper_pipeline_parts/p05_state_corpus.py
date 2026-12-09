@@ -5279,7 +5279,9 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
       * no source mtimes, modes, ownership, ACLs, xattrs or other attributes
         survive (files are written by content only);
       * the whole view is then stamped with one mtime and one mode (0o644 for
-        files, 0o755 for directories), so no timestamp or permission bit can
+        files, 0o755 for directories, then 0o444/0o555 for the judge's
+        materialized target/ and field/ views so the documented read-only
+        input contract is enforced), so no timestamp or permission bit can
         order the packages or reveal provenance.
 
     Files that NO judge sees (sandboxes, pins, published winners, integration
@@ -8547,6 +8549,14 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
             # session's own files, and the "whole wave is equalized" guarantee
             # has to hold at the sandbox level, not only inside the views.
             stamp_tree(sb, view_stamp)
+            # The prompt and the postcheck already say target/ and field/ are
+            # READ-ONLY inputs, but stamp_tree leaves them 0755/0644: a judge
+            # that extracted a file beside a document changed the hashed set,
+            # FAILed the attempt 19 minutes in and retried (2026-12-09 operator
+            # run). Enforce the contract on disk; rmtree_force and the view
+            # rebuild already cope with read-only trees.
+            make_tree_readonly(sb / "target")
+            make_tree_readonly(sb / "field")
             rec = ctx.register(rid, "judge", r, f"runs/{rid}", target_id=vid, judge_index=j,
                                judge_order=("field-first" if (judges > 1 and j % 2 == 0)
                                             else "target-first"),

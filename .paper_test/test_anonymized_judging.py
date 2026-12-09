@@ -502,10 +502,13 @@ def test_judge_metadata_is_uniform():
           f"{len(mtimes)} distinct: {sorted(mtimes)[:3]}")
     check("the author's real mtime does NOT appear in any judge view",
           source_mtime not in mtimes, f"source={source_mtime} views={sorted(mtimes)}")
-    check("only two permission modes (0644 files / 0755 dirs)",
-          modes == {0o644, 0o755}, str(sorted(oct(m) for m in modes)))
+    # The 2026-12-09 fix makes every judge view READ-ONLY on disk (the prompt
+    # already called target/ and field/ read-only inputs): 0444 files / 0555
+    # directories, still one uniform mode.
+    check("only two permission modes (0444 files / 0555 dirs)",
+          modes == {0o444, 0o555}, str(sorted(oct(m) for m in modes)))
     check("the source's executable bit does not travel into a judge view",
-          all(stat.S_IMODE(p.stat().st_mode) == (0o755 if p.is_dir() else 0o644)
+          all(stat.S_IMODE(p.stat().st_mode) == (0o555 if p.is_dir() else 0o444)
               for p in entries))
     if hasattr(os, "listxattr"):
         with_xattr = []
@@ -534,6 +537,16 @@ def test_judge_view_tampering_is_detected():
     check("an untouched round is left alone", not healthy, str(healthy))
     sb = ctx.sandbox_of(ctx.run(judge_runs[0]))
     victim = [p for p in sorted((sb / "target").rglob("*")) if p.is_file()][0]
+    blocked = None
+    try:
+        victim.write_bytes(victim.read_bytes() + b"\nTAMPERED\n")
+    except PermissionError as exc:
+        blocked = exc
+    check("a judge view is READ-ONLY on disk (a write cannot change the hashed set)",
+          blocked is not None)
+    # Simulate out-of-band damage (a crash/root write) by handing the write bits
+    # back, then assert the postcheck still detects the changed bytes.
+    nb.make_tree_writable(sb / "target")
     victim.write_bytes(victim.read_bytes() + b"\nTAMPERED\n")
     reset = nb.revalidate_round_inputs(ctx, 1)
     # every judge session has its OWN copy of the field, so only the tampered

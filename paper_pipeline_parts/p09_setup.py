@@ -1881,7 +1881,8 @@ def cmd_setup(args) -> None:
               "repair -> verification) is DISABLED. Every revision arm is accepted unaudited "
               "and only the revised candidate competes; the round is recorded as a NAMED GAP "
               "and is never reported clean.")
-    print(f"[setup] next: python {root / script.name} run --root {root}")
+    print(f"[setup] next: python {shlex.quote(str(root / script.name))} run --root "
+          f"{shlex.quote(str(root))}")
     print(f"[setup] manual mode: add --manual (staging is respected; each round's revise "
           f"prompt appears only after its review marker)")
 
@@ -1916,7 +1917,7 @@ def _venue_command_root(args, cmd: str) -> Path:
     root = Path(args.root).resolve()
     if not (root / "pipeline_config.json").is_file():
         die(f"{root} is not a pipeline root yet (no pipeline_config.json): "
-            f"run `setup --source <dir> --root {root} --venue <venue>` first, or point "
+            f"run `setup --source <dir> --root {shlex.quote(str(root))} --venue <venue>` first, or point "
             f"--root at an existing root. `{cmd}` edits an existing root's configuration.",
             code=2)
     if (root / SETUP_MARKER).is_file() and not (root / "state.json").is_file():
@@ -2341,7 +2342,8 @@ def cmd_set_venue(args) -> None:
         _m = "no cap" if limits["main text"].get("cap") is None else limits["main text"]["cap"]
         print(f"[set-venue] limits:  abstract <= {_a}, main text <= {_m} "
               f"({profile.length_limits_source})")
-    print(f"[set-venue] next:    python {Path(__file__).name} run --root {ctx.root}  "
+    print(f"[set-venue] next:    python {Path(__file__).name} run --root "
+          f"{shlex.quote(str(ctx.root))}  "
           f"(existing roots keep their completed rounds; `retry`/`run` re-stage the rest)")
 
 
@@ -3200,7 +3202,7 @@ def _ensure_template_stage_for_run(ctx: Ctx, args, *, agent_command=None,
         if not report.get("ok"):
             die(f"{mode} mode conforms the submission before any other stage: fill "
                 f"{sb / 'out'} using {sb / PROMPT_FILE}, then re-run `run` (or check it with "
-                f"`conform --root {ctx.root} --agent manual`). Its postcheck still reports: "
+                f"`conform --root {shlex.quote(str(ctx.root))} --agent manual`). Its postcheck still reports: "
                 + "; ".join(report["errors"])[:400])
         ensure_conform_quality(sb, args, verify_only=True, command=agent_command)
         rec_stage = _record_template_stage(ctx, sb, "manual")
@@ -3218,7 +3220,7 @@ def _ensure_template_stage_for_run(ctx: Ctx, args, *, agent_command=None,
     if agent == "manual":
         die(f"{mode} mode conforms the submission before any other stage: fill {sb / 'out'} "
             f"using {sb / PROMPT_FILE}, then re-run `run` (or check it with "
-            f"`conform --root {ctx.root} --agent manual`)")
+            f"`conform --root {shlex.quote(str(ctx.root))} --agent manual`)")
     cmd = agent_command
     if not cmd:
         # The caller resolved no command: build the pair's command here (the
@@ -3405,7 +3407,7 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
     if agent == "manual":
         _stage_session()
         print(f"[conform] manual mode: run the prompt yourself and fill {sb / 'out'}, "
-              f"then re-run `conform --root {ctx.root} --agent manual` to CHECK it "
+              f"then re-run `conform --root {shlex.quote(str(ctx.root))} --agent manual` to CHECK it "
               f"(the postcheck reads {sb / 'out'})")
         return
     cmd = resolve_agent_cmd(agent, getattr(args, "agent_cmd", None))
@@ -4319,7 +4321,7 @@ def cmd_adopt_sweep(args) -> None:
             f"       Run adopt-sweep from the MAINTAINED checkout (the tree holding the "
             f"paper_pipeline.py you maintain), then sync the root:\n"
             f"       python3 {_snap.get('origin_path') or '<maintained>/paper_pipeline.py'} "
-            f"sync-code --root {_snap['root']}", code=2)
+            f"sync-code --root {shlex.quote(str(_snap['root']))}", code=2)
     if not sweeps.is_file():
         die(f"the target sweeps.md {sweeps} does not exist (pass --sweeps PATH)", code=2)
     try:
@@ -5563,7 +5565,7 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
                 ctx.save_state()
                 keep_failed_sandboxes(ctx, manual=manual)
                 print(f"[run] the {journal_mode_of(ctx)} revision is incomplete; progress is "
-                      f"saved. Resume with `run --root {ctx.root}` or reset one run with "
+                      f"saved. Resume with `run --root {shlex.quote(str(ctx.root))}` or reset one run with "
                       f"`retry --run <ID>`.")
                 if _invocation_may_exit_zero(ctx, [1]):
                     record_incomplete_round(
@@ -5660,7 +5662,7 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
             ctx.save_state()
             keep_failed_sandboxes(ctx, manual=manual)
             print(f"[run] round {r} is incomplete; progress is saved. Resume with "
-                  f"`run --root {ctx.root}` (a fresh invocation grants every failed run a "
+                  f"`run --root {shlex.quote(str(ctx.root))}` (a fresh invocation grants every failed run a "
                   f"fresh retry budget) or reset a single run with `retry --run <ID>`.")
             if _invocation_may_exit_zero(ctx, [r]):
                 record_incomplete_round(
@@ -5813,11 +5815,11 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
     if only is not None and len(selected) < R:
         print(f"[run] --only ran round(s) {', '.join(str(r) for r in selected)} of {R}; round "
               f"{R} champion is the final answer once every configured round is complete. "
-              f"Next: python {Path(sys.argv[0]).name} run --root {ctx.root} "
+              f"Next: python {Path(sys.argv[0]).name} run --root {shlex.quote(str(ctx.root))} "
               f"(or `decide` when all rounds are done)")
     elif all(ctx.round_rec(r).get("status") == "done" for r in range(1, R + 1)):
         print(f"[run] round {R} champion is the final answer. "
-              f"Next: python {Path(sys.argv[0]).name} decide --root {ctx.root}")
+              f"Next: python {Path(sys.argv[0]).name} decide --root {shlex.quote(str(ctx.root))}")
     else:
         pending = [r for r in range(1, R + 1) if ctx.round_rec(r).get("status") != "done"]
         if tolerate_fail_of(ctx):

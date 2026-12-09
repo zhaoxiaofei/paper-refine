@@ -595,6 +595,66 @@ def _reason_denies_movement(reason: str) -> bool:
     return False
 
 
+def _reason_denies_survival(reason: str) -> bool:
+    """Does a clause of `reason` say a fact-bearing value did NOT survive?
+
+    The `OK` shape is `OK — <why no fact is lost>`. `_reason_denies_movement`
+    sees a negated movement/retention verb, but not an explicit loss: `OK —
+    duplicate sentence; every fact was lost` names a real identity basis and
+    then asserts the opposite of the required claim (2026-12-09 operator run).
+    Reject a loss predicate attached to a fact-bearing noun (fact/value/number/
+    data/detail/claim/content/information) unless the loss itself is negated
+    (`no fact lost`, `values were not lost`).
+
+    A paragraph-level removal is NOT a fact loss: `the duplicate sentence was
+    removed` stays a valid reason because it names no fact-bearing object.
+    Clauses split on sentence boundaries and contrastive conjunctions, but not
+    on a comma, because `same fact, now deleted` states the loss across the
+    comma. A clause that also makes a positive survival claim (`facts moved to
+    Results`, `removed from Table 1 and now appear in Table 2`) states where
+    the facts survived and is not a denial (R01). A loss is negated only by a
+    negation in its own segment, so `no facts were lost but one value was
+    dropped` still denies the later loss (R02).
+    """
+    fact_nouns = (r"(?:facts?|values?|numbers?|data|details?|claims?|content|"
+                  r"information)")
+    loss_verbs = (r"(?:lost|losing|loses?|dropped|dropping|drops?|deleted|"
+                  r"deleting|deletes?|removed|removing|removes?|discarded|"
+                  r"discarding|discards?|missing|absent|gone)")
+    survival_verbs = (r"(?:moved?|merged?|relocated?|restat\w*|transferred|"
+                      r"folded|integrated|included|absorbed|retained|kept|"
+                      r"surviv\w*|preserv\w*|reprint\w*|reproduc\w*|remains?|"
+                      r"reads?|stays?|report\w*|unchanged|intact|verbatim|"
+                      r"appear\w*)")
+    neg = (r"(?i)(?<![\w-])(?:not|never|no|none|nothing|without|"
+           r"didn['\u2019]t|doesn['\u2019]t|wasn['\u2019]t|isn['\u2019]t|"
+           r"aren['\u2019]t|weren['\u2019]t|hasn['\u2019]t|haven['\u2019]t)"
+           r"(?![\w-])")
+    noun_then_verb = re.compile(
+        r"(?i)\b" + fact_nouns + r"\b[^.;\n]{0,40}?\b" + loss_verbs + r"\b")
+    verb_then_noun = re.compile(
+        r"(?i)\b" + loss_verbs + r"\b[^.;\n]{0,40}?\b" + fact_nouns + r"\b")
+    survival = re.compile(r"(?i)\b" + survival_verbs + r"\b")
+    for clause in re.split(
+            r"(?i)[.;\n]|\b(?:but|although|while|whereas)\b", reason):
+        losses = (list(noun_then_verb.finditer(clause))
+                  + list(verb_then_noun.finditer(clause)))
+        if losses and survival.search(clause) and not re.search(neg, clause):
+            # The same clause says the facts moved/remain elsewhere.
+            continue
+        for match in losses:
+            # `no fact lost` / `values were not lost` negates the loss. The
+            # prefix is scoped to this match's own segment so an earlier
+            # clause's `no` cannot negate a later, different loss (R02).
+            prefix = re.split(
+                r"(?i)[,;:]|\b(?:and|but|although|while|whereas)\b",
+                clause[:match.start()])[-1]
+            if re.search(neg, prefix) or re.search(neg, match.group(0)):
+                continue
+            return True
+    return False
+
+
 def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
     """Does a DELETED_PARAGRAPHS disposition use the seeded vocabulary?
 
@@ -639,6 +699,10 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
         # predicate's own clause counts (R03), so a differently negated
         # predicate or an additive "not only moved" stays a real reason.
         if _reason_denies_movement(reason):
+            return False
+        # The identity/retention vocabulary must not close a row whose own
+        # words say the fact/value/number was lost (2026-12-09 operator run).
+        if _reason_denies_survival(reason):
             return False
         # Restating the template is not a reason either (F043): it says no fact
         # is lost without naming where anything went. The same holds for
@@ -732,9 +796,15 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
         # claim must name a checkable location (a numbered one or a section
         # name). `OK — survives` and `OK — line 3` each carry only one half and
         # close nothing (F041).
+        # A document/count identity (`same 173 docx paragraphs`, `same
+        # document`) is the seed's own empty-table row: the two payloads are
+        # paragraph-identical, so there is no deleted content to explain. The
+        # 2026-12-09 operator run wrote exactly that and the audit FAILed until
+        # the reason was reduced to the template phrase.
         identity = re.search(
             r"(?i)\b(?:duplicate|redundant|identical|"
-            r"same\s+(?:fact|statement|sentence|value|content))\b", reason)
+            r"same\s+(?:fact|statement|sentence|value|content|"
+            r"(?:\d+\s+)?(?:docx\s+)?(?:paragraphs?|documents?)))\b", reason)
         # The seed names `artifact`/`obsolete` as a basis in their own right,
         # so no location is required -- but a bare adjective is the same
         # non-reason as `OK — survives`: require it to say WHAT is obsolete or

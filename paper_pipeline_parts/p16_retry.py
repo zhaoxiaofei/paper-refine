@@ -385,7 +385,8 @@ def _judge_selection_for_retry(ctx: Ctx, r: int, spec: str):
         die(f"--runs: {e}", code=2)
     picked = {(str(v), int(k)) for rr, v, k in triples if int(rr) == int(r)}
     if not picked:
-        where = f"`agents --root {ctx.root}`" if getattr(ctx, "root", None) else "`agents`"
+        where = (f"`agents --root {shlex.quote(str(ctx.root))}`"
+                 if getattr(ctx, "root", None) else "`agents`")
         die(f"--runs: the judge selection {spec!r} names no judge session of round {r} "
             f"(that round judges {', '.join(judgeable_ids(ctx, r)) or 'no version'}); run {where} "
             f"to see the judge sessions that exist", code=2)
@@ -526,7 +527,7 @@ def _cmd_retry_locked(ctx: Ctx, args) -> None:
             # The bare `run --only` targeted DEFAULTS["root"], not the root this
             # retry just reset (F45).
             print(f"[retry] reset {args.run}. Next: python {Path(sys.argv[0]).name} "
-                  f"run --root {ctx.root} --only {args.run}")
+                  f"run --root {shlex.quote(str(ctx.root))} --only {args.run}")
             return
         rec = ctx.run(args.run)
         if rec is None:
@@ -647,4 +648,5 @@ def _cmd_retry_locked(ctx: Ctx, args) -> None:
     if rebuild_failures:
         die(f"retry: {len(rebuild_failures)} reset run(s) could not be rebuilt yet: "
             f"{', '.join(rebuild_failures)}; state.json records them as stale (see last_error)")
-    print(f"[retry] next: python {Path(sys.argv[0]).name} run --root {ctx.root}")
+    print(f"[retry] next: python {Path(sys.argv[0]).name} run --root "
+          f"{shlex.quote(str(ctx.root))}")

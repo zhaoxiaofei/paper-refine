@@ -3473,7 +3473,8 @@ def template_style_roles(template: Path) -> dict:
                 raise OSError(problem)
             styles = ooxml_part_text(_docx_xml_part_guarded(tpkg, "word/styles.xml"))
             doc = ooxml_part_text(_docx_xml_part_guarded(tpkg, "word/document.xml"))
-    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError):
+    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError,
+            NotImplementedError, zlib.error, EOFError):
         return {}
     roles = {"headings": {}}
     try:

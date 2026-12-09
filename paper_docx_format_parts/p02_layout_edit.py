@@ -2497,7 +2497,8 @@ def empty_paragraph_slots_from_template(template) -> list:
                     raise OSError(problem)
                 xml = ooxml_part_text(
                     _docx_xml_part_guarded(pkg, "word/document.xml"))
-        except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError):
+        except (OSError, zipfile.BadZipFile, KeyError, RuntimeError,
+                NotImplementedError, zlib.error, EOFError):
             return []
     else:
         xml = str(template)

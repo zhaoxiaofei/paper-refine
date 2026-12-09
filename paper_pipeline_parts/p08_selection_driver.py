@@ -5970,7 +5970,9 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
         # publication carried -- a mixture of two revisions. The tmp build makes
         # the swap all-or-nothing; a displaced copy is archived, never deleted.
         win_tmp = ctx.root / (win_dst.name + ".tmp")
-        if win_tmp.exists():
+        # A dangling symlink is not `exists()` but `mkdir` still raises
+        # FileExistsError; the sibling staging sites already guard both.
+        if win_tmp.is_symlink() or win_tmp.exists():
             rmtree_force(win_tmp)
         win_tmp.mkdir(parents=True, exist_ok=True)
         build_corpus_dir(ctx, r, a2, win_tmp)

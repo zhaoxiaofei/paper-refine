@@ -241,6 +241,9 @@ def test_partial_copies_are_repaired():
     # simulate a crash before the run record was written: partial views, no record
     ctx3.state["runs"].pop(judge_ids[0])
     (sb3 / "PROMPT.md").unlink()
+    # The view is read-only now; simulate the pre-record crash by handing the
+    # write bits back before truncating it.
+    nb.make_tree_writable(sb3 / "target")
     for p in sorted((sb3 / "target").rglob("*")):
         if p.is_file():
             p.unlink()
@@ -256,6 +259,7 @@ def test_partial_copies_are_repaired():
     field4, _ = nb.build_field(ctx4, 1)
     judge_ids4 = nb.materialize_judges(ctx4, 1, field4)
     sb4 = ctx4.sandbox_of(ctx4.run(judge_ids4[0]))
+    nb.make_tree_writable(sb4 / "target")
     for p in sorted((sb4 / "target").rglob("*")):
         if p.is_file():
             p.unlink()

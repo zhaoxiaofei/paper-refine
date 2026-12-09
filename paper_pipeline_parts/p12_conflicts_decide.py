@@ -1067,8 +1067,13 @@ def tex_input_targets(text: str) -> list:
     """Every path a LaTeX source reads, as written (see TEX_INPUT_COMMANDS)."""
     body = _tex_strip_comments(text)
     targets = []
+    # A legal one-argument path may wrap the path in \detokenize{...}
+    # (`\pgfplotstableread{\detokenize{raw-data/x.tsv}}`): the plain
+    # `[^{}]*` group cannot match a nested brace, so the input was invisible
+    # and PKG-2 reported/stripped a file the package carries (2026-12-09).
     one = re.compile(r"\\(" + "|".join(re.escape(c) for c in TEX_INPUT_COMMANDS)
-                     + r")\*?\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}", re.I)
+                     + r")\*?\s*(?:\[[^\]]*\])?\s*"
+                     r"\{(\\detokenize\s*\{[^{}]*\}\s*|[^{}]*)\}", re.I)
     for m in one.finditer(body):
         raw = m.group(2).strip()
         if m.group(1).lower() == "bibliography":
@@ -1093,10 +1098,18 @@ def tex_input_targets(text: str) -> list:
 
 def _tex_target_candidates(target: str) -> list:
     """A written target's plausible file names (LaTeX omits extensions)."""
+    # Unwrap \detokenize{...} BEFORE the backslash-to-"/" replacement: after
+    # the replacement the `\detokenize` token is `/detokenize` and the unwrap
+    # was dead code, so a wrapped input never resolved (2026-12-09).
+    t = str(target or "").strip()
+    for _ in range(3):
+        _unwrapped = re.sub(r"\\detokenize\s*\{([^{}]*)\}", r"\1", t)
+        if _unwrapped == t:
+            break
+        t = _unwrapped
     # Escaped underscores first (`supp\_figs/x.pdf`), THEN the path separator:
     # the reverse order would turn `\_` into `/_` and lose the file.
-    t = str(target or "").strip().replace("\\_", "_").replace("\\", "/")
-    t = re.sub(r"\\detokenize\s*\{([^{}]*)\}", r"\1", t).strip("{} ")
+    t = t.replace("\\_", "_").replace("\\", "/").strip("{} ")
     if not t or t.startswith("/") or re.match(r"^[A-Za-z]:", t):
         return []
     out = [t]
@@ -8508,7 +8521,8 @@ def cmd_status(args) -> None:
     try:
         free = shutil.disk_usage(ctx.root).free / 1e9
         print(f"disk:          {free:.1f} GB free on the pipeline filesystem  "
-              f"(every judge session copies the field + original: `prune --root {ctx.root}` "
+              f"(every judge session copies the field + original: `prune --root "
+              f"{shlex.quote(str(ctx.root))}` "
               f"reports and reclaims sandbox space; `decide` keeps working afterwards)")
     except OSError:
         pass
@@ -8607,10 +8621,13 @@ def cmd_status(args) -> None:
                   + ("..." if len(pend) > 8 else ""))
         if gapped and not pend:
             print(f"[status] retry the affected judge session(s) first: "
-                  f"python {Path(sys.argv[0]).name} retry --root {ctx.root} --run <judge id>")
-        print(f"[status] next: python {Path(sys.argv[0]).name} run --root {ctx.root}")
+                  f"python {Path(sys.argv[0]).name} retry --root "
+                  f"{shlex.quote(str(ctx.root))} --run <judge id>")
+        print(f"[status] next: python {Path(sys.argv[0]).name} run --root "
+              f"{shlex.quote(str(ctx.root))}")
     else:
-        print(f"[status] next: python {Path(sys.argv[0]).name} decide --root {ctx.root}")
+        print(f"[status] next: python {Path(sys.argv[0]).name} decide --root "
+              f"{shlex.quote(str(ctx.root))}")
     print(f"[status] runnable report: {ctx.reports_dir / 'DECISION_REPORT.md'}")
 
 
