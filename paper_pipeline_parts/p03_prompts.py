@@ -4904,17 +4904,21 @@ directory instead of ONE file. The six are `location`, `wrong`, `correct`, `basi
 `evidence`: a LOCATION, the WRONG text or value, the CORRECT value, the BASIS (the exact
 file/line/table/identifier that decides it, re-runnable by another session), the EDIT (the exact
 repair to apply) and the EVIDENCE (what you re-read or re-ran to prove the row). `wrong` and
-`correct` are LITERAL text, not a description: `wrong` quotes the shortest verbatim fragment of the
-named file that contains the change, with its own characters and spacing; `correct` is the exact
-replacement text to write there (it need not already appear in the file). `correct` must also be
+`correct` are LITERAL text, not a description: for a REPLACEMENT, `wrong` quotes the shortest
+verbatim fragment of the named file that contains the change, with its own characters and spacing;
+`correct` is the exact replacement text to write there (it need not already appear in the file).
+`correct` must also be
 FORMAT-CLEAN in its sentence: do not insert a parenthetical inside one that is already open
 (FMT-T8b); use a comma appositive or a separate sentence. Put the location in
 `location` and the reasoning in `basis`/`edit`. A `wrong` that carries a line number, a parenthetical,
 several separated quotes or an ellipsis is not the text the bounded repair can find or apply, so the
 repair fails on it. A PURE
-DELETION has no correct value: put the deleted text in `wrong`, leave `correct` as the empty string
-`""`, and state the deletion in `edit` (`delete the duplicated sentence`); at least one of
-`wrong`/`correct` must be non-empty. If you cannot decide a candidate row, do not guess: put it in
+DELETION has no correct value: put the WHOLE deleted span in `wrong` (the exact characters that will
+disappear, including the surrounding brackets/punctuation such as the parenthetical's `(` and `)`),
+leave `correct` as the empty string `""`, and state the deletion in `edit` (`delete the duplicated
+sentence`); the applied-change audit proves every deleted character lies inside `wrong`, so `edit`
+must not describe a wider deletion (there is one source of truth for the span: `wrong`). At least one
+of `wrong`/`correct` must be non-empty. If you cannot decide a candidate row, do not guess: put it in
 `revision_audit/NEEDS_EVIDENCE.md` with what is missing. A confirmation with no quotable basis is not
 a confirmation.
 

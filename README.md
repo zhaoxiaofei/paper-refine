@@ -2719,14 +2719,14 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 
 | stage | `high` | `medium` | cut |
 |---|---|---|---|
-| review | 126 KB | 55 KB | 56% |
+| review | 127 KB | 55 KB | 56% |
 | cold_start_review | 63 KB | 27 KB | 56% |
 | audit | 92 KB | 48 KB | 47% |
 | revise | 125 KB | 70 KB | 44% |
 | integrate | 115 KB | 61 KB | 46% |
 | rewrite | 105 KB | 61 KB | 42% |
 | judge | 105 KB | 74 KB | 29% |
-| revision_audit | 42 KB | 20 KB | 53% |
+| revision_audit | 42 KB | 20 KB | 52% |
 | revision_repair | 43 KB | 17 KB | 59% |
 
 The profile is recorded at `setup` and frozen into the root (rule 11): a `medium` root's
@@ -4013,7 +4013,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 351 suites (a few
+any failure. They are independent, so run them in parallel — 352 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

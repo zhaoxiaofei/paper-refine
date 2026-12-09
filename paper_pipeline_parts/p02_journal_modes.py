@@ -6900,11 +6900,12 @@ DECISION-ARTIFACT MANDATE — one disposition per seeded row, about THAT ROW's o
     `error`/`skipped`/`not selected` row is `unable — <why>`, never a clean.
     M30_hierarchy_reconciliation is the sweep's seed: table A pairs every written number the
     shipped data tables do NOT prove with its candidate producer column(s) and the check the code
-    could make; table B lists the code/config literals (the producer side of a Methods parameter).
-    Dispose both tables and ADD the producers the code cannot see (a figure's generating code, a
-    protocol step's implementation, a sample set against the data's own rows); `unable — the
-    producer is not in the corpus` is a RECORDED row, never a silent clean, and the authoritative
-    side is always the standing source hierarchy.
+    could make; table B lists the code/config literals (the producer side of a Methods parameter);
+    table C records every written NEGATIVE claim ("not run", "not evaluated", "no output") that a
+    shipped table's finite rows contradict. Dispose Tables A, B and C and ADD the producers the
+    code cannot see (a figure's generating code, a protocol step's implementation, a sample set
+    against the data's own rows); `unable — the producer is not in the corpus` is a RECORDED row,
+    never a silent clean, and the authoritative side is always the standing source hierarchy.
     CLAIM_STRENGTH carries BOTH directions of the J3 calibration check (`under` = a hedge the
     evidence may not require, `over` = a maximal claim the evidence may not support); a session
     that disposes one direction and leaves the other undisposed has not run the check, and a

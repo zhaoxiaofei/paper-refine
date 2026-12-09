@@ -544,6 +544,9 @@ def _reason_denies_movement(reason: str) -> bool:
     accepts (`retained`, `kept`, `reprints`, `listed`, `reads`, ...): a new
     synonym in `_deletion_disposition_ok` without its negated form here would
     let `no values were listed in Methods` close a row.
+
+    Quoted spans are removed before the scan: a `not` inside the quotation of
+    the deleted text is not the disposition's own negation (review R04).
     """
     verbs = (r"(?:moved?|moving|merged?|merging|folded?|folding|relocated?|relocating|"
              r"integrated?|integrating|included?|including|placed?|placing|put|putting|"
@@ -566,8 +569,15 @@ def _reason_denies_movement(reason: str) -> bool:
         r"(?i)\b(?:was|were|is|are|could|can|would|will|has|have|had)\s+"
         r"(?:not|never|cannot)\b[^.;\n]{0,30}\b"
         r"(?:possible|done|performed|carried\s+out|made|allowed|feasible|successful)\b")
+    # A QUOTATION is not an assertion: `the removed “not one of the six plotted
+    # panels” gloss` quotes the deleted text, it does not deny the movement.
+    # The 2026-12-09 operator run's D24 row was rejected because the quoted
+    # `not` was read as a negation of the later `same` (review R04). Scan the
+    # unquoted prose only; double quotes are the manuscript's quotation form
+    # (single quotes and apostrophes stay, so `wasn’t` still reads as a denial).
+    scan = re.sub(r"\"[^\"]*\"|\u201c[^\u201d]*\u201d", " ", reason)
     clauses = re.split(
-        r"(?i)\b(?:and|but|because|while|although|whereas)\b|[.;,]", reason)
+        r"(?i)\b(?:and|but|because|while|although|whereas)\b|[.;,]", scan)
     # An explicit positive survival clause elsewhere in the reason overrides a
     # negated movement clause: `not moved to Methods, but merged into Results`
     # states the content survived (F33).
@@ -612,20 +622,47 @@ def _reason_denies_survival(reason: str) -> bool:
     on a comma, because `same fact, now deleted` states the loss across the
     comma. A clause that also makes a positive survival claim (`facts moved to
     Results`, `removed from Table 1 and now appear in Table 2`) states where
-    the facts survived and is not a denial (R01). A loss is negated only by a
-    negation in its own segment, so `no facts were lost but one value was
+    the facts survived and is not a denial (R01). A positive survival claim in a
+    DIFFERENT clause overrides a loss too (F05): `dropped from the 2021 table,
+    but the same number survives in Results paragraph 3` says the number
+    survived, so the contrastive clause is not discarded. A loss is negated only
+    by a negation in its own segment, so `no facts were lost but one value was
     dropped` still denies the later loss (R02).
+
+    The survival claim must be about the LOST fact, not merely about some fact
+    noun in the sentence (2026-12-09 review R01): `one value was lost, but the
+    data survive in Table 2` says a DIFFERENT fact survived, so it still denies
+    the lost value. Across clauses the claim therefore has to bind itself with
+    `the same <fact noun>` or a pronoun (`the same number survives in Results`,
+    `but it survives`); inside the loss's own clause the survival verb's
+    subject has to be the lost noun or its pronoun (`the data were removed ...
+    and now appear`, `the fact was removed ... and restated`).
+
+    Reporting verbs (`reported`, `reads`) are NOT survival evidence (F10):
+    `one value was lost, as reported in Table 1` reports the loss, it does not
+    say the value survived. A stasis claim (`remains`, `stays`) counts only when
+    the fact-bearing noun itself is its subject, so `one value was lost and the
+    sentence remains in Results paragraph 3` does not hide the lost value.
     """
     fact_nouns = (r"(?:facts?|values?|numbers?|data|details?|claims?|content|"
                   r"information)")
     loss_verbs = (r"(?:lost|losing|loses?|dropped|dropping|drops?|deleted|"
                   r"deleting|deletes?|removed|removing|removes?|discarded|"
                   r"discarding|discards?|missing|absent|gone)")
-    survival_verbs = (r"(?:moved?|merged?|relocated?|restat\w*|transferred|"
-                      r"folded|integrated|included|absorbed|retained|kept|"
-                      r"surviv\w*|preserv\w*|reprint\w*|reproduc\w*|remains?|"
-                      r"reads?|stays?|report\w*|unchanged|intact|verbatim|"
-                      r"appear\w*)")
+    # Carrier/relocation verbs state that the content moved or survives
+    # somewhere. `report`/`reads` are deliberately absent: a reporting phrase
+    # describes the loss, it does not assert survival (F10).
+    relocation = re.compile(
+        r"(?i)\b(?:moved?|merged?|relocated?|restat\w*|transferred|folded|"
+        r"integrated|included|absorbed|retained|kept|surviv\w*|preserv\w*|"
+        r"reprint\w*|reproduc\w*|appear\w*|unchanged|intact|verbatim)\b")
+    # A stasis verb is survival evidence only when the fact-bearing noun (or a
+    # pronoun standing for it) is its subject: `the values remain in Table 2`
+    # survives, `the sentence remains` does not.
+    stasis_subject = re.compile(
+        r"(?i)(?:\b" + fact_nouns + r"|\b(?:it|they|them))\s+"
+        r"(?:(?:still|now|also|all|the|these|those|its|their)\s+){0,3}"
+        r"(?:remain\w*|stay\w*)\b")
     neg = (r"(?i)(?<![\w-])(?:not|never|no|none|nothing|without|"
            r"didn['\u2019]t|doesn['\u2019]t|wasn['\u2019]t|isn['\u2019]t|"
            r"aren['\u2019]t|weren['\u2019]t|hasn['\u2019]t|haven['\u2019]t)"
@@ -634,15 +671,73 @@ def _reason_denies_survival(reason: str) -> bool:
         r"(?i)\b" + fact_nouns + r"\b[^.;\n]{0,40}?\b" + loss_verbs + r"\b")
     verb_then_noun = re.compile(
         r"(?i)\b" + loss_verbs + r"\b[^.;\n]{0,40}?\b" + fact_nouns + r"\b")
-    survival = re.compile(r"(?i)\b" + survival_verbs + r"\b")
-    for clause in re.split(
-            r"(?i)[.;\n]|\b(?:but|although|while|whereas)\b", reason):
+    _fact_noun = re.compile(r"(?i)\b" + fact_nouns + r"\b")
+    _same_fact = re.compile(r"(?i)\b(?:the\s+)?same\s+" + fact_nouns)
+    _pronoun = re.compile(r"(?i)\b(?:it|they|them|its|their)\b")
+
+    def _first_fact_noun(text: str) -> str:
+        hit = re.search(r"(?i)\b" + fact_nouns + r"\b", text)
+        return hit.group(0).lower() if hit else ""
+
+    def _survival_binds(clause: str, position: int, lost_noun: str) -> bool:
+        """Does the survival verb at `position` claim the LOST fact?
+
+        A pronoun just before the verb stands for the lost fact; otherwise the
+        nearest fact noun before the verb must be the same noun the clause says
+        was lost (`the data were removed ... now appear`, `the fact ... was
+        removed ... and restated`). A different noun that survives (`one value
+        was lost ... the data remain`) does not restore the lost value (R01).
+        """
+        prefix = clause[:position]
+        if re.search(r"(?i)\b(?:it|they|them|its|their)\b[^.;\n]{0,25}$",
+                     prefix[-60:]):
+            return True
+        nouns = list(_fact_noun.finditer(prefix))
+        return bool(nouns and nouns[-1].group(0).lower() == lost_noun)
+
+    def _positive_survival(clause: str, cross_clause: bool = False,
+                           lost_noun: str = "") -> bool:
+        """A clause that claims the content moved/stayed, with no negation."""
+        if re.search(neg, clause):
+            return False
+        if cross_clause:
+            # Across clauses the claim must be BOUND to the lost fact: `the
+            # same number survives` or a pronoun standing for it. Any other
+            # fact noun surviving elsewhere (`one value was lost, but the data
+            # survive`) says nothing about the lost value (R01).
+            bound = bool(_same_fact.search(clause)
+                         or _pronoun.search(clause))
+            if not bound:
+                return False
+            return bool(relocation.search(clause)
+                        or stasis_subject.search(clause))
+        relocation_hit = relocation.search(clause)
+        if relocation_hit:
+            if lost_noun:
+                return _survival_binds(clause, relocation_hit.start(), lost_noun)
+            return True
+        stasis_hit = stasis_subject.search(clause)
+        if not stasis_hit:
+            return False
+        if lost_noun:
+            claimed = _first_fact_noun(stasis_hit.group(0))
+            return claimed == lost_noun or bool(
+                re.match(r"(?i)\s*(?:it|they|them)\b", stasis_hit.group(0)))
+        return True
+
+    clauses = re.split(
+        r"(?i)[.;\n]|\b(?:but|although|while|whereas)\b", reason)
+    if any(_positive_survival(c, cross_clause=True) for c in clauses):
+        # Another clause states where the facts survived (F05).
+        return False
+    for clause in clauses:
         losses = (list(noun_then_verb.finditer(clause))
                   + list(verb_then_noun.finditer(clause)))
-        if losses and survival.search(clause) and not re.search(neg, clause):
-            # The same clause says the facts moved/remain elsewhere.
-            continue
         for match in losses:
+            lost_noun = _first_fact_noun(match.group(0))
+            if _positive_survival(clause, lost_noun=lost_noun):
+                # The clause says THIS fact moved/remains elsewhere.
+                continue
             # `no fact lost` / `values were not lost` negates the loss. The
             # prefix is scoped to this match's own segment so an earlier
             # clause's `no` cannot negate a later, different loss (R02).
@@ -674,7 +769,9 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
     `allow_nothing_removed` is true ONLY for the seed's own empty-table row
     (`expected_rows == 0`, id `-`). On a real deleted row the phrase says the
     opposite of what happened, so it is not a reason and cannot dispose it
-    (F191).
+    (F191). The same flag scopes the document/count identity (`same document`,
+    `same N docx paragraphs`): it is evidence about the whole payload, not a
+    fact-survival reason for a real deleted paragraph (F06).
     """
     text = str(value or "").strip()
     if not text:
@@ -692,6 +789,18 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
         # this check exists to reject -- but only THAT row may use it.
         if reason.lower() in ("nothing removed", "no rows removed"):
             return bool(allow_nothing_removed)
+        # A document/count identity (`same 173 docx paragraphs`, `same
+        # document`) is evidence about the whole payload, not a fact-survival
+        # reason for a real deleted paragraph (F06). It is scoped to the seed's
+        # own empty row HERE, before the generic referent/claim branch: that
+        # branch used to close `same 173 docx paragraphs survive` on a real
+        # deleted row because `same 173 docx paragraphs` is a referent and
+        # `survive` is a claim (2026-12-09 review R02).
+        document_identity = re.search(
+            r"(?i)\bsame\s+(?:(?:\d+\s+)?(?:docx\s+)?(?:paragraphs?|documents?))\b",
+            reason)
+        if document_identity and not allow_nothing_removed:
+            return False
         # A NEGATED movement/merge is not a reason: `OK — not moved to Methods`
         # says the content did NOT survive there, and the old moved-verb branch
         # accepted it as the opposite (F043). Reject it outright instead of
@@ -754,7 +863,29 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
             # revised L3"); only the uppercase form is accepted (a lowercase
             # `l` is not a location marker).
             r"\b(?-i:L)\.?\s*\d{1,4}\b|"
+            # A ROW-RELATIVE location is checkable too: the seeded row already
+            # names the document and line, so "in the same revised paragraph"
+            # identifies the one paragraph the disposition is about (F04).
+            r"\b(?:same|this|the\s+same)\s+(?:revised\s+)?paragraph\b|"
+            # The other locator forms the audit prompt and real sessions use:
+            # figure/panel numbers (`Fig. 1`, `Figs. S23-S30`), back-matter
+            # entries (`reference 10`), procedure steps (`Step 3`), an uppercase
+            # `S1` locator, or a verbatim quoted referent. Each is checkable
+            # against the row the seed names.
+            r"\bfig(?:ure)?s?\.?\s*[A-Za-z]?\d+|\brefs?\.?\s*\d+|"
+            r"\breferences?\s*\d+|\bstep\s*\d+|\b(?-i:S)\d{1,3}\b|"
+            r"[\u201c\"][^\u201d\"]{1,80}[\u201d\"]|"
             r"\b[\w./-]+\.(?:md|txt|tex|docx|doc|rtf|pdf|csv)\b)", reason)
+        # A no-number location is still checkable when it names the ROW's own
+        # unit with a determiner: "the five-reviewer sentence survives", "the
+        # biblatex preamble block survives", "the method paragraph survives".
+        # The seed row is the paragraph, so such a referent is a location, not
+        # filler (F04). A bare "with reference to the revision" is not.
+        referent = re.search(
+            r"(?i)\b(?:the|this|that|same|revised|its|their|these|those)\b"
+            r"[^.;\n]{0,40}?\b(?:sentences?|paragraphs?|legends?|blocks?|tables?|"
+            r"figures?|captions?|entries|entry|rows?|references?|lists?|"
+            r"statements?|claims?|names?)\b", reason)
         # A section NAME with no number is a checkable location too: the seeded
         # instruction asks for `OK — <why no fact is lost>`, and the documented
         # closure of that shape names where the content went ("OK — content
@@ -787,7 +918,8 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
             r"match(?:es|ed)?|name(?:s|d)?|list(?:s|ed)?|"
             r"suppl(?:y|ies|ied)|repeat(?:s|ed)?|restat\w*|report(?:s|ed)?|"
             r"reads?|sets?\s+out|stays?|"
-            r"same\s+(?:fact|statement|sentence|value|content)|"
+            r"same\s+(?:fact|statement|sentence|value|content|definition|"
+            r"meaning|term|symbol|wording)|"
             r"no\s+(?:fact|value|information)|nothing\s+(?:new|additional)|"
             r"already\s+(?:stated|present|reported|covered)|"
             r"not\s+(?:changed|removed|lost|altered|affected))\b", reason)
@@ -796,15 +928,9 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
         # claim must name a checkable location (a numbered one or a section
         # name). `OK — survives` and `OK — line 3` each carry only one half and
         # close nothing (F041).
-        # A document/count identity (`same 173 docx paragraphs`, `same
-        # document`) is the seed's own empty-table row: the two payloads are
-        # paragraph-identical, so there is no deleted content to explain. The
-        # 2026-12-09 operator run wrote exactly that and the audit FAILed until
-        # the reason was reduced to the template phrase.
         identity = re.search(
             r"(?i)\b(?:duplicate|redundant|identical|"
-            r"same\s+(?:fact|statement|sentence|value|content|"
-            r"(?:\d+\s+)?(?:docx\s+)?(?:paragraphs?|documents?)))\b", reason)
+            r"same\s+(?:fact|statement|sentence|value|content))\b", reason)
         # The seed names `artifact`/`obsolete` as a basis in their own right,
         # so no location is required -- but a bare adjective is the same
         # non-reason as `OK — survives`: require it to say WHAT is obsolete or
@@ -834,8 +960,9 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
         _content_words = [w for w in re.findall(r"[A-Za-z][A-Za-z'-]*", reason.lower())
                           if w not in _basis_words and w not in _intrinsic_words]
         return (bool(identity)
+                or (bool(allow_nothing_removed) and bool(document_identity))
                 or (bool(intrinsic) and bool(_content_words))
-                or (bool(claim) and (bool(named) or bool(section))))
+                or (bool(claim) and (bool(named) or bool(referent) or bool(section))))
     if re.match(r"(?i)^manual-required\b", text):
         return True
     if re.match(r"(?i)^fact\s+removed\s*[\u2014\u2013:-]\s*RP-\d+\b", text):

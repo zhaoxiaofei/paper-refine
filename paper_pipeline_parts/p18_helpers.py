@@ -103,6 +103,80 @@ def m30_seed_disposition(row) -> str:
     return ""
 
 
+def _m30_prefilled_disposition(row) -> bool:
+    """Is this disposition exactly the seed's own pre-filled `unable` record?
+
+    The seed writes one identical `unable — no shipped producer ...` sentence
+    for every no-producer row (and one for a truncated seed). Those rows are the
+    scan's RECORD, not the agent's answer, so the shared boilerplate detector
+    must not count them as repeated agent dispositions (F01). Identity, not a
+    substring: a row the agent rewrote is never exempt.
+    """
+    disposition = str((row or {}).get("disposition") or "").strip()
+    return bool(disposition) and disposition == str(m30_seed_disposition(row) or "").strip()
+
+
+def _m30_ledger_state(path) -> dict:
+    """{block_problems, actionable, empty, readable, rows, bad_dispositions}.
+
+    Lives beside `m30_hierarchy_problems` (which reads it) and
+    `m30_seed_disposition` (which defines the pre-fill exemption). The loader
+    executes every part into the same globals, so `parse_markdown_blocks`,
+    `disposition_artifact_problems`, `_m30_row_key` and
+    `_M30_DISPOSITION_OK_RE` (part 7) are in scope at call time.
+    """
+    block_problems = []
+    actionable = empty = 0
+    rows, bad_dispositions = [], []
+    text = read_text_bounded(path)
+    blocks = parse_markdown_blocks(path) if text is not None else []
+    # A zero-byte ledger, an unreadable one, or prose without ONE table is not
+    # "nothing to report": it is missing evidence (`readable` carries that to
+    # the caller; F02).
+    readable = bool(text is not None and blocks)
+    for block in blocks:
+        if not block["rows"]:
+            continue
+        # The seed's own pre-filled `unable` rows are the scan's record, not
+        # agent dispositions: including them made a pristine seed FAIL for
+        # repeating the sentence the seed itself wrote (F01). Filter rows and
+        # the aligned widths together so a short row is still reported.
+        _prefilled = [_m30_prefilled_disposition(r) for r in block["rows"]]
+        _rows = [r for r, pre in zip(block["rows"], _prefilled) if not pre]
+        _widths = ([w for w, pre in zip(block.get("widths") or (), _prefilled)
+                    if not pre] if block.get("widths") else None)
+        block_problems += disposition_artifact_problems(
+            _rows, _widths, len(block["header"]))
+        for row in block["rows"]:
+            producer = str(row.get("candidate producer") or "").strip()
+            # A row the scan already recorded as "no shipped producer" is not an
+            # agent task; only rows with a real candidate need a disposition.
+            is_actionable = bool(producer
+                                 and not producer.startswith("(no shipped table column"))
+            if is_actionable:
+                actionable += 1
+                rows.append(_m30_row_key(row))
+            disposition = str(row.get("disposition") or "").strip()
+            if not disposition:
+                if is_actionable:
+                    empty += 1
+                continue
+            # The renderer's EMPTY-TABLE note (`| - | — ... | <empty note> |`)
+            # is not a seeded instance with a disposition to check.
+            if str(row.get("#") or "").strip() in ("-", "\u2014"):
+                continue
+            # The documented shape is checked on EVERY non-empty disposition in
+            # EVERY seeded block -- Tables B and C (and a pre-filled-Table-A row
+            # the agent rewrote) are seeded rows too (F11). The seed's untouched
+            # pre-fill is the only exemption (F01).
+            if not _m30_prefilled_disposition(row) \
+                    and not _M30_DISPOSITION_OK_RE.match(disposition):
+                bad_dispositions.append(disposition)
+    return {"block_problems": block_problems, "actionable": actionable,
+            "empty": empty, "readable": readable, "rows": rows,
+            "bad_dispositions": bad_dispositions}
+
+
 MAX_TOOL_OUTPUT_BYTES = 16 * 1024 * 1024
 # The last bytes of each agent stream, kept separately from the head above and
 # used ONLY for failure classification. A provider error, a guard sentence and

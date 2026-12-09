@@ -414,6 +414,86 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
             else:
                 _resp_rows = [x for x in (_raw_rows or []) if isinstance(x, dict)]
             errs.extend(_response_change_span_problems(sb, sb / "target", _resp_rows))
+    elif kind == "revision_audit":
+        # PRE-FLIGHT PARITY with `revision_audit_result`: the postcheck's own
+        # deletion-audit detector (`deletion_audit_problems`) decides the
+        # attempt, but this pre-flight used to check only the plan's structured
+        # output and marker shape. The 2026-12-09 operator run wrote a
+        # disposition the detector rejected AFTER `[ok]`, spending the attempt
+        # (F08). The detector needs only sandbox-local data
+        # (`revision_audit/DELETED_PARAGRAPHS.md`, `REPAIR_PLAN.json`).
+        _rec = _sandbox_run_record(sb, str(rec.get("id") or "")) or {}
+        _deleted = _rec.get("revision_deleted_rows")
+        _plan_rows = _revision_plan_rows(sb)
+        _plan_path = sb / REVISION_AUDIT_DIRNAME / "REPAIR_PLAN.json"
+        _plan_ids = ([str(r.get("id") or "") for r in _plan_rows]
+                     if _plan_rows is not None else None)
+        if _plan_rows is None:
+            # PLAN-SCHEMA PARITY: `revision_audit_result` rejects a plan whose
+            # rows do not each carry a unique id and a package-relative file;
+            # the pre-flight used to forward `plan_ids=None` and report [ok]
+            # (review R03). Report the same verdict, but only when a plan file
+            # exists: the prompt preview calls this on an empty sandbox, and a
+            # missing artifact is already an error in the deliverables loop
+            # above (rule 12 keeps the preview deterministic).
+            if _plan_path.is_file():
+                errs.append("no valid revision_audit/REPAIR_PLAN.json (every row "
+                            "needs a unique id and a package-relative file)")
+        else:
+            # LITERAL/NESTING PARITY: the postcheck also rejects a plan whose
+            # `wrong` is not literal text of the file it names, and a correction
+            # that would introduce nested parentheses (review R03). The repair
+            # session must see that before it writes its marker.
+            errs.extend(f"repair plan: {p}"
+                        for p in repair_plan_literal_problems(sb, _plan_rows))
+            errs.extend(f"repair plan: {p}"
+                        for p in repair_plan_nesting_problems(sb, _plan_rows))
+        _kwargs = {"plan_ids": _plan_ids}
+        if isinstance(_deleted, list):
+            _kwargs.update(
+                expected_rows=len(_deleted),
+                expected_paragraphs=[r.get("paragraph") for r in _deleted
+                                     if isinstance(r, dict)],
+                expected_occurrences=_deleted)
+        _dprobs = deletion_audit_problems(sb, **_kwargs)
+        errs.extend(f"deletion audit: {p}" for p in _dprobs[:8])
+        if len(_dprobs) > 8:
+            errs.append(f"deletion audit: and {len(_dprobs) - 8} more problem(s)")
+    elif kind == "revision_repair":
+        # PRE-FLIGHT PARITY with `revision_repair_result`: the bounded repair is
+        # judged by `_revised_repair_violations`, so the session must see that
+        # verdict before it writes its marker. The 2026-12-09 operator run lost
+        # all six attempts to this detector after `[ok]` (F08).
+        _pkg = (REPAIR_POST_DIR
+                if (sb / REPAIR_POST_DIR).is_dir() and not (sb / REVISED_DIR).is_dir()
+                else REVISED_DIR)
+        _plan_rows = _revision_plan_rows(sb) or []
+        _problem, _counts, _confirmed = _revision_repair_ledger(
+            sb, _plan_rows, with_ids=True, package_dir=_pkg)
+        if _problem:
+            errs.append(_problem)
+        else:
+            _pre = sb / "revised_prerepair"
+            _cur = sb / _pkg
+            if not _pre.is_dir():
+                errs.append("the pre-repair snapshot revised_prerepair/ is missing; "
+                            "the repair cannot be proven to touch only its plan")
+            elif not _cur.is_dir():
+                errs.append(f"{_pkg}/ is missing; the repaired package cannot be "
+                            f"compared with its pre-repair baseline")
+            else:
+                _unplanned = _revised_repair_violations(
+                    _pre, _cur, _plan_rows, _confirmed, with_reasons=True)
+                _items = list(_unplanned.items())
+                errs.extend(
+                    f"the bounded repair changed file(s) outside what its CONFIRMED "
+                    f"plan rows cover: {_rel} ({_why})" if _why else
+                    f"the bounded repair changed file(s) outside what its CONFIRMED "
+                    f"plan rows cover: {_rel}"
+                    for _rel, _why in _items[:12])
+                if len(_items) > 12:
+                    errs.append(f"the bounded repair changed and {len(_items) - 12} more "
+                                f"file(s) outside what its CONFIRMED plan rows cover")
     elif kind in ("rewrite", "revise", "integrate"):
         pkg = output_dir_of(rec)
         d = sb / pkg

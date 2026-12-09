@@ -403,11 +403,24 @@ def test_chain_selfcheck():
     (audit_sb / "revision_audit").mkdir(parents=True)
     (audit_sb / "revision_audit" / "REPAIR_PLAN.json").write_text(
         '{"rows": []}', encoding="utf-8")
+    # The orchestrator seeds DELETED_PARAGRAPHS.md before the audit session, and
+    # the postcheck's deletion-audit detector requires it: the pre-flight now
+    # runs that same detector (F08), so a "compliant" fixture must carry the
+    # seed (the empty-table row is its documented disposition).
+    (audit_sb / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(
+        "| # | document | line | paragraph | disposition |\n"
+        "|---|---|---|---|---|\n"
+        "| - | — | — | no base prose paragraph was removed | "
+        "OK — nothing removed |\n", encoding="utf-8")
     (audit_sb / "_pipeline_done.json").write_text(
         '{"stage": "revision_audit", "status": "complete"}', encoding="utf-8")
     ok, errs, _w = pp.sandbox_selfcheck(audit_sb, "revision_audit", "r1_a2_audit", 1)
     check("F20 a compliant revision_audit sandbox passes its pre-flight", ok, str(errs)[:140])
     repair_sb = root / "rep"
+    (repair_sb / "revision_audit").mkdir(parents=True)
+    (repair_sb / "revision_audit" / "REPAIR_PLAN.json").write_text(
+        '{"rows": []}', encoding="utf-8")
+    (repair_sb / "revised_prerepair").mkdir(parents=True)
     (repair_sb / "revised").mkdir(parents=True)
     (repair_sb / "revised" / "REPAIR_LEDGER.json").write_text(
         '{"rows": []}', encoding="utf-8")

@@ -68,10 +68,14 @@ FAILS = []
 # submission set instead.
 # Regenerated 2026-12-02 for the raw-data area rename: the shared evidence /
 # source-hierarchy block in the stage prompts now names `raw-data/`.
+# Regenerated 2026-12-10 for the fix-bugs wave: the shared decision-artifact
+# mandate now names M30 Table C (F07), and the revision-audit prompt gives a
+# pure deletion ONE source of truth for the deleted span (F03) plus the
+# pre-flight's deletion-audit/applied-change detectors (F08).
 GOLDEN = {
-    "review": "4863f3f604e2c6ea",
-    "review_split_a": "43d70acef4a0f283",
-    "review_scoped": "bedbff83febe96f3",
+    "review": "96b468980c2fca65",
+    "review_split_a": "7cf503de3f614237",
+    "review_scoped": "e60c948758888407",
     "cold_start_review": "88ac252e2e8a86b5",
     "audit": "059a4846d44ba9db",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
@@ -99,13 +103,13 @@ GOLDEN = {
     # format-clean repair contract (2026-11-30): the audit asks for a
     # FORMAT-CLEAN `correct` and the repair applies a paraphrase that keeps the
     # plan's words instead of nesting parentheses (FMT-T8b).
-    "revision_audit": "d2b77f29b2dd60df",
+    "revision_audit": "4dbd6f64a6bacd71",
     # Regenerated for the bounded-repair marker/token contract (2026-11-29):
     # the marker names the repair run explicitly and a token rename is
     # documented as bookkeeping, not an unplanned edit. Regenerated again for
     # the same 2026-11-30 format-clean/filename-only repair contract.
     # Regenerated 2026-12-01 for the same derived-PDF token rule.
-    "revision_repair": "1383dd6aa0dea1e4",
+    "revision_repair": "259aa4645a4642a8",
     "repair_verify": "519ea0b23b72eb5e",
     "feedback": "d29107e64caa19b7",
     "concerns": "94e529543f470933",

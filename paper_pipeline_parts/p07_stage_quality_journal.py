@@ -839,41 +839,6 @@ def _m30_row_key(row: dict) -> tuple:
                            "candidate producer"))
 
 
-def _m30_ledger_state(path: Path) -> dict:
-    """{block_problems, actionable, empty, readable, rows, bad_dispositions}."""
-    block_problems = []
-    actionable = empty = 0
-    rows, bad_dispositions = [], []
-    text = read_text_bounded(path)
-    blocks = parse_markdown_blocks(path) if text is not None else []
-    # A zero-byte ledger, an unreadable one, or prose without ONE table is not
-    # "nothing to report": it is missing evidence, and the old all-zero state
-    # silently removed the gate (F02). `readable` carries that fact to the
-    # caller so a copy that cannot be ranked is never accepted as clean.
-    readable = bool(text is not None and blocks)
-    for block in blocks:
-        if not block["rows"]:
-            continue
-        block_problems += disposition_artifact_problems(
-            block["rows"], block.get("widths"), len(block["header"]))
-        for row in block["rows"]:
-            producer = str(row.get("candidate producer") or "").strip()
-            # A row the scan already recorded as "no shipped producer" is not an
-            # agent task; the rows that still need a disposition are the ones
-            # with a real candidate.
-            if producer and not producer.startswith("(no shipped table column"):
-                actionable += 1
-                rows.append(_m30_row_key(row))
-                disposition = str(row.get("disposition") or "").strip()
-                if not disposition:
-                    empty += 1
-                elif not _M30_DISPOSITION_OK_RE.match(disposition):
-                    bad_dispositions.append(disposition)
-    return {"block_problems": block_problems, "actionable": actionable,
-            "empty": empty, "readable": readable, "rows": rows,
-            "bad_dispositions": bad_dispositions}
-
-
 def _m30_identities_from_pack(scans):
     """The seeded row identities a CODE_SCANS-shaped pack records, or None.
 
@@ -5681,6 +5646,31 @@ def _text_paragraphs_with_lines(text: str):
         yield start, para
 
 
+def _submitted_prose_rel(rel: str, is_submitted) -> bool:
+    """Is `rel` a submitted manuscript surface the paragraph scans read?
+
+    ONE definition, shared by the regular-file loop and by the walker's
+    `skipped` (gap/symlink) accounting in `deletion_audit_paragraphs` and
+    `_content_unit_paragraphs_meta`. The loops filtered `work/`, evidence areas,
+    `code/` and bookkeeping files, but the skipped list did not: a convenience
+    symlink in documented `work/` scratch was reported as an unscannable
+    submitted file and failed the fact-survival and identity-typo gates (F02).
+    """
+    try:
+        if not is_submitted(rel):
+            return False
+    except Exception:                                           # noqa: BLE001
+        return False
+    top = rel.split("/", 1)[0].lower()
+    if top in CORPUS_EXCLUDE_TOP or top in EVIDENCE_DIRNAMES or top == CODE_DIR:
+        return False
+    name = rel.rsplit("/", 1)[-1]
+    return not (is_bookkeeping_name(name) or _is_aux_doc(name)
+                or is_non_submitted_readme_name(name)
+                or is_non_shippable_name(name)
+                or is_non_manuscript_rel(rel))
+
+
 def deletion_audit_paragraphs(root: Path, skipped: list = None) -> list:
     """[(document, line, text)] for the prose paragraphs a package carries.
 
@@ -5706,15 +5696,7 @@ def deletion_audit_paragraphs(root: Path, skipped: list = None) -> list:
             rel = p.relative_to(root).as_posix()
         except ValueError:
             continue
-        if not _is_submitted(rel):
-            continue
-        top = rel.split("/", 1)[0].lower()
-        if top in CORPUS_EXCLUDE_TOP or top in EVIDENCE_DIRNAMES or top == CODE_DIR:
-            continue
-        if (is_bookkeeping_name(p.name) or _is_aux_doc(p.name)
-                or is_non_submitted_readme_name(p.name)
-                or is_non_shippable_name(p.name)
-                or is_non_manuscript_rel(rel)):
+        if not _submitted_prose_rel(rel, _is_submitted):
             continue
         ext = p.suffix.lower()
         if ext == ".docx":
@@ -5775,9 +5757,14 @@ def deletion_audit_paragraphs(root: Path, skipped: list = None) -> list:
     if skipped is not None:
         # A submitted file symlink or an unreadable directory is dropped by the
         # walker before any reader sees it. Report it as unscannable instead of
-        # certifying a partial audit as complete (F197).
-        skipped.extend(_gaps)
-        skipped.extend(_links)
+        # certifying a partial audit as complete (F197) -- but only when the
+        # SAME submission-surface rules admit it. A convenience link in `work/`
+        # scratch is not manuscript content: recording it failed the two fact
+        # gates on a file the loop had deliberately excluded (F02).
+        skipped.extend(rel for rel in _gaps
+                       if _submitted_prose_rel(rel, _is_submitted))
+        skipped.extend(rel for rel in _links
+                       if _submitted_prose_rel(rel, _is_submitted))
     return rows
 
 
@@ -6228,15 +6215,7 @@ def _content_unit_paragraphs_meta(package: Path, skipped: list = None) -> list:
             rel = p.relative_to(package).as_posix()
         except ValueError:
             continue
-        if not _is_submitted(rel):
-            continue
-        top = rel.split("/", 1)[0].lower()
-        if top in CORPUS_EXCLUDE_TOP or top in EVIDENCE_DIRNAMES or top == CODE_DIR:
-            continue
-        if (is_bookkeeping_name(p.name) or _is_aux_doc(p.name)
-                or is_non_submitted_readme_name(p.name)
-                or is_non_shippable_name(p.name)
-                or is_non_manuscript_rel(rel)):
+        if not _submitted_prose_rel(rel, _is_submitted):
             continue
         ext = p.suffix.lower()
         if ext == ".docx":
@@ -6302,9 +6281,13 @@ def _content_unit_paragraphs_meta(package: Path, skipped: list = None) -> list:
                             in _content_paragraph_rows(para, line))
     if skipped is not None:
         # Same accounting as the deletion audit: a submitted file symlink or an
-        # unreadable directory is a scan gap, never "no content" (F197).
-        skipped.extend(_gaps)
-        skipped.extend(_links)
+        # unreadable directory is a scan gap, never "no content" (F197) -- and
+        # the same submission-surface filter decides whether it is submitted at
+        # all, so a `work/` scratch link is not reported (F02).
+        skipped.extend(rel for rel in _gaps
+                       if _submitted_prose_rel(rel, _is_submitted))
+        skipped.extend(rel for rel in _links
+                       if _submitted_prose_rel(rel, _is_submitted))
     return rows
 
 
