@@ -192,7 +192,7 @@ def test_f048_non_vocabulary_final_status() -> None:
 def test_f063_absent_pristine_raw_data() -> None:
     print("\n== F063: a package cannot create raw-data/ when the pristine has none ==")
     root = scratch("g4_f063_") / "root"
-    pristine = root / "non_revised"
+    pristine = root / "non-revised"
     pristine.mkdir(parents=True)
     cand = root / "sandbox"
     (cand / "raw-data").mkdir(parents=True)

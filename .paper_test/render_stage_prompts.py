@@ -102,7 +102,7 @@ class _JournalCtx:
     def __init__(self, sb: Path, mode="major"):
         self._sb = sb
         self.cfg = {"revision_mode": mode}
-        self.pristine = sb / "non_revised"
+        self.pristine = sb / "non-revised"
         self.root = sb
 
     def run(self, rid):

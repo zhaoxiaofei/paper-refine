@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Read-only evidence areas are SYMLINKED into sandboxes, not copied.
 
-raw-data/ and human_review_feedback/ are inputs: nothing may write them and
-every stage sandbox needs them, so each sandbox's `non_revised/` carries
-RELATIVE symlinks to the root's canonical copy (`<root>/non_revised/<area>`),
+raw-data/ and human-review-feedback/ are inputs: nothing may write them and
+every stage sandbox needs them, so each sandbox's `non-revised/` carries
+RELATIVE symlinks to the root's canonical copy (`<root>/non-revised/<area>`),
 which is chmod-protected read-only. That removes gigabytes of duplication
 without weakening the guarantees:
 
@@ -52,8 +52,8 @@ def make_source(tmp: Path) -> Path:
     (src / "raw-data").mkdir(parents=True)
     (src / "raw-data" / "table.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     (src / "raw-data" / "readme.txt").write_text("evidence\n", encoding="utf-8")
-    (src / "human_review_feedback").mkdir()
-    (src / "human_review_feedback" / "reviewer1.txt").write_text(
+    (src / "human-review-feedback").mkdir()
+    (src / "human-review-feedback" / "reviewer1.txt").write_text(
         "reviewer comment\n", encoding="utf-8")
     (src / "manuscript.md").write_text("# Title\n\ntext\n", encoding="utf-8")
     return src
@@ -91,13 +91,13 @@ def test_linked_sandbox_input(tmp: Path, root: Path, ctx):
           and (dst / "raw-data").is_symlink()
           and not os.path.isabs(os.readlink(dst / "raw-data"))
           and (dst / "raw-data").resolve() == canon.resolve()
-          and (dst / "human_review_feedback").is_symlink(),
+          and (dst / "human-review-feedback").is_symlink(),
           str(info))
     check("the manuscript part is a REAL copy (stages may copy/edit it)",
           (dst / "manuscript.md").is_file() and not (dst / "manuscript.md").is_symlink())
     check("the evidence is readable through the link",
           (dst / "raw-data" / "table.csv").read_text(encoding="utf-8") == "a,b\n1,2\n"
-          and (dst / "human_review_feedback" / "reviewer1.txt").is_file())
+          and (dst / "human-review-feedback" / "reviewer1.txt").is_file())
     check("no disk duplication (same inode through the link)",
           (dst / "raw-data" / "table.csv").stat().st_ino
           == (canon / "table.csv").stat().st_ino)
@@ -114,7 +114,7 @@ def test_linked_sandbox_input(tmp: Path, root: Path, ctx):
               blocked and (canon / "table.csv").read_text(encoding="utf-8") == "a,b\n1,2\n")
     check("input manifests FOLLOW the links (evidence is part of the identity)",
           "raw-data/table.csv" in (nb.hash_manifest(dst, follow_dir_links=True).get("files") or {})
-          and "human_review_feedback/reviewer1.txt"
+          and "human-review-feedback/reviewer1.txt"
           in (nb.hash_manifest(dst, follow_dir_links=True).get("files") or {}))
 
 
@@ -129,7 +129,9 @@ def test_fallback_without_symlinks(tmp: Path, ctx):
     finally:
         nb.os.symlink = real_symlink
     check("the areas are copied and the fallback is reported",
-          info["linked"] == [] and sorted(info["copied"]) == ["human_review_feedback", "raw-data"]
+          info["linked"] == []
+          and sorted(info["copied"]) == ["human-review-feedback",
+                                          "llm-review-feedback", "raw-data"]
           and info["fallback_reason"] and (dst / "raw-data").is_dir()
           and not (dst / "raw-data").is_symlink(), str(info))
     check("the copied evidence is readable and complete",
@@ -142,22 +144,22 @@ def test_tamper_detection_and_enforcement(tmp: Path, root: Path, ctx):
     # A COPY-mode sandbox: the manifest follows links, and a modified copy is
     # reported by input_mismatches exactly as before.
     sb = root / "runs" / "tampered_fixture"
-    (sb / "non_revised" / "raw-data").mkdir(parents=True)
-    shutil.copy2(ctx.pristine / "raw-data" / "table.csv", sb / "non_revised" / "raw-data")
-    (sb / "non_revised" / "human_review_feedback").mkdir()
-    shutil.copy2(ctx.pristine / "human_review_feedback" / "reviewer1.txt",
-                 sb / "non_revised" / "human_review_feedback")
+    (sb / "non-revised" / "raw-data").mkdir(parents=True)
+    shutil.copy2(ctx.pristine / "raw-data" / "table.csv", sb / "non-revised" / "raw-data")
+    (sb / "non-revised" / "human-review-feedback").mkdir()
+    shutil.copy2(ctx.pristine / "human-review-feedback" / "reviewer1.txt",
+                 sb / "non-revised" / "human-review-feedback")
     rec = {"id": sb.name, "sandbox": f"runs/{sb.name}",
-           "inputs_manifest": {"non_revised": nb.hash_manifest(sb / "non_revised",
+           "inputs_manifest": {"non-revised": nb.hash_manifest(sb / "non-revised",
                                                                follow_dir_links=True)}}
     check("an intact input reports no mismatch", nb.input_mismatches(ctx, rec) == [],
           str(nb.input_mismatches(ctx, rec)))
-    p = sb / "non_revised" / "raw-data" / "table.csv"
+    p = sb / "non-revised" / "raw-data" / "table.csv"
     p.chmod(0o600)
     p.write_text("changed\n", encoding="utf-8")
     check("a modified input is reported", bool(nb.input_mismatches(ctx, rec)))
     try:
-        nb.ensure_pristine_input(ctx, sb / "non_revised")
+        nb.ensure_pristine_input(ctx, sb / "non-revised")
     except OSError:
         preserved = p.read_text(encoding="utf-8") == "changed\n"
     else:
@@ -233,8 +235,8 @@ def test_end_to_end_rewrite(tmp: Path, root: Path, ctx):
           (state["runs"].get("r1_w1") or {}).get("status") == "done", out[-400:])
     sb = root / "runs" / "r1_w1"
     check("the stage sandbox's evidence areas are symlinks to the store",
-          (sb / "non_revised" / "raw-data").is_symlink()
-          and (sb / "non_revised" / "raw-data").resolve()
+          (sb / "non-revised" / "raw-data").is_symlink()
+          and (sb / "non-revised" / "raw-data").resolve()
           == (ctx.pristine / "raw-data").resolve(), out[-200:])
     check("the store is intact after the run",
           (ctx.pristine / "raw-data" / "table.csv").read_text(encoding="utf-8") == "a,b\n1,2\n")

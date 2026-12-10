@@ -6,14 +6,14 @@ import re
 
 # `raw-data/` is the canonical raw-data area (`setup` renames a source's
 # pre-rename `raw_data/` in the new root; post-setup there is no other spelling).
-EVIDENCE_DIRNAMES = ("raw-data", "human_review_feedback", "llm_review_feedback")
+EVIDENCE_DIRNAMES = ("raw-data", "human-review-feedback", "llm-review-feedback")
 # The standalone scripts accept absolute CLI paths, and the review prompts run
 # from the package/sandbox root with a fixed SUBMISSION_DIR (`./base`,
-# `./target`, `./non_revised`). A path may therefore name the submission
+# `./target`, `./non-revised`). A path may therefore name the submission
 # directory before the evidence area; only those two leading forms carry a
 # top-level area (R01).
 _ABS_PATH_RE = re.compile(r"^(?:/|[A-Za-z]:[/\\])")
-_SUBMISSION_DIR_NAMES = frozenset({"base", "target", "non_revised"})
+_SUBMISSION_DIR_NAMES = frozenset({"base", "target", "non-revised"})
 # Directory names that hold ORDINARY submission content. An absolute path with
 # no documented SUBMISSION_DIR component is only accepted as a direct evidence
 # file: `<pkg>/raw-data/x`, not `<pkg>/supp/raw-data/x` (F13).
@@ -109,7 +109,7 @@ def is_evidence(path, feedback, reply, *, science_compounds=_SCIENCE_ROLE_COMPOU
     if len(parts) > 1 and _is_evidence_part(parts[0]):
         return True
     # The standalone scripts accept absolute CLI paths and the documented
-    # SUBMISSION_DIR (`base/`, `target/`, `non_revised/`). A package-relative
+    # SUBMISSION_DIR (`base/`, `target/`, `non-revised/`). A package-relative
     # prefix is resolved to that one component; searching every component let
     # `/abs/pkg/supp/raw-data/x.tsv` masquerade as evidence (F13).
     if _ABS_PATH_RE.match(str(path)):

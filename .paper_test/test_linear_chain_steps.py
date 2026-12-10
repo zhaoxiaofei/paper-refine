@@ -30,8 +30,8 @@ def check(name, cond, detail=""):
 
 def build_root() -> Path:
     root = Path(tempfile.mkdtemp(prefix="linear_steps_"))
-    (root / "non_revised" / "raw-data").mkdir(parents=True)
-    (root / "non_revised" / "raw-data" / "x.txt").write_text("x\n")
+    (root / "non-revised" / "raw-data").mkdir(parents=True)
+    (root / "non-revised" / "raw-data" / "x.txt").write_text("x\n")
     (root / "pipeline_config.json").write_text("{}")
     sb = root / "runs" / "r1_a2_revise"
     (sb / "base").mkdir(parents=True)
@@ -41,7 +41,7 @@ def build_root() -> Path:
     (sb / "guided_review").mkdir()
     (sb / "guided_review" / "findings.json").write_text('{"findings": []}')
     (sb / "_pipeline_done.json").write_text('{"status": "done"}')
-    os.symlink(root / "non_revised", sb / "non_revised")
+    os.symlink(root / "non-revised", sb / "non-revised")
     ctx = nb.Ctx(root)
     ctx.register("r1_a2_revise", "revise", 1, "runs/r1_a2_revise",
                  status="done", produces="a2")

@@ -12,7 +12,7 @@ import zlib
 #
 # Every candidate version gets a tracked-changes .docx for each of its sources:
 #   from-base          the round's own starting document (runs/r<R>_a1/base/)
-#   from-original      the pristine original (non_revised/)
+#   from-original      the pristine original (non-revised/)
 #   from-setup-source  the directory passed to `setup --source` (when it still
 #                      exists; otherwise this comparison is SKIPPED and the
 #                      manifest says so)
@@ -2407,7 +2407,7 @@ def run_redlines(ctx: Ctx, rounds=None, versions=None, tool: str = "auto",
                 "sources": {"from-base": "the round's own base (runs/r<R>_a1/base/)",
                             "from-prerepair": ("a repaired candidate's pre-repair package "
                                                "(a{k}r vs a{k})"),
-                            "from-original": "the pristine original (non_revised/)",
+                            "from-original": "the pristine original (non-revised/)",
                             "from-setup-source": (str(src_setup) if source_sources else
                                                   "MISSING/UNVERIFIED -- comparison SKIPPED "
                                                   "(see notes)")},

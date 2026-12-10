@@ -147,13 +147,13 @@ def test_f002_evidence_link_containment():
     print("\n== C002/F002: an evidence link must resolve INSIDE its root ==")
     tmp = scratch("f002")
     outside = tmp / "outside"
-    (outside / "non_revised" / "raw-data").mkdir(parents=True)
-    (outside / "non_revised" / "raw-data" / "secret.csv").write_text("payload\n")
+    (outside / "non-revised" / "raw-data").mkdir(parents=True)
+    (outside / "non-revised" / "raw-data" / "secret.csv").write_text("payload\n")
     fake = tmp / "fake"
-    (fake / "non_revised").mkdir(parents=True)
+    (fake / "non-revised").mkdir(parents=True)
     (fake / "state.json").write_text("{}")
-    os.symlink(outside / "non_revised" / "raw-data", fake / "non_revised" / "raw-data")
-    os.symlink(outside / "non_revised" / "raw-data", fake / "raw-data")
+    os.symlink(outside / "non-revised" / "raw-data", fake / "non-revised" / "raw-data")
+    os.symlink(outside / "non-revised" / "raw-data", fake / "raw-data")
     check("C002 the planted root is found as an enclosing root",
           pp._enclosing_run_root(fake) == fake)
     check("C002 the canonical-link proof now REFUSES an outside target",
@@ -165,12 +165,12 @@ def test_f002_evidence_link_containment():
           sorted(pp.corpus_tree_manifest(fake)["files"]) == ["state.json"])
     # The legitimate sandbox link (to THIS root's canonical area) still follows.
     root = tmp / "root"
-    (root / "non_revised" / "raw-data").mkdir(parents=True)
+    (root / "non-revised" / "raw-data").mkdir(parents=True)
     (root / "state.json").write_text("{}")
-    (root / "non_revised" / "raw-data" / "data.csv").write_text("real\n")
+    (root / "non-revised" / "raw-data" / "data.csv").write_text("real\n")
     sb = root / "runs" / "r1" / "input"
     sb.mkdir(parents=True)
-    os.symlink(root / "non_revised" / "raw-data", sb / "raw-data")
+    os.symlink(root / "non-revised" / "raw-data", sb / "raw-data")
     check("C002 a canonical in-root evidence link is still followed",
           pp.is_canonical_evidence_link(sb / "raw-data", root) is True
           and sorted(pp.hash_manifest(sb, follow_dir_links=True)["files"])
@@ -517,7 +517,7 @@ def test_f201_large_registry_origin():
               "runs": [], "rounds": [], "pinned": {},
               "pad": "x" * (68 * 1024 * 1024)}
     (holder / "state.json").write_text(json.dumps(record))
-    (holder / "non_revised").mkdir()
+    (holder / "non-revised").mkdir()
     check("C148 the fixture is larger than the AGENT-JSON cap",
           (holder / "state.json").stat().st_size > pp.MAX_JSON_BYTES)
     check("C148 the registry reader accepts it",

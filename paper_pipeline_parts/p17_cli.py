@@ -303,7 +303,7 @@ USAGE_EXAMPLES = """usage:
           state.json. Dry-run unless --yes is given.
   redline --root <dir> [--round R] [--version w1,a2,i1|all] [--tool TOOL]
           write tracked-changes .docx files for every candidate version, once per
-          source: non_revised/<doc>.docx -> revised/<doc>.docx AND the setup
+          source: non-revised/<doc>.docx -> revised/<doc>.docx AND the setup
           --source copy -> revised/<doc>.docx. TOOL is auto (default) and tries
           the docx-compare MCP tool (Word's own CompareDocuments engine, when
           configured), then python-redlines[docxodus], then docx-trackdiff, then
@@ -346,7 +346,7 @@ review-audit-revise-and-judge round 3 (full review, no rewrite, no integration)
   #    [full, full, full], integrators [0xFFFFFFFF, 0xFFFFFFFF, 0x0].
   #    SOURCE is your pristine submission;
   #    --root must be new or empty.
-  python paper_pipeline.py setup --source ./non_revised --root ./paper_rounds \\
+  python paper_pipeline.py setup --source ./non-revised --root ./paper_rounds \\
       --rounds 3 --judges 2
 
   # 1. run ALL THREE rounds end to end. Each round is the same dependency graph; the
@@ -373,7 +373,7 @@ review-audit-revise-and-judge round 3 (full review, no rewrite, no integration)
   python paper_pipeline.py status --root ./paper_rounds
 
   # 3. tracked-changes .docx for every round-2 candidate, one per source:
-  #    non_revised/<doc>.docx -> revised/<doc>.docx and
+  #    non-revised/<doc>.docx -> revised/<doc>.docx and
   #    <setup --source>/<doc>.docx -> revised/<doc>.docx
   python paper_pipeline.py redline --root ./paper_rounds --round 2
 
@@ -389,7 +389,7 @@ review-audit-revise-and-judge round 3 (full review, no rewrite, no integration)
   python paper_pipeline.py run   --root ./paper_rounds
 
   What the example produces:
-    ./paper_rounds/non_revised/          pristine copy (never written)
+    ./paper_rounds/non-revised/          pristine copy (never written)
     ./paper_rounds/round1_winner/        round-1 champion (documents at top level)
     ./paper_rounds/round2_winner/        round-2 champion
     ./paper_rounds/round3_winner/        round-3 champion = the final answer
@@ -413,7 +413,7 @@ integrity verification and --skip-hash:
   integrity.hash_checks + certification.hash_checks ("verified" | "skipped")
   with a note, and final-clean-version.readme.md carries it too. NOT skipped:
   the within-invocation freshness checks that decide what an agent READS, and
-  the raw-data/ + human_review_feedback/ read-only enforcement.
+  the raw-data/ + human-review-feedback/ read-only enforcement.
 
 model/harness selection:
   --agent-harness dsh|gpt-codex|claude-code and --agent-model
@@ -661,12 +661,12 @@ def build_parser() -> argparse.ArgumentParser:
                              "corpus_digest), a later invocation without the flag verifies the "
                              "same chain, and every report says the checks were SKIPPED. NOT "
                              "skipped: the within-invocation freshness checks that decide what "
-                             "an agent reads, and the raw-data/human_review_feedback read-only "
+                             "an agent reads, and the raw-data/human-review-feedback read-only "
                              "enforcement")
 
     ps = sub.add_parser("setup", parents=[common], help="initialize the pipeline root")
     ps.add_argument("--source", required=True,
-                    help="path to your pristine 'non_revised' manuscript directory")
+                    help="path to your pristine 'non-revised' manuscript directory")
     add_content_edit_policy_opts(ps, default=True)
     ps.add_argument("--champion-select", choices=list(CHAMPION_SELECT_MODES),
                     default=None, metavar="MODE", help=CHAMPION_SELECT_HELP)
@@ -790,7 +790,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "concern-scoped edits ONLY, no rewrites, no general "
                          "review-audit-revise), minor (option 4: as major, for a minor "
                          "revision), llm (option 5: revise against the false-positive-"
-                         "filtered llm_review_feedback/ area ONLY; no journal letter, no "
+                         "filtered llm-review-feedback/ area ONLY; no journal letter, no "
                          "response letter; select it explicitly -- a non-empty area does "
                          "not select a mode by itself). The human feedback file(s) are auto-detected in "
                          "--source by name (feedback/referee/reviewer/editor/decision), or "
@@ -1347,7 +1347,7 @@ def build_parser() -> argparse.ArgumentParser:
     prd.set_defaults(func=cmd_run_decide)
 
     prl = sub.add_parser("redline", parents=[common],
-                         help="write tracked-changes .docx (non_revised -> revised and "
+                         help="write tracked-changes .docx (non-revised -> revised and "
                               "setup --source -> revised) for every candidate")
     prl.add_argument("--round", type=int, default=None, help="only this round (default: all)")
     prl.add_argument("--version", default="all",
@@ -1553,7 +1553,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "letter) | resubmit (option 2: same journal, response letter) | "
                          "major (option 3: scoped major revision + response letter) | "
                          "minor (option 4: scoped minor revision + response letter) | "
-                         "llm (option 5: the false-positive-filtered llm_review_feedback/ "
+                         "llm (option 5: the false-positive-filtered llm-review-feedback/ "
                          "area only; no journal letter, no response letter). "
                           "Omit (or pass --show) to print the current mode")
     psm.add_argument("--journal-feedback", action="append", default=None, metavar="FILE",

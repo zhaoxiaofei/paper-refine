@@ -585,7 +585,7 @@ def test_f071_f072_fenced_proposals_ignored():
 def test_f073_unreadable_pristine_file():
     print("\n== F073: an unreadable pristine file is a mismatch, not a crash ==")
     sb = tmpdir("f073")
-    area = sb / "non_revised"
+    area = sb / "non-revised"
     area.mkdir()
     bad = area / "x.md"
     bad.write_text("x", encoding="utf-8")
@@ -593,7 +593,7 @@ def test_f073_unreadable_pristine_file():
     ctx = SimpleNamespace(sandbox_of=lambda rec: sb, source_manifest={"x.md": "diff"})
     errs = []
     try:
-        pp._check_pristine_copy(ctx, {"id": "r1_w1", "kind": "rewrite"}, "non_revised", errs)
+        pp._check_pristine_copy(ctx, {"id": "r1_w1", "kind": "rewrite"}, "non-revised", errs)
         crashed = False
     except PermissionError:
         crashed = True

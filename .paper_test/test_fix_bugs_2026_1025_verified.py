@@ -104,9 +104,9 @@ def test_f017():
     print("\n== F017: canonical evidence link containment ==")
     d = scratch("fixbugs_f017_")
     root = d / "root"
-    (root / "non_revised" / "raw-data").mkdir(parents=True)
-    (root / "non_revised" / "raw-data" / "ok.txt").write_text("ok", encoding="utf-8")
-    evil = d / "evil" / "non_revised" / "raw-data"
+    (root / "non-revised" / "raw-data").mkdir(parents=True)
+    (root / "non-revised" / "raw-data" / "ok.txt").write_text("ok", encoding="utf-8")
+    evil = d / "evil" / "non-revised" / "raw-data"
     evil.mkdir(parents=True)
     (evil / "secret.txt").write_text("secret", encoding="utf-8")
     src = d / "src"
@@ -115,7 +115,7 @@ def test_f017():
     (src / "raw-data").symlink_to(evil, target_is_directory=True)
     dst = d / "dst"
     dst.mkdir()
-    check("a link to another root/non_revised/<area> is refused",
+    check("a link to another root/non-revised/<area> is refused",
           not pp.is_canonical_evidence_link(src / "raw-data", root))
     with contextlib.redirect_stderr(io.StringIO()):
         pp.copy_into(src, dst, root=root)
@@ -125,7 +125,7 @@ def test_f017():
     good = d / "good"
     good.mkdir()
     (good / "paper.docx").write_text("x", encoding="utf-8")
-    (good / "raw-data").symlink_to(root / "non_revised" / "raw-data",
+    (good / "raw-data").symlink_to(root / "non-revised" / "raw-data",
                                    target_is_directory=True)
     dst2 = d / "dst2"
     dst2.mkdir()

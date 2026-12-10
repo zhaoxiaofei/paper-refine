@@ -119,9 +119,9 @@ def t_f41_f42():
     check("F41 the exact staged LLM name is still LLM",
           pp._concern_names_llm(sb, {"source": "llm__editor.txt"}))
     check("F41 the stream-qualified corpus label is still LLM",
-          pp._concern_names_llm(sb, {"source": "llm_review_feedback/editor.txt"}))
+          pp._concern_names_llm(sb, {"source": "llm-review-feedback/editor.txt"}))
     check("F41 a human corpus label is not LLM",
-          not pp._concern_names_llm(sb, {"source": "human_review_feedback/editor.txt"}))
+          not pp._concern_names_llm(sb, {"source": "human-review-feedback/editor.txt"}))
     claim = pp.response_completed_claim("We have added a new figure and changed the text.")
     check("F42 a completed-work Response claim is detected", claim is not None,
           claim.group(0) if claim else "")
@@ -139,25 +139,25 @@ def t_f44():
     print("\n== F44 ==")
     t = scratch("f44")
     root = t / "root"
-    (root / "non_revised" / "raw-data").mkdir(parents=True)
+    (root / "non-revised" / "raw-data").mkdir(parents=True)
     (root / "state.json").write_text("{}", encoding="utf-8")
-    (root / "non_revised" / "raw-data" / "x.txt").write_text("hello\n", encoding="utf-8")
-    (root / "non_revised" / "raw-data" / "n.txt").write_text("nested\n", encoding="utf-8")
-    os.symlink("n.txt", root / "non_revised" / "raw-data" / "alias.txt")
+    (root / "non-revised" / "raw-data" / "x.txt").write_text("hello\n", encoding="utf-8")
+    (root / "non-revised" / "raw-data" / "n.txt").write_text("nested\n", encoding="utf-8")
+    os.symlink("n.txt", root / "non-revised" / "raw-data" / "alias.txt")
     sb = root / "runs" / "r1_revise"
-    (sb / "non_revised").mkdir(parents=True)
-    os.symlink(os.path.relpath(root / "non_revised" / "raw-data", sb / "non_revised"),
-               sb / "non_revised" / "raw-data", target_is_directory=True)
+    (sb / "non-revised").mkdir(parents=True)
+    os.symlink(os.path.relpath(root / "non-revised" / "raw-data", sb / "non-revised"),
+               sb / "non-revised" / "raw-data", target_is_directory=True)
     try:
-        digest = pp._write_input_digest(sb / "non_revised")
+        digest = pp._write_input_digest(sb / "non-revised")
         check("F44 the canonical evidence link with a nested alias is hashed",
               bool(digest))
     except Exception as exc:  # noqa: BLE001
         check("F44 the canonical evidence link with a nested alias is hashed", False,
               f"{type(exc).__name__}: {exc}")
-    os.symlink("/etc/passwd", root / "non_revised" / "raw-data" / "bad.txt")
+    os.symlink("/etc/passwd", root / "non-revised" / "raw-data" / "bad.txt")
     try:
-        pp._write_input_digest(sb / "non_revised")
+        pp._write_input_digest(sb / "non-revised")
         check("F44 a nested link escaping the run root is refused", False)
     except ValueError as exc:
         check("F44 a nested link escaping the run root is refused",

@@ -55,7 +55,7 @@ def scratch(prefix):
 class Ctx:
     def __init__(self, root=None, pristine=None, cfg=None, state=None):
         self.root = Path(root or scratch("fb234433_ctx_"))
-        self.pristine = Path(pristine or self.root / "non_revised")
+        self.pristine = Path(pristine or self.root / "non-revised")
         self.cfg = dict(cfg or {})
         self.state = dict(state or {})
         self.saved = 0
@@ -75,16 +75,16 @@ class Ctx:
 def test_raw_data_fixes() -> None:
     print("\n== F01-F06: raw-data migration and read-only copy ==")
     base = scratch("fb234433_f01_")
-    pr = base / "non_revised"
+    pr = base / "non-revised"
     (pr / "raw_data").mkdir(parents=True)
     (pr / "raw_data" / "f.txt").write_text("d\n", encoding="utf-8")
     (pr / "main.md").write_text("raw_data/f.txt\n", encoding="utf-8")
     # F10 (2026-12-03) supersedes the existing-root migration: the rename is
-    # setup-only, and a root that still carries non_revised/raw_data/ is a hard
+    # setup-only, and a root that still carries non-revised/raw_data/ is a hard
     # error. The setup-only primitive itself must keep working for `setup`.
     probs = pp.legacy_input_area_problems(base)
-    check("F01 a root with non_revised/raw_data/ is a hard legacy-area error",
-          any("non_revised/raw_data/" in p for p in probs), str(probs))
+    check("F01 a root with non-revised/raw_data/ is a hard legacy-area error",
+          any("non-revised/raw_data/" in p for p in probs), str(probs))
     info = pp.migrate_legacy_raw_data_area(SimpleNamespace(pristine=str(pr.resolve())))
     check("F01 the setup-only migration still renames and repoints",
           info.get("migrated") is True
@@ -108,7 +108,7 @@ def test_raw_data_fixes() -> None:
 
     # F03: bare dotfiles are text and `VAR=raw_data/...` is a local assignment.
     base = scratch("fb234433_f03_")
-    pr = base / "non_revised"
+    pr = base / "non-revised"
     (pr / "raw_data").mkdir(parents=True)
     (pr / "raw_data" / "f.png").write_bytes(b"x")
     (pr / ".gitignore").write_text("raw_data/f.png\n", encoding="utf-8")
@@ -133,7 +133,7 @@ def test_raw_data_fixes() -> None:
         print("[skip] F05 permission fixture (the gate runs as root, which reads mode 0)")
     else:
         base = scratch("fb234433_f05_")
-        pr = base / "non_revised"
+        pr = base / "non-revised"
         (pr / "raw_data").mkdir(parents=True)
         (pr / "raw_data" / "f.png").write_bytes(b"x")
         secret = pr / "notes.bin"
@@ -249,17 +249,17 @@ def test_local_bugs() -> None:
     check("F13 an absolute path nested deeper under a content dir is content",
           en.is_evidence("/abs/pkg/supp/figures/raw-data/x.tsv", never, never) is False
           and en.is_evidence("/abs/pkg/supp/base/raw-data/x.tsv", never, never) is False
-          and en.is_evidence("/abs/pkg/supp/figures/human_review_feedback/a.md",
+          and en.is_evidence("/abs/pkg/supp/figures/human-review-feedback/a.md",
                              never, never) is False
           and en.is_evidence("/abs/pkg/base/raw-data/x.tsv", never, never) is True)
     check("F14 nested feedback directories are content in both implementations",
-          en.is_evidence("supp/human_review_feedback/a.md", never, never) is False
-          and en.is_evidence("supp/llm_review_feedback/a.md", never, never) is False
-          and cc.evidence_area_of("supp/human_review_feedback/a.md") == "")
+          en.is_evidence("supp/human-review-feedback/a.md", never, never) is False
+          and en.is_evidence("supp/llm-review-feedback/a.md", never, never) is False
+          and cc.evidence_area_of("supp/human-review-feedback/a.md") == "")
 
     # F16: the migration snapshots atime BEFORE reading the file.
     base = scratch("fb234433_f16_")
-    pr = base / "non_revised"
+    pr = base / "non-revised"
     (pr / "raw_data").mkdir(parents=True)
     target = pr / "main.md"
     target.write_text("raw_data/f.txt\n", encoding="utf-8")

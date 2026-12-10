@@ -44,7 +44,7 @@ def tmpdir(tag):
 # ---------------------------------------------------------------------------
 def _run_fixture(mode="transfer", rounds=1):
     root = tmpdir("f031") / "root"
-    (root / "non_revised").mkdir(parents=True)
+    (root / "non-revised").mkdir(parents=True)
     (root / "reports").mkdir()
     ctx = pp.Ctx(root)
     ctx.cfg = {"venue": "fake-venue", "revision_mode": mode, "rounds": rounds}

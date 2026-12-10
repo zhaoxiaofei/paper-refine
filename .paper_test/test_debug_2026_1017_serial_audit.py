@@ -533,13 +533,13 @@ def test_publication_identity() -> None:
 def test_journal_mode_and_judge_blinding() -> None:
     print("\n== C23-C24: no-mode feedback and judge provenance ==")
     root = scratch("serial_c23_")
-    feedback = root / "non_revised" / "llm_review_feedback"
+    feedback = root / "non-revised" / "llm-review-feedback"
     feedback.mkdir(parents=True)
     (feedback / "review.md").write_text("feedback", encoding="utf-8")
 
     class Context:
         cfg = {}
-        pristine = root / "non_revised"
+        pristine = root / "non-revised"
 
     check("C23 an unset mode keeps the historical no-feedback path",
           pp.journal_mode_of(Context()) == "continue",

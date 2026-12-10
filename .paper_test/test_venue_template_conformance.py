@@ -1581,12 +1581,12 @@ def test_template_postcheck_evidence_and_drops():
     _furnished_template(tpl, "You may insert up to 5 heading levels into your "
                              "manuscript as can be seen in the Styles tab of this template.")
     pkg = tmp / "pkg"
-    (pkg / "human_review_feedback" / "original_submission").mkdir(parents=True)
+    (pkg / "human-review-feedback" / "original_submission").mkdir(parents=True)
     (pkg / "raw-data").mkdir()
     _package_docx(pkg / "mainText.docx", "Introduction")
     # The previous journal's submission and a raw-data document: the new
     # journal's package need not re-house either (renames, dropped files).
-    _package_docx(pkg / "human_review_feedback" / "original_submission" / "old_MainText.docx",
+    _package_docx(pkg / "human-review-feedback" / "original_submission" / "old_MainText.docx",
                   "A heading only the previous journal's version carried")
     _package_docx(pkg / "raw-data" / "old_supp.docx", "Raw-data notes")
     sb = tmp / "session"
@@ -1595,7 +1595,7 @@ def test_template_postcheck_evidence_and_drops():
     (sb / "out" / "REPLACEMENT_LEDGER.md").write_text("| placeholder | replacement |\n",
                                                       encoding="utf-8")
     rep = nb.template_rewrite_postcheck(sb, pkg, {"main": tpl})
-    check("evidence-area documents (human_review_feedback/, raw-data/) are not documents "
+    check("evidence-area documents (human-review-feedback/, raw-data/) are not documents "
           "to re-house, and their paragraphs are not parity sources",
           rep.get("ok") is True, str(rep.get("errors"))[:260])
 
@@ -1793,11 +1793,11 @@ def test_transfer_mode_runs_the_template_stage_first():
     """
     tmp = scratch("paper_tpl_transfer_")
     root = tmp / "root"
-    (root / "non_revised").mkdir(parents=True)
-    _package_docx(root / "non_revised" / "mainText.docx", "Introduction")
-    (root / "non_revised" / "figs").mkdir()
-    (root / "non_revised" / "figs" / "fig1.png").write_bytes(b"\x89PNG\r\n\x1a\n")
-    (root / "non_revised" / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (root / "non-revised").mkdir(parents=True)
+    _package_docx(root / "non-revised" / "mainText.docx", "Introduction")
+    (root / "non-revised" / "figs").mkdir()
+    (root / "non-revised" / "figs" / "fig1.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (root / "non-revised" / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     off = root / "venue_profiles" / "fake-venue.official"
     off.mkdir(parents=True)
     _furnished_template(off / "Fake_Template.docx",
@@ -1905,8 +1905,8 @@ def test_init_mode_conform_stage():
         no_template_stage = True
 
     def build_ctx(base: Path, with_template: bool) -> nb.Ctx:
-        (base / "non_revised").mkdir(parents=True)
-        _package_docx(base / "non_revised" / "mainText.docx", "Introduction")
+        (base / "non-revised").mkdir(parents=True)
+        _package_docx(base / "non-revised" / "mainText.docx", "Introduction")
         off = base / "venue_profiles" / "fake-venue.official"
         off.mkdir(parents=True)
         if with_template:

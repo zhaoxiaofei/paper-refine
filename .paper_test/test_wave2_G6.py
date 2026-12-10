@@ -122,11 +122,11 @@ def test_c113_template_stage_containment():
     (root / "runs" / "template_ok").mkdir(parents=True)
     outside = tmp / "outside"
     outside.mkdir()
-    (root / "non_revised").mkdir()
+    (root / "non-revised").mkdir()
 
     def ctx_for(where):
         return types.SimpleNamespace(
-            root=root, pristine=root / "non_revised",
+            root=root, pristine=root / "non-revised",
             state={"template_stage": {"ok": True, "dir": where, "digest": "x"}})
 
     check("C113 an absolute outside dir is refused",
@@ -136,7 +136,7 @@ def test_c113_template_stage_containment():
     inside = pp.template_stage_record(ctx_for("runs/template_ok"))
     check("C113 an inside dir is still accepted", bool(inside), str(inside))
     check("C113 an escaped record falls back to the pristine original",
-          pp.working_original_dir(ctx_for(str(outside))) == root / "non_revised")
+          pp.working_original_dir(ctx_for(str(outside))) == root / "non-revised")
 
 
 # ---------------------------------------------------------------------------
@@ -148,7 +148,7 @@ def test_c178_stale_feedback_keys():
     root = tmp / "r"
     root.mkdir()
     write_config(root, revision_mode="transfer",
-                 journal_feedback=["non_revised/decision_letter.txt"],
+                 journal_feedback=["non-revised/decision_letter.txt"],
                  journal_feedback_from="Editor")
     args = pp.build_parser().parse_args(
         ["set-revision-mode", "--root", str(root), "continue", "--force"])
@@ -404,7 +404,7 @@ def test_c033_stage_role_contract():
               "Micro-formatting and consistency defects" in text
               and "Length rule (withdraws this master prompt" in text)
         check(f"C033 {name} still refuses to edit the read-only base",
-              "`base/` and `non_revised/` are READ-ONLY" in text)
+              "`base/` and `non-revised/` are READ-ONLY" in text)
 
 
 def main() -> int:

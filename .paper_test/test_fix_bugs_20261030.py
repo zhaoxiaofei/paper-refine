@@ -235,10 +235,10 @@ def test_f60_evidence_link_containment() -> None:
     print("\n== F60: evidence-link containment ==")
     d = scratch("fixbugs30_f60_")
     root = d / "root"
-    (root / "non_revised" / "raw-data").mkdir(parents=True)
-    (root / "non_revised" / "raw-data" / "real.txt").write_text("real\n", encoding="utf-8")
+    (root / "non-revised" / "raw-data").mkdir(parents=True)
+    (root / "non-revised" / "raw-data" / "real.txt").write_text("real\n", encoding="utf-8")
     write(root / "state.json", "{}")
-    outside = d / "outside" / "non_revised" / "raw-data"
+    outside = d / "outside" / "non-revised" / "raw-data"
     outside.mkdir(parents=True)
     (outside / "secret.txt").write_text("secret\n", encoding="utf-8")
     (root / "raw-data").symlink_to(outside, target_is_directory=True)
@@ -248,10 +248,10 @@ def test_f60_evidence_link_containment() -> None:
           "raw-data/secret.txt" not in files, str(files))
     # A link that IS the root's canonical store is still followed.
     root2 = d / "root2"
-    (root2 / "non_revised" / "raw-data").mkdir(parents=True)
-    (root2 / "non_revised" / "raw-data" / "real.txt").write_text("real\n", encoding="utf-8")
+    (root2 / "non-revised" / "raw-data").mkdir(parents=True)
+    (root2 / "non-revised" / "raw-data" / "real.txt").write_text("real\n", encoding="utf-8")
     write(root2 / "state.json", "{}")
-    (root2 / "raw-data").symlink_to(root2 / "non_revised" / "raw-data",
+    (root2 / "raw-data").symlink_to(root2 / "non-revised" / "raw-data",
                                     target_is_directory=True)
     names = [p.relative_to(root2).as_posix()
              for p in pp._iter_tree_files(root2, follow_dir_links=True)]
@@ -261,7 +261,7 @@ def test_f60_evidence_link_containment() -> None:
     # target-shape fallback (the evidence-symlink design depends on it).
     mat = d / "materialized"
     mat.mkdir()
-    (mat / "raw-data").symlink_to(root2 / "non_revised" / "raw-data",
+    (mat / "raw-data").symlink_to(root2 / "non-revised" / "raw-data",
                                   target_is_directory=True)
     names = [p.relative_to(mat).as_posix()
              for p in pp._iter_tree_files(mat, follow_dir_links=True)]

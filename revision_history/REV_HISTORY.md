@@ -111,9 +111,9 @@ the profiles shipped next to the script → the built-in fallback inside
    pins it. Do not let a new producer-bearing artifact (a new code directory, a
    new data snapshot) enter the corpus without a way to reconcile it.
    The EVIDENCE areas are `raw_data/` (data, figure/table sources, analysis
-   snapshot; legacy `raw_figs/`), `human_review_feedback/` (the REAL
+   snapshot; legacy `raw_figs/`), `human-review-feedback/` (the REAL
    editors'/reviewers' comments, plus any previous response as context) and —
-   when the operator supplies one — `llm_review_feedback/` (a machine-generated
+   when the operator supplies one — `llm-review-feedback/` (a machine-generated
    review whose false positives were filtered out upstream, so every remaining
    finding is a real concern with the same standing as a human point). All are
    read-only, not submission content: the converter writes their text to
@@ -121,8 +121,8 @@ the profiles shipped next to the script → the built-in fallback inside
    scripts skip them (and a feedback/response document elsewhere in the corpus,
    by name), and no sweep counts or quotes them as the authors' prose. M30
    reads `raw_data/` as the producer side; the journal modes build the concern
-   ledger and the response letter from `human_review_feedback/` and (when
-   present) `llm_review_feedback/`, staging the LLM stream under `feedback/llm/`
+   ledger and the response letter from `human-review-feedback/` and (when
+   present) `llm-review-feedback/`, staging the LLM stream under `feedback/llm/`
    with its origin kept in the ledger; and a JUDGE sees every area under the
    labeled `evidence/` directory in its view (raw_data for correctness, the
    feedback areas for whether the version addresses the raised concerns, with
@@ -413,7 +413,7 @@ the profiles shipped next to the script → the built-in fallback inside
     review, while `retry --runs 1:review` stays exact (a retry resets only the
     runs named).
     The
-    session is materialized with `base/`, `non_revised/` and two seeded
+    session is materialized with `base/`, `non-revised/` and two seeded
     CANDIDATE inventories (`cold_start_review/CLAIM_SURFACES.md`, `PRODUCERS.md`)
     and
     NOTHING else: no `guided_review/`, no `prior_round/`, no finding list, no
@@ -484,12 +484,12 @@ python paper_pipeline.py decide --root ./paper_rounds --skip-hash
 python paper_pipeline.py track --root ./paper_rounds   # difference copies + persistent PDFs
 
 # create a root for a specific venue in one step
-python paper_pipeline.py setup --source ./non_revised --root ./paper_rounds \
+python paper_pipeline.py setup --source ./non-revised --root ./paper_rounds \
     --venue generic --journal "Journal Name" --article-type article
 
 # start at a later built-in schedule round: two rounds following the schedule's
 # rounds 2 and 3 (no rewrites), or only the final round with --round-indices -1
-python paper_pipeline.py setup --source ./non_revised --root ./paper_rounds \
+python paper_pipeline.py setup --source ./non-revised --root ./paper_rounds \
     --round-indices 2 3
 
 # validation (see README.md -> Tests for the full list)
@@ -525,18 +525,18 @@ block, stays authoritative.
 `pipeline_config.json` may carry `revision_mode` (one of `continue`, `init`,
 `transfer`, `resubmit`, `major`, `minor`, `llm`; default `continue`) and
 `journal_feedback` (the decision-letter files; when unset they are taken from
-`human_review_feedback/` first, then a legacy feedback-named file anywhere in
-the corpus). A sibling `llm_review_feedback/` area is read BESIDE them: it is
+`human-review-feedback/` first, then a legacy feedback-named file anywhere in
+the corpus). A sibling `llm-review-feedback/` area is read BESIDE them: it is
 staged under `feedback/llm/` and its pre-filtered findings join the concern
 ledger with their origin recorded (the `feedback/concerns` stages consume both
 streams; only the human/decision-letter stream uses the name heuristic).
 Mode `llm` (option 5) is the one exception: it reads ONLY
-`llm_review_feedback/` (no journal letter, no response letter), and it must be
+`llm-review-feedback/` (no journal letter, no response letter), and it must be
 selected EXPLICITLY -- `journal_mode_of` returns `continue` when no
-`revision_mode` is recorded, and a non-empty `llm_review_feedback/` area does
+`revision_mode` is recorded, and a non-empty `llm-review-feedback/` area does
 not opt the root into the mode by itself (`set-revision-mode llm` records it).
 An explicit recorded mode always wins, and renaming the area to
-`llm_review_feedback.disabled` (or `.off`) is the inert off-switch: the renamed
+`llm-review-feedback.disabled` (or `.off`) is the inert off-switch: the renamed
 tree is never read as feedback or evidence and never becomes submission
 content (`is_disabled_evidence_rel` keeps it out of scans, views and packages).
 `continue` is the historical workflow; `none` was removed, is refused by
@@ -686,7 +686,7 @@ touching this area:
   `.paper_test/test_venue_templates.py`.
 * **The read-only evidence areas are SYMLINKED into sandboxes** (2026-10-01):
   each stage sandbox's
-  `non_revised/raw_data|raw_figs|human_review_feedback|llm_review_feedback`
+  `non-revised/raw_data|raw_figs|human-review-feedback|llm-review-feedback`
   is a RELATIVE symlink to the root's canonical, chmod-protected pristine copy
   (`ensure_pristine_input`), so no sandbox duplicates the evidence. Every walk
   that defines identity/view/input manifests FOLLOWS directory links

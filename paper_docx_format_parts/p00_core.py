@@ -36,8 +36,8 @@ W = "{" + W_NS + "}"
 # formatting/validation target. `setup` renames a source's pre-rename
 # `raw_data/` in the new root, so this set is canonical only.
 RAW_DATA_DIRNAMES = ("raw-data",)
-HUMAN_FEEDBACK_DIR = "human_review_feedback"
-LLM_FEEDBACK_DIR = "llm_review_feedback"
+HUMAN_FEEDBACK_DIR = "human-review-feedback"
+LLM_FEEDBACK_DIR = "llm-review-feedback"
 EVIDENCE_DIRNAMES = RAW_DATA_DIRNAMES + (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR)
 # `<evidence area>.disabled` / `.off` is the documented OFF-SWITCH: the
 # pipeline's `is_disabled_evidence_rel` treats the area as inert (not

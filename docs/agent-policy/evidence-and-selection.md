@@ -134,3 +134,12 @@ report/record). It never edits the source, raw data, a judge view or a recorded
 finding; it never changes the ranking key, a corpus digest, a pin or a past
 round. Every applied override is named in `decision.json` and the decision
 report so the suppression is auditable.
+
+Because it is operator DATA, an edit between invocations is not pristine drift:
+`pristine_integrity` excludes the file (a corrupt manuscript is still refused),
+and the writing commands refresh its recorded digest and name the change. `setup`
+also guarantees the documented source-package areas: an absent `raw-data/`,
+`human-review-feedback/`, `llm-review-feedback/`, `code/` or `figures/` is
+created EMPTY, with an empty `<area>.placeholder.md` beside it; the directories
+and markers propagate with the package but never become submission or judged
+content.

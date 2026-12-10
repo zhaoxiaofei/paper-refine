@@ -12,15 +12,15 @@ plain text under WORK/corpus/, and writes:
 The EVIDENCE areas are NOT part of the submission: `raw-data/` carries data
 tables, figure/table sources and the analysis
 snapshot — and an older corpus may also keep the editors'/reviewers' feedback
-there; `human_review_feedback/` (sibling of raw-data/) carries the real
+there; `human-review-feedback/` (sibling of raw-data/) carries the real
 editors'/reviewers' comments from the previous submission (and any previous
 response-to-reviewers, as context), plus — when present — its child
 `original_submission/` with the manuscript version those reviewers actually
 saw (evidence for resolving a concern, never the current submission); and
-`llm_review_feedback/` carries a machine-generated review whose false-positive
+`llm-review-feedback/` carries a machine-generated review whose false-positive
 findings were filtered out, so its remaining findings have the same standing as
 human concerns. Their files are inventoried with `area: raw-data` /
-`area: human_review_feedback` / `area: llm_review_feedback`, are never marked
+`area: human-review-feedback` / `area: llm-review-feedback`, are never marked
 editable, and their converted text goes to `WORK/evidence/` — never to
 `WORK/corpus/` — so no submission sweep (M1 acronyms, M4 numbers, M9 file roles,
 M18/M19 lengths, …) can read a data table, a reviewer's sentence, an editor's
@@ -51,7 +51,7 @@ stdlib-only by design (docx/xlsx read via zipfile + XML) so it runs in any
 Python 3.8+ environment, including sandboxed Codex sandboxes.
 
 Usage:
-  python convert_corpus.py --submission ./non_revised --work ./guided_review/work
+  python convert_corpus.py --submission ./non-revised --work ./guided_review/work
 """
 import argparse
 import hashlib
@@ -125,8 +125,8 @@ COVER_LETTER_ROLE_RE = re.compile(
 # `raw-data/` is the canonical raw-data area (`setup` renames a source's
 # pre-rename `raw_data/` in the new root; post-setup there is no other spelling).
 RAW_DATA_DIRNAMES = ("raw-data",)
-HUMAN_FEEDBACK_DIR = "human_review_feedback"
-LLM_FEEDBACK_DIR = "llm_review_feedback"
+HUMAN_FEEDBACK_DIR = "human-review-feedback"
+LLM_FEEDBACK_DIR = "llm-review-feedback"
 # The manuscript version the PREVIOUS journal's editors/reviewers actually saw,
 # optionally kept inside the feedback area. It is EVIDENCE (an earlier,
 # reviewer-visible version), never the current submission.
@@ -138,7 +138,7 @@ AUTHORED_REPLY_AREA = "authored_reply"
 EVIDENCE_DIRNAMES = RAW_DATA_DIRNAMES + (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR,
                                          AUTHORED_REPLY_AREA)
 # `<evidence area>.disabled` / `.off` is INERT: not submission content and not
-# readable evidence -- the documented off-switch for `llm_review_feedback/`.
+# readable evidence -- the documented off-switch for `llm-review-feedback/`.
 DISABLED_EVIDENCE_SUFFIXES = ("disabled", "off")
 EVIDENCE_DIRNAME = "evidence"
 FEEDBACK_NAME_RE = re.compile(
@@ -182,8 +182,8 @@ def is_raw_data_rel(rel_path: str) -> bool:
 def evidence_area_of(rel_path: str) -> str:
     """The canonical EVIDENCE area a path belongs to ("" when none).
 
-    `human_review_feedback/` is the real editors'/reviewers' comments and
-    `llm_review_feedback/` the false-positive-filtered LLM review (siblings of
+    `human-review-feedback/` is the real editors'/reviewers' comments and
+    `llm-review-feedback/` the false-positive-filtered LLM review (siblings of
     raw-data/); every area is an input, never submission text.
     """
     parts = rel_path.replace("\\", "/").split("/")
@@ -230,14 +230,14 @@ def is_canonical_evidence_link(path: str, root: str = None) -> bool:
     """True when `path` is a top-level link to THIS root's canonical evidence store.
 
     `ensure_pristine_input` creates a sandbox's evidence areas as RELATIVE
-    symlinks to `<root>/non_revised/<area>`, and the skill's documented
-    SUBMISSION_DIR (`./non_revised`) is exactly that layout. Skipping every
+    symlinks to `<root>/non-revised/<area>`, and the skill's documented
+    SUBMISSION_DIR (`./non-revised`) is exactly that layout. Skipping every
     directory link made the evidence inventory EMPTY there: M30 could not read
     the raw data and the concern ledger lost the editors'/reviewers' feedback
     (F173).
 
     A link is followed only when its resolved target IS
-    `<root>/non_revised/<area>`, is a directory, and stays inside `root`; every
+    `<root>/non-revised/<area>`, is a directory, and stays inside `root`; every
     other link is still skipped (its target may be outside the package).
     """
     if not root:
@@ -250,7 +250,7 @@ def is_canonical_evidence_link(path: str, root: str = None) -> bool:
             return False
         root_real = os.path.realpath(root)
         target = os.path.realpath(path)
-        canonical = os.path.realpath(os.path.join(root_real, "non_revised", name))
+        canonical = os.path.realpath(os.path.join(root_real, "non-revised", name))
     except OSError:
         return False
     if not os.path.isdir(target) or target != canonical:
@@ -259,7 +259,7 @@ def is_canonical_evidence_link(path: str, root: str = None) -> bool:
 
 
 def is_original_submission_rel(rel_path: str) -> bool:
-    """True for a path inside `human_review_feedback/original_submission/`."""
+    """True for a path inside `human-review-feedback/original_submission/`."""
     parts = rel_path.replace("\\", "/").split("/")
     return (len(parts) >= 3 and parts[0] == HUMAN_FEEDBACK_DIR
             and parts[1] == ORIGINAL_SUBMISSION_DIRNAME)
@@ -1467,7 +1467,7 @@ def main():
         entry = convert_one(p, rel)
         area = evidence_area_of(rel)
         if area:
-            # The EVIDENCE areas (raw-data/, human_review_feedback/) are inputs:
+            # The EVIDENCE areas (raw-data/, human-review-feedback/) are inputs:
             # the submission does not include them, so they get no document role
             # (never "main text", "cover letter" or "supplementary"), are never
             # editable, and their converted text must not enter the corpus the

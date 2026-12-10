@@ -90,8 +90,8 @@ def build_root(tmp: Path, rounds: int = 2):
     root = tmp / "root"
     (root / "runs").mkdir(parents=True)
     (root / "reports").mkdir()
-    shutil.copytree(source, root / "non_revised")
-    pristine = root / "non_revised"
+    shutil.copytree(source, root / "non-revised")
+    pristine = root / "non-revised"
     ctx = nb.Ctx(root)
     ctx.cfg = dict(CFG, rounds=rounds)
     ctx.state = {"version": nb.STATE_VERSION, "runs": {}, "rounds": {}, "pinned": [], "log": [],

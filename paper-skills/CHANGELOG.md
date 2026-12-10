@@ -115,12 +115,12 @@ before hashing, including the second argument of `\import`/`\subimport` and
   `prompts/adress_issues.prompt.md` carry the M31–M36 and discovery-round
   changes and stay byte-identical to their sources.
 
-## 0.33 — `llm_review_feedback/`: a pre-filtered LLM review is evidence too (2026-10-07)
+## 0.33 — `llm-review-feedback/`: a pre-filtered LLM review is evidence too (2026-10-07)
 
 - **New evidence area.** A setup `--source` directory may carry an optional
-  `llm_review_feedback/` sibling of `human_review_feedback/` (any file types)
+  `llm-review-feedback/` sibling of `human-review-feedback/` (any file types)
   with a machine-generated review whose false-positive findings were filtered
-  out upstream. The review converter marks it `area: llm_review_feedback`,
+  out upstream. The review converter marks it `area: llm-review-feedback`,
   gives it the "LLM review feedback (evidence; false positives pre-filtered)"
   role, never marks it editable, and writes its text to `WORK/evidence/` only —
   no written-surface sweep, word count or file-role row may read it as
@@ -133,13 +133,13 @@ before hashing, including the second argument of `\import`/`\subimport` and
   row closed `not-applicable`/`disagree` needs the recorded rationale. A
   corpus whose ONLY feedback is the LLM review still runs the feedback stages.
 - **Judges and reuse.** The blind judges see it under
-  `evidence/llm_review_feedback/` and judge how each version ADDRESSES it like
+  `evidence/llm-review-feedback/` and judge how each version ADDRESSES it like
   the human concerns. Human-reviewer findings remain filterable through the
   same recorded-rationale route (`not-applicable`/`disagree`), never silently.
 - **Mode (option 5) and the off-switch.** `--revision-mode llm` consumes the
   area only (no journal letter, no response letter); when no mode is recorded
   and the area is present, the orchestrator auto-selects it and records it.
-  Renaming the area to `llm_review_feedback.disabled` (or `.off`) turns the
+  Renaming the area to `llm-review-feedback.disabled` (or `.off`) turns the
   auto-detection off and makes the tree inert -- never read as feedback or
   evidence, never part of the submission, never shown to a judge; the review
   converter skips it entirely.
@@ -284,13 +284,13 @@ The M20 family now covers them end to end:
 
 ## 0.26 — read-only evidence areas are symlinked into sandboxes, not copied (2026-10-01)
 
-`raw_data/`, `raw_figs/` and `human_review_feedback/` are inputs; every stage
+`raw_data/`, `raw_figs/` and `human-review-feedback/` are inputs; every stage
 sandbox needed its own copy, and each round materializes ~10 sandboxes, so the
 same evidence was duplicated gigabytes at a time. Now:
 
-- each root keeps ONE canonical copy (`<root>/non_revised/<area>`), made
+- each root keeps ONE canonical copy (`<root>/non-revised/<area>`), made
   chmod-protected read-only at `setup` (and re-asserted lazily);
-- a stage sandbox's `non_revised/<area>` is a RELATIVE symlink to it
+- a stage sandbox's `non-revised/<area>` is a RELATIVE symlink to it
   (`ensure_pristine_input`), idempotent and self-healing like `ensure_copy`; a
   write through the link fails at the filesystem level instead of corrupting
   every sandbox's evidence;
@@ -381,7 +381,7 @@ store now carries them explicitly, with two tiers of authority:
   `transfer` mode the target venue's official template REPLACES the previous
   venue's (old class/styles, section names, declarations, reference style and
   figure conventions are findings to remove), and the humans' concerns from
-  `human_review_feedback/` are still answered without a response letter.
+  `human-review-feedback/` are still answered without a response letter.
 
 ## 0.23 — pinned, structure-only venue exemplars and the `add-venue` command (2026-10-01)
 
@@ -615,15 +615,15 @@ but an opponent in every other version's):
   as the reference that proves a dropped claim was real (preservation), while
   the drop itself must be shown from the two packages.
 
-## 0.15 — `human_review_feedback/` is a first-class evidence area, visible to judges (2026-10-01)
+## 0.15 — `human-review-feedback/` is a first-class evidence area, visible to judges (2026-10-01)
 
 Real editors'/reviewers' comments no longer live inside `raw_data/`: the corpus
-carries them in their own top-level `human_review_feedback/` directory, a
+carries them in their own top-level `human-review-feedback/` directory, a
 sibling of `raw_data/`. Both are EVIDENCE areas with the same byte-for-byte,
 never-renamed, never-submission contract, and both are visible to a judge —
 clearly labeled, so the prompt's evidence rules stay enforceable:
 
-- the review converter marks the area `area: human_review_feedback` (role
+- the review converter marks the area `area: human-review-feedback` (role
   "human review feedback (evidence)"; a `response_to_reviewers.*` file there is
   "previous response (evidence context)"), writes its text to `WORK/evidence/`,
   and never sweeps it; the pipeline's written-surface scans skip both evidence
@@ -632,13 +632,13 @@ clearly labeled, so the prompt's evidence rules stay enforceable:
   manuscript document; the skill scripts (`extract_numbers`,
   `extract_citations`, `extract_occurrences`, `enumerate_conventions`,
   `extract_acronyms`, `count_words`) carry the same guard;
-- the four journal modes take their concerns from `human_review_feedback/`
+- the four journal modes take their concerns from `human-review-feedback/`
   first — any file name, including non-English ones — with the legacy
   feedback-named file under `raw_data/` still detected; previous responses are
   CONTEXT (`feedback/previous_responses/`), never concerns and never the
   letter;
 - the JUDGE view keeps both areas under stable `evidence/raw_data/` and
-  `evidence/human_review_feedback/` directories (file names inside remain
+  `evidence/human-review-feedback/` directories (file names inside remain
   anonymized). The judge prompt now says how to use them: `raw_data/` for
   correctness/completeness, the human feedback to score how well each version
   ADDRESSES the raised concerns (a concern the target fails to answer that an

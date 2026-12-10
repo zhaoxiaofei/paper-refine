@@ -276,7 +276,7 @@ def f044_f061_docs():
     truthy("14-character `0x`+12-hex content-hash version token" in skills)
     token = (WS / "paper-skills" / "paper-revise" / "scripts" /
              "revision_token.py").read_text()
-    truthy("human_review_feedback/, llm_review_feedback/" in token)
+    truthy("human-review-feedback/, llm-review-feedback/" in token)
     sh = (WS / "scripts" / "create-test-env.sh").read_text()
     truthy("sed -n '2,32p'" in sh)
 

@@ -241,7 +241,7 @@ def test_text_tracking() -> None:
     # F023: a run sandbox must be a STRICT descendant of runs/.
     root = scratch("fb1837_sb_")
     (root / "runs").mkdir()
-    (root / "non_revised").mkdir()
+    (root / "non-revised").mkdir()
 
     class SbCtx:
         pass
@@ -249,12 +249,12 @@ def test_text_tracking() -> None:
     sctx = SbCtx()
     sctx.root = root
     sctx.runs_dir = root / "runs"
-    sctx.pristine = root / "non_revised"
+    sctx.pristine = root / "non-revised"
     sctx.pins_dir = root / "pinned"
     (root / "pinned").mkdir()
     sctx.state_path = root / "state.json"
     refused = []
-    for value in (".", "runs/../non_revised", "non_revised"):
+    for value in (".", "runs/../non-revised", "non-revised"):
         try:
             pp.Ctx.sandbox_of(sctx, {"id": "r1_x", "sandbox": value})
             refused.append(value)
@@ -353,7 +353,7 @@ def test_visual_and_raw_gates() -> None:
     print("\n== F025/F029/F098/F103/F104 ==")
     # F025: a fabricated EMPTY raw-data/ area is a failure, not a silent rmdir.
     root = scratch("fb1837_raw_")
-    pristine = root / "non_revised"
+    pristine = root / "non-revised"
     pristine.mkdir()
     cand = root / "cand"
     (cand / "raw-data").mkdir(parents=True)

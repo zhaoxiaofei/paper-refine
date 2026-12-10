@@ -8,7 +8,7 @@ runs the real `run_redlines` over it (built-in OOXML backend, no Word needed):
 
   * `a2r vs a2`       -- `from-prerepair`, the bytes the bounded repair edited
   * `a2r vs r2_a1`    -- `from-base`, the round's own base (the round-1 winner)
-  * `a2r vs non_revised` -- `from-original`, the pristine original
+  * `a2r vs non-revised` -- `from-original`, the pristine original
 
 A repaired candidate's `from-prerepair` comparison was silently SKIPPED before
 2026-12-01: the descriptive baseline text was passed in the slot the loop treats
@@ -94,7 +94,7 @@ def test_repaired_candidate_round2_redlines() -> None:
     expected = {
         "from-prerepair": docx_digest(root / "runs/r2_a2_revise/revised/manuscript-a.docx"),
         "from-base": docx_digest(root / "runs/r2_a1/base/manuscript-a.docx"),
-        "from-original": docx_digest(root / "non_revised/manuscript-a.docx"),
+        "from-original": docx_digest(root / "non-revised/manuscript-a.docx"),
     }
     for source, want in expected.items():
         c = comps.get(source) or {}

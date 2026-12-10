@@ -78,17 +78,17 @@ def snap(root: Path) -> dict:
 def build_store(root: Path) -> Path:
     """A tiny root whose two evidence areas are read-only, exactly like setup."""
     (root / "runs").mkdir(parents=True)
-    store = root / "non_revised"
+    store = root / "non-revised"
     (store / "raw-data" / "sub").mkdir(parents=True)
     (store / "raw-data" / "data.tsv").write_text("a\tb\n", encoding="utf-8")
     (store / "raw-data" / "sub" / "more.tsv").write_text("c\td\n", encoding="utf-8")
-    (store / "human_review_feedback" / "original_submission").mkdir(parents=True)
-    (store / "human_review_feedback" / "letter.txt").write_text("review\n", encoding="utf-8")
-    (store / "human_review_feedback" / "original_submission" / "ms.txt").write_text(
+    (store / "human-review-feedback" / "original_submission").mkdir(parents=True)
+    (store / "human-review-feedback" / "letter.txt").write_text("review\n", encoding="utf-8")
+    (store / "human-review-feedback" / "original_submission" / "ms.txt").write_text(
         "manuscript\n", encoding="utf-8")
     (store / "paper.md").write_text("# paper\n", encoding="utf-8")
     pp.make_tree_readonly(store / "raw-data")
-    pp.make_tree_readonly(store / "human_review_feedback")
+    pp.make_tree_readonly(store / "human-review-feedback")
     return store
 
 
@@ -109,14 +109,14 @@ def tamper(area: Path, rel: str, extra_name: str):
 
 def test_link_and_store(root: Path, ctx):
     print("\n== the sandbox links the areas; the store is never copied or touched ==")
-    store = root / "non_revised"
+    store = root / "non-revised"
     before = snap(store)
     sb = root / "runs" / "s1"
-    pp.ensure_pristine_input(ctx, sb / "non_revised")
-    pp.ensure_pristine_input(ctx, sb / "non_revised")          # idempotent re-entry
+    pp.ensure_pristine_input(ctx, sb / "non-revised")
+    pp.ensure_pristine_input(ctx, sb / "non-revised")          # idempotent re-entry
     check("the area is a LINK, not a copy",
-          (sb / "non_revised" / "raw-data").is_symlink()
-          and (sb / "non_revised" / "raw-data").resolve() == (store / "raw-data").resolve())
+          (sb / "non-revised" / "raw-data").is_symlink()
+          and (sb / "non-revised" / "raw-data").resolve() == (store / "raw-data").resolve())
     check("repeated materialization leaves the store identical", snap(store) == before)
 
     # mode helpers and the mtime stamper must not follow the link
@@ -135,7 +135,7 @@ def test_link_and_store(root: Path, ctx):
 
 def test_restore_layers(root: Path, ctx):
     print("\n== the restore layer repairs a READ-ONLY candidate copy, not the store ==")
-    store = root / "non_revised"
+    store = root / "non-revised"
     before = snap(store)
     for area_name, rel, extra, fn_name in (
             (pp.RAW_DATA_DIR, "data.tsv", "agent-added.tsv", "enforce_readonly_raw_data"),
@@ -202,7 +202,7 @@ def test_copy_into_readonly_tree(root: Path):
 def test_restore_into_readonly_area(root: Path, ctx):
     print("\n== the recovery restore works INSIDE a read-only evidence area ==")
     import shutil
-    store = root / "non_revised"
+    store = root / "non-revised"
     before = snap(store)
     cand = scratch("ro_restore_") / "pkg"
     shutil.copytree(store, cand, symlinks=True)
@@ -265,7 +265,7 @@ def test_evidence_copy_over_readonly_build_tree():
 
 def test_staged_evidence_stays_readonly(root: Path, ctx):
     print("\n== a staged original_submission copy is read-only, even on failure ==")
-    store = root / "non_revised"
+    store = root / "non-revised"
     before = snap(store)
     sb = scratch("ro_stage_") / "sb"
     (sb / "feedback").mkdir(parents=True)

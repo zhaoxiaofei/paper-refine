@@ -434,7 +434,7 @@ def test_seed_and_gate():
     ctx.load()
     sb = tmp / "sb"
     sb.mkdir()
-    prov = nb.seed_provenance_pack(ctx, sb, [(root / "non_revised", "", nb.CORPUS_EXCLUDE_TOP)],
+    prov = nb.seed_provenance_pack(ctx, sb, [(root / "non-revised", "", nb.CORPUS_EXCLUDE_TOP)],
                                    {}, sb / "guided_review" / "work",
                                    art=sb / "guided_review" / "artifacts", where="review")
     art = sb / "guided_review" / "artifacts" / "M2_references.md"

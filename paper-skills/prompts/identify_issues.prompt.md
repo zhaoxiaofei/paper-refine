@@ -15,7 +15,7 @@ target journal's own author guide and say which source you used.
 
 ## Paths
 
-- `SUBMISSION_DIR` = `./non_revised` (override: any explicit path or argument from the user)
+- `SUBMISSION_DIR` = `./non-revised` (override: any explicit path or argument from the user)
 - `OUT` = `./guided_review` — create it; ALL outputs land here
 - `WORK` = `./guided_review/work` — corpus, scripts, state
 - `raw-data/` (the raw-data area) — when SUBMISSION_DIR carries it: the **evidence
@@ -32,7 +32,7 @@ say where they went.
 
 **The EVIDENCE areas are not the submission.** A corpus carries `raw-data/` with
 the data tables, figure/table
-sources and the analysis snapshot, and `human_review_feedback/` (its sibling)
+sources and the analysis snapshot, and `human-review-feedback/` (its sibling)
 with the REAL editors'/reviewers' comments from the previous submission (plus
 any previous response as context). Both are the authors' INPUT and the review's
 evidence; neither is submitted to the journal and no file inside either is a
@@ -45,7 +45,7 @@ response document kept *outside* the areas is skipped by name for the same
 reason. Reviewer/editor feedback is *external* prose — read it as evidence of
 what the review requires, never attribute its sentences to the authors, and
 never treat it as a written surface to align. `raw-data/` stays available for
-fact-checking and as the producer tier of M30; `human_review_feedback/` is what
+fact-checking and as the producer tier of M30; `human-review-feedback/` is what
 the journal modes' concern reconciliation and response letter are built from.
 
 ## Mission
@@ -71,8 +71,8 @@ A plain "review my manuscript" prompt reliably misses low-salience mechanical is
    M1(a) "used before it is defined" includes the acronym-first compound: a sentence that prints the short form first and the expansion after it (`MALBAC-sequenced (multiple annealing …)`) has used the token before defining it. When the sentence itself prints the expansion, the token IS an abbreviation being defined, so "it is a tool/proper name" is not a disposition.
 6. **Sweep pattern for every mechanical check:** ENUMERATE (script preferred; scripts live in `WORK/`) → ARTIFACT (`OUT/artifacts/<ID>.md` for the M1/M2/M4–M17 tables; term/value occurrence enumerations are written to `WORK/occurrences_<slug>.md`; for M8 those are the RAW enumerations, and the required consolidated M8 artifact is `OUT/artifacts/M8_terms.md` (entity | variant forms | counts | locations | consistent?) — pass `--out OUT/artifacts` if you prefer the raw files alongside the others; every instance gets a row, including rows later judged OK; the artifact spans the whole submission corpus, not one file) → AUDIT (each row gets: a finding ID, `OK`, or `unable — <reason>`) → REPORT (findings derived only from artifact rows, never from general impression).
 7. **A sweep with zero findings is INVALID unless its artifact exists and every row is disposed.**
-8. **The evidence areas (`raw-data/`, `human_review_feedback/`, `llm_review_feedback/`) are EVIDENCE, not submission content.** Their text never feeds a written-surface sweep (M1–M29), a word count (M18/M19), a file-hygiene row (M9) or a finding's evidence quote; the same holds for a feedback/response document kept elsewhere in the corpus, by name. M30 alone reads `raw-data/`, as the producer side of a written claim; the human feedback (and, when supplied, the pre-filtered LLM review) drives the concern reconciliation. Editors'/reviewers'/LLM-review feedback is external prose and is never attributed to the authors.
-   The child `human_review_feedback/original_submission/`, when present, is the manuscript version the previous journal's reviewers actually saw — evidence for resolving what a concern refers to and whether the current submission already answers it, never a submission document, a sweep surface, a quotation source or a candidate version.
+8. **The evidence areas (`raw-data/`, `human-review-feedback/`, `llm-review-feedback/`) are EVIDENCE, not submission content.** Their text never feeds a written-surface sweep (M1–M29), a word count (M18/M19), a file-hygiene row (M9) or a finding's evidence quote; the same holds for a feedback/response document kept elsewhere in the corpus, by name. M30 alone reads `raw-data/`, as the producer side of a written claim; the human feedback (and, when supplied, the pre-filtered LLM review) drives the concern reconciliation. Editors'/reviewers'/LLM-review feedback is external prose and is never attributed to the authors.
+   The child `human-review-feedback/original_submission/`, when present, is the manuscript version the previous journal's reviewers actually saw — evidence for resolving what a concern refers to and whether the current submission already answers it, never a submission document, a sweep surface, a quotation source or a candidate version.
 
 ## Bundled scripts (use them — they exist so enumeration is deterministic)
 
@@ -169,9 +169,9 @@ says the corpus, it means the SUBMISSION corpus (the converted text under
 `WORK/corpus/`: manuscript, cover letter, title page, supplementary documents,
 figure/table sources of the submission itself). A corpus carries `raw-data/`
 (the raw-data area) with data tables, figure sources and the analysis
-snapshot, and `human_review_feedback/` with the REAL editors'/reviewers'
+snapshot, and `human-review-feedback/` with the REAL editors'/reviewers'
 comments from the previous submission (and any previous response as context),
-and — when the operator supplies one — `llm_review_feedback/` with a
+and — when the operator supplies one — `llm-review-feedback/` with a
 machine-generated review whose false-positive findings were already filtered
 out, so every remaining finding is a real concern with the same standing as a
 human reviewer's point. Those are the EVIDENCE areas: they are not submitted,
@@ -2023,7 +2023,7 @@ sweeps that improve the next checklist run. Run it only AFTER the standard
 Phase 2 sweeps.
 
 **Inputs:**
-- `SUBMISSION_DIR` = the reviewed directory (default `./non_revised`)
+- `SUBMISSION_DIR` = the reviewed directory (default `./non-revised`)
 - `PRIOR` = `./guided_review/findings.json` (canonical prior findings; also `./guided_review/findings.md`)
 - `WORK` = `./guided_review/work` — converted corpus from the prior run. REUSE a converted file only when you have established it is FRESH for the current `SUBMISSION_DIR`: its source exists, and the source's size/mtime (or hash, when the converter recorded one) matches what the converted text was made from. A file that is missing, changed, or cannot be shown fresh is reconverted before any finding is judged; when freshness cannot be established for the corpus, reconvert all of it. Applying prior findings and prior extracted text to changed source bytes is a stale-evidence error, not a shortcut.
 - `OUT2` = `./guided_review/round2` (create it; ALL outputs here)

@@ -16,7 +16,7 @@ document identity). Payload = every file except:
     was compared against (`original`, a version id such as a1/w2/a3, or a
     published round winner such as winner1);
   * (for the naming evidence only) any name inside a READ-ONLY evidence area --
-    raw-data/, human_review_feedback/, llm_review_feedback/: those areas keep
+    raw-data/, human-review-feedback/, llm-review-feedback/: those areas keep
     the ORIGINAL file names, so a token in one of them belongs to the run
     that produced the source corpus, never to this package (keep in step with
     paper_pipeline.revision_token_for_dir, whose `hex_tokens`/`tokens_seen`
@@ -135,7 +135,7 @@ AUX_NAME_RE = re.compile(r"\.(?:tracking|logging)-(?:original|winner[0-9]+|[awi]
 # Keep in step with paper_pipeline.EVIDENCE_DIRNAMES: the READ-ONLY input areas
 # whose file names are never this package's naming evidence.
 # `setup` renames a source's pre-rename `raw_data/` in the new root.
-EVIDENCE_DIRS = {"raw-data", "human_review_feedback", "llm_review_feedback"}
+EVIDENCE_DIRS = {"raw-data", "human-review-feedback", "llm-review-feedback"}
 
 # "-a" / "_v2" / "_V2" / "-0x<12 hex>" at the very end of a stem (the version
 # slot). The legacy single-letter alternative is LOWERCASE only: the legacy
@@ -207,7 +207,7 @@ def tree_files(root: Path, gaps: list = None, owner_root: Path = None) -> list:
 
     Keep in step with paper_pipeline._iter_tree_files(follow_dir_links=True): a
     sandbox package carries its READ-ONLY evidence areas (raw-data/,
-    human_review_feedback/, llm_review_feedback/) as symlinks to the root's canonical copy (see
+    human-review-feedback/, llm-review-feedback/) as symlinks to the root's canonical copy (see
     ensure_pristine_input), and the payload must see the same files whether the
     area is linked or copied. An ancestor-inode set keeps a link cycle finite.
 
@@ -235,7 +235,7 @@ def tree_files(root: Path, gaps: list = None, owner_root: Path = None) -> list:
         """A TOP-LEVEL link shaped like the canonical evidence area.
 
         The pipeline follows only the corpus-level
-        `<root>/<raw-data|human_review_feedback|llm_review_feedback>` link
+        `<root>/<raw-data|human-review-feedback|llm-review-feedback>` link
         `ensure_pristine_input` creates; a nested or non-evidence link is not
         package content. Following every directory link here made the two
         tokens disagree on a package with a nested `sub -> /outside` link.
@@ -243,7 +243,7 @@ def tree_files(root: Path, gaps: list = None, owner_root: Path = None) -> list:
         Without an owning run root there is nothing to prove containment
         against, so only the SAME target-shape proof the pipeline walker uses
         without an owner root is applied: the link must name an evidence area
-        and resolve to a directory named `<area>` whose parent is `non_revised`.
+        and resolve to a directory named `<area>` whose parent is `non-revised`.
         Any other target is REFUSED (F91); a package that really carries the
         canonical relative link in a scratch root therefore hashes like the
         pipeline twin (RT6).
@@ -256,9 +256,9 @@ def tree_files(root: Path, gaps: list = None, owner_root: Path = None) -> list:
             return False
         if owner_root is None:
             return (target.is_dir() and target.name == p.name
-                    and target.parent.name == "non_revised")
+                    and target.parent.name == "non-revised")
         try:
-            canonical = (owner_root / "non_revised" / p.name).resolve(strict=True)
+            canonical = (owner_root / "non-revised" / p.name).resolve(strict=True)
         except (OSError, RuntimeError):
             return False
         if not target.is_dir() or target != canonical:

@@ -110,7 +110,7 @@ def test_publication_is_the_pin() -> None:
 # ---------------------------------------------------------------------------
 def _migration(files):
     base = scratch("fix1202_mig_")
-    pristine = base / "non_revised"
+    pristine = base / "non-revised"
     (pristine / "raw_data").mkdir(parents=True)
     (pristine / "raw_data" / "fig.png").write_bytes(b"x")
     for rel, data in files.items():
@@ -177,7 +177,7 @@ def test_raw_data_migration() -> None:
           "\nC raw-data/fig.png" in text and "supp/raw_data/fig.png" in text, text)
 
     base = scratch("fix1202_f45_")
-    pristine = base / "non_revised"
+    pristine = base / "non-revised"
     (pristine / "raw_data").mkdir(parents=True)
     (pristine / "raw_data" / "fig.png").write_bytes(b"x")
     (pristine / "raw-data").write_text("ordinary submission file\n", encoding="utf-8")
@@ -196,7 +196,7 @@ def test_raw_data_migration() -> None:
 
     # F10 (2026-12-03) supersedes R03: the rename is SETUP-ONLY. A later
     # run/retry/decide must REFUSE a root that still carries
-    # non_revised/raw_data/ instead of repeating the migration on the pristine
+    # non-revised/raw_data/ instead of repeating the migration on the pristine
     # copy (which used to rewrite/chmod 0444 evidence and refresh the digest).
     for cmd_file, verb in (("p09_setup.py", "run"),
                            ("p12_conflicts_decide.py", "decide"),
@@ -208,7 +208,7 @@ def test_raw_data_migration() -> None:
     (root / "pipeline_config.json").write_text(
         json.dumps({"rounds": 1, "judges": [1], "source": "/tmp/src",
                     "venue": "generic"}), encoding="utf-8")
-    old = root / "non_revised" / "raw_data"
+    old = root / "non-revised" / "raw_data"
     old.mkdir(parents=True)
     (old / "fig.png").write_bytes(b"x")
     ctx = pp.Ctx(root)
@@ -217,9 +217,9 @@ def test_raw_data_migration() -> None:
         refused = False
     except SystemExit as exc:
         refused = exc.code == 1
-    check("F10 loading a root with non_revised/raw_data/ refuses and leaves it untouched",
+    check("F10 loading a root with non-revised/raw_data/ refuses and leaves it untouched",
           refused and old.is_dir() and (old / "fig.png").is_file()
-          and not (root / "non_revised" / "raw-data").exists())
+          and not (root / "non-revised" / "raw-data").exists())
     check("F10 the canonical predicates keep no raw_data read fallback",
           pp.is_evidence_rel("raw_data/x") is False
           and pp.is_raw_data_rel("raw_data/x") is False)
@@ -291,7 +291,7 @@ def test_skill_evidence_predicates() -> None:
           evidence_names.is_evidence("/abs/pkg/raw-data/x.tsv", _never, _never) is True)
     check("R01 a documented SUBMISSION_DIR-prefixed path is still evidence",
           evidence_names.is_evidence("base/raw-data/x.tsv", _never, _never) is True
-          and evidence_names.is_evidence("non_revised/raw-data/x.tsv", _never, _never) is True)
+          and evidence_names.is_evidence("non-revised/raw-data/x.tsv", _never, _never) is True)
     check("R01 count_words keeps the evidence guard for those forms",
           count_words.is_evidence_path("/abs/pkg/raw-data/x.tsv") is True
           and count_words.is_evidence_path("base/raw-data/x.tsv") is True

@@ -149,10 +149,10 @@ def test_f06_f44() -> None:
         check(f"F06 {fname} still keeps immune_response.md as prose",
               mod.is_non_manuscript("immune_response.md") is False)
         check(f"F44 {fname} treats <area>.disabled/ as inert evidence",
-              mod.is_non_manuscript("llm_review_feedback.disabled/notes.md") is True
+              mod.is_non_manuscript("llm-review-feedback.disabled/notes.md") is True
               and mod.is_non_manuscript("raw-data.off/x.txt") is True)
     check("F44 the pipeline agrees on the disabled area",
-          pp.is_non_manuscript_rel("llm_review_feedback.disabled/notes.md") is True)
+          pp.is_non_manuscript_rel("llm-review-feedback.disabled/notes.md") is True)
     check("F06 convert_corpus keeps a bare editor.md out of the feedback role",
           cv.is_feedback_rel("editor.md") is False
           and cv.is_feedback_rel("editor_comments.md") is True)
@@ -207,7 +207,7 @@ def test_f08_f20_f42_f46() -> None:
     # is is_canonical_evidence_link, which copy_into/ensure_pristine_input use
     # because they DO receive the owning root: an outside tree with the same
     # shape must fail it.
-    shaped = tmp / "outside_store" / "non_revised" / "raw-data"
+    shaped = tmp / "outside_store" / "non-revised" / "raw-data"
     shaped.mkdir(parents=True)
     (shaped / "secret.txt").write_text("SECRET", encoding="utf-8")
     shaped_pkg = tmp / "pkg_shaped"
@@ -226,27 +226,27 @@ def test_f08_f20_f42_f46() -> None:
 
     # ...while the REAL layout (package under the run root that owns the
     # canonical store) is still followed: <runroot>/<sandbox>/raw-data ->
-    # <runroot>/non_revised/raw-data.
+    # <runroot>/non-revised/raw-data.
     real_root = tmp / "real_runroot"
-    (real_root / "non_revised" / "raw-data").mkdir(parents=True)
-    (real_root / "non_revised" / "raw-data" / "real.txt").write_text("R", encoding="utf-8")
+    (real_root / "non-revised" / "raw-data").mkdir(parents=True)
+    (real_root / "non-revised" / "raw-data" / "real.txt").write_text("R", encoding="utf-8")
     real_pkg = real_root / "sandbox" / "revised"
     real_pkg.mkdir(parents=True)
-    os.symlink(real_root / "non_revised" / "raw-data", real_pkg / "raw-data")
+    os.symlink(real_root / "non-revised" / "raw-data", real_pkg / "raw-data")
     seen = [p.relative_to(real_pkg).as_posix()
             for p in pp._iter_tree_files(real_pkg, follow_dir_links=True)]
-    check("F08 the owning root's canonical <root>/non_revised/<area> link is followed",
+    check("F08 the owning root's canonical <root>/non-revised/<area> link is followed",
           seen == ["raw-data/real.txt"], seen)
 
     runroot = tmp / "runroot"
-    (runroot / "non_revised" / "raw-data").mkdir(parents=True)
-    (runroot / "non_revised" / "raw-data" / "d.txt").write_text("D", encoding="utf-8")
+    (runroot / "non-revised" / "raw-data").mkdir(parents=True)
+    (runroot / "non-revised" / "raw-data" / "d.txt").write_text("D", encoding="utf-8")
     sb = tmp / "sb"
-    (sb / "non_revised").mkdir(parents=True)
-    os.symlink(runroot / "non_revised" / "raw-data", sb / "non_revised" / "raw-data")
-    seen = [p.relative_to(sb / "non_revised").as_posix()
-            for p in pp._iter_tree_files(sb / "non_revised", follow_dir_links=True)]
-    check("F08 a link to the canonical-shaped <root>/non_revised/<area> store is followed",
+    (sb / "non-revised").mkdir(parents=True)
+    os.symlink(runroot / "non-revised" / "raw-data", sb / "non-revised" / "raw-data")
+    seen = [p.relative_to(sb / "non-revised").as_posix()
+            for p in pp._iter_tree_files(sb / "non-revised", follow_dir_links=True)]
+    check("F08 a link to the canonical-shaped <root>/non-revised/<area> store is followed",
           seen == ["raw-data/d.txt"], seen)
 
     docs = tmp / "docs"
@@ -535,7 +535,7 @@ def test_f29_f33_f37_f38() -> None:
           pp._revision_plan_rows(future))
 
     check("F33 <area>.disabled is inert for the formatter too",
-          pf.is_evidence_part("llm_review_feedback.disabled") is True
+          pf.is_evidence_part("llm-review-feedback.disabled") is True
           and pf.is_evidence_part("raw-data.off") is True
           and pf.is_evidence_part("raw-data") is True
           and pf.is_evidence_part("main text") is False)

@@ -54,7 +54,7 @@ def load_state(root: Path, state: dict) -> None:
     root.mkdir(parents=True, exist_ok=True)
     (root / "state.json").write_text(json.dumps(state), encoding="utf-8")
     (root / "pipeline_config.json").write_text("{}", encoding="utf-8")
-    (root / "non_revised").mkdir(parents=True, exist_ok=True)
+    (root / "non-revised").mkdir(parents=True, exist_ok=True)
 
 
 def load_quiet(root: Path):
@@ -85,7 +85,7 @@ class FakeCtx:
 
     def __init__(self, root: Path):
         self.root = Path(root)
-        self.pristine = self.root / "non_revised"
+        self.pristine = self.root / "non-revised"
         self.state = {}
         self.source_manifest = {}
 

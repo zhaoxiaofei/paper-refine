@@ -21,7 +21,7 @@ NEEDED (do not hurry up, think deeply about each instruction, infer the rest fro
 validate the inferred instructions, and follow both non-inferred and validated instructions
 CAREFULLY), using two skills in sequence: $paper-review (Phase 1 – identify issues) and $paper-revise
 (Phase 2 – automatically apply fixes after the identification, without asking for any approval or
-confirmation). The documents to process are inside the "non_revised" directory.
+confirmation). The documents to process are inside the "non-revised" directory.
 
 IMPORTANT — The checklists below are NON-EXHAUSTIVE summaries of what the two skills cover. Each
 skill implements a complete, far more detailed workflow than any summary can convey. Before
@@ -34,7 +34,7 @@ procedure governs. Do not treat the following lists as the whole job — they ar
 coverage you must guarantee on top of the full workflow.
 """
 
-ATTACHED_PHASE1 = """## Phase 1 — $paper-review (identification only; never modify any file in "non_revised/")
+ATTACHED_PHASE1 = """## Phase 1 — $paper-review (identification only; never modify any file in "non-revised/")
 
 Run the complete review workflow as specified by the skill: Phase 0 setup (corpus conversion and
 inventory via convert_corpus.py), the EXHAUSTIVE MANDATORY mechanical sweeps M1–M36, the judgment
@@ -120,7 +120,7 @@ final reports). Run the skill's acceptance checks before declaring completion.
 
 Explicit requirements that override skill defaults where they conflict:
 
-1. Originals are read-only. Never edit anything in "non_revised/" directly; verify byte-identity
+1. Originals are read-only. Never edit anything in "non-revised/" directly; verify byte-identity
    of the originals after all edits.
    2. Working copies: for every editable document that needs revision (doc/docx/tex/bib; never
       pdf/png), create a copy inside a new folder named revised/ (create it if missing). Naming
@@ -174,7 +174,7 @@ both unavailable.
 Final deliverables of Phase 2: the revised/ package (CHANGELOG.md, MANUAL_STEPS.md,
 REVISION_REPORT.md and any other artifacts the skill specifies), the code/ directory and rerun
 instructions if applicable, and a summary of what was fixed, what was left for manual action, and
-why. Files that remain unchanged should be copied from "non_revised/" to "revised/".
+why. Files that remain unchanged should be copied from "non-revised/" to "revised/".
 """
 
 # The rewrite/integrate builders must NOT receive ATTACHED_PHASE1/ATTACHED_PHASE2
@@ -221,7 +221,7 @@ the M18 caption suggestion governs figure legends, and the cover letter keeps it
 Never make length-driven cuts outside those M18/M19 rules.
 
 Never invent content, citations, numbers, or accession IDs (unresolvable items become
-"manual verification required"). `base/` and `non_revised/` are READ-ONLY and hash-verified; never
+"manual verification required"). `base/` and `non-revised/` are READ-ONLY and hash-verified; never
 edit them. Report unfixable issues — for any problem that cannot be resolved due to technical
 limitations (e.g., unreadable Zotero live fields, ambiguous numbers visible only inside figures) or
 that requires subjective scientific judgment, never guess: report it clearly and give me precise,
@@ -750,7 +750,7 @@ Layout (paths relative to the sandbox root):
   base/         — the round's base revision A1_@@ROUND@@. READ-ONLY: the orchestrator hashes it
                   before you start and re-hashes it when you finish; ANY modification fails this
                   run. This directory is your SUBMISSION_DIR.
-  non_revised/  — the pristine original submission. READ-ONLY, hash-verified the same way. It is
+  non-revised/  — the pristine original submission. READ-ONLY, hash-verified the same way. It is
                   present only as the regression reference: do NOT review it, do NOT edit it, and do
                   not copy its content into guided_review/.
                   PIPELINE BOOKKEEPING: if base/ contains the pipeline's own report files
@@ -760,10 +760,10 @@ Layout (paths relative to the sandbox root):
                   rest of the corpus.
                   base/ may also carry the READ-ONLY EVIDENCE areas: raw-data/ (data tables,
                   figure/table sources, the analysis snapshot) and
-                  human_review_feedback/ (the REAL editors'/reviewers' comments, plus any previous
+                  human-review-feedback/ (the REAL editors'/reviewers' comments, plus any previous
                   response as context; its child original_submission/, when present, is the
                   manuscript version those reviewers ACTUALLY SAW -- evidence for concern
-                  reconciliation only), plus llm_review_feedback/ when the corpus carries a
+                  reconciliation only), plus llm-review-feedback/ when the corpus carries a
                   machine-generated review whose false positives were filtered out upstream
                   (every remaining finding is a real concern with the same standing). None is
                   part of the submission and no file in any of them is a submission document --
@@ -779,14 +779,14 @@ Layout (paths relative to the sandbox root):
                   discovery round under guided_review/round2/ (findings_extra.md, findings_extra.json,
                   new_sweeps.md). Do NOT write anything of yours outside guided_review/.
 
-Path mapping for the skill (its defaults assume ./non_revised as input):
+Path mapping for the skill (its defaults assume ./non-revised as input):
   SUBMISSION_DIR = ./base        OUT = ./guided_review        WORK = ./guided_review/work
 
 === PHASE 1 ONLY — SEPARATE-SESSION HANDOFF (this overrides the master prompt) ===
 
 PHASE 1 ONLY. A separate session will consume your findings and run Phase 2. Do NOT begin revision.
 Do NOT ask for confirmation. Do NOT produce any revised/ directory and do not edit any file under
-base/ or non_revised/.
+base/ or non-revised/.
 
 The master prompt appended at the end of this file says "automatically begin the revision (do not
 stop for my confirmation)". That instruction governs a BUNDLED single-session run. Here the handoff
@@ -984,7 +984,7 @@ confirmation)" -- does NOT apply to this session. This is PHASE 1 ONLY: produce 
 under guided_review/ and then write _pipeline_done.json with stage="guided_review" as the very
 last step. The
 orchestrator chains Phase 2 itself, in a separate sandbox, as soon as that marker is detected. Do
-not create revised/, do not edit base/ or non_revised/, and do not ask the user anything.
+not create revised/, do not edit base/ or non-revised/, and do not ask the user anything.
 """
 
 
@@ -1581,7 +1581,7 @@ Layout (paths relative to the sandbox root):
   base/         — the round's base revision A1_@@ROUND@@. READ-ONLY (hash-verified after your run).
                   THIS is your BASE for editing, and it is also the directory recorded as
                   submission_dir inside the findings file.
-  non_revised/  — the pristine original submission. READ-ONLY (hash-verified). It is the ORIGINAL
+  non-revised/  — the pristine original submission. READ-ONLY (hash-verified). It is the ORIGINAL
                   regression reference: nothing in revised/ may be worse than this, ever. Do not
                   edit it and do not copy it over revised/ wholesale.
   guided_review/       — a READ-ONLY copy of the Phase 1 sandbox's guided_review/ directory, containing the frozen
@@ -1605,7 +1605,7 @@ Layout (paths relative to the sandbox root):
 Path mapping for the skills:
   FINDINGS_JSON = ./guided_review/findings.json      FINDINGS_MD = ./guided_review/findings.md
   EXTRA_JSON    = ./guided_review/round2/findings_extra.json (merge it if present)
-  BASE / ORIGINALS = ./base (edit a copy of this) and ./non_revised (READ-ONLY original)
+  BASE / ORIGINALS = ./base (edit a copy of this) and ./non-revised (READ-ONLY original)
   REVISED = ./revised      WORK = ./revised/work      CODE = ./code
 
 === PHASE 2 ONLY — CONSUME THE FROZEN FINDINGS (this overrides the master prompt) ===
@@ -1616,8 +1616,8 @@ review; do NOT modify anything under guided_review/; start at R0 and proceed thr
 may record an absolute submission_dir from the Phase 1 sandbox -- that path does not exist here;
 ignore it and use ./base.
 
-The master prompt appended at the end says the originals live in "non_revised/" and that you should
-review-and-revise in one session. Both points are overridden here: BASE = base/ (not non_revised/),
+The master prompt appended at the end says the originals live in "non-revised/" and that you should
+review-and-revise in one session. Both points are overridden here: BASE = base/ (not non-revised/),
 the review already happened in a different session, and the pristine original is present only as the
 regression reference. The user is never prompted: this session was started automatically because
 Phase 1's marker exists.
@@ -1714,14 +1714,14 @@ Explicit requirements that override skill defaults where they conflict:
      placement; NEVER reflow or "improve" untouched text. Files that need no change are copied from
      base/ into revised/ unchanged.
      OVERRIDE, stated explicitly because the master excerpt reads differently for a bundled run:
-     the master Phase-2 excerpt's "files that remain unchanged should be copied from 'non_revised/'
+     the master Phase-2 excerpt's "files that remain unchanged should be copied from 'non-revised/'
      to 'revised/'" was written for a single-session run whose base IS the pristine original. Here
      your base is base/, and in round 2 and later base/ is the previous round's champion, so it is
-     NOT the same content as non_revised/. Copy every unchanged file from base/ (never from
-     non_revised/): copying the pristine file would silently REVERT every fix an earlier round made
-     in it, which is the one thing this round must not do. non_revised/ is present only as the
+     NOT the same content as non-revised/. Copy every unchanged file from base/ (never from
+     non-revised/): copying the pristine file would silently REVERT every fix an earlier round made
+     in it, which is the one thing this round must not do. non-revised/ is present only as the
      read-only regression reference you compare against, never as a source of files for revised/.
-  3. Nothing may worsen relative to the pristine original in non_revised/: do not delete claims,
+  3. Nothing may worsen relative to the pristine original in non-revised/: do not delete claims,
      soften limitations, or break cross-references/numbering. Confirm this in the final report.
   4. Never invent content, citations, data, results, or accession numbers. Missing mandatory items
      are scaffolded only with clearly marked "[AUTHOR TO COMPLETE: ...]" placeholders, every one
@@ -1863,10 +1863,10 @@ REVISE_TAIL = """
 
 This is PHASE 2 ONLY and it is a separate session from the review: act on the frozen
 guided_review/findings.json you were given, never re-run the review, never modify guided_review/, keep base/ and
-non_revised/ read-only, put every deliverable inside revised/ (plus code/ when in scope), and write
+non-revised/ read-only, put every deliverable inside revised/ (plus code/ when in scope), and write
 _pipeline_done.json with stage="revise" as the very last step. The master excerpt's instruction to
-treat "non_revised/" as the directory to revise is overridden: your BASE is base/, and every file
-that needs no change is copied into revised/ from base/ (never from non_revised/, which is only the
+treat "non-revised/" as the directory to revise is overridden: your BASE is base/, and every file
+that needs no change is copied into revised/ from base/ (never from non-revised/, which is only the
 read-only regression reference -- copying it would silently revert an earlier round's fixes). A
 missing mandatory item is scaffolded ONLY with the literal "[AUTHOR TO COMPLETE: ...]" marker and
 listed for the author: that marker is a hand-off item, never content to invent and never something
@@ -1887,7 +1887,7 @@ their references and bundled scripts). Keep your working directory at the sandbo
 
 Layout (paths relative to the sandbox root):
   base/         — the round's base revision A1_@@ROUND@@. READ-ONLY (hash-verified after your run).
-  non_revised/  — the pristine original submission. READ-ONLY (hash-verified). Regression reference.
+  non-revised/  — the pristine original submission. READ-ONLY (hash-verified). Regression reference.
   guided_review/       — the FROZEN review of this round: findings.json/findings.md (the authoritative
                   finding list, ids F-*/X-*), artifacts/ (the seeded, disposed sweep tables) and
                   work/ (the code-side scans the reviewer was given). READ-ONLY, byte-verified: you
@@ -2049,7 +2049,7 @@ treated as unfinished).
 @@DERIVED_OUTPUTS_RULE@@@@VALIDATION_RULE@@@@VISUAL_INSPECTION_RULE@@@@DOCX_CLI_RULE@@@@ZOTERO_CLI_RULE@@
 * You never edit the corpus, the review, or a candidate package; you only read them and write your
   records in `audit/` (the completion marker goes in the sandbox ROOT, not in `audit/`). The
-  orchestrator verifies base/, non_revised/ and guided_review/ are byte-identical after you.
+  orchestrator verifies base/, non-revised/ and guided_review/ are byte-identical after you.
 * This audit adds no findings. A defect you notice outside the frozen list is an OBSERVATION in
   `audit/UNRESOLVED.md` (location + re-runnable evidence), never an `AU-` row; the next review
   re-derives it and files the underlying defect as a finding on the shared scale. An observation
@@ -2078,7 +2078,7 @@ AUDIT_TAIL = """
 You are the auditor, not the reviewer and not the reviser: dispose every frozen finding (confirm or
 drop-with-evidence), record any defect you notice outside the frozen list as an OBSERVATION in
 `audit/UNRESOLVED.md` (never as an `AU-` finding: `audit.json`'s `adds` stays `[]`), keep base/,
-non_revised/ and guided_review/ byte-identical, write every record
+non-revised/ and guided_review/ byte-identical, write every record
 inside `audit/`, and finish with `_pipeline_done.json` (stage="audit") IN THE SANDBOX ROOT --
 next to PROMPT.md, NOT inside `audit/` -- carrying
 `{"stage": "audit", "status": "complete", "error": null,
@@ -2110,7 +2110,7 @@ Layout (paths relative to the sandbox root):
                   candidate and every reviewed-and-revised candidate). EVERY donor must be read and
                   considered: this stage exists to incorporate the strengths of ALL the other
                   versions, not to compare two packages.
-  non_revised/  — the pristine original submission. READ-ONLY (hash-verified). The regression
+  non-revised/  — the pristine original submission. READ-ONLY (hash-verified). The regression
                   reference: nothing in integrated/ may be worse than this.
   integrated/   — YOU create this; YOUR INTEGRATED PACKAGE goes here.
   code/         — revised analysis code + rerun instructions, if the imported fixes require them.
@@ -2248,8 +2248,8 @@ downstream judges and the human gate receive only the package.
   * Do NOT run a pre-port review phase. The only review-shaped step here is the POST-port V3 rescan
     in section 2 below; the master Phase-1 excerpt's "run the complete review workflow including the
     discovery round D0-D5 and then present the findings list" is NEUTRALISED for this sandbox.
-  * The master excerpt's "the documents to process are inside the non_revised directory" is
-    NEUTRALISED: your base is self/, the donors are others/<id>/, non_revised/ is only the
+  * The master excerpt's "the documents to process are inside the non-revised directory" is
+    NEUTRALISED: your base is self/, the donors are others/<id>/, non-revised/ is only the
     regression reference, and the result goes to integrated/.
   * Pipeline bookkeeping files inside the packages -- CHANGELOG.md, MANUAL_STEPS.md,
     REVISION_REPORT.md, revision_report.json, DIFF_LEDGER.md -- are NOT submission content. Never
@@ -2274,7 +2274,7 @@ downstream judges and the human gate receive only the package.
      M1-M17 + J1-J4 sweeps of $paper-review; this stage's M18-M24, the rewrite-parity
      M25-M29 and the M30-M36 blocks cover the
      rest; the revision skill's V3 covers a wider set than this stage does), checksum
-     verification that self/, every others/<id>/ and non_revised/ are untouched, and the final
+     verification that self/, every others/<id>/ and non-revised/ are untouched, and the final
      reports.
      NOTE: this sandbox intentionally has no guided_review/ directory, so the revision skill's V3 pointer to
      "./guided_review/round2/new_sweeps.md" is vacuous here. Rescan with the standard frozen set
@@ -2283,7 +2283,7 @@ downstream judges and the human gate receive only the package.
      `frozen_discovery/` is present, the rescan ALSO
      re-locates every X-* finding in integrated/ and records, per id, whether the defect is
      present, resolved or not applicable -- the reconciliation your ledger must carry.
-  3. Confirm explicitly that nothing in integrated/ is worse than non_revised/ (no deleted claims,
+  3. Confirm explicitly that nothing in integrated/ is worse than non-revised/ (no deleted claims,
      softened limitations, or broken cross-references), and that EVERY donor directory was opened
      and read (list them in the ledger). A fact is corrected, never removed: when an X-* or donor
      finding calls a factual sentence orphaned, unused, redundant or structurally unwanted,
@@ -2336,7 +2336,7 @@ package is a donor that must be read and considered, only fixes that are demonst
 independently re-verified under Rule 1B are imported, shared defects are left untouched, every
 (a)/(b) port and every skipped difference is
 recorded in integrated/DIFF_LEDGER.md (with the donor it came from), every file you do not port is
-copied into integrated/ from self/ unchanged (never from a donor, never from non_revised/), the
+copied into integrated/ from self/ unchanged (never from a donor, never from non-revised/), the
 result is re-validated (P1 propagation + V1-V5), and _pipeline_done.json with stage="integrate" is
 written as the very last step. Hand-off markers ("[AUTHOR TO COMPLETE: ...]") are manual items for
 the author: preserve the base's markers, never invent the missing content, and never treat a marker
@@ -2369,7 +2369,7 @@ Layout (paths relative to the sandbox root):
                   round 2+: the previous round's champion). READ-ONLY: the orchestrator hashes it
                   before you start and re-hashes it when you finish; ANY modification fails this
                   run. This is the manuscript you REWRITE.
-  non_revised/  — the pristine original submission. READ-ONLY, hash-verified the same way. It is
+  non-revised/  — the pristine original submission. READ-ONLY, hash-verified the same way. It is
                   the regression reference: nothing in rewritten/ may be worse than this, ever.
   rewritten/    — YOU create this; THE OUTPUT DIRECTORY. Your complete rewritten candidate goes
                   here (documents at its top level, process scratch under rewritten/work/).
@@ -2867,9 +2867,9 @@ in target/ and in every field/ opponent, and nothing in a path reveals how a
 package was produced, how many processing steps it went through, or how heavily it was edited. Consequences to respect:
   * ONE EXCEPTION, clearly labeled: the EVIDENCE areas keep a stable directory name --
     `evidence/raw-data/…` (the data/figures/tables/analysis the claims were built from) and
-    `evidence/human_review_feedback/…` (the REAL editors'/reviewers' comments on the previous
+    `evidence/human-review-feedback/…` (the REAL editors'/reviewers' comments on the previous
     submission, plus any previous response-to-reviewers), and, when the corpus carries it,
-    `evidence/llm_review_feedback/…` (a machine-generated review of the previous submission
+    `evidence/llm-review-feedback/…` (a machine-generated review of the previous submission
     whose false positives were filtered out upstream). File names inside them are anonymized
     like everything else. The labels are identical in every view (the areas are inputs, restored
     byte-for-byte), so they cannot tell you which package is which -- but they tell you what the
@@ -2903,19 +2903,19 @@ THE EVIDENCE AREAS — USE THEM, AND DO NOT MISTAKE THEM FOR THE SUBMISSION:
     prove that a dropped claim/panel/value the opponent had was real and supported, but only the
     two packages can show that it was dropped -- never report an evidence-area difference as a
     version difference (the areas are byte-identical in every view by contract).
-  * `evidence/human_review_feedback/` is what the real editors and reviewers said about the
+  * `evidence/human-review-feedback/` is what the real editors and reviewers said about the
     previous submission. Use it to judge how well each version ADDRESSES those concerns: when the
     target answers a raised concern and the opponent does not (or answers it worse or not at
     all), that is a `completeness` row for the target -- and a `correctness` row when a version's
     text CLAIMS to answer a concern it does not answer. A version may also answer a concern in a
     way the reviewer would reject; judge that on the merits, citing the concern id and the
     manuscript's own handling of it.
-  * `evidence/llm_review_feedback/` (when the corpus carries it) is a machine-generated review of
+  * `evidence/llm-review-feedback/` (when the corpus carries it) is a machine-generated review of
     the previous submission whose FALSE POSITIVES WERE ALREADY FILTERED OUT upstream: every
     remaining item is a real, addressable finding with the same standing as the human concerns.
     Judge a version's ADDRESSING of it exactly like the human feedback above; never dismiss a
     finding merely because a model wrote it, and never mistake it for the authors' text.
-  * When `evidence/human_review_feedback/` carries an `original_submission/` child, that is the
+  * When `evidence/human-review-feedback/` carries an `original_submission/` child, that is the
     manuscript version the reviewers actually saw (their comments were written against it). It
     is EVIDENCE like the letter -- not a candidate and not the submission: never score a version
     by how it differs from that earlier manuscript, never quote it as the authors' current text,
@@ -4276,7 +4276,7 @@ Layout (paths relative to the sandbox root):
                            supplementary, front matter) AND the evidence areas the corpus carries
                            — `raw-data/` (data tables, figure/table sources, analysis snapshot)
                            and `code/` when present. READ-ONLY (hash-verified after your run).
-  non_revised/           — the pristine original. READ-ONLY. Do not review or touch it.
+  non-revised/           — the pristine original. READ-ONLY. Do not review or touch it.
   cold_start_review/          — YOUR OUTPUT DIRECTORY. All deliverables go here.
   cold_start_review/CLAIM_SURFACES.md — seeded CANDIDATE list (claim-bearing sentences the
                            orchestrator's paragraph model found). A starting point, NOT the scope.

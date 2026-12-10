@@ -186,25 +186,25 @@ def test_f020_audit_drop_needs_evidence() -> None:
 def test_f028_unreadable_feedback_file() -> None:
     print("\n== F028: an unreadable feedback file is a failure ==")
     tmp = scratch("f028_")
-    area = tmp / "human_review_feedback"
+    area = tmp / "human-review-feedback"
     area.mkdir()
     write(area / "readable.txt", "hello")
     bad = write(area / "unreadable.txt", "secret")
     os.chmod(bad, 0o000)
     try:
         try:
-            entries = pp.feedback_area_entries(tmp, "human_review_feedback", failures=[])
+            entries = pp.feedback_area_entries(tmp, "human-review-feedback", failures=[])
         except TypeError:
-            entries = pp.feedback_area_entries(tmp, "human_review_feedback")
+            entries = pp.feedback_area_entries(tmp, "human-review-feedback")
         failures: list = []
         try:
-            pp.feedback_area_entries(tmp, "human_review_feedback", failures=failures)
+            pp.feedback_area_entries(tmp, "human-review-feedback", failures=failures)
         except TypeError:
             failures = []
         check("F028 the unreadable file is not silently absent",
               any("unreadable.txt" in f for f in failures), failures)
         check("F028 the readable sibling is still hashed",
-              "human_review_feedback/readable.txt" in entries, list(entries))
+              "human-review-feedback/readable.txt" in entries, list(entries))
     finally:
         os.chmod(bad, 0o600)
 
@@ -324,12 +324,12 @@ def test_f048_absent_pristine_feedback_area() -> None:
     pristine = tmp / "pristine"
     pristine.mkdir()
     cand = tmp / "cand"
-    write(cand / "human_review_feedback" / "fabricated.md", "made up")
+    write(cand / "human-review-feedback" / "fabricated.md", "made up")
     ctx = FakeCtx(pristine=pristine)
     warns: list = []
     res = pp.enforce_readonly_feedback_area(ctx, cand, warns)
     check("F048 the fabricated feedback area is dropped",
-          not (cand / "human_review_feedback" / "fabricated.md").exists(),
+          not (cand / "human-review-feedback" / "fabricated.md").exists(),
           res)
     check("F048 the drop is recorded as a failure",
           bool(res.get("dropped")) and bool(res.get("failures")), res)

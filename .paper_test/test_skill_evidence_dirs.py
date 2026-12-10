@@ -2,13 +2,13 @@
 """The skill scripts' EVIDENCE-area sets are the pipeline's set.
 
 `paper_pipeline.EVIDENCE_DIRNAMES` names the READ-ONLY input areas
-(`raw-data/`, legacy `raw-data/`, `human_review_feedback/` and, since the LLM
-review mode, `llm_review_feedback/`). The bundled skill scripts carry their own
+(`raw-data/`, legacy `raw-data/`, `human-review-feedback/` and, since the LLM
+review mode, `llm-review-feedback/`). The bundled skill scripts carry their own
 copies of that set, and several of them say so in a comment ("keep in step with
 paper_pipeline.EVIDENCE_DIRNAMES") -- but the copies were not extended when
-`llm_review_feedback/` was added, with real consequences:
+`llm-review-feedback/` was added, with real consequences:
 
-  * `revision_token.py` treated a revision token inside `llm_review_feedback/` as
+  * `revision_token.py` treated a revision token inside `llm-review-feedback/` as
     the package's OWN naming evidence, so the paper-revise skill raised its
     "the package was edited after its token was applied" alarm on a package the
     pipeline's own `revision_token_for_dir()` reads as consistent;
@@ -88,8 +88,8 @@ def skill_set(script: Path) -> set:
 def test_sets_agree():
     print("== the skill scripts name exactly the pipeline's evidence areas ==")
     want = set(nb.EVIDENCE_DIRNAMES)
-    check("the pipeline carries llm_review_feedback as an evidence area",
-          "llm_review_feedback" in want, str(sorted(want)))
+    check("the pipeline carries llm-review-feedback as an evidence area",
+          "llm-review-feedback" in want, str(sorted(want)))
     for pkg, name in SKILL_SCRIPTS:
         script = WS / "paper-skills" / pkg / "scripts" / name
         got = skill_set(script)
@@ -105,19 +105,19 @@ def test_sets_agree():
 
 def test_token_and_count_agree():
     print()
-    print("== an llm_review_feedback/ name is evidence in both implementations ==")
+    print("== an llm-review-feedback/ name is evidence in both implementations ==")
     tmp = scratch("paper_evdirs_pkg_")
     pkg = tmp / "pkg"
-    (pkg / "llm_review_feedback").mkdir(parents=True)
+    (pkg / "llm-review-feedback").mkdir(parents=True)
     (pkg / "ms-a.md").write_text("manuscript body text\n", encoding="utf-8")
-    (pkg / "llm_review_feedback" / "review-0x4f3a9c1dead.txt").write_text(
+    (pkg / "llm-review-feedback" / "review-0x4f3a9c1dead.txt").write_text(
         "the LLM review: figure 2's legend is wrong\n", encoding="utf-8")
     script = subprocess.run([sys.executable, str(TOKEN_SCRIPT), str(pkg), "--json"],
                             capture_output=True, text=True)
     check("revision_token.py --json succeeds", script.returncode == 0, script.stderr[-200:])
     info = json.loads(script.stdout)
     pipe = nb.revision_token_for_dir(pkg)
-    check("a revision token inside llm_review_feedback/ is NOT naming evidence",
+    check("a revision token inside llm-review-feedback/ is NOT naming evidence",
           info["hex_tokens"] == [] and info["tokens_seen"] == ["a"],
           json.dumps({"hex": info["hex_tokens"], "seen": info["tokens_seen"]}))
     check("the tool and the pipeline derive the same token and naming evidence",
@@ -125,9 +125,9 @@ def test_token_and_count_agree():
           and info["tokens_seen"] == pipe["tokens_seen"],
           json.dumps({"tool": info, "pipeline": pipe})[:300])
     counted = subprocess.run([sys.executable, str(COUNT_SCRIPT),
-                              str(pkg / "llm_review_feedback" / "review-0x4f3a9c1dead.txt")],
+                              str(pkg / "llm-review-feedback" / "review-0x4f3a9c1dead.txt")],
                              capture_output=True, text=True)
-    check("count_words.py refuses an llm_review_feedback/ file as evidence",
+    check("count_words.py refuses an llm-review-feedback/ file as evidence",
           counted.returncode == 1 and "evidence" in counted.stderr.lower(),
           (counted.stdout + counted.stderr)[-200:])
     print()

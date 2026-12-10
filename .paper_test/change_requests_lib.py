@@ -225,8 +225,8 @@ def build_round1_root(tmp: Path, judges=1, pristine: Path = None):
     if pristine is None:
         write(tmp / "source" / "manuscript-b.md", "identical base text\n")
         pristine = tmp / "source"
-    shutil.copytree(pristine, root / "non_revised")
-    pristine = root / "non_revised"
+    shutil.copytree(pristine, root / "non-revised")
+    pristine = root / "non-revised"
     ctx = nb.Ctx(root)
     ctx.cfg = {"rounds": 1, "judges": judges, "rewrites": [1], "revises": [1]}
     ctx.state = {"version": nb.STATE_VERSION, "runs": {}, "rounds": {}, "pinned": [],

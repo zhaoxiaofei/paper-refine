@@ -76,7 +76,7 @@ def _write_input_digest(root: Path) -> str:
     anchor_real = anchor.resolve() if anchor is not None else root_real
     if root.is_symlink():
         # A top-level input alias is legal only in the one canonical evidence
-        # shape the pipeline creates (`<root>/non_revised/<area>`). Without
+        # shape the pipeline creates (`<root>/non-revised/<area>`). Without
         # this proof, resolving the link first would make every outside alias
         # look contained in itself.
         allowed = (is_canonical_evidence_link(root, anchor) if anchor is not None
@@ -98,7 +98,7 @@ def _write_input_digest(root: Path) -> str:
             # the evidence area is not materialized.
             if path != root:
                 # A nested alias may point at this sandbox's own tree or at the
-                # run root's read-only stores (`<root>/non_revised/<area>`); it
+                # run root's read-only stores (`<root>/non-revised/<area>`); it
                 # may not escape the run root.
                 try:
                     target.relative_to(anchor_real)

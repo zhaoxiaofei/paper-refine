@@ -433,10 +433,10 @@ def test_f086_placeholder_symlink():
     base = scratch("g5_f086_")
     pkg = base / "pkg"
     pkg.mkdir()
-    (base / "non_revised" / "raw-data").mkdir(parents=True)
-    (base / "non_revised" / "raw-data" / "donorA_hap.txt").write_text("AAAA", "utf-8")
-    (base / "non_revised" / "raw-data" / "donorB_phased.txt").write_text("AAAA", "utf-8")
-    (pkg / "raw-data").symlink_to(base / "non_revised" / "raw-data")
+    (base / "non-revised" / "raw-data").mkdir(parents=True)
+    (base / "non-revised" / "raw-data" / "donorA_hap.txt").write_text("AAAA", "utf-8")
+    (base / "non-revised" / "raw-data" / "donorB_phased.txt").write_text("AAAA", "utf-8")
+    (pkg / "raw-data").symlink_to(base / "non-revised" / "raw-data")
     (pkg / "README.md").write_text(
         "Placeholder files: `raw-data/donorA_hap.txt`\n", "utf-8")
     decl = pp.declared_placeholder_paths(pkg)

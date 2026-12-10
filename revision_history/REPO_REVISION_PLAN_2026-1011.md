@@ -508,7 +508,7 @@ generator to state exact-vs-normal and re-derive, rather than asserting impossib
 3. **Next** (structural): M41–M46 sweeps + profile `structure` block; PKG-2 evidence roles;
    revise-skill E13/E14; prompts re-sync.
 4. **Then**: feed the three external reviews (plus BUILD/EXPERT) into the next run as
-   `human_review_feedback/` (or pre-filtered `llm_review_feedback/`) so every claim gets a ledger
+   `human-review-feedback/` (or pre-filtered `llm-review-feedback/`) so every claim gets a ledger
    row with the false positives above disposed in R1 — the pipeline already supports exactly this
    mechanism, and it is the cheapest way to make the next run demonstrably close every one of
    these items or record a concrete reason.

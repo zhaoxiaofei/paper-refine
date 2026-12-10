@@ -465,16 +465,16 @@ def test_f150_reference_correction_needs_identity():
 def test_f173_converter_follows_canonical_evidence_link():
     tmp = scratch("f173_")
     root = tmp / "root"
-    (root / "non_revised" / "raw-data").mkdir(parents=True)
+    (root / "non-revised" / "raw-data").mkdir(parents=True)
     (root / "state.json").write_text("{}", encoding="utf-8")
-    (root / "non_revised" / "raw-data" / "data.csv").write_text(
+    (root / "non-revised" / "raw-data" / "data.csv").write_text(
         "id,year\n1,2020\n", encoding="utf-8")
-    (root / "non_revised" / "manuscript.md").write_text("# M\n\nText.\n",
+    (root / "non-revised" / "manuscript.md").write_text("# M\n\nText.\n",
                                                        encoding="utf-8")
     sandbox = root / "runs" / "r1_guided_review"
     sandbox.mkdir(parents=True)
     (sandbox / "manuscript.md").write_text("# M\n\nText.\n", encoding="utf-8")
-    os.symlink("../../non_revised/raw-data", sandbox / "raw-data")
+    os.symlink("../../non-revised/raw-data", sandbox / "raw-data")
     work = tmp / "work"
     r = subprocess.run([sys.executable, str(CONVERTER),
                         "--submission", str(sandbox), "--work", str(work)],

@@ -16,9 +16,9 @@ profile. Running it needs Python 3.9+ and no third-party packages.
 **At a glance**
 
 * **You give it** a pristine submission directory — the manuscript files, plus
-  (optionally) a `raw-data/` evidence area, a `human_review_feedback/` area
+  (optionally) a `raw-data/` evidence area, a `human-review-feedback/` area
   when you are revising against a real editor/reviewer decision, and/or an
-  `llm_review_feedback/` area with a false-positive-filtered LLM review.
+  `llm-review-feedback/` area with a false-positive-filtered LLM review.
 * **It runs** one or more rounds of candidate versions — full rewrites, a
   reviewed-and-revised version, and integrations that merge the pool — judges
   the candidates blindly against each other, and pins the round's champion by
@@ -89,14 +89,14 @@ shortest path:
 git submodule update --init --recursive
 
 # 1. create a pipeline root from the pristine submission directory
-python paper_pipeline.py setup --source /path/to/non_revised --root ./paper_rounds
+python paper_pipeline.py setup --source /path/to/non-revised --root ./paper_rounds
 #    another venue/journal:
-python paper_pipeline.py setup --source /path/to/non_revised --root ./paper_rounds \
+python paper_pipeline.py setup --source /path/to/non-revised --root ./paper_rounds \
         --venue generic --journal "Journal Name"
 #    revise against a REAL editor/reviewer decision (the feedback lives in the
-#    source's human_review_feedback/ and/or llm_review_feedback/ directory;
+#    source's human-review-feedback/ and/or llm-review-feedback/ directory;
 #    pick one of the four modes):
-python paper_pipeline.py setup --source /path/to/non_revised --root ./paper_rounds \
+python paper_pipeline.py setup --source /path/to/non-revised --root ./paper_rounds \
         --revision-mode transfer --journal "Frontiers in Immunology"
 #    diagnostics: the default --fail-tier CRITICAL is always-continue and the
 #    recovery report is <root>/RECOVERY.md; this lower threshold stops on an
@@ -105,7 +105,7 @@ python paper_pipeline.py setup --source /path/to/non_revised --root ./paper_roun
 python paper_pipeline.py run --root ./paper_rounds --fail-tier warning
 #    ... or start a NEW submission: conform to the venue's template (or its
 #    guidelines -> academic convention) before round 1, with no feedback:
-python paper_pipeline.py setup --source /path/to/non_revised --root ./paper_rounds \
+python paper_pipeline.py setup --source /path/to/non-revised --root ./paper_rounds \
         --revision-mode init --journal "Journal Name"
 
 # 2. run all rounds and decide (or run + decide as separate steps)
@@ -486,11 +486,11 @@ report-writing failures have their own recovery and follow the same failure poli
   a big root you trust (or to get past a chain you intend to repair), not for a
   decision you mean to sign as verified.
 * The pipeline never edits the operator's `--source`; every copy it makes
-  (`non_revised/`, `base/`, pins, winners) is digest-verified, and the
+  (`non-revised/`, `base/`, pins, winners) is digest-verified, and the
   corpus's read-only `raw-data/` directory (see "The input and evidence areas") is
   restored from that pristine copy whenever a stage touches it.
 * That read-only contract is taken literally: `raw-data/`,
-  `human_review_feedback/` and `llm_review_feedback/` (and everything inside them) may be
+  `human-review-feedback/` and `llm-review-feedback/` (and everything inside them) may be
   `chmod -R a-w`, so the pipeline never needs write permission there — `setup`,
   publication of `final-clean-version_<root name>/`, pruning, retries and the
   restore-from-pristine step all work on a read-only tree, and the modes the
@@ -534,8 +534,8 @@ required. Starting a new submission, `init` conforms it to the venue's rules bef
 inside the venue's own Word template when one ships, else to its author guidelines and then
 to established academic convention (`--no-template-stage` opts out). Revising against a real
 journal decision, put the decision letter and the reviewer reports in the corpus's
-`human_review_feedback/` directory (plus any previous response to reviewers, as context)
-and, when you have one, a false-positive-filtered review in `llm_review_feedback/` beside
+`human-review-feedback/` directory (plus any previous response to reviewers, as context)
+and, when you have one, a false-positive-filtered review in `llm-review-feedback/` beside
 it, then choose one of the four journal modes below. A machine-generated review on its own
 drives `llm` (option 5).
 
@@ -554,14 +554,14 @@ stage. In the four journal modes the feedback file(s) are named with
 `raw-data/iScience_feedback_from_reviewers_and_editors.txt`.
 
 **`llm` (option 5)** revises against the false-positive-filtered
-`llm_review_feedback/` area ONLY (no journal decision letter, no response
+`llm-review-feedback/` area ONLY (no journal decision letter, no response
 letter). It is selected only by an explicit `--revision-mode llm` (or
-`set-revision-mode llm`). A non-empty `llm_review_feedback/` in `--source` does
+`set-revision-mode llm`). A non-empty `llm-review-feedback/` in `--source` does
 not change the otherwise-unconfigured `continue` workflow; `setup` prints a
 note naming the explicit mode when the area is present. Renaming the directory
-to `llm_review_feedback.disabled` (or `.off`) keeps it INERT (never read as
+to `llm-review-feedback.disabled` (or `.off`) keeps it INERT (never read as
 feedback or evidence, never part of the submission, never shown to a judge).
-If `human_review_feedback/` is present too, mode `llm` reads ONLY the LLM
+If `human-review-feedback/` is present too, mode `llm` reads ONLY the LLM
 stream; pass an explicit journal mode (transfer/resubmit/major/minor) when the
 human letter should drive the revision.
 
@@ -573,7 +573,7 @@ human letter should drive the revision.
 | option 2 | `resubmit` | new submission to the **same journal** | **required** | allowed | the round's full review + the concerns |
 | option 3 | `major` | complete a **major revision** at the same journal | **required** | forbidden | **concern-scoped only** — no general review and no judge panel; the scoped revision audit/bounded repair, the concern audit/repair and the response audit/repair are enabled by default |
 | option 4 | `minor` | as 3, for a **minor revision** | **required** | forbidden | concern-scoped only (same audit/repair chain as 3) |
-| option 5 | `llm` | revise against the pre-filtered `llm_review_feedback/` area only (explicit selection only; an unconfigured root remains on `continue`) | **not written** | allowed | the round's full review + the LLM review's concerns |
+| option 5 | `llm` | revise against the pre-filtered `llm-review-feedback/` area only (explicit selection only; an unconfigured root remains on `continue`) | **not written** | allowed | the round's full review + the LLM review's concerns |
 
 **The pre-filtered `llm` area supplements the normal full review; it never replaces it.** Options 3–4 are concern-scoped major/minor modes: their edits are confined to the admitted HUMAN concerns, and their base is the previously reviewed submission — the round itself stages no general review and no judge panel. By default it stages the concern audit → concern repair pair, the scoped revision audit → bounded repair pair, and the response audit → response repair pair: each enabled chain checks its own deliverable and handles repairable findings under Rule 1C. Where a mode replaces the general review, every class the external pre-filter dropped and every class the concern ledger does not cover is recorded as a named gap, never treated as clean.
 
@@ -592,14 +592,14 @@ How each mode runs:
   quote — checked against the text rendering of the feedback — plus `action`
   and `disposition`). The feedback is EXTERNAL prose: it never becomes a
   finding quote about the authors, and it never enters the submission package.
-  The primary source is the corpus's `human_review_feedback/` area (any file
+  The primary source is the corpus's `human-review-feedback/` area (any file
   name, including non-English ones; a `response_to_reviewers` file there is
   previous-response CONTEXT, not a concern); an older shape — a
   feedback-named file under `raw-data/` — is still detected. A child
   `original_submission/` is never discovered as a letter: it is staged
   READ-ONLY and separately under `feedback/original_submission/`, and every
   journal stage may read it only as the reviewer-visible earlier manuscript.
-  A sibling `llm_review_feedback/` area is read too in the modes that admit
+  A sibling `llm-review-feedback/` area is read too in the modes that admit
   it (`transfer`, `resubmit`, `llm`), when present: its remaining findings
   were already filtered for false positives, so they are enumerated with the
   same standing as the human points (staged under `feedback/llm/`, origin kept
@@ -628,7 +628,7 @@ How each mode runs:
   `decide` reports the scoped revision instead.
 * **Option 5 (`llm`)** runs like options 1–2 (the normal round with the concern
   ledger reconciled by the review, rewrites allowed) with two differences: only
-  `llm_review_feedback/` feeds the ledger (a human letter in the same corpus is
+  `llm-review-feedback/` feeds the ledger (a human letter in the same corpus is
   ignored as a concern source, though it stays evidence for the judges), and no
   response letter or `journal_submission/` package is produced — there is no
   journal to submit to. The mode is selected only with `--revision-mode llm`
@@ -678,7 +678,7 @@ python paper_pipeline.py setup --source ./submission --root ./rounds \
     --journal-feedback-from iScience
 
 # option 3: major revision at the same journal (feedback auto-detected in
-# human_review_feedback/; only human feedback supplies concerns for major revisions)
+# human-review-feedback/; only human feedback supplies concerns for major revisions)
 python paper_pipeline.py setup --source ./submission --root ./rounds \
     --journal iScience --revision-mode major --journal-feedback-from iScience
 python paper_pipeline.py run --root ./rounds
@@ -823,8 +823,8 @@ machine-readable exception (verbatim paragraphs + reason) in a fenced `json` blo
 source paragraph the target venue's own structure has no place for -- `drop`; a content-bearing
 (≥ 5-word) output paragraph absent from the source must be declared as an `addition`. The
 document set the parity is measured over is the submission's own DOCX files: the corpus's
-evidence areas (`human_review_feedback/`, including the previous journal's
-`original_submission/`, `llm_review_feedback/` and `raw-data/`) are inputs whose file set a new journal's package need
+evidence areas (`human-review-feedback/`, including the previous journal's
+`original_submission/`, `llm-review-feedback/` and `raw-data/`) are inputs whose file set a new journal's package need
 not match, so they are never required to be re-housed. The former 95 % coverage floor, the 5-word
 source cutoff and the joined-text fallback are gone, because this package becomes the pipeline's
 `original`. None of the template's own guide sentences may survive (the template was *filled*,
@@ -853,7 +853,7 @@ the session, falling back to the journal's own author guidelines and then to aca
 mode without the stage skips it). The passing
 package becomes **round 1's working original** — the `a1` base the rewrites start from, the
 field's `original` view and every `vs_original` comparison read it — while the true pristine
-manuscript stays the root's read-only evidence (`non_revised/`). `--no-template-stage` opts out
+manuscript stays the root's read-only evidence (`non-revised/`). `--no-template-stage` opts out
 (the historical behaviour). A corpus without any `.docx` still runs the guideline/convention
 fallback, so non-Word sources are conformed in their own format; the stage is skipped only by
 `--no-template-stage` (or when the mode does not stage it).
@@ -1192,22 +1192,35 @@ Each pipeline root contains a pristine copy of its source. A corpus can contain 
 
 | area | what it is | rule |
 |---|---|---|
-| `non_revised/` (in the root) | the pristine copy of `--source` | read-only after setup. Integrity verification on `run`/`decide` observes the `--skip-hash` setting (the operator's `--source` is never touched at all) |
+| `non-revised/` (in the root) | the pristine copy of `--source` | read-only after setup. Integrity verification on `run`/`decide` observes the `--skip-hash` setting (the operator's `--source` is never touched at all) |
 | `raw-data/` (inside each corpus) | the raw data — figure and table sources, data tables, the analysis snapshot the author's own scripts regenerate; an older corpus may also keep feedback here | read-only: a package CARRIES it, and the pipeline puts the untouched original's copy back after every package-producing stage; NOT submission content |
-| `human_review_feedback/` (inside each corpus) | the REAL editors'/reviewers' comments from the previous submission (decision letters, referee reports), plus any previous response-to-reviewers as context; its child `original_submission/`, when present, is the manuscript version those reviewers actually saw | read-only and NOT submission content like raw-data; the journal modes build the concern ledger and the response letter from it, and a judge may read it (under `evidence/human_review_feedback/` in its view) to score how well a version ADDRESSES the human-raised concerns; `original_submission/` is evidence for resolving a concern and checking whether the current `base/` already answers it — never the submission, a sweep surface or a source of text |
-| `llm_review_feedback/` (inside each corpus, optional) | a machine-generated review of the previous submission whose false positives were filtered out upstream (any file types); every remaining finding is a real concern with the same standing as a human reviewer's point **only in the modes that admit the LLM stream** (`transfer`, `resubmit`, `llm`) | read-only and NOT submission content like the other evidence areas; those modes stage it under `feedback/llm/` and enumerate its findings into the concern ledger (origin kept in `source`/`author`; a row closed `not-applicable`/`disagree` needs the recorded rationale), and a judge may read it under `evidence/llm_review_feedback/` in its view to score how well a version ADDRESSES those findings. **Major/minor do not stage it** — a concern-scoped revision admits human reviewer demands only |
+| `human-review-feedback/` (inside each corpus) | the REAL editors'/reviewers' comments from the previous submission (decision letters, referee reports), plus any previous response-to-reviewers as context; its child `original_submission/`, when present, is the manuscript version those reviewers actually saw | read-only and NOT submission content like raw-data; the journal modes build the concern ledger and the response letter from it, and a judge may read it (under `evidence/human-review-feedback/` in its view) to score how well a version ADDRESSES the human-raised concerns; `original_submission/` is evidence for resolving a concern and checking whether the current `base/` already answers it — never the submission, a sweep surface or a source of text |
+| `llm-review-feedback/` (inside each corpus, optional) | a machine-generated review of the previous submission whose false positives were filtered out upstream (any file types); every remaining finding is a real concern with the same standing as a human reviewer's point **only in the modes that admit the LLM stream** (`transfer`, `resubmit`, `llm`) | read-only and NOT submission content like the other evidence areas; those modes stage it under `feedback/llm/` and enumerate its findings into the concern ledger (origin kept in `source`/`author`; a row closed `not-applicable`/`disagree` needs the recorded rationale), and a judge may read it under `evidence/llm-review-feedback/` in its view to score how well a version ADDRESSES those findings. **Major/minor do not stage it** — a concern-scoped revision admits human reviewer demands only |
 
-The names are CANONICAL and strict: the pipeline has one name per input area,
-and the removed legacy spellings (`non-revised/`, `raw_figs/`) are neither
-resolved nor migrated. `setup` refuses a `--source` that carries them, and
-every command refuses a root that does; rename the directory once, deliberately,
-and re-run. Nothing moves a directory behind the operator's back.
+The names are CANONICAL and strict: one hyphenated name per input area —
+`non-revised/`, `raw-data/`, `human-review-feedback/`, `llm-review-feedback/`.
+Those are the only names the pipeline creates. The pre-2026-12-10 underscore
+spellings (`human_review_feedback/`, `llm_review_feedback/`, and `raw_data/` for
+the raw-data area) are migrated by `setup` in the new root, and every rename is
+printed; `raw_data/` references are repointed at the same time. A source
+carrying BOTH spellings of one area is refused — the root must hold exactly one
+area per name. After setup, every command, check, prompt and skill uses the
+hyphenated names only; there is no read fallback for the two feedback areas.
 
-The raw-data area's pre-rename spelling is the documented exception: `setup`
-migrates a source's `raw_data/` to `raw-data/` in the new root and repoints its
-textual references. A source carrying BOTH spellings is refused — the root must
-hold exactly one raw-data area. After setup, every command, check, prompt and
-skill uses `raw-data/` only; there is no read fallback.
+The root's own pristine directory is the one read-side exception: a root created
+before the rename still carries `non_revised/`, which `status`, `trend` and
+`agents` read without renaming anything (a writing command may migrate it). A
+tree that still carries `raw_figs/`, or an un-migrated `human_review_feedback/`
+/ `llm_review_feedback/`, is otherwise refused by every command.
+
+`setup` also guarantees the source-package layout: an absent area among those
+three evidence areas plus `code/` and `figures/` is created EMPTY, with an empty
+`<area>.placeholder.md` beside it at the pristine top level
+(`raw-data.placeholder.md`, `human-review-feedback.placeholder.md`, ...). Both
+are ordinary pristine content — recorded by the setup-time manifest and copied
+into every sandbox's `non-revised/` — but the marker is bookkeeping: it never
+enters a version corpus, a judge view or the submission, and it is never scanned
+as manuscript prose.
 
 The evidence-area rule is enforced, not merely requested:
 
@@ -1221,7 +1234,7 @@ The evidence-area rule is enforced, not merely requested:
   in a `READ-ONLY raw data:` / `READ-ONLY human review feedback:` /
   `READ-ONLY LLM review feedback:` warning and
   counted in the run record (`runs.<id>.raw_data`, and the
-  `human_review_feedback` / `llm_review_feedback` blocks beside it);
+  `human-review-feedback` / `llm-review-feedback` blocks beside it);
 * a pinned champion or published winner that carries edits from before the rule
   existed is REPORTED (never rewritten) when `run`/`decide` start; the next
   stage materializes the original's copy, so the deviation cannot reach a new
@@ -1608,28 +1621,30 @@ manuscript files:
 
 * **`PAPER-REFINE-GUIDELINE.md`** — an optional manual-override file at the
   TOP LEVEL of the source package (the parent of `raw-data/`, which `setup`
-  materializes as `non_revised/`). It holds one directive per line:
+  materializes as `non-revised/`). It holds one directive per line:
   `ignore: <target>` removes a target from the gated findings and
   `tolerate: <target>` keeps it reported but advisory, where a target is a
   finding id (`F-002`), a check/rule code (`FMT-ST1`, `PKG-18`, `M32`) or a
   class (`conflict-of-interest`, `anonymity`, `word-count`, `formatting`,
   `statistics`). When the source carries none, `setup` creates a commented
-  template in `non_revised/` (the pipeline never renames or edits a source
+  template in `non-revised/` (the pipeline never renames or edits a source
   file). Setup records the file's digest, directives and any refused line in
   `pipeline_config.json`; `decide` applies them to residuals/readiness/gate
   blockers and records every applied override in `decision.json` and the
   decision report. It is DATA: it never changes the ranking key, a pin, a digest
   or a read-only input, and an unknown directive is a recorded problem rather
-  than a silent no-op.
+  than a silent no-op. Editing it between invocations is therefore normal: it is
+  excluded from `pristine_integrity` (an edit is not corrupt manuscript), and
+  `run`/`decide`/`retry` refresh its recorded digest and print the change.
 * **`raw-data/`** — factual evidence (measurements, tables, figures' source
   data, protocols, notes). The stages READ it to check facts; it is never
   treated as the manuscript, a cover letter or supplementary information. It is
   stripped from the derived `journal_submission/`, but the published package
   `final-clean-version_<root name>/` is the judged corpus and DOES carry it.
-* **`human_review_feedback/`** — the REAL editors'/reviewers' comments (the
+* **`human-review-feedback/`** — the REAL editors'/reviewers' comments (the
   decision letter, the reviewer reports, a previous response to reviewers). The
   four journal-feedback revision modes read it, and the blind judges may read the
-  evidence areas (`evidence/raw-data/…`, `evidence/human_review_feedback/…`)
+  evidence areas (`evidence/raw-data/…`, `evidence/human-review-feedback/…`)
   because correctness and "were the humans' concerns addressed" cannot be
   judged without them. It is never copied into the submission package either.
   When it carries a child `original_submission/`, that child is the manuscript
@@ -1639,7 +1654,7 @@ manuscript files:
   already answers it (a concern that no longer exists is `already-addressed` or
   `not-applicable`, never a `to-fix` row whose location exists only there), and
   it is never swept, counted or quoted as the authors' current prose.
-* **`llm_review_feedback/`** — an optional machine-generated review of the
+* **`llm-review-feedback/`** — an optional machine-generated review of the
   previous submission whose false-positive findings were filtered out upstream
   (any file types). The modes that admit the LLM stream (`transfer`, `resubmit`,
   `llm`) stage it beside the human feedback (`feedback/llm/…`) and enumerate
@@ -1647,7 +1662,7 @@ manuscript files:
   reviewer's point; a major/minor revision stages neither it nor a row derived
   from it (only human reviewer demands may become concerns/findings). The blind
   judges read it
-  under `evidence/llm_review_feedback/…` and judge how a version addresses it.
+  under `evidence/llm-review-feedback/…` and judge how a version addresses it.
   A finding is never dismissed merely because a model wrote it, and a row the
   authors still believe is wrong is closed `not-applicable`/`disagree` with a
   recorded rationale — never silently dropped. It is read-only evidence, never
@@ -1886,7 +1901,7 @@ the published files, including the pin-fallback path. Compression must remove
 redundancy only; scientific content is never deleted to meet a count.
 
 To avoid duplicating gigabytes into every sandbox, the pipeline keeps **ONE**
-read-only copy of each evidence area per root (`<root>/non_revised/<area>`,
+read-only copy of each evidence area per root (`<root>/non-revised/<area>`,
 chmod-protected) and the stage sandboxes carry **relative symlinks** to it —
 the content is identical, a write through a link fails instead of corrupting
 the shared copy, and every identity/manifest/view walk follows directory links
@@ -1938,7 +1953,7 @@ The file name NAMES THE BASELINE the copy was compared against -- no
 
 | file (`.ext` = `.docx` / `.tex` / `.bib`; `.pdf` is the compiled marked-up LaTeX copy) | meaning |
 |---|---|
-| `<name>.tracking-original.ext` | vs the pre-conformed original (`non_revised/`, the copy `setup --source` made) |
+| `<name>.tracking-original.ext` | vs the pre-conformed original (`non-revised/`, the copy `setup --source` made) |
 | `<name>.tracking-a1.ext` | vs the round base `a1` -- for round r > 1 that is the pinned champion of round r-1 (published as `round<r-1>_winner/`) |
 | `<name>.tracking-w<k>.ext` / `<name>.tracking-a<k>.ext` | vs the k-th rewritten / reviewed-and-revised candidate -- the base an integration run reworked (its own `self/` member) |
 | `<name>.tracking-a<k>.ext` (in the repaired arm's package) | a repaired candidate `a<k>r` vs its PRE-REPAIR package `a<k>` -- the bytes the bounded repair edited, so the repair delta itself is the comparison (the baseline token is `a<k>`, never `a<k>r`) |
@@ -2075,7 +2090,7 @@ formatting used to be invisible to every stage. The pipeline now handles it:
   `[setup] OOXML formatting scan:`), copies `paper_docx_format.py` into the root,
   and applies automatic formatting to a separate working copy. If formatting
   changes the corpus, round 1 uses the resulting `working_original/` as its
-  base. The source and `non_revised/` retain their original bytes. Use
+  base. The source and `non-revised/` retain their original bytes. Use
   `--format-fix off` to skip setup normalization.
 * every package-producing stage (`rewrite`/`revise`/`integrate`) normalizes its
   candidate in the postcheck, i.e. **before** the corpus digest, the pins, the
@@ -2569,7 +2584,7 @@ cold-start review with the guided review. `retry --runs 1:review` selects both p
 runs for that round. A specific run ID selects just that session.
 
 * it is given the corpus and NOTHING else — no `guided_review/`, no finding list, no sweeps; its sandbox
-  carries only `base/`, `non_revised/` and three seeded CANDIDATE inventories
+  carries only `base/`, `non-revised/` and three seeded CANDIDATE inventories
   (`cold_start_review/CLAIM_SURFACES.md`, `cold_start_review/PRODUCERS.md` and — since 2026-10-16 —
   `cold_start_review/OBLIGATIONS.md`, what THIS submission promises: the `submit*` filename
   submission set, the display items the documents cite, the file names they write, and where each one
@@ -2963,9 +2978,9 @@ producers (the analysis code under `code/`, the byte-identical `raw-data/`
 snapshot, the figure/table sources), and the judge's blinded view carries them
 too — under the labeled `evidence/raw-data/` directory, with anonymized file
 names (e.g. `evidence/raw-data/f0001.py`, `evidence/raw-data/f0002.csv`) — as
-it also carries the human feedback under `evidence/human_review_feedback/`.
+it also carries the human feedback under `evidence/human-review-feedback/`.
 When the corpus carries the pre-filtered LLM review, it travels the same way
-under `evidence/llm_review_feedback/`.
+under `evidence/llm-review-feedback/`.
 
 **M30 — source-hierarchy reconciliation** closes that gap on the
 review → audit → revise path (`sweeps.md` §M30):
@@ -3232,8 +3247,8 @@ artifact table, and requires the discovery pass to exist for every side. The
 panel's numbers stay auditable without the judge ever being handed an answer key.
 
 What a judge can see is the blinded submission content plus the designated
-evidence areas (`evidence/raw-data/`, `evidence/human_review_feedback/` and, when
-present, `evidence/llm_review_feedback/`) that the judge prompt tells it how to
+evidence areas (`evidence/raw-data/`, `evidence/human-review-feedback/` and, when
+present, `evidence/llm-review-feedback/`) that the judge prompt tells it how to
 use. The pristine comparator is not a judge input: the legacy `original/` view is
 removed from every sandbox. Every other channel is closed by construction:
 
@@ -3891,7 +3906,7 @@ marker or to the review:
 
 Nothing in either list is a manuscript document: the rescue moves BOOKKEEPING
 only, never a `.docx`/`.tex`/`.bib`/figure, and never a file out of a read-only
-input area (`base/`, `non_revised/`, `guided_review/`, `audit/`, `self/`, `others/`,
+input area (`base/`, `non-revised/`, `guided_review/`, `audit/`, `self/`, `others/`,
 `target/`, `field/`, `original/`) -- a document belongs to the package's document
 set and stays the recovery layer's business. The pre-flight is read-only: it
 never moves the file, it tells the session to.
@@ -4024,7 +4039,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 353 suites (a few
+any failure. They are independent, so run them in parallel — 354 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash
@@ -4111,7 +4126,7 @@ compatibility for a root with no `venue`/`article_type` key.
 This tree deliberately keeps **no** compatibility aliases, with the documented
 exceptions below. The breaking changes an older command line or root can hit:
 
-* input areas have ONE canonical name each: `non_revised/` and `raw-data/`.
+* input areas have ONE canonical name each: `non-revised/` and `raw-data/`.
   `non-revised/` and `raw_figs/` are refused by `setup` and by every command
   that loads a root — rename once, then re-run; neither is migrated.
   The OTHER exception is the raw-data area's pre-rename spelling: `setup`

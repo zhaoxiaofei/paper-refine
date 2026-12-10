@@ -310,7 +310,7 @@ def test_r01_scoped_manual_pause() -> None:
         write(src / "submit-manuscript.txt",
               "Abstract\nWe used scRNA-seq to profile the cells.\n\n"
               "Introduction\nscRNA-seq was performed once and the claims follow.\n")
-        write(src / "human_review_feedback" / "review.txt",
+        write(src / "human-review-feedback" / "review.txt",
               "Reviewer 1:\n\n"
               "1. The sample size is too small and the claims are too strong.\n")
         root = d / "root"

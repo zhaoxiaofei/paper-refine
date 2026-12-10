@@ -766,7 +766,7 @@ class Ctx:
         self.strict_venue = bool(strict_venue)
         self.venue_notes: list = []
         self.venue_problems: list = []
-        # The pristine copy of `--source`: always `non_revised/`, the only
+        # The pristine copy of `--source`: always `non-revised/`, the only
         # accepted name. The pipeline never moves or renames the directory.
         self.pristine = root / pristine_dirname(root)
         self.runs_dir = root / "runs"
@@ -805,7 +805,7 @@ class Ctx:
             # wrapper script the run had failed (F09).
             die(f"pipeline root not found: {self.root}  (run `setup` first)", code=2)
         try:
-            _legacy = legacy_input_area_problems(self.root)
+            _legacy = legacy_input_area_problems(self.root, include_feedback=True)
         except OSError as _root_exc:
             # An unreadable root reaches this stat before the config read: the
             # CLI pre-flight already refuses it, and a direct caller must get
@@ -1451,7 +1451,7 @@ class Ctx:
             die(f"state.json is damaged: run record {rec.get('id')!r} points OUTSIDE the root "
                 f"({raw} -> {full}).\n       {self.state_path}\n"
                 f"       A sandbox must stay below {root}; refusing to use it.")
-        # `sandbox: "."` made the whole pipeline root, and `non_revised` the
+        # `sandbox: "."` made the whole pipeline root, and `non-revised` the
         # pristine source, a move/rmtree target (F023). Bare-id sandboxes
         # (`r1_x`, the shape older roots and many fixtures use) stay legal, so
         # reject the ROOT itself and the pipeline's protected trees rather than
@@ -1550,6 +1550,19 @@ def pristine_integrity(ctx: Ctx) -> tuple:
     # An unreadable pristine file is a changed/corrupt pristine, not a
     # PermissionError traceback out of status/run/decide.
     cur = hash_manifest(ctx.pristine, on_error="<unreadable>")
+    # `PAPER-REFINE-GUIDELINE.md` is operator DATA: editing it between
+    # invocations is its documented purpose, so it must never read as a changed
+    # pristine (which made `run` refuse with "start a fresh pipeline root" and
+    # `status` report CHANGED). Its digest is still recorded at setup and
+    # refreshed by the run/decide backfill, and every applied directive is named
+    # in decision.json, so the edit stays auditable.
+    cur["files"] = {k: v for k, v in (cur.get("files") or {}).items()
+                    if k != PAPER_REFINE_GUIDELINE_NAME}
+    cur["count"] = len(cur["files"])
+    if isinstance(stored.get("files"), dict):
+        stored = dict(stored)
+        stored["files"] = {k: v for k, v in stored["files"].items()
+                           if k != PAPER_REFINE_GUIDELINE_NAME}
     if manifests_equal(cur, stored):
         return True, f"{cur['count']} file(s) match the setup-time manifest"
     a, b = cur.get("files", {}), stored.get("files", {})
@@ -1671,7 +1684,7 @@ def _symlinked_source_root_refused(src: Path, owner_root: Path = None) -> bool:
 
     A package DIRECTORY that is a symlink is not package content: build_corpus_dir()
     -> copy_into() already refuses it (only the canonical
-    `<root>/non_revised/<area>` evidence store may be a link). The digest and
+    `<root>/non-revised/<area>` evidence store may be a link). The digest and
     judge-view walkers used to descend through the link anyway, so the recorded
     corpus identity and the blinded view named outside files the pin could never
     contain and pin_champion then died on "internal inconsistency" (F134).
@@ -1756,7 +1769,7 @@ def manifest_for_sources(sources: list, owner_root: Path = None) -> dict:
 
     `owner_root` is the run root that owns the copy; passing it makes an
     evidence-area link follow only when it is THIS root's canonical
-    `<root>/non_revised/<area>` link (F27). Callers that hold the run root
+    `<root>/non-revised/<area>` link (F27). Callers that hold the run root
     (`corpus_manifest`, `code_side_evidence`) pass it.
     """
     entries, gaps = [], []
@@ -1764,7 +1777,7 @@ def manifest_for_sources(sources: list, owner_root: Path = None) -> dict:
         if not src.is_dir() or _symlinked_source_root_refused(src, owner_root):
             continue
         # follow_dir_links: a sandbox package may carry an evidence area
-        # (raw-data/, human_review_feedback/) as a symlink to the
+        # (raw-data/, human-review-feedback/) as a symlink to the
         # root's canonical copy (see ensure_pristine_input). The digest a run
         # records must see the SAME files the pin materializes, or pin_champion
         # dies on its own "internal inconsistency" check.
@@ -1826,7 +1839,7 @@ def corpus_content_set_fingerprint(sources: list, owner_root: Path = None) -> st
     """Name- and bookkeeping-insensitive fingerprint of a version corpus.
 
     `owner_root` is threaded to the walker so an evidence-area link is followed
-    only when it is THIS root's canonical `<root>/non_revised/<area>` link (F27).
+    only when it is THIS root's canonical `<root>/non-revised/<area>` link (F27).
     """
     paths = []
     names = []
@@ -2789,8 +2802,8 @@ def corpus_dir_view_files(dirp: Path, owner_root: Path = None,
 
     `owner_root` is the run root that owns the copy. Passing it makes an
     evidence-area link follow only when it is THIS root's canonical
-    `<root>/non_revised/<area>` link; without it an outside tree shaped like
-    `.../non_revised/raw-data` was followed into the judge view (F27).
+    `<root>/non-revised/<area>` link; without it an outside tree shaped like
+    `.../non-revised/raw-data` was followed into the judge view (F27).
     """
     out = []
     if _symlinked_source_root_refused(dirp, owner_root):
@@ -2949,10 +2962,10 @@ def _view_layout(files: list, r: int, vid: str, view_seed: str) -> tuple:
 
     The EVIDENCE areas are the one exception to the anonymous layout: their
     files keep an anonymized NAME but live under a stable, labeled directory
-    (`evidence/raw-data/…`, `evidence/human_review_feedback/…`,
-    `evidence/llm_review_feedback/…`) so a judge can tell producer evidence and
+    (`evidence/raw-data/…`, `evidence/human-review-feedback/…`,
+    `evidence/llm-review-feedback/…`) so a judge can tell producer evidence and
     review feedback from submission documents. The
-    `human_review_feedback/original_submission/` child keeps its name too (it is
+    `human-review-feedback/original_submission/` child keeps its name too (it is
     the reviewer-visible manuscript, an input where present), while every
     other/deeper directory and every file name stays salted per view. The
     labels are identical in every view -- the areas are byte-identical inputs,
@@ -6456,8 +6469,12 @@ def materialize_a1(ctx: Ctx, r: int) -> dict:
         rmtree_force(base)
     if not base.exists():
         # The manual-override file is DATA at the source root, not manuscript
-        # content: it is read from non_revised/ but must never enter a version
+        # content: it is read from non-revised/ but must never enter a version
         # package (a stage could otherwise edit it as if it were a document).
+        # The empty `<area>.placeholder.md` markers DO travel with the package,
+        # exactly like the area directories they mark; their bookkeeping name
+        # keeps them out of the corpus identity, the judge views and the
+        # submission.
         copy_into(src_dir, base, exclude_top=(PAPER_REFINE_GUIDELINE_NAME,),
                   root=ctx.root)
     # The pristine input is materialized with the read-only evidence areas
@@ -6498,7 +6515,7 @@ def _require_done(ctx: Ctx, rid: str, why: str) -> dict:
 
 
 def materialize_rewrite(ctx: Ctx, r: int, k: int) -> dict:
-    """The k-th REWRITTEN candidate W<k>_r: base + non_revised/ + rewritten/.
+    """The k-th REWRITTEN candidate W<k>_r: base + non-revised/ + rewritten/.
 
     All M rewrites are staged FIRST in the round -- before the review -- because
     the order the round asks for is "create the rewritten candidates, add them
@@ -6611,7 +6628,7 @@ def prior_audit_observations(ctx: Ctx, r_prior: int):
 
 
 def materialize_review(ctx: Ctx, r: int, part: str = "a") -> dict:
-    """(ii) Phase-1 sandbox: base/ + non_revised/ + prior_round/ (r>1) + guided_review/ (OUT)."""
+    """(ii) Phase-1 sandbox: base/ + non-revised/ + prior_round/ (r>1) + guided_review/ (OUT)."""
     rid = rid_guided_review(r) if part == "a" else rid_guided_review_b(r)
     sb = ctx.runs_dir / rid
     a1 = ctx.run(rid_a1(r))
@@ -6821,7 +6838,7 @@ def _frozen_review_copy_problem(dirp: Path) -> str:
 
 
 def materialize_audit(ctx: Ctx, r: int, rid: str = None) -> dict:
-    """The AUDITOR sandbox: base/ + non_revised/ + the FROZEN guided_review/, read-only.
+    """The AUDITOR sandbox: base/ + non-revised/ + the FROZEN guided_review/, read-only.
 
     The audit stage only exists when `setup --audit on` was given. It is a
     decision session, not an editing session: it writes `audit/` and nothing

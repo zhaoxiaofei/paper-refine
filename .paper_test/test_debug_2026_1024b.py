@@ -9,7 +9,7 @@ link is still followed, the package's own files are still copied, and a missing
 * C01: `setup`/`copy_into` followed a TOP-LEVEL evidence symlink (`raw-data/`
   -> an arbitrary directory or file outside the package), materializing local
   files into the pipeline root. The canonical per-root evidence store
-  (`<root>/non_revised/<area>`) must still be followed when the copy names the
+  (`<root>/non-revised/<area>`) must still be followed when the copy names the
   root that owns it -- and only then.
 * C02: a legend line without terminal punctuation merged the following bound
   section heading and its body into the caption span, so the pipeline's
@@ -102,7 +102,7 @@ def test_copy_into_evidence_symlink():
     # The canonical link a version corpus really carries MUST still be followed
     # -- but only against the root that OWNS the store (`store` here).
     base3 = tmpdir("c01_canonical")
-    store = base3 / "store" / "non_revised" / "raw-data"
+    store = base3 / "store" / "non-revised" / "raw-data"
     store.mkdir(parents=True)
     (store / "table.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     pkg = base3 / "pkg"
@@ -111,7 +111,7 @@ def test_copy_into_evidence_symlink():
     os.symlink(os.path.relpath(store, pkg), pkg / "raw-data")
     out = base3 / "out"
     nb.copy_into(pkg, out, root=base3 / "store")
-    check("copy_into still follows the canonical <root>/non_revised/<area> link",
+    check("copy_into still follows the canonical <root>/non-revised/<area> link",
           (out / "raw-data" / "table.csv").is_file(),
           str(sorted(p.relative_to(out).as_posix() for p in out.rglob("*"))))
 
@@ -130,8 +130,8 @@ def test_setup_evidence_symlink():
     root = base / "root"
     r = run([str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
              "--root", str(root), "--rounds", "1"])
-    leaked = ((root / "non_revised" / "raw-data" / "key").is_file()
-              or (root / "non_revised" / "raw-data" / "key").is_file())
+    leaked = ((root / "non-revised" / "raw-data" / "key").is_file()
+              or (root / "non-revised" / "raw-data" / "key").is_file())
     check("setup does not materialize an outside evidence link",
           r.returncode == 0 and not leaked, f"rc={r.returncode} leaked={leaked}")
     check("setup names the skipped evidence link in a warning",
@@ -140,9 +140,9 @@ def test_setup_evidence_symlink():
 
     # A link to ANOTHER root's canonical store is not THIS root's evidence:
     # setup refuses it exactly like an arbitrary outside link (the old check
-    # followed any target whose parent was named non_revised).
+    # followed any target whose parent was named non-revised).
     base2 = tmpdir("c01_setup_canonical")
-    store = base2 / "store" / "non_revised" / "raw-data"
+    store = base2 / "store" / "non-revised" / "raw-data"
     store.mkdir(parents=True)
     (store / "table.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     src2 = base2 / "src"
@@ -154,7 +154,7 @@ def test_setup_evidence_symlink():
               "--root", str(root2), "--rounds", "1"])
     check("setup refuses a link to another root's canonical store",
           r2.returncode == 0
-          and not (root2 / "non_revised" / "raw-data" / "table.csv").is_file(),
+          and not (root2 / "non-revised" / "raw-data" / "table.csv").is_file(),
           f"rc={r2.returncode} out={(r2.stdout + r2.stderr)[-300:]!r}")
     check("setup names the refused store link in a warning",
           "skipped" in (r2.stdout + r2.stderr) and "symlink" in (r2.stdout + r2.stderr),

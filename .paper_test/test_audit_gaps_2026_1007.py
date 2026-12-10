@@ -21,7 +21,7 @@ Each check fails on the tree the audit reviewed:
   G9  a self-closing `<w:sectPr .../>` as the first section made the page-1
       header/footer signature read the FOLLOWING section.
   G13 the bundled formatter's own EVIDENCE-area set omitted
-      `llm_review_feedback/`, so its `scan`/`validate` CLIs treated an LLM
+      `llm-review-feedback/`, so its `scan`/`validate` CLIs treated an LLM
       review's .docx as submission content;
   G14 a zip without `word/document.xml` must stay `unreadable-docx` -- reading
       several parts must not turn a broken package into an empty inventory.
@@ -417,19 +417,19 @@ def test_document_key_collision_is_reported():
 # ---------------------------------------------------------------- G13
 def test_the_llm_review_area_is_evidence_for_the_formatter():
     print()
-    print("== G13: the formatter's own EVIDENCE set names llm_review_feedback/ ==")
+    print("== G13: the formatter's own EVIDENCE set names llm-review-feedback/ ==")
     check("G13 paper_docx_format names the pipeline's evidence areas",
           set(FMT.EVIDENCE_DIRNAMES) == set(PP.EVIDENCE_DIRNAMES),
           f"{sorted(FMT.EVIDENCE_DIRNAMES)} vs {sorted(PP.EVIDENCE_DIRNAMES)}")
     tmp = scratch("paper_gaps_evdir_")
     pkg = tmp / "pkg"
-    (pkg / "llm_review_feedback").mkdir(parents=True)
+    (pkg / "llm-review-feedback").mkdir(parents=True)
     make_docx(pkg / "main.docx",
               doc(para('<w:r><w:t>A clean manuscript paragraph, nothing to report.</w:t></w:r>')))
-    make_docx(pkg / "llm_review_feedback" / "review.docx",
+    make_docx(pkg / "llm-review-feedback" / "review.docx",
               doc(para('<w:r><w:t>The the review carries a doubled word.</w:t></w:r>')))
     scan = FMT.scan_paths([pkg], dict(FMT.POLICY_DEFAULTS))
-    check("G13 a .docx inside llm_review_feedback/ is not scanned as submission content",
+    check("G13 a .docx inside llm-review-feedback/ is not scanned as submission content",
           [Path(f).name for f in scan["files"]] == ["main.docx"], str(scan["files"]))
     check("G13 its doubled word is not reported as a submission finding",
           scan["rows"] == [], str(scan["rows"])[:200])

@@ -580,15 +580,15 @@ def test_f35() -> None:
     print("\n== F35: a .disabled evidence area is never linked into a sandbox ==")
     d = scratch("fixbugs1029_f35_")
     root = d / "root"
-    _write(root / "non_revised" / "raw-data.disabled" / "secret.txt", "SECRET")
-    _write(root / "non_revised" / "main.md", "body\n")
+    _write(root / "non-revised" / "raw-data.disabled" / "secret.txt", "SECRET")
+    _write(root / "non-revised" / "main.md", "body\n")
 
     class Ctx:
         pass
 
     ctx = Ctx()
     ctx.root = root
-    ctx.pristine = root / "non_revised"
+    ctx.pristine = root / "non-revised"
     dst = d / "sandbox"
     info = pp.ensure_pristine_input(ctx, dst)
     check("F35 the disabled area is not an evidence area",

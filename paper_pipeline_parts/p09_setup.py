@@ -77,7 +77,7 @@ def _interrupted_setup_marker(root: Path, marker: Path) -> bool:
     any non-empty directory without state.json (F48). Require the exact payload
     setup writes (including the random owner token), the matching owner file
     setup writes beside it, AND a partial-root shape setup creates (`runs/`,
-    `reports/`, `non_revised/` or `pipeline_config.json`). A stale/copied marker
+    `reports/`, `non-revised/` or `pipeline_config.json`). A stale/copied marker
     no longer authorises deletion; only a real interrupted setup (marker plus
     its own random owner record) does.
     """
@@ -102,7 +102,7 @@ def _interrupted_setup_marker(root: Path, marker: Path) -> bool:
     root = Path(root)
     return ((root / "pipeline_config.json").is_file()
             or any((root / name).is_dir()
-                   for name in ("non_revised", "runs", "reports")))
+                   for name in (*PRISTINE_RESOLVE_DIRNAMES, "runs", "reports")))
 
 
 # ---- one-time migration of the raw-data area's pre-rename spelling ----------
@@ -253,7 +253,7 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
     """Rename the root's pre-rename `raw_data/` area to canonical `raw-data/`.
 
     Called ONLY by `setup`, right after the pristine copy is made. A later
-    command must refuse a root that still carries `non_revised/raw_data/`
+    command must refuse a root that still carries `non-revised/raw_data/`
     (`legacy_input_area_problems`), never repeat this rename on the pristine
     tree (F10). Returns
     {"migrated", "repointed_files", "repointed_refs", "unreadable",
@@ -401,7 +401,7 @@ def report_raw_data_migration(info: dict, label: str = "setup") -> None:
     """Print the one migration report every caller shares."""
     if info.get("migrated"):
         print(f"[{label}] raw-data area:          renamed {RAW_DATA_SOURCE_LEGACY_DIR}/ to the "
-              f"canonical {RAW_DATA_DIR}/ in non_revised/; repointed "
+              f"canonical {RAW_DATA_DIR}/ in non-revised/; repointed "
               f"{info.get('repointed_refs', 0)} reference(s) in "
               f"{len(info.get('repointed_files') or [])} file(s)")
     if info.get("binary_refs"):
@@ -415,6 +415,136 @@ def report_raw_data_migration(info: dict, label: str = "setup") -> None:
         print(f"[{label}] WARNING: {len(_u)} file(s) could not be scanned for "
               f"{RAW_DATA_SOURCE_LEGACY_DIR}/ references (binary/undecodable/oversized): "
               + ", ".join(_u[:5]) + (" ..." if len(_u) > 5 else ""))
+
+
+def migrate_legacy_feedback_areas(ctx, record_manifest: bool = False) -> dict:
+    """Rename the root's pre-2026-12-10 feedback areas to their hyphenated names.
+
+    `setup` calls it right after the pristine copy (the operator's `--source` is
+    never touched). A WRITING command calls it with `record_manifest=True` for a
+    root created before the rename and synced with `sync-code`: without that,
+    the underscore area would silently stop being evidence (its files would be
+    scanned, counted and judged as manuscript). A tree carrying BOTH spellings
+    is refused: the root must hold exactly one area per name, and silently
+    dropping either one would discard evidence.
+    """
+    info = {"migrated": []}
+    # A unit caller (or a context built before the root was bound) may carry no
+    # pristine path: there is nothing to migrate, and retry must not crash.
+    pristine = getattr(ctx, "pristine", None)
+    if not pristine:
+        return info
+    pristine = Path(pristine)
+    for legacy, canonical in LEGACY_FEEDBACK_AREA_NAMES:
+        src, dst = pristine / legacy, pristine / canonical
+        try:
+            is_area = src.is_dir() or (src.is_symlink() and src.resolve().is_dir())
+        except OSError:
+            is_area = False
+        if not is_area:
+            continue
+        if dst.exists() or dst.is_symlink():
+            die(f"--source carries BOTH {legacy}/ and {canonical}/; keep one feedback "
+                f"area (the canonical {canonical}/) and re-run setup", code=2)
+        try:
+            with writable_parent_for_replace(src):
+                src.rename(dst)
+        except OSError as e:
+            die(f"could not rename {legacy}/ to the canonical {canonical}/ in {pristine}: {e}")
+        info["migrated"].append((legacy, canonical))
+        if record_manifest:
+            _rename_manifest_prefix(ctx, legacy, canonical)
+    return info
+
+
+def _rename_manifest_prefix(ctx, legacy: str, canonical: str) -> int:
+    """Move a renamed area's entries in the recorded `source_manifest`.
+
+    The setup-time manifest stores corpus-relative paths, so after the rename
+    `human_review_feedback/x` must read `human-review-feedback/x` or
+    `pristine_integrity` reports every file as added/removed.
+    """
+    state = getattr(ctx, "state", None)
+    man = state.get("source_manifest") if isinstance(state, dict) else None
+    files = man.get("files") if isinstance(man, dict) else None
+    if not isinstance(files, dict):
+        return 0
+    moved = {}
+    for key in list(files):
+        head, sep, rest = key.partition("/")
+        if head == legacy:
+            moved[canonical + sep + rest] = files.pop(key)
+    files.update(moved)
+    man["count"] = len(files)
+    return len(moved)
+
+
+def ensure_root_layout_for_command(ctx, command: str) -> list:
+    """One-time layout migration for a pre-rename root on a writing command.
+
+    Returns the [(legacy, canonical)] renames performed. `state.json` is saved
+    only when something moved; an ordinary invocation writes nothing.
+    """
+    info = migrate_legacy_feedback_areas(ctx, record_manifest=True)
+    migrated = info.get("migrated") or []
+    if not migrated:
+        return []
+    report_feedback_area_migration(info, command, Path(ctx.pristine).name)
+    try:
+        ctx.save_state()
+    except (OSError, RuntimeError) as exc:
+        print(f"[{command}] WARNING: the feedback area rename could not be saved to "
+              f"state.json ({exc})", file=sys.stderr)
+    return migrated
+
+
+def report_feedback_area_migration(info: dict, label: str = "setup",
+                                  pristine_name: str = None) -> None:
+    """Print one line per renamed feedback area.
+
+    `pristine_name` is the directory the rename actually happened in: a root
+    created before the rename keeps `non_revised/` (resolved, never renamed), so
+    hard-coding the canonical name would print a path that does not exist.
+    """
+    where = pristine_name or PRISTINE_DIR
+    for legacy, canonical in info.get("migrated") or ():
+        print(f"[{label}] feedback areas:        renamed {legacy}/ to the canonical "
+              f"{canonical}/ in {where}/")
+
+
+def create_source_area_placeholders(ctx) -> dict:
+    """Create the documented source-package areas and their empty markers.
+
+    A stage expects a stable layout, so an absent area is created EMPTY, with an
+    empty `<area>.placeholder.md` beside it at the pristine top level. Both are
+    ordinary pristine content: they are recorded by `source_manifest`, copy into
+    every sandbox's `non-revised/`, and stay out of submission/judged bytes
+    (`.placeholder.md` is bookkeeping and is never scanned as manuscript prose).
+    An existing entry -- including a symlink -- is never replaced.
+    """
+    info = {"areas": [], "files": []}
+    pristine = Path(ctx.pristine)
+    for area in SOURCE_AREA_NAMES:
+        d = pristine / area
+        if not d.exists() and not d.is_symlink():
+            try:
+                d.mkdir(parents=True, exist_ok=True)
+                info["areas"].append(area)
+            except OSError as e:
+                print(f"[setup] WARNING: could not create the {area}/ area: {e}",
+                      file=sys.stderr)
+        marker = pristine / (area + SOURCE_PLACEHOLDER_SUFFIX)
+        if marker.exists() or marker.is_symlink():
+            continue
+        try:
+            write_bytes_atomic(marker, b"")
+            info["files"].append(marker.name)
+        except OSError as e:
+            print(f"[setup] WARNING: could not create {marker.name}: {e}", file=sys.stderr)
+    if info["areas"] or info["files"]:
+        print(f"[setup] source layout:          created {len(info['areas'])} empty area(s) "
+              f"and {len(info['files'])} empty placeholder file(s) in {PRISTINE_DIR}/")
+    return info
 
 
 def cmd_setup(args) -> None:
@@ -932,7 +1062,7 @@ def cmd_setup(args) -> None:
         OWNS the copy. The NEW root does not exist yet (mkdir runs later), so
         passing it could never succeed; the owner is derived from the link's
         TARGET instead -- a link is accepted only when it points at an existing
-        run root's `<root>/non_revised/<area>` store, and the copy is
+        run root's `<root>/non-revised/<area>` store, and the copy is
         materialized into the new root's pristine tree.
         """
         try:
@@ -983,7 +1113,7 @@ def cmd_setup(args) -> None:
             die(f"--source contains only symlink(s), which setup never copies: "
                 f"{', '.join(_links[:5])}{' ...' if len(_links) > 5 else ''}\n"
                 f"       Point --source at the real files, or at a link to an existing "
-                f"root's canonical <root>/non_revised/<area> evidence store.", code=2)
+                f"root's canonical <root>/non-revised/<area> evidence store.", code=2)
         die(f"--source directory is empty: {source}", code=2)
     if JOURNAL_MODES[revision_mode]["feedback"]:
         # The evidence the whole mode rests on must exist BEFORE a root is
@@ -1037,7 +1167,7 @@ def cmd_setup(args) -> None:
                       f"`setup --journal-feedback FILE`; the first `run` will refuse without it.")
     if any(p.is_dir() and p.name == REVISED_DIR for p in source.rglob("*")):
         print("WARNING: --source contains a 'revised' directory already; the source should be the "
-              "pristine 'non_revised' corpus. Continuing anyway.")
+              "pristine 'non-revised' corpus. Continuing anyway.")
     # A source whose canonical `raw-data` entry blocks the legacy `raw_data/`
     # area is refused by the migration after the root has already been created
     # and copied, which left a partial root behind (F02/F13). Refuse it here,
@@ -1195,7 +1325,7 @@ def cmd_setup(args) -> None:
     def _ignore_symlinks(_dir, names):
         out = []
         # A top-level evidence area may legitimately be a link to the canonical
-        # `<root>/non_revised/<area>` store; setup materializes that one because
+        # `<root>/non-revised/<area>` store; setup materializes that one because
         # the pipeline's own input manifests must see the evidence. A link that
         # is merely NAMED `raw-data` is not evidence: its target may be any local
         # directory or file, so it is skipped like every other link (including
@@ -1203,7 +1333,7 @@ def cmd_setup(args) -> None:
         at_source_root = Path(_dir).resolve() == _source_root
         # VCS metadata, bytecode caches and dependency scratch are not corpus
         # content. A source directory that is itself a checkout carried them
-        # into non_revised/ and every later digest (F228). `build/` and `dist/`
+        # into non-revised/ and every later digest (F228). `build/` and `dist/`
         # are NOT in this set: a manuscript package may legitimately ship
         # `build/supp.txt`, and silently dropping it lost evidence from the
         # frozen corpus, the manifest and every digest. A skipped directory is
@@ -1231,7 +1361,7 @@ def cmd_setup(args) -> None:
     except (OSError, shutil.Error) as e:
         # An unreadable/disappearing source file raised a raw shutil.Error
         # traceback out of setup and left the marker plus a partial
-        # non_revised/ behind (F150). The root was created by THIS invocation
+        # non-revised/ behind (F150). The root was created by THIS invocation
         # and carries no state.json, so remove it and report the source problem
         # the way every other bad input is reported: a named usage error.
         if not rmtree_force(root, ignore_errors=True):
@@ -1245,6 +1375,14 @@ def cmd_setup(args) -> None:
     source_manifest_raw = hash_manifest(ctx.pristine)
     _raw_mig = migrate_legacy_raw_data_area(ctx)
     report_raw_data_migration(_raw_mig, "setup")
+    _fb_mig = migrate_legacy_feedback_areas(ctx)
+    report_feedback_area_migration(_fb_mig, "setup")
+    # The documented source areas (and one empty `<area>.placeholder.md` each)
+    # are guaranteed before anything copies the package: every working_original,
+    # sandbox and version corpus then carries the same layout. Created AFTER
+    # `source_manifest_raw`, so the operator-source comparison still describes
+    # the operator's own bytes.
+    create_source_area_placeholders(ctx)
     _mapped_feedback = []
     # Only a mode that reads a journal letter freezes it. A no-feedback mode
     # (continue/init) or llm (feedback area only) documents the flag as
@@ -1527,24 +1665,18 @@ def cmd_setup(args) -> None:
         else:
             rmtree_force(working)
     # The manual-override file lives at the SOURCE PACKAGE ROOT (the parent of
-    # raw-data/), and setup materializes that tree as non_revised/. When the
+    # raw-data/), and setup materializes that tree as non-revised/. When the
     # operator did not supply one, create a commented template there so the
     # directives are discoverable. It is created AFTER `source_manifest_raw`, so
     # the operator-source comparison still describes the operator's own bytes;
     # `source_manifest` (below) includes it, so pristine integrity covers it.
-    _guideline_path = ctx.pristine / PAPER_REFINE_GUIDELINE_NAME
-    if not _guideline_path.exists() and not _guideline_path.is_symlink():
-        try:
-            write_text_atomic(_guideline_path, PAPER_REFINE_GUIDELINE_TEMPLATE)
-            try:
-                os.chmod(_guideline_path, 0o444)
-            except OSError:
-                pass
-            print(f"[setup] manual overrides:        created a commented template at "
-                  f"{_guideline_path.relative_to(root).as_posix()}")
-        except OSError as _gl_exc:
-            print(f"[setup] WARNING: could not create the manual-override template at "
-                  f"{_guideline_path}: {_gl_exc}")
+    # `run`/`decide` call the same helper for roots that predate this block.
+    _gl_backfill = ensure_paper_refine_guideline(ctx)
+    if _gl_backfill.get("action") == "created" and not _gl_backfill.get("problem"):
+        print(f"[setup] manual overrides:        created a commented template at "
+              f"{Path(_gl_backfill['path']).relative_to(root).as_posix()}")
+    elif _gl_backfill.get("problem"):
+        print(f"[setup] WARNING: {_gl_backfill['problem']}")
     # The original's VERSION digest uses the same corpus rule as every other
     # version digest (`manifest_for_sources`: the tracking auxiliaries and the
     # bookkeeping-named files are not corpus content). Recording the whole-tree
@@ -4160,7 +4292,7 @@ def cmd_set_placeholder_file(args) -> None:
         print("[set-placeholder-file] cleared (no file is treated as a placeholder)")
         return
     # The declarations name PACKAGE-relative paths; on an existing root the
-    # package that carries them is the pristine copy (non_revised/), so the
+    # package that carries them is the pristine copy (non-revised/), so the
     # report resolves them there rather than against the bookkeeping root.
     pkg_root = ctx.root / PRISTINE_DIR if (ctx.root / PRISTINE_DIR).is_dir() else ctx.root
     if not patterns:
@@ -4433,7 +4565,7 @@ def cmd_set_revision_mode(args) -> None:
     with the journal feedback added as an input. `init` records the mode and
     runs the conform (template-first) stage before round 1 -- no feedback.
     `llm` records the LLM-review mode. A corpus that merely carries a non-empty
-    `llm_review_feedback/` does not select it.
+    `llm-review-feedback/` does not select it.
     """
     ctx = Ctx(_venue_command_root(args, "set-revision-mode"),
               strict_venue=bool(getattr(args, "strict_venue", False)))
@@ -4454,7 +4586,7 @@ def cmd_set_revision_mode(args) -> None:
               f"edits: {'concern-scoped only' if info['scoped'] else 'the full review findings'}")
         if info.get("feedback"):
             if mode == JOURNAL_MODE_LLM:
-                print("[set-revision-mode] feedback source: llm_review_feedback/ only "
+                print("[set-revision-mode] feedback source: llm-review-feedback/ only "
                       "(false positives pre-filtered); no journal decision letter is read")
             else:
                 print(f"[set-revision-mode] feedback from: "
@@ -4499,7 +4631,7 @@ def cmd_set_revision_mode(args) -> None:
     if info["feedback"] and mode_arg != JOURNAL_MODE_LLM:
         # Resolve/validate ONLY for a mode that reads a journal letter. A
         # no-feedback mode (init/continue) documents the flag as ignored, and
-        # llm reads only llm_review_feedback/ (setup skips the same validation),
+        # llm reads only llm-review-feedback/ (setup skips the same validation),
         # so a stale path must not be fatal there (F215).
         _named_resolved = []
         for item in named:
@@ -4690,7 +4822,7 @@ def cmd_set_revision_mode(args) -> None:
               + (", ".join(label for _p, label in llm_hits) if llm_hits else "(none)"))
         if not hits and not llm_hits:
             print("[set-revision-mode]   `run` will refuse until the feedback is in the corpus "
-                  "(human_review_feedback/ or llm_review_feedback/) or named with "
+                  "(human-review-feedback/ or llm-review-feedback/) or named with "
                   "--journal-feedback")
 
 
@@ -4871,6 +5003,14 @@ def cmd_run(args) -> bool:
     if _snap:
         print(f"[run] {_snap}")
     with ctx.lock("run"):
+        # Before the pristine check and before ANY sandbox is materialized: a
+        # root created before the 2026-12-10 layout rename moves its legacy
+        # feedback areas once, and a root created before the guideline block
+        # gains the template here, so every stage's non-revised/ copy carries
+        # both. Each helper records its change in source_manifest, which is why
+        # this must happen before pristine_integrity below.
+        ensure_root_layout_for_command(ctx, "run")
+        ensure_guideline_for_command(ctx, "run")
         try:
             quality_selection = _find_quality_selection(ctx, getattr(args, "only", "") or "")
         except (OSError, ValueError, TypeError) as exc:

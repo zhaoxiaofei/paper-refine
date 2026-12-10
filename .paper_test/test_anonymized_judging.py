@@ -121,8 +121,8 @@ def build_round_root(tmp: Path, rewrites=1, revises=1, judges=1, by_products=Fal
     root = tmp / "root"
     (root / "runs").mkdir(parents=True)
     (root / "reports").mkdir()
-    shutil.copytree(src, root / "non_revised")
-    pristine = root / "non_revised"
+    shutil.copytree(src, root / "non-revised")
+    pristine = root / "non-revised"
     ctx = nb.Ctx(root)
     ctx.cfg = {"rounds": 1, "judges": judges, "rewrites": [rewrites], "revises": [revises],
                "source": str(src)}
@@ -260,8 +260,8 @@ def test_judge_views_are_anonymous():
     original_stems = {Path(rel).stem for rel, _p in corpus}
     # The EVIDENCE areas keep a STABLE, LABELED directory in every view (see
     # build_judge_view), so their canonical names are not provenance leaks.
-    evidence_labels = {"raw-data", "raw-data", "human_review_feedback",
-                       "llm_review_feedback"}
+    evidence_labels = {"raw-data", "raw-data", "human-review-feedback",
+                       "llm-review-feedback"}
     original_dirs = ({Path(rel).parent.as_posix() for rel, _p in corpus}
                      - {"."} - evidence_labels)
     view_paths = {}
@@ -280,9 +280,9 @@ def test_judge_views_are_anonymous():
           not any(part in original_dirs for p in all_paths for part in Path(p).parts),
           str(sorted(original_dirs)))
     # The EVIDENCE areas keep a stable, LABELED directory (evidence/raw-data/…,
-    # evidence/human_review_feedback/…; nested subdirs are sNN, except the named
+    # evidence/human-review-feedback/…; nested subdirs are sNN, except the named
     # original_submission/ child) while the file names inside stay anonymous.
-    anon_re = (r"(?:evidence/(?:raw-data|human_review_feedback)/"
+    anon_re = (r"(?:evidence/(?:raw-data|human-review-feedback)/"
                r"(?:original_submission/)?(?:s\d{2}/)*)?"
                r"(?:v\d+/)?(?:d\d{2}/)?f\d{4}(?:\.[A-Za-z0-9]+)?")
     check("every judge path is an anonymous placeholder",
@@ -572,7 +572,7 @@ def test_non_judged_copies_preserve_metadata():
           kept.is_file() and stat.S_IMODE(kept.stat().st_mode) == 0o600,
           f"{kept} {oct(stat.S_IMODE(kept.stat().st_mode))}")
     # the pristine copy made by `setup` preserves the source metadata
-    check("the pristine non_revised/ copy preserves the source mtime",
+    check("the pristine non-revised/ copy preserves the source mtime",
           round((ctx.pristine / "manuscript-b.md").stat().st_mtime)
           == round((src / "manuscript-b.md").stat().st_mtime))
     check("the pristine copy preserves the source executable bit",

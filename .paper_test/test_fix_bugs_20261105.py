@@ -426,15 +426,15 @@ def _area_ledger_fixture(quote, source):
     (sb / "concerns").mkdir(parents=True)
     for d in ("feedback/files", "feedback/text", "feedback/llm/files", "feedback/llm/text"):
         (sb / d).mkdir(parents=True)
-    (sb / "feedback/files/human_review_feedback__editor_letter.txt").write_text("x")
-    (sb / "feedback/text/human_review_feedback__editor_letter.txt.txt").write_text(
+    (sb / "feedback/files/human-review-feedback__editor_letter.txt").write_text("x")
+    (sb / "feedback/text/human-review-feedback__editor_letter.txt.txt").write_text(
         "Reviewer 1\n1. The sample size is too small for the main claim.\n")
-    (sb / "feedback/llm/files/llm_review_feedback__llm_review.md").write_text("x")
-    (sb / "feedback/llm/text/llm_review_feedback__llm_review.md.txt").write_text(
+    (sb / "feedback/llm/files/llm-review-feedback__llm_review.md").write_text("x")
+    (sb / "feedback/llm/text/llm-review-feedback__llm_review.md.txt").write_text(
         "LLM says the sample size is too small.\n")
     (sb / "feedback/CONCERN_SEED.json").write_text(json.dumps({
-        "files": ["human_review_feedback/editor_letter.txt"],
-        "llm_files": ["llm_review_feedback/llm_review.md"]}))
+        "files": ["human-review-feedback/editor_letter.txt"],
+        "llm_files": ["llm-review-feedback/llm_review.md"]}))
     row = {"id": "L1", "source": source, "author": "Reviewer 1", "quote": quote,
            "summary": "s", "action": "text", "manuscript_location": None,
            "disposition": "to-fix", "evidence_needed": ""}
@@ -449,17 +449,17 @@ def test_r01_documented_feedback_labels_bind():
     print()
     print("== R01: a seed-provided corpus-relative feedback label binds ==")
     quote = "The sample size is too small for the main claim."
-    for source in ("human_review_feedback/editor_letter.txt",
+    for source in ("human-review-feedback/editor_letter.txt",
                    "editor_letter.txt",
-                   "human_review_feedback__editor_letter.txt"):
+                   "human-review-feedback__editor_letter.txt"):
         errs = _area_ledger_fixture(quote, source)
         check(f"R01 the documented source {source!r} binds to the staged file",
               errs == [], str(errs)[:400])
     errs = _area_ledger_fixture("LLM says the sample size is too small.",
-                                "llm_review_feedback/llm_review.md")
+                                "llm-review-feedback/llm_review.md")
     check("R01 the documented LLM label binds to the LLM stream", errs == [], str(errs)[:400])
     errs = _area_ledger_fixture("LLM says the sample size is too small.",
-                                "human_review_feedback/editor_letter.txt")
+                                "human-review-feedback/editor_letter.txt")
     check("R01 a documented human label still rejects an LLM quote",
           any("not verbatim" in e for e in errs), str(errs)[:400])
 

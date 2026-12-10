@@ -252,8 +252,8 @@ def _f08_root(tmp: Path):
     root = tmp / "root"
     (root / "runs").mkdir(parents=True)
     (root / "reports").mkdir()
-    shutil.copytree(src, root / "non_revised")
-    pristine = root / "non_revised"
+    shutil.copytree(src, root / "non-revised")
+    pristine = root / "non-revised"
     ctx = pp.Ctx(root)
     ctx.cfg = {"rounds": 1, "judges": 1, "rewrites": [1], "revises": [1],
                "source": str(src)}
@@ -324,7 +324,7 @@ def test_f10_absolute_evidence_paths():
     es.loader.exec_module(en)
     never = re.compile(r"(?!x)x")
     cases = (
-        ("/home/user/work/pkg/llm_review_feedback/review-0x4f3a9c1dead.txt", True),
+        ("/home/user/work/pkg/llm-review-feedback/review-0x4f3a9c1dead.txt", True),
         ("/home/user/work/pkg/raw-data/x.tsv", True),
         ("/home/user/data/pkg/base/raw-data/x.tsv", True),
         ("supp/raw-data/x.tsv", False),
@@ -336,8 +336,8 @@ def test_f10_absolute_evidence_paths():
         check(f"{path} -> {want}", got is want, f"got {got}")
 
     work_pkg = scratch("f10_work_") / "work" / "pkg"
-    (work_pkg / "llm_review_feedback").mkdir(parents=True)
-    feedback = work_pkg / "llm_review_feedback" / "review-0x4f3a9c1dead.txt"
+    (work_pkg / "llm-review-feedback").mkdir(parents=True)
+    feedback = work_pkg / "llm-review-feedback" / "review-0x4f3a9c1dead.txt"
     feedback.write_text("the LLM review: figure 2's legend is wrong\n", encoding="utf-8")
     proc = subprocess.run([sys.executable, str(ROOT / "paper-skills/paper-review/scripts/"
                                                  "count_words.py"), str(feedback)],

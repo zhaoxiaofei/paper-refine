@@ -493,6 +493,7 @@ def go_out_of_scope(sb: Path, name: str) -> str:
                    "visual_check.md"}
     docs = [d for d in sorted(pkg.rglob("*"))
             if d.is_file() and d.name.lower() not in bookkeeping
+            and not d.name.lower().endswith(".placeholder.md")
             and "work" not in d.relative_to(pkg).parts] if pkg.is_dir() else []
     target = docs[0] if docs else (pkg / "manuscript-b.md")
     target.parent.mkdir(parents=True, exist_ok=True)

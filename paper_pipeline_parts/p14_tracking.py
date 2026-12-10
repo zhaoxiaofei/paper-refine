@@ -10,7 +10,7 @@ from __future__ import annotations
 #
 # Every submission version the pipeline produces is tracked against the
 # PRE-CONFORMED ORIGINAL (the byte-identical copy `setup --source` made into
-# non_revised/) and against the version it was derived FROM. The copy's name
+# non-revised/) and against the version it was derived FROM. The copy's name
 # NAMES THAT BASELINE (`<token>`), so a reader never has to guess what
 # "previous" meant:
 #
@@ -21,7 +21,7 @@ from __future__ import annotations
 #     <name>.logging-<token>.<ext>     its fallback log when the tool failed
 #     (.ext in .docx / .tex / .bib)
 #
-#     token = original      the pre-conformed submission (non_revised/)
+#     token = original      the pre-conformed submission (non-revised/)
 #             a1            the round base (from round 2: the pinned champion of
 #                           round r-1, published as round<r-1>_winner/)
 #             w<k> / a<k>   the k-th rewrite / revision of this round -- the
@@ -70,7 +70,7 @@ LATEXDIFF_TIMEOUT = 600
 
 TRACKING_TOKEN_SCHEME = (
     "<token> is the baseline a copy was compared against: `original` for the "
-    "pre-conformed submission (non_revised/), or the baseline version's id -- the "
+    "pre-conformed submission (non-revised/), or the baseline version's id -- the "
     "round base `a1`, a rewrite `w<k>`, a revision `a<k>` (an integration's own "
     "self/ member), or `winner<r>` for the published winner of round r")
 TRACKING_MANIFEST_NOTES = (
@@ -218,7 +218,7 @@ def tracking_previous_baseline(ctx: Ctx, r: int, vid: str) -> tuple:
 def tracking_baselines(ctx: Ctx, r: int, vid: str) -> list:
     """[(token, sources, note)] for one version, original first."""
     out = [(TRACK_TOKEN_ORIGINAL, [(ctx.pristine, "", ())],
-            "the pre-conformed original (non_revised/)")]
+            "the pre-conformed original (non-revised/)")]
     token, prev_sources, note = tracking_previous_baseline(ctx, r, vid)
     if token:
         # A repaired candidate also carries the ROUND BASE: in round r>1 that is
@@ -250,7 +250,7 @@ def winner_tracking_baselines(ctx: Ctx, r: int) -> list:
     carried one bogus skip.
     """
     out = [(TRACK_TOKEN_ORIGINAL, [(ctx.pristine, "", ())],
-            "the pre-conformed original (non_revised/)")]
+            "the pre-conformed original (non-revised/)")]
     if r > 1:
         out.append((f"winner{r - 1}", [(winner_dir_of(ctx, r - 1), "", ())],
                     f"the published winner of round {r - 1} (round{r - 1}_winner/)"))
@@ -1227,7 +1227,7 @@ def track_template_stage(ctx: Ctx, sb, *, quiet: bool = False) -> dict:
 
     The conformed package `<sb>/out/` is round 1's working original (a1), so it
     is tracked like any stage version: against the pre-conformed submission
-    (`non_revised/`), with the copies BESIDE the documents in `out/` and
+    (`non-revised/`), with the copies BESIDE the documents in `out/` and
     mirrored under `<root>/tracking/r1_a1/`. Idempotent: a stored r1_a1 entry
     whose copies still match the documents is kept, so a re-check never drives
     Word/latexdiff again.
@@ -1237,7 +1237,7 @@ def track_template_stage(ctx: Ctx, sb, *, quiet: bool = False) -> dict:
         return {"ok": False, "error": f"{out} is missing"}
     srcs = [(out, "", CORPUS_EXCLUDE_TOP)]
     baselines = [(TRACK_TOKEN_ORIGINAL, [(ctx.pristine, "", ())],
-                  "the pre-conformed submission (non_revised/)")]
+                  "the pre-conformed submission (non-revised/)")]
     out_root = ensure_aux_output_root(ctx.root, TRACKING_DIRNAME)
     prev = stored_tracking_entries(out_root)
     key = ("1", A1_ID)
@@ -1839,7 +1839,7 @@ def tracking_readme(manifest: dict) -> str:
          "tracked against the original and (from round 2) against the previous round's winner.",
          "", "The file name names the BASELINE it was compared against (the token):", "",
          "| file (`.ext` = `.docx` / `.tex` / `.bib`) | meaning |", "|---|---|",
-         "| `<name>.tracking-original.ext` | vs the pre-conformed submission (`non_revised/`) |",
+         "| `<name>.tracking-original.ext` | vs the pre-conformed submission (`non-revised/`) |",
          "| `<name>.tracking-a1.ext` | vs the round base `a1` (for round r > 1: the pinned "
          "champion of round r-1, published as `round<r-1>_winner/`) |",
          "| `<name>.tracking-w<k>.ext` | vs the k-th rewritten candidate (an integration's own "

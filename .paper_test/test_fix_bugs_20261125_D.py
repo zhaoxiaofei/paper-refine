@@ -10,7 +10,7 @@
   F103  a UTF-16 "Save as text" feedback letter decodes to real text
   F104  `seed_concern_candidates` keeps the editor preamble before the first
         reviewer/heading
-  F119  an author README in `llm_review_feedback/` is not reviewer feedback
+  F119  an author README in `llm-review-feedback/` is not reviewer feedback
 
 The suite is hermetic: temp dirs only, no network, no Word/Office.
 
@@ -160,7 +160,7 @@ def test_f102() -> None:
     d = scratch("fixbugs1125d_f102_")
     outside = d / "outside.txt"
     outside.write_text("SECRET-OUTSIDE-CORPUS", encoding="utf-8")
-    area = d / "human_review_feedback"
+    area = d / "human-review-feedback"
     area.mkdir()
     link = area / "decision_letter.txt"
     link.symlink_to(outside)
@@ -168,9 +168,9 @@ def test_f102() -> None:
     real.write_text("Reviewer 1: the sample size is not justified.", encoding="utf-8")
     found = [label for _p, label in pp.human_feedback_files_in(d)]
     check("F102 a symlinked feedback file is not discovered",
-          "human_review_feedback/decision_letter.txt" not in found, repr(found))
+          "human-review-feedback/decision_letter.txt" not in found, repr(found))
     check("F102 a regular feedback file is still discovered",
-          "human_review_feedback/referee_report.txt" in found, repr(found))
+          "human-review-feedback/referee_report.txt" in found, repr(found))
     text, note = pp.feedback_text_of(link)
     check("F102 opening the symlink through the reader yields no outside text",
           text == "" and bool(note) and "SECRET" not in text,
@@ -215,20 +215,20 @@ def test_f104() -> None:
 
 
 # ---------------------------------------------------------------------------
-# F119 -- an author README in llm_review_feedback is not feedback
+# F119 -- an author README in llm-review-feedback is not feedback
 # ---------------------------------------------------------------------------
 def test_f119() -> None:
-    print("\n== F119: a README in llm_review_feedback/ is not feedback ==")
+    print("\n== F119: a README in llm-review-feedback/ is not feedback ==")
     d = scratch("fixbugs1125d_f119_")
-    area = d / "llm_review_feedback"
+    area = d / "llm-review-feedback"
     area.mkdir()
     (area / "README.md").write_text("operator notes, not a review", encoding="utf-8")
     (area / "review.md").write_text("Reviewer: the claims are overstated.", encoding="utf-8")
     got = [label for _p, label in pp.llm_feedback_files_in(d)]
     check("F119 README.md in the LLM area is not ingested as LLM feedback",
-          "llm_review_feedback/README.md" not in got, repr(got))
+          "llm-review-feedback/README.md" not in got, repr(got))
     check("F119 the real LLM review is still ingested",
-          "llm_review_feedback/review.md" in got, repr(got))
+          "llm-review-feedback/review.md" in got, repr(got))
 
 
 def main() -> int:

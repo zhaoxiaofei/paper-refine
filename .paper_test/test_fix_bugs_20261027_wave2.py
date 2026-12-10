@@ -171,10 +171,10 @@ def test_f45_split_review_a_freshness():
 def _journal_root(tmp: Path):
     src = tmp / "src"
     (src / "raw-data").mkdir(parents=True)
-    (src / "human_review_feedback").mkdir()
+    (src / "human-review-feedback").mkdir()
     (src / "manuscript.txt").write_text(
         "Abstract\nWe used scRNA-seq to profile the cells.\n", encoding="utf-8")
-    (src / "human_review_feedback" / "review.txt").write_text(
+    (src / "human-review-feedback" / "review.txt").write_text(
         "Reviewer 1:\n1. The sample size is too small for the claims.\n", encoding="utf-8")
     root = tmp / "root"
     proc = run([WS / "paper_pipeline.py", "setup", "--source", src, "--root", root,

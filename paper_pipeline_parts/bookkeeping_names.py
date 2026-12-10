@@ -32,6 +32,11 @@ BOOKKEEPING_NAME_RE = re.compile(
     # and by the PKG-2 scan itself.
     r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
     r"\.(?:md|txt|json)$"
+    # The documented source areas' empty markers (`raw-data.placeholder.md`,
+    # `human-review-feedback.placeholder.md`, ...): pipeline-authored DATA that
+    # propagates with the pristine copy but is never manuscript, submission or
+    # judged content.
+    r"|^[A-Za-z0-9][A-Za-z0-9._\-]*\.placeholder\.md$"
     # The pipeline's completion signals: a misplaced judge sheet/marker inside
     # a package must not travel into the judged corpus or the token either.
     r"|^(?:_pipeline_done|scores)\.json$", re.I)

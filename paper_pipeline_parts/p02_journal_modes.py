@@ -70,9 +70,9 @@ JOURNAL_MODE_RESUBMIT = "resubmit"
 JOURNAL_MODE_MAJOR = "major"
 JOURNAL_MODE_MINOR = "minor"
 # The LLM-review mode: the round is revised against the false-positive-filtered
-# `llm_review_feedback/` area ONLY (no journal decision letter). It is selected
+# `llm-review-feedback/` area ONLY (no journal decision letter). It is selected
 # explicitly; the directory's presence never changes an unconfigured root.
-# Renaming it to `llm_review_feedback.disabled` keeps the tree inert.
+# Renaming it to `llm-review-feedback.disabled` keeps the tree inert.
 JOURNAL_MODE_LLM = "llm"
 JOURNAL_MODE_CONTINUE = "continue"
 JOURNAL_MODE_INIT = "init"
@@ -132,7 +132,7 @@ JOURNAL_MODES = {
     JOURNAL_MODE_LLM: {
         "option": 5,
         "label": "llm: revise against the false-positive-filtered LLM review only "
-                 "(llm_review_feedback/); no journal decision letter and no response letter",
+                 "(llm-review-feedback/); no journal decision letter and no response letter",
         "feedback": True, "response": False, "rewrites": True, "scoped": False,
         "streams": ("llm",),
     },
@@ -300,7 +300,7 @@ def journal_mode_of(ctx=None) -> str:
     in the mode would otherwise silently run the wrong workflow.
 
     When NO mode is recorded, the historical guided-review/revise path is used. A
-    directory that happens to contain `llm_review_feedback/` does not opt the
+    directory that happens to contain `llm-review-feedback/` does not opt the
     root into a journal mode: that would make the no-journal-mode path depend
     on an input area. Select `llm` explicitly to use that area.
     """
@@ -317,10 +317,10 @@ def journal_mode_of(ctx=None) -> str:
 
 
 def llm_feedback_present_in(dirp) -> bool:
-    """True when `dirp` carries a NON-EMPTY llm_review_feedback/ area.
+    """True when `dirp` carries a NON-EMPTY llm-review-feedback/ area.
 
     A directory with no file anywhere inside it does not trigger the mode; a
-    renamed (`llm_review_feedback.disabled`) or moved area never does either --
+    renamed (`llm-review-feedback.disabled`) or moved area never does either --
     only the canonical name counts.
     """
     if dirp is None:
@@ -459,7 +459,7 @@ def journal_feedback_files(ctx: Ctx) -> list:
 
     Precedence:
       1. operator-named files (`setup --journal-feedback`), which win outright;
-      2. every file in the corpus's `human_review_feedback/` area that is not an
+      2. every file in the corpus's `human-review-feedback/` area that is not an
          authored reply (the area exists for exactly this content, so it needs
          no name heuristic -- a Chinese-named or generically named report works);
       3. the legacy name heuristic over the whole corpus (`feedback`/`referee`/
@@ -471,7 +471,7 @@ def journal_feedback_files(ctx: Ctx) -> list:
     editor.docx`, `point-by-point.md`) is never read as the journal's letter.
 
     This is the HUMAN/decision-letter stream only. A sibling
-    `llm_review_feedback/` area (false positives pre-filtered) is resolved by
+    `llm-review-feedback/` area (false positives pre-filtered) is resolved by
     `journal_llm_feedback_files` and merged with this one by the feedback/
     concerns sessions, which keeps each finding's provenance explicit.
     """
@@ -487,7 +487,7 @@ def journal_feedback_files(ctx: Ctx) -> list:
             if not p.is_file():
                 die(f"--journal-feedback {p} does not exist (or is not a file). Give the "
                     f"decision letter / reviewer report(s) explicitly, or drop the flag and let "
-                    f"the pipeline find them in the corpus's human_review_feedback/ area.")
+                    f"the pipeline find them in the corpus's human-review-feedback/ area.")
             label = p.name
             if label in seen:
                 # Two operator-named reports from different directories: a
@@ -528,7 +528,7 @@ def journal_feedback_files(ctx: Ctx) -> list:
         if evidence_area_of(rel) == LLM_FEEDBACK_DIR:
             # The LLM review is its own stream (`journal_llm_feedback_files`),
             # never swept up by the decision-letter name heuristic: a
-            # "reviewer_report.md" inside llm_review_feedback/ must not be
+            # "reviewer_report.md" inside llm-review-feedback/ must not be
             # relabelled as a human letter.
             continue
         if is_journal_feedback_name(p.name) \
@@ -538,7 +538,7 @@ def journal_feedback_files(ctx: Ctx) -> list:
 
 
 def is_original_submission_rel(rel: str) -> bool:
-    """True for a corpus-relative path inside `human_review_feedback/original_submission/`.
+    """True for a corpus-relative path inside `human-review-feedback/original_submission/`.
 
     The child directory holds the manuscript version the previous journal's
     editors/reviewers saw. It is EVIDENCE: it must never be enumerated as a
@@ -553,7 +553,7 @@ def is_original_submission_rel(rel: str) -> bool:
 def human_original_submission_dirs(dirp: Path) -> list:
     """[(path, label)] of the reviewer-visible submission copies in `dirp`.
 
-    The layout is fixed: `<corpus>/human_review_feedback/original_submission/`.
+    The layout is fixed: `<corpus>/human-review-feedback/original_submission/`.
     More than one corpus can contribute to one root only for named feedback
     files, so at most one entry exists in practice; returning a list keeps the
     staging code honest when a future layout nests several.
@@ -571,7 +571,7 @@ def human_original_submission_dirs(dirp: Path) -> list:
 def review_feedback_files_in(dirp: Path, area_name: str) -> list:
     """[(path, corpus-relative label)] of every FEEDBACK FILE in one area.
 
-    `human_review_feedback/original_submission/` is deliberately excluded: it is
+    `human-review-feedback/original_submission/` is deliberately excluded: it is
     a manuscript, not a letter or a response. Treating its files as feedback
     would seed the concern ledger from the manuscript itself. The LLM area has
     no such child.
@@ -956,7 +956,7 @@ def journal_concern_rows(sandbox: Path) -> list:
 # 180 MB sandbox by every retry. What is preserved is what the ATTEMPT produced,
 # plus the prompt it answered and the bookkeeping the postcheck read.
 ATTEMPT_ARCHIVE_SKIP_DIRS = ("base", "self", "others", "target", "field", "original",
-                             *PRISTINE_DIRNAMES)
+                             *PRISTINE_RESOLVE_DIRNAMES)
 ATTEMPT_ARCHIVE_SKIP_SUBTREES = (("work", "corpus"),)
 SUPERSEDED_DIRNAME = "_superseded"
 # Python bytecode caches (`__pycache__/*.pyc`) are a side effect of RUNNING the
@@ -1247,7 +1247,7 @@ BOOKKEEPING_FILES = ("changelog.md", "manual_steps.md", "manual_todo.csv", "revi
                      # two copies of the same content look different.
                      "_pipeline_done.json", "scores.json",
                      # The manual-override DATA file (top level of the source /
-                     # non_revised). It is pipeline instruction, never
+                     # non-revised). It is pipeline instruction, never
                      # manuscript content: it must not reach a judge view, a
                      # pin, a winner or a published package.
                      "paper-refine-guideline.md")
@@ -1327,7 +1327,7 @@ TABLE_CAPTION_START_RE = re.compile(
 #   <name>.tracking-<token>.pdf      compiled marked-up PDF of a latexdiff copy
 #   <name>.logging-<token>.<ext>     the fallback log when the tool failed
 #
-# where <token> is `original` (the pre-conformed submission in non_revised/) or
+# where <token> is `original` (the pre-conformed submission in non-revised/) or
 # the id of the version the copy was compared against -- the round base `a1`,
 # a rewrite `w<k>`, a revision `a<k>`, or `winner<r>` for the published winner
 # of round r.
@@ -7284,7 +7284,7 @@ RAW_DATA_READONLY_RULE = """
   * The corpus carries its EVIDENCE in top-level areas, beside the submission documents:
       - `raw-data/`: the data tables, figure/table sources and the analysis snapshot the
         author's own scripts regenerate -- the PRODUCER side of the written claims;
-      - `human_review_feedback/`: the REAL editors'/reviewers' comments from the previous
+      - `human-review-feedback/`: the REAL editors'/reviewers' comments from the previous
         submission (decision letters, referee reports, editor correspondence). It may also hold
         the authors' PREVIOUS response-to-reviewers documents; those are CONTEXT for what was
         promised, never the journal's letter and never a concern source. When it carries a child
@@ -7292,10 +7292,10 @@ RAW_DATA_READONLY_RULE = """
         journal's editors/reviewers ACTUALLY SAW -- the version their comments were written
         against. It is EVIDENCE (an earlier, reviewer-visible version), never the current
         submission and never a candidate.
-      - `llm_review_feedback/`: a machine-generated review of the previous submission whose
+      - `llm-review-feedback/`: a machine-generated review of the previous submission whose
         FALSE POSITIVES WERE ALREADY FILTERED OUT upstream, so every remaining item is a real,
         addressable finding with the same standing as a human reviewer's point. It is EVIDENCE
-        exactly like `human_review_feedback/`: never the authors' prose, never dismissed merely
+        exactly like `human-review-feedback/`: never the authors' prose, never dismissed merely
         because a model wrote it, and never silently dropped.
   * No area is part of the submission and none is submitted to the journal. Nothing in
     them is a submission document: a file there is never a main-text, cover-letter, title-page,
@@ -7314,15 +7314,15 @@ RAW_DATA_READONLY_RULE = """
     "fixed" data table is not a `resolved` item and a copied feedback file is not an `added` one.
   * HOW THE EVIDENCE MAY BE USED:
       - M30 reads `raw-data/` as the producer side of a written claim's comparison;
-      - every stage reads `human_review_feedback/` for what the review requires (the concern
+      - every stage reads `human-review-feedback/` for what the review requires (the concern
         reconciliation and the response letter are built from it);
-      - every stage reads `llm_review_feedback/` the same way, when the corpus carries it AND
+      - every stage reads `llm-review-feedback/` the same way, when the corpus carries it AND
         the active journal mode admits the LLM stream (major/minor are HUMAN-ONLY and do not
         stage that stream; reading this block must not turn a model review into a concern
         there): its remaining findings were already filtered for false positives, so treat each
         one as a real concern with the same standing (the concern ledger and the response letter
         answer it too, and its provenance is kept in the ledger's `author`/`source` columns);
-      - `human_review_feedback/original_submission/` (when present) may be read ONLY to resolve
+      - `human-review-feedback/original_submission/` (when present) may be read ONLY to resolve
         what a raised concern refers to and to decide whether the package under view already
         answers a concern the reviewers raised against the earlier version. Never edit it, never
         copy its text into a candidate package, never sweep, count or quote it as the authors'

@@ -63,7 +63,7 @@ class FakeCtx:
 
     def __init__(self, root: Path, state: dict = None):
         self.root = Path(root)
-        self.pristine = self.root / "non_revised"
+        self.pristine = self.root / "non-revised"
         self.state = {} if state is None else state
         self.source_manifest = {}
 
@@ -250,8 +250,8 @@ def test_f107_unsanitized_container_gap():
     print("\n== F107: a copy-as-is metadata container is a NAMED anonymity gap ==")
     tmp = scratch("e_f107_")
     root = tmp / "root"
-    (root / "non_revised").mkdir(parents=True)
-    odt = root / "non_revised" / "ms.odt"
+    (root / "non-revised").mkdir(parents=True)
+    odt = root / "non-revised" / "ms.odt"
     with zipfile.ZipFile(odt, "w") as z:
         z.writestr("mimetype", "application/vnd.oasis.opendocument.text")
         z.writestr("meta.xml",
@@ -278,9 +278,9 @@ def test_f108_work_dir_judged():
     print("\n== F108: a top-level work/ is either scratch everywhere or judged ==")
     tmp = scratch("e_f108_")
     root = tmp / "root"
-    (root / "non_revised" / "work").mkdir(parents=True)
-    (root / "non_revised" / "ms.tex").write_text("hi", encoding="utf-8")
-    (root / "non_revised" / "work" / "notes.txt").write_text("scratch", encoding="utf-8")
+    (root / "non-revised" / "work").mkdir(parents=True)
+    (root / "non-revised" / "ms.tex").write_text("hi", encoding="utf-8")
+    (root / "non-revised" / "work" / "notes.txt").write_text("scratch", encoding="utf-8")
     ctx = FakeCtx(root)
     manifest = set((pp.corpus_manifest(ctx, 1, pp.ORIGINAL_ID).get("files") or {}))
     view = {rel for rel, _p in pp.corpus_files_for_view(ctx, 1, pp.ORIGINAL_ID)}

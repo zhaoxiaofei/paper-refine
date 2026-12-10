@@ -110,7 +110,7 @@ def test_pkg2_reference_rows():
         "See README.md and also raw-data/tables.tsv.\n"
         "Both (README-dev.md) and README.md apply.\n"
         "See code/README.md here\n", encoding="utf-8")
-    rows = nb.non_submitted_reference_rows(root, ["raw-data", "llm_review_feedback"])
+    rows = nb.non_submitted_reference_rows(root, ["raw-data", "llm-review-feedback"])
     by_line: dict = {}
     for r in rows:
         by_line.setdefault(r["line"], []).append(r)

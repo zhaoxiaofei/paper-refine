@@ -234,12 +234,12 @@ def test_f71_judgeable_integrated():
 # --- F72: llm-only mode reads no human-stream previous response ------------
 def test_f72_previous_responses():
     root = scratch("f72")
-    pristine = root / "non_revised"
-    (pristine / "human_review_feedback").mkdir(parents=True)
-    (pristine / "llm_review_feedback").mkdir(parents=True)
-    (pristine / "human_review_feedback" / "response_to_reviewers.txt").write_text(
+    pristine = root / "non-revised"
+    (pristine / "human-review-feedback").mkdir(parents=True)
+    (pristine / "llm-review-feedback").mkdir(parents=True)
+    (pristine / "human-review-feedback" / "response_to_reviewers.txt").write_text(
         "old reply", encoding="utf-8")
-    (pristine / "llm_review_feedback" / "review.md").write_text(
+    (pristine / "llm-review-feedback" / "review.md").write_text(
         "llm review", encoding="utf-8")
     llm = FakeCtx({"revision_mode": "llm"})
     llm.pristine = pristine
@@ -249,7 +249,7 @@ def test_f72_previous_responses():
     human.pristine = pristine
     check("F72 a human-feedback mode still reads the previous response",
           [label for _p, label in pp.journal_previous_responses(human)]
-          == ["human_review_feedback/response_to_reviewers.txt"])
+          == ["human-review-feedback/response_to_reviewers.txt"])
 
 
 # --- F73: classified TODO ids use the documented T-### form ----------------

@@ -27,7 +27,7 @@ The package README states the submission contract: **only** names matching
 | `neohetero-16-1-coverLetter-823e0b4.docx` | 2 |
 | `figures/Figure1.png`, `Figure2.png`, `Figure3.png`, `Figure4.png`, `FigureS1.png`, `FigureS2.png`, `FigureS3.png` | — |
 
-Not submitted: `raw_data/` (including `hpep-v07.zip`), `code/`, `human_review_feedback/`,
+Not submitted: `raw_data/` (including `hpep-v07.zip`), `code/`, `human-review-feedback/`,
 `README*.md`, `MANUAL_STEPS.md`, `CHANGELOG.md`, `revision_report.json`, tracking copies.
 
 Examined:

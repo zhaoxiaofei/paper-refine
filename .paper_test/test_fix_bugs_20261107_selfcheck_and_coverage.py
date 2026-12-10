@@ -245,7 +245,7 @@ def test_cold_start_sandbox_carries_the_client() -> None:
     a1sb = root / "runs" / pp.rid_a1(1)
     (a1sb / "base").mkdir(parents=True)
     (a1sb / "base" / "manuscript.md").write_text("# m\n\nbody.\n", encoding="utf-8")
-    prist = root / "non_revised"
+    prist = root / "non-revised"
     prist.mkdir()
     (prist / "manuscript.md").write_text("# m\n\nbody.\n", encoding="utf-8")
     ctx = pp.Ctx(root)

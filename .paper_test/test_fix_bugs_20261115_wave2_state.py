@@ -173,14 +173,14 @@ def test_f134() -> None:
     check("F134 the pin digest equals the recorded corpus digest",
           pp.manifest_digest(pp.corpus_dir_manifest(dst)) == pp.manifest_digest(man))
 
-    # A canonical `<root>/non_revised/<area>` evidence link is still followed:
+    # A canonical `<root>/non-revised/<area>` evidence link is still followed:
     # the fix must not drop the legitimate link.
     root2 = scratch("w2state-f134-ev-") / "root"
     root2.mkdir()
-    write(root2 / "non_revised" / "raw-data" / "d.csv", "a,b\n")
+    write(root2 / "non-revised" / "raw-data" / "d.csv", "a,b\n")
     ctx2 = pp.Ctx(root2)
     write(root2 / "runs" / "r1_w1" / "rewritten" / "ms.tex", "m\n")
-    os.symlink(root2 / "non_revised" / "raw-data",
+    os.symlink(root2 / "non-revised" / "raw-data",
                root2 / "runs" / "r1_w1" / "rewritten" / "raw-data")
     ctx2.state = {"runs": {"r1_w1": rec("r1_w1", "rewrite", produces="w1")}}
     man2 = pp.corpus_manifest(ctx2, 1, "w1")
@@ -278,12 +278,12 @@ def build_round1_root(tmp: Path, *, audit: str = "on"):
     root = tmp / "root"
     (root / "runs").mkdir(parents=True)
     (root / "reports").mkdir()
-    write(root / "non_revised" / "n.txt", "n\n")
+    write(root / "non-revised" / "n.txt", "n\n")
     ctx = pp.Ctx(root)
     ctx.cfg = {"rounds": 1, "judges": 1, "audit": audit, "guided_review": "on",
                "review_split": "off", "cold_start_review": "off"}
     ctx.state = {"judge_salt": "s" * 32, "runs": {}, "rounds": {}, "pinned": [],
-                 "log": [], "source_manifest": pp.hash_manifest(root / "non_revised")}
+                 "log": [], "source_manifest": pp.hash_manifest(root / "non-revised")}
     write(root / "runs" / "r1_a1" / "base" / "ms.tex", "x\n")
     ctx.state["runs"]["r1_a1"] = rec("r1_a1", "a1")
     write(root / "runs" / "r1_guided_review" / "guided_review" / "findings.json",
@@ -296,7 +296,7 @@ def build_round1_root(tmp: Path, *, audit: str = "on"):
     ctx.state["runs"]["r1_audit"] = rec("r1_audit", "audit")
     rev = root / "runs" / "r1_a2_revise"
     write(rev / "base" / "ms.tex", "x\n")
-    shutil.copytree(root / "non_revised", rev / "non_revised")
+    shutil.copytree(root / "non-revised", rev / "non-revised")
     write(rev / "guided_review" / "findings.json", '{"findings": []}')
     write(rev / "guided_review" / "round2" / "findings_extra.json",
           '{"findings": []}')
@@ -329,13 +329,13 @@ def build_integration_fixture(tmp: Path, *, with_review: bool = True):
     root = tmp / "root"
     (root / "runs").mkdir(parents=True)
     (root / "reports").mkdir()
-    write(root / "non_revised" / "n.txt", "n\n")
+    write(root / "non-revised" / "n.txt", "n\n")
     ctx = pp.Ctx(root)
     ctx.cfg = {"rounds": 1, "judges": 1, "rewrites": [1], "revises": [1],
                "integrators": 0xFFFFFFFF, "guided_review": "on",
                "cold_start_review": "off", "audit": "off", "review_split": "off"}
     ctx.state = {"judge_salt": "s" * 32, "runs": {}, "rounds": {}, "pinned": [],
-                 "log": [], "source_manifest": pp.hash_manifest(root / "non_revised")}
+                 "log": [], "source_manifest": pp.hash_manifest(root / "non-revised")}
     write(root / "runs" / "r1_a1" / "base" / "ms.tex", "X\n")
     ctx.state["runs"]["r1_a1"] = rec("r1_a1", "a1")
     write(root / "runs" / "r1_w1" / "rewritten" / "ms.tex", "w1\n")
@@ -354,7 +354,7 @@ def build_integration_fixture(tmp: Path, *, with_review: bool = True):
     write(isb / "self" / "ms.tex", "w1\n")
     write(isb / "others" / "a1" / "ms.tex", "X\n")
     write(isb / "others" / "a2" / "ms.tex", "a2\n")
-    shutil.copytree(root / "non_revised", isb / "non_revised")
+    shutil.copytree(root / "non-revised", isb / "non-revised")
     if with_review:
         write(isb / "frozen_discovery" / "findings_extra.json", '{"findings": []}')
     extra = ({"inputs_manifest": {"frozen_discovery":
@@ -490,8 +490,8 @@ def build_round2_root(tmp: Path):
     root = tmp / "root"
     (root / "runs").mkdir(parents=True)
     (root / "reports").mkdir()
-    shutil.copytree(source, root / "non_revised")
-    pristine = root / "non_revised"
+    shutil.copytree(source, root / "non-revised")
+    pristine = root / "non-revised"
     ctx = pp.Ctx(root)
     ctx.cfg = {"rounds": 2, "judges": 1, "rewrites": [1], "revises": [1],
                "audit": "off", "review_split": "off", "placeholder_lookup": "off",

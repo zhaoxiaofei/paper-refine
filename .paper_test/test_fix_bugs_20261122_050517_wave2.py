@@ -232,7 +232,7 @@ def test_f113_selfcheck_artifact_policy() -> None:
     print("\n== F113: the pre-flight applies the recorded artifact policy ==")
     with tempfile.TemporaryDirectory() as td:
         root = Path(td) / "root"
-        (root / "non_revised").mkdir(parents=True)
+        (root / "non-revised").mkdir(parents=True)
         (root / "pipeline_config.json").write_text(
             json.dumps({"artifact_policy": "off"}), encoding="utf-8")
         sb = root / "runs" / "r1"
@@ -246,7 +246,7 @@ def test_f113_selfcheck_artifact_policy() -> None:
               ([e for e in errs if msg in e], [w for w in warns if msg in w]))
     with tempfile.TemporaryDirectory() as td:
         root = Path(td) / "root"
-        (root / "non_revised").mkdir(parents=True)
+        (root / "non-revised").mkdir(parents=True)
         (root / "pipeline_config.json").write_text(
             json.dumps({"artifact_policy": "on"}), encoding="utf-8")
         sb = root / "runs" / "r1"

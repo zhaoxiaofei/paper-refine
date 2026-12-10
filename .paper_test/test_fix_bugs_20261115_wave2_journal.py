@@ -160,7 +160,7 @@ def test_f14_feedback_symlink() -> None:
     real_files = pp.journal_feedback_files
     real_llm = pp.journal_llm_feedback_files
     real_prev = pp.journal_previous_responses
-    pp.journal_feedback_files = lambda ctx: [(letter, "human_review_feedback/letter.txt")]
+    pp.journal_feedback_files = lambda ctx: [(letter, "human-review-feedback/letter.txt")]
     pp.journal_llm_feedback_files = lambda ctx: []
     pp.journal_previous_responses = lambda ctx: []
     try:

@@ -57,11 +57,11 @@ def run_cli(*argv, timeout=900):
 def build_source(root: Path) -> Path:
     src = root / "src"
     (src / "raw-data").mkdir(parents=True)
-    (src / "human_review_feedback").mkdir(parents=True)
+    (src / "human-review-feedback").mkdir(parents=True)
     (src / "submit-manuscript.txt").write_text(
         "Abstract\nWe used scRNA-seq to profile the cells.\n\n"
         "Introduction\nscRNA-seq was performed once and the claims follow.\n", encoding="utf-8")
-    (src / "human_review_feedback" / "reviewer_comments.txt").write_text(
+    (src / "human-review-feedback" / "reviewer_comments.txt").write_text(
         "Reviewer 1:\n\n"
         "1. The sample size is too small and the claims are too strong for the evidence.\n\n"
         "2. The methods do not describe the sequencing depth or the number of cells profiled.\n",

@@ -113,7 +113,7 @@ def digests_of(root: Path) -> dict:
 
 def raw_data_dirs(sb: Path) -> list:
     """Every raw-data directory inside one sandbox (they sit under base/,
-    non_revised/, self/, others/<vid>/, ... -- never at the sandbox root)."""
+    non-revised/, self/, others/<vid>/, ... -- never at the sandbox root)."""
     if not sb.is_dir():
         return []
     return [p for p in sorted(sb.rglob("*"))
@@ -207,7 +207,7 @@ def test_setup_ingests_readonly(tmp: Path):
     check("RO2 no permission error is reported",
           "PermissionError" not in (proc.stdout + proc.stderr)
           and "Permission denied" not in (proc.stdout + proc.stderr))
-    pristine = root / "non_revised" / "raw-data"
+    pristine = root / "non-revised" / "raw-data"
     check("RO2 the pristine copy keeps every raw-data file byte-for-byte",
           digests_of(pristine) == want_digests, str(sorted(digests_of(pristine))))
     check("RO2 ... and their read-only modes",

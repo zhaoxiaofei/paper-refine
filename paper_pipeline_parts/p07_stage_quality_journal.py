@@ -479,7 +479,7 @@ def add_stage_quality_checks(ctx: Ctx, rec: dict, before_sources: list, after_so
     except Exception:                                              # noqa: BLE001
         sb = None
     if sb is not None:
-        for area in ("non_revised", *RAW_DATA_DIRNAMES, "base"):
+        for area in ("non-revised", *RAW_DATA_DIRNAMES, "base"):
             d = Path(sb) / area
             if d.exists():
                 evidence_sources.append((d, "", ()))
@@ -3343,7 +3343,7 @@ def _stage_original_submission(ctx: Ctx, sb: Path) -> dict:
     """Stage the reviewer-visible submission under `feedback/original_submission/`.
 
     When the corpus keeps the version the PREVIOUS journal's editors/reviewers
-    saw at `human_review_feedback/original_submission/`, every journal stage
+    saw at `human-review-feedback/original_submission/`, every journal stage
     needs it beside the letter: a reviewer quote often refers to text that the
     current `base/` has already changed, so a concern's disposition cannot be
     decided from the letter alone. The copy is byte-for-byte, READ-ONLY and
@@ -3480,7 +3480,7 @@ def _write_journal_feedback_inputs(ctx: Ctx, sb: Path) -> list:
     The ORIGINAL files are copied byte-for-byte under `feedback/files/` (the
     session may need to quote them exactly) and a text rendering lands under
     `feedback/text/` (docx/pdf converted when possible). The pre-filtered LLM
-    review of the corpus's `llm_review_feedback/` area is staged the same way
+    review of the corpus's `llm-review-feedback/` area is staged the same way
     under `feedback/llm/files/` + `feedback/llm/text/`, and every seed candidate
     carries its `origin` so the ledger can never blur the two voices. A file
     that cannot be rendered is recorded in `feedback/unparsed.txt` instead of
@@ -3615,7 +3615,7 @@ JOURNAL_LEDGER_SCHEMA = """{
 
 
 def _journal_stage_base(ctx: Ctx, sb: Path, r: int) -> None:
-    """base/ + non_revised/ for one journal stage (read-only copies)."""
+    """base/ + non-revised/ for one journal stage (read-only copies)."""
     _require_done(ctx, rid_a1(r), "the journal revision stages read the round's base")
     ensure_copy(ctx.sandbox_of(ctx.run(rid_a1(r))) / "base", sb / "base")
     ensure_pristine_input(ctx, sb / PRISTINE_DIR)
@@ -4277,12 +4277,12 @@ complete, enumerated concern ledger before anyone touches the manuscript.
 
 WHAT YOU READ (all of it):
   * feedback/files/  — the original human feedback file(s), byte-for-byte (from
-    the corpus's `human_review_feedback/` area, or, in an older corpus, from a
+    the corpus's `human-review-feedback/` area, or, in an older corpus, from a
     feedback-named file under `raw-data/`):
 {chr(10).join('      - ' + x for x in labels) or '      - (none)'}
   * feedback/text/   — the same files as plain text (use THIS for quoting)
   * feedback/llm/files/ — the original LLM review file(s), byte-for-byte (from
-    the corpus's `llm_review_feedback/` area; present only when the corpus
+    the corpus's `llm-review-feedback/` area; present only when the corpus
     carries one):
 {chr(10).join('      - ' + x for x in llm_labels) or '      - (none)'}
   * feedback/llm/text/ — the same LLM files as plain text (use THIS for quoting)
@@ -4363,7 +4363,7 @@ WRITE:
 {JOURNAL_LEDGER_SCHEMA}
   * concerns/JF_concerns.md — the same rows as a markdown table
     (id | source | author | action | disposition | quote | summary | location)
-  * Do NOT write guided_review/, do NOT edit base/, non_revised/ or feedback/, and do
+  * Do NOT write guided_review/, do NOT edit base/, non-revised/ or feedback/, and do
     not write any other directory.
 
 {marker_root_rule()}
@@ -4391,12 +4391,12 @@ the concern ledger AND the finding list the single revision session follows.
 
 WHAT YOU READ (all of it):
   * feedback/files/  — the original human feedback file(s), byte-for-byte (from
-    the corpus's `human_review_feedback/` area, or, in an older corpus, from a
+    the corpus's `human-review-feedback/` area, or, in an older corpus, from a
     feedback-named file under `raw-data/`):
 {chr(10).join('      - ' + x for x in labels) or '      - (none)'}
   * feedback/text/   — the same files as plain text (use THIS for quoting)
   * feedback/llm/files/ — the original LLM review file(s), byte-for-byte (from
-    the corpus's `llm_review_feedback/` area; present only when the corpus
+    the corpus's `llm-review-feedback/` area; present only when the corpus
     carries one):
 {chr(10).join('      - ' + x for x in llm_labels) or '      - (none)'}
   * feedback/llm/text/ — the same LLM files as plain text (use THIS for quoting)
@@ -4420,7 +4420,7 @@ When `feedback/llm/` is present AND this mode admits the LLM stream
 (transfer/resubmit/`llm` — never major/minor), its false positives were ALREADY
 filtered out upstream: every remaining item is a real concern with the same
 standing as a human reviewer's point. A major/minor revision stages no
-`feedback/llm/` and may NOT enumerate one: `llm_review_feedback/` is not a
+`feedback/llm/` and may NOT enumerate one: `llm-review-feedback/` is not a
 concern source for a concern-scoped revision. Name
 the LLM the file itself names as `author`, else "LLM review (pre-filtered)"; a
 demand the letter and the LLM review both raise is ONE row naming both sources,
@@ -4790,7 +4790,7 @@ def journal_ledger_problems(ctx: Ctx, sb: Path, errs: list, warns: list,
     def _label_aliases(label: str) -> dict:
         """The spellings a ledger `source` may use for one staged feedback file.
 
-        The session is handed the CORPUS-RELATIVE label (`human_review_feedback/
+        The session is handed the CORPUS-RELATIVE label (`human-review-feedback/
         editor_letter.txt`, the name CONCERN_SEED.json records), while the file is
         staged under its flattened name. A ledger may cite the label, its
         basename, its stem or the staged name -- all name ONE file. Matching is
@@ -9896,7 +9896,7 @@ def rescue_misplaced_deliverable(ctx: Ctx, rec: dict) -> list:
 
     Deliberately narrow: only the names in `STAGE_DELIVERABLES[...]["required"]`,
     only from the sandbox root or the session's OWN `work/` scratch (never from a
-    read-only input area: `base/`, `non_revised/`, `guided_review/` for non-review
+    read-only input area: `base/`, `non-revised/`, `guided_review/` for non-review
     stages, `audit/`, `self/`, `others/`, `target/`, `field/`), and
     never for a manuscript document -- a document belongs to the package's
     document set and is handled by the recovery layer, which knows the corpus.
@@ -9975,7 +9975,7 @@ def stage_source_gates(sb: Path, kind: str, pkg_dir: Path) -> tuple:
     label = kind
     before = [(sb / ("self" if kind == "integrate" else "base"), "", ())]
     after = [(pkg_dir, "", CORPUS_EXCLUDE_TOP)]
-    evidence = [(sb / a, "", ()) for a in ("non_revised", *RAW_DATA_DIRNAMES, "base")
+    evidence = [(sb / a, "", ()) for a in ("non-revised", *RAW_DATA_DIRNAMES, "base")
                 if (sb / a).is_dir()]
     if kind == "integrate" and (sb / "others").is_dir():
         evidence.append((sb / "others", "", ()))

@@ -158,15 +158,15 @@ def test_setup_creates_the_template() -> None:
     check("setup succeeds on a source with a submit* document",
           r.returncode == 0, (r.stdout + r.stderr)[-300:])
     if r.returncode == 0:
-        template = root / "non_revised" / pp.PAPER_REFINE_GUIDELINE_NAME
-        check("setup creates the guideline template in non_revised/",
+        template = root / "non-revised" / pp.PAPER_REFINE_GUIDELINE_NAME
+        check("setup creates the guideline template in non-revised/",
               template.is_file() and "ignore:" in template.read_text(encoding="utf-8"),
               str(template))
         ctx = pp.Ctx(root)
         gl = pp.load_paper_refine_guideline(ctx)
-        check("the created template is read from non_revised/",
+        check("the created template is read from non-revised/",
               gl.get("found") and str(gl.get("path", "")).endswith(
-                  "non_revised/" + pp.PAPER_REFINE_GUIDELINE_NAME),
+                  "non-revised/" + pp.PAPER_REFINE_GUIDELINE_NAME),
               str(gl.get("path")))
         cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
         check("setup records the filename-prefix submission policy",

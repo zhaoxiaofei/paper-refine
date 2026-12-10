@@ -796,7 +796,7 @@ def test_doc_contracts() -> None:
     check("F33 docstring no longer promises a marker",
           "returned list never carries a marker" in texts["p28"])
     check("F34 manifest says the comparison is skipped",
-          "used non_revised" not in texts["p13"]
+          "used non-revised" not in texts["p13"]
           and "comparison was SKIPPED" in texts["p13"])
     check("F35 cites a real probe", "paper_docx_format.py --help" in texts["p00"]
           and "paper_docx_format.py --version" not in texts["p00"])

@@ -208,12 +208,12 @@ def test_atomic_and_utils() -> None:
     check("the edit distance is banded", got and elapsed < 1.0, f"{elapsed:.3f}s")
     _ok, note = pp.caption_gate({"error": "RuntimeError: boom"})
     check("a failed caption scan is not clean", "not verified" in note)
-    root = scratch(); (root / "human_review_feedback").mkdir(); (root / "raw-data").mkdir()
-    (root / "human_review_feedback" / "reviewer.csv").write_text("a,b\n1,2\n")
+    root = scratch(); (root / "human-review-feedback").mkdir(); (root / "raw-data").mkdir()
+    (root / "human-review-feedback" / "reviewer.csv").write_text("a,b\n1,2\n")
     (root / "raw-data" / "measured.csv").write_text("a,b\n3,4\n")
     tables = [rel for rel, _ in pp.data_table_texts([(root, "", None)])]
     check("review feedback is not a number producer",
-          "human_review_feedback/reviewer.csv" not in tables and "raw-data/measured.csv" in tables)
+          "human-review-feedback/reviewer.csv" not in tables and "raw-data/measured.csv" in tables)
     check("a failed format scan is not clean",
           pp.format_note({"error": "RuntimeError: boom"}).startswith("not verified"))
 

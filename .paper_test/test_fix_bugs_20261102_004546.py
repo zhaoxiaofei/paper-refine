@@ -161,7 +161,7 @@ def test_audit_negation():
 def test_format_policy_seed():
     print("\n== F10: the seeded format policy ==")
     root = scratch("f10_")
-    (root / "non_revised").mkdir()
+    (root / "non-revised").mkdir()
     cfg = {"format_policy": {"max_em_dashes_per_1000": 0.5, "figure_ocr": False,
                              "max_empty_paragraph_run": 3}}
     (root / "pipeline_config.json").write_text(json.dumps(cfg), encoding="utf-8")
@@ -258,7 +258,7 @@ def manual_table(rows, tid="T-001"):
 
 def make_root():
     root = scratch("atc_root_")
-    (root / "non_revised").mkdir()
+    (root / "non-revised").mkdir()
     (root / "state.json").write_text("{}", encoding="utf-8")
     (root / "pipeline_config.json").write_text(
         json.dumps({"author_to_complete": "readme"}), encoding="utf-8")
@@ -352,10 +352,10 @@ def test_manual_count_target():
 def test_declared_submission_set():
     print("\n== F23: the submitted-set rule is the `submit*` filename prefix ==")
     root = scratch("f23_")
-    (root / "non_revised").mkdir()
+    (root / "non-revised").mkdir()
     (root / "state.json").write_text("{}", encoding="utf-8")
     decl = "Only `main*` will be submitted.\n"
-    (root / "non_revised" / "README.md").write_text(decl, encoding="utf-8")
+    (root / "non-revised" / "README.md").write_text(decl, encoding="utf-8")
     pkg = root / "runs" / "r1" / "revised"
     (pkg / "base").mkdir(parents=True)
     (pkg / "base" / "README.md").write_text(decl, encoding="utf-8")
@@ -419,7 +419,7 @@ def test_append_and_seed_writes():
           target.read_text() == "ORIGINAL", target.read_text())
 
     root = scratch("f27_")
-    (root / "non_revised").mkdir()
+    (root / "non-revised").mkdir()
     (root / "pipeline_config.json").write_text("{}", encoding="utf-8")
     corpus = root / "corpus"
     corpus.mkdir()
@@ -649,7 +649,7 @@ def test_repair_r01_preflight_handoff_target():
 def test_repair_r02_manual_todo_default_mode():
     print("\n== R02: the missing config key resolves to the default mode ==")
     root = scratch("r02_")
-    (root / "non_revised").mkdir()
+    (root / "non-revised").mkdir()
     (root / "state.json").write_text("{}", encoding="utf-8")
     (root / "pipeline_config.json").write_text("{}", encoding="utf-8")
     pkg = root / "runs/r1/revised"

@@ -1303,9 +1303,9 @@ def _iter_tree_files(root: Path, follow_dir_links: bool = False,
     link cycle finite.
 
     `owner_root` is the run root that owns the copy. When it is given, a
-    followed link must be the canonical `<owner_root>/non_revised/<area>` link
+    followed link must be the canonical `<owner_root>/non-revised/<area>` link
     (`is_canonical_evidence_link`); without it the walker only has the weaker
-    target-shape test, and an outside tree shaped like `.../non_revised/raw-data`
+    target-shape test, and an outside tree shaped like `.../non-revised/raw-data`
     was followed into the judge view (the 2026-10-28 audit's F27).
     """
     if not root.is_dir():
@@ -1341,7 +1341,7 @@ def _iter_tree_files(root: Path, follow_dir_links: bool = False,
         `follow_dir_links=True` used to follow EVERY directory symlink, so a
         package's nested `sub -> /outside` put outside files in a blinded judge
         view and in the content manifest. Only the corpus-level
-        `<root>/non_revised/<raw-data|...>` link is legitimate
+        `<root>/non-revised/<raw-data|...>` link is legitimate
         (ensure_pristine_input); the name alone never authorizes the follow.
 
         With `owner_root` the strict containment proof
@@ -1464,7 +1464,7 @@ def hash_manifest(dirp: Path, follow_dir_links: bool = False, exclude_top=(),
         # root, so `dir_matches` accepted a symlinked destination as the
         # package and `hash_manifest` certified outside files as its identity
         # (F80). The ONE legal root link is the canonical evidence area
-        # `<root>/non_revised/<area>`, which the input-manifest comparison hashes
+        # `<root>/non-revised/<area>`, which the input-manifest comparison hashes
         # directly; it is followed only when that containment proof holds.
         evidence_root = None
         if is_evidence_rel(dirp.name):
@@ -1829,7 +1829,7 @@ def _evidence_link_shape_ok(link: Path) -> bool:
 
     The strict containment proof (`is_canonical_evidence_link`) needs the run
     root that owns the copy. A unit fixture or a legacy sandbox may carry the
-    documented `<root>/non_revised/<area>` layout without a `state.json`; the
+    documented `<root>/non-revised/<area>` layout without a `state.json`; the
     walker has always accepted that shape there, and refusing it would break
     tests and fixture roots rather than a real agent sandbox (a real root always
     has `state.json`). Never used when a root IS found.
@@ -1841,7 +1841,7 @@ def _evidence_link_shape_ok(link: Path) -> bool:
     except (OSError, RuntimeError):
         return False
     return (target.is_dir() and target.name == link.name
-            and target.parent.name == PRISTINE_DIR)
+            and target.parent.name in PRISTINE_RESOLVE_DIRNAMES)
 
 
 def _refuse_symlinked_read_parent(path: Path) -> Path:
@@ -1856,7 +1856,7 @@ def _refuse_symlinked_read_parent(path: Path) -> Path:
     legitimate operator root may itself live under a symlinked ancestor.
 
     The ONE legal directory link is a version corpus's top-level canonical
-    evidence area (`<root>/non_revised/<area>`), which `ensure_pristine_input`
+    evidence area (`<root>/non-revised/<area>`), which `ensure_pristine_input`
     creates and which input manifests and postchecks must hash/read through; it
     is allowed only when the containment proof holds (`is_canonical_evidence_link`).
     """
@@ -6066,7 +6066,7 @@ def template_rewrite_postcheck(sb: Path, src: Path, templates: dict,
 
     The DOCUMENT set is the submission's own `.docx` files: the corpus's
     evidence areas (the previous journal's `original_submission/` under
-    `human_review_feedback/`, `raw-data/`) are read-only INPUTS, not documents
+    `human-review-feedback/`, `raw-data/`) are read-only INPUTS, not documents
     to re-house, and a new journal's package need not even match the old one's
     file names (see `_template_docs`).
     """
@@ -6097,7 +6097,7 @@ def template_rewrite_postcheck(sb: Path, src: Path, templates: dict,
         """The rewrite's DOCUMENT set: every submission .docx, and only those.
 
         rglob (not glob) because the package's own `supp/` folder is part of it
-        -- but the corpus's EVIDENCE areas (`human_review_feedback/` with the
+        -- but the corpus's EVIDENCE areas (`human-review-feedback/` with the
         previous journal's `original_submission/`, `raw-data/`) and
         feedback/response documents are the authors' INPUTS,
         exactly as `is_non_manuscript_rel` defines for every other corpus scan.
@@ -9881,7 +9881,7 @@ def is_non_document_name(name: str) -> bool:
 def evidence_area_of(rel: str) -> str:
     """The EVIDENCE area a corpus-relative path belongs to ("" when none).
 
-    Evidence areas (`raw-data/`, `human_review_feedback/`, `llm_review_feedback/`)
+    Evidence areas (`raw-data/`, `human-review-feedback/`, `llm-review-feedback/`)
     are inputs: never submission documents, never written-surface text.
     """
     top = str(rel or "").replace("\\", "/").lstrip("/").split("/", 1)[0]
@@ -9913,7 +9913,7 @@ def is_canonical_evidence_link(link: Path, root: Path = None) -> bool:
     """True when `link` is a symlink to THIS root's canonical evidence area.
 
     The ONE evidence link a corpus legitimately carries is the relative
-    `<root>/non_revised/<area>` link that
+    `<root>/non-revised/<area>` link that
     `ensure_pristine_input` creates. A top-level entry *named* `raw-data` is not
     evidence by itself: following it would copy whatever local directory or file
     it points at into the pristine root, every judge view and the published
@@ -9937,15 +9937,15 @@ def is_canonical_evidence_link(link: Path, root: Path = None) -> bool:
         return False
     if target.name != link.name or not is_evidence_rel(link.name):
         return False
-    # The comparison below proves the link and `<root>/non_revised/<area>` point
+    # The comparison below proves the link and `<root>/non-revised/<area>` point
     # at the SAME directory, not that the directory belongs to THIS root. A
-    # planted tree could make `<root>/non_revised/<area>` a symlink to the very
+    # planted tree could make `<root>/non-revised/<area>` a symlink to the very
     # outside directory its own `<area>` link names, so the equality held while
     # the walker hashed files outside the run root (F002). The canonical store
     # is inside the root by construction; anything else is refused.
     if not is_within(target, root):
         return False
-    for dirname in PRISTINE_DIRNAMES:
+    for dirname in PRISTINE_RESOLVE_DIRNAMES:
         try:
             if (root / dirname / link.name).resolve(strict=True) == target:
                 return True
@@ -9967,7 +9967,7 @@ def is_non_manuscript_rel(rel: str) -> bool:
     `README*.md`/`.txt` documentation (AGENTS.md rule 9: never submitted). Used
     by the written-surface scans (captions, lengths, formatting, numbers,
     placeholders): such text is never the manuscript, even when the operator
-    kept it beside the documents instead of in `human_review_feedback/`. A
+    kept it beside the documents instead of in `human-review-feedback/`. A
     COVER LETTER is not excluded here -- it is a submission document and M19
     counts it as one.
     """
@@ -9977,6 +9977,11 @@ def is_non_manuscript_rel(rel: str) -> bool:
     if base == "PAPER-REFINE-GUIDELINE.md":
         # The manual-override file is DATA, not manuscript prose: it is never a
         # caption, a length, a placeholder or a submission document.
+        return True
+    if base.endswith(SOURCE_PLACEHOLDER_SUFFIX):
+        # The empty marker beside a documented source area is pipeline-authored
+        # DATA too: an empty .md must never be role-classified, counted or
+        # quoted as the authors' prose.
         return True
     if is_non_submitted_readme_name(base):
         # An author README is documentation, not a submission document: its

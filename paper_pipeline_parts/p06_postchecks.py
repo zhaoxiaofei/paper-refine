@@ -4170,7 +4170,7 @@ def check_review_contract(ctx: Ctx, sb: Path, fj, errs: list, warns: list,
     # of reporting the missing table.
     seen_ids, seen_rows, bad, bad_out_of_scope = {}, {}, [], []
     in_scope = set()
-    # 1. the review must be about base/, not about non_revised/ or anything else.
+    # 1. the review must be about base/, not about non-revised/ or anything else.
     raw = fj.get("submission_dir")
     if isinstance(raw, str) and raw.strip():
         try:
@@ -4181,7 +4181,7 @@ def check_review_contract(ctx: Ctx, sb: Path, fj, errs: list, warns: list,
         if resolved is not None and resolved != base:
             errs.append(f"{FINDINGS_REL} records submission_dir={raw!r}, which does not resolve "
                         f"to this sandbox's base/ ({base}); the review analysed the WRONG corpus "
-                        f"-- in round 2+ non_revised/ is the pristine original, not the champion. "
+                        f"-- in round 2+ non-revised/ is the pristine original, not the champion. "
                         f"Re-run the review with SUBMISSION_DIR=./base")
     else:
         # A missing/empty field used to be a warning only, so an agent could
@@ -6212,12 +6212,12 @@ def feedback_area_entries(dirp: Path, area_name: str, gaps: list = None,
 
 
 def human_feedback_entries(dirp: Path, failures: list = None) -> dict:
-    """{corpus-relative path: sha256} for `dirp`'s human_review_feedback area."""
+    """{corpus-relative path: sha256} for `dirp`'s human-review-feedback area."""
     return feedback_area_entries(dirp, HUMAN_FEEDBACK_DIR, failures=failures)
 
 
 def llm_feedback_entries(dirp: Path, failures: list = None) -> dict:
-    """{corpus-relative path: sha256} for `dirp`'s llm_review_feedback area."""
+    """{corpus-relative path: sha256} for `dirp`'s llm-review-feedback area."""
     return feedback_area_entries(dirp, LLM_FEEDBACK_DIR, failures=failures)
 
 
@@ -6429,12 +6429,12 @@ def enforce_readonly_feedback_area(ctx: Ctx, cand_dir: Path, warns: list,
 
 
 def enforce_readonly_human_feedback(ctx: Ctx, cand_dir: Path, warns: list) -> dict:
-    """Put a package's human_review_feedback/ back to the untouched original."""
+    """Put a package's human-review-feedback/ back to the untouched original."""
     return enforce_readonly_feedback_area(ctx, cand_dir, warns, HUMAN_FEEDBACK_DIR)
 
 
 def enforce_readonly_llm_feedback(ctx: Ctx, cand_dir: Path, warns: list) -> dict:
-    """Put a package's llm_review_feedback/ back to the untouched original."""
+    """Put a package's llm-review-feedback/ back to the untouched original."""
     return enforce_readonly_feedback_area(ctx, cand_dir, warns, LLM_FEEDBACK_DIR)
 
 
@@ -6447,7 +6447,7 @@ def verify_readonly_raw_data(ctx: Ctx, cand_dir: Path, warns: list) -> dict:
     # A legacy input-area spelling is not migrated and is never ordinary
     # submission content: it would be judged/published as a new directory. Fail
     # the package so the operator renames the source corpus deliberately.
-    info["legacy_input_areas"] = legacy_input_area_problems(cand_dir)
+    info["legacy_input_areas"] = legacy_input_area_problems(cand_dir, include_feedback=True)
     if info["legacy_input_areas"]:
         warns.append("REMOVED input-area spelling in the package: "
                      + "; ".join(info["legacy_input_areas"]))
@@ -6460,13 +6460,13 @@ def verify_readonly_raw_data(ctx: Ctx, cand_dir: Path, warns: list) -> dict:
     # The review-feedback areas are INPUTS like raw-data: same byte-for-byte
     # contract, same restore-from-pristine repair (human editors'/reviewers'
     # comments and the pre-filtered LLM review).
-    info["human_review_feedback"] = enforce_readonly_human_feedback(ctx, cand_dir, warns)
-    info["llm_review_feedback"] = enforce_readonly_llm_feedback(ctx, cand_dir, warns)
+    info["human-review-feedback"] = enforce_readonly_human_feedback(ctx, cand_dir, warns)
+    info["llm-review-feedback"] = enforce_readonly_llm_feedback(ctx, cand_dir, warns)
     # F027: the feedback enforcers record their own failures, but verify_* read
     # only the raw-data dict's list, so a modified/unrestorable read-only
     # feedback fact never failed the attempt.
-    for _key, _label in (("human_review_feedback", "human"),
-                         ("llm_review_feedback", "LLM")):
+    for _key, _label in (("human-review-feedback", "human"),
+                         ("llm-review-feedback", "LLM")):
         _fails = list((info.get(_key) or {}).get("failures") or [])
         if _fails:
             info["readonly_failures"].extend(_fails)
@@ -8747,12 +8747,12 @@ def _repair_path_writable(rel: Path, kind: str) -> bool:
                             or name.startswith("_agent.log")):
         # The completion marker and the repair transcript live at the sandbox
         # TOP LEVEL only. Matching the basename let `base/_pipeline_done.json`
-        # and `non_revised/_agent.log` be declared writable (F11).
+        # and `non-revised/_agent.log` be declared writable (F11).
         return True
     # `manual_steps.md` is a BOOKKEEPING name, allowed by the package branch
     # below only INSIDE the stage's own output directory (`is_bookkeeping_name`
     # matches it). It used to be allowed here by BASENAME for rewrite/revise/
-    # integrate, which made `base/MANUAL_STEPS.md`, `non_revised/MANUAL_STEPS.md`
+    # integrate, which made `base/MANUAL_STEPS.md`, `non-revised/MANUAL_STEPS.md`
     # and a donor's `others/<id>/MANUAL_STEPS.md` "writable" and let a repair
     # rewrite a read-only corpus input (F114).
     if kind == "guided_review":
@@ -8976,7 +8976,7 @@ def _repair_scope_symlinks(sb: Path, kind: str) -> list:
 def _repair_guard_files(sb: Path, kind: str) -> dict:
     """{rel path: sha256} for every file a repair may NOT touch.
 
-    The input corpora (`base/`, `non_revised/`, a judge's views, the donor
+    The input corpora (`base/`, `non-revised/`, a judge's views, the donor
     packages) are left out: the postcheck's own input manifests verify them, and
     hashing 180 MB twice per repair would cost more than the repair. Everything
     else the sandbox carries -- the manuscript files of the package, the finding
@@ -9321,7 +9321,7 @@ this sandbox. The manuscript/package itself is NOT yours to touch.
 Everything else must stay BYTE-IDENTICAL, above all:
   * the manuscript files/package contents (documents, code, figures) -- a repair never edits
     submission content, and never "fixes" a document, a citation or a number
-  * the corpus inputs (base/, non_revised/, self/, others/, target/, field/) and the
+  * the corpus inputs (base/, non-revised/, self/, others/, target/, field/) and the
     other stages' deliverables (guided_review/, audit/, scores.json as far as they are not yours)
   * the records this stage's own postcheck reads from the PACKAGE (a delivered document, a
     validation result) -- if one of those is broken, no repair can clear it and the attempt fails

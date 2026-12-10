@@ -77,12 +77,12 @@ def build_root(tmp: Path):
     (src / "cnb01A-3-suppAll-b.synctex.gz").write_bytes(b"\x1f\x8b-fake")
 
     root.mkdir(parents=True)
-    shutil.copytree(src, root / "non_revised")
+    shutil.copytree(src, root / "non-revised")
     (root / "pipeline_config.json").write_text(json.dumps(
         {"rounds": 1, "judges": 1, "source": str(src)}))
     ctx = nb.Ctx(root)
     ctx.state = {"version": nb.STATE_VERSION, "runs": {}, "rounds": {}, "pinned": [],
-                 "log": [], "source_manifest": nb.hash_manifest(root / "non_revised"),
+                 "log": [], "source_manifest": nb.hash_manifest(root / "non-revised"),
                  "original_digest": "x", "judge_salt": "testsalt"}
     ctx.cfg = {"rounds": 1, "judges": 1, "source": str(src), "caption_limit": 0}
     return ctx
@@ -94,7 +94,7 @@ def build_revise_sandbox(ctx, drop=(), empty=(), rename=False, edited_pdf_twin=T
     sb = ctx.runs_dir / rid
     sb.mkdir(parents=True)
     shutil.copytree(ctx.pristine, sb / "base")
-    shutil.copytree(ctx.pristine, sb / "non_revised")
+    shutil.copytree(ctx.pristine, sb / "non-revised")
     (sb / "guided_review").mkdir()
     (sb / "guided_review" / "findings.json").write_text(json.dumps(
         {"submission_dir": "./base", "guidelines_source": "test",
@@ -138,7 +138,7 @@ def build_revise_sandbox(ctx, drop=(), empty=(), rename=False, edited_pdf_twin=T
     rec = ctx.register(rid, "revise", 1, f"runs/{rid}", upstream_run_id="r1_a2_review",
                        source_id="a1")
     rec["inputs_manifest"] = {"base": nb.hash_manifest(sb / "base"),
-                              "non_revised": nb.hash_manifest(sb / "non_revised"),
+                              "non-revised": nb.hash_manifest(sb / "non-revised"),
                               "guided_review": nb.hash_manifest(sb / "guided_review")}
     return rec, sb
 
@@ -261,7 +261,7 @@ def main() -> int:
     sb17 = ctx.runs_dir / "r1_i1"
     shutil.copytree(sb / "revised", sb17 / "self", dirs_exist_ok=True)
     shutil.copytree(sb / "revised", sb17 / "others" / "w1", dirs_exist_ok=True)
-    shutil.copytree(ctx.pristine, sb17 / "non_revised")
+    shutil.copytree(ctx.pristine, sb17 / "non-revised")
     rev17 = sb17 / "integrated"
     rev17.mkdir()
     for p in sorted((sb17 / "self").rglob("*")):
@@ -283,7 +283,7 @@ def main() -> int:
                      "critical_remaining": 0, "manual_items": 0}}))
     recb["inputs_manifest"] = {"self": nb.hash_manifest(sb17 / "self"),
                                "others": nb.hash_manifest(sb17 / "others"),
-                               "non_revised": nb.hash_manifest(sb17 / "non_revised")}
+                               "non-revised": nb.hash_manifest(sb17 / "non-revised")}
     ok = nb.postcheck(ctx, recb)
     check("D7 integration run ok, git snapshot restored from self/",
           ok and (rev17 / "raw-data" / "entire_pipeline.git-snapshot.txt").is_file(),

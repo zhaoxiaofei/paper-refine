@@ -72,12 +72,15 @@ FAILS = []
 # mandate now names M30 Table C (F07), and the revision-audit prompt gives a
 # pure deletion ONE source of truth for the deleted span (F03) plus the
 # pre-flight's deletion-audit/applied-change detectors (F08).
+# Re-rendered the same day for the operator-mandated area rename: every prompt
+# now names `non-revised/`, `human-review-feedback/` and
+# `llm-review-feedback/`, and the guaranteed source-package areas are stated.
 GOLDEN = {
-    "review": "96b468980c2fca65",
-    "review_split_a": "7cf503de3f614237",
-    "review_scoped": "e60c948758888407",
-    "cold_start_review": "88ac252e2e8a86b5",
-    "audit": "059a4846d44ba9db",
+    "review": "10801e7ebb782db4",
+    "review_split_a": "11ac28ef49f0f3bd",
+    "review_scoped": "f8b434c39330335a",
+    "cold_start_review": "ab1a05215fecaee3",
+    "audit": "746e9c3496834a37",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
     # no longer names revised/DIFF_LEDGER.md.
     # Regenerated 2026-12-01: a rebuilt derived PDF must carry the package
@@ -86,14 +89,14 @@ GOLDEN = {
     # 7-character a-f window rule instead of the stale "first 7 hex" claim.
     # Regenerated 2026-12-07 for the operator-mandated 0x+12-hex token: the
     # revise/rewrite/integrate prompts now name the 14-character format.
-    "revise": "15df9c4dce189f82",
-    "integrate": "bb4f6025289f6386",
-    "rewrite": "23943746fadfcbc2",
+    "revise": "84a04fc1995b986c",
+    "integrate": "4face89d90a0a81a",
+    "rewrite": "8991c7b04131fd93",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses
     # the JUDGE_CONTRACT_VERSION placeholder instead of a literal `v4`.
-    "judge": "50b23f380f729747",
+    "judge": "337e8d9c84e4c2f8",
     # Regenerated for the deliberate prompt change that gives the two chain
     # stages the same PREVIOUS-ATTEMPT-FAILED block every other retried stage
     # already carries (they were re-running blind after a rejected attempt).
@@ -103,22 +106,22 @@ GOLDEN = {
     # format-clean repair contract (2026-11-30): the audit asks for a
     # FORMAT-CLEAN `correct` and the repair applies a paraphrase that keeps the
     # plan's words instead of nesting parentheses (FMT-T8b).
-    "revision_audit": "4dbd6f64a6bacd71",
+    "revision_audit": "88b6495377f9f7e5",
     # Regenerated for the bounded-repair marker/token contract (2026-11-29):
     # the marker names the repair run explicitly and a token rename is
     # documented as bookkeeping, not an unplanned edit. Regenerated again for
     # the same 2026-11-30 format-clean/filename-only repair contract.
     # Regenerated 2026-12-01 for the same derived-PDF token rule.
-    "revision_repair": "259aa4645a4642a8",
-    "repair_verify": "519ea0b23b72eb5e",
-    "feedback": "d29107e64caa19b7",
-    "concerns": "94e529543f470933",
-    "response": "e9ef433198350eaf",
+    "revision_repair": "2eec9eaf0dfdfd23",
+    "repair_verify": "9de68b69899cbc4f",
+    "feedback": "939a09feb2472c79",
+    "concerns": "9818cf65662edecd",
+    "response": "948b5b7dff4c9dc7",
     # The five journal audit/repair/draft prompts joined the render set when
     # rule 12's equivalence check was extended to them (F042).
-    "concern_audit": "c17cc5fedb1f2146",
-    "concern_repair": "d3cdeff1319fe2a7",
-    "response_draft": "c05d2c5bd1e0e248",
+    "concern_audit": "b82a9c3b6827db61",
+    "concern_repair": "04a829d72d9a296e",
+    "response_draft": "6fc38ca2c39b3f43",
     "response_audit": "2c49746886753871",
     "response_repair": "07408d43c764a249",
 }

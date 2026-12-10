@@ -288,7 +288,7 @@ Submitted set: `neohetero-16-1-coverLetter-d70ec1b.docx`,
 `neohetero-16-2-mainText-FrontiersTemplate-zotero-d70ec1b.docx`,
 `neohetero-16-3-supplementaryMaterial-FrontiersTemplate-zotero-d70ec1b.docx`,
 `figures/Figure1.png … FigureS3.png`. `code/`, `raw_data/`,
-`human_review_feedback/` and the READMEs are package content, not submitted.
+`human-review-feedback/` and the READMEs are package content, not submitted.
 
 The revision is substantively much better than round 1: the AUPRC/Figure S3
 work is reproducible (I ran both shipped scripts; every output, including

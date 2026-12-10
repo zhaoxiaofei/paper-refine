@@ -8674,6 +8674,13 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # `decide` is NOT the read-only audit the comment in cmd_run_decide claims:
     # it writes decision.json, the round reports and final-clean-version_<root>/, so it
     # must hold the same root lock as run/retry/prune/redline.
+    # A root created before the 2026-12-10 rename migrates its feedback areas
+    # once, and the manual-override file must exist (and be recorded) before the
+    # pristine integrity check below, or a root that never got the setup-time
+    # template would be decided without the operator's overrides. Same
+    # pre-flight as `run`.
+    ensure_root_layout_for_command(ctx, "decide")
+    ensure_guideline_for_command(ctx, "decide")
     ctx._champion_select_override = str(getattr(args, "champion_select", None) or "")
     ensure_decision_write_quality(ctx)
     # The report names the venue and quotes its limits. An invalid recorded

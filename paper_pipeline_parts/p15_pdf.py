@@ -153,15 +153,15 @@ def _enclosing_pipeline_root(path: Path):
 
 
 def _canonical_evidence_entry(link: Path, owner_root: Path) -> bool:
-    """True only for the owner root's `<root>/non_revised/<area>` link."""
+    """True only for the owner root's `<root>/non-revised/<area>` link."""
     if owner_root is None:
         return False
     try:
         target = Path(link).resolve(strict=True)
-        canonical = (Path(owner_root) / "non_revised" / Path(link).name).resolve(strict=True)
+        canonical = (Path(owner_root) / "non-revised" / Path(link).name).resolve(strict=True)
     except (OSError, RuntimeError):
         return False
-    # Equality with `<root>/non_revised/<area>` is not enough: that canonical
+    # Equality with `<root>/non-revised/<area>` is not enough: that canonical
     # path can itself be a symlink to an outside directory (F01). The evidence
     # store is inside the owner root by construction, exactly like
     # `is_canonical_evidence_link`, so a target outside it is refused.
@@ -281,7 +281,7 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
     difference-tracking copies in that copy: a tracking `.tex` that was rewired
     to `\input` its tracked siblings (see compile_tracking_pdfs) cannot build
     without them. `link_evidence` SYMLINKS the read-only evidence areas
-    (`raw-data/`, `human_review_feedback/`) into that copy instead
+    (`raw-data/`, `human-review-feedback/`) into that copy instead
     of dropping them: a manuscript that `\includepdf{raw-data/...}` or
     `\input`s a data fragment needs them on disk, and the areas can be huge --
     the stage sandboxes link them for the same reason. They are read-only

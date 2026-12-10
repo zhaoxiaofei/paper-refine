@@ -28,9 +28,9 @@ says the corpus, it means the SUBMISSION corpus (the converted text under
 `WORK/corpus/`: manuscript, cover letter, title page, supplementary documents,
 figure/table sources of the submission itself). A corpus carries `raw-data/`
 (the raw-data area) with data tables, figure sources and the analysis
-snapshot, and `human_review_feedback/` with the REAL editors'/reviewers'
+snapshot, and `human-review-feedback/` with the REAL editors'/reviewers'
 comments from the previous submission (and any previous response as context),
-and — when the operator supplies one — `llm_review_feedback/` with a
+and — when the operator supplies one — `llm-review-feedback/` with a
 machine-generated review whose false-positive findings were already filtered
 out, so every remaining finding is a real concern with the same standing as a
 human reviewer's point. Those are the EVIDENCE areas: they are not submitted,

@@ -198,7 +198,7 @@ STAGING DEPENDENCY ORDER (a DAG: every run starts as soon as its inputs exist)
 -----------------------------------------------------------------------------
     (i)   runs/r<R>_a1/         base copy only, no agent run. Everything else
           depends on it.
-    (ii)  the WRITES: runs/r<R>_w1..wM/ (M rewrites: base/ + non_revised/ +
+    (ii)  the WRITES: runs/r<R>_w1..wM/ (M rewrites: base/ + non-revised/ +
           rewritten/) and runs/r<R>_guided_review/ (ONE guided review pass;
           skipped when --revises is 0) both depend only on a1, so they START
           TOGETHER. Each run's sandbox is materialized the moment its
@@ -373,7 +373,7 @@ RULES CARRIED INTO EVERY PROMPT (AND WHERE THEY COME FROM)
       CODEX_HOME aware) and names the MCP tool as the fallback when the script
       is not on PATH. The prompts also insist that the conversion target is a
       COPY inside the stage's writable work directory, never a hash-verified
-      read-only view (`target/`, `field/*`, `base/`, `non_revised/`), because
+      read-only view (`target/`, `field/*`, `base/`, `non-revised/`), because
       every converter writes its output next to the file it is handed.
       A prompt to call the MCP tool is not by itself enough: `codex exec` is
       non-interactive and therefore runs with approval policy `never`, which
@@ -600,7 +600,7 @@ CONTENTS OF THIS FILE
 
 USAGE
 -----
-    python paper_pipeline.py setup --source /path/to/non_revised \\
+    python paper_pipeline.py setup --source /path/to/non-revised \\
         --root ./paper_rounds --rounds 3 --judges 2 [--rewrites 2,0,0] [--revises 1,1,1]
         [--integrators 0xFFFFFFFF] [--caption-limit N] [--strict-artifacts {on,fix,off}]
     # revise against a REAL journal decision letter (options 1-4):
@@ -766,19 +766,19 @@ COMPLETION CONTRACT / INTEGRITY
 
 DIRECTORY LAYOUT CREATED UNDER --root
 -------------------------------------
-    non_revised/                    pristine copy of --source, never written
+    non-revised/                    pristine copy of --source, never written
     runs/r<R>_a1/base               the round's base A1_r (copy)
-    runs/r<R>_w<k>/                 base/, non_revised/, rewritten/, PROMPT.md:
+    runs/r<R>_w<k>/                 base/, non-revised/, rewritten/, PROMPT.md:
                                     the k-th rewritten candidate (k = 1..M),
                                     staged FIRST in every round
-    runs/r<R>_guided_review/        base/, non_revised/, prior_round/ (r>1),
+    runs/r<R>_guided_review/        base/, non-revised/, prior_round/ (r>1),
                                     guided_review/, PROMPT.md: the round's ONE
                                     guided review pass (skipped when --revises is 0)
-    runs/r<R>_a<j>_revise/          base/, non_revised/, guided_review/ (read-only),
+    runs/r<R>_a<j>_revise/          base/, non-revised/, guided_review/ (read-only),
                                     revised/, PROMPT.md: the j-th reviewed-and-
                                     revised candidate (j = 2..1+N)
     runs/r<R>_i<k>/                 self/, others/<version-id>/ (EVERY other
-                                    pool member), non_revised/, integrated/,
+                                    pool member), non-revised/, integrated/,
                                     PROMPT.md: the k-th integration run, i.e.
                                     the k-th pool member reworked with the whole
                                     pool as donors
@@ -812,7 +812,7 @@ DIRECTORY LAYOUT CREATED UNDER --root
                                     copies also sit BESIDE the candidate
                                     documents in the run sandbox.
     tracking/round<R>_winner/       the published winner's copies: original/
-                                    (vs non_revised/) and winner<R-1>/ (vs
+                                    (vs non-revised/) and winner<R-1>/ (vs
                                     round<R-1>_winner/), with the same
                                     manifest.json/README.md. The copies also sit
                                     inside round<R>_winner/ itself.

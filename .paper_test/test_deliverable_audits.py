@@ -68,17 +68,17 @@ def test_human_only_scoped_streams():
           and nb.JOURNAL_MODES["minor"]["streams"] == ("human",),
           str(nb.JOURNAL_MODES["major"]["streams"]))
     root = Path(tempfile.mkdtemp(prefix="paper_prov_"))
-    (root / "llm_review_feedback").mkdir(parents=True)
-    (root / "llm_review_feedback" / "review.md").write_text("a model review", encoding="utf-8")
-    (root / "human_review_feedback").mkdir(parents=True)
-    (root / "human_review_feedback" / "letter.txt").write_text("fix it", encoding="utf-8")
+    (root / "llm-review-feedback").mkdir(parents=True)
+    (root / "llm-review-feedback" / "review.md").write_text("a model review", encoding="utf-8")
+    (root / "human-review-feedback").mkdir(parents=True)
+    (root / "human-review-feedback" / "letter.txt").write_text("fix it", encoding="utf-8")
     scoped = SimpleNamespace(cfg={"revision_mode": "major"}, pristine=root)
     other = SimpleNamespace(cfg={"revision_mode": "resubmit"}, pristine=root)
     check("a scoped root stages NO LLM-review feedback",
           nb.journal_llm_feedback_files(scoped) == [])
     check("an unscoped feedback mode still stages it",
           [label for _p, label in nb.journal_llm_feedback_files(other)]
-          == ["llm_review_feedback/review.md"])
+          == ["llm-review-feedback/review.md"])
 
 
 def test_concern_audit():
@@ -401,16 +401,16 @@ def test_reviewer_text_is_preserved():
               None, sb, {"source": "llm_review.md"}, "a model review") is True)
     sb2 = sandbox()
     (sb2 / "feedback" / "text").mkdir()
-    (sb2 / "feedback" / "files" / "human_review_feedback__editor.txt").write_text(
+    (sb2 / "feedback" / "files" / "human-review-feedback__editor.txt").write_text(
         "The datas is wrong.", encoding="utf-8")
-    (sb2 / "feedback" / "text" / "human_review_feedback__editor.txt.txt").write_text(
+    (sb2 / "feedback" / "text" / "human-review-feedback__editor.txt.txt").write_text(
         "The datas is wrong.", encoding="utf-8")
     check("a flattened corpus label still resolves to the human text",
           nb.response_comment_human_verbatim(
-              None, sb2, {"source": "human_review_feedback/editor.txt"},
+              None, sb2, {"source": "human-review-feedback/editor.txt"},
               "The datas is wrong.") is True
           and nb.response_comment_human_verbatim(
-              None, sb2, {"source": "human_review_feedback/editor.txt"},
+              None, sb2, {"source": "human-review-feedback/editor.txt"},
               "The data is wrong.") is False)
 
 

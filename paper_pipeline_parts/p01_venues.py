@@ -3523,8 +3523,8 @@ VENUE_TRANSFER_RULES = """
     REPLACES the previous venue's. Treat the old class file/styles, old section names, old
     declaration wording, old reference style and old figure/supplementary conventions as
     findings to remove, and verify the new venue's mandatory sections and statements exist.
-    Answer the review concerns from `human_review_feedback/` (and from
-    `llm_review_feedback/` when the corpus carries the pre-filtered LLM review) where they still
+    Answer the review concerns from `human-review-feedback/` (and from
+    `llm-review-feedback/` when the corpus carries the pre-filtered LLM review) where they still
     apply; never depend on a response letter. The human area's child `original_submission/`,
     when present, is the manuscript version those reviewers actually saw -- evidence for
     understanding a concern, never the current submission and never a source of text to copy.
@@ -4396,19 +4396,30 @@ ATTEMPT_MESSAGE_LIMIT = 4000
 # archived `record.json`, its transcript and the run log still carry them.
 ATTEMPT_LIST_BYTES_LIMIT = 512 * 1024
 
-# ---- the two INPUT areas, under their canonical names -----------------------
-#   * `non_revised/` is the root's pristine copy of `--source` (the old spelling
-#     `non-revised/` reads like a pipeline OUTPUT -- it is not, it is the
-#     untouched original);
+# ---- the INPUT areas, under their canonical (hyphenated) names --------------
+#   * `non-revised/` is the root's pristine copy of `--source` -- it reads like
+#     a pipeline OUTPUT, but it is the untouched original;
 #   * `raw-data/` is the corpus's raw-data directory: figure/table sources, data
 #     tables and the analysis snapshot that the author's own build scripts
-#     regenerate.
-# The canonical names are the ONLY names the pipeline uses: `non-revised/` and
-# `raw_figs/` are not resolved, created or accepted anywhere. `setup` renames a
-# source's pre-rename `raw_data/` to the canonical `raw-data/` in the new root;
-# every command, check, prompt and skill AFTER setup knows only `raw-data/`.
-PRISTINE_DIR = "non_revised"
+#     regenerate;
+#   * `human-review-feedback/` and `llm-review-feedback/` are the two feedback
+#     evidence areas (see HUMAN_FEEDBACK_DIR below).
+# The hyphenated names are the ONLY names the pipeline creates. `setup` renames
+# a source's legacy underscore spellings (`raw_data/`, `human_review_feedback/`,
+# `llm_review_feedback/`) in the new root and prints each rename; every command,
+# check, prompt and skill AFTER setup knows only the canonical names. A root
+# created before the 2026-12-10 rename is still READ at its old pristine name
+# (`pristine_dirname`), never rewritten by a read-only command.
+PRISTINE_DIR = "non-revised"
+# The pre-2026-12-10 spelling of the root's pristine copy. Resolved for reads
+# only (a writing command may migrate it); never created.
+PRISTINE_LEGACY_DIR = "non_revised"
 PRISTINE_DIRNAMES = (PRISTINE_DIR,)
+# Directory names an evidence LINK may resolve through. A root created before
+# the 2026-12-10 rename keeps `non_revised/`, and its canonical
+# `<root>/<pristine>/<area>` links must still prove containment: the canonical
+# name alone made every such link "not canonical" and the walkers skipped it.
+PRISTINE_RESOLVE_DIRNAMES = (PRISTINE_DIR, PRISTINE_LEGACY_DIR)
 RAW_DATA_DIR = "raw-data"
 # Understood ONLY by `setup`, which renames it in the root's pristine copy.
 # It is not an accepted spelling anywhere else (no read fallback).
@@ -4420,16 +4431,24 @@ RAW_DATA_DIRNAMES = (RAW_DATA_DIR,)
 # the response letter, and a judge may read it to score how well a version
 # ADDRESSES the human-raised concerns. Both areas together are the corpus's
 # EVIDENCE areas (see is_evidence_rel / the judge-view layout).
-HUMAN_FEEDBACK_DIR = "human_review_feedback"
+HUMAN_FEEDBACK_DIR = "human-review-feedback"
+# The 2026-12-10 rename: `human_review_feedback/` -> `human-review-feedback/`.
+# `setup` renames it in the new root (like `raw_data/`); a later command refuses
+# a tree that still carries it (`legacy_input_area_problems`).
+HUMAN_FEEDBACK_LEGACY_DIR = "human_review_feedback"
 # A corpus may ALSO carry a machine-generated review of the previous submission
-# in its own top-level area (a sibling of human_review_feedback/). It follows
+# in its own top-level area (a sibling of human-review-feedback/). It follows
 # the SAME evidence contract -- read-only, never submission text, staged into
 # the journal feedback/concerns sessions and shown to judges under evidence/ --
 # with one semantic difference: its false-positive findings were filtered out
 # upstream, so every remaining finding is a real concern the stages must answer
 # (never dismissed merely because a model wrote it, and never silently dropped).
-LLM_FEEDBACK_DIR = "llm_review_feedback"
+LLM_FEEDBACK_DIR = "llm-review-feedback"
+LLM_FEEDBACK_LEGACY_DIR = "llm_review_feedback"
 REVIEW_FEEDBACK_DIRS = (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR)
+# The underscore spellings `setup` migrates (and later commands refuse).
+LEGACY_FEEDBACK_AREA_NAMES = ((HUMAN_FEEDBACK_LEGACY_DIR, HUMAN_FEEDBACK_DIR),
+                              (LLM_FEEDBACK_LEGACY_DIR, LLM_FEEDBACK_DIR))
 # A corpus may keep the manuscript version the PREVIOUS journal's editors/
 # reviewers actually saw inside the feedback area, under this fixed child name.
 # It is EVIDENCE, not the current submission: it never feeds feedback discovery,
@@ -4438,6 +4457,15 @@ REVIEW_FEEDBACK_DIRS = (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR)
 # already answers it.
 ORIGINAL_SUBMISSION_DIRNAME = "original_submission"
 EVIDENCE_DIRNAMES = RAW_DATA_DIRNAMES + REVIEW_FEEDBACK_DIRS
+# The source-package areas `setup` guarantees: the three evidence areas plus the
+# analysis-code and figure-source areas. An absent one is created EMPTY.
+SOURCE_AREA_NAMES = EVIDENCE_DIRNAMES + ("code", "figures")
+# One empty marker file per area, beside it at the pristine top level
+# (raw-data.placeholder.md, human-review-feedback.placeholder.md, ...). The name
+# is bookkeeping: it propagates with the pristine copy but is never submission
+# text, a scanned surface, a corpus-identity file or a judged difference.
+SOURCE_PLACEHOLDER_SUFFIX = ".placeholder.md"
+SOURCE_PLACEHOLDER_NAMES = tuple(a + SOURCE_PLACEHOLDER_SUFFIX for a in SOURCE_AREA_NAMES)
 # An evidence area the operator renamed to `<area>.disabled` (or `.off`) is
 # INERT: it is not read as evidence or feedback and it is not part of the
 # submission either -- the rename is the documented off-switch, so its files
@@ -4448,20 +4476,25 @@ DISABLED_EVIDENCE_SUFFIXES = ("disabled", "off")
 EVIDENCE_VIEW_ROOT = "evidence"
 
 
-LEGACY_INPUT_AREA_NAMES = (("non-revised", PRISTINE_DIR), ("raw_figs", RAW_DATA_DIR))
+LEGACY_INPUT_AREA_NAMES = (("raw_figs", RAW_DATA_DIR),)
 
 
-def legacy_input_area_problems(dirp) -> list:
+def legacy_input_area_problems(dirp, include_feedback: bool = False) -> list:
     """Legacy input-area spellings are a hard error, never silently resolved.
 
-    The pipeline has ONE name per input area. A tree carrying `non-revised/` or
-    `raw_figs/` is not migrated and is not read as evidence (that could submit or
-    overwrite the wrong directory): the operator renames it once, deliberately.
-    The raw-data area's pre-rename `raw_data/` spelling is migrated by `setup`
-    (see `migrate_legacy_raw_data_area`), never read as an alias afterwards.
+    The pipeline has ONE name per input area. A tree carrying `raw_figs/` (or,
+    with `include_feedback`, `human_review_feedback/` / `llm_review_feedback/`)
+    is not read as evidence: the operator renames it once, deliberately. The
+    pre-rename spellings `raw_data/`, `human_review_feedback/` and
+    `llm_review_feedback/` are migrated by `setup` in the new root, never read
+    as aliases afterwards.
+
+    `include_feedback=False` is the `--source` check: setup MIGRATES those two
+    areas, so refusing them there would make the migration unreachable.
     """
     out = []
-    for legacy, canonical in LEGACY_INPUT_AREA_NAMES:
+    pairs = LEGACY_INPUT_AREA_NAMES + (LEGACY_FEEDBACK_AREA_NAMES if include_feedback else ())
+    for legacy, canonical in pairs:
         if (Path(dirp) / legacy).exists():
             out.append(f"{legacy}/ is the removed legacy spelling of {canonical}/; rename it "
                        f"(this pipeline no longer resolves aliases)")
@@ -4482,7 +4515,21 @@ def legacy_input_area_problems(dirp) -> list:
 
 
 def pristine_dirname(dirp: Path) -> str:
-    """The name `dirp` uses for its pristine copy of the original submission."""
+    """The name `dirp` uses for its pristine copy of the original submission.
+
+    Canonical `non-revised/`. A root created before the 2026-12-10 rename still
+    carries `non_revised/`: every command RESOLVES it there (the pipeline never
+    renames a root behind the operator's back, and a read-only command must not
+    write at all). New roots always use the canonical name.
+    """
+    try:
+        d = Path(dirp)
+        if (d / PRISTINE_DIR).exists() or (d / PRISTINE_DIR).is_symlink():
+            return PRISTINE_DIR
+        if (d / PRISTINE_LEGACY_DIR).exists() or (d / PRISTINE_LEGACY_DIR).is_symlink():
+            return PRISTINE_LEGACY_DIR
+    except OSError:
+        pass
     return PRISTINE_DIR
 
 
@@ -4519,7 +4566,7 @@ def without_raw_data(m: dict) -> dict:
 
     ONLY raw data leaves this manifest. The feedback areas are also evidence
     inputs, but they are not this function's exclusion: dropping them too made
-    an edit to a winner's `human_review_feedback/` or `llm_review_feedback/`
+    an edit to a winner's `human-review-feedback/` or `llm-review-feedback/`
     invisible to `pinned_integrity` (F103). The inert `<raw-data>.disabled`
     spellings stay out with it.
     """

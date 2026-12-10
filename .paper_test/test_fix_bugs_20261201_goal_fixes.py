@@ -165,7 +165,7 @@ def test_a04_defect_audit_failure_note():
 class _TrackCtx:
     def __init__(self, root: Path):
         self.root = root
-        self.pristine = root / "non_revised"
+        self.pristine = root / "non-revised"
         self.runs_dir = root / "runs"
 
     def run(self, rid):
@@ -181,8 +181,8 @@ class _TrackCtx:
 
 def test_a02_a03_tracking_baselines():
     root = _scratch("a02_")
-    (root / "non_revised").mkdir()
-    (root / "non_revised" / "main.md").write_text("same\n", encoding="utf-8")
+    (root / "non-revised").mkdir()
+    (root / "non-revised" / "main.md").write_text("same\n", encoding="utf-8")
     (root / "runs" / "r1_a1" / "base").mkdir(parents=True)
     (root / "runs" / "r1_a1" / "base" / "main.md").write_text("same\n", encoding="utf-8")
     (root / "runs" / "r1_a2_revise" / "revised").mkdir(parents=True)
@@ -397,7 +397,7 @@ def test_a17_pdf_metadata_notes():
 def test_a18_repaired_round2_baselines():
     root = _scratch("a18_")
     for rel, body in (
-            ("non_revised/main.md", "same\n"),
+            ("non-revised/main.md", "same\n"),
             ("runs/r1_a1/base/main.md", "same\n"),
             ("runs/r2_a1/base/main.md", "champion2\n"),
             ("runs/r2_a2_revise/revised/main.md", "revised2\n")):

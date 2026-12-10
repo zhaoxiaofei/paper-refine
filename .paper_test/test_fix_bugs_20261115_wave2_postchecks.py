@@ -89,7 +89,7 @@ def test_repair_json_lenient():
 # F161 -- an EMPTY pristine feedback area still enforces read-only
 def test_empty_feedback_area():
     tmp = scratch("f161")
-    pristine = tmp / "root" / "non_revised"
+    pristine = tmp / "root" / "non-revised"
     (pristine / pp.HUMAN_FEEDBACK_DIR).mkdir(parents=True)
     cand = tmp / "sandbox"
     (cand / pp.HUMAN_FEEDBACK_DIR).mkdir(parents=True)
@@ -106,7 +106,7 @@ def test_empty_feedback_area():
 # F168 -- a squat on a pristine raw-data path is a FAILURE, not only a warning
 def test_raw_data_squat_fails():
     tmp = scratch("f168")
-    pristine = tmp / "root" / "non_revised"
+    pristine = tmp / "root" / "non-revised"
     rel = pp.raw_data_dirname(pristine)
     (pristine / rel).mkdir(parents=True)
     (pristine / rel / "table.tsv").write_text("a\tb\n", encoding="utf-8")

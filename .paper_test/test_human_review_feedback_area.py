@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`human_review_feedback/` is a first-class EVIDENCE area (never submission text).
+"""`human-review-feedback/` is a first-class EVIDENCE area (never submission text).
 
 Run:  python3 .paper_test/test_human_review_feedback_area.py
 
@@ -7,11 +7,11 @@ The real editors'/reviewers' comments of a submission now live in their own
 top-level directory beside `raw-data/`. The area is:
   * read-only (an INPUT: restored byte-for-byte from the pristine original);
   * never submission text (the review converter marks `area:
-    human_review_feedback`, its text goes to WORK/evidence/, and no written-
+    human-review-feedback`, its text goes to WORK/evidence/, and no written-
     surface sweep counts or quotes it);
   * the journal modes' primary feedback source (any file name, including a
     non-English one; previous response-to-reviewers documents are context);
-  * VISIBLE TO JUDGES under the labeled `evidence/human_review_feedback/`
+  * VISIBLE TO JUDGES under the labeled `evidence/human-review-feedback/`
     directory, so a judge can score how well a version addresses the human
     concerns while still seeing `evidence/raw-data/` for correctness.
 """
@@ -73,16 +73,16 @@ def main() -> int:
     print("== HF1: the review converter treats the area as EVIDENCE ==")
     tmp = scratch("paper_hf_conv_")
     sub = tmp / "sub"
-    (sub / "human_review_feedback").mkdir(parents=True)
+    (sub / "human-review-feedback").mkdir(parents=True)
     (sub / "raw-data").mkdir()
     (sub / "manuscript.txt").write_text("Abstract\nWe used scRNA-seq.\n", encoding="utf-8")
     # A cover letter is a SUBMISSION document even when its name says "editor":
     # the evidence-name guard must never swallow it.
     (sub / "cover_letter_to_editor.txt").write_text(
         "Dear Editor,\nWe submit our manuscript for consideration.\n", encoding="utf-8")
-    (sub / "human_review_feedback" / "审稿意见.txt").write_text(
+    (sub / "human-review-feedback" / "审稿意见.txt").write_text(
         "Reviewer 1:\n\nThe claims are too strong for the evidence.\n", encoding="utf-8")
-    (sub / "human_review_feedback" / "response_to_reviewers.txt").write_text(
+    (sub / "human-review-feedback" / "response_to_reviewers.txt").write_text(
         "Dear editor, in the previous round we promised new experiments.\n", encoding="utf-8")
     (sub / "raw-data" / "x.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
     work = tmp / "work"
@@ -91,17 +91,17 @@ def main() -> int:
                        capture_output=True, text=True)
     check("HF1 the converter runs", r.returncode == 0, r.stderr[-200:])
     inv = {e["path"]: e for e in json.loads((work / "inventory.json").read_text(encoding="utf-8"))}
-    fb = inv["human_review_feedback/审稿意见.txt"]
-    prev = inv["human_review_feedback/response_to_reviewers.txt"]
-    check("HF1 the feedback file is area=human_review_feedback, not editable, no document role",
-          fb["area"] == "human_review_feedback" and fb["editable"] is False
+    fb = inv["human-review-feedback/审稿意见.txt"]
+    prev = inv["human-review-feedback/response_to_reviewers.txt"]
+    check("HF1 the feedback file is area=human-review-feedback, not editable, no document role",
+          fb["area"] == "human-review-feedback" and fb["editable"] is False
           and fb["role"] == "human review feedback (evidence)", str(fb)[:200])
     check("HF1 a previous response is context, not a concern source",
           prev["role"] == "previous response to reviewers (evidence context)")
     check("HF1 area text goes to WORK/evidence and never to WORK/corpus",
-          not any(p.name.startswith("human_review_feedback__")
+          not any(p.name.startswith("human-review-feedback__")
                   for p in (work / "corpus").iterdir())
-          and any("human_review_feedback__" in p.name for p in (work / "evidence").iterdir()))
+          and any("human-review-feedback__" in p.name for p in (work / "evidence").iterdir()))
     check("HF1 the submission document keeps its normal area",
           inv["manuscript.txt"]["area"] == "submission"
           and inv["manuscript.txt"]["role"] == "main text")
@@ -117,7 +117,7 @@ def main() -> int:
           sorted(n for n, _ in nb.corpus_text_documents([(sub, "", ())]))
           == ["cover_letter_to_editor.txt", "manuscript.txt"])
     check("HF2 the evidence-area detection is shared",
-          nb.is_evidence_rel("human_review_feedback/x.txt")
+          nb.is_evidence_rel("human-review-feedback/x.txt")
           and nb.is_evidence_rel("raw-data/x.tsv") and nb.is_evidence_rel("raw-data/x.png")
           and not nb.is_evidence_rel("manuscript.txt"))
 
@@ -126,28 +126,28 @@ def main() -> int:
     pristine = tmp / "pristine"
     cand = tmp / "cand"
     for base in (pristine, cand):
-        (base / "human_review_feedback").mkdir(parents=True)
-    (pristine / "human_review_feedback" / "r1.txt").write_text("reviewer one\n", encoding="utf-8")
-    (pristine / "human_review_feedback" / "r2.txt").write_text("reviewer two\n", encoding="utf-8")
-    os.chmod(pristine / "human_review_feedback" / "r1.txt", 0o400)
-    os.chmod(pristine / "human_review_feedback" / "r2.txt", 0o400)
-    os.chmod(pristine / "human_review_feedback", 0o500)
-    (cand / "human_review_feedback" / "r1.txt").write_text("TAMPERED\n", encoding="utf-8")
-    (cand / "human_review_feedback" / "added.txt").write_text("agent scratch\n", encoding="utf-8")
+        (base / "human-review-feedback").mkdir(parents=True)
+    (pristine / "human-review-feedback" / "r1.txt").write_text("reviewer one\n", encoding="utf-8")
+    (pristine / "human-review-feedback" / "r2.txt").write_text("reviewer two\n", encoding="utf-8")
+    os.chmod(pristine / "human-review-feedback" / "r1.txt", 0o400)
+    os.chmod(pristine / "human-review-feedback" / "r2.txt", 0o400)
+    os.chmod(pristine / "human-review-feedback", 0o500)
+    (cand / "human-review-feedback" / "r1.txt").write_text("TAMPERED\n", encoding="utf-8")
+    (cand / "human-review-feedback" / "added.txt").write_text("agent scratch\n", encoding="utf-8")
     ctx = nb.Ctx(tmp / "fake_root")
     ctx.pristine = pristine
     warns = []
     info = nb.enforce_readonly_human_feedback(ctx, cand, warns)
     check("HF3 the tampered file is restored",
-          (cand / "human_review_feedback" / "r1.txt").read_text(encoding="utf-8")
+          (cand / "human-review-feedback" / "r1.txt").read_text(encoding="utf-8")
           == "reviewer one\n" and info["restored"], str(info))
     check("HF3 the dropped file is copied back",
-          (cand / "human_review_feedback" / "r2.txt").is_file())
+          (cand / "human-review-feedback" / "r2.txt").is_file())
     check("HF3 the added file is removed",
-          not (cand / "human_review_feedback" / "added.txt").exists()
-          and info["dropped"] == ["human_review_feedback/added.txt"], str(info))
+          not (cand / "human-review-feedback" / "added.txt").exists()
+          and info["dropped"] == ["human-review-feedback/added.txt"], str(info))
     if hasattr(os, "geteuid") and os.geteuid() != 0:
-        modes = {stat.S_IMODE((cand / "human_review_feedback" / n).stat().st_mode)
+        modes = {stat.S_IMODE((cand / "human-review-feedback" / n).stat().st_mode)
                  for n in ("r1.txt", "r2.txt")}
         check("HF3 the author's read-only modes survive", modes == {0o400}, str(modes))
     else:
@@ -161,25 +161,25 @@ def main() -> int:
     tmp = scratch("paper_hf_judge_")
     root = tmp / "judge_root"
     (root / "runs").mkdir(parents=True)
-    (root / "non_revised" / "human_review_feedback").mkdir(parents=True)
-    (root / "non_revised" / "raw-data").mkdir(parents=True)
-    (root / "non_revised" / "manuscript.md").write_text(
+    (root / "non-revised" / "human-review-feedback").mkdir(parents=True)
+    (root / "non-revised" / "raw-data").mkdir(parents=True)
+    (root / "non-revised" / "manuscript.md").write_text(
         "# Title\n\nFigure 1 | A caption.\n", encoding="utf-8")
-    (root / "non_revised" / "manuscript.tex").write_text(
+    (root / "non-revised" / "manuscript.tex").write_text(
         "\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n"
         "\\includegraphics{raw-data/fig1.png}\n\\end{document}\n", encoding="utf-8")
-    (root / "non_revised" / "human_review_feedback" / "审稿意见.txt").write_text(
+    (root / "non-revised" / "human-review-feedback" / "审稿意见.txt").write_text(
         "Reviewer 1:\n\nThe claims are too strong.\n", encoding="utf-8")
-    (root / "non_revised" / "human_review_feedback" / "original_submission").mkdir()
-    (root / "non_revised" / "human_review_feedback" / "original_submission"
+    (root / "non-revised" / "human-review-feedback" / "original_submission").mkdir()
+    (root / "non-revised" / "human-review-feedback" / "original_submission"
      / "submitted.txt").write_text("The version the reviewers saw.\n", encoding="utf-8")
-    (root / "non_revised" / "raw-data" / "data.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
-    (root / "non_revised" / "raw-data" / "fig1.png").write_bytes(png_1x1())
+    (root / "non-revised" / "raw-data" / "data.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
+    (root / "non-revised" / "raw-data" / "fig1.png").write_bytes(png_1x1())
     ctx = nb.Ctx(root)
     ctx.cfg = {"rounds": 1, "judges": 1, "rewrites": [0], "revises": [1], "source": ""}
     ctx.state = {"version": nb.STATE_VERSION, "runs": {}, "rounds": {}, "pinned": [], "log": [],
-                 "source_manifest": nb.hash_manifest(root / "non_revised"),
-                 "original_digest": nb.corpus_tree_digest(root / "non_revised")}
+                 "source_manifest": nb.hash_manifest(root / "non-revised"),
+                 "original_digest": nb.corpus_tree_digest(root / "non-revised")}
     rec = ctx.register("r1_a1", "a1", 1, "runs/r1_a1")
     nb.copy_into(ctx.pristine, ctx.sandbox_of(rec) / "base")
     (ctx.sandbox_of(rec)).mkdir(parents=True, exist_ok=True)
@@ -187,9 +187,9 @@ def main() -> int:
     nb.build_judge_view(ctx, 1, "a1", dst, time.time(), "hf-seed")
     paths = sorted(p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_file())
     check("HF4 the feedback reaches the judge under the labeled evidence directory",
-          any(p.startswith("evidence/human_review_feedback/") for p in paths), str(paths))
+          any(p.startswith("evidence/human-review-feedback/") for p in paths), str(paths))
     check("HF4 the reviewer-visible original submission keeps its label",
-          any(p.startswith("evidence/human_review_feedback/original_submission/")
+          any(p.startswith("evidence/human-review-feedback/original_submission/")
               for p in paths), str(paths))
     check("HF4 the raw-data area reaches the judge too",
           any(p.startswith("evidence/raw-data/") for p in paths), str(paths))
@@ -204,7 +204,7 @@ def main() -> int:
                                    venue=nb.default_venue_profile())
     check("HF4 the judge prompt explains the evidence areas and their use",
           "THE EVIDENCE AREAS" in judge_prompt
-          and "evidence/human_review_feedback" in judge_prompt
+          and "evidence/human-review-feedback" in judge_prompt
           and "ADDRESS" in judge_prompt.upper())
     check("HF4 the judge prompt explains the reviewer-visible submission",
           "original_submission" in judge_prompt)
@@ -213,10 +213,10 @@ def main() -> int:
     print("== HF5: original_submission/ is labeled EVIDENCE, never feedback or the submission ==")
     tmp = scratch("paper_hf_orig_")
     src = tmp / "src"
-    (src / "human_review_feedback" / "original_submission").mkdir(parents=True)
-    (src / "human_review_feedback" / "reviewer_letter.txt").write_text(
+    (src / "human-review-feedback" / "original_submission").mkdir(parents=True)
+    (src / "human-review-feedback" / "reviewer_letter.txt").write_text(
         "Reviewer 1:\n\nThe claims are too strong for the evidence.\n", encoding="utf-8")
-    (src / "human_review_feedback" / "original_submission" / "submitted_manuscript.txt").write_text(
+    (src / "human-review-feedback" / "original_submission" / "submitted_manuscript.txt").write_text(
         "Introduction\nThis is the version the reviewers actually saw.\n", encoding="utf-8")
     ctx = nb.Ctx(tmp / "root")
     ctx.pristine = src
@@ -231,7 +231,7 @@ def main() -> int:
     sb.mkdir(parents=True)
     nb._write_journal_feedback_inputs(ctx, sb)
     staged = sb / "feedback" / "original_submission" / "submitted_manuscript.txt"
-    original = src / "human_review_feedback" / "original_submission" / "submitted_manuscript.txt"
+    original = src / "human-review-feedback" / "original_submission" / "submitted_manuscript.txt"
     seed = json.loads((sb / "feedback" / "CONCERN_SEED.json").read_text(encoding="utf-8"))
     check("HF5 the reviewer-visible manuscript is staged byte-for-byte and labeled",
           staged.is_file()
@@ -292,7 +292,7 @@ def main() -> int:
     tmp2 = scratch("paper_hf_lte_")
     src2 = tmp2 / "src"
     src2.mkdir()
-    # The submission of a `letter-to-the-editor` run (no human_review_feedback/
+    # The submission of a `letter-to-the-editor` run (no human-review-feedback/
     # area, so the legacy name heuristic runs) plus the real reviewer report.
     (src2 / "letter-to-the-editor.docx").write_bytes(b"PK\x03\x04stub")
     (src2 / "reviewer_report.txt").write_text(
@@ -318,7 +318,7 @@ def main() -> int:
         for f in FAILS:
             print("  -", f)
         return 1
-    print("ALL human_review_feedback EVIDENCE-AREA CHECKS PASSED")
+    print("ALL human-review-feedback EVIDENCE-AREA CHECKS PASSED")
     return 0
 
 

@@ -379,7 +379,7 @@ def c097():
 def c098():
     import hashlib
     root = scratch("c098")
-    base, rev, out = root / "non_revised", root / "revised", root / "REVISED"
+    base, rev, out = root / "non-revised", root / "revised", root / "REVISED"
     for d in (base, rev, out):
         d.mkdir()
     (base / "manuscript.tex").write_text("same")

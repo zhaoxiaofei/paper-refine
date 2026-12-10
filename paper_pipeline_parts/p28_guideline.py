@@ -5,6 +5,8 @@
 # Manual overrides: `PAPER-REFINE-GUIDELINE.md` at the source package root.
 from __future__ import annotations
 
+import hashlib
+import os
 import re
 from pathlib import Path
 
@@ -61,8 +63,8 @@ GUIDELINE_CLASS_ALIASES = {
 def _guideline_dirs(ctx) -> list:
     """Where the guideline lives: the source package root (parent of raw-data/).
 
-    `setup` copies the source to `<root>/non_revised/`, so the primary location
-    is `non_revised/PAPER-REFINE-GUIDELINE.md`. The legacy location inside the
+    `setup` copies the source to `<root>/non-revised/`, so the primary location
+    is `non-revised/PAPER-REFINE-GUIDELINE.md`. The legacy location inside the
     raw-data area is accepted after it; a copy at the operator root is NOT (the
     binding policy names only the source package root).
     """
@@ -175,6 +177,162 @@ def load_paper_refine_guideline(ctx) -> dict:
         return {"found": True, "path": None, "text": "", "directives": [],
                 "problems": ignored}
     return {"found": False, "path": None, "text": "", "directives": [], "problems": []}
+
+
+def _record_guideline_file(ctx, path: Path) -> str:
+    """Add/refresh the guideline's digest in the recorded `source_manifest`.
+
+    Returns "updated", "none" (no manifest yet -- `setup` builds it later) or
+    "failed" (the file could not be read).
+
+    ONLY this one entry is added. A wholesale re-hash of the pristine tree
+    would also absorb unrelated drift (an edited manuscript) and silently turn
+    a failed `pristine_integrity` green, so every other file entry is left for
+    that check to judge.
+    """
+    state = getattr(ctx, "state", None)
+    man = state.get("source_manifest") if isinstance(state, dict) else None
+    files = man.get("files") if isinstance(man, dict) else None
+    if not isinstance(files, dict):
+        # `setup` builds the manifest AFTER this file (the operator-source
+        # comparison must describe the operator's bytes), so there is nothing to
+        # update yet -- not a failure.
+        return "none"
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return "failed"
+    files[PAPER_REFINE_GUIDELINE_NAME] = hashlib.sha256(data).hexdigest()
+    man["count"] = len(files)
+    return "updated"
+
+
+def ensure_paper_refine_guideline(ctx) -> dict:
+    """Backfill the manual-override file at the pristine root when absent.
+
+    `setup` writes the commented template; a root created before that block
+    existed (or one whose setup-time write failed) had no way to gain the file
+    later. A WRITING command (`run`, `decide`, `run-decide`) calls this before
+    `pristine_integrity`, so the directive file is present for the stages that
+    copy the pristine tree into their sandboxes.
+
+    The returned `action` is one of:
+
+    * `created` -- no file: write the commented template and make it read-only.
+    * `adopted` -- the operator placed the file but the recorded manifest does
+      not list it: record its digest, leaving the operator's bytes intact.
+    * `updated` -- the operator EDITED the file (its purpose); refresh the
+      recorded digest so the edit is auditable instead of reading as corrupt
+      pristine.
+    * `present` -- unchanged and already recorded; nothing is written.
+    * `refused` -- a symlink or an unreadable file; `problem` says why.
+
+    An existing file whose digest DISAGREES with the recorded manifest is not
+    adopted (that is a changed pristine, which the integrity check must keep
+    reporting). A symlink is refused with a recorded problem, never replaced:
+    the loader already refuses to read one.
+    """
+    pristine = getattr(ctx, "pristine", None)
+    if not pristine:
+        return {"action": "refused", "path": None,
+                "problem": "no pristine root on the context"}
+    path = Path(pristine) / PAPER_REFINE_GUIDELINE_NAME
+    state = getattr(ctx, "state", None)
+    man = state.get("source_manifest") if isinstance(state, dict) else None
+    man_files = man.get("files") if isinstance(man, dict) else None
+    recorded = (man_files.get(PAPER_REFINE_GUIDELINE_NAME)
+                if isinstance(man_files, dict) else None)
+    if path.is_symlink():
+        return {"action": "refused", "path": str(path),
+                "problem": (f"{path}: the guideline is a symlink; it was not read and "
+                            f"was not replaced")}
+    if path.exists():
+        if recorded:
+            try:
+                current = hashlib.sha256(path.read_bytes()).hexdigest()
+            except OSError:
+                return {"action": "refused", "path": str(path),
+                        "problem": (f"{path}: the guideline could not be read, so a change "
+                                    f"to it cannot be recorded")}
+            if current == recorded:
+                return {"action": "present", "path": str(path), "problem": None}
+            # Operator DATA edited between invocations: refresh its recorded
+            # digest instead of failing pristine integrity (see
+            # `pristine_integrity`), and say so on the console.
+            if _record_guideline_file(ctx, path) == "failed":
+                return {"action": "refused", "path": str(path),
+                        "problem": f"{path}: the changed guideline could not be recorded"}
+            _note_guideline_action(ctx, "updated", path)
+            return {"action": "updated", "path": str(path), "problem": None}
+        if _record_guideline_file(ctx, path) == "failed":
+            return {"action": "refused", "path": str(path),
+                    "problem": (f"{path}: the existing guideline could not be read, so it "
+                                f"could not be recorded in source_manifest")}
+        _note_guideline_action(ctx, "adopted", path)
+        return {"action": "adopted", "path": str(path), "problem": None}
+    try:
+        write_text_atomic(path, PAPER_REFINE_GUIDELINE_TEMPLATE)
+        try:
+            os.chmod(path, 0o444)
+        except OSError:
+            pass
+    except OSError as exc:
+        return {"action": "refused", "path": str(path),
+                "problem": f"{path}: the guideline template could not be created ({exc})"}
+    if _record_guideline_file(ctx, path) == "failed":
+        return {"action": "created", "path": str(path),
+                "problem": (f"{path}: created, but it could not be read back, so it "
+                            f"could not be recorded in source_manifest")}
+    _note_guideline_action(ctx, "created", path)
+    return {"action": "created", "path": str(path), "problem": None}
+
+
+def _note_guideline_action(ctx, action: str, path: Path) -> None:
+    """Record the backfill in the root's own log (never in a version corpus)."""
+    state = getattr(ctx, "state", None)
+    if not isinstance(state, dict):
+        return
+    detail = f"{action} {PAPER_REFINE_GUIDELINE_NAME} at the pristine root"
+    # `Ctx.log` trims the log to a bounded history; a direct append would grow it
+    # without limit. Unit callers pass a plain namespace, so fall back to it.
+    log_method = getattr(ctx, "log", None)
+    if callable(log_method):
+        log_method(f"guideline-{action}", detail=detail)
+        return
+    log = state.setdefault("log", [])
+    if isinstance(log, list):
+        log.append({"ts": utcnow(), "event": f"guideline-{action}", "run_id": None,
+                    "detail": detail})
+
+
+def ensure_guideline_for_command(ctx, command: str) -> dict:
+    """`ensure_paper_refine_guideline` + the persistence and console note.
+
+    Called by the writing commands before their integrity check. `state.json` is
+    saved only when the file was created, adopted or its digest refreshed, so an
+    ordinary invocation writes nothing.
+    """
+    info = ensure_paper_refine_guideline(ctx)
+    action, problem = info.get("action"), info.get("problem")
+    if action in ("created", "adopted", "updated") and not problem:
+        try:
+            ctx.save_state()
+        except (OSError, RuntimeError) as exc:
+            info["problem"] = (f"{info.get('path')}: the guideline was {action} but "
+                              f"state.json could not be saved ({exc})")
+            problem = info["problem"]
+    if problem:
+        print(f"[{command}] WARNING: {problem}")
+    elif action in ("created", "adopted", "updated"):
+        try:
+            rel = Path(info["path"]).relative_to(ctx.root).as_posix()
+        except (AttributeError, TypeError, ValueError):
+            rel = str(info.get("path"))
+        note = {"created": "created a commented template at",
+                "adopted": "recorded the existing file at",
+                "updated": "recorded the changed file at"}[action]
+        print(f"[{command}] manual overrides:        {note} {rel}")
+    return info
 
 
 def guideline_matches(target: str, kind: str, *texts) -> bool:

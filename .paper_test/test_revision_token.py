@@ -449,7 +449,7 @@ def test_evidence_area_names_are_not_naming_evidence():
           and script_info["tokens_seen"] == pipe_info["tokens_seen"] == sorted(["a", tok])
           and script_info["consistent"] is False and pipe_info["consistent"] is False,
           f"{script_info} vs {pipe_info}")
-    store = tmp.parent / (tmp.name + "_store") / "non_revised"
+    store = tmp.parent / (tmp.name + "_store") / "non-revised"
     store.mkdir(parents=True)
     real = store / "raw-data"
     (tmp / "raw-data").rename(real)

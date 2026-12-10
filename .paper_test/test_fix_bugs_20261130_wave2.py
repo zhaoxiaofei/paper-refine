@@ -52,12 +52,12 @@ def png_1x1() -> bytes:
 
 
 def make_view(prefix: str, files: dict) -> tuple:
-    """Build one judge view over `files` (rel path -> str|bytes) under non_revised."""
+    """Build one judge view over `files` (rel path -> str|bytes) under non-revised."""
     tmp = scratch(prefix)
     root = tmp / "root"
     (root / "runs").mkdir(parents=True)
     for rel, data in files.items():
-        p = root / "non_revised" / rel
+        p = root / "non-revised" / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         if isinstance(data, bytes):
             p.write_bytes(data)
@@ -66,8 +66,8 @@ def make_view(prefix: str, files: dict) -> tuple:
     ctx = pp.Ctx(root)
     ctx.cfg = {"rounds": 1, "judges": 1, "rewrites": [0], "revises": [1], "source": ""}
     ctx.state = {"version": pp.STATE_VERSION, "runs": {}, "rounds": {}, "pinned": [],
-                 "log": [], "source_manifest": pp.hash_manifest(root / "non_revised"),
-                 "original_digest": pp.corpus_tree_digest(root / "non_revised")}
+                 "log": [], "source_manifest": pp.hash_manifest(root / "non-revised"),
+                 "original_digest": pp.corpus_tree_digest(root / "non-revised")}
     rec = ctx.register("r1_a1", "a1", 1, "runs/r1_a1")
     pp.copy_into(ctx.pristine, ctx.sandbox_of(rec) / "base")
     ctx.sandbox_of(rec).mkdir(parents=True, exist_ok=True)

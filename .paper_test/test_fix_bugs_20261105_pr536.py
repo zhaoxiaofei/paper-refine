@@ -87,14 +87,14 @@ def _ledger_fixture(quote: str, source: str) -> list:
     for d in ("concerns", "feedback/files", "feedback/text",
               "feedback/llm/files", "feedback/llm/text"):
         (sb / d).mkdir(parents=True, exist_ok=True)
-    (sb / "feedback/files/human_review_feedback__a.txt").write_text("x")
-    (sb / "feedback/text/human_review_feedback__a.txt.txt").write_text(
+    (sb / "feedback/files/human-review-feedback__a.txt").write_text("x")
+    (sb / "feedback/text/human-review-feedback__a.txt.txt").write_text(
         "The sample is too small for the main claim.\n")
-    (sb / "feedback/files/human_review_feedback__b.txt").write_text("x")
-    (sb / "feedback/text/human_review_feedback__b.txt.txt").write_text(
+    (sb / "feedback/files/human-review-feedback__b.txt").write_text("x")
+    (sb / "feedback/text/human-review-feedback__b.txt.txt").write_text(
         "The analysis is not reproducible from the supplement.\n")
     (sb / "feedback/CONCERN_SEED.json").write_text(json.dumps({
-        "files": ["human_review_feedback/a.txt", "human_review_feedback/b.txt"],
+        "files": ["human-review-feedback/a.txt", "human-review-feedback/b.txt"],
         "llm_files": []}))
     row = {"id": "L1", "source": source, "author": "Reviewer 1", "quote": quote,
            "summary": "s", "action": "text", "manuscript_location": None,
@@ -108,11 +108,11 @@ def _ledger_fixture(quote: str, source: str) -> list:
 def test_pr010_quote_wrong_file() -> None:
     print("\n== PR536-010: a quote cannot come from another file in the stream ==")
     errs = _ledger_fixture("The analysis is not reproducible from the supplement.",
-                           "human_review_feedback/a.txt")
+                           "human-review-feedback/a.txt")
     check("PR536-010 a quote from b.txt fails when the source names a.txt",
           any("not verbatim" in e and "a.txt" in e for e in errs), str(errs)[:400])
     errs = _ledger_fixture("The sample is too small for the main claim.",
-                           "human_review_feedback/a.txt")
+                           "human-review-feedback/a.txt")
     check("PR536-010 the named file's own quote passes", errs == [], str(errs)[:400])
     errs = _ledger_fixture("The sample is too small for the main claim.",
                            "a.txt")
@@ -129,15 +129,15 @@ def _sibling_ledger_fixture(source: str, quote: str) -> list:
     for d in ("concerns", "feedback/files", "feedback/text",
               "feedback/llm/files", "feedback/llm/text"):
         (sb / d).mkdir(parents=True, exist_ok=True)
-    (sb / "feedback/files/human_review_feedback__a__report.txt").write_text("x")
-    (sb / "feedback/files/human_review_feedback__b__report.txt").write_text("x")
-    (sb / "feedback/text/human_review_feedback__a__report.txt.txt").write_text(
+    (sb / "feedback/files/human-review-feedback__a__report.txt").write_text("x")
+    (sb / "feedback/files/human-review-feedback__b__report.txt").write_text("x")
+    (sb / "feedback/text/human-review-feedback__a__report.txt.txt").write_text(
         "The sample is too small for the main claim.\n")
-    (sb / "feedback/text/human_review_feedback__b__report.txt.txt").write_text(
+    (sb / "feedback/text/human-review-feedback__b__report.txt.txt").write_text(
         "The analysis is not reproducible from the supplement.\n")
     (sb / "feedback/CONCERN_SEED.json").write_text(json.dumps({
-        "files": ["human_review_feedback/a/report.txt",
-                  "human_review_feedback/b/report.txt"], "llm_files": []}))
+        "files": ["human-review-feedback/a/report.txt",
+                  "human-review-feedback/b/report.txt"], "llm_files": []}))
     row = {"id": "L1", "source": source, "author": "Reviewer 1", "quote": quote,
            "summary": "s", "action": "text", "manuscript_location": None,
            "disposition": "to-fix", "evidence_needed": ""}
@@ -149,15 +149,15 @@ def _sibling_ledger_fixture(source: str, quote: str) -> list:
 
 def test_pr010_sibling_basename() -> None:
     print("\n== PR536-010: a same-basename sibling cannot satisfy a full-path source ==")
-    errs = _sibling_ledger_fixture("human_review_feedback/a/report.txt",
+    errs = _sibling_ledger_fixture("human-review-feedback/a/report.txt",
                                    "The analysis is not reproducible from the supplement.")
     check("PR536-010 a quote from b/report.txt fails when the source names a/report.txt",
           any("not verbatim" in e for e in errs), str(errs)[:400])
-    errs = _sibling_ledger_fixture("human_review_feedback/b/report.txt",
+    errs = _sibling_ledger_fixture("human-review-feedback/b/report.txt",
                                    "The sample is too small for the main claim.")
     check("PR536-010 the mirror direction fails too",
           any("not verbatim" in e for e in errs), str(errs)[:400])
-    errs = _sibling_ledger_fixture("human_review_feedback/a/report.txt",
+    errs = _sibling_ledger_fixture("human-review-feedback/a/report.txt",
                                    "The sample is too small for the main claim.")
     check("PR536-010 the named sibling's own quote still passes", errs == [], str(errs)[:400])
 
@@ -346,9 +346,9 @@ def test_pr035_036_037_response_parsers() -> None:
 def test_pr038_feedback_staging_collision() -> None:
     print("\n== PR536-038: a/b.txt and a__b.txt do not overwrite each other ==")
     corpus = scratch("pr536stage_") / "submission"
-    (corpus / "human_review_feedback/a").mkdir(parents=True)
-    (corpus / "human_review_feedback/a/b.txt").write_text("FIRST source text.\n")
-    (corpus / "human_review_feedback/a__b.txt").write_text("SECOND source text.\n")
+    (corpus / "human-review-feedback/a").mkdir(parents=True)
+    (corpus / "human-review-feedback/a/b.txt").write_text("FIRST source text.\n")
+    (corpus / "human-review-feedback/a__b.txt").write_text("SECOND source text.\n")
 
     class Ctx:
         # A feedback-consuming mode: the stream guard is deliberate (a mode
@@ -373,7 +373,7 @@ def test_pr038_feedback_staging_collision() -> None:
           any("FIRST" in t for t in texts.values())
           and any("SECOND" in t for t in texts.values()), str(texts))
     (sb / "concerns").mkdir()
-    row = {"id": "L1", "source": "human_review_feedback/a/b.txt",
+    row = {"id": "L1", "source": "human-review-feedback/a/b.txt",
            "author": "Reviewer 1", "quote": "FIRST source text.",
            "summary": "s", "action": "text", "manuscript_location": None,
            "disposition": "to-fix", "evidence_needed": ""}

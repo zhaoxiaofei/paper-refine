@@ -91,8 +91,8 @@ def build_root(tmp: Path, probe: str = "on", audit: str = "off", review_rows=(),
     root = tmp / "root"
     (root / "runs").mkdir(parents=True)
     (root / "reports").mkdir()
-    shutil.copytree(source, root / "non_revised")
-    pristine = root / "non_revised"
+    shutil.copytree(source, root / "non-revised")
+    pristine = root / "non-revised"
     ctx = nb.Ctx(root)
     ctx.cfg = {"rounds": 1, "judges": 1, "rewrites": [0], "revises": [1],
                "audit": audit, "integrators": [0], "cold_start_review": probe,
@@ -240,7 +240,7 @@ def test_sandbox():
     check("P2a the probe sandbox exists with the required id",
           rec["id"] == "r1_cold_start_review" and rec["kind"] == "cold_start_review", str(rec.get("id")))
     check("P2b it carries the corpus (base/) and the pristine reference",
-          (sb / "base" / "manuscript.md").is_file() and (sb / "non_revised").is_dir())
+          (sb / "base" / "manuscript.md").is_file() and (sb / "non-revised").is_dir())
     check("P2c it carries the seeded claim-surface and producer candidates",
           (sb / "cold_start_review" / "CLAIM_SURFACES.md").is_file()
           and (sb / "cold_start_review" / "PRODUCERS.md").is_file())

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The two renamed INPUT areas, and the READ-ONLY raw-data rule.
 
-  * `non_revised/` (the root's pristine copy of --source) and `raw-data/` (the
+  * `non-revised/` (the root's pristine copy of --source) and `raw-data/` (the
     corpus's raw-data directory) are the ONLY accepted spellings. The removed
     legacy names are refused by setup and by every command that loads a root;
     there is no migration and no alias resolution.
@@ -65,7 +65,7 @@ SUPP_TEX = ("\\documentclass{article}\n"
 
 
 def build_root(tmp: Path):
-    """A root set up by the PREVIOUS pipeline: `non_revised/` + `raw-data/`."""
+    """A root set up by the PREVIOUS pipeline: `non-revised/` + `raw-data/`."""
     root = tmp / "root"
     src = tmp / "source"
     (src / "raw-data").mkdir(parents=True)
@@ -77,12 +77,12 @@ def build_root(tmp: Path):
     (src / "cnb01A-3-suppAll-b.aux").write_text("\\relax\n", encoding="utf-8")
 
     root.mkdir(parents=True)
-    shutil.copytree(src, root / "non_revised")
+    shutil.copytree(src, root / "non-revised")
     (root / "pipeline_config.json").write_text(json.dumps(
         {"rounds": 1, "judges": 1, "source": str(src)}), encoding="utf-8")
     ctx = nb.Ctx(root)
     ctx.state = {"version": nb.STATE_VERSION, "runs": {}, "rounds": {}, "pinned": [],
-                 "log": [], "source_manifest": nb.hash_manifest(root / "non_revised"),
+                 "log": [], "source_manifest": nb.hash_manifest(root / "non-revised"),
                  "original_digest": "x", "judge_salt": "testsalt"}
     ctx.cfg = {"rounds": 1, "judges": 1, "source": str(src), "caption_limit": 0}
     return ctx
@@ -148,11 +148,11 @@ def test_names_and_resolution():
     print("== the input areas use ONE canonical name each; the legacy spellings are gone ==")
     tmp = scratch("paper_areas_names_")
     ctx = build_root(tmp)
-    check("a root uses the canonical `non_revised/` name",
-          (ctx.root / "non_revised").is_dir() and not (ctx.root / "non-revised").exists())
+    check("a root uses the canonical `non-revised/` name",
+          (ctx.root / "non-revised").is_dir() and not (ctx.root / "non_revised").exists())
     check("the directory-name helpers return the canonical names",
           nb.raw_data_dirname(ctx.pristine) == "raw-data"
-          and nb.pristine_dirname(ctx.root) == "non_revised")
+          and nb.pristine_dirname(ctx.root) == "non-revised")
     ok_before, detail_before = nb.pristine_integrity(ctx)
     check("the pristine copy verifies", ok_before, detail_before)
     check("there is no legacy-name resolution or migration helper",
@@ -261,7 +261,7 @@ def test_setup_migrates_the_legacy_spelling():
                        capture_output=True, text=True, timeout=300)
     check("setup succeeds on a source carrying the pre-rename spelling",
           r.returncode == 0, (r.stdout + r.stderr)[-300:])
-    pristine = root / "non_revised"
+    pristine = root / "non-revised"
     check("the root carries the canonical raw-data/ and not the old spelling",
           (pristine / "raw-data").is_dir() and not (pristine / "raw_data").exists())
     check("the helper returns the canonical name",

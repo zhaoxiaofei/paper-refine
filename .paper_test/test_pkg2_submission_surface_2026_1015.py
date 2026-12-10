@@ -105,7 +105,7 @@ def make_docx(path: Path, paras: list) -> None:
                    f'<w:document {W_NS}><w:body>{body}</w:body></w:document>')
 
 
-AREAS = ["raw-data", "raw-data", "human_review_feedback", "llm_review_feedback", "code"]
+AREAS = ["raw-data", "raw-data", "human-review-feedback", "llm-review-feedback", "code"]
 
 
 def _pkg(prefix: str) -> Path:

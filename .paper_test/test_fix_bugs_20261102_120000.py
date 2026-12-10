@@ -80,7 +80,7 @@ PAPER_EMAILS = "Correspondence: ada.lind@helsinki.fi and mart.kask@ut.ee.\n"
 def _package_sandbox(root: Path, kind: str, pkg_name: str, document: str) -> Path:
     sb = root / kind
     sb.mkdir(parents=True)
-    for area in ("base", "self", "non_revised", "raw-data"):
+    for area in ("base", "self", "non-revised", "raw-data"):
         (sb / area).mkdir()
         (sb / area / "brief.md").write_text(PAPER_EMAILS, encoding="utf-8")
     pkg = sb / pkg_name

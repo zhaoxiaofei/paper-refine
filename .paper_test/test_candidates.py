@@ -377,7 +377,7 @@ def build_round_root(tmp: Path) -> Path:
     root = tmp / "root"
     write(root / "pipeline_config.json",
           json.dumps({"rounds": 1, "judges": 1, "source": str(tmp / "src")}))
-    write(root / "non_revised" / "manuscript-o.docx", "A")
+    write(root / "non-revised" / "manuscript-o.docx", "A")
     write(root / "round1_winner" / "manuscript-o.docx", "A")
     sandboxes = {
         "r1_a2_guided_review": ("guided_review", {"base": "base/manuscript-o.docx"}),
@@ -474,7 +474,7 @@ def test_c2b_interrupted_setup_can_be_restarted():
     src, root = tmp / "src", tmp / "root"
     write(src / "manuscript-o.md", "# pristine\n")
     # simulate the interrupted run: the partial copy plus setup's own marker
-    write(root / "non_revised" / "junk.md", "half-written copy\n")
+    write(root / "non-revised" / "junk.md", "half-written copy\n")
     write(root / "paper_pipeline.py", "# copied\n")
     # A real interrupted setup leaves the marker AND its random owner record;
     # a bare copied marker no longer authorises rmtree (F48).
@@ -487,8 +487,8 @@ def test_c2b_interrupted_setup_can_be_restarted():
     out = proc.stdout + proc.stderr
     check("C2b a setup interrupted before state.json is restarted, not refused",
           proc.returncode == 0 and (root / "state.json").is_file()
-          and (root / "non_revised" / "manuscript-o.md").is_file()
-          and not (root / "non_revised" / "junk.md").exists(),
+          and (root / "non-revised" / "manuscript-o.md").is_file()
+          and not (root / "non-revised" / "junk.md").exists(),
           f"rc={proc.returncode} tail={out.strip()[-200:]!r}")
     check("C2b the marker is gone once the root is usable",
           not (root / np.SETUP_MARKER).exists()

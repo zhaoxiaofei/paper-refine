@@ -733,7 +733,7 @@ def _enclosing_run_root(path: Path):
     """The nearest ancestor of `path` that is a pipeline RUN ROOT, or None.
 
     A run root holds its registry (`state.json`, or `pipeline_config.json` on a
-    pre-state root) beside the canonical `non_revised/<area>` evidence store.
+    pre-state root) beside the canonical `non-revised/<area>` evidence store.
     Sandboxes and corpora live under `<root>/runs/...`, so walking up from the
     tree being read finds the root that OWNS the copy. This is what lets a
     walker prove an evidence link is canonical even when the caller did not

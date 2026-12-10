@@ -199,8 +199,8 @@ def test_rebuild_recreates_an_audit_sandbox():
         return
     check("the audit sandbox was rebuilt (the marker is gone)",
           not (sb / "_pipeline_done.json").is_file())
-    check("the rebuilt sandbox carries base/, non_revised/ and the frozen guided_review/",
-          all((sb / d).is_dir() for d in ("base", "non_revised", "guided_review", "audit")))
+    check("the rebuilt sandbox carries base/, non-revised/ and the frozen guided_review/",
+          all((sb / d).is_dir() for d in ("base", "non-revised", "guided_review", "audit")))
     check("the frozen guided_review/ was re-copied from the review run",
           (sb / "guided_review" / "findings.json").is_file())
     check("the failed attempt's sandbox was archived, not discarded",

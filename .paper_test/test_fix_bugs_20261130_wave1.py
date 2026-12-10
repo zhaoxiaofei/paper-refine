@@ -212,18 +212,18 @@ def test_feedback_path_stays_in_root():
     root = tmp / "root"
     root.mkdir()
     cwd = tmp / "cwd"
-    (cwd / "non_revised").mkdir(parents=True)
-    (cwd / "non_revised" / "d.txt").write_text("outside", encoding="utf-8")
+    (cwd / "non-revised").mkdir(parents=True)
+    (cwd / "non-revised" / "d.txt").write_text("outside", encoding="utf-8")
     old = os.getcwd()
     os.chdir(cwd)
     try:
         ctx = pp.Ctx(root)
-        ctx.cfg = {"journal_feedback": ["non_revised/d.txt"]}
+        ctx.cfg = {"journal_feedback": ["non-revised/d.txt"]}
         paths = pp.journal_feedback_paths(ctx)
     finally:
         os.chdir(old)
     check("the resolved path is under the root",
-          paths and paths[0] == root / "non_revised" / "d.txt", str(paths))
+          paths and paths[0] == root / "non-revised" / "d.txt", str(paths))
 
 
 def test_content_edit_switch_fails_closed():

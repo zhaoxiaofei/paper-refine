@@ -207,11 +207,11 @@ def main() -> int:
     check("E5 the shared block names the evidence area",
           "THE EVIDENCE AREAS ARE READ-ONLY" in shared
           and "NEVER SUBMISSION CONTENT" in shared
-          and "human_review_feedback" in shared
+          and "human-review-feedback" in shared
           and "never quote it as something \"the submission says\"" in shared)
     check("E5 the review directives name the evidence area",
           all(s in " ".join(nb.REVIEW_DIRECTIVES.split())
-              for s in ("EVIDENCE areas", "human_review_feedback/", "llm_review_feedback/",
+              for s in ("EVIDENCE areas", "human-review-feedback/", "llm-review-feedback/",
                         "a submission document", "None is part of the submission")))
 
     print()

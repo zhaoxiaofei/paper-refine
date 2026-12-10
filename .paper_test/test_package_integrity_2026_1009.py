@@ -342,7 +342,7 @@ def test_a1_base_with_bookkeeping_byproduct():
 
     The published package of a previous round carries `REPLACEMENT_LEDGER-
     c27c42e.md` -- the name the pipeline's own filename counter produces -- and a
-    continue root copies it into `non_revised/`. The original's version digest
+    continue root copies it into `non-revised/`. The original's version digest
     and the A1 base digest must BOTH use the corpus rule (`manifest_for_sources`,
     which strips it); when `setup` recorded the whole-tree digest instead, the
     byte-identical base copy died with "A1_1 base/ does not match its source".
@@ -363,7 +363,7 @@ def test_a1_base_with_bookkeeping_byproduct():
           proc.returncode == 0, (proc.stdout + proc.stderr)[-200:])
     if proc.returncode != 0:
         return
-    pristine = root / "non_revised"
+    pristine = root / "non-revised"
     corpus_digest = pp.manifest_digest(pp.manifest_for_sources([(pristine, "", ())]))
     tree_digest = pp.corpus_tree_digest(pristine)
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
@@ -398,7 +398,7 @@ def test_a1_base_with_legacy_original_digest():
     the working original resolves under the corpus rule."""
     tmp = scratch("pi_a1_legacy_")
     root = tmp / "root"
-    pristine = root / "non_revised"
+    pristine = root / "non-revised"
     pristine.mkdir(parents=True)
     (pristine / "mainText.md").write_text("# Title\n\nSome text.\n", encoding="utf-8")
     (pristine / "REPLACEMENT_LEDGER-c27c42e.md").write_text(

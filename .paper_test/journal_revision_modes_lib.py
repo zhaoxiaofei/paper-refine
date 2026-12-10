@@ -67,7 +67,7 @@ def run_cli(*argv, timeout=600):
 def build_source(root: Path, with_code: bool = False) -> Path:
     src = root / "src"
     (src / "raw-data").mkdir(parents=True)
-    (src / "human_review_feedback").mkdir(parents=True)
+    (src / "human-review-feedback").mkdir(parents=True)
     if with_code:
         # The analysis-code area: revision content like the documents, but not
         # part of the submission unless the root ships it (see
@@ -79,18 +79,18 @@ def build_source(root: Path, with_code: bool = False) -> Path:
         "Introduction\nscRNA-seq was performed once and the claims follow.\n", encoding="utf-8")
     # The real editors'/reviewers' comments live in their own area now; the file
     # name is deliberately NOT English, to pin the area-based detection.
-    (src / "human_review_feedback" / "审稿意见.txt").write_text(
+    (src / "human-review-feedback" / "审稿意见.txt").write_text(
         "Reviewer 1:\n\n"
         "1. The sample size is too small and the claims are too strong for the evidence.\n\n"
         "2. The methods do not describe the sequencing depth or the number of cells profiled.\n",
         encoding="utf-8")
     # ... and a previous response is context, never a concern source.
-    (src / "human_review_feedback" / "response_to_reviewers.txt").write_text(
+    (src / "human-review-feedback" / "response_to_reviewers.txt").write_text(
         "Dear editor, in the previous round we promised new experiments.\n", encoding="utf-8")
     # ... and the manuscript version those reviewers actually saw is EVIDENCE,
     # never the current submission and never a feedback document.
-    (src / "human_review_feedback" / "original_submission").mkdir()
-    (src / "human_review_feedback" / "original_submission" / "submitted_manuscript.txt").write_text(
+    (src / "human-review-feedback" / "original_submission").mkdir()
+    (src / "human-review-feedback" / "original_submission" / "submitted_manuscript.txt").write_text(
         "Abstract\nThe version the reviewers saw; the current corpus has moved on.\n",
         encoding="utf-8")
     return src
@@ -449,8 +449,8 @@ def test_j1_narrative():
           "submit-manuscript.txt" in files and "RESPONSE_TO_REVIEWERS.md" in files
           and "response_map.json" in files, str(files))
     check("J1 the submission excludes the raw-data evidence area",
-          not any(f.startswith(("raw-data/", "raw-data/", "human_review_feedback/",
-                                "llm_review_feedback/"))
+          not any(f.startswith(("raw-data/", "raw-data/", "human-review-feedback/",
+                                "llm-review-feedback/"))
                   for f in files))
     check("J1 the submission excludes pipeline bookkeeping",
           not any(f in ("CHANGELOG.md", "REVISION_REPORT.md", "revision_report.json",
@@ -721,7 +721,7 @@ def test_j6b_narrative():
                    '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/'
                    '2006/main"/>')
     root = tmp / "root"
-    # NO human_review_feedback area at all: init must not need a decision letter
+    # NO human-review-feedback area at all: init must not need a decision letter
     r = run_cli("setup", "--source", str(src), "--root", str(root), "--rounds", "1",
                 "--rewrites", "0", "--revises", "1", "--judges", "1", "--venue", "generic",
                 "--journal", "Journal of Tests", "--revision-mode", "init")
@@ -782,10 +782,10 @@ def test_j7_narrative():
     tmp = scratch("paper_jr_detect_")
     src = tmp / "src"
     (src / "raw-data").mkdir(parents=True)
-    (src / "human_review_feedback").mkdir(parents=True)
-    (src / "human_review_feedback" / "审稿意见.txt").write_text(
+    (src / "human-review-feedback").mkdir(parents=True)
+    (src / "human-review-feedback" / "审稿意见.txt").write_text(
         "Reviewer 1:\n\nThe claims are too strong for the evidence.\n", encoding="utf-8")
-    (src / "human_review_feedback" / "response_to_reviewers.txt").write_text(
+    (src / "human-review-feedback" / "response_to_reviewers.txt").write_text(
         "Dear editor, we previously promised more experiments.\n", encoding="utf-8")
     # Legacy shape: a feedback-named file under raw-data still works when the
     # dedicated area is absent or empty.
@@ -798,10 +798,10 @@ def test_j7_narrative():
     ctx2.cfg = {"revision_mode": "major", "journal_feedback": []}
     hits = [label for _p, label in nb.journal_feedback_files(ctx2)]
     check("J7 the dedicated area wins, any file name, and needs no heuristic",
-          hits == ["human_review_feedback/审稿意见.txt"], str(hits))
+          hits == ["human-review-feedback/审稿意见.txt"], str(hits))
     prev = [label for _p, label in nb.journal_previous_responses(ctx2)]
     check("J7 a previous response is context, never the letter",
-          prev == ["human_review_feedback/response_to_reviewers.txt"], str(prev))
+          prev == ["human-review-feedback/response_to_reviewers.txt"], str(prev))
     # With no dedicated area, the legacy raw-data name heuristic still applies.
     legacy = tmp / "legacy"
     (legacy / "raw-data").mkdir(parents=True)

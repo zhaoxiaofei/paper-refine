@@ -139,12 +139,12 @@ check("C08 a configured total cap is an allowed cover-letter length cut",
 
 # ---------------------------------------------------------------- C11
 check("C11 identify prompt protects all three evidence areas",
-      "llm_review_feedback/" in identify_prompt
-      and "human_review_feedback/" in identify_prompt
+      "llm-review-feedback/" in identify_prompt
+      and "human-review-feedback/" in identify_prompt
       and "original_submission/" in identify_prompt)
 check("C11 adress prompt protects all three evidence areas",
-      "llm_review_feedback/" in adress_prompt
-      and "human_review_feedback/" in adress_prompt
+      "llm-review-feedback/" in adress_prompt
+      and "human-review-feedback/" in adress_prompt
       and "original_submission/" in adress_prompt)
 
 # ---------------------------------------------------------------- C15

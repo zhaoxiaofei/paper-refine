@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""`llm_review_feedback/` is a first-class EVIDENCE area, like human feedback.
+"""`llm-review-feedback/` is a first-class EVIDENCE area, like human feedback.
 
 Run:  python3 .paper_test/test_llm_review_feedback_area.py
 
-A setup --source directory may carry a sibling of `human_review_feedback/` named
-`llm_review_feedback/` holding a machine-generated review (any file types) whose
+A setup --source directory may carry a sibling of `human-review-feedback/` named
+`llm-review-feedback/` holding a machine-generated review (any file types) whose
 FALSE POSITIVE findings were filtered out upstream. It is:
   * read-only (an INPUT: restored byte-for-byte from the pristine original);
   * never submission text (the review converter marks `area:
-    llm_review_feedback`, its text goes to WORK/evidence/, and no written-
+    llm-review-feedback`, its text goes to WORK/evidence/, and no written-
     surface sweep counts or quotes it);
   * a journal-mode feedback source exactly like the human area: staged under
     feedback/llm/{files,text}/ and seeded into the concern ledger with its
     origin kept, so every remaining finding is answered (a row closed
     `not-applicable`/`disagree` still needs the recorded rationale);
-  * VISIBLE TO JUDGES under the labeled `evidence/llm_review_feedback/`
+  * VISIBLE TO JUDGES under the labeled `evidence/llm-review-feedback/`
     directory, where it is judged like the human concerns and never dismissed
     merely because a model wrote it.
   * the trigger of the `llm` revision mode (option 5): it is selected ONLY by
     an explicit mode; a non-empty area does not change the unconfigured
     `continue` workflow. Once selected, only that area drives the concern
-    ledger; renaming it to `llm_review_feedback.disabled` keeps it inert.
+    ledger; renaming it to `llm-review-feedback.disabled` keeps it inert.
 """
 from __future__ import annotations
 
@@ -74,11 +74,11 @@ LLM_TEXT = ("Reviewer (LLM):\n\nThe sample size is too small for the claim made 
 
 def make_source(root: Path, with_human: bool = True) -> Path:
     src = root / "src"
-    (src / "llm_review_feedback").mkdir(parents=True, exist_ok=True)
-    (src / "llm_review_feedback" / "llm_review.md").write_text(LLM_TEXT, encoding="utf-8")
+    (src / "llm-review-feedback").mkdir(parents=True, exist_ok=True)
+    (src / "llm-review-feedback" / "llm_review.md").write_text(LLM_TEXT, encoding="utf-8")
     if with_human:
-        (src / "human_review_feedback").mkdir(exist_ok=True)
-        (src / "human_review_feedback" / "editor_letter.txt").write_text(
+        (src / "human-review-feedback").mkdir(exist_ok=True)
+        (src / "human-review-feedback" / "editor_letter.txt").write_text(
             "Editor:\n\nThe reviewers ask for the missing depth information.\n",
             encoding="utf-8")
     (src / "manuscript.txt").write_text(
@@ -110,18 +110,18 @@ def test_converter_and_scans():
                        capture_output=True, text=True)
     check("LL1 the converter runs", r.returncode == 0, r.stderr[-300:])
     inv = {e["path"]: e for e in json.loads((work / "inventory.json").read_text(encoding="utf-8"))}
-    entry = inv["llm_review_feedback/llm_review.md"]
-    check("LL1 the area is inventoried as llm_review_feedback, not editable, no submission role",
-          entry["area"] == "llm_review_feedback" and entry["editable"] is False
+    entry = inv["llm-review-feedback/llm_review.md"]
+    check("LL1 the area is inventoried as llm-review-feedback, not editable, no submission role",
+          entry["area"] == "llm-review-feedback" and entry["editable"] is False
           and "LLM review feedback" in entry["role"] and "pre-filtered" in entry["role"],
           str(entry)[:260])
     check("LL1 the evidence text goes to WORK/evidence, never WORK/corpus",
-          not any(p.name.startswith("llm_review_feedback__") for p in (work / "corpus").iterdir())
-          and any("llm_review_feedback__" in p.name for p in (work / "evidence").iterdir()))
+          not any(p.name.startswith("llm-review-feedback__") for p in (work / "corpus").iterdir())
+          and any("llm-review-feedback__" in p.name for p in (work / "evidence").iterdir()))
     check("LL1 the area is shared evidence detection",
-          nb.is_evidence_rel("llm_review_feedback/x.md")
-          and nb.is_llm_feedback_rel("llm_review_feedback/x.md")
-          and not nb.is_llm_feedback_rel("human_review_feedback/x.md")
+          nb.is_evidence_rel("llm-review-feedback/x.md")
+          and nb.is_llm_feedback_rel("llm-review-feedback/x.md")
+          and not nb.is_llm_feedback_rel("human-review-feedback/x.md")
           and not nb.is_evidence_rel("manuscript.txt"))
     check("LL1 M19/corpus_text_documents never count it",
           sorted(n for n, _ in nb.corpus_text_documents([(src, "", ())]))
@@ -137,23 +137,23 @@ def test_readonly_area():
     pristine = tmp / "pristine"
     cand = tmp / "cand"
     for base in (pristine, cand):
-        (base / "llm_review_feedback").mkdir(parents=True)
-    (pristine / "llm_review_feedback" / "review.md").write_text(LLM_TEXT, encoding="utf-8")
-    (pristine / "llm_review_feedback" / "report.xlsx").write_bytes(b"PK-fake-xlsx")
-    (cand / "llm_review_feedback" / "review.md").write_text("TAMPERED\n", encoding="utf-8")
-    (cand / "llm_review_feedback" / "added.txt").write_text("agent scratch\n", encoding="utf-8")
+        (base / "llm-review-feedback").mkdir(parents=True)
+    (pristine / "llm-review-feedback" / "review.md").write_text(LLM_TEXT, encoding="utf-8")
+    (pristine / "llm-review-feedback" / "report.xlsx").write_bytes(b"PK-fake-xlsx")
+    (cand / "llm-review-feedback" / "review.md").write_text("TAMPERED\n", encoding="utf-8")
+    (cand / "llm-review-feedback" / "added.txt").write_text("agent scratch\n", encoding="utf-8")
     ctx = nb.Ctx(tmp / "root")
     ctx.pristine = pristine
     warns = []
     info = nb.enforce_readonly_llm_feedback(ctx, cand, warns)
     check("LL2 the tampered file is restored",
-          (cand / "llm_review_feedback" / "review.md").read_text(encoding="utf-8") == LLM_TEXT
+          (cand / "llm-review-feedback" / "review.md").read_text(encoding="utf-8") == LLM_TEXT
           and info["restored"], str(info))
     check("LL2 the dropped file is copied back",
-          (cand / "llm_review_feedback" / "report.xlsx").is_file())
+          (cand / "llm-review-feedback" / "report.xlsx").is_file())
     check("LL2 the added file is removed",
-          not (cand / "llm_review_feedback" / "added.txt").exists()
-          and info["dropped"] == ["llm_review_feedback/added.txt"], str(info))
+          not (cand / "llm-review-feedback" / "added.txt").exists()
+          and info["dropped"] == ["llm-review-feedback/added.txt"], str(info))
     check("LL2 the deviation is named in one warning",
           any(w.startswith("READ-ONLY LLM review feedback:") and "put back" in w
               for w in warns), str(warns)[:220])
@@ -167,16 +167,16 @@ def test_judge_view():
     tmp = scratch("paper_llm_judge_")
     root = tmp / "judge_root"
     (root / "runs").mkdir(parents=True)
-    (root / "non_revised" / "llm_review_feedback").mkdir(parents=True)
-    (root / "non_revised" / "manuscript.md").write_text(
+    (root / "non-revised" / "llm-review-feedback").mkdir(parents=True)
+    (root / "non-revised" / "manuscript.md").write_text(
         "# Title\n\nFigure 1 | A caption.\n", encoding="utf-8")
-    (root / "non_revised" / "llm_review_feedback" / "llm_review.md").write_text(
+    (root / "non-revised" / "llm-review-feedback" / "llm_review.md").write_text(
         LLM_TEXT, encoding="utf-8")
     ctx = nb.Ctx(root)
     ctx.cfg = {"rounds": 1, "judges": 1, "rewrites": [0], "revises": [1], "source": ""}
     ctx.state = {"version": nb.STATE_VERSION, "runs": {}, "rounds": {}, "pinned": [], "log": [],
-                 "source_manifest": nb.hash_manifest(root / "non_revised"),
-                 "original_digest": nb.corpus_tree_digest(root / "non_revised")}
+                 "source_manifest": nb.hash_manifest(root / "non-revised"),
+                 "original_digest": nb.corpus_tree_digest(root / "non-revised")}
     rec = ctx.register("r1_a1", "a1", 1, "runs/r1_a1")
     nb.copy_into(ctx.pristine, ctx.sandbox_of(rec) / "base")
     (ctx.sandbox_of(rec)).mkdir(parents=True, exist_ok=True)
@@ -184,13 +184,13 @@ def test_judge_view():
     nb.build_judge_view(ctx, 1, "a1", dst, time.time(), "llm-seed")
     paths = sorted(p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_file())
     check("LL3 the LLM review reaches the judge under the labeled evidence directory",
-          any(p.startswith("evidence/llm_review_feedback/") for p in paths), str(paths))
+          any(p.startswith("evidence/llm-review-feedback/") for p in paths), str(paths))
     check("LL3 the submission file stays anonymous",
           "manuscript.md" not in paths and any(p.endswith(".md") for p in paths), str(paths))
     prompt = nb.judge_prompt(dst, "judge_test_j1", 1, "tok9", 1, 1, ["v1"],
                              venue=nb.default_venue_profile())
     check("LL3 the judge prompt names the area and the pre-filtered rule",
-          "evidence/llm_review_feedback" in prompt
+          "evidence/llm-review-feedback" in prompt
           and "FILTERED OUT" in prompt and "same standing" in prompt)
     forbidden = {r"\bround\b": "round", r"\barm\b": "arm", r"\brewrite\b": "rewrite",
                  r"\brevised\b": "revised", r"\brevision\b": "revision",
@@ -214,17 +214,17 @@ def test_feedback_staging():
     sb = tmp / "runs" / "r1_feedback"
     sb.mkdir(parents=True)
     seed = nb._write_journal_feedback_inputs(ctx, sb)
-    safe = "llm_review_feedback__llm_review.md"
+    safe = "llm-review-feedback__llm_review.md"
     staged = sb / "feedback" / "llm" / "files" / safe
     staged_text = sb / "feedback" / "llm" / "text" / (safe + ".txt")
     check("LL4 the LLM files are staged byte-for-byte under feedback/llm/",
           staged.is_file()
-          and staged.read_bytes() == (src / "llm_review_feedback" / "llm_review.md").read_bytes()
+          and staged.read_bytes() == (src / "llm-review-feedback" / "llm_review.md").read_bytes()
           and staged_text.is_file(), str(sorted(p.name for p in sb.rglob('*'))[:12]))
     data = json.loads((sb / "feedback" / "CONCERN_SEED.json").read_text(encoding="utf-8"))
     check("LL4 the seed records the LLM stream and origins",
-          data.get("llm_files") == ["llm_review_feedback/llm_review.md"]
-          and data.get("files") == ["human_review_feedback/editor_letter.txt"]
+          data.get("llm_files") == ["llm-review-feedback/llm_review.md"]
+          and data.get("files") == ["human-review-feedback/editor_letter.txt"]
           and {c.get("origin") for c in data.get("candidates") or []} == {"human", "llm"},
           json.dumps(data)[:260])
     check("LL4 the rendered seed tags LLM candidates as pre-filtered",
@@ -271,7 +271,7 @@ def test_feedback_staging():
     check("LL4 the human stream is empty for an LLM-only corpus",
           nb.journal_feedback_files(ctx2) == []
           and [l for _p, l in nb.journal_llm_feedback_files(ctx2)]
-          == ["llm_review_feedback/llm_review.md"])
+          == ["llm-review-feedback/llm_review.md"])
     sb2 = tmp2 / "runs" / "r1_feedback"
     sb2.mkdir(parents=True)
     nb._write_journal_feedback_inputs(ctx2, sb2)
@@ -321,7 +321,7 @@ def test_llm_mode_e2e_explicit():
                                        for c in data["concerns"]), json.dumps(data)[:260])
     check("LL5 the feedback sandbox carries the staged LLM stream",
           (root / "runs" / "r1_feedback" / "feedback" / "llm" / "files"
-           / "llm_review_feedback__llm_review.md").is_file())
+           / "llm-review-feedback__llm_review.md").is_file())
     check("LL5 no journal submission is published in this mode",
           not (root / "journal_submission").exists())
 
@@ -357,16 +357,16 @@ def test_mode_explicit_override_and_disable_switch():
     # The rename is the off-switch, and the renamed tree must stay inert.
     tmp3 = scratch("paper_llm_disabled_")
     src3 = make_source(tmp3, with_human=False)
-    (src3 / "llm_review_feedback").rename(src3 / "llm_review_feedback.disabled")
+    (src3 / "llm-review-feedback").rename(src3 / "llm-review-feedback.disabled")
     check("LL6 the disabled name is not the feedback area and not submission content",
           not nb.llm_feedback_present_in(src3)
-          and nb.is_disabled_evidence_rel("llm_review_feedback.disabled/llm_review.md")
-          and nb.is_evidence_rel("llm_review_feedback.disabled/llm_review.md")
-          and nb.evidence_area_of("llm_review_feedback.disabled/llm_review.md") == "")
+          and nb.is_disabled_evidence_rel("llm-review-feedback.disabled/llm_review.md")
+          and nb.is_evidence_rel("llm-review-feedback.disabled/llm_review.md")
+          and nb.evidence_area_of("llm-review-feedback.disabled/llm_review.md") == "")
     check("LL6 the disabled tree is excluded from the corpus text and the judge view",
-          all(not n.startswith("llm_review_feedback.disabled")
+          all(not n.startswith("llm-review-feedback.disabled")
               for n, _ in nb.corpus_text_documents([(src3, "", ())]))
-          and all(not rel.startswith("llm_review_feedback.disabled")
+          and all(not rel.startswith("llm-review-feedback.disabled")
                   for rel, _p in nb.corpus_dir_view_files(src3)))
     root3 = tmp3 / "root_disabled"
     r = subprocess.run(
@@ -386,7 +386,7 @@ def test_mode_explicit_override_and_disable_switch():
     check("LL6 mode llm ignores the human letter as a concern source",
           nb.journal_feedback_files(ctx) == []
           and [l for _p, l in nb.journal_llm_feedback_files(ctx)]
-          == ["llm_review_feedback/llm_review.md"])
+          == ["llm-review-feedback/llm_review.md"])
     sb = tmp4 / "runs" / "r1_feedback"
     sb.mkdir(parents=True)
     nb._write_journal_feedback_inputs(ctx, sb)
@@ -416,7 +416,7 @@ def main() -> int:
     if FAILS:
         print(f"{len(FAILS)} FAILURE(S): " + "; ".join(FAILS))
         return 1
-    print("ALL llm_review_feedback EVIDENCE-AREA CHECKS PASSED")
+    print("ALL llm-review-feedback EVIDENCE-AREA CHECKS PASSED")
     return 0
 
 

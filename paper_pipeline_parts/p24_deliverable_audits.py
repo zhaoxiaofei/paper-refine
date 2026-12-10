@@ -315,7 +315,7 @@ def _name_matches(cell: str, names) -> bool:
     """Does a ledger/coverage spelling name one of these staged files?
 
     The staged name is the corpus LABEL with `/` flattened to `__`
-    (`human_review_feedback/editor.txt` -> `human_review_feedback__editor.txt`),
+    (`human-review-feedback/editor.txt` -> `human-review-feedback__editor.txt`),
     while a ledger may cite the corpus label, its basename or the staged name.
     Matching the flattened tail is what makes the human/LLM stream resolution
     and the coverage gate work on real roots, not only on flat fixtures.
@@ -520,7 +520,7 @@ def concern_audit_prompt(ctx: Ctx, sb: Path, r: int, execution_profile: str = EX
 
 Your sandbox:
   base/                    the manuscript the feedback is about (read-only)
-  non_revised/             the pristine original (read-only)
+  non-revised/             the pristine original (read-only)
   concerns/                the generated ledger JF_concerns.json|md + SEED_COVERAGE.md
                            (READ-ONLY: this is the artifact you audit)
   guided_review/findings.json  the JF finding list derived from that ledger (READ-ONLY)
@@ -599,7 +599,7 @@ WRITE:
     (use the file's staged name) plus what you could not check.
   * concern_audit/UNRESOLVED.md — observations (write "none" when there are none).
 
-Do NOT edit base/, non_revised/, concerns/, guided_review/ or feedback/. Do NOT
+Do NOT edit base/, non-revised/, concerns/, guided_review/ or feedback/. Do NOT
 write a repaired ledger, a finding list or a response letter here.
 
 {marker_root_rule()}
@@ -865,7 +865,7 @@ round {int(r)}; you do NOT revise the manuscript)
 
 Your sandbox:
   base/                    the manuscript the concerns are about (read-only)
-  non_revised/             the pristine original (read-only)
+  non-revised/             the pristine original (read-only)
   concerns/                the generated ledger (EDITABLE OUTPUT)
   guided_review/           the JF finding list + artifacts (EDITABLE OUTPUT)
   feedback/                the human feedback files + text (read-only)
@@ -1333,7 +1333,7 @@ def response_draft_prompt(ctx: Ctx, sb: Path, r: int, execution_profile: str = E
 
 Your sandbox:
   base/                    the manuscript the concerns are about (read-only)
-  non_revised/             the pristine original (read-only)
+  non-revised/             the pristine original (read-only)
   concerns/                the concern ledger of record (the repaired ledger in
                            major/minor; the feedback ledger in resubmit) — read-only
   feedback/files/          the ORIGINAL human feedback files (read-only)
@@ -1376,7 +1376,7 @@ RULES:
   * every `**Comment:**` is the reviewer's own text, not a paraphrase and not a
     cleaned-up version; preserve typos, wrong punctuation and capitalization.
   * one row/block per concern id, no extras, no omissions.
-  * do not edit base/, non_revised/, concerns/ or feedback/; do not edit the
+  * do not edit base/, non-revised/, concerns/ or feedback/; do not edit the
     manuscript; do not write a final claim ("we added ...") here.
 
 {marker_root_rule()}

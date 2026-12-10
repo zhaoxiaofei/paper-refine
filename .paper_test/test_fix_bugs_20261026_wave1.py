@@ -147,7 +147,7 @@ def test_pipeline_helpers():
           pp.is_journal_feedback_name("EditorComments.docx") is True)
     check("F-143 a doubly-suffixed letter-to-the-editor is a manuscript",
           pp.is_journal_feedback_name("letter_to_the_editor.docx.txt") is False)
-    prev_dir = scratch("wave1_prev_") / "human_review_feedback"
+    prev_dir = scratch("wave1_prev_") / "human-review-feedback"
     prev_dir.mkdir(parents=True)
     for _name in ("cover_letter.docx", "response_to_reviewers.docx",
                   "uncover_response.docx"):
@@ -158,8 +158,8 @@ def test_pipeline_helpers():
                                 cfg={"revision_mode": "transfer"})
     prev = [label for _p, label in pp.journal_previous_responses(ctx)]
     check("F-144 the cover letter is not a previous response and real replies survive",
-          prev == ["human_review_feedback/response_to_reviewers.docx",
-                   "human_review_feedback/uncover_response.docx"], str(prev))
+          prev == ["human-review-feedback/response_to_reviewers.docx",
+                   "human-review-feedback/uncover_response.docx"], str(prev))
     check("F-193 a one-ulp difference is not reproduced",
           pp._cold_start_value_equal("9007199254740993", "9007199254740992") is False)
     check("F-193 0.031 and 3.1e-2 still compare equal",

@@ -668,7 +668,7 @@ def test_f45_judge_validation():
 def test_f46_unreadable_pristine():
     print("\n== F46: an unreadable pristine file is a changed pristine, not a traceback ==")
     tmp = scratch("f46_")
-    pr = tmp / "non_revised"
+    pr = tmp / "non-revised"
     pr.mkdir()
     f = pr / "ms.md"
     f.write_text("x")
@@ -856,15 +856,15 @@ def test_f01_f08_symlinks_and_special_files():
           not (dst / "secret.txt").exists())
     # F07 nested directory link in a followed walk
     root7 = tmp / "root7"
-    (root7 / "non_revised/raw-data").mkdir(parents=True)
-    (root7 / "non_revised/raw-data/a.txt").write_text("A")
+    (root7 / "non-revised/raw-data").mkdir(parents=True)
+    (root7 / "non-revised/raw-data/a.txt").write_text("A")
     sb7 = tmp / "sb7"
     sb7.mkdir()
-    os.symlink(root7 / "non_revised/raw-data", sb7 / "raw-data")
+    os.symlink(root7 / "non-revised/raw-data", sb7 / "raw-data")
     outside7 = tmp / "outside7"
     outside7.mkdir()
     (outside7 / "secret.txt").write_text("S")
-    os.symlink(outside7, root7 / "non_revised/raw-data/nested")
+    os.symlink(outside7, root7 / "non-revised/raw-data/nested")
     names = [p.relative_to(sb7).as_posix()
              for p in pp._iter_tree_files(sb7, follow_dir_links=True)]
     check("F07 the top-level evidence link is followed", "raw-data/a.txt" in names, names)

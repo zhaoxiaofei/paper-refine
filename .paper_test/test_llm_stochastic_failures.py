@@ -484,7 +484,7 @@ def main() -> int:
         sb = ctx.runs_dir / rid
         sb.mkdir(parents=True)
         shutil.copytree(ctx.pristine, sb / "base")
-        shutil.copytree(ctx.pristine, sb / "non_revised")
+        shutil.copytree(ctx.pristine, sb / "non-revised")
         (sb / "guided_review").mkdir()
         (sb / "guided_review" / "findings.json").write_text(json.dumps(
             {"submission_dir": "./base", "guidelines_source": "t",
@@ -496,7 +496,7 @@ def main() -> int:
         mutate(sb)
         rec = ctx.register(rid, "guided_review", 1, "runs/" + rid, source_id="a1")
         rec["inputs_manifest"] = {"base": nb.hash_manifest(sb / "base"),
-                                  "non_revised": nb.hash_manifest(sb / "non_revised")}
+                                  "non-revised": nb.hash_manifest(sb / "non-revised")}
         result = run_postcheck(ctx, rec)
         return tmp, rec, result
 

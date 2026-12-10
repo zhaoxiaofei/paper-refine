@@ -725,7 +725,7 @@ def test_pkg12_mcb_rule_conflict():
 def test_pkg14_prior_submission():
     print("\n== PKG-14 prior-submission disclosure ==")
     root = scratch("pkg14_")
-    fb = root / "human_review_feedback"
+    fb = root / "human-review-feedback"
     fb.mkdir()
     (fb / "decision.txt").write_text(
         "From: iScience <em@editorialmanager.com>\nDate: 2026-09-29\n"

@@ -296,7 +296,7 @@ def test_pooled_and_evidence_scans():
     root.mkdir()
     (root / "cover_letter.tex").write_text("Dear editor, this is a new submission.",
                                            encoding="utf-8")
-    (root / "human_review_feedback").symlink_to(outside, target_is_directory=True)
+    (root / "human-review-feedback").symlink_to(outside, target_is_directory=True)
     rows3 = pp.scan_prior_submission_disclosure(root, submitted_docs=["cover_letter.tex"])
     check("F029 a symlinked evidence area is refused and recorded as a gap",
           any(r.get("gap") for r in rows3), str(rows3))

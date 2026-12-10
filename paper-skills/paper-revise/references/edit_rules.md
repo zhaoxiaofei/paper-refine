@@ -682,7 +682,7 @@ tables > supplementary tables > main text > supplementary text`).
   guess a new value, never regenerate a figure here). Say so in the ledger row
   and in `MANUAL_STEPS.md`.
 * **`raw-data/` is READ-ONLY by contract** (enforced code-side), and so are its
-  siblings `human_review_feedback/` and `llm_review_feedback/` (when the corpus
+  siblings `human-review-feedback/` and `llm-review-feedback/` (when the corpus
   carries the latter): a finding whose only fix is inside one is
   `manual-required` with the exact file, row and value the author must decide
   on — never an edit, never a delete, never a "cleanup". They are EVIDENCE, not

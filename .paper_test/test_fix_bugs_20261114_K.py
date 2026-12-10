@@ -199,7 +199,7 @@ def test_f113_malformed_mcp_args():
 # ---------------------------------------------------------------- F114
 def test_f114_repair_writable_scope():
     for rel, kind in (("base/MANUAL_STEPS.md", "revise"),
-                      ("non_revised/MANUAL_STEPS.md", "revise"),
+                      ("non-revised/MANUAL_STEPS.md", "revise"),
                       ("others/w1/MANUAL_STEPS.md", "integrate")):
         check(f"F114 {rel} is NOT writable for a {kind} repair",
               not pp._repair_path_writable(Path(rel), kind)

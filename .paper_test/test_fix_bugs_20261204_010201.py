@@ -82,13 +82,13 @@ def cleanup() -> None:
 def test_f01() -> None:
     base = scratch("fix1204_f01_")
     root = base / "root"; root.mkdir(); (root / "state.json").write_text("{}")
-    (root / "non_revised").mkdir()
+    (root / "non-revised").mkdir()
     outside = base / "outside" / "raw-data"; outside.mkdir(parents=True)
     (outside / "secret.txt").write_text("TOP SECRET")
-    (root / "non_revised" / "raw-data").symlink_to(outside, target_is_directory=True)
+    (root / "non-revised" / "raw-data").symlink_to(outside, target_is_directory=True)
     pkg = root / "pkg"; pkg.mkdir()
-    (pkg / "raw-data").symlink_to(root / "non_revised" / "raw-data", target_is_directory=True)
-    check("F01 a non_revised/raw-data link that resolves outside the root is not exempt",
+    (pkg / "raw-data").symlink_to(root / "non-revised" / "raw-data", target_is_directory=True)
+    check("F01 a non-revised/raw-data link that resolves outside the root is not exempt",
           pp._canonical_evidence_entry(pkg / "raw-data", root) is False)
     check("F01 ... and the package symlink check reports it",
           pp._package_symlink_problems(pkg) == ["raw-data"],
@@ -476,7 +476,7 @@ def test_f20() -> None:
           "canonical_blocked" not in src
           and "refused" in pp.migrate_legacy_raw_data_area.__doc__.lower())
     d = scratch("fix1204_f20_")
-    pr = d / "non_revised"
+    pr = d / "non-revised"
     (pr / "raw_data").mkdir(parents=True)
     (pr / "raw_data" / "f.txt").write_text("d\n", encoding="utf-8")
     (pr / "raw-data").write_text("ordinary file\n", encoding="utf-8")

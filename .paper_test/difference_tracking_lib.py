@@ -4,7 +4,7 @@
 Run:  one of the `test_difference_tracking_*_*.py` parts.
 
 The feature under test (paper_pipeline.py): every version the pipeline produces
-is tracked against the pre-conformed original (`non_revised/`) and against the
+is tracked against the pre-conformed original (`non-revised/`) and against the
 version it was derived from, into ONE copy per baseline whose file name NAMES
 that baseline:
 
@@ -149,7 +149,7 @@ def build_source(root: Path) -> Path:
     write(src / "raw-data" / "analysis.tex", "\\documentclass{article}\n"
                                              "\\begin{document}\nraw analysis\n"
                                              "\\end{document}\n")
-    make_docx(src / "human_review_feedback" / "reviewer_report.docx", ["reviewer text"])
+    make_docx(src / "human-review-feedback" / "reviewer_report.docx", ["reviewer text"])
     return src
 
 
@@ -160,7 +160,7 @@ def build_root(root: Path, source: Path, *, rounds: int = 2) -> "nb.Ctx":
     with self_id a1... plus round 2's a2 (revised from round 1's winner) and the
     two published winner directories.
     """
-    pristine = root / "non_revised"
+    pristine = root / "non-revised"
     shutil.copytree(source, pristine)
     ctx = nb.Ctx(root)
     ctx.cfg = {"rounds": rounds, "judges": 1, "rewrites": 1, "revises": 1}
@@ -401,8 +401,8 @@ def test_tracking_pass_outputs():
     tracked_rels = [c["revised_rel"] for v in mf1["versions"] + mf2["versions"]
                     for c in v["comparisons"]]
     check("no EVIDENCE file is ever tracked",
-          not any(r.startswith(("raw-data/", "raw-data/", "human_review_feedback/",
-                                "llm_review_feedback/"))
+          not any(r.startswith(("raw-data/", "raw-data/", "human-review-feedback/",
+                                "llm-review-feedback/"))
                   for r in tracked_rels), str(tracked_rels))
     readme = (ctx.root / "tracking/README.md").read_text(encoding="utf-8")
     check("the README documents the token scheme and the no-agent rule",
@@ -650,7 +650,7 @@ def build_bib_root(root: Path) -> "nb.Ctx":
     write(src / "main.tex", tex)
     write(src / "sections" / "intro.tex", "Some introduction text.\n")
     write(src / "refs.bib", BIB)
-    pristine = root / "non_revised"
+    pristine = root / "non-revised"
     shutil.copytree(src, pristine)
     ctx = nb.Ctx(root)
     ctx.cfg = {"rounds": 1, "judges": 1, "rewrites": 1, "revises": 1}
@@ -794,10 +794,10 @@ def test_rewire_and_fallback_regressions():
     else:
         tmp = scratch("paper_track_memo_")
         ctx = build_bib_root(tmp)
-        pristine_master = (tmp / "non_revised" / "main.tex").read_text(encoding="utf-8")
+        pristine_master = (tmp / "non-revised" / "main.tex").read_text(encoding="utf-8")
         write(ctx.root / "runs/r1_w1/rewritten/main.tex", pristine_master)
         w2 = ctx.root / "runs/r1_w2/rewritten"
-        shutil.copytree(tmp / "non_revised", w2)
+        shutil.copytree(tmp / "non-revised", w2)
         write(w2 / "sections/main.tex", pristine_master)
         (w2 / "main.tex").unlink()
         write(w2 / "sections/intro.tex", "Some INTRODUCTORY text.\n")
@@ -862,7 +862,7 @@ def test_template_stage_tracking_is_sibling_first():
     write(source / "raw-data" / "evidence_fragment.tex", "An evidence fragment.\n")
     write(source / "refs.bib", BIB)
     root = tmp / "root"
-    shutil.copytree(source, root / "non_revised")
+    shutil.copytree(source, root / "non-revised")
     ctx = nb.Ctx(root)
     ctx.cfg = {"rounds": 1, "judges": 1, "rewrites": 1, "revises": 1}
     ctx.state = {"version": nb.STATE_VERSION, "runs": {}, "rounds": {}, "pinned": [],
@@ -1042,8 +1042,8 @@ def test_pdf_pass_is_persistent_and_nonfatal():
           "pdfs" not in nb.CORPUS_EXCLUDE_TOP
           and (ctx.root / "pdfs").is_dir())
     check("no EVIDENCE file is ever compiled or rendered",
-          not any(d["rel"].startswith(("raw-data/", "raw-data/", "human_review_feedback/",
-                                       "llm_review_feedback/"))
+          not any(d["rel"].startswith(("raw-data/", "raw-data/", "human-review-feedback/",
+                                       "llm-review-feedback/"))
                   for d in docs), str([d["rel"] for d in docs]))
 
 

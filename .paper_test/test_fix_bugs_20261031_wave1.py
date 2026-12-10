@@ -286,8 +286,8 @@ def test_f16() -> None:
 def test_f18() -> None:
     print("\n== F18: a later decision id is not hidden by the first ==")
     root = scratch("f18_")
-    (root / "human_review_feedback").mkdir()
-    (root / "human_review_feedback" / "decision.txt").write_text(
+    (root / "human-review-feedback").mkdir()
+    (root / "human-review-feedback" / "decision.txt").write_text(
         "Nature Genetics-A-12-2024 decision. Title: Benchmarking single-cell copy "
         "number methods. A revision decision followed: Nature Genetics-A-13-2025 "
         "on Benchmarking single-cell copy number methods.", encoding="utf-8")

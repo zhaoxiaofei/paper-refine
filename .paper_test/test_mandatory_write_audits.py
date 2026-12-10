@@ -87,7 +87,7 @@ class WriteAuditTests(unittest.TestCase):
 
     def test_quality_retry_selects_only_the_requested_role(self):
         root = self.sb.parent
-        (root / "non_revised").mkdir()
+        (root / "non-revised").mkdir()
         (root / "pipeline_config.json").write_text("{}")
         self.addCleanup(lambda: pp.rmtree_force(root, ignore_errors=True))
         self.audit(repair=True)
@@ -305,9 +305,9 @@ class ScopedWorkflowTests(unittest.TestCase):
             for suffix in (".md", ".tex"):
                 with self.subTest(mode=mode, suffix=suffix), tempfile.TemporaryDirectory() as tmp:
                     source, root = Path(tmp) / "source", Path(tmp) / "root"
-                    (source / "human_review_feedback").mkdir(parents=True)
+                    (source / "human-review-feedback").mkdir(parents=True)
                     (source / ("submit-manuscript" + suffix)).write_text("Original scientific claim.\n")
-                    (source / "human_review_feedback" / "review.txt").write_text(
+                    (source / "human-review-feedback" / "review.txt").write_text(
                         "Reviewer 1:\n1. Clarify the methods.\n")
                     command = [sys.executable, str(WS / "paper_pipeline.py")]
                     setup = subprocess.run(command + ["setup", "--source", str(source), "--root", str(root),
@@ -328,7 +328,7 @@ class ScopedWorkflowTests(unittest.TestCase):
 
     def make_root(self, tmp, mode="init", extra=()):
         source, root = Path(tmp) / "source", Path(tmp) / "root"
-        for area in ("human_review_feedback", "llm_review_feedback"):
+        for area in ("human-review-feedback", "llm-review-feedback"):
             (source / area).mkdir(parents=True, exist_ok=True)
             (source / area / "review.txt").write_text("Reviewer 1:\n1. Clarify the methods.\n")
         (source / "submit-manuscript.md").write_text("Original scientific claim.\n")
@@ -422,9 +422,9 @@ class ScopedWorkflowTests(unittest.TestCase):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp) / "root"
                 src = Path(tmp) / "source"
-                (src / "human_review_feedback").mkdir(parents=True)
+                (src / "human-review-feedback").mkdir(parents=True)
                 (src / "submit-manuscript.md").write_text("Abstract\nThe manuscript describes a study.\n")
-                (src / "human_review_feedback" / "review.txt").write_text(
+                (src / "human-review-feedback" / "review.txt").write_text(
                     "Reviewer 1:\n1. Clarify the methods in the manuscript.\n")
                 def cli(*args):
                     r = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *map(str, args)],

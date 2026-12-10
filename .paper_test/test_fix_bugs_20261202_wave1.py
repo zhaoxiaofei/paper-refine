@@ -446,7 +446,7 @@ def test_deliverable_audits():
           probs)
     cov = pp._coverage_problems(
         [{"file": "editor.txt", "examined": 3, "note": "checked the file"}],
-        ["human_review_feedback__editor.txt", "second_review__editor.txt"], "x.json")
+        ["human-review-feedback__editor.txt", "second_review__editor.txt"], "x.json")
     check("F117 one basename row cannot satisfy two same-basename staged files",
           any("matches" in p or "same staged file" in p for p in cov), cov)
     locs = pp._concern_location_ids(

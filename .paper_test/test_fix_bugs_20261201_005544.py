@@ -65,7 +65,7 @@ def test_coverage_and_audit():
     sb = scratch("fb_f01_")
     (sb / "concerns").mkdir()
     (sb / "concerns" / "JF_concerns.json").write_text(json.dumps({"concerns": [
-        {"id": "C1", "quote": "x", "source": "human_review_feedback/a.txt",
+        {"id": "C1", "quote": "x", "source": "human-review-feedback/a.txt",
          "severity": "Major", "category": 0, "disposition": "must_fix"}]}))
     ok, errs, _w = pp.sandbox_selfcheck(sb, "concerns", "", 1)
     check("F01 concerns pre-flight requires CONCERN_SEED.json",
@@ -182,8 +182,8 @@ def test_coverage_and_audit():
           pp._repair_path_writable(Path("_pipeline_done.json"), "revise") is True)
     check("F11 the marker is NOT writable under base/",
           pp._repair_path_writable(Path("base/_pipeline_done.json"), "revise") is False)
-    check("F11 the transcript is NOT writable under non_revised/",
-          pp._repair_path_writable(Path("non_revised/_agent.log"), "revise") is False)
+    check("F11 the transcript is NOT writable under non-revised/",
+          pp._repair_path_writable(Path("non-revised/_agent.log"), "revise") is False)
     guard_sb = scratch("fb_f11_nested_")
     (guard_sb / "guided_review").mkdir()
     (guard_sb / "guided_review" / "findings.json").write_text("{}")
@@ -286,12 +286,12 @@ def test_modes_and_prompts():
         check("F27 an unknown vs_original_rule dies with a config error", exc.code == 2)
 
     d = scratch("fb_f28_")
-    (d / "human_review_feedback").mkdir()
-    (d / "human_review_feedback" / "README.md").write_text("author notes")
-    (d / "human_review_feedback" / "decision.txt").write_text("reviewer text")
-    got = [label for _p, label in pp.review_feedback_files_in(d, "human_review_feedback")]
+    (d / "human-review-feedback").mkdir()
+    (d / "human-review-feedback" / "README.md").write_text("author notes")
+    (d / "human-review-feedback" / "decision.txt").write_text("reviewer text")
+    got = [label for _p, label in pp.review_feedback_files_in(d, "human-review-feedback")]
     check("F28 an author README is not human reviewer feedback",
-          got == ["human_review_feedback/decision.txt"], str(got))
+          got == ["human-review-feedback/decision.txt"], str(got))
 
     src = (WS / "paper_pipeline_parts/p07_stage_quality_journal.py").read_text()
     check("F29 the repair postcheck no longer fabricates a completion marker",

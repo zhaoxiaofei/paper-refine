@@ -369,23 +369,23 @@ def test_c138_profile_note_pointer():
 # ---------------------------------------------------------------------------
 def test_c070_without_raw_data():
     print("\n== C070: only raw data leaves the pin manifest ==")
-    m = {"files": {"human_review_feedback/verdict.txt": "aa",
-                   "llm_review_feedback/notes.txt": "bb",
+    m = {"files": {"human-review-feedback/verdict.txt": "aa",
+                   "llm-review-feedback/notes.txt": "bb",
                    "raw-data/x.tsv": "cc",
                    "raw-data.disabled/y.tsv": "dd",
                    "main.md": "ee"}}
     kept = sorted(pp.without_raw_data(m)["files"])
     check("C070 feedback areas stay in the compared manifest",
-          "human_review_feedback/verdict.txt" in kept
-          and "llm_review_feedback/notes.txt" in kept, kept)
+          "human-review-feedback/verdict.txt" in kept
+          and "llm-review-feedback/notes.txt" in kept, kept)
     check("C070 raw-data paths are still left out",
           "raw-data/x.tsv" not in kept and "raw-data.disabled/y.tsv" not in kept, kept)
     # The old filter dropped feedback too; this is the pre-fix expression.
     old = sorted(k for k in m["files"] if not pp.is_evidence_rel(k))
     check("C070 the pre-fix filter really did drop the feedback files "
           "(the regression this check pins)",
-          "human_review_feedback/verdict.txt" not in old
-          and "llm_review_feedback/notes.txt" not in old, old)
+          "human-review-feedback/verdict.txt" not in old
+          and "llm-review-feedback/notes.txt" not in old, old)
 
 
 def main() -> int:

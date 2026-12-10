@@ -120,7 +120,7 @@ def f002():
     pristine = d / "pristine"
     pristine.mkdir()
     (pristine / "main.md").write_text("x")
-    dst = d / "runs" / "a1" / "non_revised"
+    dst = d / "runs" / "a1" / "non-revised"
     dst.parent.mkdir(parents=True)
     dst.symlink_to(d / "does-not-exist")
     ctx = SimpleNamespace(root=d, pristine=pristine)
@@ -644,7 +644,7 @@ def _review_root(tmp):
     root = tmp / "root"
     (root / "runs").mkdir(parents=True)
     (root / "reports").mkdir()
-    pristine = root / "non_revised"
+    pristine = root / "non-revised"
     shutil.copytree(source, pristine)
     ctx = pp.Ctx(root)
     ctx.cfg = dict(cfg)
@@ -784,7 +784,7 @@ def f071():
 # ---------------------------------------------------------------------------
 def f069():
     root = scratch("f069")
-    base, rev, out = root / "non_revised", root / "revised", root / "REVISED"
+    base, rev, out = root / "non-revised", root / "revised", root / "REVISED"
     for x in (base, rev, out):
         x.mkdir()
     (base / "manuscript.tex").write_text("same")

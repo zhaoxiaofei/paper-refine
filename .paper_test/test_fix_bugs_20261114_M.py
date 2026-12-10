@@ -279,13 +279,13 @@ def test_f145(tmp: Path) -> None:
 def test_f148(tmp: Path) -> None:
     print("\n== F148: canonical evidence links are materialized ==")
     owner = tmp / "f148_owner"
-    (owner / "non_revised" / "raw_data").mkdir(parents=True)
-    (owner / "non_revised" / "raw_data" / "ok.txt").write_text("ok", encoding="utf-8")
+    (owner / "non-revised" / "raw_data").mkdir(parents=True)
+    (owner / "non-revised" / "raw_data" / "ok.txt").write_text("ok", encoding="utf-8")
     (owner / "state.json").write_text("{}", encoding="utf-8")
     (owner / "pipeline_config.json").write_text("{}", encoding="utf-8")
     linksrc = tmp / "f148_linksrc"
     linksrc.mkdir()
-    (linksrc / "raw_data").symlink_to(owner / "non_revised" / "raw_data",
+    (linksrc / "raw_data").symlink_to(owner / "non-revised" / "raw_data",
                                       target_is_directory=True)
     root = tmp / "f148_root"
     r = _run([DRIVER, "setup", "--source", linksrc, "--root", root,
@@ -294,12 +294,12 @@ def test_f148(tmp: Path) -> None:
     check("F148 a source of canonical evidence links is accepted",
           r.returncode == 0, out[-500:])
     check("F148 the evidence is materialized into the new root's pristine tree",
-          (root / "non_revised" / "raw-data" / "ok.txt").is_file(),
+          (root / "non-revised" / "raw-data" / "ok.txt").is_file(),
           str(sorted(p.relative_to(root).as_posix()
                      for p in root.rglob("ok.txt"))) if root.exists() else "no root")
     # The containment proof is not weakened: a same-shaped tree that NO run
     # root owns is still refused.
-    evil = tmp / "f148_evil" / "non_revised" / "raw_data"
+    evil = tmp / "f148_evil" / "non-revised" / "raw_data"
     evil.mkdir(parents=True)
     (evil / "secret.txt").write_text("secret", encoding="utf-8")
     evil_src = tmp / "f148_evil_src"

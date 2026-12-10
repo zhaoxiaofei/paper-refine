@@ -167,8 +167,8 @@ def test_feedback_and_gates() -> None:
     (d / "README_feedback.md").write_text("author docs\n", encoding="utf-8")
     (d / "raw-data").mkdir()
     (d / "raw-data" / "reviewer_comments.txt").write_text("Reviewer 1\n", encoding="utf-8")
-    (d / "llm_review_feedback.disabled").mkdir()
-    (d / "llm_review_feedback.disabled" / "reviewer_report.txt").write_text(
+    (d / "llm-review-feedback.disabled").mkdir()
+    (d / "llm-review-feedback.disabled" / "reviewer_report.txt").write_text(
         "disabled\n", encoding="utf-8")
     ctx = type("C", (), {})()
     ctx.cfg = {"revision_mode": "major"}

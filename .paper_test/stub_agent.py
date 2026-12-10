@@ -794,8 +794,8 @@ def do_response(sb: Path, name: str, round_no: int) -> int:
     # The areas a letter must not cite while they are not submitted: the
     # evidence areas (never) and the analysis-code area (unless the root ships
     # it; see postcheck_response's code/ rejection).
-    non_submission_dirs = ("raw-data", "raw-data", "human_review_feedback",
-                           "llm_review_feedback", "code")
+    non_submission_dirs = ("raw-data", "raw-data", "human-review-feedback",
+                           "llm-review-feedback", "code")
     # ... and the author's own README files are never submitted either.
     readme_name_re = re.compile(r"^readme.*\.(?:md|txt)$", re.I)
     non_manuscript_re = re.compile(
@@ -1276,7 +1276,8 @@ def _revision_audit_stub(sb: Path) -> int:
         targets = [p for p in sorted((sb / "revised").rglob("*.md"))
                    if p.name.lower() not in ("changelog.md", "manual_steps.md",
                                              "manual_todo.csv", "readme-author-to-complete.md",
-                                             "revision_report.md", "visual_check.md")]
+                                             "revision_report.md", "visual_check.md")
+                   and not p.name.lower().endswith(".placeholder.md")]
         if targets:
             rel = targets[0].relative_to(sb / "revised").as_posix()
             rows = [{"id": "RP-001", "finding": "none", "file": rel,

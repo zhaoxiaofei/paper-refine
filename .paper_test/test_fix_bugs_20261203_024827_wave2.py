@@ -139,16 +139,16 @@ def test_f10_f11_raw_data_setup_only():
     check("F11 the pristine manifest describes the migrated copy",
           "raw-data/fig1.png" in pristine_files, str(pristine_files))
     check("F11 the pristine submission text is repointed by setup",
-          "raw-data/fig1.png" in (root / "non_revised" / "submit-main.md")
+          "raw-data/fig1.png" in (root / "non-revised" / "submit-main.md")
           .read_text(encoding="utf-8"))
 
     # Put the setup-only spelling back and prove no later command repeats it.
-    (root / "non_revised" / "raw-data").rename(root / "non_revised" / "raw_data")
+    (root / "non-revised" / "raw-data").rename(root / "non-revised" / "raw_data")
     r = run_cli("status", "--root", str(root))
-    check("F10 a root with non_revised/raw_data/ is refused, not migrated again",
+    check("F10 a root with non-revised/raw_data/ is refused, not migrated again",
           r.returncode != 0 and "setup-only spelling" in (r.stderr + r.stdout)
-          and (root / "non_revised" / "raw_data" / "fig1.png").is_file()
-          and not (root / "non_revised" / "raw-data").exists(),
+          and (root / "non-revised" / "raw_data" / "fig1.png").is_file()
+          and not (root / "non-revised" / "raw-data").exists(),
           (r.returncode, (r.stderr + r.stdout)[-400:]))
     for name in ("p09_setup.py", "p12_conflicts_decide.py", "p16_retry.py"):
         text = (WS / "paper_pipeline_parts" / name).read_text(encoding="utf-8")

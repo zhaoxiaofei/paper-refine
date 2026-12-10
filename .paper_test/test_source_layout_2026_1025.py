@@ -108,7 +108,7 @@ def test_removed_compatibility():
     check("no legacy-name resolver", not any(
         hasattr(pp, n) for n in ("existing_dirname", "canonicalize_raw_data_dir")))
     check("input-area names are canonical",
-          pp.PRISTINE_DIRNAMES == ("non_revised",)
+          pp.PRISTINE_DIRNAMES == ("non-revised",)
           and pp.RAW_DATA_DIRNAMES == ("raw-data",)
           and pp.RAW_DATA_DIR == "raw-data")
     check("the pre-rename spelling is setup-only, not a read fallback",
@@ -314,7 +314,7 @@ def test_operational_contract():
           and "deps_settled" in flat_agents
           and "no stage rescues another" in flat_agents)
     # Rule 14's list must be the set the CODE protects: adding an evidence area
-    # without naming it in AGENTS.md (or renaming `non_revised/`) would leave the
+    # without naming it in AGENTS.md (or renaming `non-revised/`) would leave the
     # policy describing a boundary that no longer matches the filesystem.
     pp = load("layout_pipeline_rules", WS / "paper_pipeline.py")
     check("AGENTS.md lists every read-only directory the code protects",
