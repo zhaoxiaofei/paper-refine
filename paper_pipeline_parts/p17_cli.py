@@ -70,7 +70,11 @@ USAGE_EXAMPLES = """usage:
           integration.
           --judges is a per-round list too (--judges 2,1): the number of
           independent judge sessions per version in each round, >= 1 per round
-          (default 2 everywhere). --review-scope is a per-round list with the
+          (default 2 everywhere). A round that plans the revision-audit chain
+          puts the repaired candidate a{k}r beside the arm's own a{k}; the two
+          differ by a handful of characters, so --judges 1 is RECORDED as a
+          panel-resolution gap (never refused: an explicit value wins).
+          --review-scope is a per-round list with the
           same rules: "full" or "formatting-writing" (default
           full,full,full).
           --integrators is a per-round 32-BIT MASK (decimal or 0x…; --integrators
@@ -723,7 +727,10 @@ def build_parser() -> argparse.ArgumentParser:
                          f"repeating its last element, a longer one is truncated to --rounds "
                          f"entries; every entry must be >= 1. The panel of a round is complete "
                          f"only when every field member carries its own round's 2*judges*(|field|"
-                         f"-1) directed scores")
+                         f"-1) directed scores. With the revision-audit chain ON (the default) "
+                         f"the repaired candidate joins the field, so every round needs >= 2 "
+                         f"judges: one session cannot resolve a package that differs by a "
+                         f"handful of characters; setup records the resolution gap")
     ps.add_argument("--integrators", default=None, metavar="MASK[,MASK…]",
                     help=f"which agents of each round run an INTEGRATION session, as a bitmask "
                          f"per round: an integer (--integrators 0x5 applies it to every round) "
@@ -757,15 +764,15 @@ def build_parser() -> argparse.ArgumentParser:
                          f"--review-scope full,full,formatting-writing) to make a later round a "
                          f"polish pass instead of another full review")
     ps.add_argument("--dedup-mode", default=None, metavar="MODE",
-                    help="off (default) counts every judge sheet's issue rows as separate "
-                         "mentions; location additionally merges rows ACROSS sheets when they "
-                         "carry the same defect class (the NORMALIZED CHECK ID the sheet cites "
+                    help="location (default) merges rows ACROSS sheets when they carry the "
+                         "same defect class (the NORMALIZED CHECK ID the sheet cites "
                          "-- M01/M02/... are examples, never a closed set: J1-J5, FMT-* (-> M20), "
                          "the writing-rubric Q ids (-> J3) and any other id all work), the SAME exact line "
                          "number and >= 7-word excerpts whose token-set Jaccard is >= 0.8. "
                          "Only rows with both a parseable line number and a long enough excerpt "
                          "are ever merged; every merge is recorded in "
-                         "reports/round<r>_dedup_audit.json")
+                         "reports/round<r>_dedup_audit.json. `off` counts every judge sheet's "
+                         "issue rows as separate mentions (the historical behaviour)")
     ps.add_argument("--revision-mode", default=None, metavar="MODE",
                     help="revise against a REAL journal decision letter instead of the "
                          "pipeline's own review rounds. One of: continue (default; the "
@@ -1627,13 +1634,14 @@ def build_parser() -> argparse.ArgumentParser:
     ptf.set_defaults(func=cmd_set_tiebreak_defect_floor)
 
     pdm = sub.add_parser("set-dedup-mode", parents=[common],
-                         help="set (or show) the issue-census dedup mode: off (default, no "
-                              "cross-sheet merging) or location (merge rows on defect class + "
-                              "exact line number + a fuzzy-matched >= 7-word excerpt)")
+                         help="set (or show) the issue-census dedup mode: location (default; "
+                              "merge rows on defect class + exact line number + a fuzzy-matched "
+                              ">= 7-word excerpt) or off (every sheet's rows are separate "
+                              "mentions, no cross-sheet merging)")
     pdm.add_argument("mode", nargs="?", default=None, choices=list(DEDUP_MODES), metavar="MODE",
-                     help="off (every sheet's rows are separate mentions) or location (merge "
-                          "across sheets on the structured location key). Omit, or pass --show, "
-                          "to print the current mode")
+                     help="location (merge across sheets on the structured location key; the "
+                          "default) or off (every sheet's rows are separate mentions). Omit, or "
+                          "pass --show, to print the current mode")
     pdm.add_argument("--show", action="store_true",
                      help="print the root's current dedup mode and exit")
     pdm.add_argument("--force", action="store_true",

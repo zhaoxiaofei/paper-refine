@@ -2175,6 +2175,38 @@ def judges_enabled_note(ctx, r: int) -> str:
     return f"{spec} ({len(sel)} session(s) enabled)" if sel else spec
 
 
+def single_judge_resolution_gap(judges_list, chain_on: bool) -> str:
+    """Why a 1-judge round cannot resolve the repaired candidate, or ''.
+
+    The revision-audit chain (rule 1) puts the repaired package `a{k}r` into the
+    same field as the arm's own `a{k}`. Those two candidates differ by one to
+    three plan rows (26-2,900 characters in the 2026-12-09/10 operator runs),
+    which is at the resolution limit of the panel's defect census: with one
+    judge session per version the median/IQR are computed over
+    `2*(|field|-1)` directed scores (4 in a 3-member field), and a single
+    re-attributed row flips the champion key without any change in the text.
+
+    This is RECORDED, not enforced: rule 13 lets an operator deliberately run a
+    supported non-default value (`--judges 1`), and the panel's cost is their
+    choice. Setup prints the gap and `pipeline_config.json` records
+    `panel_resolution_gap`; the round is not refused and the value is not
+    silently raised.
+
+    Pure so the message is testable without a setup tree.
+    """
+    if not chain_on:
+        return ""
+    low = [i + 1 for i, n in enumerate(judges_list or ()) if int(n) < 2]
+    if not low:
+        return ""
+    return (f"--judges 1 in round(s) {', '.join(str(i) for i in low)} cannot resolve the "
+            f"repaired candidate: the revision-audit chain adds `a{{k}}r` to the field, "
+            f"the two candidates differ by a handful of characters, and the panel's "
+            f"defect census already re-attributes the same row across comparison "
+            f"directions (see `dedup_mode`). Plan at least 2 judge sessions per version "
+            f"for a round whose champion must be resolved at that granularity.")
+
+
 def round_judges(ctx, r: int) -> int:
     """Judge sessions per version for round `r` (`--judges` is a per-round list).
 

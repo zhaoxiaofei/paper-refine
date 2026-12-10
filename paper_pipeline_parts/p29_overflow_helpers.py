@@ -1037,3 +1037,329 @@ def _input_doc_keys(rec: dict) -> set:
             if isinstance(rel, str) and rel:
                 keys.add(_doc_key(Path(rel).name))
     return keys
+
+
+def repair_regression_problems(delta: dict) -> list:
+    """Mechanical regressions the bounded repair introduced (post > pre).
+
+    The repair's span check proves WHERE the text changed; it cannot prove the
+    change made the package worse. A repair that adds a parenthetical can add a
+    finding-tier format row (FMT-T8b) or push a section over its length cap, and
+    the panel scores exactly those rows. Rule 1C makes the code-side postcheck a
+    hard gate for a repaired package, so a count that grew between
+    `revised_prerepair/` and the repaired package fails the attempt: the repair
+    can still reject the row (rule 1B's `rejected` outcome) instead of shipping
+    the regression.
+
+    Same deterministic detectors the panel uses (`code_side_evidence`). Only
+    counts that GREW are reported; a repair that removes rows is never penalized.
+    """
+    problems = []
+    if not isinstance(delta, dict):
+        return problems
+
+    def _pair(key, sub_before, sub_after, label):
+        d = delta.get(key) or {}
+        try:
+            b = int(d.get(sub_before) or 0)
+            a = int(d.get(sub_after) or 0)
+        except (TypeError, ValueError):
+            return
+        if a > b:
+            problems.append(f"{label} {b} -> {a}")
+
+    _pair("format_rows", "before", "after", "finding-tier format row(s)")
+    _pair("format_rows", "high_before", "high_after", "high-severity format row(s)")
+    _pair("over_cap_sections", "before", "after", "over-cap section(s)")
+    _pair("placeholders", "before", "after", "hand-off placeholder(s)")
+    return problems
+
+
+_DOC_ROLE_TOKEN_RE = re.compile(
+    r"(?:-0x[0-9a-f]{12}|-[0-9a-f]{7}|[-_][vV]\d+|[-_][a-z])+$")
+_DOC_ROLE_TOKEN_ONE_RE = re.compile(
+    r"-0x[0-9a-f]{12}|-[0-9a-f]{7}|[-_][vV]\d+|[-_][a-z]")
+_DOC_ROLE_EXTS = {".docx", ".doc", ".pdf", ".tex", ".ltx", ".md", ".txt",
+                  ".rtf", ".odt", ".bib"}
+_DOC_ROLE_AUX_RE = re.compile(
+    r"\.(?:tracking|logging)-[A-Za-z0-9]+(?=\.|$)", re.IGNORECASE)
+
+
+def document_role_key(name: str) -> str:
+    """The DOCUMENT ROLE of a payload filename, with every token generation removed.
+
+    `apply_revision_token_to_dir` APPENDS the new `-0x…` token to a name that
+    already carries a legacy 7-hex one, so a package that held both generations
+    before the rename holds two files with the same role afterwards
+    (`coverLetter-0x26e2….docx` and `coverLetter-e831b80-0x26e2….docx`). This
+    folds such a run so the two spellings name ONE role.
+
+    A lone legacy 7-hex ending IS folded HERE, because a package that carries
+    `coverLetter-0x….docx` and `coverLetter-e831b80.docx` has two copies of one
+    document even before the token pass renames the second; folding only the
+    current token would attribute that pre-existing duplicate to whichever stage
+    applied the token. This is the duplicate rule's own role key: RT4b's
+    `_repair_identity_rel` still treats `main-4f3a9c1.docx` and `main.docx` as
+    DIFFERENT documents (the plan-row identity must not match a stale copy).
+
+    A lone LETTER suffix is NOT folded: `fig-1-a.pdf` and `fig-1-b.pdf` are two
+    different figure files, and the duplicate rule is a hard stage gate, so it
+    takes the conservative direction (the legacy arm letter only folds inside a
+    longer token run, e.g. `main-a-0x….docx`).
+
+    Tracking/logging auxiliaries and non-document extensions keep their own
+    identity (they are not payload documents).
+    """
+    text = str(name or "")
+    if not text or _DOC_ROLE_AUX_RE.search(text):
+        return ""
+    suffix = Path(text).suffix.lower()
+    if suffix not in _DOC_ROLE_EXTS:
+        return ""
+    stem = Path(text).stem
+    match = _DOC_ROLE_TOKEN_RE.search(stem)
+    if match:
+        run = match.group(0)
+        n_tokens = len(_DOC_ROLE_TOKEN_ONE_RE.findall(run))
+        ends_with_current = bool(re.search(
+            r"(?:-0x[0-9a-f]{12}|-[0-9a-f]{7}|[-_][vV]\d+)$", run))
+        if n_tokens >= 2 or ends_with_current:
+            stem = stem[:match.start()]
+    return stem + suffix
+
+
+def duplicate_role_problems(before_dir: Path, after_dir: Path) -> tuple:
+    """(regressions, carried) for documents shipped more than once per role.
+
+    The repaired/revised package must not carry two payload documents for one
+    role: the journal submission then holds two versions of a document, and the
+    panel scores the duplicate as a defect (the 0423 `M9` major: "duplicate
+    roles; v2 ships one each"). `regressions` are roles whose copy count GREW
+    between the stage's input and its output (the stage introduced the
+    duplicate); `carried` are roles that were already duplicated before it (an
+    inherited defect, reported but not charged to this stage).
+    """
+    def _files(root: Path) -> dict:
+        out = {}
+        try:
+            names = [p.name for p in Path(root).iterdir() if p.is_file()]
+        except OSError:
+            return out
+        for name in names:
+            key = document_role_key(name)
+            if key:
+                out.setdefault(key, []).append(name)
+        return out
+
+    before, after = _files(before_dir), _files(after_dir)
+    regressions, carried = [], []
+    for role in sorted(after):
+        now = sorted(after.get(role) or [])
+        was = before.get(role) or []
+        if len(now) < 2:
+            continue
+        if len(now) > len(was):
+            regressions.append((role, was, now))
+        else:
+            carried.append((role, was, now))
+    return regressions, carried
+
+
+def stage_after_sources(rec: dict, after_sources):
+    """The corpus sources the stage's AFTER evidence scan must use.
+
+    The bounded repair's postcheck runs on a COPY of the parent revise record, so
+    `freshness_vid` still resolves the PARENT arm (`a{k}`): passing that vid to
+    `corpus_sources` would scan the pre-repair package instead of `pkg_dir`, and
+    a before/after delta would compare a package with itself (no regression can
+    ever be seen). The repaired package IS `pkg_dir` (`revised/`), so its scan
+    uses the plain directory view.
+    """
+    if _stage_kind(rec) == "revision_repair":
+        return None
+    return after_sources
+
+
+def _stage_kind(rec: dict) -> str:
+    """The stage kind the package checks must use.
+
+    The bounded repair's postcheck runs `postcheck_revise` on a COPY of the
+    parent revise record (`check = dict(parent)`), so its `kind` still reads
+    `revise`. The repair postcheck marks that copy `chain_stage =
+    "revision_repair"`; every repair-specific gate reads that marker, never the
+    inherited `kind` (otherwise the gates are dead code).
+    """
+    return str(rec.get("chain_stage") or rec.get("kind") or "")
+
+
+def stage_baseline_dir(rec: dict, sb, input_dir, warns: list):
+    """The directory a stage's before/after evidence delta starts from.
+
+    The bounded repair's baseline is its OWN pre-repair package, not the round's
+    `base/`: `base/` is the pristine pre-revision input, so a delta against it
+    would bill the revision's work to the repair and could never isolate a
+    regression the repair introduced (a plan correction that adds a
+    finding-tier format row, e.g. the FMT-T8b nested parenthesis).
+    `revised_prerepair/` is the snapshot the applied-change audit already uses
+    for that guarantee.
+    """
+    if _stage_kind(rec) != "revision_repair":
+        rec["evidence_baseline"] = "input"
+        return input_dir
+    pre = sb / "revised_prerepair"
+    try:
+        built = pre.is_dir() and any(pre.iterdir())
+    except OSError:
+        built = False
+    if built:
+        rec["evidence_baseline"] = "prerepair"
+        return pre
+    rec["evidence_baseline"] = "input"
+    warns.append(
+        "REPAIR-REGRESSION: revised_prerepair/ is missing, so the mechanical "
+        "regression gate cannot compare the repaired package with its pre-repair "
+        "baseline; the gate is UNENFORCED on this package")
+    return input_dir
+
+
+def stage_evidence_delta(before: dict, after: dict, fixer_rules=None) -> dict:
+    """The before/after count delta the stage checks read.
+
+    Rows the pipeline's OWN format fixer gained in this pass are attributed to
+    the fixer, not to the stage (`_scan_rule_delta`): the caption merge changes
+    the text model, so counting them against a repair would fail it for the
+    fixer's reclassification.
+    """
+    rules = {str(x) for x in (fixer_rules or [])}
+
+    def _over_cap(ev):
+        return len(((ev or {}).get("lengths") or {}).get("over_limit") or [])
+
+    def _placeholders(ev):
+        return int(((ev or {}).get("placeholders") or {}).get("count") or 0)
+
+    def _fmt_rows(ev):
+        rows = ((ev or {}).get("format") or {}).get("rows") or []
+        return [r for r in rows if str(r.get("rule") or "") not in rules]
+
+    def _fmt_high(ev):
+        return sum(1 for r in _fmt_rows(ev)
+                   if str(r.get("severity") or "").strip().lower() == "high")
+
+    return {
+        "over_cap_sections": {"before": _over_cap(before), "after": _over_cap(after)},
+        "placeholders": {"before": _placeholders(before), "after": _placeholders(after)},
+        "format_rows": {
+            "before": len(_fmt_rows(before)),
+            "after": len(_fmt_rows(after)),
+            "high_before": _fmt_high(before),
+            "high_after": _fmt_high(after)},
+    }
+
+
+def repair_stage_errors(rec: dict, delta: dict) -> list:
+    """The hard code-side gate for a repaired package (rule 1C).
+
+    A repair may only reduce the deterministic counts the panel scores; a count
+    that grew between `revised_prerepair/` and the repaired package refuses the
+    attempt. The repair can still record the row `rejected` (rule 1B) instead of
+    shipping the regression.
+    """
+    if _stage_kind(rec) != "revision_repair":
+        return []
+    # A repair with no pre-repair snapshot falls back to the round's `base/`,
+    # which would bill the REVISION's own changes to the repair. The gate is
+    # then unenforced (the baseline warning already says so), never wrong.
+    if rec.get("evidence_baseline") != "prerepair":
+        return []
+    regressions = repair_regression_problems(delta)
+    rec["repair_regression"] = regressions
+    if not regressions:
+        return []
+    return ["REPAIR-REGRESSION: the bounded repair left the package worse than its "
+            "pre-repair baseline (" + "; ".join(regressions) + "): refusing the "
+            "repaired package, because the panel scores these rows and the repair "
+            "may only reduce them. Re-apply the confirmed row without introducing a "
+            "new finding-tier format or length problem, or record the row `rejected` "
+            "with its reason. The before/after counts are recorded in the stage's "
+            "`evidence_delta` (and in CODE_SCANS_after.json when the evidence scan "
+            "runs)"]
+
+
+def package_gates_without_format_fix(ctx, rec: dict, sb, input_dir, pkg_dir,
+                                    warns: list, errs: list):
+    """Run the package gates that do NOT depend on `--format-fix`.
+
+    The regression/duplicate checks used to live only inside the before/after
+    evidence scan, which `--format-fix off` skips entirely -- so an operator
+    override of the FORMATTER silently unenforced the repair's hard gate and the
+    duplicate rule (rule 1C says those gates are hard). The repair's mechanical
+    delta is re-derived here against `revised_prerepair/`; the duplicate rule
+    runs for every stage. Nothing is normalized and no file is written.
+    """
+    base = stage_baseline_dir(rec, sb, input_dir, warns)
+    if (_stage_kind(rec) == "revision_repair" and base.is_dir()
+            and Path(pkg_dir).is_dir()):
+        try:
+            before = code_side_evidence(ctx, base, f"{rec['id']}:before")
+            after = code_side_evidence(ctx, pkg_dir, f"{rec['id']}:after")
+            delta = stage_evidence_delta(
+                before, after, rec.get("format_fix_rules_introduced"))
+            errs.extend(repair_stage_errors(rec, delta))
+        except Exception as e:                                        # noqa: BLE001
+            warns.append(f"REPAIR-REGRESSION: the regression gate could not run "
+                         f"({type(e).__name__}: {e}); the gate is UNENFORCED on this "
+                         f"package")
+    duplicate_stage_gate(rec, base, pkg_dir, warns, errs)
+
+
+def duplicate_stage_gate(rec: dict, before_dir, pkg_dir, warns: list, errs: list):
+    """Charge a duplicate payload document to the stage that introduced it.
+
+    A package that carries two documents for one role is not one submission (the
+    panel scores it "duplicate roles"; the 0423 `M9` major). An inherited
+    duplicate is reported, never charged to a stage that only passed it on.
+    """
+    try:
+        # Without the stage's own input there is nothing to compare against, so a
+        # duplicate cannot be ATTRIBUTED to this stage. Stay SILENT when the
+        # package carries one document per role (the rule cannot fail a stage for
+        # a package it did not build); name the gap only when duplicates exist.
+        _wrong_baseline = (_stage_kind(rec) == "revision_repair"
+                           and rec.get("evidence_baseline") != "prerepair")
+        if _wrong_baseline or not Path(before_dir).is_dir():
+            rec["duplicate_documents"] = {"introduced": [], "carried": []}
+            _r, _c = duplicate_role_problems(pkg_dir, pkg_dir)
+            if _c:
+                _why = ("the repair's pre-repair snapshot is missing"
+                        if _wrong_baseline
+                        else "the stage's input directory is missing")
+                warns.append(
+                    f"DUPLICATE-DOCUMENTS: {_why}, so a duplicate payload document "
+                    f"cannot be attributed to this stage; the rule is UNCHECKED on "
+                    f"this package")
+            return
+        regressions, carried = duplicate_role_problems(before_dir, pkg_dir)
+    except Exception as e:                                            # noqa: BLE001
+        regressions, carried = [], []
+        warns.append(f"DUPLICATE-DOCUMENTS: the duplicate-role check could not run "
+                     f"({type(e).__name__}: {e}); the package is UNCHECKED on that rule")
+        return
+    rec["duplicate_documents"] = {
+        "introduced": [{"role": r, "before": b, "after": a} for r, b, a in regressions],
+        "carried": [{"role": r, "before": b, "after": a} for r, b, a in carried],
+    }
+    for role, before_names, after_names in regressions:
+        errs.append(
+            f"DUPLICATE-DOCUMENTS: this stage ships {len(after_names)} payload "
+            f"document(s) for one role ({role}: {', '.join(after_names)}) where its "
+            f"input carried {len(before_names) or 0} ({', '.join(before_names) or 'none'}). "
+            f"Keep exactly ONE copy per role and remove the stale generation(s): "
+            f"the journal submission cannot carry two versions of the "
+            f"same document, and the panel scores the duplicate as a defect")
+    if carried:
+        warns.append(
+            "DUPLICATE-DOCUMENTS: the package already carried more than one payload "
+            "document for role(s) " + ", ".join(r for r, _b, _a in carried)
+            + " before this stage; it is reported (not charged to this stage), and the "
+            "author must keep one copy per role")

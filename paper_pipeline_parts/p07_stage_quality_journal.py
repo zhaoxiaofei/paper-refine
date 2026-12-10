@@ -1837,9 +1837,16 @@ def _issue_row_key(tier, severity, evidence, check) -> tuple:
 # DEDUP_MIN_WORDS words) matched
 # FUZZILY (token-set Jaccard >= DEDUP_FUZZY_THRESHOLD). Rows without a parseable
 # line number, or with a shorter excerpt, are NEVER merged (the conservative
-# direction). It is enabled only by `setup --dedup-mode location` /
-# `set-dedup-mode location`; the default `off` performs no cross-sheet merging.
+# direction). Enabled with `setup --dedup-mode location` / `set-dedup-mode
+# location`; the DEFAULT is `location` (2026-12-10): a pairwise field files the
+# same physical defect once per comparison direction (`a{k}` vs `a{k}r`), and
+# without the merge the difference between a revised and a repaired package is
+# mostly re-attribution, so the champion key cannot resolve the repair's work
+# (the 2026-12-09/10 operator runs). `off` is kept for an operator who wants
+# every sheet's row counted separately; the chosen mode is recorded in
+# `pipeline_config.json` and in every round's aggregation.
 DEDUP_MODES = ("off", "location")
+DEFAULT_DEDUP_MODE = "location"
 DEDUP_MIN_WORDS = 7
 DEDUP_FUZZY_THRESHOLD = 0.8
 DEDUP_LINE_RE = re.compile(r"(?:\blines?\b|\bln\b|\bl\.)\s*[:#]?\s*(\d+)\b", re.I)
@@ -1856,9 +1863,15 @@ _FROZEN_NUMERIC_CHECK_RE = re.compile(r"^([MJ])0*(\d+)$", re.I)
 
 
 def dedup_mode_of(ctx=None) -> str:
-    """The configured dedup mode ('off' when unset/unknown; an operator typo dies)."""
+    """The configured dedup mode (`location` when unset; an operator typo dies).
+
+    `location` is the default so a pairwise field merges one physical defect
+    filed by two comparisons; the merge is conservative (structured check id +
+    exact line + a >= 7-word excerpt), and every merged row records what it
+    merged into.
+    """
     raw = (getattr(ctx, "cfg", None) or {}).get("dedup_mode")
-    mode = str(raw or "off").strip().lower()
+    mode = str(raw or DEFAULT_DEDUP_MODE).strip().lower()
     if mode not in DEDUP_MODES:
         die(f"pipeline_config.json records dedup_mode {mode!r}, which is not one of "
             f"{', '.join(DEDUP_MODES)}. Fix it with `set-dedup-mode <mode>` or start a fresh "
@@ -3148,6 +3161,11 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
     check = dict(parent)
     check["sandbox"] = str(sb.relative_to(ctx.root))
     check["revision_repair"] = repair_rec
+    # `postcheck_revise` runs the shared package checks, and its record is a COPY
+    # of the parent revise run: without this marker the repair's own gates
+    # (regression baseline `revised_prerepair/`, mechanical regression) would
+    # read `kind == "revise"` and silently never fire.
+    check["chain_stage"] = "revision_repair"
     ok, perrs, pwarns, _ = postcheck_revise(
         ctx, check, marker_rec=rec, check_selfreport=False)
     # `postcheck_revise` writes its evidence onto the record it is given. The
@@ -3157,7 +3175,8 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
     # backfill, audit_effect) was discarded with the copy. Copy the evidence it
     # actually wrote back onto this run.
     for _key in ("format_fix", "backfill", "raw_data", "residual", "audit_effect",
-                 "revision_token", "captions", "placeholders", "document_set"):
+                 "revision_token", "captions", "placeholders", "document_set",
+                 "repair_regression", "duplicate_documents"):
         if (_key in check and check.get(_key) is not None
                 and check.get(_key) is not parent.get(_key)):
             rec[_key] = check[_key]

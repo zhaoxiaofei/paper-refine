@@ -627,10 +627,11 @@ def cmd_setup(args) -> None:
         # negative value silently stopped the run after round 1 (F26).
         die("--stop-after-no-progress must be >= 0 (0 = off), got "
             f"{_stop_k}", code=2)
-    dedup_mode = str(getattr(args, "dedup_mode", None) or "off").strip().lower()
+    dedup_mode = str(getattr(args, "dedup_mode", None) or DEFAULT_DEDUP_MODE).strip().lower()
     if dedup_mode not in DEDUP_MODES:
         die(f"--dedup-mode must be one of {', '.join(DEDUP_MODES)} (got {dedup_mode!r}); "
-            f"the default 'off' performs no cross-sheet merging", code=2)
+            f"the default '{DEFAULT_DEDUP_MODE}' merges one physical defect filed by two "
+            f"comparison directions, 'off' counts every sheet's row separately", code=2)
     if zotero not in ZOTERO_MODES:
         die(f"--zotero must be one of {', '.join(ZOTERO_MODES)} (got {zotero!r})", code=2)
     rewrites = ([ROUND_SCHEDULE[i - 1]["rewrites"] for i in round_indices]
@@ -1330,6 +1331,18 @@ def cmd_setup(args) -> None:
     _venue_snapshot = venue_profile.to_dict()
     _venue_snapshot["origin"] = venue_profile.describe_origin()
     _venue_snapshot["recorded"] = utcnow()
+    # A 1-judge round cannot resolve the repaired candidate the revision-audit
+    # chain adds to the field (the two packages differ by a few characters, and
+    # one re-attributed census row flips the champion key). RECORD the
+    # resolution gap: rule 13 gives an explicit operator value precedence, so
+    # this never refuses or silently raises the configured count. Computed
+    # HERE, on the FINAL per-round list (the scoped modes truncate it above),
+    # so the warning never names a round the plan dropped.
+    _chain_on = (str(getattr(args, "revision_audit_chain", "on") or "on")
+                 .strip().lower() != "off")
+    _judge_gap = single_judge_resolution_gap(judges_list, _chain_on)
+    if _judge_gap:
+        print(f"[setup] WARNING: {_judge_gap}")
     ctx.cfg = {"rounds": rounds, "judges": judges_list, "source": str(source),
                # HOW the round champion is chosen: `judge` (the panel, default) or
                # the no-judge `revise`/`integrate` auto-promotion. A decided round
@@ -1353,10 +1366,17 @@ def cmd_setup(args) -> None:
                # severity_tier_category cells until the cleanest ranked version
                # carries this many defects (or every cell is used).
                "tiebreak_defect_floor": tiebreak_floor,
-               # The issue-census dedup mode: "off" (default) counts every
-               # sheet's rows; "location" merges rows across sheets on the
-               # structured key (defect class + exact line + fuzzy excerpt).
+               # The issue-census dedup mode: "location" (default) merges one
+               # physical defect filed by two comparison directions on the
+               # structured key (defect class + exact line + fuzzy excerpt);
+               # "off" counts every sheet's row separately.
                "dedup_mode": dedup_mode,
+               # The RECORDED panel-resolution gap: a round that plans the
+               # revision-audit chain with one judge session per version cannot
+               # resolve the repaired candidate (see
+               # `single_judge_resolution_gap`). Advisory only -- the operator's
+               # --judges value is never overridden.
+               "panel_resolution_gap": bool(_judge_gap),
                "stop_after_no_progress": _stop_k,
                "review_split": str(getattr(args, "review_split", "off") or "off"),
                "audit": str(getattr(args, "audit", DEFAULT_AUDIT) or DEFAULT_AUDIT),

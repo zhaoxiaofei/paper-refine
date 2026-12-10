@@ -7093,10 +7093,14 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
     if str((ctx.cfg or {}).get("format_fix") or DEFAULT_FORMAT_FIX) == "off":
         rec["format_fix"] = {"label": rec["id"], "skipped": "format_fix=off"}
         _field_gate()
+        # The repair's regression gate and the duplicate rule do NOT depend on
+        # the formatter: an operator `--format-fix off` must not unenforce them.
+        package_gates_without_format_fix(ctx, rec, sb, inp, pkg_dir, warns, errs)
         return rec["format_fix"]
     if not pkg_dir.is_dir():
         rec["format_fix"] = {"label": rec["id"], "skipped": f"{pkg_dir.name}/ is missing"}
         _field_gate()
+        package_gates_without_format_fix(ctx, rec, sb, inp, pkg_dir, warns, errs)
         return rec["format_fix"]
     try:
         rec["format_fix"] = normalize_formatting_in_dir(
@@ -7148,26 +7152,15 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
         after_sources = None
         if vid and rec.get("round"):
             after_sources = corpus_sources(ctx, int(rec["round"]), vid) or None
+        after_sources = stage_after_sources(rec, after_sources)
         after = code_side_evidence(ctx, pkg_dir, f"{rec['id']}:after", sources=after_sources)
-        before = code_side_evidence(ctx, input_dir, f"{rec['id']}:before") \
-            if input_dir.is_dir() else None
+        _before_dir = stage_baseline_dir(rec, sb, input_dir, warns)
+        before = code_side_evidence(ctx, _before_dir, f"{rec['id']}:before") \
+            if _before_dir.is_dir() else None
         delta = {}
         if before:
-            def _over_cap(ev):
-                return len(((ev or {}).get("lengths") or {}).get("over_limit") or [])
-
-            def _placeholders(ev):
-                return int(((ev or {}).get("placeholders") or {}).get("count") or 0)
-
-            delta = {
-                "over_cap_sections": {"before": _over_cap(before), "after": _over_cap(after)},
-                "placeholders": {"before": _placeholders(before), "after": _placeholders(after)},
-                "format_rows": {
-                    "before": len((before.get("format") or {}).get("rows") or []),
-                    "after": len((after.get("format") or {}).get("rows") or []),
-                    "high_before": (before.get("format") or {}).get("high", 0),
-                    "high_after": (after.get("format") or {}).get("high", 0)},
-            }
+            delta = stage_evidence_delta(
+                before, after, rec.get("format_fix_rules_introduced"))
             if delta["over_cap_sections"]["after"] > delta["over_cap_sections"]["before"]:
                 warns.append(
                     f"EVIDENCE: this stage left MORE over-cap section(s) than it started with "
@@ -7200,6 +7193,8 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
                         f"{' / CHANGELOG.md' if _atc == 'off' else ''} "
                         f"instead -- the rows are in CODE_SCANS_after.json")
                     warns.append(msg)
+            errs.extend(repair_stage_errors(rec, delta))
+        duplicate_stage_gate(rec, _before_dir, pkg_dir, warns, errs)
         rec["evidence_after"] = after
         rec["evidence_delta"] = delta
         write_json_atomic(sb / "CODE_SCANS_after.json", {"after": after, "before": before,

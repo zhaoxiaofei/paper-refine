@@ -542,9 +542,9 @@ def test_location_dedup_optin(tmp):
     check("an unknown mode falls back to off inside build_issue_census",
           np.build_issue_census(rows, ["orig"], dedup="junk")["orig"]["total"] == 2)
     # dedup_mode_of: the config reader, its default and its rejection of junk.
-    check("dedup_mode_of defaults to off and reads the config key",
-          np.dedup_mode_of(None) == "off"
-          and np.dedup_mode_of(type("C", (), {"cfg": {}})()) == "off"
+    check("dedup_mode_of defaults to location and reads the config key",
+          np.dedup_mode_of(None) == "location"
+          and np.dedup_mode_of(type("C", (), {"cfg": {}})()) == "location"
           and np.dedup_mode_of(type("C", (), {"cfg": {"dedup_mode": "Location"}})()) == "location")
     bad = type("C", (), {"cfg": {"dedup_mode": "fuzzy"}})()
     try:
@@ -553,8 +553,9 @@ def test_location_dedup_optin(tmp):
     except SystemExit:
         rejected = True
     check("dedup_mode_of rejects an unknown configured mode", rejected)
-    # The judge prompt carries the location rule ONLY in the opt-in mode: the
-    # default prompt is byte-identical (the rule block is never concatenated).
+    # The judge prompt carries the location rule only when the mode IS location
+    # (the renderer passes the configured mode; this direct call defaults "off"),
+    # so an `off` round keeps the rule-free prompt.
     p_off = np.judge_prompt(Path("/tmp/x"), "r1_t1_j1", 1, "t1", 1, 2, ["v1"])
     p_on = np.judge_prompt(Path("/tmp/x"), "r1_t1_j1", 1, "t1", 1, 2, ["v1"],
                            dedup_mode="location")
@@ -661,8 +662,8 @@ def test_dedup_mode_cli(tmp):
                               "--revises", "1"],
                        capture_output=True, text=True)
     cfg2 = json.loads((tmp / "root2" / "pipeline_config.json").read_text(encoding="utf-8"))
-    check("setup without the flag records off (the default)",
-          r.returncode == 0 and cfg2.get("dedup_mode") == "off",
+    check("setup without the flag records location (the default)",
+          r.returncode == 0 and cfg2.get("dedup_mode") == "location",
           (r.stderr or r.stdout)[-200:])
     r = subprocess.run(cli + ["setup", "--source", str(src), "--root", str(tmp / "root3"),
                               "--rounds", "1", "--dedup-mode", "junk"],

@@ -1471,6 +1471,13 @@ extended by repeating its last element; a longer one is truncated):
   carries its own round's `2*judges*(|field|-1)` directed scores, and the
   decision report prints the per-round counts. Bump the final round when the
   earlier rounds are for triage, or lower it to make a long run affordable.
+  With the revision-audit chain ON (the default) the repaired candidate
+  `a{k}r` joins the field beside the arm's own `a{k}`, and the two differ by a
+  handful of characters: `--judges 1` cannot resolve that difference (one
+  session's `2*(|field|-1)` directed scores, and a single re-attributed census
+  row flips the champion key), so setup prints a WARNING and records
+  `panel_resolution_gap: true` in `pipeline_config.json`. The value is never
+  refused or silently raised: an explicit `--judges` wins (rule 13).
 * `setup --review-scope full,full,full` (the default) is a
   **per-round review scope**: `full` runs the whole frozen sweep set; the opt-in
   `formatting-writing` scope runs only the surface sweeps (M1, M3, M6–M12, M17,
@@ -3411,12 +3418,16 @@ the prefix but is not the comparator), then `-median`, then `-mean`, `IQR`,
 the provenance-free content digest; the run id is only a deterministic sort
 fallback, never a champion input. Retention is applied first: if the key's leader
 is not the incumbent and that leader ties the incumbent exactly on (median, mean,
-IQR), the incumbent is kept; otherwise the key's leader wins. No cross-session deduplication is applied by default
-(`dedup_mode` `off`): the counts are the mentions each judge sheet filed (a
-repeated row inside one sheet counts once), and the peer/own split plus the
-exposure-normalized rates stay in the census for inspection. The OPT-IN
-`setup --dedup-mode location` / `set-dedup-mode location` additionally merges
-rows ACROSS sheets, but only on a structured key the judge can state exactly:
+IQR), the incumbent is kept; otherwise the key's leader wins. Cross-session
+deduplication IS the default (`dedup_mode` `location`, 2026-12-10): a pairwise
+field files one physical defect once per comparison direction, so without the
+merge the difference between a revised and a repaired package is mostly
+re-attribution and the key cannot resolve the repair's work. `set-dedup-mode
+off` restores the historical counts (each judge sheet's mentions, a repeated row
+inside one sheet counts once), and the peer/own split plus the
+exposure-normalized rates stay in the census for inspection either way. The
+`location` merge matches rows ACROSS sheets only on a structured key the judge
+can state exactly:
 the same defect class (the NORMALIZED CHECK ID the sheet cites -- `M01`, `M02`,
 … are examples, never a closed set: `J1`-`J5`, `FMT-*` (→ `M20`), the
 writing-rubric `Q` ids (→ `J3`) and any other id all work), the SAME
@@ -3497,8 +3508,8 @@ to, whether its own sweep or a peer comparison filed it (`source` +
 and its judge index, the frozen `check` id, the defect class (`tier`, the six
 scored classes), the `severity` rung (minor/major/critical/fatal) and the
 sheet's own `evidence` sentence as the verbal description. The rows obey the
-same attribution and per-session dedup rules as the census, and with the opt-in
-`dedup_mode=location` a merged row stays visible with `counted=no` and
+same attribution and per-session dedup rules as the census, and under
+`dedup_mode=location` (the default) a merged row stays visible with `counted=no` and
 `merged_into` naming the kept row's session -- so `counted=yes` rows always add
 up to the census's `total`. The round's REVIEW findings (the review pass's own
 defect list, with its `explanation` text) are exported beside it as
@@ -4013,7 +4024,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 352 suites (a few
+any failure. They are independent, so run them in parallel — 353 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

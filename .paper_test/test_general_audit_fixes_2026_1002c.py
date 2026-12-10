@@ -288,8 +288,11 @@ def test_docs_counts_and_cross_references():
     readme = (WS / "README.md").read_text(encoding="utf-8")
     suites = sorted(p.name for p in (WS / ".paper_test").glob("test_*.py"))
     count = len(suites)
+    # The stale-count guard needs a boundary: `"53 suites" not in readme` also
+    # matches the CORRECT `353 suites` once the tree reaches 353 suites.
     check(f"README's suite count matches the tree ({count})",
-          f"{count} suites" in readme and "53 suites" not in readme, str(count))
+          f"{count} suites" in readme
+          and re.search(r"(?<![0-9])53 suites", readme) is None, str(count))
     check("the exit-code table documents code 4",
           re.search(r"^\|\s*4\s*\|", readme, re.M) is not None)
     check("the stale 'The two input areas' cross-reference is gone",

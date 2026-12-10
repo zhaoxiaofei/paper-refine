@@ -246,7 +246,14 @@ In the linear chain the revision audit, the bounded repair and the independent v
 separate runs; the arm's revised bytes stay frozen at its own postcheck and remain one candidate
 (`a{k}`), and the repaired bytes are a second candidate (`a{k}r`). The repaired output must pass the
 original code-side checks (the stage postchecks) before it is consumed, published, pinned or
-certified — that gate is hard; the separate independent verification is advisory, so an ADVERSE
+certified — that gate is hard. Two of those code-side checks are REGRESSION gates. First, the
+bounded repair's package is compared with its `revised_prerepair/` baseline on the deterministic
+detectors the panel scores (finding-tier format rows, high-severity rows, over-cap sections,
+hand-off placeholders), and a count that GREW fails the attempt (the repair can still record the
+row `rejected`). Second, a package may ship only ONE payload document per role: a second copy
+(two token generations of one role) is an error for the stage that INTRODUCED it and a reported
+item for a stage that only passed it on. Any other stage-level code check keeps its own contract.
+The separate independent verification is advisory, so an ADVERSE
 VERIFICATION VERDICT is an AUTHOR WARNING with its reasons, is never a failed attempt (rule 1) and
 never withholds the candidate, and no step loops back into an earlier one. A verification stage that
 produced no valid `AUDIT.json` has not recorded a verdict: that missing required record keeps
