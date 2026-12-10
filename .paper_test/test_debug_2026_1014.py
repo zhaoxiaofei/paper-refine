@@ -70,7 +70,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-nb = _load("nb_dbg1014", WS / "paper_pipeline.py")
+nb = _load("nb_dbg1014", WS / "paper_refine_pipeline.py")
 fmt = _load("fmt_dbg1014", WS / "paper_docx_format.py")
 
 
@@ -640,7 +640,7 @@ def test_docs_name_the_published_directory():
         for i, line in enumerate((WS / rel).read_text(encoding="utf-8").splitlines(), 1):
             _scan(f"{rel}:{i}", line)
     for argv in (["--help"], ["decide", "--help"], ["conform", "--help"]):
-        proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *argv],
+        proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *argv],
                               capture_output=True, text=True, timeout=120)
         for line in (proc.stdout + proc.stderr).splitlines():
             _scan(f"CLI {' '.join(argv)}", line)

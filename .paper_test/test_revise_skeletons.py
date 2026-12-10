@@ -39,7 +39,7 @@ WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 HERE = Path(__file__).resolve().parent
 STUB = HERE / "stub_agent.py"
 
-spec = importlib.util.spec_from_file_location("paper_skeletons", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_skeletons", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_skeletons"] = nb
 spec.loader.exec_module(nb)
@@ -191,7 +191,7 @@ def setup_root(tmp: Path) -> Path:
     write(source / "manuscript-b.md", "title\n")
     write(source / "raw-data" / "data.tsv", "a\tb\n")
     root = tmp / "root"
-    subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                     "--source", str(source), "--root", str(root), "--rounds", "1",
                     "--judges", "1", "--rewrites", "0", "--revises", "1",
                     "--integrators", "0x0", "--audit", "off"],
@@ -200,7 +200,7 @@ def setup_root(tmp: Path) -> Path:
 
 
 def run_stage(root: Path, only: str, agent_cmd: list) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(root / "paper_pipeline.py"), "run",
+    return subprocess.run([sys.executable, str(root / "paper_refine_pipeline.py"), "run",
                            "--root", str(root), "--only", only, "--retries", "0",
                            "--retry-backoff", "0", "--agent-cmd", json.dumps(agent_cmd)],
                           capture_output=True, text=True, timeout=1800)

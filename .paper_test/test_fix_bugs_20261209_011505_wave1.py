@@ -29,7 +29,7 @@ sys.path.insert(0, str(WS))
 sys.path.insert(0, str(SCRIPTS))
 
 import paper_docx_format as fmt                                    # noqa: E402
-import paper_pipeline as pipe                                      # noqa: E402
+import paper_refine_pipeline as pipe                                      # noqa: E402
 
 FAILS = []
 
@@ -289,14 +289,14 @@ def _f19_partial_root(work):
     (source / "manuscript-b.md").write_text("title\n", encoding="utf-8")
     (source / "raw-data" / "data.tsv").write_text("a\tb\n", encoding="utf-8")
     root = work / "root"
-    setup = run_cli(WS / "paper_pipeline.py", "setup", "--source", source,
+    setup = run_cli(WS / "paper_refine_pipeline.py", "setup", "--source", source,
                     "--root", root, "--rounds", "2", "--judges", "1",
                     "--rewrites", "1", "--revises", "1", timeout=600)
     assert setup.returncode == 0, (setup.returncode, (setup.stdout + setup.stderr)[-600:])
     agent = json.dumps([sys.executable, str(HERE / "stub_agent.py")])
     judge = json.dumps([sys.executable, str(HERE / "test_redesign_v3.py"),
                         "--as-zero-judge"])
-    run = run_cli(WS / "paper_pipeline.py", "run", "--root", root,
+    run = run_cli(WS / "paper_refine_pipeline.py", "run", "--root", root,
                   "--only", "1", "--jobs", "4", "--agent-cmd", agent,
                   "--judge-agent-cmd", judge, "--retries", "0",
                   "--retry-backoff", "0", timeout=1800)
@@ -319,7 +319,7 @@ def test_f19_coverage_before_certification():
     work = scratch("f19-")
     try:
         root = _f19_partial_root(work)
-        dec = run_cli(WS / "paper_pipeline.py", "decide", "--root", root, timeout=900)
+        dec = run_cli(WS / "paper_refine_pipeline.py", "decide", "--root", root, timeout=900)
         decision = json.loads((root / "reports" / "decision.json").read_text())
         todo = (root / "reports" / "JUDGE_CONFLICTS_TODO.md").read_text()
         assert "## Round 2 — NOT AUDITED" in todo, todo[-500:]
@@ -341,7 +341,7 @@ def test_f19_coverage_before_certification():
             "reason": "pre-registered stop for the F19 record check",
             "at": "2026-12-08T19:31:00+00:00"}
         state_path.write_text(json.dumps(state))
-        dec_stop = run_cli(WS / "paper_pipeline.py", "decide", "--root", stop_root,
+        dec_stop = run_cli(WS / "paper_refine_pipeline.py", "decide", "--root", stop_root,
                            timeout=900)
         decision = json.loads((stop_root / "reports" / "decision.json").read_text())
         assert dec_stop.returncode == 0, (
@@ -475,7 +475,7 @@ def test_f37_broken_redline_import():
         (mods / "python_redlines.py").write_text('raise RuntimeError("broken install")\n')
         code = (
             "import sys; sys.path.insert(0, %r)\n"
-            "import paper_pipeline as p\n"
+            "import paper_refine_pipeline as p\n"
             "r = p._redlines_inproc(p.Path('/tmp/a.docx'), p.Path('/tmp/b.docx'),"
             " p.Path('/tmp/o.docx'))\n"
             "print(r.get('ok'), r.get('backend'))\n" % str(WS))

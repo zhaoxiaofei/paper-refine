@@ -40,7 +40,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_redline_g3", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_redline_g3", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_redline_g3"] = nb
 spec.loader.exec_module(nb)
@@ -303,7 +303,7 @@ def test_f034_unmaterialized_version_fails():
         "Abstract\n\n" + ("word " * 100).strip() + "\n\nIntroduction\n\n"
         + ("text " * 200).strip() + "\n", encoding="utf-8")
     setup = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src),
          "--root", str(root), "--rounds", "3"],
         capture_output=True, text=True, timeout=900)
     check("F034 setup produced a pipeline root", setup.returncode == 0,
@@ -314,10 +314,10 @@ def test_f034_unmaterialized_version_fails():
     proc, output = None, ""
     for _attempt in range(6):
         subprocess.run(
-            [sys.executable, str(WS / "paper_pipeline.py"), "sync-code",
+            [sys.executable, str(WS / "paper_refine_pipeline.py"), "sync-code",
              "--root", str(root)], capture_output=True, text=True, timeout=300)
         proc = subprocess.run(
-            [sys.executable, str(WS / "paper_pipeline.py"), "redline",
+            [sys.executable, str(WS / "paper_refine_pipeline.py"), "redline",
              "--root", str(root), "--version", "w99"],
             capture_output=True, text=True, timeout=300)
         output = proc.stdout + proc.stderr

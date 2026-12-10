@@ -63,19 +63,20 @@ def test_line_limit():
         if n > 10000:
             offenders.append(f"{p.relative_to(WS)}: {n}")
     check("no maintained source file exceeds 10,000 lines", not offenders, str(offenders))
-    for name in ("paper_pipeline.py", "paper_docx_format.py"):
+    for name in ("paper_refine_pipeline.py", "paper_docx_format.py"):
         n = len((WS / name).read_text(encoding="utf-8").splitlines())
         check(f"{name} is a thin loader (<= 1,000 lines)", n <= 1000, f"{n} lines")
 
 
 def test_loaders_and_parts():
     print("\n== loaders execute ordered parts; the parts directories exist ==")
-    for stem in ("paper_pipeline", "paper_docx_format"):
-        parts = WS / f"{stem}_parts"
+    for stem, parts_name in (("paper_refine_pipeline", "paper_pipeline_parts"),
+                             ("paper_docx_format", "paper_docx_format_parts")):
+        parts = WS / parts_name
         files = sorted(parts.glob("p[0-9][0-9]_*.py"))
-        check(f"{stem}_parts/ exists with ordered parts", parts.is_dir() and bool(files),
+        check(f"{parts_name}/ exists with ordered parts", parts.is_dir() and bool(files),
               str(files[:2]))
-        check(f"{stem}_parts/ has no part over 10,000 lines",
+        check(f"{parts_name}/ has no part over 10,000 lines",
               all(len(p.read_text(encoding="utf-8").splitlines()) <= 10000 for p in files))
         # Every part compiles as a real file on its own (no syntax fragments).
         bad = []
@@ -85,7 +86,7 @@ def test_loaders_and_parts():
             except SyntaxError as e:
                 bad.append(f"{p.name}: {e}")
         check(f"{stem}_parts/ files are real Python sources", not bad, str(bad))
-    pp = load("layout_pipeline", WS / "paper_pipeline.py")
+    pp = load("layout_pipeline", WS / "paper_refine_pipeline.py")
     fmt = load("layout_format", WS / "paper_docx_format.py")
     check("the loaded pipeline exposes its public helpers",
           all(hasattr(pp, n) for n in ("champion_select_of", "auto_champion_vid",
@@ -100,7 +101,7 @@ def test_loaders_and_parts():
 
 def test_removed_compatibility():
     print("\n== the removed compatibility spellings stay removed ==")
-    pp = load("layout_pipeline_compat", WS / "paper_pipeline.py")
+    pp = load("layout_pipeline_compat", WS / "paper_refine_pipeline.py")
     fmt = load("layout_format_compat", WS / "paper_docx_format.py")
     check("no legacy input-area constants", not any(
         hasattr(pp, n) for n in ("PRISTINE_DIR_LEGACY", "RAW_DATA_DIR_LEGACY",
@@ -135,7 +136,7 @@ def test_removed_compatibility():
 
 def test_champion_select_cli():
     print("\n== the champion-selection surface exists ==")
-    pp = load("layout_pipeline_cs", WS / "paper_pipeline.py")
+    pp = load("layout_pipeline_cs", WS / "paper_refine_pipeline.py")
     parser = pp.build_parser()
     # Parse a representative invocation without touching a root.
     ns = parser.parse_args(["run", "--root", "/tmp/x", "--champion-select", "integrate"])
@@ -158,7 +159,7 @@ def test_champion_select_cli():
 
 def test_fact_preservation_prompts():
     print("\n== every role is told that a fact is not a removal surface ==")
-    pp = load("layout_pipeline_facts", WS / "paper_pipeline.py")
+    pp = load("layout_pipeline_facts", WS / "paper_refine_pipeline.py")
     check("the shared decision block carries rule D8",
           "A FACT IS NOT A REMOVAL SURFACE" in pp.SHARED_DECISION_BLOCK)
     revise_flat = " ".join(pp.REVISE_DIRECTIVES.split())
@@ -316,7 +317,7 @@ def test_operational_contract():
     # Rule 14's list must be the set the CODE protects: adding an evidence area
     # without naming it in AGENTS.md (or renaming `non-revised/`) would leave the
     # policy describing a boundary that no longer matches the filesystem.
-    pp = load("layout_pipeline_rules", WS / "paper_pipeline.py")
+    pp = load("layout_pipeline_rules", WS / "paper_refine_pipeline.py")
     check("AGENTS.md lists every read-only directory the code protects",
           "Rule 14." in flat_agents
           and all(name in flat_agents for name in pp.EVIDENCE_DIRNAMES)

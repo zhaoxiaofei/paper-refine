@@ -58,7 +58,7 @@ def run(args, *, env=None, **kw):
     merged.pop("PAPER_STUB_REVISION_AUDIT_ROWS", None)
     merged.update(env or {})
     return subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), *args],
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), *args],
         capture_output=True, text=True, timeout=1200, env=merged, **kw)
 
 
@@ -90,7 +90,7 @@ def revive(sb: Path) -> dict:
 
 def test_prompts():
     print("\n== the prompts state the strategy ==")
-    pp = load("rev_audit_pipeline", WS / "paper_pipeline.py")
+    pp = load("rev_audit_pipeline", WS / "paper_refine_pipeline.py")
     tmp = scratch("rev_audit_prompt_")
     sb = tmp / "sandbox"
     sb.mkdir()
@@ -119,7 +119,7 @@ def test_prompts():
 
 def test_chain_guards():
     print("\n== the chain's guards (plan shape, ledger, bookkeeping) ==")
-    pp = load("rev_audit_guards", WS / "paper_pipeline.py")
+    pp = load("rev_audit_guards", WS / "paper_refine_pipeline.py")
     sb = scratch("rev_audit_guards_") / "sb"
     (sb / "revised").mkdir(parents=True)
     plan_dir = sb / "revision_audit"

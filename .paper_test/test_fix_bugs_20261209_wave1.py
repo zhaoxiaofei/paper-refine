@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from write_quality_fixture_lib import audit_fixture  # noqa: E402
-spec = importlib.util.spec_from_file_location("pp_wave1209", ROOT / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("pp_wave1209", ROOT / "paper_refine_pipeline.py")
 pp = importlib.util.module_from_spec(spec)
 sys.modules["pp_wave1209"] = pp
 spec.loader.exec_module(pp)
@@ -205,11 +205,11 @@ def test_f05_detokenize_tex_inputs():
 def test_f06_missing_p00_refusal():
     print("\n== F06: a bundle missing p00_prelude.py refuses cleanly ==")
     bundle = scratch("f06_bundle_")
-    shutil.copy2(ROOT / "paper_pipeline.py", bundle / "paper_pipeline.py")
+    shutil.copy2(ROOT / "paper_refine_pipeline.py", bundle / "paper_refine_pipeline.py")
     shutil.copytree(ROOT / "paper_pipeline_parts", bundle / "paper_pipeline_parts",
                     ignore=shutil.ignore_patterns("__pycache__"))
     (bundle / "paper_pipeline_parts" / "p00_prelude.py").unlink()
-    proc = subprocess.run([sys.executable, "paper_pipeline.py", "--help"],
+    proc = subprocess.run([sys.executable, "paper_refine_pipeline.py", "--help"],
                           cwd=str(bundle), capture_output=True, text=True, timeout=120)
     out = proc.stdout + proc.stderr
     check("the loader refuses instead of raising a part NameError",
@@ -226,7 +226,7 @@ def test_f07_quoted_root_hint():
     (root / "state.json").write_text(json.dumps(
         {"version": 3, "runs": {}, "rounds": {}, "pinned": [], "log": [],
          "pipeline": {}, "config": {}}), encoding="utf-8")
-    proc = subprocess.run([sys.executable, "paper_pipeline.py", "status",
+    proc = subprocess.run([sys.executable, "paper_refine_pipeline.py", "status",
                            "--root", str(root)],
                           cwd=str(ROOT), capture_output=True, text=True, timeout=120)
     out = proc.stdout + proc.stderr

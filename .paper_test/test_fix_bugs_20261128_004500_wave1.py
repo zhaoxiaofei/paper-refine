@@ -33,7 +33,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs1128wave1_pp", "paper_pipeline.py")
+pp = load("fixbugs1128wave1_pp", "paper_refine_pipeline.py")
 
 
 def check(name, cond, detail=""):
@@ -70,7 +70,7 @@ def _root(tmp: Path) -> Path:
 
 
 def _run_cli(*args):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *args],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *args],
                           cwd=str(WS), capture_output=True, text=True, timeout=180)
 
 

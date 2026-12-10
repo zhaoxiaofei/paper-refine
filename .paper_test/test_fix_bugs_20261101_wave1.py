@@ -16,7 +16,7 @@ from pathlib import Path
 
 WS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(WS))
-import paper_pipeline as pp  # noqa: E402
+import paper_refine_pipeline as pp  # noqa: E402
 
 TMPDIRS: list[Path] = []
 FAILS: list[str] = []
@@ -388,7 +388,7 @@ def main() -> int:
     check("F59 prelude comment states the real default plan",
           "[2, 0, 0]" in prelude and "[1, 1, 1]" in prelude
           and "default to [2, 1]" not in prelude)
-    loader = (WS / "paper_pipeline.py").read_text()
+    loader = (WS / "paper_refine_pipeline.py").read_text()
     check("F60 loader contract says M25-M36",
           "M25-M36" in loader and "the M25-M30 artifacts" not in loader)
 

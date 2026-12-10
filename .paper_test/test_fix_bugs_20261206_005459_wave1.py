@@ -22,7 +22,7 @@ WS = HERE.parent
 PY = sys.executable
 sys.path.insert(0, str(WS))
 
-import paper_pipeline as pipe
+import paper_refine_pipeline as pipe
 import paper_docx_format as fmt
 
 FAILS = []
@@ -74,7 +74,7 @@ def status_root(tmp: Path, mutate) -> subprocess.CompletedProcess:
     mutate(state)
     (root / "pipeline_config.json").write_text("{}", encoding="utf-8")
     (root / "state.json").write_text(json.dumps(state), encoding="utf-8")
-    return run_cli(WS / "paper_pipeline.py", "status", "--root", root)
+    return run_cli(WS / "paper_refine_pipeline.py", "status", "--root", root)
 
 
 def make_source(tmp: Path) -> Path:
@@ -90,12 +90,12 @@ def make_run_root(tmp: Path) -> Path:
     """A real 1-round root with a completed judge panel and a winner."""
     src = make_source(tmp)
     root = tmp / "base"
-    setup = run_cli(WS / "paper_pipeline.py", "setup", "--source", src,
+    setup = run_cli(WS / "paper_refine_pipeline.py", "setup", "--source", src,
                     "--root", root, "--rounds", "1", "--rewrites", "1",
                     "--revises", "0", "--judges", "1", "--integrators", "0")
     assert setup.returncode == 0, (setup.stdout, setup.stderr)
     run = run_cli(
-        root / "paper_pipeline.py", "run", "--root", root,
+        root / "paper_refine_pipeline.py", "run", "--root", root,
         "--agent-cmd", json.dumps([PY, str(HERE / "stub_agent.py")]),
         "--judge-agent-cmd", json.dumps([PY, str(HERE / "stub_judge.py")]),
         "--retries", "1", timeout=600)
@@ -119,7 +119,7 @@ def copy_root(base: Path, prefix: str, state_mut=None, config_mut=None) -> Path:
 
 
 def decide(root: Path):
-    return run_cli(root / "paper_pipeline.py", "decide", "--root", root,
+    return run_cli(root / "paper_refine_pipeline.py", "decide", "--root", root,
                    "--skip-hash")
 
 
@@ -167,7 +167,7 @@ def main():
             profile[key] = {"special": 5}
             bad = tmp / "bad.json"
             bad.write_text(json.dumps(profile), encoding="utf-8")
-            r = run_cli(WS / "paper_pipeline.py", "setup", "--source", src,
+            r = run_cli(WS / "paper_refine_pipeline.py", "setup", "--source", src,
                         "--root", tmp / "root", "--venue-profile", bad)
             out = r.stdout + r.stderr
             eq(r.returncode, 2, "rc")

@@ -28,7 +28,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("paper_c24c_pipeline", WS / "paper_pipeline.py")
+pp = _load("paper_c24c_pipeline", WS / "paper_refine_pipeline.py")
 fmt = _load("paper_c24c_format", WS / "paper_docx_format.py")
 
 FAILS = []

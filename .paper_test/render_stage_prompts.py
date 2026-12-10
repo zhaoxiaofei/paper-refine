@@ -49,9 +49,9 @@ def _load_pipeline(checkout: Path):
     """The checkout's pipeline module, with the optional-tool probes pinned."""
     sys.path.insert(0, str(checkout))
     for mod in list(sys.modules):
-        if mod == "paper_pipeline":
+        if mod == "paper_refine_pipeline":
             del sys.modules[mod]
-    P = importlib.import_module("paper_pipeline")
+    P = importlib.import_module("paper_refine_pipeline")
     pin_optional_tool_probes(P)
     return P
 

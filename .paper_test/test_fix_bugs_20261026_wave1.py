@@ -39,7 +39,7 @@ def load(name, path):
     return mod
 
 
-pp = load("wave1_pp", WS / "paper_pipeline.py")
+pp = load("wave1_pp", WS / "paper_refine_pipeline.py")
 fmt = load("wave1_fmt", WS / "paper_docx_format.py")
 ec = load("wave1_ec", WS / "paper-skills/paper-review/scripts/extract_citations.py")
 en = load("wave1_en", WS / "paper-skills/paper-review/scripts/extract_numbers.py")

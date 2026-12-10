@@ -131,7 +131,7 @@ versions are the one gap already counted in C-1.
 ```bash
 # C-2 / N-1 / N-3 / C-3 (read-only scans over the delivered packages)
 python3 - <<'PY'
-import paper_pipeline as P
+import paper_refine_pipeline as P
 from pathlib import Path
 cnb = Path(".../cnb-to34-1017-0148-47df4d7/final_clean_version_cnb-to34-1017-0148-47df4d7")
 neo = Path(".../neohet-to16-1017-0148-47df4d7/final_clean_version_neohet-to16-1017-0148-47df4d7")

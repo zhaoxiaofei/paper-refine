@@ -405,7 +405,7 @@ def _drop_staged_driver_bundle(sb: Path, keep_client: bool = True) -> None:
                 p.unlink()
             elif p.is_dir():
                 rmtree_force(p, ignore_errors=True)
-        for name in PIPELINE_MODULE_FILES:
+        for name in PIPELINE_MODULE_FILES + (LEGACY_DRIVER_BASENAME,):
             p = tool_dir / name
             if p.is_symlink() or p.is_file():
                 p.unlink()

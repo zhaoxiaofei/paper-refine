@@ -36,7 +36,7 @@ def load(name: str, path: Path):
 
 
 fmt = load("paper_docx_format_audit", WS / "paper_docx_format.py")
-nb = load("paper_pipeline_audit", WS / "paper_pipeline.py")
+nb = load("paper_pipeline_audit", WS / "paper_refine_pipeline.py")
 
 
 def check(name, cond, detail=""):
@@ -253,7 +253,7 @@ def test_italic_and_size_boundaries():
 
 
 # ---------------------------------------------------------------------------
-# paper_pipeline.py
+# paper_refine_pipeline.py
 # ---------------------------------------------------------------------------
 
 def test_pipeline_prompt_and_limits():

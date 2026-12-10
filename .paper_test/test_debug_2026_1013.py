@@ -44,7 +44,7 @@ Every check below was a real, reproduced failure before this round's patches:
     `--term "C++"` found NOTHING, and a whitespace-only term matched the empty
     string in every word;
   * `revision_token.py` hashed suffixed bookkeeping names (`worklog_2026-10-11.md`)
-    that `paper_pipeline.BOOKKEEPING_NAME_RE` excludes, so the two twins derived
+    that `paper_refine_pipeline.BOOKKEEPING_NAME_RE` excludes, so the two twins derived
     DIFFERENT tokens for one package;
   * `REF_ENTRY_RE` rejected `1)` numbering (NUM_ENTRY_RE accepts it), the
     author-year branch read ordinary date prose as a call-out, and a bracketed
@@ -106,7 +106,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-nb = _load("paperp_dbg1013", WS / "paper_pipeline.py")
+nb = _load("paperp_dbg1013", WS / "paper_refine_pipeline.py")
 fmt = _load("paperf_dbg1013", WS / "paper_docx_format.py")
 SCRIPTS = WS / "paper-skills" / "paper-review" / "scripts"
 REVISE_SCRIPTS = WS / "paper-skills" / "paper-revise" / "scripts"
@@ -371,7 +371,7 @@ def test_cli_contracts():
     file_root.write_text("not a directory\n", encoding="utf-8")
     old_log = nb.CURRENT_RUN_LOG
     try:
-        path = nb.begin_run_log("status", file_root, ["paper_pipeline.py"])
+        path = nb.begin_run_log("status", file_root, ["paper_refine_pipeline.py"])
     finally:
         nb.CURRENT_RUN_LOG = old_log
     check("D7 a failed run-log open returns None, never Path('.')",
@@ -542,7 +542,7 @@ def test_double_check_followups():
 
     parent = scratch("dbg1013_rootp_") / "afile.txt"
     parent.write_text("not a directory\n", encoding="utf-8")
-    proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                            "--source", str(src), "--root", str(parent / "sub")],
                           capture_output=True, text=True, timeout=300)
     out = proc.stdout + proc.stderr

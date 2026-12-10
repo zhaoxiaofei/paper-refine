@@ -11,7 +11,7 @@ operator already uses (`codex` or `dsh`) at the endpoint, and a text-only
 | file | role |
 |---|---|
 | `paper_qwen_agent.py` (new, executable) | the adapter: endpoint/tunnel management, codex provider overrides, dsh `llm-pi-ai` patch, `chat` mode, `--probe`, `--check-tools` |
-| `paper_pipeline.py` | new `qwen` entry in `AGENT_PRESETS` / `AGENT_CHOICES` (and therefore `--agent qwen`, `--judge-agent qwen`, `--conflict-agent qwen`); the adapter travels in `PIPELINE_MODULE_FILES`, is copied at `setup`, and is synced by `sync-code` |
+| `paper_refine_pipeline.py` | new `qwen` entry in `AGENT_PRESETS` / `AGENT_CHOICES` (and therefore `--agent qwen`, `--judge-agent qwen`, `--conflict-agent qwen`); the adapter travels in `PIPELINE_MODULE_FILES`, is copied at `setup`, and is synced by `sync-code` |
 | `README.md` | `--agent qwen` documentation and requirements |
 | `.paper_test/test_qwen_provider_2026_1019.py` | 19 offline checks (fake vLLM) + an optional live probe |
 | `.paper_test/test_dsh_backend.py` | the agent-choice list now includes `qwen` |
@@ -26,10 +26,10 @@ ssh -p 52080 -N -L 18000:127.0.0.1:8000 zxf@101.6.31.113
 ./paper_qwen_agent.py --probe
 
 # a stage or the whole run: codex harness by default
-python3 paper_pipeline.py run --root <root> --agent qwen
+python3 paper_refine_pipeline.py run --root <root> --agent qwen
 
 # DeepSeek Harness instead of codex
-PAPER_QWEN_HARNESS=dsh python3 paper_pipeline.py run --root <root> --agent qwen
+PAPER_QWEN_HARNESS=dsh python3 paper_refine_pipeline.py run --root <root> --agent qwen
 
 # text-only completion (no tools; does not complete a stage that writes files)
 printf 'Summarize this file: ...' | ./paper_qwen_agent.py --chat

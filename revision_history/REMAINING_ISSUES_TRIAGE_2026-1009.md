@@ -171,7 +171,7 @@ artifacts so a review cannot silently skip them.
 
 ## 4. What was changed in the repo (committed: `0bfedcc`, merged as `cab4cc3`)
 
-`paper_pipeline.py` (VERSION → `3.7.0`):
+`paper_refine_pipeline.py` (VERSION → `3.7.0`):
 
 * **M19 band**: every M19 row now carries `over_base` + `base_margin`; `scan_lengths_in_sources`
   returns `over_base`; `length_note` prints "above the venue's OWN number … (+N)"; the length rule
@@ -293,7 +293,7 @@ proposals now start at **M37**.
 
 ## 6. Regression evidence (this box)
 
-* `python3 -m py_compile paper_pipeline.py paper_docx_format.py` — clean.
+* `python3 -m py_compile paper_refine_pipeline.py paper_docx_format.py` — clean.
 * `.paper_test/test_package_integrity_2026_1009.py` — all checks pass (68 checks).
 * `.paper_test/run_all.py -j 24` — **105 suites, 105 passed** (`/tmp/paper-logs6`). The first pass
   after the change exposed the expected contract-fixture updates (the review contract now

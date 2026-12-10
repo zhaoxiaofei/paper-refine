@@ -31,7 +31,7 @@ def load(name, path):
 
 
 dots = load("paper_dots_agent", WS / "paper_dots_agent.py")
-pipe = load("paper_pipeline_dots_test", WS / "paper_pipeline.py")
+pipe = load("paper_pipeline_dots_test", WS / "paper_refine_pipeline.py")
 
 FAILS = []
 

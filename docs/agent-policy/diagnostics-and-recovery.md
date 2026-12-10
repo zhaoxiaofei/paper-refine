@@ -2,7 +2,7 @@
 
 ## Diagnostic severity, recovery and `--fail-tier`
 
-This policy governs the structured application diagnostics `paper_pipeline.py` produces. It does
+This policy governs the structured application diagnostics `paper_refine_pipeline.py` produces. It does
 not replace the role, audit, ranking or certification rules above.
 
 ### Tiers and codes

@@ -549,7 +549,7 @@ so in the *package* row, not only in `MANUAL_STEPS.md`.
 
 | # | class | where | change |
 |---|---|---|---|
-| P1 | availability claims | `paper_pipeline.py` `strip_stage_non_shippable`, `paper_docx_format.py` `local_path_link_rows` | extract every `shipped/available at/deposited/in the repository` sentence; fail if it names a package-only area or a file outside the submission surface; after a fix, re-search the corpus for the old claim's key tokens |
+| P1 | availability claims | `paper_refine_pipeline.py` `strip_stage_non_shippable`, `paper_docx_format.py` `local_path_link_rows` | extract every `shipped/available at/deposited/in the repository` sentence; fail if it names a package-only area or a file outside the submission surface; after a fix, re-search the corpus for the old claim's key tokens |
 | P2 | deposit coverage | `M33` availability sweep | for each Results figure/table, list the input files its caption/legend says it needs and check they are in the deposit named by the Data Availability statement; missing → finding (not a manual item unless the deposit is impossible) |
 | P3 | internal contradiction | `claim_strength_rows` / J3 | a universal or "by construction" claim must be checked against the Limitations/audit section of the same document; a denial there is a finding |
 | P4 | method quantifier | `M6` | an algorithm conditional must name its quantifier (all/any/default) and the default score; unstated → finding |

@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 WS = HERE.parent
 sys.path.insert(0, str(WS))
 
-import paper_pipeline as pp
+import paper_refine_pipeline as pp
 
 FAILS = []
 TMP = []
@@ -841,7 +841,7 @@ def f072():
     text = (WS / "README.md").read_text(encoding="utf-8")
     check("F072 README names p01_venues.py for the built-in fallback",
           "p01_venues.py" in text
-          and "built-in fallback inside `paper_pipeline.py`" not in text)
+          and "built-in fallback inside `paper_refine_pipeline.py`" not in text)
 
 
 def f073():

@@ -43,7 +43,7 @@ from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 TESTDIR = WS / ".paper_test"
-spec = importlib.util.spec_from_file_location("paper_resume", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_resume", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_resume"] = nb
 spec.loader.exec_module(nb)
@@ -384,7 +384,7 @@ def make_root(tmp: Path) -> Path:
         + ("text " * 200).strip() + "\n\nFigure 1 | A caption here.\n\nMethods\n\nx\n",
         encoding="utf-8")
     root = tmp / "root"
-    proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                            "--source", str(src), "--root", str(root), "--rounds", "1",
                            "--rewrites", "1", "--revises", "0", "--judges", "1",
                            "--integrators", "0x0"],
@@ -400,7 +400,7 @@ def run_with_fake_codex(root: Path, bindir: Path, *extra, mode: str = "finish"):
     # The pair is the only selection form; drive the fake codex through
     # --agent-cmd so the resume contract is still exercised end to end.
     fake = json.dumps([str(bindir / "codex"), "exec", "-"])
-    return subprocess.run([sys.executable, str(root / "paper_pipeline.py"), "run",
+    return subprocess.run([sys.executable, str(root / "paper_refine_pipeline.py"), "run",
                            "--root", str(root), "--only", "rewrite",
                            "--agent-harness", "gpt-codex",
                            "--agent-model", "default",

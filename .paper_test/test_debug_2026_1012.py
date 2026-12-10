@@ -61,7 +61,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-nb = _load("paperp_dbg1012", WS / "paper_pipeline.py")
+nb = _load("paperp_dbg1012", WS / "paper_refine_pipeline.py")
 fmt = _load("paperf_dbg1012", WS / "paper_docx_format.py")
 SCRIPTS = WS / "paper-skills" / "paper-review" / "scripts"
 cw = _load("count_words_dbg1012", SCRIPTS / "count_words.py")
@@ -301,7 +301,7 @@ def test_readiness_is_a_blocker_before_the_reason():
     root = tmp / "root"
 
     def run(argv, timeout=900):
-        return subprocess.run([sys.executable, str(WS / "paper_pipeline.py")] + argv,
+        return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py")] + argv,
                               capture_output=True, text=True, timeout=timeout)
 
     proc = run(["setup", "--source", str(source), "--root", str(root), "--rounds", "1",

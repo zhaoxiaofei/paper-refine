@@ -31,7 +31,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fb1105wave1_pp", "paper_pipeline.py")
+pp = load("fb1105wave1_pp", "paper_refine_pipeline.py")
 cc = load("fb1105wave1_cc", "paper-skills/paper-review/scripts/convert_corpus.py")
 pw = load("fb1105wave1_pw", "pairwise_scores.py")
 

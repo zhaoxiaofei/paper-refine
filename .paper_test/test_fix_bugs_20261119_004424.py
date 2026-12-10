@@ -20,7 +20,7 @@ from pathlib import Path
 
 WS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(WS))
-import paper_pipeline as pp                                                   # noqa: E402
+import paper_refine_pipeline as pp                                                   # noqa: E402
 
 FAILS: list = []
 TMPDIRS: list = []
@@ -267,14 +267,14 @@ def test_f84_set_revision_mode_guided_off() -> None:
     src.mkdir()
     write(src / "ms.md", "# Title\n\nA short abstract.\n")
     setup = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src),
          "--root", str(root / "root"), "--rounds", "1", "--rewrites", "0",
          "--revises", "1", "--judges", "1", "--no-guided-review"],
         capture_output=True, text=True, timeout=300)
     check("F84 the --no-guided-review root is created", setup.returncode == 0,
           (setup.stdout + setup.stderr)[-300:])
     proc = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "set-revision-mode",
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "set-revision-mode",
          "--root", str(root / "root"), "transfer", "--force"],
         capture_output=True, text=True, timeout=300)
     out = proc.stdout + proc.stderr

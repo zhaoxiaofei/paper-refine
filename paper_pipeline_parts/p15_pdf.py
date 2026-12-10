@@ -14,7 +14,7 @@ from __future__ import annotations
 # copy, and every `.docx` is converted through the documented renderer chain
 # (the docx-converter MCP tool first, then docx2pdf.sh, then LibreOffice). The
 # PDFs are stored under <root>/pdfs/ (prune never touches them), so they outlive
-# the whole `paper_pipeline.py` run. A compile/conversion failure is a WARNING:
+# the whole `paper_refine_pipeline.py` run. A compile/conversion failure is a WARNING:
 # it is recorded in the manifest and printed, and it never fails a stage, a
 # round or a decision. The pass starts no agent session.
 # =====================================================================
@@ -153,12 +153,16 @@ def _enclosing_pipeline_root(path: Path):
 
 
 def _canonical_evidence_entry(link: Path, owner_root: Path) -> bool:
-    """True only for the owner root's `<root>/non-revised/<area>` link."""
+    """True only for the owner root's `<root>/<pristine>/<area>` link.
+
+    `PRISTINE_RESOLVE_DIRNAMES` includes the pre-2026-12-10 spelling: a root
+    created before the rename keeps `non_revised/`, and its canonical evidence
+    links must not be mistaken for hostile package symlinks.
+    """
     if owner_root is None:
         return False
     try:
         target = Path(link).resolve(strict=True)
-        canonical = (Path(owner_root) / "non-revised" / Path(link).name).resolve(strict=True)
     except (OSError, RuntimeError):
         return False
     # Equality with `<root>/non-revised/<area>` is not enough: that canonical
@@ -167,7 +171,16 @@ def _canonical_evidence_entry(link: Path, owner_root: Path) -> bool:
     # `is_canonical_evidence_link`, so a target outside it is refused.
     if not is_within(target, Path(owner_root)):
         return False
-    return target.is_dir() and target == canonical and target.name == Path(link).name
+    if not target.is_dir() or target.name != Path(link).name:
+        return False
+    for dirname in PRISTINE_RESOLVE_DIRNAMES:
+        try:
+            canonical = (Path(owner_root) / dirname / Path(link).name).resolve(strict=True)
+        except (OSError, RuntimeError):
+            continue
+        if target == canonical:
+            return True
+    return False
 
 
 def _package_symlink_problems(pkg: Path) -> list:

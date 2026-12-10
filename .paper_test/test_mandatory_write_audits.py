@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 WS = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("mandatory_write_pipeline", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("mandatory_write_pipeline", WS / "paper_refine_pipeline.py")
 pp = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = pp
 spec.loader.exec_module(pp)
@@ -287,7 +287,7 @@ class ScopedWorkflowTests(unittest.TestCase):
             source.mkdir()
             (source / "submit-manuscript.md").write_text("Abstract\nAn unchanged scientific claim.\n")
             def cli(*args):
-                result = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"),
+                result = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"),
                                          *map(str, args)], capture_output=True, text=True, timeout=90)
                 self.assertEqual(result.returncode, 0, result.stdout[-4000:] + result.stderr[-1000:])
                 return result
@@ -309,7 +309,7 @@ class ScopedWorkflowTests(unittest.TestCase):
                     (source / ("submit-manuscript" + suffix)).write_text("Original scientific claim.\n")
                     (source / "human-review-feedback" / "review.txt").write_text(
                         "Reviewer 1:\n1. Clarify the methods.\n")
-                    command = [sys.executable, str(WS / "paper_pipeline.py")]
+                    command = [sys.executable, str(WS / "paper_refine_pipeline.py")]
                     setup = subprocess.run(command + ["setup", "--source", str(source), "--root", str(root),
                         "--revision-mode", mode, "--venue", "generic", "--rounds", "1"],
                         capture_output=True, text=True, timeout=60)
@@ -332,7 +332,7 @@ class ScopedWorkflowTests(unittest.TestCase):
             (source / area).mkdir(parents=True, exist_ok=True)
             (source / area / "review.txt").write_text("Reviewer 1:\n1. Clarify the methods.\n")
         (source / "submit-manuscript.md").write_text("Original scientific claim.\n")
-        result = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+        result = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
             "--source", str(source), "--root", str(root), "--revision-mode", mode,
             "--venue", "generic", "--rounds", "1", "--rewrites", "0", "--integrators", "0", *extra],
             capture_output=True, text=True, timeout=60)
@@ -386,7 +386,7 @@ class ScopedWorkflowTests(unittest.TestCase):
     def test_review_only_needs_no_judge_or_panel_auditor_executables(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = self.make_root(tmp, "continue")
-            result = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "run",
+            result = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "run",
                 "--root", str(ctx.root), "--only", "review", "--agent-cmd",
                 json.dumps([sys.executable, str(WS / ".paper_test" / "stub_agent.py")]),
                 "--judge-agent-cmd", '["nonexistent-judge"]',
@@ -402,7 +402,7 @@ class ScopedWorkflowTests(unittest.TestCase):
         for mode in ("transfer", "resubmit"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 ctx = self.make_root(tmp, mode, ("--rounds", "2", "--stop-after-no-progress", "1"))
-                result = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "run",
+                result = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "run",
                     "--root", str(ctx.root), "--agent-cmd",
                     json.dumps([sys.executable, str(WS / ".paper_test" / "stub_agent.py")]),
                     "--judge-agent-cmd", json.dumps([sys.executable,
@@ -427,7 +427,7 @@ class ScopedWorkflowTests(unittest.TestCase):
                 (src / "human-review-feedback" / "review.txt").write_text(
                     "Reviewer 1:\n1. Clarify the methods in the manuscript.\n")
                 def cli(*args):
-                    r = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *map(str, args)],
+                    r = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *map(str, args)],
                                        capture_output=True, text=True, timeout=180)
                     self.assertEqual(r.returncode, 0, r.stdout[-5000:] + r.stderr[-3000:])
                     return r

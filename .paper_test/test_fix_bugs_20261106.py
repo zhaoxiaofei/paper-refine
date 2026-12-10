@@ -49,7 +49,7 @@ WS = HERE.parent
 if str(WS) not in sys.path:
     sys.path.insert(0, str(WS))
 
-import paper_pipeline as pp  # noqa: E402
+import paper_refine_pipeline as pp  # noqa: E402
 
 FAILS = []
 
@@ -186,7 +186,7 @@ def test_selfcheck_command_is_shell_quoted() -> None:
     real, real_fb = pp.pipeline_self_path, pp.pipeline_fallback_paths
     # A legal root path may carry `$` or a backtick. The prompt names the
     # environment variable; the orchestrator sets its value for the session.
-    dangerous = "/tmp/paper-check-$PAPER_SELF_DIR/paper_pipeline.py"
+    dangerous = "/tmp/paper-check-$PAPER_SELF_DIR/paper_refine_pipeline.py"
     try:
         pp.pipeline_self_path = lambda: Path(dangerous)
         pp.pipeline_fallback_paths = lambda: []

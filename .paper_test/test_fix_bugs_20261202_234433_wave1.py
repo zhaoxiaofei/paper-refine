@@ -36,7 +36,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("fb234433_pipeline", WS / "paper_pipeline.py")
+pp = _load("fb234433_pipeline", WS / "paper_refine_pipeline.py")
 fmt = _load("fb234433_docx", WS / "paper_docx_format.py")
 
 
@@ -99,7 +99,7 @@ def test_raw_data_fixes() -> None:
     (src / "raw-data").mkdir()
     (src / "main.md").write_text("x\n", encoding="utf-8")
     root = base / "root"
-    r = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    r = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                         "--source", str(src), "--root", str(root), "--rounds", "1",
                         "--rewrites", "0", "--revises", "1", "--judges", "1"],
                        capture_output=True, text=True)
@@ -191,7 +191,7 @@ def test_local_bugs() -> None:
     root.mkdir()
     os.chmod(root, 0)
     try:
-        r = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+        r = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                             "--source", str(src), "--root", str(root), "--rounds", "1",
                             "--rewrites", "0", "--revises", "1", "--judges", "1"],
                            capture_output=True, text=True)
@@ -200,7 +200,7 @@ def test_local_bugs() -> None:
               and "cannot be read" in (r.stdout + r.stderr), f"rc={r.returncode}")
         # R03: the same stable refusal for the read-only and mutating commands.
         for _cmd in ("status", "run", "decide"):
-            r = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), _cmd,
+            r = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), _cmd,
                                 "--root", str(root)], capture_output=True, text=True)
             check(f"F11 {_cmd} refuses an unreadable root without a traceback",
                   r.returncode == 2

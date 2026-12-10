@@ -32,7 +32,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs120031_pp", "paper_pipeline.py")
+pp = load("fixbugs120031_pp", "paper_refine_pipeline.py")
 pf = load("fixbugs120031_pf", "paper_docx_format.py")
 cc = load("fixbugs120031_cc", "paper-skills/paper-review/scripts/convert_corpus.py")
 

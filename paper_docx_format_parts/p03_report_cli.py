@@ -636,7 +636,7 @@ def analyse_document(xml: str, styles: dict, policy: dict, doc: str,
     # ---- text-level style & consistency (FMT-T8a..FMT-T8e) --------------------
     # Citation formats, nested parentheses, redundant repetition and term variants
     # are document-TEXT problems: they are read from the paragraph text so the same
-    # rules can also run over the LaTeX/markdown sources (paper_pipeline scans those).
+    # rules can also run over the LaTeX/markdown sources (paper_refine_pipeline scans those).
     para_texts = [text_of(p[2]) for p in paras]
     # The reference-SHAPE rules must survive a venue template that remaps style
     # ids by NAME (apply_word_template rewrites them): a package restyled that
@@ -5012,7 +5012,7 @@ def validate_paths(paths: list, json_out: Path = None, timeout: int = 300) -> di
 
 
 def _is_aux_name(name: str) -> bool:
-    """A difference-tracking auxiliary (see AUX_FILES_RULE in paper_pipeline.py).
+    """A difference-tracking auxiliary (see AUX_FILES_RULE in paper_refine_pipeline.py).
 
     The rule has to match THE PIPELINE'S (`TRACKING_AUX_NAME_RE`): the scanner
     and the corpus builder must agree on which files are submission content, or

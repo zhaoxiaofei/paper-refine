@@ -1,6 +1,6 @@
 # Round-based revision pipeline (any venue or journal)
 
-`paper_pipeline.py` drives a **round-based, content-addressed revision loop** for a
+`paper_refine_pipeline.py` drives a **round-based, content-addressed revision loop** for a
 manuscript package submitted to **any venue or journal**. Each round builds several
 candidate versions of the submission — full rewrites, a review-and-revise arm, and
 integrations that merge the whole pool — has a blind judge panel score them against
@@ -89,29 +89,29 @@ shortest path:
 git submodule update --init --recursive
 
 # 1. create a pipeline root from the pristine submission directory
-python paper_pipeline.py setup --source /path/to/non-revised --root ./paper_rounds
+python paper_refine_pipeline.py setup --source /path/to/non-revised --root ./paper_rounds
 #    another venue/journal:
-python paper_pipeline.py setup --source /path/to/non-revised --root ./paper_rounds \
+python paper_refine_pipeline.py setup --source /path/to/non-revised --root ./paper_rounds \
         --venue generic --journal "Journal Name"
 #    revise against a REAL editor/reviewer decision (the feedback lives in the
 #    source's human-review-feedback/ and/or llm-review-feedback/ directory;
 #    pick one of the four modes):
-python paper_pipeline.py setup --source /path/to/non-revised --root ./paper_rounds \
+python paper_refine_pipeline.py setup --source /path/to/non-revised --root ./paper_rounds \
         --revision-mode transfer --journal "Frontiers in Immunology"
 #    diagnostics: the default --fail-tier CRITICAL is always-continue and the
 #    recovery report is <root>/RECOVERY.md; this lower threshold stops on an
 #    ERROR after preserving its recovery record (the comparison is strict:
 #    --fail-tier error itself would stop only on CRITICAL):
-python paper_pipeline.py run --root ./paper_rounds --fail-tier warning
+python paper_refine_pipeline.py run --root ./paper_rounds --fail-tier warning
 #    ... or start a NEW submission: conform to the venue's template (or its
 #    guidelines -> academic convention) before round 1, with no feedback:
-python paper_pipeline.py setup --source /path/to/non-revised --root ./paper_rounds \
+python paper_refine_pipeline.py setup --source /path/to/non-revised --root ./paper_rounds \
         --revision-mode init --journal "Journal Name"
 
 # 2. run all rounds and decide (or run + decide as separate steps)
-python paper_pipeline.py run-decide --root ./paper_rounds
-#   python paper_pipeline.py run    --root ./paper_rounds
-#   python paper_pipeline.py decide --root ./paper_rounds
+python paper_refine_pipeline.py run-decide --root ./paper_rounds
+#   python paper_refine_pipeline.py run    --root ./paper_rounds
+#   python paper_refine_pipeline.py decide --root ./paper_rounds
 
 # 3. inspect
 #   ./paper_rounds/reports/DECISION_REPORT.md
@@ -463,11 +463,11 @@ report-writing failures have their own recovery and follow the same failure poli
 
 * `--root` and `--source` must not be nested; `setup` refuses a non-empty root.
   `setup` also refuses to freeze another pipeline root's SNAPSHOT of the script
-  into the new root: running `<old-root>/paper_pipeline.py setup …` freezes THAT
+  into the new root: running `<old-root>/paper_refine_pipeline.py setup …` freezes THAT
   copy, so every later `run` would execute code that may predate the fixes in the
   tree you maintain (the 2026-10-15 neohet-12to13 root was set up that way, ran a
   two-day-old snapshot for its whole life, and silently re-found defects the
-  origin tree had already closed). Run the origin tree's `paper_pipeline.py`, or
+  origin tree had already closed). Run the origin tree's `paper_refine_pipeline.py`, or
   pass `--pipeline-snapshot-ok` when freezing that exact snapshot is what you
   intend; `status` prints which code the root runs and whether the origin tree
   has moved on since.
@@ -672,20 +672,20 @@ spelling is not accepted; the mode is always `continue`.
 ```bash
 # option 1: iScience -> Frontiers in Immunology, no response letter
 # (select the TARGET journal's venue profile: the rules every stage enforces)
-python paper_pipeline.py setup --source ./submission --root ./rounds \
+python paper_refine_pipeline.py setup --source ./submission --root ./rounds \
     --venue frontiers-in-immunology --journal "Frontiers in Immunology" \
     --revision-mode transfer \
     --journal-feedback-from iScience
 
 # option 3: major revision at the same journal (feedback auto-detected in
 # human-review-feedback/; only human feedback supplies concerns for major revisions)
-python paper_pipeline.py setup --source ./submission --root ./rounds \
+python paper_refine_pipeline.py setup --source ./submission --root ./rounds \
     --journal iScience --revision-mode major --journal-feedback-from iScience
-python paper_pipeline.py run --root ./rounds
-python paper_pipeline.py status --root ./rounds   # shows the mode and the package
+python paper_refine_pipeline.py run --root ./rounds
+python paper_refine_pipeline.py status --root ./rounds   # shows the mode and the package
 
 # changing the mode on an existing (not yet run) root
-python paper_pipeline.py set-revision-mode minor --root ./rounds
+python paper_refine_pipeline.py set-revision-mode minor --root ./rounds
 ```
 
 ## Venues and journals
@@ -759,19 +759,19 @@ profile declares both rules, Nature Biotechnology declares its table rule only
 declares neither.
 
 ```bash
-python paper_pipeline.py set-venue --list                # venues this pipeline can see
-python paper_pipeline.py set-venue generic               # switch the rule set (needs an existing root)
-python paper_pipeline.py set-venue frontiers-in-immunology  # a shipped journal profile (Frontiers in Immunology)
-python paper_pipeline.py set-venue --journal "Cell"      # ... and the journal, atomically
-python paper_pipeline.py set-venue my-journal --profile my-journal.json   # install a profile of your own
-python paper_pipeline.py set-journal "Cell"              # change only the journal
-python paper_pipeline.py set-article-type --list --root ./paper_rounds  # the venue's content types + their caps
-python paper_pipeline.py set-article-type brief-communication   # select the article type
-python paper_pipeline.py set-article-type --show         # current venue / type / journal / limits
-python paper_pipeline.py set-venue --show                # current venue, journal, resolved limits
-python paper_pipeline.py set-venue --show --json         # the same, machine-readable
-python paper_pipeline.py status --root ./paper_rounds      # prints venue, journal and limits too
-python paper_pipeline.py conform --root ./paper_rounds   # rebuild a WHOLE package in the journal's Word templates
+python paper_refine_pipeline.py set-venue --list                # venues this pipeline can see
+python paper_refine_pipeline.py set-venue generic               # switch the rule set (needs an existing root)
+python paper_refine_pipeline.py set-venue frontiers-in-immunology  # a shipped journal profile (Frontiers in Immunology)
+python paper_refine_pipeline.py set-venue --journal "Cell"      # ... and the journal, atomically
+python paper_refine_pipeline.py set-venue my-journal --profile my-journal.json   # install a profile of your own
+python paper_refine_pipeline.py set-journal "Cell"              # change only the journal
+python paper_refine_pipeline.py set-article-type --list --root ./paper_rounds  # the venue's content types + their caps
+python paper_refine_pipeline.py set-article-type brief-communication   # select the article type
+python paper_refine_pipeline.py set-article-type --show         # current venue / type / journal / limits
+python paper_refine_pipeline.py set-venue --show                # current venue, journal, resolved limits
+python paper_refine_pipeline.py set-venue --show --json         # the same, machine-readable
+python paper_refine_pipeline.py status --root ./paper_rounds      # prints venue, journal and limits too
+python paper_refine_pipeline.py conform --root ./paper_rounds   # rebuild a WHOLE package in the journal's Word templates
 ```
 
 **Conforming a whole package to the journal's templates (`conform`).** When you want the
@@ -797,9 +797,9 @@ the report lands BESIDE the package (`<dest>.template_report.json`/`.md`), never
 source package is never modified:
 
 ```bash
-python paper_pipeline.py conform --root ./paper_rounds                 # -> <root>/template_package/
-python paper_pipeline.py conform --root ./paper_rounds --source ./paper_rounds/final-clean-version_paper_rounds --dest ./submission_word
-python paper_pipeline.py conform --root ./paper_rounds --source ./paper_rounds/runs/r1_w1/rewritten --force
+python paper_refine_pipeline.py conform --root ./paper_rounds                 # -> <root>/template_package/
+python paper_refine_pipeline.py conform --root ./paper_rounds --source ./paper_rounds/final-clean-version_paper_rounds --dest ./submission_word
+python paper_refine_pipeline.py conform --root ./paper_rounds --source ./paper_rounds/runs/r1_w1/rewritten --force
 ```
 
 With no `--source` it rebuilds `<root>/final-clean-version_<root name>/`, else the last complete round's
@@ -838,9 +838,9 @@ report lands in
 and marks a document failed if its rebuild lost them:
 
 ```bash
-python paper_pipeline.py conform --root ./paper_rounds --agent            # one codex session
-python paper_pipeline.py conform --root ./paper_rounds --agent manual     # stage the prompt only
-python paper_pipeline.py conform --root ./paper_rounds --agent --agent-cmd '["myagent"]'
+python paper_refine_pipeline.py conform --root ./paper_rounds --agent            # one codex session
+python paper_refine_pipeline.py conform --root ./paper_rounds --agent manual     # stage the prompt only
+python paper_refine_pipeline.py conform --root ./paper_rounds --agent --agent-cmd '["myagent"]'
 ```
 
 **`transfer` and `init` run that stage FIRST.** A root configured with `--revision-mode transfer`
@@ -931,14 +931,14 @@ template requirement the manuscript cannot supply becomes a manual item for the
 author — never invented text — and neither tier gates or scores by itself.
 
 ```bash
-python paper_pipeline.py add-venue frontiers-in-immunology --journal "Frontiers in Immunology"
+python paper_refine_pipeline.py add-venue frontiers-in-immunology --journal "Frontiers in Immunology"
 #   an agent writes/updates the profile + venue_profiles/README.md row and
 #   downloads recent OA exemplars into <id>.manuscripts/; the code then derives
 #   the template pack (use --agent manual to stage the prompt only)
-python paper_pipeline.py add-venue frontiers-in-immunology --publish-only
+python paper_refine_pipeline.py add-venue frontiers-in-immunology --publish-only
 #   publish a completed agent sandbox (its work is staged under ./store/ there)
 #   into the shared venue_profiles/ without re-running the agent
-python paper_pipeline.py build-venue-templates --venue frontiers-in-immunology
+python paper_refine_pipeline.py build-venue-templates --venue frontiers-in-immunology
 #   re-derive the pack from whatever exemplars are present, no agent needed
 ```
 
@@ -1043,9 +1043,9 @@ numbers with the ones your venue's own guidelines state, quote the source in
 none), and install it:
 
 ```bash
-python paper_pipeline.py set-venue custom-clin-journal --profile custom-clin-journal.json \
+python paper_refine_pipeline.py set-venue custom-clin-journal --profile custom-clin-journal.json \
         --article-type research-article
-python paper_pipeline.py set-journal "Custom Clinical Journal"
+python paper_refine_pipeline.py set-journal "Custom Clinical Journal"
 ```
 
 Leaving a limit `null` is supported and meaningful: the stages then count the
@@ -1333,23 +1333,23 @@ The selection items are comma-separated and combine as a **union**:
   exist.
 
 ```bash
-python paper_pipeline.py run --root ./paper_rounds --only 1,2        # only rounds 1 and 2
-python paper_pipeline.py run --root ./paper_rounds --only 2:review   # round 2's review step
+python paper_refine_pipeline.py run --root ./paper_rounds --only 1,2        # only rounds 1 and 2
+python paper_refine_pipeline.py run --root ./paper_rounds --only 2:review   # round 2's review step
                                                        # (guided + cold-start review)
-python paper_pipeline.py run --root ./paper_rounds --only review
-python paper_pipeline.py run --root ./paper_rounds --only revise
-python paper_pipeline.py run --root ./paper_rounds --only merge      # = integrate
-python paper_pipeline.py run --root ./paper_rounds --only judge
-python paper_pipeline.py run --root ./paper_rounds --only review,revise
-python paper_pipeline.py run --root ./paper_rounds --only 1,2:merge,3:judge
-python paper_pipeline.py run --root ./paper_rounds --only rewriter2   # ONLY w2 (not w1)
-python paper_pipeline.py run --root ./paper_rounds --only integrator1 # ONLY the i1 arm
-python paper_pipeline.py run --root ./paper_rounds --only r1_w2       # round 1's w2 only
-python paper_pipeline.py run --root ./paper_rounds --only w2,r2_a2    # w2 everywhere + round 2's a2
-python paper_pipeline.py run --root ./paper_rounds --only r1_a2_revise   # = r1_a2 (the printed run id)
-python paper_pipeline.py run --root ./paper_rounds --only r1_judge_w2_j1   # ONE judge session
-python paper_pipeline.py run --root ./paper_rounds --only judge_t497f106d_j1  # the id `agents` prints
-python paper_pipeline.py run --root ./paper_rounds --only r1_judge_w2_j1,r2_judge_i1_j1
+python paper_refine_pipeline.py run --root ./paper_rounds --only review
+python paper_refine_pipeline.py run --root ./paper_rounds --only revise
+python paper_refine_pipeline.py run --root ./paper_rounds --only merge      # = integrate
+python paper_refine_pipeline.py run --root ./paper_rounds --only judge
+python paper_refine_pipeline.py run --root ./paper_rounds --only review,revise
+python paper_refine_pipeline.py run --root ./paper_rounds --only 1,2:merge,3:judge
+python paper_refine_pipeline.py run --root ./paper_rounds --only rewriter2   # ONLY w2 (not w1)
+python paper_refine_pipeline.py run --root ./paper_rounds --only integrator1 # ONLY the i1 arm
+python paper_refine_pipeline.py run --root ./paper_rounds --only r1_w2       # round 1's w2 only
+python paper_refine_pipeline.py run --root ./paper_rounds --only w2,r2_a2    # w2 everywhere + round 2's a2
+python paper_refine_pipeline.py run --root ./paper_rounds --only r1_a2_revise   # = r1_a2 (the printed run id)
+python paper_refine_pipeline.py run --root ./paper_rounds --only r1_judge_w2_j1   # ONE judge session
+python paper_refine_pipeline.py run --root ./paper_rounds --only judge_t497f106d_j1  # the id `agents` prints
+python paper_refine_pipeline.py run --root ./paper_rounds --only r1_judge_w2_j1,r2_judge_i1_j1
 ```
 
 `all` (the default) means every round and every stage. An out-of-range round
@@ -1372,10 +1372,10 @@ no document is hashed — it costs a few sha256 calls over the plan, well under 
 second on any root):
 
 ```bash
-python paper_pipeline.py agents --root ./paper_rounds                 # every planned session
-python paper_pipeline.py agents --root ./paper_rounds --pending       # only what may still run
-python paper_pipeline.py agents --root ./paper_rounds --only rewriter2    # preview a filtered run
-python paper_pipeline.py agents --root ./paper_rounds --json          # machine-readable
+python paper_refine_pipeline.py agents --root ./paper_rounds                 # every planned session
+python paper_refine_pipeline.py agents --root ./paper_rounds --pending       # only what may still run
+python paper_refine_pipeline.py agents --root ./paper_rounds --only rewriter2    # preview a filtered run
+python paper_refine_pipeline.py agents --root ./paper_rounds --json          # machine-readable
 ```
 
 Per round it lists the base copy `a1` (no agent), each `w<k>`, the guided review
@@ -1541,15 +1541,15 @@ and guessing would make the winner depend on an undocumented tie-break.
 
 ```bash
 # the default: score the field and rank it
-python paper_pipeline.py run --root ./paper_rounds
+python paper_refine_pipeline.py run --root ./paper_rounds
 
 # promote the revised submission (a2), without judging
-python paper_pipeline.py run --root ./paper_rounds --champion-select revise
+python paper_refine_pipeline.py run --root ./paper_rounds --champion-select revise
 
 # promote the integrated revised submission (i<M+2>), without judging
-python paper_pipeline.py setup --source ./submission --root ./paper_rounds \
+python paper_refine_pipeline.py setup --source ./submission --root ./paper_rounds \
     --revises 1 --integrators 0xFFFFFFFF --champion-select integrate
-python paper_pipeline.py run --root ./paper_rounds
+python paper_refine_pipeline.py run --root ./paper_rounds
 ```
 
 The mode can be set at `setup` (persisted in `pipeline_config.json`) or passed to
@@ -1607,11 +1607,11 @@ root. The console word is `TOLERATED_FAIL`; the run record's `status` is `done`
 
 ```bash
 # collection mode: use the best failed trial when a stage exhausts its retries
-python paper_pipeline.py setup --source ./submission --root ./paper_rounds \
+python paper_refine_pipeline.py setup --source ./submission --root ./paper_rounds \
     --champion-select revise --tolerate-fail
-python paper_pipeline.py run --root ./paper_rounds
+python paper_refine_pipeline.py run --root ./paper_rounds
 # override back to the strict path for one invocation
-python paper_pipeline.py run --root ./paper_rounds --no-tolerate-fail
+python paper_refine_pipeline.py run --root ./paper_rounds --no-tolerate-fail
 ```
 
 ## Evidence is not submission text: `raw-data/` and the review-feedback areas
@@ -1733,23 +1733,23 @@ handed to the author. **Where** that note lives is the operator's choice:
 # recorded in ONE README-AUTHOR-TO-COMPLETE.md in the package root, beside the
 # cover letter and main text; the README is never submitted (README*.md is
 # dropped from journal_submission/), and a marker that still ships is a defect
-python paper_pipeline.py setup --source ./submission --root ./paper_rounds \
+python paper_refine_pipeline.py setup --source ./submission --root ./paper_rounds \
     --author-to-complete readme
 
 # document: the marker convention -- a missing item is
 # scaffolded with the literal "[AUTHOR TO COMPLETE: ...]" token and listed for
 # the author; the marker itself is a legitimate hand-off
-python paper_pipeline.py setup --source ./submission --root ./paper_rounds \
+python paper_refine_pipeline.py setup --source ./submission --root ./paper_rounds \
     --author-to-complete document
 
 # off: no file may carry the token. The item is left out of the document (a
 # whole missing file is NOT scaffolded as a document of instructions) and
 # recorded in the package's own MANUAL_STEPS.md / CHANGELOG.md; a marker that
 # still reaches a delivered package is a DEFECT, not a neutral hand-off
-python paper_pipeline.py setup --source ./submission --root ./paper_rounds \
+python paper_refine_pipeline.py setup --source ./submission --root ./paper_rounds \
     --author-to-complete off
 
-python paper_pipeline.py set-author-to-complete --root ./paper_rounds readme   # flip later
+python paper_refine_pipeline.py set-author-to-complete --root ./paper_rounds readme   # flip later
 ```
 
 The switch rewrites the rule in EVERY prompt -- including the master-prompt
@@ -1807,10 +1807,10 @@ A corpus file can stand in for data it does not contain. The operator's example:
 ```bash
 # declare one (package-relative path or glob; matched against the path and the
 # bare file name). Repeatable at setup; add/clear later with the set- command.
-python paper_pipeline.py setup --source ./submission --root ./paper_rounds \
+python paper_refine_pipeline.py setup --source ./submission --root ./paper_rounds \
     --placeholder-file 'raw-data/**/ACT*hap*'
-python paper_pipeline.py set-placeholder-file --root ./paper_rounds 'raw-data/**/ACT*hap*'
-python paper_pipeline.py set-placeholder-file --root ./paper_rounds            # show
+python paper_refine_pipeline.py set-placeholder-file --root ./paper_rounds 'raw-data/**/ACT*hap*'
+python paper_refine_pipeline.py set-placeholder-file --root ./paper_rounds            # show
 ```
 
 A package's own README may declare them (a line reading
@@ -2061,9 +2061,9 @@ client's handshake now carries the server's own stderr tail instead of the bare
 `did not answer initialize()` the 2026-10-14 run recorded.
 
 ```bash
-python paper_pipeline.py track --root ./paper_rounds            # re-run tracking + PDFs
-python paper_pipeline.py track --root ./paper_rounds --no-pdf   # tracking only
-python paper_pipeline.py run   --root ./paper_rounds --no-track  # skip both passes
+python paper_refine_pipeline.py track --root ./paper_rounds            # re-run tracking + PDFs
+python paper_refine_pipeline.py track --root ./paper_rounds --no-pdf   # tracking only
+python paper_refine_pipeline.py run   --root ./paper_rounds --no-track  # skip both passes
 ```
 
 **Persistent PDFs.** Every LaTeX root (`\documentclass`) is compiled with
@@ -2262,7 +2262,7 @@ sentence-local rule missed. These rules now enumerate them; the tests are in
 * **PDF submissions** are scanned for those rules (the CNB supplement and
   Reporting Summary are PDFs; the scan previously opened only DOCX/text).
 * **`sync-code --root <root>`** copies the maintained module bundle
-  (`paper_pipeline.py`, `paper_docx_format.py`, `paper_redlines_adapter.py`,
+  (`paper_refine_pipeline.py`, `paper_docx_format.py`, `paper_redlines_adapter.py`,
   `paper_qwen_agent.py`, `paper_dots_agent.py`, `paper_model_agent.py`,
   `paper_dsh_runtime.py`, `paper_agent_runtime_patch.py`, `docx2pdf.sh`,
   `docxcompare.sh`, plus the ordered `paper_pipeline_parts/` and
@@ -3048,7 +3048,7 @@ Continuity is enforced: every sweep id the PREVIOUS round proposed
 ("prior proposal M37: no instances in base/") in the current round's round-2
 artifacts, so a discovered class cannot vanish between rounds.
 
-Adoption is a command, not a manual paste: `paper_pipeline.py adopt-sweep
+Adoption is a command, not a manual paste: `paper_refine_pipeline.py adopt-sweep
 --proposals guided_review/round2/new_sweeps.md` validates the proposal blocks, refuses
 non-continuing numbering or collisions with `references/sweeps.md`, appends
 them with `--yes` and re-syncs the standalone review prompt's appendix
@@ -3510,7 +3510,7 @@ Two sibling files carry
 the numbers: `reports/round<r>_issue_matrix.csv` (fileA: rows = versions,
 columns = the cells in canonical order, values = reported counts) and
 `reports/round<r>_issue_cumulative.csv` (its prefix sums, same rows/columns); a
-third, `reports/round<r>_dedup_audit.json`, records every merge the opt-in
+third, `reports/round<r>_dedup_audit.json`, records every merge the default
 `location` mode made (`own`/`peer` in the census are the effective counts;
 `raw_own`/`raw_peer` and `merged_own`/`merged_peer` in the CSV say what was
 merged away).
@@ -3604,7 +3604,7 @@ no-mutation invariant.
 champion against THAT round's own input, so the reference moves with the chain and
 the per-round numbers cannot be read as one trajectory (and the champion is the
 argmax of a noisy panel, so its score is inflated by selection). Two things ARE
-comparable across a chain, and `python paper_pipeline.py trend --roots RUN1 RUN2 …`
+comparable across a chain, and `python paper_refine_pipeline.py trend --roots RUN1 RUN2 …`
 prints both, in the chain order each root's recorded `config.source` implies:
 
 - the paired margins each round recorded -- `vs_input` (the champion against the
@@ -3863,7 +3863,7 @@ Three independent layers now cover that class:
 |---|---|
 | the prompts | state the exact location (`SANDBOX ROOT … not inside <stage dir>/`) in every stage, next to the marker's fields |
 | the postcheck | ADOPTS a signal that names this run and stage from the stage's own directory (moves it to the root, records a warning naming the stray path) — nothing about the work changed, only its address. A file that names ANOTHER run or stage is never adopted: the failure message names where it is and what it really says |
-| `selfcheck` | `python paper_pipeline.py selfcheck --sandbox <dir> --stage <kind> [--run-id <id>] [--round <r>]` — the postcheck's own detectors applied to one sandbox, read-only, no `--root` needed. Every stage prompt tells the session to run it from the sandbox root BEFORE it writes the marker, so a session fixes its own paperwork while its context is still live instead of paying a rebuilt attempt |
+| `selfcheck` | `python paper_refine_pipeline.py selfcheck --sandbox <dir> --stage <kind> [--run-id <id>] [--round <r>]` — the postcheck's own detectors applied to one sandbox, read-only, no `--root` needed. Every stage prompt tells the session to run it from the sandbox root BEFORE it writes the marker, so a session fixes its own paperwork while its context is still live instead of paying a rebuilt attempt |
 
 Every non-judge stage sandbox also carries a frozen copy of the driver, its
 ordered parts and the OOXML formatter bundle under `selfcheck/`, and the prompt
@@ -3957,7 +3957,7 @@ its four integration runs never started.
 
 | path | purpose |
 |---|---|
-| `paper_pipeline.py` | thin loader for the orchestrator; it executes the ordered `paper_pipeline_parts/` in its own globals (setup / run / run-decide / decide / retry / status / selfcheck / prune / redline / track) |
+| `paper_refine_pipeline.py` | thin loader for the orchestrator; it executes the ordered `paper_pipeline_parts/` in its own globals (setup / run / run-decide / decide / retry / status / selfcheck / prune / redline / track) |
 | `paper_pipeline_parts/` | the orchestrator's implementation, split by domain (prelude, venues, journal modes, prompts, utilities, state/corpus, postchecks, stage quality, selection/driver, setup, reports, audits, conflicts/decide, redlines, tracking, PDF, retry, CLI) — every file is at most 10,000 lines |
 | `agent-common/` | the required runtime submodule (`agent_common/model_runtime.py`, `llm_retry.py`, `llm_policy.json`, `model_catalog.json`, `dsh_events.py`); initialize it with `git submodule update --init --recursive` — the loader refuses to start without it |
 | `pairwise_scores.py` | builds a per-round directed score workbook from `reports/round*_raw_scores.csv`; uses each judge's `own` frame and never invents the opposite direction from the derived `received` row |
@@ -4001,7 +4001,7 @@ conda run -n paper-refine-test python .paper_test/run_all.py --engine python -j 
 `scripts/create-test-env.sh` builds the environment **from the exported data in
 [`env/`](env/README.md)** rather than from whatever the channels serve today, and
 then proves it works by importing both packages and running
-`paper_pipeline.py --version` with that environment's own interpreter. It reads:
+`paper_refine_pipeline.py --version` with that environment's own interpreter. It reads:
 
 * `env/paper-refine-test.freeze.env_export.from_history.yml` — what conda installs
   (`python=3.12`, the only explicitly requested package);
@@ -4039,7 +4039,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 354 suites (a few
+any failure. They are independent, so run them in parallel — 355 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash
@@ -4146,7 +4146,7 @@ exceptions below. The breaking changes an older command line or root can hit:
   `--tolerate-fail`; the aliases are suppressed from `--help`.
 * a root without `judge_salt` is refused when a judge token is needed; there is
   no unsalted fallback.
-* `paper_pipeline.py` and `paper_docx_format.py` are now thin loaders over
+* `paper_refine_pipeline.py` and `paper_docx_format.py` are now thin loaders over
   `paper_pipeline_parts/` and `paper_docx_format_parts/`. `setup` and
   `sync-code` copy both directories; any external script that copied only the
   loader must copy the parts directory too (the `.paper_test/bundle_source_lib.py`

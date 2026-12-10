@@ -38,7 +38,7 @@ def _load(name, path):
     return mod
 
 
-pp = _load("fb_1202_pipeline", WS / "paper_pipeline.py")
+pp = _load("fb_1202_pipeline", WS / "paper_refine_pipeline.py")
 fmt = _load("fb_1202_docx", WS / "paper_docx_format.py")
 
 

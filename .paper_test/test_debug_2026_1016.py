@@ -19,7 +19,7 @@ list; each one was re-derived here):
     snapshot's top level kept the previous run's bytes and the fresh copy sat
     one level down;
   * the skill's `revision_token.py` derived a DIFFERENT token than the pipeline
-    (`paper_pipeline.revision_token_for_dir`) for the same package -- twice: a
+    (`paper_refine_pipeline.revision_token_for_dir`) for the same package -- twice: a
     bookkeeping family (`code_scans`/`format_scan`/`format_fix`/`pkg2`) was in
     one `BOOKKEEPING_NAME_RE` but not the other, and `tree_files` did not seed
     its ancestor set with the root inode, so a link back at the package
@@ -83,7 +83,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("paper_debug1016_pipeline", WS / "paper_pipeline.py")
+pp = _load("paper_debug1016_pipeline", WS / "paper_refine_pipeline.py")
 fmt = _load("paper_debug1016_format", WS / "paper_docx_format.py")
 
 
@@ -244,7 +244,7 @@ def test_install_skill_rerun():
 
 def test_revision_token_agreement():
     print()
-    print("== D4: paper_pipeline.revision_token_for_dir == revision_token.py ==")
+    print("== D4: paper_refine_pipeline.revision_token_for_dir == revision_token.py ==")
     if str(WS) not in sys.path:
         sys.path.insert(0, str(WS))
     rt = _load("paper_debug1016_token",

@@ -33,7 +33,7 @@ from pathlib import Path
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 STUB = WS / ".paper_test" / "stub_agent.py"
 STUB_JUDGE = WS / ".paper_test" / "stub_judge.py"
-spec = importlib.util.spec_from_file_location("paper_jr", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_jr", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_jr"] = nb
 spec.loader.exec_module(nb)
@@ -60,7 +60,7 @@ def cleanup():
 
 
 def run_cli(*argv, timeout=600):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *map(str, argv)],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *map(str, argv)],
                           capture_output=True, text=True, timeout=timeout)
 
 

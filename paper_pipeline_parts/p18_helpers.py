@@ -1073,7 +1073,7 @@ def _declaration_readme_from_author(root: Path, p: Path) -> bool:
     run_root = _enclosing_run_root(root)
     if run_root is None:
         return True
-    pristine = run_root / PRISTINE_DIR
+    pristine = run_root / pristine_dirname(run_root)
     for anchor_root in (pristine,):
         try:
             root.resolve().relative_to(anchor_root.resolve())
@@ -4646,6 +4646,270 @@ def journal_seed_coverage_problems(sb: Path, seed: dict, rows: list,
 
 
 # ---- Moved from p04_utils.py to keep that part under 10,000 lines ----
+EVIDENCE_CACHE_VERSION = 2
+EVIDENCE_CACHE_REL = "_cache/evidence"
+# The evidence tables `_seed_write` seeds into an agent-writable sandbox: the
+# agent disposes them IN PLACE, so a cache hit must not overwrite them (the
+# `_seed_write` contract, see p04_utils). Every other cached file is
+# orchestrator output and is restored atomically.
+EVIDENCE_CACHE_SESSION_FILES = frozenset({
+    "NUMBERS_LEDGER.md", "IDENTIFIERS.md", "M2_references.md", "GENE_LEDGER.md",
+    "PLACEHOLDER_LOOKUP.md", "M24_concepts.md", "GLOSSARY.md",
+    "CLAIM_STRENGTH.md", "M30_hierarchy_reconciliation.md",
+    "M18_caption_words.md", "M19_length.md", "M4_numbers.md", "M8_terms.md",
+    "OUTLINE.md", "PLACEHOLDERS.md", "M20_formatting.md",
+})
+
+
+def _cache_tree_problem(root: Path) -> str:
+    """Why a cache tree cannot be trusted, or "" when it is a plain tree.
+
+    A cache entry is DATA under the root, not a second source of authority: a
+    symlink in it could make the restore read (or install a link to) a path
+    outside the sandbox, so any symlink -- or a non-directory root -- rejects
+    the whole entry and the caller rebuilds.
+    """
+    root = Path(root)
+    if root.is_symlink() or not root.is_dir():
+        return f"{root.name} is not a real directory"
+    for dirpath, dirnames, filenames in os.walk(str(root), followlinks=False):
+        for name in list(dirnames) + list(filenames):
+            p = Path(dirpath) / name
+            if p.is_symlink():
+                return f"symlinked cache entry {p.relative_to(root)}"
+    return ""
+
+
+def _restore_cached_tree(src: Path, dst: Path) -> bool:
+    """Install one cached tree through the same writers the build path uses.
+
+    Session-owned tables are written only when absent (`_seed_write`), so
+    re-materializing a reused sandbox keeps the dispositions the agent already
+    made, exactly like the no-cache build. Orchestrator output (the JSON scans,
+    the rendered pack, PROVENANCE.json) is overwritten atomically. Every write
+    is a temp + os.replace, so a symlink planted at a destination name is
+    replaced, never written through (F002/F003/F027).
+    """
+    if _cache_tree_problem(src):
+        return False
+    safe_mkdir(dst)
+    entries = []
+    for dirpath, _dirnames, filenames in os.walk(str(src), followlinks=False):
+        for name in sorted(filenames):
+            p = Path(dirpath) / name
+            try:
+                text = p.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                return False
+            entries.append((p.relative_to(src), name, text))
+    for rel, name, text in entries:
+        target = dst / rel
+        try:
+            if name in EVIDENCE_CACHE_SESSION_FILES:
+                _seed_write(target, text)
+            elif name.endswith(".json"):
+                write_json_atomic(target, json.loads(text))
+            else:
+                write_text_atomic(target, text)
+        except (OSError, ValueError, TypeError):
+            return False
+    return True
+
+
+def _evidence_cache_key(ctx: Ctx, corpus_dir: Path, where: str):
+    """The content-addressed cache key for one evidence-pack layout.
+
+    The key intentionally includes the whole effective config: the pack embeds
+    venue policy, caption caps, placeholder globs, submission rules and the
+    lookup mode, so a cached pack is reusable only under the same inputs.
+    """
+    try:
+        digest = manifest_digest(manifest_for_sources(
+            [(Path(corpus_dir), "", CORPUS_EXCLUDE_TOP)]))
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if not digest:
+        return None
+    blob = json.dumps({
+        "version": EVIDENCE_CACHE_VERSION,
+        "pipeline": VERSION,
+        "corpus": digest,
+        "where": where,
+        "config": getattr(ctx, "cfg", None),
+        "policy": {
+            "venue": venue_id_of(ctx),
+            "caption_limit": caption_limit_of(ctx),
+            "placeholder_lookup": placeholder_lookup_of(ctx),
+            "format": format_policy_of(ctx),
+        },
+    }, sort_keys=True, default=str)
+    key = hashlib.sha256(blob.encode("utf-8")).hexdigest()[:24]
+    return key, digest
+
+
+def _evidence_cache_restore(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
+                            art: Path, corpus_dir: Path, where: str,
+                            corpus_digest: str):
+    """Copy a valid cache entry into the sandbox; None on any defect.
+
+    A missing/partial/corrupt entry is never fatal: return None so the caller
+    rebuilds the pack and republishes the entry. The entry must prove it was
+    built for THIS corpus (the recorded digest is compared, not trusted from
+    the path), must be a plain tree with no symlink, and is written file by
+    file through the guarded writers rather than copied over the sandbox.
+    """
+    try:
+        if _cache_tree_problem(cache_dir):
+            return None
+        meta = read_json(cache_dir / "CACHE.json", revive=False, lenient=True)
+        if not isinstance(meta, dict) \
+                or meta.get("version") != EVIDENCE_CACHE_VERSION \
+                or meta.get("where") != where \
+                or meta.get("corpus") != corpus_digest:
+            return None
+        cache_work = cache_dir / "work"
+        cached_ev = read_json(cache_work / "CODE_SCANS.json", revive=False, lenient=True)
+        if not isinstance(cached_ev, dict):
+            return None
+        old_corpus = str(cached_ev.get("corpus") or "")
+        old_label = str(cached_ev.get("label") or "")
+        if not _restore_cached_tree(cache_work, work):
+            return None
+        cache_art = cache_dir / "artifacts"
+        if art is not None and cache_art.is_dir():
+            if not _restore_cached_tree(cache_art, art):
+                return None
+        # Per-sandbox fields are rewritten on a hit: a cache is a corpus-level
+        # computation, while the label/corpus path/timestamp describe THIS
+        # session and must never travel from the sandbox that built the entry.
+        cached_ev["label"] = f"{sb.name}:{where}"
+        cached_ev["corpus"] = str(corpus_dir)
+        cached_ev["generated_at"] = utcnow()
+        write_json_atomic(work / "FORMAT_SCAN.json", cached_ev.get("format") or {})
+        write_json_atomic(work / "CODE_SCANS.json", cached_ev)
+        # EVIDENCE_PACK.md is a rendered view of the same data. Rewrite its
+        # header and corpus path, and keep the sandbox-root copies in step.
+        pack_path = cache_dir / "EVIDENCE_PACK.md"
+        pack = read_text_bounded(pack_path) if pack_path.is_file() else None
+        if pack is None:
+            return None
+        new_stamp = cached_ev["generated_at"]
+        pack = re.sub(r"^# Code-side evidence pack \([^)]*\)$",
+                      f"# Code-side evidence pack ({where}: {sb.name})",
+                      pack, count=1, flags=re.MULTILINE)
+        pack = re.sub(r"^Corpus: `[^`]*`  \|  .*$",
+                      f"Corpus: `{corpus_dir}`  |  {new_stamp}",
+                      pack, count=1, flags=re.MULTILINE)
+        if old_corpus:
+            pack = pack.replace(old_corpus, str(corpus_dir))
+        if old_label and old_label != cached_ev["label"]:
+            pack = pack.replace(old_label, cached_ev["label"])
+        write_text_atomic(work / "EVIDENCE_PACK.md", pack)
+        write_text_atomic(sb / "EVIDENCE_PACK.md", pack)
+        if where in ("review", "judge"):
+            sub = GUIDED_REVIEW_DIR if where == "review" else "judge_review"
+            write_text_atomic(sb / sub / "EVIDENCE_PACK.md", pack)
+        return cached_ev
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def _evidence_cache_publish(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
+                            art: Path, where: str, corpus_digest: str) -> None:
+    """Publish a complete pack atomically; a cache failure is never fatal."""
+    tmp = None
+    try:
+        # Never publish a link: a symlink in an agent-writable tree would turn
+        # the next cache hit into a read outside the sandbox.
+        if _cache_tree_problem(work) or (art is not None and art.is_dir()
+                                         and _cache_tree_problem(art)):
+            return
+        base = cache_dir.parent
+        base.mkdir(parents=True, exist_ok=True)
+        tmp = Path(tempfile.mkdtemp(prefix=".tmp-evidence-", dir=base))
+        shutil.copytree(work, tmp / "work", symlinks=True)
+        if art is not None and art.is_dir():
+            shutil.copytree(art, tmp / "artifacts", symlinks=True)
+        pack = sb / "EVIDENCE_PACK.md"
+        if pack.is_file():
+            shutil.copy2(pack, tmp / "EVIDENCE_PACK.md")
+        write_json_atomic(tmp / "CACHE.json", {
+            "version": EVIDENCE_CACHE_VERSION, "where": where,
+            "corpus": corpus_digest})
+        # A corrupt/partial entry must be REPLACED, not preserved: dropping the
+        # fresh temp dir would keep the unusable cache forever.
+        if cache_dir.exists():
+            rmtree_force(cache_dir, ignore_errors=True)
+        os.replace(tmp, cache_dir)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        if tmp is not None:
+            rmtree_force(tmp, ignore_errors=True)
+
+
+def evidence_cache_begin(ctx, sb, work, art, corpus_dir, where):
+    """Start the evidence-pack cache: a hit's dict, a miss's (dir, digest), or None."""
+    root = getattr(ctx, "root", None)
+    info = _evidence_cache_key(ctx, corpus_dir, where) if root is not None else None
+    if not info:
+        print(f"  [{sb.name}] evidence seed 1/4: corpus {where} scan ...", flush=True)
+        return None
+    cache_dir = root / EVIDENCE_CACHE_REL / info[0]
+    print(f"  [{sb.name}] evidence seed 1/4: corpus {where} scan "
+          f"(cache {info[0][:12]}) ...", flush=True)
+    cached = _evidence_cache_restore(ctx, cache_dir, sb, work, art, corpus_dir, where,
+                                     info[1])
+    if cached is not None:
+        seed_format_policy_file(ctx, sb)
+        if where == "stage":
+            pin_m30_seed(sb, cached)
+        print(f"  [{sb.name}] evidence seed: cache hit", flush=True)
+        return cached
+    return cache_dir, info[1]
+
+
+def evidence_cache_finish(ctx, cache_dir, sb, work, art, where,
+                          corpus_digest=None):
+    """Publish a freshly built pack; never fatal, never part of the digest."""
+    if cache_dir is not None:
+        _evidence_cache_publish(ctx, cache_dir, sb, work, art, where, corpus_digest)
+
+
+def evidence_seed_phase(sb, step, label):
+    """One flushed boundary line for the long silent evidence-pack build."""
+    print(f"  [{sb.name}] evidence seed {step}: {label} ...", flush=True)
+
+
+def m30_seed_pin_path(sb: Path) -> Path:
+    """The orchestrator-owned pin of a stage sandbox's M30 row identities.
+
+    `seed_evidence_pack` writes the M30 hierarchy rows into the sandbox's own
+    `work/CODE_SCANS.json`, which the session is also asked to dispose in
+    place. That makes it agent-writable, so it cannot also be the reference the
+    row-identity gate trusts (F39). The pin lives BESIDE the sandbox (in the
+    root's runs directory), not inside the agent's tree; `m30_hierarchy_problems`
+    reads it first and treats a missing pin in a real session sandbox (one with
+    PROMPT.md) as "the identity check cannot run", never as a fallback to the
+    live file.
+    """
+    sb = Path(sb)
+    return sb.parent / f"{sb.name}.m30_seed.json"
+
+
+def pin_m30_seed(sb: Path, ev: dict) -> Path:
+    """Write the M30 row-identity pin beside `sb` (outside the agent's tree)."""
+    path = m30_seed_pin_path(sb)
+    write_json_atomic(path, {"hierarchy": (ev or {}).get("hierarchy") or {}})
+    return path
+
+
+def lookup_progress(label, index, target):
+    """A flushed heartbeat on every uncached public-API query (1, 8, 16, ...)."""
+    if index == 1 or index % 8 == 0:
+        print(f"  [{label}] lookup {index}: {target.get('kind')} "
+              f"{str(target.get('query'))[:80]!r} (timeout {LOOKUP_TIMEOUT:g}s)",
+              flush=True)
+
+
 def module_manifest(base_dir: Path) -> dict:
     """{name: sha256} for the driver's sibling modules and frozen asset dirs."""
     out = {}

@@ -62,7 +62,7 @@ def p(text: str, ppr: str = "") -> str:
     return (f'<w:p>{props}<w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>')
 
 
-pp = load("stage_pp", WS / "paper_pipeline.py")
+pp = load("stage_pp", WS / "paper_refine_pipeline.py")
 fmt = load("stage_fmt", WS / "paper_docx_format.py")
 qa = load("stage_qa", WS / "paper_qwen_agent.py")
 cc = load("stage_cc", WS / "paper-skills/paper-review/scripts/convert_corpus.py")

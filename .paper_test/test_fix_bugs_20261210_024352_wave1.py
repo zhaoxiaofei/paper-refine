@@ -25,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-_spec = importlib.util.spec_from_file_location("pp_wave1220", ROOT / "paper_pipeline.py")
+_spec = importlib.util.spec_from_file_location("pp_wave1220", ROOT / "paper_refine_pipeline.py")
 pp = importlib.util.module_from_spec(_spec)
 sys.modules["pp_wave1220"] = pp
 _spec.loader.exec_module(pp)

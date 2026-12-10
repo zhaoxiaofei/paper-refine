@@ -47,7 +47,7 @@ import time
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_hist", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_hist", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_hist"] = nb
 spec.loader.exec_module(nb)
@@ -319,10 +319,10 @@ check("G3 the history's attempt carries that same start time and duration",
 print()
 print("== H. the invocation log (reports/<cmd>-<stamp>.log) ==")
 root_h = scratch("paper_hist_h_")
-log_path = nb.start_run_log("run", root_h, ["paper_pipeline.py", "run", "--root", str(root_h)])
+log_path = nb.start_run_log("run", root_h, ["paper_refine_pipeline.py", "run", "--root", str(root_h)])
 check("H1 start_run_log opens reports/<cmd>-<stamp>.log with a header",
       log_path.is_file() and log_path.parent.name == "reports"
-      and "paper_pipeline run" in log_path.read_text(encoding="utf-8")
+      and "paper_refine_pipeline run" in log_path.read_text(encoding="utf-8")
       and "--root" in log_path.read_text(encoding="utf-8"), str(log_path))
 _stdout, _stderr = sys.stdout, sys.stderr
 nb.install_run_log(log_path)
@@ -338,7 +338,7 @@ nb.CURRENT_RUN_LOG = None
 check("H3 a saved root records the invocation's log under `run_logs`",
       (saved.get("run_logs") or []) and str(saved["run_logs"][-1]).endswith(log_path.name),
       str(saved.get("run_logs")))
-inner = nb.start_run_log("retry", ctx_h.root, ["paper_pipeline.py", "retry"])
+inner = nb.start_run_log("retry", ctx_h.root, ["paper_refine_pipeline.py", "retry"])
 nb.CURRENT_RUN_LOG = inner
 ctx_h.save_state()
 saved = json.loads(ctx_h.state_path.read_text(encoding="utf-8"))
@@ -352,7 +352,7 @@ check("H4 a log inside the root is recorded as a root-relative path",
 # lands in the file. Mirroring into the stamper's delegated `_fh` as well wrote
 # every `--json` line to the log twice.
 _stdout, _stderr = sys.stdout, sys.stderr
-json_log = nb.start_run_log("run", root_h, ["paper_pipeline.py", "run", "--json"])
+json_log = nb.start_run_log("run", root_h, ["paper_refine_pipeline.py", "run", "--json"])
 nb.install_timestamped_streams()
 nb.install_run_log(json_log)
 nb.print_raw('{"probe": "print_raw"}')
@@ -389,7 +389,7 @@ print("== J. which pipeline is running is recorded and checked ==")
 root_j2 = scratch("paper_hist_j_")
 src_j = root_j2 / "source"
 write(src_j / "manuscript-b.md", "title\n")
-subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(src_j),
+subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src_j),
                 "--root", str(root_j2 / "root"), "--rounds", "1", "--judges", "1",
                 "--rewrites", "1", "--revises", "0"], capture_output=True, check=True)
 state_j = json.loads((root_j2 / "root" / "state.json").read_text(encoding="utf-8"))
@@ -427,7 +427,7 @@ print("== L. run-log stamping, locale-safe prompts, and timeout cleanup ==")
 
 # L1: the per-invocation log must carry the stamped lines the console shows.
 root_l = root_j2 / "root"
-proc_l = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "prune",
+proc_l = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "prune",
                          "--root", str(root_l), "--keep-latest", "1"],
                         capture_output=True, text=True)
 console_lines = [ln for ln in proc_l.stdout.splitlines() if "[prune] root: " in ln]
@@ -457,7 +457,7 @@ write(child_l2, (
     "print(json.dumps({'rc': res['rc'], 'error': res['error'],\n"
     "                  'got': out.read_text(encoding='utf-8') if out.exists() else None}))\n"))
 env_l2 = dict(os.environ, LC_ALL="C", PYTHONCOERCECLOCALE="0", PYTHONUTF8="0")
-proc_l2 = subprocess.run([sys.executable, str(child_l2), str(WS / "paper_pipeline.py")],
+proc_l2 = subprocess.run([sys.executable, str(child_l2), str(WS / "paper_refine_pipeline.py")],
                          capture_output=True, text=True, env=env_l2)
 try:
     payload_l2 = json.loads(proc_l2.stdout.strip().splitlines()[-1])

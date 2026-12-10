@@ -50,7 +50,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("paper_r2_pipeline", WS / "paper_pipeline.py")
+pp = _load("paper_r2_pipeline", WS / "paper_refine_pipeline.py")
 fmt = _load("paper_r2_format", WS / "paper_docx_format.py")
 
 FAILS = []
@@ -533,7 +533,7 @@ def test_only_range_is_bounded():
     """`--only 1-999999999` used to materialize a billion-element set."""
     code = (
         "import importlib.util\n"
-        f"spec = importlib.util.spec_from_file_location('m', {str(WS / 'paper_pipeline.py')!r})\n"
+        f"spec = importlib.util.spec_from_file_location('m', {str(WS / 'paper_refine_pipeline.py')!r})\n"
         "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
         "try:\n"
         "    m.parse_only_rounds('1-999999999', '1-999999999')\n"

@@ -1,6 +1,6 @@
 # `paper_pipeline_parts/` — the orchestrator's implementation
 
-`paper_pipeline.py` is a thin loader. It executes the ordered `pNN_*.py` parts
+`paper_refine_pipeline.py` is a thin loader. It executes the ordered `pNN_*.py` parts
 **in filename order** in its own module globals, so the split is a pure
 concatenation at runtime: imports, constants, forward references and
 monkeypatching behave exactly as they did in the single-file source. Every part

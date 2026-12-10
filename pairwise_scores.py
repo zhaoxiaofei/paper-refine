@@ -43,7 +43,7 @@ csv.field_size_limit(min(sys.maxsize, 10_000_000))
 # The pipeline's documented per-comparison integer scale.
 SCORE_MIN, SCORE_MAX = -4, 4
 
-# `paper_pipeline.py` writes BOTH frames of one judgment: the target's
+# `paper_refine_pipeline.py` writes BOTH frames of one judgment: the target's
 # `direction=own` row and the opponent's `direction=received` negation. Keeping
 # the latter in a directed matrix silently manufactures a judgment in the
 # opposite direction -- exactly what this workbook says it never does.
@@ -596,7 +596,7 @@ def add_description_sheet(workbook, cubes, index_rows, how: str) -> None:
         ("Diagonal", "An em dash. A version is not compared with itself."),
         ("Version ids", "Taken from member and opponent_id: orig, a2, i1, i2, w1, w2, r1_i3, and similar ids. The v1, v2, v3 values in opponent_label are not version names and are not used as row or column names."),
         ("This file", directed_score_note(cubes, how)),
-        ("Extra", "The output associated with the current sheet is given as the input to the round associated with the next sheet. If the next round is characterized by the suffix `_r1`, then another instance of paper_pipeline.py was launched to start the next round using the champion of the current run.")
+        ("Extra", "The output associated with the current sheet is given as the input to the round associated with the next sheet. If the next round is characterized by the suffix `_r1`, then another instance of paper_refine_pipeline.py was launched to start the next round using the champion of the current run.")
     ]
 
     header_row = 4

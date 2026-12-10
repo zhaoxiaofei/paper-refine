@@ -48,7 +48,7 @@ def load(name, path):
     return mod
 
 
-pp = load("fix_wave1_I", WS / "paper_pipeline.py")
+pp = load("fix_wave1_I", WS / "paper_refine_pipeline.py")
 
 
 def test_audit_gate():

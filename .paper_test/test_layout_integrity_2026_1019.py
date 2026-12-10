@@ -32,9 +32,9 @@ fmt = importlib.util.module_from_spec(spec)
 sys.modules["paper_docx_format"] = fmt
 spec.loader.exec_module(fmt)
 
-pspec = importlib.util.spec_from_file_location("paper_pipeline", str(WS / "paper_pipeline.py"))
+pspec = importlib.util.spec_from_file_location("paper_refine_pipeline", str(WS / "paper_refine_pipeline.py"))
 pp = importlib.util.module_from_spec(pspec)
-sys.modules["paper_pipeline"] = pp
+sys.modules["paper_refine_pipeline"] = pp
 pspec.loader.exec_module(pp)
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"

@@ -76,11 +76,11 @@ FAILS = []
 # now names `non-revised/`, `human-review-feedback/` and
 # `llm-review-feedback/`, and the guaranteed source-package areas are stated.
 GOLDEN = {
-    "review": "10801e7ebb782db4",
-    "review_split_a": "11ac28ef49f0f3bd",
-    "review_scoped": "f8b434c39330335a",
-    "cold_start_review": "ab1a05215fecaee3",
-    "audit": "746e9c3496834a37",
+    "review": "0294af12d1422ce6",
+    "review_split_a": "e2868937998a0211",
+    "review_scoped": "698035646d360211",
+    "cold_start_review": "33392ce1a9d87100",
+    "audit": "90984749ef07d7e2",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
     # no longer names revised/DIFF_LEDGER.md.
     # Regenerated 2026-12-01: a rebuilt derived PDF must carry the package
@@ -89,14 +89,14 @@ GOLDEN = {
     # 7-character a-f window rule instead of the stale "first 7 hex" claim.
     # Regenerated 2026-12-07 for the operator-mandated 0x+12-hex token: the
     # revise/rewrite/integrate prompts now name the 14-character format.
-    "revise": "84a04fc1995b986c",
-    "integrate": "4face89d90a0a81a",
-    "rewrite": "8991c7b04131fd93",
+    "revise": "d64a11aaff2fded2",
+    "integrate": "2bb9b813257c9eeb",
+    "rewrite": "955b8e3eae8984d9",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses
     # the JUDGE_CONTRACT_VERSION placeholder instead of a literal `v4`.
-    "judge": "337e8d9c84e4c2f8",
+    "judge": "24238c523e59704d",
     # Regenerated for the deliberate prompt change that gives the two chain
     # stages the same PREVIOUS-ATTEMPT-FAILED block every other retried stage
     # already carries (they were re-running blind after a rejected attempt).
@@ -106,24 +106,24 @@ GOLDEN = {
     # format-clean repair contract (2026-11-30): the audit asks for a
     # FORMAT-CLEAN `correct` and the repair applies a paraphrase that keeps the
     # plan's words instead of nesting parentheses (FMT-T8b).
-    "revision_audit": "88b6495377f9f7e5",
+    "revision_audit": "0f141ccea629d77b",
     # Regenerated for the bounded-repair marker/token contract (2026-11-29):
     # the marker names the repair run explicitly and a token rename is
     # documented as bookkeeping, not an unplanned edit. Regenerated again for
     # the same 2026-11-30 format-clean/filename-only repair contract.
     # Regenerated 2026-12-01 for the same derived-PDF token rule.
-    "revision_repair": "2eec9eaf0dfdfd23",
-    "repair_verify": "9de68b69899cbc4f",
-    "feedback": "939a09feb2472c79",
-    "concerns": "9818cf65662edecd",
-    "response": "948b5b7dff4c9dc7",
+    "revision_repair": "c5940f28e51e4572",
+    "repair_verify": "30c707101770908d",
+    "feedback": "9279989db69b74c1",
+    "concerns": "71f396d92914a792",
+    "response": "93f2b8adc954cad1",
     # The five journal audit/repair/draft prompts joined the render set when
     # rule 12's equivalence check was extended to them (F042).
-    "concern_audit": "b82a9c3b6827db61",
-    "concern_repair": "04a829d72d9a296e",
-    "response_draft": "6fc38ca2c39b3f43",
-    "response_audit": "2c49746886753871",
-    "response_repair": "07408d43c764a249",
+    "concern_audit": "0649ca3d191c32e7",
+    "concern_repair": "fa60fcc24fec8c2d",
+    "response_draft": "6efa813a99c0caa4",
+    "response_audit": "0d42e85699fdfb00",
+    "response_repair": "4ca253b8f3e40214",
 }
 
 
@@ -136,7 +136,7 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 
 
 def cli(*argv, timeout=1200):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *argv],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *argv],
                           capture_output=True, text=True, timeout=timeout)
 
 
@@ -153,9 +153,9 @@ def make_source(tmp: Path) -> Path:
 def pipeline_module():
     if str(WS) not in sys.path:
         sys.path.insert(0, str(WS))
-    for mod in [m for m in sys.modules if m == "paper_pipeline"]:
+    for mod in [m for m in sys.modules if m == "paper_refine_pipeline"]:
         del sys.modules[mod]
-    return importlib.import_module("paper_pipeline")
+    return importlib.import_module("paper_refine_pipeline")
 
 
 def render_prompts() -> dict:

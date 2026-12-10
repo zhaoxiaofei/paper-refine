@@ -26,7 +26,7 @@ from pathlib import Path
 WS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(WS))
 
-import paper_pipeline as pp
+import paper_refine_pipeline as pp
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 FAILS = []

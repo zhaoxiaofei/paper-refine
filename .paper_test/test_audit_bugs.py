@@ -49,7 +49,7 @@ from pathlib import Path
 from write_quality_fixture_lib import audit_fixture
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_bugs", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_bugs", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_bugs"] = nb
 spec.loader.exec_module(nb)
@@ -360,7 +360,7 @@ def test_pipeline_lock_excludes_concurrent_writers():
         "from pathlib import Path\n"
         f"sys.path.insert(0, {str(WS)!r})\n"
         "import importlib.util\n"
-        f"spec = importlib.util.spec_from_file_location('np', {str(WS / 'paper_pipeline.py')!r})\n"
+        f"spec = importlib.util.spec_from_file_location('np', {str(WS / 'paper_refine_pipeline.py')!r})\n"
         "np = importlib.util.module_from_spec(spec); spec.loader.exec_module(np)\n"
         "root = Path(sys.argv[1])\n"
         "ctx = np.Ctx(root); ctx.load()\n"
@@ -382,7 +382,7 @@ def test_pipeline_lock_excludes_concurrent_writers():
             if line == "locked" or not line:
                 break
         check("C the helper process holds the lock", line == "locked", line)
-        proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "retry",
+        proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "retry",
                                "--root", str(ctx.root), "--run", "r1_a1"],
                               capture_output=True, text=True, timeout=60)
         out = proc.stdout + proc.stderr
@@ -424,11 +424,11 @@ def test_decide_uses_the_recorded_plan():
     write(source / "manuscript-b.md", "title\n")
     write(source / "refs-b.bib", "x\n")
     root = tmp2 / "root"
-    setup = [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(source),
+    setup = [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(source),
              "--root", str(root), "--rounds", "1", "--judges", "1", "--rewrites", "1",
              "--revises", "1"]
     subprocess.run(setup, capture_output=True, text=True, check=True)
-    run = [sys.executable, str(WS / "paper_pipeline.py"), "run", "--root", str(root),
+    run = [sys.executable, str(WS / "paper_refine_pipeline.py"), "run", "--root", str(root),
            "--agent-cmd", json.dumps([sys.executable, str(STUB)]),
            "--judge-agent-cmd", json.dumps([sys.executable, str(STUB_JUDGE)]),
            "--retries", "0", "--jobs", "6"]
@@ -443,7 +443,7 @@ def test_decide_uses_the_recorded_plan():
     st["config"].update({"rewrites": [0, 0], "revises": [5, 5]})
     (root / "state.json").write_text(json.dumps(st), encoding="utf-8")
     stored_champion = st["rounds"]["1"]["champion"]
-    dec = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "decide",
+    dec = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "decide",
                           "--root", str(root)], capture_output=True, text=True, timeout=600)
     out = dec.stdout + dec.stderr
     check("D e2e decide still certifies after the config was edited", dec.returncode == 0,

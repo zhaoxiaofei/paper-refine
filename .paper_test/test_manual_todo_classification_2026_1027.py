@@ -95,7 +95,7 @@ def test_policy_text():
         check(f"{rel}: names every author action",
               all(a in text for a in ACTIONS))
 
-    pp = load("manual_todo_prompts", WS / "paper_pipeline.py")
+    pp = load("manual_todo_prompts", WS / "paper_refine_pipeline.py")
     P = Path("/tmp/x")
     prompts = {
         "review": pp.review_prompt(P, "r1_guided_review", 1),
@@ -131,7 +131,7 @@ def test_policy_text():
 
 def test_gate():
     print("\n== the package gate ==")
-    pp = load("manual_todo_gate", WS / "paper_pipeline.py")
+    pp = load("manual_todo_gate", WS / "paper_refine_pipeline.py")
     tmp = scratch("manual_todo_")
     md = table(
         f"| T-001 | critical | {ACTIONS[0]} | Re-verify the corrected address. |\n"
@@ -228,7 +228,7 @@ def test_gate():
 
 def test_publication_sibling():
     print("\n== the published sibling CSV ==")
-    pp = load("manual_todo_publish", WS / "paper_pipeline.py")
+    pp = load("manual_todo_publish", WS / "paper_refine_pipeline.py")
     tmp = scratch("manual_todo_pub_")
     ctx = type("C", (), {"root": tmp})()
     body = table(

@@ -46,7 +46,7 @@ from pathlib import Path
 
 from bundle_source_lib import copy_bundle
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_hyg", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_hyg", str(WS / "paper_refine_pipeline.py"))
 pp = importlib.util.module_from_spec(spec)
 sys.modules["paper_hyg"] = pp
 spec.loader.exec_module(pp)
@@ -139,7 +139,7 @@ def test_name_classes():
           pp.is_non_shippable_name("~$paper-1-mainText-abc1234.docx"))
     check("`.DS_Store` is non-shippable", pp.is_non_shippable_name(".DS_Store"))
     for keep in ("paper-1-mainText-abc1234.docx", "README.md", "README_RERUN.md",
-                 "paper_pipeline.py", "FigureS3.png", "hpep-v07.zip", "notes.pyc.md"):
+                 "paper_refine_pipeline.py", "FigureS3.png", "hpep-v07.zip", "notes.pyc.md"):
         check(f"`{keep}` is shippable", not pp.is_non_shippable_name(keep))
 
 
@@ -250,8 +250,8 @@ def test_staleness_report():
 
     ctx = Ctx()
     ctx.root = root
-    frozen = pp.sha256_file(root / "paper_pipeline.py")
-    ctx.state = {"pipeline": {"path": str(WS / "paper_pipeline.py"), "sha256": frozen}}
+    frozen = pp.sha256_file(root / "paper_refine_pipeline.py")
+    ctx.state = {"pipeline": {"path": str(WS / "paper_refine_pipeline.py"), "sha256": frozen}}
     st = pp.root_pipeline_staleness(ctx)
     check("a matching frozen bundle is not reported as differing",
           st["frozen_sha256"] == frozen and not st["frozen_differs"], str(st))
@@ -260,7 +260,7 @@ def test_staleness_report():
           pp.pipeline_snapshot_note(ctx)[:120])
 
     other = "0" * 64
-    ctx.state = {"pipeline": {"path": str(WS / "paper_pipeline.py"), "sha256": other}}
+    ctx.state = {"pipeline": {"path": str(WS / "paper_refine_pipeline.py"), "sha256": other}}
     st = pp.root_pipeline_staleness(ctx)
     check("a frozen bundle that contradicts the record IS reported",
           st["frozen_differs"] and bool(st["frozen_sha256"]), str(st))
@@ -520,12 +520,12 @@ def test_stale_pipeline_chain_warning():
     import json
     d = Path(tempfile.mkdtemp(prefix="hyg_chain_"))
     try:
-        repo_pipeline = WS / "paper_pipeline.py"
+        repo_pipeline = WS / "paper_refine_pipeline.py"
         # an "old root" holding a stale frozen copy, and a "new root" that froze
         # the old root's copy (the 2026-10-15b neohet shape)
         old_root = d / "old-root"
         old_root.mkdir()
-        (old_root / "paper_pipeline.py").write_bytes(b"# stale pipeline\n")
+        (old_root / "paper_refine_pipeline.py").write_bytes(b"# stale pipeline\n")
         # The old root records the tree the operator MAINTAINS as its origin (that
         # is what a real root's state.json holds); its own frozen copy is stale.
         (old_root / "state.json").write_text(json.dumps(
@@ -533,10 +533,10 @@ def test_stale_pipeline_chain_warning():
             encoding="utf-8")
         new_root = d / "new-root"
         new_root.mkdir()
-        shutil.copy2(old_root / "paper_pipeline.py", new_root / "paper_pipeline.py")
+        shutil.copy2(old_root / "paper_refine_pipeline.py", new_root / "paper_refine_pipeline.py")
         (new_root / "state.json").write_text(json.dumps(
-            {"pipeline": {"path": str(old_root / "paper_pipeline.py"),
-                          "sha256": pp.sha256_file(old_root / "paper_pipeline.py")}}),
+            {"pipeline": {"path": str(old_root / "paper_refine_pipeline.py"),
+                          "sha256": pp.sha256_file(old_root / "paper_refine_pipeline.py")}}),
             encoding="utf-8")
 
         class Ctx:                                                # noqa: D401
@@ -559,7 +559,7 @@ def test_stale_pipeline_chain_warning():
         # ordinary origin-moved-on sentence covers it instead.
         direct = d / "direct-root"
         direct.mkdir()
-        shutil.copy2(repo_pipeline, direct / "paper_pipeline.py")
+        shutil.copy2(repo_pipeline, direct / "paper_refine_pipeline.py")
         (direct / "state.json").write_text(json.dumps(
             {"pipeline": {"path": str(repo_pipeline), "sha256": pp.sha256_file(repo_pipeline)}}),
             encoding="utf-8")

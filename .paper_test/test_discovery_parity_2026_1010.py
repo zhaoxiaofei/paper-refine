@@ -54,7 +54,7 @@ from pathlib import Path
 from write_quality_fixture_lib import audit_fixture
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_disc", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_disc", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_disc"] = nb
 spec.loader.exec_module(nb)
@@ -448,13 +448,13 @@ def test_end_to_end_round():
     source = tmp / "source"
     write(source / "manuscript-o.md", "# Title\n\nstub text\n")
     root = tmp / "root"
-    setup = [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    setup = [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
              "--source", str(source), "--root", str(root), "--rounds", "1", "--judges", "1",
              "--rewrites", "0", "--revises", "1", "--integrators", "1"]
     proc = subprocess.run(setup, capture_output=True, text=True, timeout=900)
     check("P5a setup", proc.returncode == 0, (proc.stderr or "")[-300:])
     here = Path(__file__).resolve().parent
-    run = [sys.executable, str(WS / "paper_pipeline.py"), "run", "--root", str(root),
+    run = [sys.executable, str(WS / "paper_refine_pipeline.py"), "run", "--root", str(root),
            "--agent-cmd", json.dumps([sys.executable, str(here / "stub_agent.py")]),
            "--judge-agent-cmd", json.dumps([sys.executable, str(here / "stub_judge.py")]),
            "--retries", "0"]

@@ -49,9 +49,9 @@ fmt = importlib.util.module_from_spec(spec)
 sys.modules["paper_docx_format"] = fmt
 spec.loader.exec_module(fmt)
 
-pspec = importlib.util.spec_from_file_location("paper_pipeline", str(WS / "paper_pipeline.py"))
+pspec = importlib.util.spec_from_file_location("paper_refine_pipeline", str(WS / "paper_refine_pipeline.py"))
 pp = importlib.util.module_from_spec(pspec)
-sys.modules["paper_pipeline"] = pp
+sys.modules["paper_refine_pipeline"] = pp
 pspec.loader.exec_module(pp)
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -170,8 +170,8 @@ def _temp_root(tmp_path: Path) -> Path:
     (root / "state.json").write_text(json.dumps({
         "version": 3, "runs": {}, "rounds": {}, "pinned": [], "log": [],
         "pipeline": {
-            "path": str(WS / "paper_pipeline.py"),
-            "sha256": _sha(root / "paper_pipeline.py"),
+            "path": str(WS / "paper_refine_pipeline.py"),
+            "sha256": _sha(root / "paper_refine_pipeline.py"),
             "version": pp.VERSION,
             "modules": pp.module_manifest(root),
         },
@@ -317,8 +317,8 @@ def test_stale_module_message_names_the_maintained_checkout(tmp_path, capfd):
         pp.refuse_foreign_pipeline(ctx, "run")
     err = capfd.readouterr().err
     assert "state.json manifest" in err, err
-    assert str(WS / "paper_pipeline.py") in err, err
-    assert str(root / "paper_pipeline.py") not in err, err
+    assert str(WS / "paper_refine_pipeline.py") in err, err
+    assert str(root / "paper_refine_pipeline.py") not in err, err
     note = pp.pipeline_snapshot_note(ctx)
     assert "does NOT match" in note and "<maintained>" not in note, note
 
@@ -408,7 +408,7 @@ def test_round2_validation_doc_matches_the_module_manifest():
     assert "paper_qwen_agent.py" in text
     # The module manifest also freezes the two render/track shims (2026-10-25
     # fix stage, F132); the validation record's four modules must all remain.
-    assert {"paper_pipeline.py", "paper_docx_format.py",
+    assert {"paper_refine_pipeline.py", "paper_docx_format.py",
             "paper_redlines_adapter.py", "paper_qwen_agent.py"} \
         <= set(pp.PIPELINE_MODULE_FILES)
 
@@ -423,7 +423,7 @@ def test_sync_code_copies_the_maintained_bundle(tmp_path):
         shutil.copy2(WS / name, root / name)
     with (root / "paper_docx_format.py").open("a") as f:
         f.write("\n# stale copy\n")
-    p = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "sync-code",
+    p = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "sync-code",
                         "--root", str(root)], capture_output=True, text=True, timeout=120)
     assert p.returncode == 0, (p.stdout, p.stderr)
     assert (root / "paper_docx_format.py").read_bytes() == \
@@ -436,11 +436,11 @@ def test_sync_code_copies_the_maintained_bundle(tmp_path):
 def test_sync_code_refuses_a_frozen_root(tmp_path):
     import subprocess
     root = _temp_root(tmp_path)
-    p = subprocess.run([sys.executable, str(root / "paper_pipeline.py"), "sync-code",
+    p = subprocess.run([sys.executable, str(root / "paper_refine_pipeline.py"), "sync-code",
                         "--root", str(root)], capture_output=True, text=True, timeout=120)
     assert p.returncode != 0, (p.stdout, p.stderr)
     assert "MAINTAINED tree" in (p.stdout + p.stderr)
-    assert str(WS / "paper_pipeline.py") in (p.stdout + p.stderr)
+    assert str(WS / "paper_refine_pipeline.py") in (p.stdout + p.stderr)
 
 
 # ---------------------------------------------------------------------------

@@ -46,7 +46,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("paper_fix_bugs_g5_decision", WS / "paper_pipeline.py")
+pp = _load("paper_fix_bugs_g5_decision", WS / "paper_refine_pipeline.py")
 P12_TEXT = (WS / "paper_pipeline_parts" / "p12_conflicts_decide.py").read_text("utf-8")
 
 

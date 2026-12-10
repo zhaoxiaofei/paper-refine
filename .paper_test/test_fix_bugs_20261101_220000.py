@@ -66,7 +66,7 @@ def load(name: str, path: Path):
     return mod
 
 
-pp = load("fix_bugs_pipeline_1101", WS / "paper_pipeline.py")
+pp = load("fix_bugs_pipeline_1101", WS / "paper_refine_pipeline.py")
 
 ACTIONS = ("CONFIRM/REJECT correction made by LLMs",
            "MANUALLY DO/DO_NOT correct with LLMs-recommended corrections provided",
@@ -437,29 +437,29 @@ def test_d6_fallback_rule11() -> None:
     # byte-identical tree is still another tree the root does not own.
     import json
     root = scratch("d6_")
-    root.joinpath("paper_pipeline.py").write_text("# loader stub\n", encoding="utf-8")
+    root.joinpath("paper_refine_pipeline.py").write_text("# loader stub\n", encoding="utf-8")
     manifest = pp.module_manifest(WS)
     saved = pp.__file__
     try:
-        pp.__file__ = str(root / "paper_pipeline.py")
-        state = {"pipeline": {"path": str(WS / "paper_pipeline.py"), "modules": manifest}}
+        pp.__file__ = str(root / "paper_refine_pipeline.py")
+        state = {"pipeline": {"path": str(WS / "paper_refine_pipeline.py"), "modules": manifest}}
         (root / "state.json").write_text(json.dumps(state), encoding="utf-8")
         check("D6 a byte-identical origin is STILL not offered",
               pp.pipeline_fallback_paths() == [],
               str(pp.pipeline_fallback_paths()))
         drifted = dict(manifest)
-        drifted["paper_pipeline.py"] = "0" * 64
+        drifted["paper_refine_pipeline.py"] = "0" * 64
         (root / "state.json").write_text(
-            json.dumps({"pipeline": {"path": str(WS / "paper_pipeline.py"),
+            json.dumps({"pipeline": {"path": str(WS / "paper_refine_pipeline.py"),
                                      "modules": drifted}}), encoding="utf-8")
         check("D6 a drifted bundle is withheld", pp.pipeline_fallback_paths() == [],
               str(pp.pipeline_fallback_paths()))
         (root / "state.json").write_text(
-            json.dumps({"pipeline": {"path": str(WS / "paper_pipeline.py")}}),
+            json.dumps({"pipeline": {"path": str(WS / "paper_refine_pipeline.py")}}),
             encoding="utf-8")
         check("D6 no recorded manifest means no fallback", pp.pipeline_fallback_paths() == [])
         (root / "state.json").write_text(
-            json.dumps({"pipeline": {"path": str(root / "paper_pipeline.py"),
+            json.dumps({"pipeline": {"path": str(root / "paper_refine_pipeline.py"),
                                      "modules": manifest}}), encoding="utf-8")
         check("D6 an in-place root offers no second path", pp.pipeline_fallback_paths() == [])
         (root / "state.json").write_text("{}", encoding="utf-8")

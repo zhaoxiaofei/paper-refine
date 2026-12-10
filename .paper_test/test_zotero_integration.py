@@ -46,7 +46,7 @@ import tempfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_zot", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_zot", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_zot"] = nb
 spec.loader.exec_module(nb)
@@ -113,7 +113,7 @@ def test_policy_knob():
     check("ZT1 `setup --zotero apply` parses",
           parser.parse_args(["setup", "--source", "/tmp/x", "--zotero", "apply"]).zotero
           == "apply")
-    bad = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    bad = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                           "--source", "/tmp/x", "--zotero", "banana"],
                          capture_output=True, text=True)
     check("ZT1 an unknown policy is rejected by argparse",
@@ -137,7 +137,7 @@ def test_policy_persistence():
         source = tmp / "source"
         write(source / "manuscript-b.md", "title\n")
         root = tmp / "root"
-        argv = [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+        argv = [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                 "--source", str(source), "--root", str(root), "--judges", "1"]
         if want != "edit":
             argv += ["--zotero", want]
@@ -327,7 +327,7 @@ def test_end_to_end_prompt():
     source = tmp / "source"
     write(source / "manuscript-b.md", "title\n")
     root = tmp / "root"
-    setup = [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    setup = [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
              "--source", str(source), "--root", str(root), "--judges", "1",
              "--rounds", "1", "--rewrites", "0", "--revises", "1",
              "--zotero", "apply"]
@@ -335,7 +335,7 @@ def test_end_to_end_prompt():
     check("ZT5 setup succeeds", proc.returncode == 0, (proc.stdout + proc.stderr)[-200:])
     check("ZT5 setup prints the apply policy and its warning",
           "zotero policy" in proc.stdout and "WRITES TO" in proc.stdout, proc.stdout[-300:])
-    run = [sys.executable, str(WS / "paper_pipeline.py"), "run", "--root", str(root),
+    run = [sys.executable, str(WS / "paper_refine_pipeline.py"), "run", "--root", str(root),
            "--agent-cmd", json.dumps([sys.executable, str(STUB)]),
            "--judge-agent-cmd", json.dumps([sys.executable, str(STUB_JUDGE)]),
            "--retries", "0"]

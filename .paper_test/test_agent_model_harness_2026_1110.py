@@ -33,7 +33,7 @@ def load(name, path):
     return mod
 
 
-pipe = load("paper_model_harness_pipe", WS / "paper_pipeline.py")
+pipe = load("paper_model_harness_pipe", WS / "paper_refine_pipeline.py")
 router = load("paper_model_harness_router", WS / "paper_model_agent.py")
 dots = load("paper_model_harness_dots", WS / "paper_dots_agent.py")
 FAILS = []
@@ -406,7 +406,7 @@ def test_help():
     print()
     print("== the documented surface ==")
     import subprocess
-    out = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "run", "--help"],
+    out = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "run", "--help"],
                          capture_output=True, text=True, timeout=120).stdout
     for flag in ("--agent-harness", "--agent-model",
                  "--agent-model-api-key", "--agent-model-name",

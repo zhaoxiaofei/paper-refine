@@ -38,7 +38,7 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 
 
 def pipeline():
-    spec = importlib.util.spec_from_file_location("paper_security_trace", WS / "paper_pipeline.py")
+    spec = importlib.util.spec_from_file_location("paper_security_trace", WS / "paper_refine_pipeline.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules["paper_security_trace"] = mod
     spec.loader.exec_module(mod)
@@ -210,7 +210,7 @@ def test_sigint_e2e(P) -> None:
                                        encoding="utf-8")
     root = tmp / "root"
     setup = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
          "--source", str(src), "--root", str(root), "--venue", "generic",
          "--rounds", "1", "--rewrites", "0", "--revises", "1", "--judges", "1",
          "--no-cold-start-review", "--no-audit"],
@@ -230,7 +230,7 @@ def test_sigint_e2e(P) -> None:
         "    f.flush()\n"
         "time.sleep(120)\n",
         encoding="utf-8")
-    driver = root / "paper_pipeline.py"
+    driver = root / "paper_refine_pipeline.py"
     agent_cmd = [sys.executable, str(sleepy), str(pids)]
     proc = subprocess.Popen(
         [sys.executable, str(driver), "run", "--root", str(root),

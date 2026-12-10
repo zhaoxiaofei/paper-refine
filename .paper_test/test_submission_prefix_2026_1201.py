@@ -36,7 +36,7 @@ def scratch(prefix: str) -> Path:
     return tmp
 
 
-spec = importlib.util.spec_from_file_location("paper_prefix", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("paper_prefix", WS / "paper_refine_pipeline.py")
 pp = importlib.util.module_from_spec(spec)
 sys.modules["paper_prefix"] = pp
 spec.loader.exec_module(pp)
@@ -151,7 +151,7 @@ def test_setup_creates_the_template() -> None:
     write(src, "raw-data/data.tsv", "a\n1\n")
     root = tmp / "root"
     r = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
          "--source", str(src), "--root", str(root), "--rounds", "1",
          "--venue", "generic"],
         capture_output=True, text=True, timeout=300)

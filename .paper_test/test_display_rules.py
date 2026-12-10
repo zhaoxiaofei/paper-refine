@@ -43,7 +43,7 @@ import zipfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paperp", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("paperp", WS / "paper_refine_pipeline.py")
 np = importlib.util.module_from_spec(spec)
 sys.modules["paperp"] = np
 spec.loader.exec_module(np)

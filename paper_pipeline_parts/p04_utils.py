@@ -359,7 +359,7 @@ def start_run_log(cmd: str, root, argv=None) -> Path:
                 # lock, so a racing double-start is exactly this case).
                 path = base.with_name(f"{base.stem}-{n}{base.suffix}")
                 n += 1
-        header = (f"# paper_pipeline {cmd} -- {utcnow()}\n"
+        header = (f"# paper_refine_pipeline {cmd} -- {utcnow()}\n"
                   f"# root: {Path(root).resolve()}\n"
                   f"# argv: {' '.join(redact_argv(argv))}\n")
         # A root filename decoded to surrogates (undecodable bytes on disk)
@@ -420,7 +420,7 @@ def pipeline_identity() -> dict:
     `modules` records every sibling module a run executes (the docx formatter,
     the redlines adapter and the Qwen adapter). The 2026-10-19 round-2 roots showed why
     the driver's digest alone is insufficient: the roots ran an old
-    `paper_pipeline.py` AND an old `paper_docx_format.py`, so the layout rules
+    `paper_refine_pipeline.py` AND an old `paper_docx_format.py`, so the layout rules
     added to the workspace never executed even though the driver version string
     was unchanged.
     """
@@ -600,7 +600,7 @@ def frozen_snapshot_root(path=None) -> dict:
     is frozen into the root and is what every later `run` executes"), so running
     a ROOT's own copy is the documented way to drive that root. It is NOT a way
     to create a NEW root: the 2026-10-15 neohet-12to13 run was set up that way
-    -- `python3 <neohet-10to11>.../paper_pipeline.py setup --root <neohet-12to13>`
+    -- `python3 <neohet-10to11>.../paper_refine_pipeline.py setup --root <neohet-12to13>`
     -- so the new root froze a two-day-old snapshot (commit e15c869) and EVERY
     later command in it ran that code: the PKG-2 dangling-reference scan, the
     README rule and the M31-M36 evidence-integrity sweeps committed between then
@@ -671,7 +671,7 @@ def root_pipeline_staleness(ctx: Ctx, *, compare_origin: bool = True) -> dict:
     closed. This reports that state (used by `status`); it never changes a run.
 
     The FROZEN COPY is measured too (2026-10-15): the 30to31/13to14 roots
-    recorded the CURRENT `paper_pipeline.py` sha256 while the file frozen beside
+    recorded the CURRENT `paper_refine_pipeline.py` sha256 while the file frozen beside
     their `state.json` was four commits older -- the operator had opened late
     sessions from the fixed repo, so the record said "frozen from here" while the
     run still drove the stale bundle (the delivered neohet package shipped an OS
@@ -695,7 +695,7 @@ def root_pipeline_staleness(ctx: Ctx, *, compare_origin: bool = True) -> dict:
                    f"expected an object")
     _modules = _raw_modules if isinstance(_raw_modules, dict) else {}
     origin_path = str(recorded.get("path") or "")
-    frozen = ctx.root / "paper_pipeline.py"
+    frozen = frozen_driver_path(ctx.root)
     out = {"frozen": str(frozen) if frozen.is_file() else None,
            "frozen_at": None, "origin": origin_path or None,
            "recorded_sha256": str(recorded.get("sha256") or "") or None,
@@ -731,7 +731,7 @@ def root_pipeline_staleness(ctx: Ctx, *, compare_origin: bool = True) -> dict:
     out["recorded_module_diffs"] = []
     for name in (PIPELINE_MODULE_FILES + PIPELINE_ASSET_DIRS
                  + PIPELINE_VENUE_ASSET_DIRS + PIPELINE_SKILL_ASSET_DIRS):
-        if name == "paper_pipeline.py":
+        if name in (DRIVER_BASENAME, LEGACY_DRIVER_BASENAME):
             continue
         recorded_hash = out["recorded_modules"].get(name)
         frozen_hash = out["frozen_modules"].get(name)
@@ -791,8 +791,8 @@ def root_pipeline_staleness(ctx: Ctx, *, compare_origin: bool = True) -> dict:
             # The driver has its own, stronger check (`running_pipeline_mismatch`
             # / `frozen_differs`): including it here made a foreign driver die
             # with the generic "stale sibling module" message instead of the
-            # actionable "DIFFERENT paper_pipeline.py" one.
-            if name == "paper_pipeline.py":
+            # actionable "DIFFERENT paper_refine_pipeline.py" one.
+            if name in (DRIVER_BASENAME, LEGACY_DRIVER_BASENAME):
                 continue
             a = out["frozen_modules"].get(name)
             b = out["maintained_modules"].get(name)
@@ -804,7 +804,7 @@ def root_pipeline_staleness(ctx: Ctx, *, compare_origin: bool = True) -> dict:
 def _sync_code_hint(root, maintained_path=None) -> str:
     """The command that actually works: sync-code from the maintained checkout.
 
-    `sync-code` refuses when run from a root's frozen `paper_pipeline.py`, so a
+    `sync-code` refuses when run from a root's frozen `paper_refine_pipeline.py`, so a
     recovery message may never suggest the running `__file__` when that file is
     the root's snapshot. Name the maintained driver when the maintenance chain
     has one, else tell the operator what to run instead of inventing a path.
@@ -814,7 +814,7 @@ def _sync_code_hint(root, maintained_path=None) -> str:
         return (f"python3 {shlex.quote(str(maintained_path))} sync-code "
                 f"--root {shlex.quote(str(root))}")
     return ("run `sync-code` from the MAINTAINED checkout (the tree holding the "
-            "`paper_pipeline.py` you mean to ship), not from this root's frozen copy")
+            "`paper_refine_pipeline.py` you mean to ship), not from this root's frozen copy")
 
 
 def pipeline_snapshot_note(ctx: Ctx) -> str:
@@ -873,7 +873,7 @@ def pipeline_snapshot_note(ctx: Ctx) -> str:
                 f"(sha256 {str(st.get('frozen_sha256'))[:16]}...), which is NOT the copy its "
                 f"state.json records (sha256 {str(st.get('recorded_sha256'))[:16]}...). Fixes "
                 f"made in the recorded tree are not in effect here. Copy the recorded "
-                f"`paper_pipeline.py` over the frozen one (and re-run) if the run must carry "
+                f"`paper_refine_pipeline.py` over the frozen one (and re-run) if the run must carry "
                 f"them.")
     if not st.get("origin"):
         return (f"[pipeline] this root runs the pipeline frozen into it "
@@ -888,15 +888,15 @@ def pipeline_snapshot_note(ctx: Ctx) -> str:
             f"{st['origin']} has changed since (sha256 "
             f"{str(st.get('origin_sha256'))[:16]}...). Keeping the snapshot is what makes this "
             f"root's verdicts reproducible, but fixes committed to the origin tree after it are "
-            f"NOT in this run: create a NEW root with the origin tree's `paper_pipeline.py` "
+            f"NOT in this run: create a NEW root with the origin tree's `paper_refine_pipeline.py` "
             f"(same --source) when you want them.")
 
 
 def running_pipeline_mismatch(ctx: Ctx) -> dict:
     """The RUNNING script vs the pipeline frozen into this root.
 
-    `setup` freezes one `paper_pipeline.py` into the root so every later
-    command is reproducible. A plain `python /another/root/paper_pipeline.py
+    `setup` freezes one `paper_refine_pipeline.py` into the root so every later
+    command is reproducible. A plain `python /another/root/paper_refine_pipeline.py
     run --root THIS_ROOT` bypassed that contract: the 2026-10-17 `cnb-to35` and
     `neohet-to17` roots were created from this tree's 6671581 snapshot but
     driven by the older `cnb-to34`/`neohet-to16` copies. Their decision records
@@ -968,11 +968,12 @@ def refuse_foreign_pipeline(ctx: Ctx, command: str) -> None:
         running_modules = module_manifest(driver_dir)
         differing = _strict_diffs(
             name for name, digest in st["recorded_modules"].items()
-            if name != "paper_pipeline.py" and running_modules.get(name) != digest
+            if name not in (DRIVER_BASENAME, LEGACY_DRIVER_BASENAME) \
+                    and running_modules.get(name) != digest
         )
         if differing:
             die(f"{command} is running a different module bundle ({', '.join(differing)}). "
-                f"Run the frozen driver at {ctx.root / 'paper_pipeline.py'} or use sync-code.",
+                f"Run the frozen driver at {frozen_driver_path(ctx.root)} or use sync-code.",
                 code=2)
     mm = running_pipeline_mismatch(ctx)
     if mm["frozen_differs"] and not mm["mismatch"]:
@@ -981,7 +982,7 @@ def refuse_foreign_pipeline(ctx: Ctx, command: str) -> None:
         # running script is a DIFFERENT copy too, the message below is the more
         # actionable one (the operator is not driving the frozen copy at all).
         die(
-            f"{command} would run a FROZEN paper_pipeline.py that was EDITED after setup:\n"
+            f"{command} would run a FROZEN paper_refine_pipeline.py that was EDITED after setup:\n"
             f"    frozen copy : {mm.get('frozen')} (sha256 {str(mm.get('frozen_sha256'))[:16]}...)\n"
             f"    recorded at : setup (sha256 {str(mm.get('recorded'))[:16]}...)\n"
             f"Running this copy makes the root's records describe code its own setup never "
@@ -992,14 +993,14 @@ def refuse_foreign_pipeline(ctx: Ctx, command: str) -> None:
         return
     if mm["unverifiable"]:
         die(
-            f"{command} cannot verify which paper_pipeline.py this root would run: "
+            f"{command} cannot verify which paper_refine_pipeline.py this root would run: "
             f"frozen={mm.get('frozen')!r} (sha256 {mm.get('frozen_sha256')}), "
             f"running={mm.get('running')!r} (sha256 {mm.get('running_sha256')}).\n"
             f"Refusing to mutate a root whose reproducibility cannot be established. "
             f"Restore/read the root's frozen copy, or deliberately replace it with the "
             f"copy you intend to run, then retry.", code=2)
     die(
-        f"{command} is running a DIFFERENT paper_pipeline.py than the one frozen into this "
+        f"{command} is running a DIFFERENT paper_refine_pipeline.py than the one frozen into this "
         f"root:\n"
         f"    running now : {mm['running']} (sha256 {str(mm['running_sha256'])[:16]}...)\n"
         f"    frozen copy : {mm['frozen']} (sha256 {str(mm['frozen_sha256'])[:16]}...)\n"
@@ -1008,7 +1009,7 @@ def refuse_foreign_pipeline(ctx: Ctx, command: str) -> None:
         f"cnb-to35/neohet-to17 roots were driven by older root copies this way). Run:\n"
         f"    python3 {shlex.quote(str(mm['frozen']))} {command} "
         f"--root {shlex.quote(str(ctx.root))}\n"
-        f"or deliberately replace the frozen `paper_pipeline.py` with the copy you intend to "
+        f"or deliberately replace the frozen `paper_refine_pipeline.py` with the copy you intend to "
         f"run, then retry.", code=2)
 
 
@@ -1358,7 +1359,7 @@ def _iter_tree_files(root: Path, follow_dir_links: bool = False,
         except (OSError, RuntimeError):
             return False
         return (target.is_dir() and target.name == p.name
-                and target.parent.name == PRISTINE_DIR)
+                and target.parent.name in PRISTINE_RESOLVE_DIRNAMES)
 
     def walk(d: Path, ancestors: frozenset, depth: int = 0) -> None:
         # A depth cap turns the hostile nesting case into a RECORDED gap. The
@@ -7920,6 +7921,7 @@ def _lookup_batch(ctx: Ctx, targets: list, label: str) -> list:
         online = False
     cache = _lookup_cache(ctx) if online else {}
     cache_dirty = False
+    uncached = 0
     for t in targets:
         row = dict(t)
         if not online:
@@ -7944,6 +7946,8 @@ def _lookup_batch(ctx: Ctx, targets: list, label: str) -> list:
                         "cached": True})
             out.append(row)
             continue
+        uncached += 1
+        lookup_progress(label, uncached, t)
         try:
             res = mod.lookup_kind(t.get("kind"), t.get("query"), timeout=LOOKUP_TIMEOUT)
         except Exception as e:                                        # noqa: BLE001
@@ -8315,29 +8319,6 @@ def seed_format_policy_file(ctx: Ctx, sb: Path) -> Path:
     return p
 
 
-def m30_seed_pin_path(sb: Path) -> Path:
-    """The orchestrator-owned pin of a stage sandbox's M30 row identities.
-
-    `seed_evidence_pack` writes the M30 hierarchy rows into the sandbox's own
-    `work/CODE_SCANS.json`, which the session is also asked to dispose in
-    place. That makes it agent-writable, so it cannot also be the reference the
-    row-identity gate trusts (F39). The pin lives BESIDE the sandbox (in the
-    root's runs directory), not inside the agent's tree; `m30_hierarchy_problems`
-    reads it first and treats a missing pin in a real session sandbox (one with
-    PROMPT.md) as "the identity check cannot run", never as a fallback to the
-    live file.
-    """
-    sb = Path(sb)
-    return sb.parent / f"{sb.name}.m30_seed.json"
-
-
-def pin_m30_seed(sb: Path, ev: dict) -> Path:
-    """Write the M30 row-identity pin beside `sb` (outside the agent's tree)."""
-    path = m30_seed_pin_path(sb)
-    write_json_atomic(path, {"hierarchy": (ev or {}).get("hierarchy") or {}})
-    return path
-
-
 def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict:
     """Write the code-side evidence pack into one session sandbox.
 
@@ -8358,7 +8339,12 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
     else:
         work, art = sb / "work", None
     safe_mkdir(work)                 # refuse a planted symlink, never follow it (F002)
+    cache_state = evidence_cache_begin(ctx, sb, work, art, corpus_dir, where)
+    if isinstance(cache_state, dict):
+        return cache_state
+    cache_dir, cache_digest = cache_state if cache_state else (None, None)
     ev = code_side_evidence(ctx, corpus_dir, f"{sb.name}:{where}")
+    evidence_seed_phase(sb, "2/4", "format/policy")
     write_json_atomic(work / "FORMAT_SCAN.json", ev.get("format") or {})
     seed_format_policy_file(ctx, sb)
     # Provenance / identifier / concept packs: the numbers ledger (with the
@@ -8367,6 +8353,7 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
     # the judge gets nothing (blinding) -- it re-derives its own rows.
     prov = {}
     if where in ("review", "audit", "stage"):
+        evidence_seed_phase(sb, "3/4", "provenance pack")
         try:
             prov = seed_provenance_pack(
                 ctx, sb, [(corpus_dir, "", CORPUS_EXCLUDE_TOP)], ev, work,
@@ -8383,6 +8370,7 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
         except Exception as e:                                        # noqa: BLE001
             prov = {}
             ev["provenance"] = {"error": f"{type(e).__name__}: {e}"}
+        evidence_seed_phase(sb, "4/4", "template conformance / pack")
         # Official-template conformance: a code-side measurement of the row the
         # venue's OWN template demands (mandatory sections, class file,
         # statement blocks). Evidence only, never a gate; the review disposes it
@@ -8912,6 +8900,7 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
         write_text_atomic(
             sb / (GUIDED_REVIEW_DIR if where == "review" else "judge_review")
             / "EVIDENCE_PACK.md", _pack)
+    evidence_cache_finish(ctx, cache_dir, sb, work, art, where, cache_digest)
     return ev
 
 

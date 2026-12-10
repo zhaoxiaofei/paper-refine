@@ -26,7 +26,7 @@ def load(name, path):
     return mod
 
 
-pp = load("pp_fix_20261127", WS / "paper_pipeline.py")
+pp = load("pp_fix_20261127", WS / "paper_refine_pipeline.py")
 fmt = load("fmt_fix_20261127", WS / "paper_docx_format.py")
 
 

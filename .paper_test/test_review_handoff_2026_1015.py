@@ -50,7 +50,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("paper_handoff_pipeline", WS / "paper_pipeline.py")
+pp = _load("paper_handoff_pipeline", WS / "paper_refine_pipeline.py")
 fmt = _load("paper_handoff_format", WS / "paper_docx_format.py")
 
 FAILS: list = []
@@ -675,19 +675,19 @@ def test_setup_snapshot_guard():
             shutil.copy2(WS / _name, old_root / _name)
     write(old_root / "state.json", json.dumps({
         "version": pp.STATE_VERSION, "runs": {}, "rounds": {}, "log": [], "pinned": [],
-        "pipeline": {"path": str(WS / "paper_pipeline.py"), "sha256": "0" * 64,
+        "pipeline": {"path": str(WS / "paper_refine_pipeline.py"), "sha256": "0" * 64,
                      "version": pp.VERSION}}))
     src = tmp / "src"
     write(src / "neo-1-coverLetter-abc1234.md", "# Cover letter\n\nDear Editors,\n")
     new_root = tmp / "new-root"
-    cmd = [sys.executable, str(old_root / "paper_pipeline.py"), "setup",
+    cmd = [sys.executable, str(old_root / "paper_refine_pipeline.py"), "setup",
            "--root", str(new_root), "--source", str(src)]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     blob = (proc.stdout or "") + (proc.stderr or "")
     check("setup refuses to freeze the snapshot", proc.returncode == 2, f"rc={proc.returncode}")
     check("the refusal names the snapshot root, the origin and the override flag",
           "PIPELINE SNAPSHOT" in blob and str(old_root) in blob
-          and str(WS / "paper_pipeline.py") in blob and "--pipeline-snapshot-ok" in blob,
+          and str(WS / "paper_refine_pipeline.py") in blob and "--pipeline-snapshot-ok" in blob,
           blob[:300])
     check("nothing was created for the refused root", not new_root.exists())
     proc2 = subprocess.run(cmd + ["--pipeline-snapshot-ok"], capture_output=True, text=True,
@@ -705,7 +705,7 @@ def test_setup_snapshot_guard():
         state = json.loads((new_root / "state.json").read_text(encoding="utf-8"))
         check("the exception is recorded with its origin",
               state["pipeline"].get("snapshot_of") == str(old_root)
-              and state["pipeline"].get("snapshot_origin") == str(WS / "paper_pipeline.py"),
+              and state["pipeline"].get("snapshot_origin") == str(WS / "paper_refine_pipeline.py"),
               json.dumps(state.get("pipeline")))
 
 

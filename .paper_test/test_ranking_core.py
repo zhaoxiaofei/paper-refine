@@ -45,7 +45,7 @@ def check(name, cond, detail=""):
         FAILS.append(name)
 
 
-spec = importlib.util.spec_from_file_location("paperp_rank", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("paperp_rank", WS / "paper_refine_pipeline.py")
 np = importlib.util.module_from_spec(spec)
 sys.modules["paperp_rank"] = np
 spec.loader.exec_module(np)

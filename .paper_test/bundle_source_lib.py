@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read a split source bundle as ONE logical source text / AST.
 
-`paper_pipeline.py` and `paper_docx_format.py` are thin loaders: their code lives
+`paper_refine_pipeline.py` and `paper_docx_format.py` are thin loaders: their code lives
 in `<name>_parts/pNN_*.py` and is executed, in order, in the loader's globals.
 Tests that inspect the source (string contract checks, AST walkers) must see the
 whole bundle, not just the loader. This module is the one place that knows the
@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 
-MODULE_FILES = ("paper_pipeline.py", "paper_docx_format.py",
+MODULE_FILES = ("paper_refine_pipeline.py", "paper_docx_format.py",
                 "paper_redlines_adapter.py", "paper_qwen_agent.py",
                 "paper_dots_agent.py", "paper_model_agent.py", "paper_dsh_runtime.py",
                 # The adapters import this parent-tracked module (F024/F025,
@@ -29,7 +29,12 @@ ASSET_DIRS = ("paper_pipeline_parts", "paper_docx_format_parts", "agent-common",
 def bundle_files(path) -> list:
     """The loader followed by its ordered parts (the loader alone when unsplit)."""
     path = Path(path)
-    parts_dir = path.with_name(path.stem + "_parts")
+    # The driver's implementation directory keeps its historical name (only
+    # the DRIVER was renamed); do not derive it from the new stem.
+    parts_name = ("paper_pipeline_parts"
+                  if path.name in ("paper_refine_pipeline.py", "paper_pipeline" + ".py")
+                  else path.stem + "_parts")
+    parts_dir = path.with_name(parts_name)
     files = [path]
     if parts_dir.is_dir():
         files.extend(sorted(parts_dir.glob("p[0-9][0-9]_*.py")))

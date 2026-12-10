@@ -23,7 +23,7 @@ from pathlib import Path
 
 WS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(WS))
-import paper_pipeline as pp                                        # noqa: E402
+import paper_refine_pipeline as pp                                        # noqa: E402
 import paper_docx_format as f                                      # noqa: E402
 
 FAILS = []
@@ -310,7 +310,7 @@ def test_r04_judges_restore() -> None:
     (src / "manuscript.txt").write_text("Body text follows here.\n", encoding="utf-8")
 
     def cli(*argv):
-        return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"),
+        return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"),
                                *map(str, argv)], capture_output=True, text=True,
                               timeout=300)
 

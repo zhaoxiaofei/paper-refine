@@ -51,7 +51,7 @@ dfl = importlib.util.module_from_spec(_lib_spec)
 sys.modules["wave2_docx_lib"] = dfl
 _lib_spec.loader.exec_module(dfl)
 fmt = dfl.fmt
-pp = load("wave2_pp", WS / "paper_pipeline.py")
+pp = load("wave2_pp", WS / "paper_refine_pipeline.py")
 
 
 # ---------------------------------------------------------------- F-082

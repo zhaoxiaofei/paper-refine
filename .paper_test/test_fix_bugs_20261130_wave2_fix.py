@@ -21,7 +21,7 @@ import zipfile
 from pathlib import Path
 
 WS = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("fixbugs1130w2", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("fixbugs1130w2", str(WS / "paper_refine_pipeline.py"))
 pp = importlib.util.module_from_spec(spec)
 sys.modules["fixbugs1130w2"] = pp
 spec.loader.exec_module(pp)
@@ -183,7 +183,7 @@ def test_both_review_sources_off_provenance() -> None:
     (src / "manuscript-o.md").write_text("# Title\n\nBody.\n", encoding="utf-8")
     root = tmp / "root"
     proc = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src),
          "--root", str(root), "--rounds", "1", "--judges", "1", "--integrators", "0",
          "--rewrites", "1", "--no-guided-review", "--no-cold-start-review"],
         capture_output=True, text=True, timeout=180)
@@ -517,13 +517,13 @@ def test_credential_refusal_not_retried() -> None:
     fail.chmod(0o755)
     root = base / "root"
     setup = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src),
          "--root", str(root), "--rounds", "1", "--judges", "1", "--integrators", "0",
          "--rewrites", "1", "--no-guided-review", "--no-cold-start-review"],
         capture_output=True, text=True, timeout=180)
     cmd = json.dumps(["/bin/sh", str(fail)])
     run = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "run", "--root", str(root),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "run", "--root", str(root),
          "--only", "1:rewrite", "--agent-cmd", cmd, "--retries", "2",
          "--retry-backoff", "0", "--timeout", "30"],
         capture_output=True, text=True, timeout=180)

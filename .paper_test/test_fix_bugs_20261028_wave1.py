@@ -34,7 +34,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs1028_pp", "paper_pipeline.py")
+pp = load("fixbugs1028_pp", "paper_refine_pipeline.py")
 pf = load("fixbugs1028_pf", "paper_docx_format.py")
 cw = load("fixbugs1028_cw", "paper-skills/paper-review/scripts/count_words.py")
 cv = load("fixbugs1028_cv", "paper-skills/paper-review/scripts/convert_corpus.py")
@@ -79,7 +79,7 @@ def test_f01_f36_f43() -> None:
     check("F01 README's suite count matches the tree",
           bool(m) and int(m.group(1)) == suites, f"README={m and m.group(1)} tree={suites}")
 
-    helped = run_py(WS / "paper_pipeline.py", "--help").stdout
+    helped = run_py(WS / "paper_refine_pipeline.py", "--help").stdout
     check("F36 --help advertises the run/judge pair and manual mode",
           "[--agent-harness dsh|gpt-codex|claude-code]" in helped
           and "[--manual]" in helped and "[--judge-manual]" in helped)

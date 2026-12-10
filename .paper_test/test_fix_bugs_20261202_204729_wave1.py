@@ -22,7 +22,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_fix1202", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_fix1202", str(WS / "paper_refine_pipeline.py"))
 pp = importlib.util.module_from_spec(spec)
 sys.modules["paper_fix1202"] = pp
 spec.loader.exec_module(pp)

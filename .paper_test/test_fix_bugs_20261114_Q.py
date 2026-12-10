@@ -34,7 +34,7 @@ from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 WS = HERE.parent
-spec = importlib.util.spec_from_file_location("paper_fix_q", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_fix_q", str(WS / "paper_refine_pipeline.py"))
 P = importlib.util.module_from_spec(spec)
 sys.modules["paper_fix_q"] = P
 spec.loader.exec_module(P)

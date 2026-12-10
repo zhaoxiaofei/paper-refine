@@ -51,7 +51,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("paper_audit_1017_pipeline", WS / "paper_pipeline.py")
+pp = _load("paper_audit_1017_pipeline", WS / "paper_refine_pipeline.py")
 fmt = _load("paper_audit_1017_format", WS / "paper_docx_format.py")
 
 
@@ -391,10 +391,10 @@ def test_author_to_complete_policy():
               '[(out, "", CORPUS_EXCLUDE_TOP)]') >= 2)
     # A running copy that differs from the frozen copy is detectable.
     stale = scratch("atc_stale_")
-    (stale / "paper_pipeline.py").write_text("# stale\n")
+    (stale / "paper_refine_pipeline.py").write_text("# stale\n")
     (stale / "state.json").write_text(json.dumps(
         {"version": 3, "runs": {}, "rounds": {}, "pinned": [],
-         "pipeline": {"path": str(WS / "paper_pipeline.py"), "sha256": "deadbeef",
+         "pipeline": {"path": str(WS / "paper_refine_pipeline.py"), "sha256": "deadbeef",
                       "version": "3.8.0"}}))
     check("a foreign running pipeline is detected before a state-changing command",
           pp.running_pipeline_mismatch(
@@ -409,7 +409,7 @@ def test_author_to_complete_policy():
     copy_bundle(WS, matching)
     (matching / "state.json").write_text(json.dumps(
         {"version": 3, "runs": {}, "rounds": {}, "pinned": [],
-         "pipeline": {"path": str(WS / "paper_pipeline.py"), "sha256": "deadbeef",
+         "pipeline": {"path": str(WS / "paper_refine_pipeline.py"), "sha256": "deadbeef",
                       "version": "3.8.0"}}))
     check("the root's own frozen copy is allowed to drive it",
           pp.running_pipeline_mismatch(pp.Ctx(matching))["mismatch"] is False)
@@ -465,7 +465,7 @@ def test_author_to_complete_cli():
 
     def setup_with(flag=None):
         root = scratch("atc_root_") / "root"
-        cmd = [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--root", str(root),
+        cmd = [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--root", str(root),
                "--source", str(src), "--rounds", "1"]
         if flag:
             cmd.extend(flag.split())
@@ -495,29 +495,29 @@ def test_author_to_complete_cli():
           r_o.returncode == 0 and cfg_o.get("author_to_complete") == "off",
           r_o.stderr[-300:])
     for mode in ("document", "off", "readme"):
-        r2 = run([sys.executable, str(WS / "paper_pipeline.py"), "set-author-to-complete",
+        r2 = run([sys.executable, str(WS / "paper_refine_pipeline.py"), "set-author-to-complete",
                   "--root", str(root_o), mode], capture_output=True, text=True, timeout=120)
         cfg = json.loads((root_o / "pipeline_config.json").read_text())
         check(f"set-author-to-complete {mode} flips the policy",
               r2.returncode == 0 and cfg.get("author_to_complete") == mode,
               r2.stderr[-200:])
-    r3 = run([sys.executable, str(WS / "paper_pipeline.py"), "set-author-to-complete",
+    r3 = run([sys.executable, str(WS / "paper_refine_pipeline.py"), "set-author-to-complete",
               "--root", str(root_o), "on"], capture_output=True, text=True, timeout=120)
     check("the removed legacy `set-author-to-complete on` is rejected",
           r3.returncode != 0 and "invalid choice" in (r3.stderr or "").lower(),
           r3.stderr[-200:])
-    r4 = run([sys.executable, str(WS / "paper_pipeline.py"), "set-author-to-complete",
+    r4 = run([sys.executable, str(WS / "paper_refine_pipeline.py"), "set-author-to-complete",
               "--root", str(root_o), "bogus"], capture_output=True, text=True, timeout=120)
     check("an invalid author-to-complete mode is rejected",
           r4.returncode != 0 and "invalid choice" in (r4.stderr or "").lower(),
           r4.stderr[-200:])
     before = (root_d / "state.json").read_bytes()
-    (root_d / "paper_pipeline.py").write_text("# a foreign driver\n", encoding="utf-8")
-    r5 = run([sys.executable, str(WS / "paper_pipeline.py"), "run",
+    (root_d / "paper_refine_pipeline.py").write_text("# a foreign driver\n", encoding="utf-8")
+    r5 = run([sys.executable, str(WS / "paper_refine_pipeline.py"), "run",
               "--root", str(root_d)], capture_output=True, text=True, timeout=120)
     after = (root_d / "state.json").read_bytes()
     check("a foreign CLI driver is refused before state changes",
-          r5.returncode == 2 and "DIFFERENT paper_pipeline.py" in (r5.stderr or "")
+          r5.returncode == 2 and "DIFFERENT paper_refine_pipeline.py" in (r5.stderr or "")
           and before == after, r5.stderr[-500:])
 
 

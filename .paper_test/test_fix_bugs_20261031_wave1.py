@@ -32,7 +32,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs20261031_pp", "paper_pipeline.py")
+pp = load("fixbugs20261031_pp", "paper_refine_pipeline.py")
 pf = load("fixbugs20261031_pf", "paper_docx_format.py")
 
 
@@ -657,7 +657,7 @@ def test_r02_conflicts_negative_timeout() -> None:
     root = scratch("r02_") / "root"
     root.mkdir()
     (root / "pipeline_config.json").write_text("{}", encoding="utf-8")
-    base = [sys.executable, str(WS / "paper_pipeline.py"), "conflicts",
+    base = [sys.executable, str(WS / "paper_refine_pipeline.py"), "conflicts",
             "--root", str(root)]
     neg = subprocess.run(base + ["--timeout", "-1"], capture_output=True, text=True)
     check("R02 `conflicts --timeout -1` exits non-zero",

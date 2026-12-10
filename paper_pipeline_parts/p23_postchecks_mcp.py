@@ -236,7 +236,7 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
     try:
         send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
               "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-                         "clientInfo": {"name": "paper_pipeline", "version": VERSION}}})
+                         "clientInfo": {"name": "paper_refine_pipeline", "version": VERSION}}})
         init = wait_for(1, time.monotonic() + min(float(timeout), 60.0))
         if init is None:
             return failure("the MCP server did not answer initialize()")

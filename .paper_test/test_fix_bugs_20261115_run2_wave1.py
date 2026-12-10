@@ -30,7 +30,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fb1115run2_pp", "paper_pipeline.py")
+pp = load("fb1115run2_pp", "paper_refine_pipeline.py")
 fmt = load("fb1115run2_fmt", "paper_docx_format.py")
 extract_numbers = load("fb1115run2_nums",
                        "paper-skills/paper-review/scripts/extract_numbers.py")

@@ -49,7 +49,7 @@ def scratch(prefix: str) -> Path:
 
 
 def load_pipeline():
-    spec = importlib.util.spec_from_file_location("pp_soft", str(WS / "paper_pipeline.py"))
+    spec = importlib.util.spec_from_file_location("pp_soft", str(WS / "paper_refine_pipeline.py"))
     mod = importlib.util.module_from_spec(spec)
     sys.modules["pp_soft"] = mod
     spec.loader.exec_module(mod)
@@ -235,7 +235,7 @@ def test_setup_cli() -> None:
 
     def run(args):
         return subprocess.run(
-            [sys.executable, str(WS / "paper_pipeline.py"), *args],
+            [sys.executable, str(WS / "paper_refine_pipeline.py"), *args],
             capture_output=True, text=True, timeout=600,
         )
 

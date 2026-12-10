@@ -52,7 +52,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("paper_pi_pipeline", WS / "paper_pipeline.py")
+pp = _load("paper_pi_pipeline", WS / "paper_refine_pipeline.py")
 fmt = _load("paper_pi_format", WS / "paper_docx_format.py")
 
 FAILS = []
@@ -356,7 +356,7 @@ def test_a1_base_with_bookkeeping_byproduct():
     (src / "REPLACEMENT_LEDGER-c27c42e.md").write_text(
         "# re-authoring ledger\n", encoding="utf-8")
     root = tmp / "root"
-    proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"),
+    proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"),
                            "setup", "--source", str(src), "--root", str(root)],
                           capture_output=True, text=True, timeout=600)
     check("setup accepts a source carrying the pipeline's published ledger",
@@ -473,7 +473,7 @@ def test_wiring():
         encoding="utf-8")
     check("the identify-issues prompt appendix carries M31-M35", "## M31 —" in identify
           and "## New code-side rule ids" in identify)
-    src = source_text(WS / "paper_pipeline.py", encoding="utf-8")
+    src = source_text(WS / "paper_refine_pipeline.py", encoding="utf-8")
     check("the EVIDENCE_INTEGRITY block is substituted into every stage prompt",
           src.count("@@EVIDENCE_INTEGRITY@@") == 6
           and src.count("apply_evidence_integrity(text, ") == 5)

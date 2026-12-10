@@ -36,7 +36,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fb201142_pp", "paper_pipeline.py")
+pp = load("fb201142_pp", "paper_refine_pipeline.py")
 pf = load("fb201142_pf", "paper_docx_format.py")
 cw = load("fb201142_cw", "paper-skills/paper-review/scripts/count_words.py")
 ad = load("fb201142_ad", "paper_redlines_adapter.py")

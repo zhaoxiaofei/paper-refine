@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-PIPELINE = REPO / "paper_pipeline.py"
+PIPELINE = REPO / "paper_refine_pipeline.py"
 sys.path.insert(0, str(REPO / "agent-common"))
 
 from agent_common import recovery as shared  # noqa: E402
@@ -155,7 +155,7 @@ def test_rootless_threshold_placement(_tmp, _env):
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("pipeline_threshold_parser",
-                                                  REPO / "paper_pipeline.py")
+                                                  REPO / "paper_refine_pipeline.py")
     pipeline = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = pipeline
     spec.loader.exec_module(pipeline)

@@ -44,7 +44,7 @@ def scratch(prefix: str) -> Path:
 
 
 def load_pipeline():
-    spec = importlib.util.spec_from_file_location("pp_revplan", str(WS / "paper_pipeline.py"))
+    spec = importlib.util.spec_from_file_location("pp_revplan", str(WS / "paper_refine_pipeline.py"))
     mod = importlib.util.module_from_spec(spec)
     sys.modules["pp_revplan"] = mod
     spec.loader.exec_module(mod)

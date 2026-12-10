@@ -31,7 +31,7 @@ import tempfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_syml", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_syml", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_syml"] = nb
 spec.loader.exec_module(nb)
@@ -62,7 +62,7 @@ def make_source(tmp: Path) -> Path:
 def setup_root(tmp: Path) -> tuple:
     src = make_source(tmp)
     root = tmp / "root"
-    r = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    r = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                         "--source", str(src), "--root", str(root),
                         "--rounds", "1", "--judges", "1",
                         "--rewrites", "1", "--revises", "0", "--integrators", "0"],
@@ -224,7 +224,7 @@ def test_prune_keeps_the_store(tmp: Path, root: Path, ctx):
 def test_end_to_end_rewrite(tmp: Path, root: Path, ctx):
     print()
     print("== a real stage run works with the linked input ==")
-    r = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "run",
+    r = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "run",
                         "--root", str(root), "--only", "r1_w1", "--jobs", "1",
                         "--agent-cmd", json.dumps([sys.executable, str(STUB)]),
                         "--retries", "0"],

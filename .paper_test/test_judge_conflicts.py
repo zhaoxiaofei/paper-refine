@@ -22,7 +22,7 @@ from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 spec = importlib.util.spec_from_file_location("paper_conflicts",
-                                              str(WS / "paper_pipeline.py"))
+                                              str(WS / "paper_refine_pipeline.py"))
 pc = importlib.util.module_from_spec(spec)
 sys.modules["paper_conflicts"] = pc
 spec.loader.exec_module(pc)

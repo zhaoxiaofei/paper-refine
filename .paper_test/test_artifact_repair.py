@@ -48,7 +48,7 @@ from pathlib import Path
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 HERE = Path(__file__).resolve().parent
 STUB_REPAIR = HERE / "stub_repair_agent.py"
-spec = importlib.util.spec_from_file_location("paper_rep", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_rep", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_rep"] = nb
 spec.loader.exec_module(nb)
@@ -117,7 +117,7 @@ def setup_root(tmp: Path, policy: str = None, *, rounds: int = 1, judges: str = 
     write(source / "manuscript-b.md", "title\n")
     write(source / "raw-data" / "data.tsv", "a\tb\n")
     root = tmp / "root"
-    cmd = [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(source),
+    cmd = [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(source),
            "--root", str(root), "--rounds", str(rounds), "--judges", str(judges),
            "--rewrites", str(rewrites), "--revises", str(revises)]
     if audit is not None:
@@ -482,7 +482,7 @@ def run_review(tmp: Path, policy: str, env_extra: dict = None):
     env = dict(os.environ)
     env["PAPER_REPAIR_STUB_BAD"] = "r1_guided_review"
     env.update(env_extra or {})
-    proc = subprocess.run([sys.executable, str(root / "paper_pipeline.py"), "run",
+    proc = subprocess.run([sys.executable, str(root / "paper_refine_pipeline.py"), "run",
                            "--root", str(root), "--only", "review", "--retries", "0",
                            "--retry-backoff", "0", "--agent-cmd",
                            json.dumps([sys.executable, str(STUB_REPAIR)])],
@@ -570,7 +570,7 @@ def run_stages(tmp: Path, policy: str, *, stages: str, bad: str = None, rewrites
     if bad:
         env["PAPER_REPAIR_STUB_BAD"] = bad
     env.update(env_extra or {})
-    proc = subprocess.run([sys.executable, str(root / "paper_pipeline.py"), "run",
+    proc = subprocess.run([sys.executable, str(root / "paper_refine_pipeline.py"), "run",
                            "--root", str(root), "--only", stages, "--retries", retries,
                            "--retry-backoff", "0",
                            "--agent-cmd", json.dumps([sys.executable, str(STUB_REPAIR)]),
@@ -753,7 +753,7 @@ print()
 print("== G. a resume adopts a finished sandbox and repairs its bookkeeping ==")
 root_g = setup_root(scratch("paper_rep_g_"), "fix", revises="1")
 env_g = dict(os.environ, PAPER_REPAIR_STUB_BAD="r1_guided_review", PAPER_REPAIR_STUB_NOFIX="1")
-subprocess.run([sys.executable, str(root_g / "paper_pipeline.py"), "run", "--root", str(root_g),
+subprocess.run([sys.executable, str(root_g / "paper_refine_pipeline.py"), "run", "--root", str(root_g),
                 "--only", "review,audit", "--retries", "0", "--retry-backoff", "0",
                 "--agent-cmd", json.dumps([sys.executable, str(STUB_REPAIR)])],
                capture_output=True, text=True, env=env_g, timeout=900)
@@ -766,7 +766,7 @@ check("G1 the first invocation fails (its repair did nothing) and keeps the sand
 (root_g / "runs" / "r1_guided_review_try1_failed").rename(root_g / "runs" / "r1_guided_review")
 state_g["runs"]["r1_guided_review"]["status"] = "pending"
 (root_g / "state.json").write_text(json.dumps(state_g), encoding="utf-8")
-proc_g = subprocess.run([sys.executable, str(root_g / "paper_pipeline.py"), "run", "--root",
+proc_g = subprocess.run([sys.executable, str(root_g / "paper_refine_pipeline.py"), "run", "--root",
                          str(root_g), "--only", "review,audit", "--retries", "0",
                          "--retry-backoff", "0", "--agent-cmd",
                          json.dumps([sys.executable, str(STUB_REPAIR)])],

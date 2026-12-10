@@ -50,7 +50,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-NB = _load("paper_pipeline", WS / "paper_pipeline.py")
+NB = _load("paper_refine_pipeline", WS / "paper_refine_pipeline.py")
 FMT = _load("paper_docx_format", WS / "paper_docx_format.py")
 
 FAILS = []

@@ -33,7 +33,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs30_pp", "paper_pipeline.py")
+pp = load("fixbugs30_pp", "paper_refine_pipeline.py")
 fmt = load("fixbugs30_fmt", "paper_docx_format.py")
 ec = load("fixbugs30_ec", "paper-skills/paper-review/scripts/extract_citations.py")
 stub = load("fixbugs30_stub", ".paper_test/stub_agent.py")
@@ -496,14 +496,14 @@ def test_f13_setup_missing_modules() -> None:
     d = scratch("fixbugs30_f13_")
     co = d / "checkout"
     co.mkdir()
-    shutil.copy2(WS / "paper_pipeline.py", co / "paper_pipeline.py")
+    shutil.copy2(WS / "paper_refine_pipeline.py", co / "paper_refine_pipeline.py")
     for name in ("paper_pipeline_parts", "paper_docx_format_parts"):
         shutil.copytree(WS / name, co / name,
                         ignore=shutil.ignore_patterns("__pycache__"))
     src = d / "source"
     src.mkdir()
     write(src / "manuscript.md", "# Title\n\nSome text.\n")
-    r = subprocess.run([sys.executable, str(co / "paper_pipeline.py"), "setup",
+    r = subprocess.run([sys.executable, str(co / "paper_refine_pipeline.py"), "setup",
                         "--source", str(src), "--root", str(d / "root")],
                        capture_output=True, text=True, timeout=600)
     out = r.stdout + r.stderr

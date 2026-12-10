@@ -32,7 +32,7 @@ current workspace code.** The roots were set up on 2026-10-18 at ~17:02 UTC
 
 | file | root copy sha256 | workspace sha256 | new rules in root? |
 |---|---|---|---|
-| `paper_pipeline.py` | `06047562…` | `5ed1ec3f…` | no |
+| `paper_refine_pipeline.py` | `06047562…` | `5ed1ec3f…` | no |
 | `paper_docx_format.py` | `48171b65…` | `ee76ee34…` | no |
 
 The workspace copy contains `FMT-AV3` (availability claims), `FMT-IM5`
@@ -461,10 +461,10 @@ precision defect (Part 3), not a submission defect.
 ## 3.1 The root executes a frozen snapshot, and nothing hard-stops origin drift
 
 The roots' `state.json` records
-`pipeline: {path: /home/zhaoxiaofei/paper-refine/paper_pipeline.py, sha256:
-06047562…, version: 3.8.0}`. The root's `paper_pipeline.py` hashes to exactly
+`pipeline: {path: /home/zhaoxiaofei/paper-refine/paper_refine_pipeline.py, sha256:
+06047562…, version: 3.8.0}`. The root's `paper_refine_pipeline.py` hashes to exactly
 that value, so the root is internally consistent — but the workspace's
-`paper_pipeline.py` now hashes to `5ed1ec3f…` and the workspace's
+`paper_refine_pipeline.py` now hashes to `5ed1ec3f…` and the workspace's
 `paper_docx_format.py` to `ee76ee34…`, while the root's formatter is
 `48171b65…`. The workspace HEAD commit is the one that added
 `FMT-AV3/IM5/TB5/T6h`; the root copies have none of them. Both copies report
@@ -476,7 +476,7 @@ digest can.
 refuse; the operator sees the note and the run proceeds on the old code. The
 `refuse_foreign_pipeline()` guard compares the *running* script with the
 *frozen* one, not the frozen one with the *maintained* one, so it does not
-fire here. The root also records only `paper_pipeline.py`, not the formatter
+fire here. The root also records only `paper_refine_pipeline.py`, not the formatter
 or the redlines adapter, so a root can run a new driver with an old formatter
 without any mismatch.
 
@@ -549,18 +549,18 @@ Concrete code locations:
 * `paper_docx_format.py:13466` `reference_bold_rows()` — correctly flags
   ref 15, but sets `fix: style-field, protected: True`; no downstream
   `flatten/normalize` path exists in the final-publication flow.
-* `paper_pipeline.py:14369` `scan_format_in_sources()` — iterates DOCX and
+* `paper_refine_pipeline.py:14369` `scan_format_in_sources()` — iterates DOCX and
   text sources; no PDF path. The CNB supplement is a PDF.
-* `paper_pipeline.py:43043` `decide_certification()` — `readiness` is a
+* `paper_refine_pipeline.py:43043` `decide_certification()` — `readiness` is a
   separate dict; `readiness_gate_problems()` only fires with
   `--require-ready`. The default `decide` publishes a `CERTIFIED` clean copy
   with 81/12 readiness findings.
-* `paper_pipeline.py:48164` `OPEN_ITEM_STATUSES` — manual-required items are
+* `paper_refine_pipeline.py:48164` `OPEN_ITEM_STATUSES` — manual-required items are
   reported but never gate.
-* `paper_pipeline.py:12229`/`12390` — `root_pipeline_staleness()` is a note;
+* `paper_refine_pipeline.py:12229`/`12390` — `root_pipeline_staleness()` is a note;
   `refuse_foreign_pipeline()` compares running vs frozen, not frozen vs
   maintained.
-* `paper_pipeline.py:43495` `declared_submission_set()` — the current parser
+* `paper_refine_pipeline.py:43495` `declared_submission_set()` — the current parser
   **does** parse both README globs (I tested it: `declared=True`, 10 files for
   neohet, 4 for CNB). The round-2 runs used the old root copy, which did not;
   the final readme's "README rule was IGNORED" is an artifact of the stale
@@ -591,15 +591,15 @@ that can be run on the two round-2 winners (or on fixtures derived from them).
 
 **P0-1. Record and enforce a three-module code manifest.**
 
-* `paper_pipeline.py:12138` `pipeline_identity()`: add `docx_format_sha256`
+* `paper_refine_pipeline.py:12138` `pipeline_identity()`: add `docx_format_sha256`
   and `redlines_sha256`; write all three into `state["pipeline"]` at `setup`
   and on every `run`.
-* `paper_pipeline.py:12229` `root_pipeline_staleness()`: return
+* `paper_refine_pipeline.py:12229` `root_pipeline_staleness()`: return
   `maintained_differs` for the formatter and adapter too, not only the driver.
-* `paper_pipeline.py:12390` `refuse_foreign_pipeline()`: refuse a
+* `paper_refine_pipeline.py:12390` `refuse_foreign_pipeline()`: refuse a
   state-changing command when `maintained_differs` is true and the operator
   did not pass `--accept-code-drift`; print the exact `sync-code` command.
-* Add `paper_pipeline.py sync-code --root <root>`: copy the three modules from
+* Add `paper_refine_pipeline.py sync-code --root <root>`: copy the three modules from
   the maintained tree, record their sha256, write a `code_sync` record with
   the old/new digests, and refuse to copy if `state.json` says a run is in
   flight. This is the deliberate replacement the current docstring already
@@ -611,15 +611,15 @@ that can be run on the two round-2 winners (or on fixtures derived from them).
 **P0-2. Make readiness part of the verdict, or stop calling the package
 certified.**
 
-* `paper_pipeline.py:43043` `decide_certification()`: add `submission_ready`
+* `paper_refine_pipeline.py:43043` `decide_certification()`: add `submission_ready`
   to the inputs; `certified` is true only when `submission_ready` is true.
-* `paper_pipeline.py:48641` `readiness_gate_problems()`: default
+* `paper_refine_pipeline.py:48641` `readiness_gate_problems()`: default
   `require_ready=True` for `decide`; add `--allow-not-ready` as the explicit
   override.
-* `paper_pipeline.py:48100`: change the readme line to
+* `paper_refine_pipeline.py:48100`: change the readme line to
   `**Panel certification: CERTIFIED — submission readiness: NOT READY**`
   whenever both are true; never print `CERTIFIED` alone in that case.
-* `paper_pipeline.py:47479` `publish_final_clean()`: pass `certified=False`
+* `paper_refine_pipeline.py:47479` `publish_final_clean()`: pass `certified=False`
   when readiness is false; the copy may still be written (current design),
   but its `certified` flag and readme must say so.
 * Acceptance: the current CNB package with 81 readiness findings must produce
@@ -631,7 +631,7 @@ certified.**
 **P1-1. Build a claim ledger over every submitted document.**
 
 New `paper_docx_format.py` function `claim_ledger_rows(paras, doc)` plus a
-`paper_pipeline.py` reconciler:
+`paper_refine_pipeline.py` reconciler:
 
 * extract sentences matching a small set of claim families:
   * availability (`shipped`, `deposited`, `in the repository`, `available
@@ -659,11 +659,11 @@ Add explicit rules for the cases in this round:
 
 **P1-2. Run it over PDFs, not only DOCX.**
 
-* `paper_pipeline.py:14369` `scan_format_in_sources()`: for every submitted
+* `paper_refine_pipeline.py:14369` `scan_format_in_sources()`: for every submitted
   `.pdf`, call the existing `_pdf_text()` (line 45690) and pass the paragraphs
   to `text_style_rows`, `availability_claim_rows`, `claim_strength_rows` and
   the new `claim_ledger_rows`.
-* `paper_pipeline.py:45712` `non_submitted_reference_rows()`: same PDF text
+* `paper_refine_pipeline.py:45712` `non_submitted_reference_rows()`: same PDF text
   path for PKG-2.
 * Acceptance: the CNB supplement's Table S3 caption and the Reporting Summary
   are in the scan; the neohet supplement's two "shipped" sentences produce
@@ -825,7 +825,7 @@ ref 23 loses the space; ref 34 is flagged as an incomplete entry (manual).
 
 **P1-12. Add a Holm-family floor check.**
 
-New `paper_pipeline.py` `stats_table_rows(tex_or_docx_text)`:
+New `paper_refine_pipeline.py` `stats_table_rows(tex_or_docx_text)`:
 
 * parse table rows and the caption's family statement;
 * count the rows in the family (`m`);
@@ -881,7 +881,7 @@ Deterministic patterns (each with the sentence and the paragraph):
 
 **P2-4. Make the revision re-read the paragraph after every edit.**
 
-In `paper_pipeline.py:31179` `postcheck_revise()`:
+In `paper_refine_pipeline.py:31179` `postcheck_revise()`:
 
 * require a `work/REREAD_<finding-id>.md` row for every edit, with the old and
   new paragraph, the adjacent paragraph, and a disposition of the claim
@@ -927,7 +927,7 @@ Q/A pairs into `{question: answer}`:
 
 **P2-8. Accept a paragraph-level locator.**
 
-`paper_pipeline.py:45712` `non_submitted_reference_rows()`:
+`paper_refine_pipeline.py:45712` `non_submitted_reference_rows()`:
 
 * before flagging a bare filename, search the sentence **and the enclosing
   paragraph** for a URL, DOI, repository path, commit id or "available at";
@@ -1019,8 +1019,8 @@ package that was rebuilt from the current code and the manual fixes.
 
 ```bash
 # The two roots' frozen code vs the workspace
-sha256sum /home/zhaoxiaofei/manuscript-postgrad-data/*/paper_pipeline.py \
-          /home/zhaoxiaofei/paper-refine/paper_pipeline.py
+sha256sum /home/zhaoxiaofei/manuscript-postgrad-data/*/paper_refine_pipeline.py \
+          /home/zhaoxiaofei/paper-refine/paper_refine_pipeline.py
 sha256sum /home/zhaoxiaofei/manuscript-postgrad-data/*/paper_docx_format.py \
           /home/zhaoxiaofei/paper-refine/paper_docx_format.py
 grep -c FMT-AV3 /home/zhaoxiaofei/manuscript-postgrad-data/*/paper_docx_format.py

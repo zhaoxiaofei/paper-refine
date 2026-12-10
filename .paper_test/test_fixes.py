@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import xfix as xf  # noqa: E402  (shared fixture shapes)
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paperp", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("paperp", WS / "paper_refine_pipeline.py")
 np = importlib.util.module_from_spec(spec)
 sys.modules["paperp"] = np
 spec.loader.exec_module(np)

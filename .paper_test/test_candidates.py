@@ -23,7 +23,7 @@ import zipfile
 from pathlib import Path
 
 WS = Path(__file__).resolve().parent.parent
-NP_PATH = WS / "paper_pipeline.py"
+NP_PATH = WS / "paper_refine_pipeline.py"
 ADAPTER_PATH = WS / "paper_redlines_adapter.py"
 DOCX2PDF = WS / "docx2pdf.sh"
 
@@ -457,7 +457,7 @@ def test_c2_setup_from_a_foreign_cwd():
     proc = subprocess.run([sys.executable, str(NP_PATH), "setup", "--source", str(src),
                            "--root", str(root), "--rounds", "1", "--judges", "1"],
                           cwd="/tmp", capture_output=True, text=True)
-    copied = root / "paper_pipeline.py"
+    copied = root / "paper_refine_pipeline.py"
     check("C2 setup copies the script it was launched from (not a basename in $PWD)",
           proc.returncode == 0 and copied.is_file()
           and copied.read_bytes() == NP_PATH.read_bytes(),
@@ -475,7 +475,7 @@ def test_c2b_interrupted_setup_can_be_restarted():
     write(src / "manuscript-o.md", "# pristine\n")
     # simulate the interrupted run: the partial copy plus setup's own marker
     write(root / "non-revised" / "junk.md", "half-written copy\n")
-    write(root / "paper_pipeline.py", "# copied\n")
+    write(root / "paper_refine_pipeline.py", "# copied\n")
     # A real interrupted setup leaves the marker AND its random owner record;
     # a bare copied marker no longer authorises rmtree (F48).
     write(root / np.SETUP_OWNER, "0123456789abcdef0123456789abcdef\n")

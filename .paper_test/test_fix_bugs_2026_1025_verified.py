@@ -53,7 +53,7 @@ def cleanup():
 
 
 fmt = load("fixbugs2_fmt", WS / "paper_docx_format.py")
-pp = load("fixbugs2_pp", WS / "paper_pipeline.py")
+pp = load("fixbugs2_pp", WS / "paper_refine_pipeline.py")
 cw = load("fixbugs2_cw", WS / "paper-skills/paper-review/scripts/count_words.py")
 
 

@@ -34,7 +34,7 @@ import tempfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_hash", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_hash", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_hash"] = nb
 spec.loader.exec_module(nb)
@@ -239,7 +239,7 @@ def test_decide_end_to_end():
     stub_judge = Path(__file__).resolve().parent / "stub_judge.py"
 
     def run(argv):
-        return subprocess.run([sys.executable, str(WS / "paper_pipeline.py")] + argv,
+        return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py")] + argv,
                               capture_output=True, text=True, timeout=600)
 
     proc = run(["setup", "--source", str(source), "--root", str(root), "--rounds", "1",
@@ -315,7 +315,7 @@ def test_run_decide():
     stub_judge = Path(__file__).resolve().parent / "stub_judge.py"
 
     def run(argv):
-        return subprocess.run([sys.executable, str(WS / "paper_pipeline.py")] + argv,
+        return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py")] + argv,
                               capture_output=True, text=True, timeout=600)
 
     proc = run(["setup", "--source", str(source), "--root", str(root), "--rounds", "1",

@@ -30,7 +30,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs1027w2_pp", "paper_pipeline.py")
+pp = load("fixbugs1027w2_pp", "paper_refine_pipeline.py")
 dfl = load("fixbugs1027w2_dfl", ".paper_test/docx_format_lib.py")
 pf = dfl.fmt
 
@@ -177,7 +177,7 @@ def _journal_root(tmp: Path):
     (src / "human-review-feedback" / "review.txt").write_text(
         "Reviewer 1:\n1. The sample size is too small for the claims.\n", encoding="utf-8")
     root = tmp / "root"
-    proc = run([WS / "paper_pipeline.py", "setup", "--source", src, "--root", root,
+    proc = run([WS / "paper_refine_pipeline.py", "setup", "--source", src, "--root", root,
                 "--rounds", "1", "--rewrites", "0", "--revises", "1",
                 "--integrators", "0x0", "--judges", "1",
                 "--revision-mode", "transfer", "--journal", "iScience",

@@ -8,7 +8,7 @@ implementation and tests together.
 
 ## Default CLI behavior and explicit overrides
 
-The rules in this guide and its linked policies govern `paper_pipeline.py`
+The rules in this guide and its linked policies govern `paper_refine_pipeline.py`
 with its default command-line options and parameter values. An operator who
 explicitly selects a supported non-default value deliberately overrides the
 corresponding default behavior for that run. For example, `--retries 10`

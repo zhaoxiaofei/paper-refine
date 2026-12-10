@@ -1298,7 +1298,7 @@ TEX_TRACK_REF_RE = re.compile(
 # `\difdel{...}`), and the lowercase control sequences are undefined. The
 # rewired tracking `.tex` therefore carries aliases for them.
 BIB_TRACK_ALIAS_BLOCK = (
-    "% latexdiff aliases (paper_pipeline): BibTeX styles may change.case$ the\n"
+    "% latexdiff aliases (paper_refine_pipeline): BibTeX styles may change.case$ the\n"
     "% tracked bibliography fields, lowercasing \\DIFdel/\\DIFadd.\n"
     "\\providecommand{\\difdelbegin}{\\DIFdelbegin}\n"
     "\\providecommand{\\difdelend}{\\DIFdelend}\n"

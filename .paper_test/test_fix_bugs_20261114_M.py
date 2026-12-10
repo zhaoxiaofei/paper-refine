@@ -33,7 +33,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 WS = HERE.parent
-DRIVER = WS / "paper_pipeline.py"
+DRIVER = WS / "paper_refine_pipeline.py"
 GENERIC_PROFILE = WS / "venue_profiles" / "generic.json"
 FAILED = []
 ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
@@ -62,7 +62,7 @@ def _pin_own_snapshot(root: Path) -> None:
     under test are about the RECORDED manifest, which this does not touch.
     """
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
-    state.setdefault("pipeline", {})["path"] = str(root / "paper_pipeline.py")
+    state.setdefault("pipeline", {})["path"] = str(root / "paper_refine_pipeline.py")
     (root / "state.json").write_text(json.dumps(state), encoding="utf-8")
 
 
@@ -91,7 +91,7 @@ def profile_json(tmp: Path, pid: str) -> Path:
 def asset_digest(root: Path, name: str = "venue_profiles") -> str:
     code = ("import sys\n"
             f"sys.path.insert(0, {str(root)!r})\n"
-            "import paper_pipeline as pp\n"
+            "import paper_refine_pipeline as pp\n"
             "from pathlib import Path\n"
             f"print(pp.asset_dir_digest(Path({str(root)!r}), {name!r}))\n")
     r = _run([sys.executable, "-c", code], cwd=root)
@@ -128,7 +128,7 @@ def test_f140(tmp: Path) -> None:
     got = recorded_modules(root).get("venue_profiles")
     check("F140 the recorded digest describes the root, not the maintained tree",
           got and got == asset_digest(root), f"recorded={str(got)[:16]}")
-    r = _run([root / "paper_pipeline.py", "status", "--root", root])
+    r = _run([root / "paper_refine_pipeline.py", "status", "--root", root])
     out = r.stdout + r.stderr
     check("F140 status does not accuse the fresh root of tampering",
           "does NOT match the module manifest" not in out, out[-400:])
@@ -138,7 +138,7 @@ def test_f141(tmp: Path) -> None:
     print("\n== F141: set-venue --profile updates the recorded bundle digest ==")
     root = setup_root(tmp, "f141_root")
     prof = profile_json(tmp, "installed-venue")
-    r = _run([root / "paper_pipeline.py", "set-venue", "--root", root,
+    r = _run([root / "paper_refine_pipeline.py", "set-venue", "--root", root,
               "--profile", prof, "installed-venue"])
     out = r.stdout + r.stderr
     check("F141 set-venue --profile succeeds",
@@ -150,7 +150,7 @@ def test_f141(tmp: Path) -> None:
     got = recorded_modules(root).get("venue_profiles")
     check("F141 the recorded digest is recomputed after the install",
           got and got == asset_digest(root), f"recorded={str(got)[:16]}")
-    r = _run([root / "paper_pipeline.py", "status", "--root", root])
+    r = _run([root / "paper_refine_pipeline.py", "status", "--root", root])
     out = r.stdout + r.stderr
     check("F141 status does not accuse the root of tampering",
           "does NOT match the module manifest" not in out, out[-400:])
@@ -166,13 +166,13 @@ def test_f142(tmp: Path) -> None:
         "# New sweeps\n\n## M37 -- Figure resolution (proposed)\n"
         "**Purpose:** x\n**Enumeration:** y\n**Artifact:** z\n**Finding rules:** w\n",
         encoding="utf-8")
-    r = _run([root / "paper_pipeline.py", "adopt-sweep",
+    r = _run([root / "paper_refine_pipeline.py", "adopt-sweep",
               "--proposals", prop, "--yes"])
     out = r.stdout + r.stderr
     check("F142 adopt-sweep from a root snapshot exits 2",
           r.returncode == 2 and "FROZEN paper-skills" in out, out[-500:])
     check("F142 the frozen sweeps.md is unchanged", sweeps.read_bytes() == before)
-    r = _run([root / "paper_pipeline.py", "status", "--root", root])
+    r = _run([root / "paper_refine_pipeline.py", "status", "--root", root])
     out = r.stdout + r.stderr
     check("F142 the root still matches its recorded paper-skills digest",
           "does NOT match the module manifest" not in out, out[-400:])
@@ -182,7 +182,7 @@ def test_f143_f146(tmp: Path) -> None:
     print("\n== F143/F146: strict venue + placeholder-file clear ==")
     root = setup_root(tmp, "f143_root")
     before = json.loads((root / "pipeline_config.json").read_text())
-    r = _run([root / "paper_pipeline.py", "set-venue", "--root", root,
+    r = _run([root / "paper_refine_pipeline.py", "set-venue", "--root", root,
               "--strict-venue", "--journal", "Totally Different Journal",
               "nature-biotechnology"])
     out = r.stdout + r.stderr
@@ -195,12 +195,12 @@ def test_f143_f146(tmp: Path) -> None:
 
     reports = root / "reports"
     logs = lambda: sorted(reports.glob("set-placeholder-file-*.log"))
-    r = _run([root / "paper_pipeline.py", "set-placeholder-file", "--root", root,
+    r = _run([root / "paper_refine_pipeline.py", "set-placeholder-file", "--root", root,
               "raw-data/*.csv"])
     out = r.stdout + r.stderr
     check("F146 adding a declaration succeeds and logs the invocation",
           r.returncode == 0 and len(logs()) == 1, out[-300:])
-    r = _run([root / "paper_pipeline.py", "set-placeholder-file", "--root", root,
+    r = _run([root / "paper_refine_pipeline.py", "set-placeholder-file", "--root", root,
               "--clear", "raw-data/*.csv"])
     out = r.stdout + r.stderr
     check("F146 --clear with a pattern is a usage error",
@@ -208,7 +208,7 @@ def test_f143_f146(tmp: Path) -> None:
     check("F146 the pattern was not silently applied/ignored",
           json.loads((root / "pipeline_config.json").read_text())["placeholder_files"]
           == ["raw-data/*.csv"])
-    r = _run([root / "paper_pipeline.py", "set-placeholder-file", "--root", root,
+    r = _run([root / "paper_refine_pipeline.py", "set-placeholder-file", "--root", root,
               "--clear"])
     check("F146 clearing writes its own run log",
           r.returncode == 0 and len(logs()) == 2,
@@ -252,7 +252,7 @@ def test_f145(tmp: Path) -> None:
                                "status": "done", "sandbox": "runs/r1_a1",
                                "corpus_digest": "d", "attempts": 1}}
     (root / "state.json").write_text(json.dumps(state), encoding="utf-8")
-    r = _run([root / "paper_pipeline.py", "set-placeholder-file", "--root", root,
+    r = _run([root / "paper_refine_pipeline.py", "set-placeholder-file", "--root", root,
               "raw-data/*.csv"])
     out = r.stdout + r.stderr
     check("F145 a declaration after a run record is refused",
@@ -261,14 +261,14 @@ def test_f145(tmp: Path) -> None:
           json.loads((root / "pipeline_config.json").read_text())["placeholder_files"] == [])
     # The refusal names `--force`, so the parser must actually accept it: the
     # documented override has to apply the declaration (R01).
-    forced = _run([root / "paper_pipeline.py", "set-placeholder-file", "--root", root,
+    forced = _run([root / "paper_refine_pipeline.py", "set-placeholder-file", "--root", root,
                    "--force", "raw-data/*.csv"])
     forced_out = forced.stdout + forced.stderr
     check("F145 --force is a real option and applies the declaration",
           forced.returncode == 0
           and json.loads((root / "pipeline_config.json").read_text())["placeholder_files"]
           == ["raw-data/*.csv"], f"rc={forced.returncode} out={forced_out[-400:]}")
-    cleared = _run([root / "paper_pipeline.py", "set-placeholder-file", "--root", root,
+    cleared = _run([root / "paper_refine_pipeline.py", "set-placeholder-file", "--root", root,
                     "--clear", "--force"])
     check("F145 --force is also honoured by --clear",
           cleared.returncode == 0
@@ -338,7 +338,7 @@ def test_f151(tmp: Path) -> None:
     print("\n== F151: no-feedback mode ignores --journal-feedback ==")
     root = setup_root(tmp, "f151_root")
     missing = tmp / "does-not-exist-xyz.txt"
-    r = _run([root / "paper_pipeline.py", "set-revision-mode", "init",
+    r = _run([root / "paper_refine_pipeline.py", "set-revision-mode", "init",
               "--root", root, "--journal-feedback", missing])
     out = r.stdout + r.stderr
     check("F151 a stale --journal-feedback does not fail a no-feedback mode",
@@ -357,7 +357,7 @@ def test_f152(tmp: Path) -> None:
 import argparse, json, sys
 from pathlib import Path
 sys.path.insert(0, {str(root)!r})
-import paper_pipeline as pp
+import paper_refine_pipeline as pp
 root = Path({str(root)!r})
 prof = Path({str(prof)!r})
 orig = pp.write_json_atomic
@@ -396,7 +396,7 @@ def test_f59(tmp: Path) -> None:
             ("credential", "https://user:pw@127.0.0.1:1/v1", "credential"),
             ("malformed-port", "http://host:0/v1", "invalid port")):
         env = dict(ENV, PAPER_JUDGE_AGENT_MODEL=url)
-        r = _run([root / "paper_pipeline.py", "run", "--root", root, "--manual"],
+        r = _run([root / "paper_refine_pipeline.py", "run", "--root", root, "--manual"],
                  env=env, timeout=120)
         out = r.stdout + r.stderr
         if label == "credential":

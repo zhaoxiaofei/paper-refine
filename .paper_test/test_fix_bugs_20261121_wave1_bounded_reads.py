@@ -28,7 +28,7 @@ from pathlib import Path
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 sys.path.insert(0, str(WS))
 
-import paper_pipeline as pp  # noqa: E402
+import paper_refine_pipeline as pp  # noqa: E402
 
 FAILS = []
 TMPDIRS = []

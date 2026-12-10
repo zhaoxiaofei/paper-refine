@@ -43,7 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import xfix as xf  # noqa: E402
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_cr", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_cr", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_cr"] = nb
 spec.loader.exec_module(nb)
@@ -613,7 +613,7 @@ def test_cli_defaults():
 
 def run_pipeline(root: Path, source: Path, rounds: int = None, jobs: int = None,
                  judges: int = 1, rewrites: str = None, revises: str = None):
-    setup = [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    setup = [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
              "--source", str(source), "--root", str(root), "--judges", str(judges)]
     if rounds is not None:
         setup += ["--rounds", str(rounds)]
@@ -622,7 +622,7 @@ def run_pipeline(root: Path, source: Path, rounds: int = None, jobs: int = None,
     if revises is not None:
         setup += ["--revises", revises]
     subprocess.run(setup, capture_output=True, text=True, check=True)
-    run = [sys.executable, str(WS / "paper_pipeline.py"), "run", "--root", str(root),
+    run = [sys.executable, str(WS / "paper_refine_pipeline.py"), "run", "--root", str(root),
            "--agent-cmd", json.dumps([sys.executable, str(STUB)]),
            # The production stages run on the generic stub; the panel runs on a
            # stub with one explicit rule (prefer the rewrite organization, with
@@ -734,7 +734,7 @@ def test_end_to_end_default_plan():
     ctx_red.load()
     check("CR1e e2e tracked changes cover every candidate of the last round",
           set(nb.round_candidate_ids_run(ctx_red, 3)) <= vids, str(sorted(vids)))
-    dec = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "decide",
+    dec = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "decide",
                           "--root", str(root)], capture_output=True, text=True, timeout=600)
     check("CR1e e2e decide certifies the run", dec.returncode == 0,
           (dec.stdout + dec.stderr)[-300:])

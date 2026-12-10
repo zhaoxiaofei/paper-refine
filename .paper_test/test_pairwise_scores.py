@@ -3,7 +3,7 @@
 
 Run:  python3 .paper_test/test_pairwise_scores.py
 
-The important invariant is that `paper_pipeline.py` writes BOTH frames of one
+The important invariant is that `paper_refine_pipeline.py` writes BOTH frames of one
 judge comparison into `round<N>_raw_scores.csv`: the target's `own` row and the
 opponent's `received` negation. A directed matrix must use the own row only;
 using the received row as well fabricates a judgment in the opposite direction.

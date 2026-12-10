@@ -23,7 +23,7 @@ from pathlib import Path
 WS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(WS))
 spec = importlib.util.spec_from_file_location("fb1115w2_venues_pp",
-                                             str(WS / "paper_pipeline.py"))
+                                             str(WS / "paper_refine_pipeline.py"))
 pp = importlib.util.module_from_spec(spec)
 sys.modules["fb1115w2_venues_pp"] = pp
 spec.loader.exec_module(pp)

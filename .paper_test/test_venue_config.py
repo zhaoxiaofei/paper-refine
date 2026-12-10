@@ -7,7 +7,7 @@ Run:  python3 .paper_test/test_venue_config.py
 
 Asserts:
   * the shipped profiles (`venue_profiles/*.json`) load, agree with the
-    built-in fallback inside paper_pipeline.py, and carry the numbers they claim:
+    built-in fallback inside paper_refine_pipeline.py, and carry the numbers they claim:
     nature-biotechnology = 150/3,000 -> 165/3,750, generic = no caps,
     example-journal = 250/5,000 -> 275/6,000 with a 250-word legend cap;
   * `setup --venue/--journal` records the selection in pipeline_config.json
@@ -44,7 +44,7 @@ from pathlib import Path
 
 from bundle_source_lib import copy_bundle
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_venue", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_venue", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_venue"] = nb
 spec.loader.exec_module(nb)
@@ -76,7 +76,7 @@ def cleanup():
 
 
 def run_cli(*argv, cwd=None):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *map(str, argv)],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *map(str, argv)],
                           capture_output=True, text=True, cwd=str(cwd or WS))
 
 
@@ -132,7 +132,7 @@ def _bare_checkout(tmp: Path, profile_text: str) -> Path:
 
 
 def run_bare(bare: Path, *argv):
-    return subprocess.run([sys.executable, str(bare / "paper_pipeline.py"), *map(str, argv)],
+    return subprocess.run([sys.executable, str(bare / "paper_refine_pipeline.py"), *map(str, argv)],
                           capture_output=True, text=True, cwd=str(bare))
 
 

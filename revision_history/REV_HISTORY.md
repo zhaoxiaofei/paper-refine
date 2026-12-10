@@ -13,7 +13,7 @@ it are local artefacts, not committed).
 
 | path | what it is |
 |---|---|
-| `paper_pipeline.py` | the orchestrator: a thin loader that executes the ordered `paper_pipeline_parts/` bundle (stdlib only; it refuses to run without the parts). CLI: `setup`, `run`, `run-decide`, `decide`, `status`, `trend`, `agents`, `conflicts`, `selfcheck`, `adopt-sweep`, `set-venue`, `set-journal`, `set-article-type`, `set-revision-mode`, `set-tiebreak-defect-floor`, `set-dedup-mode`, `set-cold-start-review`, `set-submit-code`, `set-champion-select`, `set-author-to-complete`, `set-placeholder-file`, `sync-code`, `add-venue`, `build-venue-templates`, `retry`, `prune`, `redline`, `track`, `conform`. |
+| `paper_refine_pipeline.py` | the orchestrator: a thin loader that executes the ordered `paper_pipeline_parts/` bundle (stdlib only; it refuses to run without the parts). CLI: `setup`, `run`, `run-decide`, `decide`, `status`, `trend`, `agents`, `conflicts`, `selfcheck`, `adopt-sweep`, `set-venue`, `set-journal`, `set-article-type`, `set-revision-mode`, `set-tiebreak-defect-floor`, `set-dedup-mode`, `set-cold-start-review`, `set-submit-code`, `set-champion-select`, `set-author-to-complete`, `set-placeholder-file`, `sync-code`, `add-venue`, `build-venue-templates`, `retry`, `prune`, `redline`, `track`, `conform`. |
 | `paper_docx_format.py` | the optional companion: code-side OOXML style/formatting scan/fix (`scan`/`fix`/`check-pdf`) and the Zotero live-field parity check (`zotero-check FILE.docx`, FMT-Z1..Z5 / M36). |
 | `paper_redlines_adapter.py` | optional tracked-changes `.docx` bridge. |
 | `docxcompare.sh` + `mcp-docx-compare/` | Word's own comparison engine (`Word.Application.CompareDocuments` through PowerShell COM) -- the FIRST choice whenever two `.docx` files must be tracked (the `docx-compare` MCP tool wraps the script). |
@@ -50,7 +50,7 @@ roots created before these features keep working byte-for-byte.
 Resolution order: the current command's flags → `pipeline_config.json` (and its
 snapshot, which wins over profile *files*) → `<root>/venue_profiles/<id>.json` →
 the profiles shipped next to the script → the built-in fallback inside
-`paper_pipeline.py` → the profile's `default_journal` → the default venue.
+`paper_refine_pipeline.py` → the profile's `default_journal` → the default venue.
 
 ## Rules for changing the pipeline
 
@@ -99,7 +99,7 @@ the profiles shipped next to the script → the built-in fallback inside
    `CLAIM_STRENGTH.md` are the J3 surface; `.paper_test/test_two_sided_checks.py`
    pins it). Never add or edit only the loud direction.
 8. **The source hierarchy is BOTH a resolution rule and a detection rule.**
-   `SOURCE_HIERARCHY` (`paper_pipeline.py`) decides which side wins when two
+   `SOURCE_HIERARCHY` (`paper_refine_pipeline.py`) decides which side wins when two
    sources disagree; **M30** is the check that *finds* a written claim its own
    shipped code/raw data contradicts (`paper_docx_format.hierarchy_seed_rows` +
    `code_literal_rows` → `M30_hierarchy_reconciliation.md`; the review requires
@@ -343,7 +343,7 @@ the profiles shipped next to the script → the built-in fallback inside
 17. **The discovery round (D0–D5) is CHECKED, and its proposals CONVERGE.**
     Phase 3 of the review is the open-ended hunt for classes the frozen
     checklist does not own; a three-line `new_sweeps.md` (or no `review/round2/`
-    at all) used to pass. `paper_pipeline.discovery_contract_problems` reads the
+    at all) used to pass. `paper_refine_pipeline.discovery_contract_problems` reads the
     whole deliverable set and, under the review's `--strict-artifacts` policy,
     fails a review whose discovery round is not real work: `known_index.md`
     names the class range, `gap_table.md` carries ≥25 rows each marked
@@ -467,33 +467,33 @@ the profiles shipped next to the script → the built-in fallback inside
 
 ```bash
 # configure / inspect the venue and journal of an existing root
-python paper_pipeline.py set-venue --list
-python paper_pipeline.py set-venue example-journal --profile venue_profiles/example-journal.json
-python paper_pipeline.py set-venue --journal "Example Journal"
-python paper_pipeline.py set-journal "Example Journal"
-python paper_pipeline.py set-venue --show [--json]
-python paper_pipeline.py set-article-type --list
-python paper_pipeline.py set-article-type brief-communication
-python paper_pipeline.py set-article-type --show [--json]
-python paper_pipeline.py status --root ./paper_rounds      # venue + journal + limits
+python paper_refine_pipeline.py set-venue --list
+python paper_refine_pipeline.py set-venue example-journal --profile venue_profiles/example-journal.json
+python paper_refine_pipeline.py set-venue --journal "Example Journal"
+python paper_refine_pipeline.py set-journal "Example Journal"
+python paper_refine_pipeline.py set-venue --show [--json]
+python paper_refine_pipeline.py set-article-type --list
+python paper_refine_pipeline.py set-article-type brief-communication
+python paper_refine_pipeline.py set-article-type --show [--json]
+python paper_refine_pipeline.py status --root ./paper_rounds      # venue + journal + limits
 
 # run/reset a subset with ONE grammar; skip the verification passes when asked
-python paper_pipeline.py run   --root ./paper_rounds --only 1:review,1:feedback
-python paper_pipeline.py retry --root ./paper_rounds --runs 1:judge,2:feedback,2:review
-python paper_pipeline.py decide --root ./paper_rounds --skip-hash
-python paper_pipeline.py track --root ./paper_rounds   # difference copies + persistent PDFs
+python paper_refine_pipeline.py run   --root ./paper_rounds --only 1:review,1:feedback
+python paper_refine_pipeline.py retry --root ./paper_rounds --runs 1:judge,2:feedback,2:review
+python paper_refine_pipeline.py decide --root ./paper_rounds --skip-hash
+python paper_refine_pipeline.py track --root ./paper_rounds   # difference copies + persistent PDFs
 
 # create a root for a specific venue in one step
-python paper_pipeline.py setup --source ./non-revised --root ./paper_rounds \
+python paper_refine_pipeline.py setup --source ./non-revised --root ./paper_rounds \
     --venue generic --journal "Journal Name" --article-type article
 
 # start at a later built-in schedule round: two rounds following the schedule's
 # rounds 2 and 3 (no rewrites), or only the final round with --round-indices -1
-python paper_pipeline.py setup --source ./non-revised --root ./paper_rounds \
+python paper_refine_pipeline.py setup --source ./non-revised --root ./paper_rounds \
     --round-indices 2 3
 
 # validation (see README.md -> Tests for the full list)
-python3 -m py_compile paper_pipeline.py paper_docx_format.py
+python3 -m py_compile paper_refine_pipeline.py paper_docx_format.py
 python3 .paper_test/run_all.py                 # every suite, offline (32 jobs by default)
 sh .paper_test/run_one.sh test_venue_config.py
 ```
@@ -781,7 +781,7 @@ touching this area:
   is what every later `run` executes"), so driving a root with its own copy is
   the documented way to run THAT root -- but running an old root's copy to create
   a NEW root freezes two-day-old code: the neohet-12to13 root was set up as
-  `python3 <neohet-10to11>/paper_pipeline.py setup --root <neohet-12to13>` and
+  `python3 <neohet-10to11>/paper_refine_pipeline.py setup --root <neohet-12to13>` and
   every later command then ran commit e15c869, which predated the PKG-2 scan, the
   README rule and the M31-M36 sweeps -- so the "new" package re-found defects the
   origin tree had already closed. `setup` refuses that shape (structural: the
@@ -835,7 +835,7 @@ touching this area:
 * **Published-package duplicate roles and stale drivers** (2026-10-17). The
   `cnb-to35`/`neohet-to17` roots were created from the 6671581 snapshot but
   their `run-decide` invocations used the older `cnb-to34`/`neohet-to16`
-  `paper_pipeline.py`. The log warned, yet the old driver stamped a decision:
+  `paper_refine_pipeline.py`. The log warned, yet the old driver stamped a decision:
   the NeoHeteroclitic package ended with both the revised and the stale
   `FrontiersTemplate-zotero` main-text/supplementary DOCX in the submitted set,
   eight author markers, and `submission_ready: true` beside a gating residual.
@@ -1072,7 +1072,7 @@ touching this area:
 * **A frozen pipeline that contradicts its own record is a WARNING**
   (2026-10-15). `root_pipeline_staleness` compared only the recorded origin
   hash with the origin FILE, so a root that recorded the current
-  `paper_pipeline.py` while carrying a four-commits-old copy beside its
+  `paper_refine_pipeline.py` while carrying a four-commits-old copy beside its
   `state.json` read as "frozen, origin unchanged" -- and the neohet package
   shipped three defects the fixed orchestrator would have removed. The frozen
   copy is hashed now (`frozen_differs`), the note says which code the next

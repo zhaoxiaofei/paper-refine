@@ -71,7 +71,7 @@ def test_f109_two_captions():
           bool(m) and m.group(2) == "7", p.stdout[-300:])
     # Parity with the pipeline's M19 scan on the same file.
     import importlib.util
-    spec = importlib.util.spec_from_file_location("pp", WS / "paper_pipeline.py")
+    spec = importlib.util.spec_from_file_location("pp", WS / "paper_refine_pipeline.py")
     pp = importlib.util.module_from_spec(spec)
     sys.modules["pp"] = pp
     spec.loader.exec_module(pp)
@@ -140,7 +140,7 @@ def test_f123_depth_cap():
           p.returncode == 0 and "payload files: 0" in out
           and f"{200}-level depth cap" in out, out[-300:])
     import importlib.util
-    spec = importlib.util.spec_from_file_location("pp2", WS / "paper_pipeline.py")
+    spec = importlib.util.spec_from_file_location("pp2", WS / "paper_refine_pipeline.py")
     pp = importlib.util.module_from_spec(spec)
     sys.modules["pp2"] = pp
     spec.loader.exec_module(pp)

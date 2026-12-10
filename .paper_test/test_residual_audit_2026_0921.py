@@ -46,7 +46,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-nb = _load("paper_residual", WS / "paper_pipeline.py")
+nb = _load("paper_residual", WS / "paper_refine_pipeline.py")
 fmt = _load("paper_fmt_residual", WS / "paper_docx_format.py")
 
 STUB = WS / ".paper_test" / "stub_agent.py"
@@ -72,7 +72,7 @@ def cleanup():
 
 
 def cli(*argv, timeout=900):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *argv],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *argv],
                           capture_output=True, text=True, timeout=timeout)
 
 

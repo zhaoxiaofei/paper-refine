@@ -14,7 +14,7 @@ from types import SimpleNamespace
 WS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(WS))
 
-import paper_pipeline as pp  # noqa: E402
+import paper_refine_pipeline as pp  # noqa: E402
 
 TMPDIRS = []
 FAILS = []

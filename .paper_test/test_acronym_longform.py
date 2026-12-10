@@ -39,7 +39,7 @@ WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 SKILLS = Path(os.environ.get("PAPER_SKILLS") or WS / "paper-skills")
 SCRIPTS = SKILLS / "paper-review" / "scripts"
 
-spec = importlib.util.spec_from_file_location("paperp", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("paperp", WS / "paper_refine_pipeline.py")
 np = importlib.util.module_from_spec(spec)
 sys.modules["paperp"] = np
 spec.loader.exec_module(np)

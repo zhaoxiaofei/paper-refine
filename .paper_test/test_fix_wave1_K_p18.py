@@ -21,7 +21,7 @@ import tempfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-_spec = importlib.util.spec_from_file_location("fbfix1122_k_pp", str(WS / "paper_pipeline.py"))
+_spec = importlib.util.spec_from_file_location("fbfix1122_k_pp", str(WS / "paper_refine_pipeline.py"))
 pp = importlib.util.module_from_spec(_spec)
 sys.modules["fbfix1122_k_pp"] = pp
 _spec.loader.exec_module(pp)

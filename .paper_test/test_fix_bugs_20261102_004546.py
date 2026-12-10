@@ -47,7 +47,7 @@ def load(name, path):
     return mod
 
 
-pp = load("fix_bugs_pipeline_1102", WS / "paper_pipeline.py")
+pp = load("fix_bugs_pipeline_1102", WS / "paper_refine_pipeline.py")
 
 M30_HEADER = (
     "# M30 — source-hierarchy reconciliation\n\n"
@@ -209,7 +209,7 @@ def test_fallback_paths_shape():
     root = scratch("f14_")
     (root / "state.json").write_text(json.dumps({"pipeline": "x"}), encoding="utf-8")
     try:
-        pp.__file__ = str(root / "paper_pipeline.py")
+        pp.__file__ = str(root / "paper_refine_pipeline.py")
         try:
             got = pp.pipeline_fallback_paths()
             check("F14 a string pipeline value yields no fallback", got == [], got)
@@ -313,7 +313,7 @@ def test_manual_todo_policy():
     pkg = root / "runs" / "r4" / "revised"
     pkg.mkdir(parents=True)
     os.mkfifo(pkg / "MANUAL_STEPS.md")
-    r = run_py("import paper_pipeline as pp; from pathlib import Path; "
+    r = run_py("import paper_refine_pipeline as pp; from pathlib import Path; "
                "print(pp.manual_todo_problems(Path(__import__('sys').argv[1])))",
                [pkg], timeout=10)
     check("F29 a FIFO MANUAL_STEPS.md does not block the TODO gate",
@@ -324,7 +324,7 @@ def test_manual_todo_policy():
     outside = scratch("f30_out_") / "outside.txt"
     outside.write_text("KEEP", encoding="utf-8")
     os.symlink(outside, pkg / "README-AUTHOR-TO-COMPLETE.md")
-    r = run_py("import paper_pipeline as pp; from pathlib import Path; "
+    r = run_py("import paper_refine_pipeline as pp; from pathlib import Path; "
                "ctx=type('C',(),{'cfg':{'author_to_complete':'readme'}})()\n"
                "try:\n"
                "    print(pp.ensure_handoff_readme(ctx, Path(__import__('sys').argv[1])))\n"
@@ -546,7 +546,7 @@ def test_published_handoff():
     d = scratch("f62_")
     os.mkfifo(d / "doc.md")
     (d / "keep.md").write_text("nothing", encoding="utf-8")
-    r = run_py("import paper_pipeline as pp; from pathlib import Path; "
+    r = run_py("import paper_refine_pipeline as pp; from pathlib import Path; "
                "print(pp._handoff_marker_occurrences(Path(__import__('sys').argv[1])))",
                [d], timeout=10)
     check("F62 a FIFO package source does not block the marker scan",
@@ -554,7 +554,7 @@ def test_published_handoff():
 
     d = scratch("f63_")
     os.mkfifo(d / "README-AUTHOR-TO-COMPLETE.md")
-    r = run_py("import paper_pipeline as pp; from pathlib import Path; "
+    r = run_py("import paper_refine_pipeline as pp; from pathlib import Path; "
                "print(pp.write_published_handoff_readme(Path(__import__('sys').argv[1]), "
                "{'items': []}))", [d], timeout=10)
     check("F63 a FIFO existing checklist does not block publication",

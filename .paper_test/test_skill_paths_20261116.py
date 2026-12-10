@@ -39,7 +39,7 @@ def check(name: str, ok: bool, detail: str = "") -> bool:
 
 
 def load_pipeline():
-    spec = importlib.util.spec_from_file_location("paperp_skill_paths", WS / "paper_pipeline.py")
+    spec = importlib.util.spec_from_file_location("paperp_skill_paths", WS / "paper_refine_pipeline.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules["paperp_skill_paths"] = module
     spec.loader.exec_module(module)

@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import xfix as xf  # noqa: E402
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_areas", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_areas", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_areas"] = nb
 spec.loader.exec_module(nb)
@@ -177,7 +177,7 @@ def test_names_and_resolution():
     (legacy_src / "raw_figs").mkdir(parents=True)
     (legacy_src / "raw_figs" / "x.tsv").write_text("a,b\n", encoding="utf-8")
     (legacy_src / "m.md").write_text("# T\n\nbody\n", encoding="utf-8")
-    r = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    r = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                         "--source", str(legacy_src), "--root", str(tmp / "legacy-root")],
                        capture_output=True, text=True, timeout=120)
     check("setup refuses a --source with the removed legacy input-area name",
@@ -255,7 +255,7 @@ def test_setup_migrates_the_legacy_spelling():
     old_ns = 1_600_000_000_000_000_000
     os.utime(supp, ns=(old_ns, old_ns))
     root = tmp / "root"
-    r = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    r = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                         "--source", str(src), "--root", str(root),
                         "--rounds", "1", "--judges", "1"],
                        capture_output=True, text=True, timeout=300)
@@ -283,7 +283,7 @@ def test_setup_migrates_the_legacy_spelling():
     (both / "raw_data" / "a.tsv").write_text("a\n", encoding="utf-8")
     (both / "raw-data" / "b.tsv").write_text("b\n", encoding="utf-8")
     (both / "m.md").write_text("# T\n\nbody\n", encoding="utf-8")
-    r2 = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    r2 = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                          "--source", str(both), "--root", str(tmp / "both-root")],
                         capture_output=True, text=True, timeout=300)
     check("setup refuses a source carrying both spellings",

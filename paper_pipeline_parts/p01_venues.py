@@ -91,7 +91,7 @@ def _journal_key(text) -> str:
     return re.sub(r"[\W_]+", "", folded, flags=re.UNICODE)
 
 
-# The profiles shipped with this file, so a copy of paper_pipeline.py without the
+# The profiles shipped with this file, so a copy of paper_refine_pipeline.py without the
 # `venue_profiles/` directory (a stripped single-file copy, a root created
 # before the profiles were copied into it) still runs with a known rule set.
 # `venue_profiles/nature-biotechnology.json` and `venue_profiles/generic.json`
@@ -1640,7 +1640,7 @@ def unknown_venue_message(venue_id, root=None) -> str:
     try:
         prog = Path(__file__).name
     except NameError:                   # pragma: no cover -- __file__ always set here
-        prog = "paper_pipeline.py"
+        prog = "paper_refine_pipeline.py"
     return (f"unknown venue {venue_id!r}: no venue profile named "
             f"{str(venue_id or '').strip().lower()!r} was found.\n"
             f"       Available venues: {known or '(none)'}\n"
@@ -4501,12 +4501,14 @@ def legacy_input_area_problems(dirp, include_feedback: bool = False) -> list:
     # `raw_data/` is a SETUP-ONLY spelling, migrated once while the pristine
     # copy is created. A root that still carries it was NOT migrated (or was
     # created by older code): a later run/retry/decide must refuse it, never
-    # repeat the migration on the read-only pristine tree (F10).
-    nested_legacy = Path(dirp) / PRISTINE_DIR / RAW_DATA_SOURCE_LEGACY_DIR
+    # repeat the migration on the read-only pristine tree (F10). The pristine
+    # directory itself may use the pre-rename name, so resolve it.
+    pristine_name = pristine_dirname(dirp)
+    nested_legacy = Path(dirp) / pristine_name / RAW_DATA_SOURCE_LEGACY_DIR
     try:
         if nested_legacy.is_dir():
-            out.append(f"{PRISTINE_DIR}/{RAW_DATA_SOURCE_LEGACY_DIR}/ is the setup-only "
-                       f"spelling of {PRISTINE_DIR}/{RAW_DATA_DIR}/; setup migrates it "
+            out.append(f"{pristine_name}/{RAW_DATA_SOURCE_LEGACY_DIR}/ is the setup-only "
+                       f"spelling of {pristine_name}/{RAW_DATA_DIR}/; setup migrates it "
                        f"once while building the root, and no later command may repeat "
                        f"that rename on the pristine copy -- rename it once by hand")
     except OSError:

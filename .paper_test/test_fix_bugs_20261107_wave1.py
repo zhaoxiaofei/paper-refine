@@ -31,7 +31,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fb1107wave1_pp", "paper_pipeline.py")
+pp = load("fb1107wave1_pp", "paper_refine_pipeline.py")
 fmt = load("fb1107wave1_fmt", "paper_docx_format.py")
 pw = load("fb1107wave1_pw", "pairwise_scores.py")
 cw = load("fb1107wave1_cw", "paper-skills/paper-review/scripts/count_words.py")
@@ -364,7 +364,7 @@ p = P()
 pp._kill_process_group(p)
 print("KILLED" if p.killed else "NOT")
 '''
-    proc = subprocess.run([sys.executable, "-c", code, str(WS / "paper_pipeline.py")],
+    proc = subprocess.run([sys.executable, "-c", code, str(WS / "paper_refine_pipeline.py")],
                           capture_output=True, text=True, timeout=120,
                           env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
     check("F014 a missing os.killpg falls back to proc.kill()",
@@ -519,7 +519,7 @@ def test_sign_rule_attainability() -> None:
     src = tmp / "src"
     write(src / "main.md", "# Title\n\n## Abstract\n\nWe show a thing.\n")
     proc = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
          "--source", str(src), "--root", str(tmp / "root"),
          "--vs-original-rule", "sign"],
         cwd=str(WS), capture_output=True, text=True, timeout=300,

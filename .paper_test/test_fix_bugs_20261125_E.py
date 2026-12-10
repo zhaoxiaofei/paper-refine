@@ -6,7 +6,7 @@ F023, F107, F108, F109). Every check fails on the pre-fix tree and pins the
 invariant the fix restores.
 
 Hermetic: temp dirs only, no network, no Word/Office. The two `setup` invocations
-drive the maintained `paper_pipeline.py` as an operator would.
+drive the maintained `paper_refine_pipeline.py` as an operator would.
 
 Run:  python3 .paper_test/test_fix_bugs_20261125_E.py
 """
@@ -35,7 +35,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs1125e_pp", "paper_pipeline.py")
+pp = load("fixbugs1125e_pp", "paper_refine_pipeline.py")
 
 FAILS = []
 TMPDIRS = []
@@ -69,7 +69,7 @@ class FakeCtx:
 
 
 def cli(*argv, timeout=300):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *argv],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *argv],
                           capture_output=True, text=True, timeout=timeout)
 
 

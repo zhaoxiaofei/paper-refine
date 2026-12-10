@@ -31,7 +31,7 @@ from pathlib import Path
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 STUB = WS / ".paper_test" / "stub_agent.py"
 STUB_JUDGE = WS / ".paper_test" / "stub_judge.py"
-spec = importlib.util.spec_from_file_location("paper_ri", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_ri", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_ri"] = nb
 spec.loader.exec_module(nb)
@@ -68,7 +68,7 @@ def make_source(tmp: Path) -> Path:
 
 def run_setup(src: Path, root: Path, *extra, timeout=600):
     return subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src),
          "--root", str(root), *map(str, extra)],
         capture_output=True, text=True, timeout=timeout)
 
@@ -186,7 +186,7 @@ def test_last_round_e2e():
     r = run_setup(src, root, "--round-indices", "-1", "--judges", "1")
     check("RI5 setup succeeds", r.returncode == 0, (r.stdout + r.stderr)[-300:])
     r = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "run", "--root", str(root),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "run", "--root", str(root),
          "--agent-cmd", json.dumps([sys.executable, str(STUB)]),
          "--judge-agent-cmd", json.dumps([sys.executable, str(STUB_JUDGE)]),
          "--timeout", "300", "--retries", "0"], capture_output=True, text=True, timeout=900)
@@ -198,7 +198,7 @@ def test_last_round_e2e():
           (runs / "r1_guided_review").is_dir() and (runs / "r1_a2_revise").is_dir()
           and any(p.name.startswith("judge_") for p in runs.iterdir()),
           str(sorted(p.name for p in runs.iterdir())))
-    st = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "status",
+    st = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "status",
                          "--root", str(root)], capture_output=True, text=True, timeout=300)
     check("RI5 status names the schedule mapping",
           "round indices: pipeline rounds 1..1 follow built-in schedule round(s) 3" in st.stdout,

@@ -135,10 +135,10 @@ def _is_ranking_number(value) -> bool:
 def issue_matrix_and_cumulative(census, versions) -> tuple:
     """(cell names, per-version counts per cell, per-version prefix sums).
 
-    The counts are the census's EFFECTIVE defect counts (per source): the raw
-    mentions with dedup off (the default), the merged counts in the opt-in
-    `dedup_mode` "location". The two files this feeds and the selection read the
-    same numbers.
+    The counts are the census's EFFECTIVE defect counts (per source): the merged
+    counts in the default `dedup_mode` "location", the raw mentions with the
+    opt-in "off". The two files this feeds and the selection read the same
+    numbers.
     """
     specs = tiebreak_cell_specs()
     names = tiebreak_cell_names()

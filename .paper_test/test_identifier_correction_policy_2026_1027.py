@@ -150,7 +150,7 @@ def test_policy_text():
         check(f"{rel}: requires the suggested unverified value in the manual TODO",
               "suggested:" in text or "manual TODO" in text)
 
-    pp = load("identifier_policy_prompts", WS / "paper_pipeline.py")
+    pp = load("identifier_policy_prompts", WS / "paper_refine_pipeline.py")
     P = Path("/tmp/x")
     prompts = {
         "review": pp.review_prompt(P, "r1_guided_review", 1),
@@ -179,7 +179,7 @@ def test_policy_text():
 
 def test_gate():
     print("\n== identifier replacement gate ==")
-    pp = load("identifier_policy_gate", WS / "paper_pipeline.py")
+    pp = load("identifier_policy_gate", WS / "paper_refine_pipeline.py")
     tmp = scratch("identifier_policy_")
     for kind, old, new, label in CASES:
         base = make_pkg(tmp, f"{kind}_base", line_for(kind, old))
@@ -261,7 +261,7 @@ def test_gate():
 
 def test_docx():
     print("\n== DOCX identifiers are joined before matching ==")
-    pp = load("identifier_policy_docx", WS / "paper_pipeline.py")
+    pp = load("identifier_policy_docx", WS / "paper_refine_pipeline.py")
     tmp = scratch("identifier_policy_docx_")
     base = tmp / "base"
     revised = tmp / "revised"

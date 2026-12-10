@@ -1298,7 +1298,7 @@ def test_pipeline_wiring():
     print()
     print("== pipeline wiring: scan wrapper, policy overrides, gate flag ==")
     import importlib.util as ilu
-    spec = ilu.spec_from_file_location("paper_wire", str(WS / "paper_pipeline.py"))
+    spec = ilu.spec_from_file_location("paper_wire", str(WS / "paper_refine_pipeline.py"))
     nb = ilu.module_from_spec(spec)
     sys.modules["paper_wire"] = nb
     spec.loader.exec_module(nb)
@@ -1379,7 +1379,7 @@ def test_pipeline_wiring():
 
 def _pipeline_module():
     import importlib.util as ilu
-    spec = ilu.spec_from_file_location("paper_pl_fmt", str(WS / "paper_pipeline.py"))
+    spec = ilu.spec_from_file_location("paper_pl_fmt", str(WS / "paper_refine_pipeline.py"))
     nb = ilu.module_from_spec(spec)
     sys.modules["paper_pl_fmt"] = nb
     spec.loader.exec_module(nb)
@@ -1400,7 +1400,7 @@ def test_setup_normalization():
     make_package(src / "manuscript.docx")
     before = _sha(src / "manuscript.docx")
     root = tmp / "root"
-    proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                            "--source", str(src), "--root", str(root)],
                           capture_output=True, text=True, timeout=600)
     out = proc.stdout + proc.stderr
@@ -1428,7 +1428,7 @@ def test_setup_normalization():
           (root / "paper_docx_format.py").is_file())
     # opt-out keeps the copy byte-identical to the source
     root2 = tmp / "root-off"
-    proc2 = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    proc2 = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                             "--source", str(src), "--root", str(root2), "--format-fix", "off"],
                            capture_output=True, text=True, timeout=600)
     check("--format-fix off succeeds", proc2.returncode == 0, (proc2.stdout + proc2.stderr)[-200:])
@@ -1506,7 +1506,7 @@ def test_review_m20_seeding():
     src.mkdir()
     make_package(src / "manuscript.docx")
     root = tmp / "root"
-    setup = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    setup = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                             "--source", str(src), "--root", str(root), "--rounds", "1",
                             "--rewrites", "0", "--revises", "1", "--judges", "1"],
                            capture_output=True, text=True, timeout=600)

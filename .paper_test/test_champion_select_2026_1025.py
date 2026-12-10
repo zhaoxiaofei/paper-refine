@@ -48,8 +48,8 @@ def load(name: str, path: Path):
     return mod
 
 
-pp = load("csel_pipeline", WS / "paper_pipeline.py")
-CLI = [sys.executable, str(WS / "paper_pipeline.py")]
+pp = load("csel_pipeline", WS / "paper_refine_pipeline.py")
+CLI = [sys.executable, str(WS / "paper_refine_pipeline.py")]
 
 
 def run(args, **kw):

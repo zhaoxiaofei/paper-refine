@@ -32,7 +32,7 @@ import tempfile
 from pathlib import Path
 
 WS = Path(__file__).resolve().parent.parent
-_spec = importlib.util.spec_from_file_location("fix_wave1_J_pp", WS / "paper_pipeline.py")
+_spec = importlib.util.spec_from_file_location("fix_wave1_J_pp", WS / "paper_refine_pipeline.py")
 pp = importlib.util.module_from_spec(_spec)
 sys.modules["fix_wave1_J_pp"] = pp
 _spec.loader.exec_module(pp)

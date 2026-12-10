@@ -188,7 +188,7 @@ judgment applied to the quote, recorded in the original report.
 
 # D. Code changes made (prevention + repair)
 
-All changes are uncommitted, in `paper_docx_format.py`, `paper_pipeline.py`, and
+All changes are uncommitted, in `paper_docx_format.py`, `paper_refine_pipeline.py`, and
 the new test file `.paper_test/test_layout_integrity_2026_1019.py`.
 
 ## D1. New scan rules (`paper_docx_format.py`)
@@ -215,7 +215,7 @@ re-scans. Text-box PAGE fields are left to the author with a precise message
 (the neohet footer shape). Tested end-to-end on the neohet main text: the two
 table grids become consistent and the re-scan is clean for TB4/TB5.
 
-## D3. Submission surface and scope (`paper_pipeline.py`)
+## D3. Submission surface and scope (`paper_refine_pipeline.py`)
 
 * `declared_submission_set` now parses a pattern that follows a short lead-in
   ("… will be submitted to the venue/journal:" then the code block) — it was

@@ -33,7 +33,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs_20261206_pp", "paper_pipeline.py")
+pp = load("fixbugs_20261206_pp", "paper_refine_pipeline.py")
 fmt = load("fixbugs_20261206_fmt", "paper_docx_format.py")
 
 
@@ -58,7 +58,7 @@ def docx(path: Path, document_xml: str) -> Path:
 
 
 def run_cli(*args: str, cwd: Path = None) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *args],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *args],
                           cwd=str(cwd or WS), capture_output=True, text=True,
                           env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
 

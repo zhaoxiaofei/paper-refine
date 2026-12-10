@@ -27,7 +27,7 @@ from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 
-spec = importlib.util.spec_from_file_location("paperp_k", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("paperp_k", WS / "paper_refine_pipeline.py")
 pp = importlib.util.module_from_spec(spec)
 sys.modules["paperp_k"] = pp
 spec.loader.exec_module(pp)

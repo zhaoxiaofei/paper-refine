@@ -97,7 +97,7 @@ DEFAULT_MAIN_TEXT_EXCLUDES = tuple(
 # main text toward a false "ok" -- `extract_numbers.FIG_CAPTION_RE` enforces the
 # same separator for exactly this reason.
 # The label, number and separator are the PIPELINE's own set
-# (`paper_pipeline.CAPTION_START_RE`): `Figures 2 | ...` and `Fig. 3(a). ...` are
+# (`paper_refine_pipeline.CAPTION_START_RE`): `Figures 2 | ...` and `Fig. 3(a). ...` are
 # captions there and were counted as main text here, and the counter's whole
 # contract is that it reads a document the way the M19 row the venue gate uses
 # reads it.
@@ -662,7 +662,7 @@ def tex_lines(text: str):
         # A legal line may carry SEVERAL caption groups
         # (`\\caption{A.}\\caption{B.}`): the single `search` handled only the
         # first, leaving the second legend's words in the main-text count while
-        # paper_pipeline's M19 scan subtracted both (F109).
+        # paper_refine_pipeline's M19 scan subtracted both (F109).
         if TEX_CAPTION.search(line):
             rest = line
             while True:

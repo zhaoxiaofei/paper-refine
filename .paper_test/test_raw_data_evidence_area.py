@@ -36,7 +36,7 @@ from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 SCRIPTS = WS / "paper-skills" / "paper-review" / "scripts"
-spec = importlib.util.spec_from_file_location("paper_ev", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_ev", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_ev"] = nb
 spec.loader.exec_module(nb)

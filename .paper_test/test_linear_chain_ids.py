@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 WS = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("linear_chain_ids", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("linear_chain_ids", WS / "paper_refine_pipeline.py")
 pp = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = pp
 spec.loader.exec_module(pp)

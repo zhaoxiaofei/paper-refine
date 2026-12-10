@@ -9,7 +9,7 @@ import importlib.util, json, os, sys, tempfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-_spec = importlib.util.spec_from_file_location("pp", WS / "paper_pipeline.py")
+_spec = importlib.util.spec_from_file_location("pp", WS / "paper_refine_pipeline.py")
 pp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pp)
 FAILS, TMPDIRS = [], []

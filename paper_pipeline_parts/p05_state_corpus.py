@@ -789,7 +789,8 @@ class Ctx:
                 continue
         return False
 
-    def load(self, need_cfg: bool = True, read_only: bool = False) -> None:
+    def load(self, need_cfg: bool = True, read_only: bool = False,
+             allow_legacy_pristine: bool = False) -> None:
         """Read the root's config and state into this Ctx.
 
         `read_only` skips the two directory creations below: `status` and
@@ -798,6 +799,12 @@ class Ctx:
         `reports/` on every load, so a read-only inspection mutated the artifact
         and a 0555 root without those directories died with a bare
         PermissionError (F01).
+
+        `allow_legacy_pristine` is for the commands that MIGRATE a pre-rename
+        root's feedback areas (`run`/`decide`/`retry`, `sync-code`, and their
+        foreign-driver guard): they must load before the migration runs.
+        Every other command refuses the un-migrated legacy area, matching the
+        documented contract that it is otherwise refused.
         """
         if not self.root.is_dir():
             # A mistyped --root is a usage error, exactly like the sibling
@@ -806,6 +813,15 @@ class Ctx:
             die(f"pipeline root not found: {self.root}  (run `setup` first)", code=2)
         try:
             _legacy = legacy_input_area_problems(self.root, include_feedback=True)
+            # The old root's feedback areas live under `non_revised/`, which the
+            # root-level check cannot see. Inspect the resolved pristine tree
+            # too: a read-only command cannot migrate, so it must refuse the
+            # documented stale spelling instead of scanning it as manuscript.
+            if not allow_legacy_pristine and self.pristine != self.root:
+                for _prob in legacy_input_area_problems(self.pristine,
+                                                       include_feedback=True):
+                    if _prob not in _legacy:
+                        _legacy.append(_prob)
         except OSError as _root_exc:
             # An unreadable root reaches this stat before the config read: the
             # CLI pre-flight already refuses it, and a direct caller must get

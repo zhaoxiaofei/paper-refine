@@ -40,7 +40,7 @@ def load(name, path):
     return mod
 
 
-pp = load("fix_bugs_pipeline_1201", WS / "paper_pipeline.py")
+pp = load("fix_bugs_pipeline_1201", WS / "paper_refine_pipeline.py")
 fmt = load("fix_bugs_docx_1201", WS / "paper_docx_format.py")
 
 
@@ -506,7 +506,7 @@ def test_setup_venue_cli():
           (WS / "paper_docx_format_parts/p02_layout_edit.py").read_text())
 
     r = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "build-venue-templates",
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "build-venue-templates",
          "--venue", "../x", "--root", str(d / "vroot")],
         capture_output=True, text=True, cwd=str(WS),
         env={**os.environ, "PYTHONPATH": str(WS), "PYTHONDONTWRITEBYTECODE": "1"})

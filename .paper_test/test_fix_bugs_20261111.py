@@ -54,7 +54,7 @@ def attempt(name, fn):
         check(name, False, f"{type(exc).__name__}: {exc}")
 
 
-pipe = load("paper_fixbugs_pipe", WS / "paper_pipeline.py")
+pipe = load("paper_fixbugs_pipe", WS / "paper_refine_pipeline.py")
 rt = load("paper_fixbugs_runtime", WS / "agent-common" / "agent_common" / "model_runtime.py")
 dots = load("paper_fixbugs_dots", WS / "paper_dots_agent.py")
 qwen = load("paper_fixbugs_qwen", WS / "paper_qwen_agent.py")
@@ -361,8 +361,8 @@ def test_catalog_and_registry():
     # raw ModuleNotFoundError from p01's import.
     scratch = Path(tempfile.mkdtemp(prefix="paper_fixbugs_preflight_"))
     try:
-        (scratch / "paper_pipeline.py").write_text(
-            (WS / "paper_pipeline.py").read_text(encoding="utf-8"), encoding="utf-8")
+        (scratch / "paper_refine_pipeline.py").write_text(
+            (WS / "paper_refine_pipeline.py").read_text(encoding="utf-8"), encoding="utf-8")
         os.symlink(WS / "paper_pipeline_parts", scratch / "paper_pipeline_parts")
         os.symlink(WS / "paper_docx_format_parts", scratch / "paper_docx_format_parts")
         for name in ("paper_redlines_adapter.py", "paper_qwen_agent.py",
@@ -370,7 +370,7 @@ def test_catalog_and_registry():
                      "docx2pdf.sh", "docxcompare.sh"):
             os.symlink(WS / name, scratch / name)
         os.symlink(WS / "agent-common", scratch / "agent-common")
-        proc = subprocess.run([sys.executable, str(scratch / "paper_pipeline.py"),
+        proc = subprocess.run([sys.executable, str(scratch / "paper_refine_pipeline.py"),
                                "--version"], capture_output=True, text=True, timeout=120)
         output = proc.stdout + proc.stderr
         check("F35 a missing companion module is named before the import fails",
@@ -428,7 +428,7 @@ def test_sigterm():
 def test_docs():
     print("\n== F58/F59/F109/F113/F114: user-facing text ==")
     readme = (WS / "README.md").read_text(encoding="utf-8")
-    driver = (WS / "paper_pipeline.py").read_text(encoding="utf-8")
+    driver = (WS / "paper_refine_pipeline.py").read_text(encoding="utf-8")
     prelude = (WS / "paper_pipeline_parts/p00_prelude.py").read_text(encoding="utf-8")
     check("F58 the driver no longer promises a 512K declaration",
           "512K context window declared" not in driver)
@@ -512,11 +512,11 @@ def test_wave_20261113_followup():
         src.mkdir()
         (src / "manuscript.md").write_text("# m\n\ntext.\n", encoding="utf-8")
         root = tmp / "root"
-        subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+        subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                         "--source", str(src), "--root", str(root),
                         "--venue", "generic", "--journal", "Test Journal"],
                        capture_output=True, text=True, timeout=300)
-        proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "decide",
+        proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "decide",
                                "--root", str(root)], capture_output=True, text=True,
                               timeout=300)
         decision = root / "reports" / "decision.json"

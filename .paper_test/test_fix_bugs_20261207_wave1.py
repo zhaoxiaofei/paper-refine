@@ -33,7 +33,7 @@ REV_SCRIPTS = WS / "paper-skills" / "paper-revise" / "scripts"
 sys.path.insert(0, str(WS))
 sys.path.insert(0, str(SCRIPTS))
 
-import paper_pipeline as pipe
+import paper_refine_pipeline as pipe
 import paper_docx_format as fmt
 import count_words as cw
 import extract_numbers as en
@@ -637,10 +637,10 @@ def test_docs():
     check("F39 --stop-after-no-progress documents a no-gain challenger",
           lambda: eq("no measurable improvement over the round's own base" in readme,
                      True))
-    pipe_src = (WS / "paper_pipeline.py").read_text()
+    pipe_src = (WS / "paper_refine_pipeline.py").read_text()
     check("F40 the round-1 field doc includes the accepted repair",
           lambda: (eq("R_r accepted repairs" in pipe_src, True),
-                   # The exact sentence, not a bare '32': paper_pipeline.py
+                   # The exact sentence, not a bare '32': paper_refine_pipeline.py
                    # also carries '32-bit mask', so the old check stayed green
                    # after the documented repair was reverted to 28.
                    eq("2*2*(9-1) = 32" in pipe_src, True)))

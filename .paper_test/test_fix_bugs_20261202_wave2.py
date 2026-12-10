@@ -21,7 +21,7 @@ from types import SimpleNamespace
 
 WS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(WS))
-spec = importlib.util.spec_from_file_location("pp_wave2", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("pp_wave2", WS / "paper_refine_pipeline.py")
 pp = importlib.util.module_from_spec(spec)
 sys.modules["pp_wave2"] = pp
 spec.loader.exec_module(pp)
@@ -246,14 +246,14 @@ def test_f67_no_round_verdict() -> None:
         write(d / "source" / "submit-manuscript.md",
               "Abstract\nA short claim about the study.\n")
         setup = subprocess.run(
-            [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+            [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
              "--source", str(d / "source"), "--root", str(d / "root"),
              "--venue", "generic", "--rounds", "1", "--judges", "1"],
             capture_output=True, text=True, timeout=120)
         check("F67 setup succeeds", setup.returncode == 0,
               (setup.stderr or setup.stdout)[-200:])
         proc = subprocess.run(
-            [sys.executable, str(WS / "paper_pipeline.py"), "decide",
+            [sys.executable, str(WS / "paper_refine_pipeline.py"), "decide",
              "--root", str(d / "root"), "--fail-tier", "warning"],
             capture_output=True, text=True, timeout=120)
         text = (d / "root" / "RECOVERY.md").read_text(encoding="utf-8")
@@ -315,13 +315,13 @@ def test_r01_scoped_manual_pause() -> None:
               "1. The sample size is too small and the claims are too strong.\n")
         root = d / "root"
         setup = subprocess.run(
-            [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+            [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
              "--source", str(src), "--root", str(root), "--revision-mode", "major",
              "--journal", "iScience"], capture_output=True, text=True, timeout=600)
         check("R01 the journal-scoped setup succeeds", setup.returncode == 0,
               (setup.stdout + setup.stderr)[-300:])
         run = subprocess.run(
-            [sys.executable, str(WS / "paper_pipeline.py"), "run", "--root", str(root),
+            [sys.executable, str(WS / "paper_refine_pipeline.py"), "run", "--root", str(root),
              "--manual", "--no-wait"], capture_output=True, text=True, timeout=600)
         out = run.stdout + run.stderr
         check("R01 the pause exits 3 instead of 0", run.returncode == 3, str(run.returncode))

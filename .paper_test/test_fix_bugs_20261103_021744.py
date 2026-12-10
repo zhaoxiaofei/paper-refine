@@ -45,7 +45,7 @@ def load(name: str, path: Path):
     return mod
 
 
-pp = load("fix_bugs_pipeline_1103", WS / "paper_pipeline.py")
+pp = load("fix_bugs_pipeline_1103", WS / "paper_refine_pipeline.py")
 
 
 # ---------------------------------------------------------------------------

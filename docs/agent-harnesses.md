@@ -183,12 +183,12 @@ chat-completions URL is refused on those two rather than silently translated.
 
 ```bash
 # a local vLLM/OpenAI-compatible server
-python paper_pipeline.py run --root ./paper_rounds \
+python paper_refine_pipeline.py run --root ./paper_rounds \
     --agent-model http://127.0.0.1:8000/v1/chat/completions \
     --agent-model-api-key "$LOCAL_KEY"
 
 # OpenRouter (it hosts many models, so name the one to use)
-python paper_pipeline.py run --root ./paper_rounds \
+python paper_refine_pipeline.py run --root ./paper_rounds \
     --agent-model https://openrouter.ai/api/v1/chat/completions \
     --agent-model-api-key "$OPENROUTER_API_KEY" \
     --agent-model-name "anthropic/claude-sonnet-4.5"
@@ -210,7 +210,7 @@ window when its catalog carries one, and otherwise uses
 custom endpoint, after the harness has built its normal payload:
 
 ```bash
-python paper_pipeline.py run --root ./paper_rounds \
+python paper_refine_pipeline.py run --root ./paper_rounds \
     --agent-model http://127.0.0.1:8000/v1/chat/completions \
     --agent-model-api-key "$LOCAL_KEY" \
     --agent-model-prep-json '{"temperature": 0.2, "max_tokens": 8192, "reasoning_effort": "high"}'
@@ -248,18 +248,18 @@ Examples:
 
 ```bash
 # the new default: DeepSeek Harness + DeepSeek Flash
-python paper_pipeline.py run --root ./paper_rounds
+python paper_refine_pipeline.py run --root ./paper_rounds
 
-python paper_pipeline.py run --root ./paper_rounds \
+python paper_refine_pipeline.py run --root ./paper_rounds \
     --agent-harness gpt-codex --agent-model gpt-sol
-python paper_pipeline.py run --root ./paper_rounds \
+python paper_refine_pipeline.py run --root ./paper_rounds \
     --agent-harness claude-code --agent-model claude-opus
-python paper_pipeline.py run --root ./paper_rounds \
+python paper_refine_pipeline.py run --root ./paper_rounds \
     --agent-harness dsh --agent-model gpt-terra
-python paper_pipeline.py run --root ./paper_rounds \
+python paper_refine_pipeline.py run --root ./paper_rounds \
     --agent-harness gpt-codex --agent-model deepseek-flash
 # a different, cheaper judge pair
-python paper_pipeline.py run --root ./paper_rounds \
+python paper_refine_pipeline.py run --root ./paper_rounds \
     --agent-harness claude-code --agent-model claude-sonnet \
     --judge-agent-harness gpt-codex --judge-agent-model gpt-terra
 ```

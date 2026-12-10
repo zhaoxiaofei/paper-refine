@@ -35,7 +35,7 @@ import tempfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-PIPELINE = WS / "paper_pipeline.py"
+PIPELINE = WS / "paper_refine_pipeline.py"
 FAIL_AGENT = '["/bin/sh","-c","exit 1"]'
 TMPDIRS = []
 FAILS = []

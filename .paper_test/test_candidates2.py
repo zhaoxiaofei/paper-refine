@@ -30,7 +30,7 @@ WS = Path(os.environ.get("PAPER_WS") or DEFAULT_WS)
 # often a different revision, so preferring it silently validated a foreign
 # pack; PAPER_SKILLS still wins when a caller wants to point at one explicitly.
 SKILLS = Path(os.environ.get("PAPER_SKILLS") or WS / "paper-skills")
-NP_PATH = WS / "paper_pipeline.py"
+NP_PATH = WS / "paper_refine_pipeline.py"
 SCRIPTS = SKILLS / "paper-review" / "scripts"
 
 
@@ -804,7 +804,7 @@ def test_lenient_cap_matches_the_orchestrator():
     """The agents' cap and the orchestrator's cap must be the same integer.
 
     `int(base*factor)` truncated 100*1.15 = 114.99999999999999 to 114 while
-    paper_pipeline.lenient_word_limit() returns 115 -- a boundary document then
+    paper_refine_pipeline.lenient_word_limit() returns 115 -- a boundary document then
     got a spurious M19 finding from whichever side counted it.
     """
     cw = load("cw2", SCRIPTS / "count_words.py")

@@ -2,7 +2,7 @@
 """Regression checks for fix-bugs wave 2, group G1 (run 20261115-220228).
 
 Each check pins one re-validated candidate from `wave2/G1.json` against the
-LIVE functions in `paper_pipeline` (p04_utils / p00_prelude). Hermetic: temp
+LIVE functions in `paper_refine_pipeline` (p04_utils / p00_prelude). Hermetic: temp
 dirs, no network, no Word, no full pipeline.
 
 Run:  python3 -B .paper_test/test_wave2_G1.py
@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import paper_pipeline as pp          # noqa: E402
+import paper_refine_pipeline as pp          # noqa: E402
 
 FAILS = []
 SKIPS: list = []
@@ -229,7 +229,7 @@ def test_f045_email_fifo_does_not_block():
     os.mkfifo(fifo)
     # A subprocess, so a regression fails the check instead of hanging the suite.
     script = (
-        "import sys; sys.path.insert(0, %r); import paper_pipeline as pp; "
+        "import sys; sys.path.insert(0, %r); import paper_refine_pipeline as pp; "
         "from pathlib import Path; print(pp._email_texts_in_file(Path(%r)))"
         % (str(ROOT), str(fifo)))
     try:
@@ -510,7 +510,7 @@ def test_f201_large_registry_origin():
     tmp = scratch("f148")
     holder = tmp / "bigstate"
     holder.mkdir()
-    script = holder / "paper_pipeline.py"
+    script = holder / "paper_refine_pipeline.py"
     script.write_text("# frozen copy\n")
     digest = hashlib.sha256(script.read_bytes()).hexdigest()
     record = {"pipeline": {"path": str(script), "version": "3.11.4", "sha256": digest},

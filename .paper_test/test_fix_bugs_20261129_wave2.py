@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("pp_wave1129b", ROOT / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("pp_wave1129b", ROOT / "paper_refine_pipeline.py")
 pp = importlib.util.module_from_spec(spec)
 sys.modules["pp_wave1129b"] = pp
 spec.loader.exec_module(pp)

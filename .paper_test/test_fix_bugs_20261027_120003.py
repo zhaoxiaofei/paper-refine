@@ -36,7 +36,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs1027c_pp", "paper_pipeline.py")
+pp = load("fixbugs1027c_pp", "paper_refine_pipeline.py")
 pf = load("fixbugs1027c_pf", "paper_docx_format.py")
 
 FAILS = []
@@ -631,9 +631,9 @@ def test_f43_f44_frozen_driver():
     old_st, old_ident = pp.root_pipeline_staleness, pp.pipeline_identity
     try:
         pp.root_pipeline_staleness = lambda ctx, compare_origin=False: {
-            "frozen": "/r/paper_pipeline.py", "frozen_sha256": "aaa",
+            "frozen": "/r/paper_refine_pipeline.py", "frozen_sha256": "aaa",
             "recorded_sha256": "bbb"}
-        pp.pipeline_identity = lambda: {"sha256": "aaa", "path": "/r/paper_pipeline.py"}
+        pp.pipeline_identity = lambda: {"sha256": "aaa", "path": "/r/paper_refine_pipeline.py"}
         mm = pp.running_pipeline_mismatch(SimpleNamespace(root=Path("/r")))
         check("an edited frozen copy sets frozen_differs", mm["frozen_differs"] is True, mm)
         pp.root_pipeline_staleness = lambda ctx, compare_origin=False: {
@@ -712,7 +712,7 @@ def test_f51_symlink_only_source():
     real.write_text("# Title\n")
     os.symlink(real, src / "ms.md")
     root = tmp / "root"
-    proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                            "--root", str(root), "--source", str(src)],
                           capture_output=True, text=True, timeout=300)
     check("setup exits non-zero with the symlink reason",

@@ -59,7 +59,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-nb = _load("paper_m30", WS / "paper_pipeline.py")
+nb = _load("paper_m30", WS / "paper_refine_pipeline.py")
 fmt = _load("paper_m30_fmt", WS / "paper_docx_format.py")
 
 FAILS = []
@@ -101,7 +101,7 @@ def sample_corpus(dirp: Path) -> None:
 
 
 def cli(*argv, timeout=900):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *argv],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *argv],
                           capture_output=True, text=True, timeout=timeout)
 
 

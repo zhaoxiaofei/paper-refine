@@ -46,7 +46,7 @@ def scratch(prefix: str) -> Path:
     return tmp
 
 
-spec = importlib.util.spec_from_file_location("paper_gl", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("paper_gl", WS / "paper_refine_pipeline.py")
 pp = importlib.util.module_from_spec(spec)
 sys.modules["paper_gl"] = pp
 spec.loader.exec_module(pp)
@@ -66,7 +66,7 @@ def make_root(tmp: Path) -> Path:
     write(src, "raw-data/data.tsv", "a\n1\n")
     root = tmp / "root"
     r = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
          "--source", str(src), "--root", str(root), "--rounds", "1",
          "--venue", "generic"],
         capture_output=True, text=True, timeout=300)
@@ -194,7 +194,7 @@ def test_cli_wiring() -> None:
         remove_guideline(root)
         drop_from_manifest(root)
         r = subprocess.run(
-            [sys.executable, str(WS / "paper_pipeline.py"), *argv, "--root", str(root)],
+            [sys.executable, str(WS / "paper_refine_pipeline.py"), *argv, "--root", str(root)],
             capture_output=True, text=True, timeout=300)
         out = r.stdout + r.stderr
         check(f"{cmd} creates the template before its own failure",
@@ -241,7 +241,7 @@ def test_legacy_feedback_rename() -> None:
     write(src, "llm_review_feedback/review.txt", "Finding 1\n")
     root = tmp / "root"
     r = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
          "--source", str(src), "--root", str(root), "--rounds", "1",
          "--venue", "generic"],
         capture_output=True, text=True, timeout=300)
@@ -320,7 +320,7 @@ def test_both_feedback_spellings_are_refused() -> None:
     write(src, "human-review-feedback/other.txt", "Other\n")
     root = tmp / "root"
     r = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
          "--source", str(src), "--root", str(root), "--rounds", "1",
          "--venue", "generic"],
         capture_output=True, text=True, timeout=300)

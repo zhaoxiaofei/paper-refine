@@ -10,7 +10,7 @@ from pathlib import Path
 def main(argv: list) -> int:
     checkout, root = Path(argv[0]).resolve(), Path(argv[1]).resolve()
     sys.path.insert(0, str(checkout))
-    import paper_pipeline as P
+    import paper_refine_pipeline as P
     ctx = P.Ctx(root)
     ctx.load()
     out = {}

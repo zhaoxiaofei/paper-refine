@@ -50,7 +50,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fbfix1119_g2_pp", "paper_pipeline.py")
+pp = load("fbfix1119_g2_pp", "paper_refine_pipeline.py")
 
 
 def check(name: str, cond, detail="") -> None:
@@ -169,7 +169,7 @@ def test_f129_run_bounded_kills_group_on_exception():
         "np.run_bounded(['sh', '-c', 'echo $$ > \"$1\"; sleep 300', 'sh', sys.argv[2]], 60)\n",
         encoding="utf-8")
     proc = subprocess.Popen(
-        [sys.executable, str(child), str(WS / "paper_pipeline.py"), str(pidfile)],
+        [sys.executable, str(child), str(WS / "paper_refine_pipeline.py"), str(pidfile)],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     gpid = None
     try:

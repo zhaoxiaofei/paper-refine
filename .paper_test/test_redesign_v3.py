@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paperp", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("paperp", WS / "paper_refine_pipeline.py")
 np = importlib.util.module_from_spec(spec)
 sys.modules["paperp"] = np
 spec.loader.exec_module(np)
@@ -330,14 +330,14 @@ def test_second_pass():
     (source / "raw-data" / "data.tsv").write_text("a\tb\n", encoding="utf-8")
     root = tmp / "root"
     stub = Path(__file__).resolve().parent / "stub_agent.py"
-    setup = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    setup = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                             "--source", str(source), "--root", str(root), "--rounds", "2",
                             "--judges", "1", "--rewrites", "1", "--revises", "1",
                             "--stop-after-no-progress", "1"],
                            capture_output=True, text=True, timeout=600)
     check("setup accepts --stop-after-no-progress", setup.returncode == 0,
           (setup.stdout + setup.stderr)[-200:])
-    run = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "run",
+    run = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "run",
                           "--root", str(root), "--jobs", "4",
                           "--agent-cmd", json.dumps([sys.executable, str(stub)]),
                           "--judge-agent-cmd",
@@ -356,7 +356,7 @@ def test_second_pass():
           and state["judge_provider"].get("judge")
           and state["judge_provider"].get("producer"),
           str(state.get("judge_provider"))[:160])
-    dec = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "decide",
+    dec = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "decide",
                           "--root", str(root)], capture_output=True, text=True, timeout=900)
     dj = json.loads((root / "reports" / "decision.json").read_text(encoding="utf-8"))
     check("decide treats the pre-registered stop as a FINAL answer",

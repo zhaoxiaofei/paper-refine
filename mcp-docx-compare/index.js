@@ -5,7 +5,7 @@
 // `Word.Application.CompareDocuments` through COM automation -- Word's own
 // redline engine, the same one behind Review > Compare. The pipeline tries THIS
 // server FIRST whenever it has to track the differences between two .docx files
-// (`paper_pipeline.redline_one_pair`, tool order `auto`), then falls back to
+// (`paper_refine_pipeline.redline_one_pair`, tool order `auto`), then falls back to
 // python-redlines[docxodus] / docx-trackdiff / --redline-cmd / the built-in
 // OOXML writer.
 import { McpServer } from '@modelcontextprotocol/server';

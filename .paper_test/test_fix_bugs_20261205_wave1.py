@@ -24,7 +24,7 @@ WS = HERE.parent
 sys.path.insert(0, str(WS))
 sys.path.insert(0, str(WS / "paper-skills" / "paper-review" / "scripts"))
 
-import paper_pipeline as pipe
+import paper_refine_pipeline as pipe
 import paper_docx_format as fmt
 
 FAILS = []
@@ -65,7 +65,7 @@ def status_root(tmp: Path, mutate) -> subprocess.CompletedProcess:
     mutate(state)
     (root / "pipeline_config.json").write_text("{}", encoding="utf-8")
     (root / "state.json").write_text(json.dumps(state), encoding="utf-8")
-    return run_cli("paper_pipeline.py", "status", "--root", root)
+    return run_cli("paper_refine_pipeline.py", "status", "--root", root)
 
 
 def _run(text):
@@ -407,7 +407,7 @@ def f094_096():
         (root / "state.json").write_text(json.dumps(
             {"version": pipe.STATE_VERSION, "runs": {}, "rounds": {},
              "pinned": [], "log": [], "journal": "x"}))
-        r = run_cli("paper_pipeline.py", "status", "--root", root)
+        r = run_cli("paper_refine_pipeline.py", "status", "--root", root)
         eq(r.returncode, 0, (r.stdout + r.stderr)[-400:])
 
 
@@ -576,7 +576,7 @@ def f006():
             {"version": pipe.STATE_VERSION, "runs": {},
              "rounds": {"1": {"status": "done", "field": ["a1"]}},
              "pinned": [], "log": []}))
-        r = run_cli("paper_pipeline.py", "decide", "--root", root)
+        r = run_cli("paper_refine_pipeline.py", "decide", "--root", root)
         out = r.stdout + r.stderr
         truthy("no published winner recorded" in out, out[-500:])
 
@@ -590,7 +590,7 @@ def f016():
         (root / "state.json").write_text(json.dumps(
             {"version": pipe.STATE_VERSION, "runs": {}, "rounds": {},
              "pinned": [], "log": []}))
-        r = run_cli("paper_pipeline.py", "status", "--root", root)
+        r = run_cli("paper_refine_pipeline.py", "status", "--root", root)
         eq(r.returncode, 0, (r.stdout + r.stderr)[-500:])
 
 
@@ -604,7 +604,7 @@ def f042_097():
         (root / "state.json").write_text(json.dumps(
             {"version": pipe.STATE_VERSION, "runs": {}, "rounds": {},
              "pinned": [], "log": []}))
-        r = run_cli("paper_pipeline.py", "decide", "--root", root, "--skip-hash")
+        r = run_cli("paper_refine_pipeline.py", "decide", "--root", root, "--skip-hash")
         eq(r.returncode, 2, (r.stdout + r.stderr)[-300:])
         report = (root / "reports" / "DECISION_REPORT.md").read_text()
         truthy("- pristine original: not verified (--skip-hash)" in report, report[:400])

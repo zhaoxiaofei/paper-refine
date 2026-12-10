@@ -248,7 +248,7 @@ def test_prepare_dsh_home_error_tuple():
 def test_bounded_reader_budget():
     print()
     print("== F21: package scans read through the bounded, no-follow reader ==")
-    pp = load("fb21_pipeline", WS / "paper_pipeline.py")
+    pp = load("fb21_pipeline", WS / "paper_refine_pipeline.py")
     tmp = scratch("fb21_read_")
     small = tmp / "small.txt"
     small.write_text("hello", encoding="utf-8")
@@ -270,7 +270,7 @@ def test_bounded_reader_budget():
 def test_m2_pin_failure_is_unknown():
     print()
     print("== F22: a failed M2 scan leaves an UNKNOWN pin, not a clean table ==")
-    pp = load("fb21_pipeline_m2", WS / "paper_pipeline.py")
+    pp = load("fb21_pipeline_m2", WS / "paper_refine_pipeline.py")
     tmp = scratch("fb21_m2_")
     review = tmp / "guided_review"
     (review / "artifacts").mkdir(parents=True)

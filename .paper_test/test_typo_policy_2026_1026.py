@@ -63,7 +63,7 @@ def load(name: str, path: Path):
 
 def run(args, **kw):
     return subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), *args],
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), *args],
         capture_output=True, text=True, timeout=1200, **kw,
     )
 
@@ -151,7 +151,7 @@ def test_generated_prompts():
 
 def test_manual_counter():
     print("\n== the low-priority section is counted, not dropped ==")
-    pp = load("typo_policy_pipeline", WS / "paper_pipeline.py")
+    pp = load("typo_policy_pipeline", WS / "paper_refine_pipeline.py")
     tmp = scratch("typo_manual_")
     path = tmp / "MANUAL_STEPS.md"
     path.write_text(
@@ -168,7 +168,7 @@ def test_manual_counter():
 
 def test_mode_destinations():
     print("\n== each author-to-complete mode keeps its own hand-off destination ==")
-    pp = load("typo_policy_modes", WS / "paper_pipeline.py")
+    pp = load("typo_policy_modes", WS / "paper_refine_pipeline.py")
     doc = pp.placeholder_rule_text("document")
     readme = pp.placeholder_rule_text("readme")
     off = pp.placeholder_rule_text("off")

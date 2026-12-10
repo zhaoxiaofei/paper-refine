@@ -503,7 +503,7 @@ def retry_targets_for_selection(ctx: Ctx, only) -> tuple:
 def cmd_retry(args) -> None:
     ctx = Ctx(Path(args.root).resolve(),
               strict_venue=bool(getattr(args, "strict_venue", False)))
-    ctx.load()
+    ctx.load(allow_legacy_pristine=True)
     with ctx.lock("retry"):
         _cmd_retry_locked(ctx, args)
 

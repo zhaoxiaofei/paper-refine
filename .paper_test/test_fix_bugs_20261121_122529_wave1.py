@@ -27,7 +27,7 @@ sys.path.insert(0, str(WS))
 
 import docx  # noqa: E402
 import paper_docx_format as df  # noqa: E402
-import paper_pipeline as pp  # noqa: E402
+import paper_refine_pipeline as pp  # noqa: E402
 
 FAILS = []
 TMPDIRS = []
@@ -585,7 +585,7 @@ def test_bounded_docx_part() -> None:
     p.write_bytes(raw)
     code = (
         "import resource, sys, zipfile\n"
-        "import paper_pipeline as pp\n"
+        "import paper_refine_pipeline as pp\n"
         "pp.MAX_DOCX_PART_BYTES = 1_000_000\n"
         "before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
         "with zipfile.ZipFile(sys.argv[1]) as z:\n"

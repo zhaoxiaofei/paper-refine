@@ -36,7 +36,7 @@ import time
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_mcp", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_mcp", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_mcp"] = nb
 spec.loader.exec_module(nb)
@@ -565,7 +565,7 @@ import importlib.util, json, locale, sys
 from pathlib import Path
 ws, server, report = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
 out = {"encoding": locale.getpreferredencoding(False)}
-spec = importlib.util.spec_from_file_location("nb_child", str(ws / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("nb_child", str(ws / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["nb_child"] = nb
 spec.loader.exec_module(nb)

@@ -56,7 +56,7 @@ def _load(name: str, path: Path):
 
 
 fmt = _load("paper_zar_format", WS / "paper_docx_format.py")
-pp = _load("paper_zar_pipeline", WS / "paper_pipeline.py")
+pp = _load("paper_zar_pipeline", WS / "paper_refine_pipeline.py")
 
 FAILS = []
 TMPDIRS = []
@@ -478,7 +478,7 @@ def test_publication_flatten_and_readiness():
           flatten4 is False and not pol4.get("unlink_zotero_fields"))
     check("publish_final_clean exposes the flatten parameter",
           "flatten_zotero" in inspect.signature(pp.publish_final_clean).parameters)
-    dec_cli = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "decide", "--help"],
+    dec_cli = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "decide", "--help"],
                              capture_output=True, text=True, timeout=120)
     check("decide exposes --unlink-zotero-fields (the explicit opt-in)",
           "--unlink-zotero-fields" in dec_cli.stdout and "OFF BY DEFAULT" in dec_cli.stdout,

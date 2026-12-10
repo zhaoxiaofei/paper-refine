@@ -328,9 +328,10 @@ def write_round_defects(ctx: Ctx, r: int, agg: dict = None, name: str = None) ->
     the comparison's target and opponent, the frozen check id, the defect class
     (`tier`), the severity rung, and the sheet's own evidence sentence as the
     verbal description. `counted`/`merged_into` keep the file consistent with
-    the census under the OPT-IN `dedup_mode` "location". Rows are ordered by the
-    version (field order), then severity (fatal first), then defect class in the
-    scoring priority order.
+    the census under the default `dedup_mode` "location" (`off` is the opt-in
+    legacy mode that counts every sheet's rows separately). Rows are ordered by
+    the version (field order), then severity (fatal first), then defect class in
+    the scoring priority order.
     """
     r, agg = _issue_file_agg(ctx, r, agg)
     rows = defect_list_rows(ctx, r, agg)

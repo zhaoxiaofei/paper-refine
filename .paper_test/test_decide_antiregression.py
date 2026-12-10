@@ -36,7 +36,7 @@ ORIGINAL = "orig"
 FAILS = []
 TMPDIRS = []
 
-_spec = importlib.util.spec_from_file_location("paperp_ar", WS / "paper_pipeline.py")
+_spec = importlib.util.spec_from_file_location("paperp_ar", WS / "paper_refine_pipeline.py")
 nb = importlib.util.module_from_spec(_spec)
 sys.modules["paperp_ar"] = nb
 _spec.loader.exec_module(nb)
@@ -146,13 +146,13 @@ def test_decide_refuses_to_certify_a_regression():
     (source / "manuscript-b.md").write_text("title\n", encoding="utf-8")
     (source / "raw-data" / "data.tsv").write_text("a\tb\n", encoding="utf-8")
     root = tmp / "root"
-    setup = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    setup = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                             "--source", str(source), "--root", str(root),
                             "--rounds", "2", "--judges", "1",
                             "--rewrites", "1", "--revises", "1"],
                            capture_output=True, text=True, timeout=600)
     check("setup succeeds", setup.returncode == 0, (setup.stdout + setup.stderr)[-300:])
-    run = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "run",
+    run = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "run",
                           "--root", str(root), "--jobs", "4",
                           "--agent-cmd", json.dumps([sys.executable, str(STUB)]),
                           "--judge-agent-cmd",
@@ -162,7 +162,7 @@ def test_decide_refuses_to_certify_a_regression():
                          capture_output=True, text=True, timeout=1800)
     out = run.stdout + run.stderr
     check("both rounds complete", run.returncode == 0, out[-400:])
-    dec = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "decide",
+    dec = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "decide",
                           "--root", str(root)],
                          capture_output=True, text=True, timeout=900)
     dj_path = root / "reports" / "decision.json"
@@ -200,7 +200,7 @@ def test_decide_refuses_to_certify_a_regression():
           readme.is_file() and "NOT CERTIFIED" in readme.read_text(encoding="utf-8")
           and "WORSE than the pristine original" in readme.read_text(encoding="utf-8"),
           str(readme))
-    st = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "status",
+    st = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "status",
                          "--root", str(root)], capture_output=True, text=True, timeout=300)
     check("status surfaces the NOT-CERTIFIED verdict",
           st.returncode == 0 and "decision:" in st.stdout and "NOT CERTIFIED" in st.stdout,

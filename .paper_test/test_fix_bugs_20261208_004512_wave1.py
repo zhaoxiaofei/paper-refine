@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-import paper_pipeline as pp          # noqa: E402
+import paper_refine_pipeline as pp          # noqa: E402
 
 FAILS = []
 
@@ -61,7 +61,7 @@ def tmpdir(tag):
 
 
 def run_cli(*argv, cwd=ROOT, timeout=180):
-    return subprocess.run([sys.executable, str(ROOT / "paper_pipeline.py"),
+    return subprocess.run([sys.executable, str(ROOT / "paper_refine_pipeline.py"),
                            *map(str, argv)], cwd=str(cwd),
                           capture_output=True, text=True, timeout=timeout)
 

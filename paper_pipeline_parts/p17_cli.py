@@ -198,7 +198,7 @@ USAGE_EXAMPLES = """usage:
           decision and publishes <root>/final-clean-version_<root name>/ -- the
           champion corpus byte-for-byte (no scratch, no auxiliaries, no
           self-written reports), ready to seed the NEXT pipeline run with
-          `paper_pipeline.py setup --source <root>/final-clean-version_<root name>`.
+          `paper_refine_pipeline.py setup --source <root>/final-clean-version_<root name>`.
   status  --root <dir> [--skip-hash]
           integrity, per-round progress and the per-run table.
           It also prints the venue, the journal and the resolved length limits.
@@ -346,7 +346,7 @@ review-audit-revise-and-judge round 3 (full review, no rewrite, no integration)
   #    [full, full, full], integrators [0xFFFFFFFF, 0xFFFFFFFF, 0x0].
   #    SOURCE is your pristine submission;
   #    --root must be new or empty.
-  python paper_pipeline.py setup --source ./non-revised --root ./paper_rounds \\
+  python paper_refine_pipeline.py setup --source ./non-revised --root ./paper_rounds \\
       --rounds 3 --judges 2
 
   # 1. run ALL THREE rounds end to end. Each round is the same dependency graph; the
@@ -360,7 +360,7 @@ review-audit-revise-and-judge round 3 (full review, no rewrite, no integration)
   #    -> judge panel -> deterministic selection (every arm competes on the same
   #    ranking key and may win) -> content-addressed pin + published
   #    round<R>_winner/.
-  python paper_pipeline.py run --root ./paper_rounds --jobs 255
+  python paper_refine_pipeline.py run --root ./paper_rounds --jobs 255
   #    Useful variants of that one command:
   #      --manual                        paste each PROMPT.md yourself (staged;
   #                                      --no-wait prints every ready prompt)
@@ -370,23 +370,23 @@ review-audit-revise-and-judge round 3 (full review, no rewrite, no integration)
   #                                      covers MALFORMED JSON/XML output
 
   # 2. check progress, integrity and per-run status at any time:
-  python paper_pipeline.py status --root ./paper_rounds
+  python paper_refine_pipeline.py status --root ./paper_rounds
 
   # 3. tracked-changes .docx for every round-2 candidate, one per source:
   #    non-revised/<doc>.docx -> revised/<doc>.docx and
   #    <setup --source>/<doc>.docx -> revised/<doc>.docx
-  python paper_pipeline.py redline --root ./paper_rounds --round 2
+  python paper_refine_pipeline.py redline --root ./paper_rounds --round 2
 
   # 4. final answer + human-facing report (the round-3 champion), optionally
   #    copying the winner into <root>/final/:
-  python paper_pipeline.py decide --root ./paper_rounds --package-winner
+  python paper_refine_pipeline.py decide --root ./paper_rounds --package-winner
 
   # 5. after the human gate, run one more pass over a round if you want to:
   #    (resets that run; invalidates that round and every later round, then the
   #     next `run` rebuilds them in dependency order)
-  python paper_pipeline.py retry --root ./paper_rounds --run r2_a2_revise
-  python paper_pipeline.py retry --root ./paper_rounds --runs 1:judge,2:review
-  python paper_pipeline.py run   --root ./paper_rounds
+  python paper_refine_pipeline.py retry --root ./paper_rounds --run r2_a2_revise
+  python paper_refine_pipeline.py retry --root ./paper_rounds --runs 1:judge,2:review
+  python paper_refine_pipeline.py run   --root ./paper_rounds
 
   What the example produces:
     ./paper_rounds/non-revised/          pristine copy (never written)
@@ -609,7 +609,7 @@ def _agent_model_arg(value):
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="paper_pipeline.py",
+        prog="paper_refine_pipeline.py",
         description="Round-based iterative revision pipeline for a manuscript submitted to ANY "
                     "venue or journal: the rule set comes from a configurable VENUE PROFILE "
                     "(`set-venue`, `setup --venue`), the target journal is the free-text "
@@ -715,7 +715,7 @@ def build_parser() -> argparse.ArgumentParser:
     ps.add_argument("--pipeline-snapshot-ok", action="store_true",
                     help="allow freezing another pipeline root's SNAPSHOT of the script into "
                          "the new root. `setup` normally refuses this: running a root's own "
-                         "`paper_pipeline.py` freezes THAT copy, so every later `run` in the new "
+                         "`paper_refine_pipeline.py` freezes THAT copy, so every later `run` in the new "
                          "root executes code that may predate the fixes in the tree you "
                          "maintain. Pass this flag only when the snapshot is what you intend to "
                          "run, then read `status` for the staleness note")
@@ -1394,7 +1394,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     psync = sub.add_parser(
         "sync-code", parents=[common],
-        help="copy the maintained module bundle (paper_pipeline.py, "
+        help="copy the maintained module bundle (paper_refine_pipeline.py, "
              "paper_docx_format.py, paper_redlines_adapter.py, the "
              "qwen/dots/model adapters, the agent-common/agent_common/ runtime files "
              "(model_runtime.py, llm_retry.py, llm_policy.json, "
@@ -1899,7 +1899,8 @@ def main() -> None:
             # Loading a root can print informational notes. Keep the guard silent
             # and JSON-safe; it speaks only when it refuses the command.
             with contextlib.redirect_stdout(io.StringIO()):
-                guard_ctx.load(need_cfg=False, read_only=True)
+                guard_ctx.load(need_cfg=False, read_only=True,
+                               allow_legacy_pristine=cmd in ("run", "run-decide", "decide", "retry"))
             try:
                 refuse_foreign_pipeline(guard_ctx, cmd)
             except SystemExit:

@@ -89,7 +89,7 @@ def cleanup():
 
 
 fmt = load("stage_fmt", WS / "paper_docx_format.py")
-pp = load("stage_pp", WS / "paper_pipeline.py")
+pp = load("stage_pp", WS / "paper_refine_pipeline.py")
 en = load("stage_en", WS / "paper-skills/paper-review/scripts/extract_numbers.py")
 ec = load("stage_ec", WS / "paper-skills/paper-review/scripts/extract_citations.py")
 cw = load("stage_cw", WS / "paper-skills/paper-review/scripts/count_words.py")
@@ -908,7 +908,7 @@ def test_review_regressions():
 
     # F132: the recorded skills digest is part of the manifest drift check.
     frozen = scratch("stage_skilldrift_")
-    shutil.copy2(WS / "paper_pipeline.py", frozen / "paper_pipeline.py")
+    shutil.copy2(WS / "paper_refine_pipeline.py", frozen / "paper_refine_pipeline.py")
     (frozen / "paper-skills").mkdir()
     (frozen / "paper-skills" / "x.txt").write_text("x", encoding="utf-8")
     ctx = pp.Ctx(frozen)
@@ -951,7 +951,7 @@ def test_step2_findings():
         "source_manifest": {},
         "config": {"venue": "generic", "article_type": "typo"}}), encoding="utf-8")
     proc = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "set-article-type",
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "set-article-type",
          "--root", str(vroot), "--list"],
         cwd=str(WS), text=True, capture_output=True)
     check("the advertised set-article-type remedy runs on the broken-type root",
@@ -1113,7 +1113,7 @@ def test_step2_findings():
     # F077: stale-lock reclaim also works on a no-hardlink filesystem.
     lroot = scratch("stage_077_")
     lctx = pp.Ctx(lroot)
-    lock = lroot / "paper_pipeline.lock"
+    lock = lroot / "paper_refine_pipeline.lock"
     staged = lroot / "stage.tmp"
     new_info = {"pid": os.getpid(), "what": "test", "since": "now"}
     staged.write_text(json.dumps(new_info), encoding="utf-8")

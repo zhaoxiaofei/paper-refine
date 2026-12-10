@@ -75,7 +75,7 @@ def load(name: str, path: Path):
     return mod
 
 
-nb = load("paper_fixbugs_J", WS / "paper_pipeline.py")
+nb = load("paper_fixbugs_J", WS / "paper_refine_pipeline.py")
 
 CFG = {"rounds": 2, "judges": 1, "rewrites": [1], "revises": [1], "audit": "on",
        "review_split": "off", "placeholder_lookup": "off", "caption_limit": 0,

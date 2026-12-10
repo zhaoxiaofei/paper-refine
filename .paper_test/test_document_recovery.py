@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import xfix as xf  # noqa: E402
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_recovery", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_recovery", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_recovery"] = nb
 spec.loader.exec_module(nb)

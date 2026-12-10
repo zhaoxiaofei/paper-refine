@@ -3,7 +3,7 @@
 
 Every check names the verified candidate it pins and re-runs the minimal
 behaviour that was shown broken on the pre-fix tree. Self-contained: it loads
-the assembled `paper_pipeline.py`, uses tempfile fixtures only, and exits 1 if
+the assembled `paper_refine_pipeline.py`, uses tempfile fixtures only, and exits 1 if
 any check fails.
 
 Run:  python3 .paper_test/test_fix_bugs_20261114_G.py
@@ -33,7 +33,7 @@ def scratch(prefix):
 
 
 def load():
-    spec = importlib.util.spec_from_file_location("gfix_pp", str(WS / "paper_pipeline.py"))
+    spec = importlib.util.spec_from_file_location("gfix_pp", str(WS / "paper_refine_pipeline.py"))
     mod = importlib.util.module_from_spec(spec)
     sys.modules["gfix_pp"] = mod
     spec.loader.exec_module(mod)

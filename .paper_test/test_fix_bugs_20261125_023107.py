@@ -50,7 +50,7 @@ def cleanup() -> None:
 
 def check_f001() -> None:
     print("\n== F001: an undecodable venue pack summary is a broken pack, not a crash ==")
-    np = load("fixbugs1125_np", "paper_pipeline.py")
+    np = load("fixbugs1125_np", "paper_refine_pipeline.py")
     tmp = scratch("fixbugs1125_f001_")
     pack = tmp / "venue_profiles" / "broken.templates"
     pack.mkdir(parents=True)
@@ -108,7 +108,7 @@ def check_f066() -> None:
 
 def check_f115_f116() -> None:
     print("\n== F115/F116: audit prompt wrapper + TP-reason gate ==")
-    np = sys.modules.get("fixbugs1125_np") or load("fixbugs1125_np", "paper_pipeline.py")
+    np = sys.modules.get("fixbugs1125_np") or load("fixbugs1125_np", "paper_refine_pipeline.py")
     prompt = np._defect_audit_prompt(1, 2)
     check("F115 the prompt describes the defects.json wrapper object",
           "`defects` array" in prompt)
@@ -128,7 +128,7 @@ def check_f115_f116() -> None:
 
 def check_f006() -> None:
     print("\n== F006: a planted others/ symlink cannot redirect the donor materialization ==")
-    np = sys.modules.get("fixbugs1125_np") or load("fixbugs1125_np", "paper_pipeline.py")
+    np = sys.modules.get("fixbugs1125_np") or load("fixbugs1125_np", "paper_refine_pipeline.py")
     from types import SimpleNamespace
     tmp = scratch("fixbugs1125_f006_")
     runs = tmp / "runs"
@@ -182,7 +182,7 @@ def check_f006() -> None:
 
 def check_f042() -> None:
     print("\n== F042: the MCP server gets SIGTERM before the driver's group kill ==")
-    np = sys.modules.get("fixbugs1125_np") or load("fixbugs1125_np", "paper_pipeline.py")
+    np = sys.modules.get("fixbugs1125_np") or load("fixbugs1125_np", "paper_refine_pipeline.py")
     tmp = scratch("fixbugs1125_f042_")
     sig = tmp / "sigterm.txt"
     server = tmp / "fake_server.py"
@@ -208,7 +208,7 @@ def check_f057() -> None:
     print("\n== F057: the pipeline normalizes a wrapped Markdown keyword line too ==")
     import json as _json
     import subprocess as _sub
-    np = sys.modules.get("fixbugs1125_np") or load("fixbugs1125_np", "paper_pipeline.py")
+    np = sys.modules.get("fixbugs1125_np") or load("fixbugs1125_np", "paper_refine_pipeline.py")
     tmp = scratch("fixbugs1125_f057_")
     md = tmp / "k.md"
     md.write_text("# Title\n\n## Abstract\nThis abstract has four words here.\n\n"
@@ -248,7 +248,7 @@ def check_f055() -> None:
     print("\n== F055: the M19 scan and count_words.py read one Markdown text ==")
     import json as _json
     import subprocess as _sub
-    np = sys.modules.get("fixbugs1125_np") or load("fixbugs1125_np", "paper_pipeline.py")
+    np = sys.modules.get("fixbugs1125_np") or load("fixbugs1125_np", "paper_refine_pipeline.py")
     tmp = scratch("fixbugs1125_f055_")
     md = tmp / "ms.md"
     md.write_text("# Title\n\n## Abstract\n"
@@ -306,7 +306,7 @@ def check_f056() -> None:
 
 def check_f106() -> None:
     print("\n== F106: .rtf/.html feedback produces quoting text ==")
-    np = sys.modules.get("fixbugs1125_np") or load("fixbugs1125_np", "paper_pipeline.py")
+    np = sys.modules.get("fixbugs1125_np") or load("fixbugs1125_np", "paper_refine_pipeline.py")
     tmp = scratch("fixbugs1125_f106_")
     rtf = tmp / "letter.rtf"
     rtf.write_bytes(b"{\\rtf1\\ansi\\deff0 {\\fonttbl{\\f0 Times;}} "

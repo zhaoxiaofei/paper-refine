@@ -51,7 +51,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("paper_debug1018b_pipeline", WS / "paper_pipeline.py")
+pp = _load("paper_debug1018b_pipeline", WS / "paper_refine_pipeline.py")
 
 
 def check(name: str, cond, detail: str = "") -> None:

@@ -43,7 +43,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("adv_pipeline", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("adv_pipeline", str(WS / "paper_refine_pipeline.py"))
 PP = importlib.util.module_from_spec(spec)
 sys.modules["adv_pipeline"] = PP
 spec.loader.exec_module(PP)

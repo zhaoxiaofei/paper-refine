@@ -30,7 +30,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs1027_pp", "paper_pipeline.py")
+pp = load("fixbugs1027_pp", "paper_refine_pipeline.py")
 pf = load("fixbugs1027_pf", "paper_docx_format.py")
 cw = load("fixbugs1027_cw", "paper-skills/paper-review/scripts/count_words.py")
 ec = load("fixbugs1027_ec", "paper-skills/paper-review/scripts/extract_citations.py")
@@ -217,20 +217,20 @@ def test_pipeline_fixes():
     src = root.parent / "src"
     src.mkdir(parents=True)
     (src / "ms.md").write_text("Abstract\n\nA short abstract.\n", encoding="utf-8")
-    proc = run([WS / "paper_pipeline.py", "setup", "--source", src, "--root", root,
+    proc = run([WS / "paper_refine_pipeline.py", "setup", "--source", src, "--root", root,
                 "--rounds", "1", "--rewrites", "0", "--revises", "1", "--judges", "1",
                 "--revision-audit", "on"])
     check("F13 the setup root is created", proc.returncode == 0, proc.stderr[-300:])
     cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
     check("F13 the mandatory revision_audit=on is stored", cfg.get("revision_audit") == "on")
-    proc = run([WS / "paper_pipeline.py", "set-revision-mode", "--root", root, "major",
+    proc = run([WS / "paper_refine_pipeline.py", "set-revision-mode", "--root", root, "major",
                 "--force"])
     cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
     check("F59 a scoped mode turns the probe off",
           proc.returncode == 0 and cfg.get("cold_start_review") == "off"
           and cfg.get("revision_audit") == "on",
           json.dumps({k: cfg.get(k) for k in ("cold_start_review", "revision_audit")}))
-    proc = run([WS / "paper_pipeline.py", "set-revision-mode", "--root", root, "continue",
+    proc = run([WS / "paper_refine_pipeline.py", "set-revision-mode", "--root", root, "continue",
                 "--force"])
     cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
     check("F13/F59 leaving a scoped mode restores the operator's audit and probe policies",
@@ -258,7 +258,7 @@ def test_pipeline_fixes():
     missing = pp.artifact_quality_report(empty_review, require_files=True)
     check("F44 a deleted decision artifact is a postcheck problem",
           "artifacts/M20_formatting.md" in missing, sorted(missing)[:4])
-    proc = run([WS / "paper_pipeline.py", "prune", "--root", root, "--keep-latest", "-1"])
+    proc = run([WS / "paper_refine_pipeline.py", "prune", "--root", root, "--keep-latest", "-1"])
     check("F53 a negative --keep-latest is refused", proc.returncode != 0
           and "keep-latest" in (proc.stdout + proc.stderr), proc.stdout + proc.stderr)
     # F61: --force may replace a built package, never an arbitrary directory.

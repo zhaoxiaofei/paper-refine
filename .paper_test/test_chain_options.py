@@ -28,12 +28,12 @@ def check(name, cond, detail=""):
 
 
 def cli(*args):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *map(str, args)],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *map(str, args)],
                           capture_output=True, text=True, timeout=180)
 
 
 def plan(root: Path) -> list:
-    spec = importlib.util.spec_from_file_location("chain_opts_pp", WS / "paper_pipeline.py")
+    spec = importlib.util.spec_from_file_location("chain_opts_pp", WS / "paper_refine_pipeline.py")
     pp = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = pp
     spec.loader.exec_module(pp)

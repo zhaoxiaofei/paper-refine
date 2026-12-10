@@ -14,7 +14,7 @@ list) and no digest check ever notices. This suite pins:
   * the crash behaviour of the atomic writer itself: a writer that dies
     half-way leaves NO destination file and no temporary behind;
   * the structural rule: no `X.write_text(...)` may sit inside an
-    `if not X.is_file()/exists():` guard in paper_pipeline.py (those writes go
+    `if not X.is_file()/exists():` guard in paper_refine_pipeline.py (those writes go
     through `write_text_atomic`).
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ from pathlib import Path
 from bundle_source_lib import bundle_tree, source_text
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 spec = importlib.util.spec_from_file_location("paper_atomic_prompts",
-                                              str(WS / "paper_pipeline.py"))
+                                              str(WS / "paper_refine_pipeline.py"))
 pd = importlib.util.module_from_spec(spec)
 sys.modules["paper_atomic_prompts"] = pd
 spec.loader.exec_module(pd)
@@ -102,7 +102,7 @@ def main() -> int:
         shutil.rmtree(root, ignore_errors=True)
 
     # ---- 2. the structural rule in the pipeline ----------------------------
-    tree = bundle_tree(WS / "paper_pipeline.py")
+    tree = bundle_tree(WS / "paper_refine_pipeline.py")
     bad = guarded_plain_writes(tree)
     check("no non-atomic write hides behind an if-not-exists guard",
           not bad, bad)

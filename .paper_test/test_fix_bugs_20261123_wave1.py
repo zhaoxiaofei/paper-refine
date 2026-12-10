@@ -26,7 +26,7 @@ WS = HERE.parent
 sys.path.insert(0, str(WS))
 
 import paper_docx_format as fmt
-import paper_pipeline as pipe
+import paper_refine_pipeline as pipe
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 FAILS = []

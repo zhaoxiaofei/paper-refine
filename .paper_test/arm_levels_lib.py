@@ -41,7 +41,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-nb = _load("paper_armlang", WS / "paper_pipeline.py")
+nb = _load("paper_armlang", WS / "paper_refine_pipeline.py")
 STUB = WS / ".paper_test" / "stub_agent.py"
 FAILS = []
 TMPDIRS = []
@@ -65,7 +65,7 @@ def cleanup():
 
 
 def cli(*argv, timeout=900):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *argv],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *argv],
                           capture_output=True, text=True, timeout=timeout)
 
 

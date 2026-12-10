@@ -1083,6 +1083,12 @@ _DOC_ROLE_EXTS = {".docx", ".doc", ".pdf", ".tex", ".ltx", ".md", ".txt",
                   ".rtf", ".odt", ".bib"}
 _DOC_ROLE_AUX_RE = re.compile(
     r"\.(?:tracking|logging)-[A-Za-z0-9]+(?=\.|$)", re.IGNORECASE)
+# A figure/panel stem: `fig-1-a`, `Figure 2b`, `supp-fig-3-c`. Its trailing
+# letter is part of the DOCUMENT'S NAME, not a stale arm letter, so the token
+# pass appending `-0x…` must not fold two panels into one role.
+_DOC_ROLE_FIGURE_PART_RE = re.compile(
+    r"^(?:fig(?:ure)?|supp(?:lementary)?(?:[-_ .]?fig(?:ure)?)?)[-_ .]?\d+[-_ .]?[a-z]$",
+    re.IGNORECASE)
 
 
 def document_role_key(name: str) -> str:
@@ -1124,7 +1130,15 @@ def document_role_key(name: str) -> str:
         ends_with_current = bool(re.search(
             r"(?:-0x[0-9a-f]{12}|-[0-9a-f]{7}|[-_][vV]\d+)$", run))
         if n_tokens >= 2 or ends_with_current:
-            stem = stem[:match.start()]
+            prefix = stem[:match.start()]
+            # `fig-1-a` + `-0x…`: strip only the version token, keep the panel
+            # letter and the figure identity. `main-a-0x…` still folds entirely:
+            # the lone arm letter there is a stale generation.
+            letter = re.match(r"[-_][a-z]", run)
+            if letter and _DOC_ROLE_FIGURE_PART_RE.match(prefix + letter.group(0)):
+                stem = prefix + letter.group(0)
+            else:
+                stem = prefix
     return stem + suffix
 
 

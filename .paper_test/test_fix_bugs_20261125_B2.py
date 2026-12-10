@@ -36,7 +36,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs1125b2_pp", "paper_pipeline.py")
+pp = load("fixbugs1125b2_pp", "paper_refine_pipeline.py")
 
 FAILS = []
 TMPDIRS = []

@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import paper_pipeline as pp          # noqa: E402
+import paper_refine_pipeline as pp          # noqa: E402
 import paper_docx_format as df      # noqa: E402
 
 FAILS: list[str] = []

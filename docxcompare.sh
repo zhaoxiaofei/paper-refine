@@ -7,7 +7,7 @@
 # `Word.Application.CompareDocuments`, Word's own redline engine (the same one
 # the Review > Compare ribbon command uses), so the tracked changes a reviewer
 # sees are Word's, not a re-implementation's. It is the FIRST choice of
-# `paper_pipeline.redline_one_pair()` (through the `docx-compare` MCP server in
+# `paper_refine_pipeline.redline_one_pair()` (through the `docx-compare` MCP server in
 # mcp-docx-compare/) and of the paper-revise skill's E5 rule; the fallbacks
 # there are python-redlines[docxodus], docx-trackdiff, a user command and the
 # built-in OOXML writer.

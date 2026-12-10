@@ -3,7 +3,7 @@
 
 Run:  one of the `test_difference_tracking_*_*.py` parts.
 
-The feature under test (paper_pipeline.py): every version the pipeline produces
+The feature under test (paper_refine_pipeline.py): every version the pipeline produces
 is tracked against the pre-conformed original (`non-revised/`) and against the
 version it was derived from, into ONE copy per baseline whose file name NAMES
 that baseline:
@@ -48,7 +48,7 @@ import zipfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_track", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_track", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_track"] = nb
 spec.loader.exec_module(nb)
@@ -1210,14 +1210,14 @@ def end_result_state(state: dict) -> dict:
 
 
 def run_stub_round(root: Path, source: Path, extra_args: list) -> subprocess.CompletedProcess:
-    setup = [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    setup = [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
              "--source", str(source), "--root", str(root), "--rounds", "1", "--judges", "1",
              "--rewrites", "0", "--revises", "1", "--integrators", "1"]
     # A SMALL plan on purpose: one revise arm + its integration keeps the two
     # stub rounds fast while still exercising a fresh arm, an integration arm,
     # a winner and the tracking/PDF passes over every one of them.
     subprocess.run(setup, capture_output=True, text=True, check=True, timeout=900)
-    run = [sys.executable, str(WS / "paper_pipeline.py"), "run", "--root", str(root),
+    run = [sys.executable, str(WS / "paper_refine_pipeline.py"), "run", "--root", str(root),
            "--agent-cmd", json.dumps([sys.executable, str(STUB)]),
            "--judge-agent-cmd", json.dumps([sys.executable, str(STUB_JUDGE)]),
            "--retries", "0", *extra_args]

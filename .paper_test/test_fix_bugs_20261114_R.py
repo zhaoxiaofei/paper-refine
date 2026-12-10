@@ -13,7 +13,7 @@ def check(name, cond, detail=""):
     print(f"[{'ok ' if cond else 'FAIL'}] {name}" + (f"  -- {detail}" if detail else ""))
     if not cond:
         FAILS.append(name)
-_spec = importlib.util.spec_from_file_location("paper_pipeline_fixbugs_r", str(WS / "paper_pipeline.py"))
+_spec = importlib.util.spec_from_file_location("paper_pipeline_fixbugs_r", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(_spec)
 sys.modules["paper_pipeline_fixbugs_r"] = nb
 _spec.loader.exec_module(nb)
@@ -33,7 +33,7 @@ def test_cli():
         src = tmp / "src"; src.mkdir()
         (src / "manuscript.md").write_text("Abstract\n\n" + ("word " * 100).strip() + "\n\nIntroduction\n\n" + ("text " * 200).strip() + "\n", encoding="utf-8")
         root = tmp / "root"
-        cli = lambda *a: subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *a], capture_output=True, text=True, timeout=300)
+        cli = lambda *a: subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *a], capture_output=True, text=True, timeout=300)
         p = cli("setup", "--source", str(src), "--root", str(root), "--rounds", "3")
         check("3-round fixture root", p.returncode == 0, (p.stdout + p.stderr)[-200:])
         q = cli("agents", "--root", str(root), "--only", "4")

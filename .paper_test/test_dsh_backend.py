@@ -42,7 +42,7 @@ from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 TESTDIR = WS / ".paper_test"
-spec = importlib.util.spec_from_file_location("paper_dsh", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_dsh", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_dsh"] = nb
 spec.loader.exec_module(nb)
@@ -354,7 +354,7 @@ def make_root(tmp: Path) -> Path:
         + ("text " * 200).strip() + "\n\nFigure 1 | A caption here.\n\nMethods\n\nx\n",
         encoding="utf-8")
     root = tmp / "root"
-    proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                            "--source", str(src), "--root", str(root), "--rounds", "1",
                            "--rewrites", "1", "--revises", "0", "--judges", "1",
                            "--integrators", "0x0"],
@@ -372,7 +372,7 @@ def run_with_fake_dsh(root: Path, bindir: Path, *extra):
     # harness through --agent-cmd so these checks still exercise the DSH
     # backend itself rather than the model adapter that wraps it in production.
     fake = json.dumps([str(bindir / "dsh"), "--profile", "headless", "--json", "-"])
-    return subprocess.run([sys.executable, str(root / "paper_pipeline.py"), "run",
+    return subprocess.run([sys.executable, str(root / "paper_refine_pipeline.py"), "run",
                            "--root", str(root), "--only", "rewrite",
                            "--agent-harness", "dsh",
                            "--agent-model", "deepseek-flash",

@@ -37,7 +37,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("paper_fix_wave1_D_p12", WS / "paper_pipeline.py")
+pp = _load("paper_fix_wave1_D_p12", WS / "paper_refine_pipeline.py")
 
 
 def check(name: str, cond: bool, detail="") -> None:
@@ -199,11 +199,11 @@ def test_f127_sync_unmanaged_asset() -> None:
     (root / "pipeline_config.json").write_text("{}", encoding="utf-8")
     (root / "state.json").write_text(json.dumps({
         "version": 3, "runs": {}, "rounds": {}, "pinned": [], "log": [],
-        "pipeline": {"path": str(trim / "paper_pipeline.py"),
-                     "sha256": pp.sha256_file(trim / "paper_pipeline.py"),
+        "pipeline": {"path": str(trim / "paper_refine_pipeline.py"),
+                     "sha256": pp.sha256_file(trim / "paper_refine_pipeline.py"),
                      "version": pp.VERSION,
                      "modules": pp.module_manifest(root)}}), encoding="utf-8")
-    p = subprocess.run([sys.executable, str(trim / "paper_pipeline.py"), "sync-code",
+    p = subprocess.run([sys.executable, str(trim / "paper_refine_pipeline.py"), "sync-code",
                         "--root", str(root)], capture_output=True, text=True, timeout=180)
     state = json.loads((root / "state.json").read_text())
     mods = state.get("pipeline", {}).get("modules", {})

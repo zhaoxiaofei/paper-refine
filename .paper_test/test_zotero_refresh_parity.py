@@ -55,7 +55,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("paper_zp_pipeline", WS / "paper_pipeline.py")
+pp = _load("paper_zp_pipeline", WS / "paper_refine_pipeline.py")
 fmt = _load("paper_zp_format", WS / "paper_docx_format.py")
 
 FAILS = []
@@ -306,7 +306,7 @@ def test_wiring():
     for rid in ("FMT-Z1", "FMT-Z2", "FMT-Z3", "FMT-Z4", "FMT-Z5"):
         check(f"sweeps.md documents {rid}", f"`{rid}`" in sweeps)
     check("sweeps.md announces M1-M36", "M1–M36" in sweeps)
-    src = source_text(WS / "paper_pipeline.py", encoding="utf-8")
+    src = source_text(WS / "paper_refine_pipeline.py", encoding="utf-8")
     check("the review coverage contract requires M36",
           '"M31", "M32", "M33", "M34", "M35", "M36"' in src)
     check("the M36 artifact is part of the review contract",

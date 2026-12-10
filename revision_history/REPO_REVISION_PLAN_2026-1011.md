@@ -14,7 +14,7 @@
 > order is refresh → verify → unlink; a refusal is readiness finding `FMT-Z7`
 > instead of a silent freeze. By default the published copy keeps refreshed,
 > live fields because the author unlinks manually for the submission file.
-> `paper_pipeline.py` records a `readiness` verdict and adds
+> `paper_refine_pipeline.py` records a `readiness` verdict and adds
 > `decide --require-ready`; the status readme prints "Submission readiness".
 > Skill/prompt/README/AGENT text updated, prompts re-synced; regression suite
 > `.paper_test/test_zotero_auto_refresh_2026_1011.py` pins it. The remaining
@@ -69,10 +69,10 @@ What failed is everything after detection:
   `MANUAL_STEPS.md` held 13 open hand-off items (Zotero refresh, reference-item repairs, archive
   deposit, form flattening, Fig. 3 regeneration, S3 re-marking, Fig. 1 re-export …). Manual steps
   are deliberately "never a score, a gate or a reason to make a version ineligible"
-  (`paper_pipeline.py`, `critical_remaining`/`manual_steps` handling, ~L30555).
+  (`paper_refine_pipeline.py`, `critical_remaining`/`manual_steps` handling, ~L30555).
 * **Publish-time findings never gate.** `publish_final_clean` scans the shipped package for
   internal material (`PKG-1`) and PDF artifacts (`FMT-PDF1..3`) — `internal_artifact_rows`
-  (`paper_pipeline.py:37974`), `package_pdf_rows` (`:38024`) — but the rows are only rendered into
+  (`paper_refine_pipeline.py:37974`), `package_pdf_rows` (`:38024`) — but the rows are only rendered into
   the sibling readme (`write_final_clean_readme`, `:38291`); they never enter
   `gate_problems`/`decide_certification` (`:37853`).
 * **One publish-time check is broken and produced a false blocker.** `_xfa_dataset_report`
@@ -330,7 +330,7 @@ bug; the sweep is right, the trigger story must change).
   analysis / a default-vs-patched comparison / a stated bias direction. (Judgment pass J2 may own
   the severity; the enumeration is mechanical.)
 
-### 4.2 Code changes (`paper_pipeline.py`, `paper_docx_format.py`)
+### 4.2 Code changes (`paper_refine_pipeline.py`, `paper_docx_format.py`)
 
 1. **Fix the XFA reader** — `_xfa_dataset_report` (`paper_docx_format.py:8835`):
    * tolerant tag regex (`<tag\s*>` … `</tag\s*>`) — the LiveCycle serializer writes values as
@@ -345,7 +345,7 @@ bug; the sweep is right, the trigger story must change).
      ("open in Adobe, print to PDF with forms flattened, re-check").
    Make the round-1 review probe use the same reader (the round-1 `M13` row was a false positive
    for exactly this reason, and the round-2 correction then regressed at publish time).
-2. **Gate the published package** — in `publish_final_clean` (`paper_pipeline.py:38064`) the
+2. **Gate the published package** — in `publish_final_clean` (`paper_refine_pipeline.py:38064`) the
    hygiene rows (`internal_artifacts`, `pdf_artifacts`) are computed after the certification
    inputs are assembled. Plumb them into `decide_certification` (`:37853`) as gate problems (a new
    `--package-gate`, default ON like `--residual-gate`): a HIGH-severity `FMT-PDF*`/`PKG-1` row

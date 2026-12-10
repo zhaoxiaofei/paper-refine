@@ -39,7 +39,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("paper_fix_20261201", WS / "paper_pipeline.py")
+pp = _load("paper_fix_20261201", WS / "paper_refine_pipeline.py")
 
 
 def check(name, cond, detail=""):

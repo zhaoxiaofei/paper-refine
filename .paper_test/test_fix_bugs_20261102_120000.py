@@ -62,7 +62,7 @@ def load(name: str, path: Path):
     return mod
 
 
-pp = load("fix_bugs_pipeline_1102", WS / "paper_pipeline.py")
+pp = load("fix_bugs_pipeline_1102", WS / "paper_refine_pipeline.py")
 
 
 def _marker(sb: Path, kind: str, run_id: str) -> None:

@@ -23,7 +23,7 @@ import zipfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_fix1203w2", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_fix1203w2", str(WS / "paper_refine_pipeline.py"))
 pp = importlib.util.module_from_spec(spec)
 sys.modules["paper_fix1203w2"] = pp
 spec.loader.exec_module(pp)
@@ -70,7 +70,7 @@ def make_docx(path: Path, *texts: str, extra: dict = None) -> None:
 
 
 def run_cli(*args, cwd=None):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *args],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *args],
                           capture_output=True, text=True, cwd=str(cwd or WS))
 
 

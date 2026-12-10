@@ -38,7 +38,7 @@ from pathlib import Path
 from write_quality_fixture_lib import audit_fixture
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_anon", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_anon", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_anon"] = nb
 spec.loader.exec_module(nb)
@@ -160,11 +160,11 @@ def run_e2e(tmp: Path) -> Path:
     src = make_source(tmp)
     root = tmp / "e2e_root"
     here = Path(__file__).resolve().parent
-    subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                     "--source", str(src), "--root", str(root), "--rounds", "1",
                     "--judges", "1", "--rewrites", "1", "--revises", "1"],
                    capture_output=True, text=True, check=True)
-    proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "run",
+    proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "run",
                            "--root", str(root), "--jobs", "6", "--retries", "0",
                            "--agent-cmd", json.dumps([sys.executable, str(here / "stub_agent.py")]),
                            "--judge-agent-cmd",
@@ -184,7 +184,7 @@ def test_console_timestamps():
     src = make_source(tmp)
     root = tmp / "root"
     before = time.time()
-    proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                            "--source", str(src), "--root", str(root), "--rounds", "1",
                            "--judges", "1", "--rewrites", "1", "--revises", "1"],
                           capture_output=True, text=True, timeout=300)
@@ -207,7 +207,7 @@ def test_console_timestamps():
     (bad / "root" / "state.json").write_text(json.dumps(
         {"version": nb.STATE_VERSION, "runs": {"r1_x": {"kind": "judge", "round": 1}},
          "rounds": {}, "pinned": [], "log": []}))
-    err = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "status",
+    err = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "status",
                           "--root", str(bad / "root")], capture_output=True, text=True,
                          timeout=300)
     check("the damaged-state command fails", err.returncode != 0)
@@ -221,7 +221,7 @@ def test_console_timestamps():
     # Usage output is NOT a run log: `-h`/`--help` (and an argparse usage error)
     # must print plain, un-prefixed lines so an operator can read, pipe or diff
     # the help. Stamping starts after a successful parse.
-    helptext = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "--help"],
+    helptext = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "--help"],
                               capture_output=True, text=True, timeout=300).stdout
     help_lines = [ln for ln in helptext.splitlines() if ln.strip()]
     check("--help lines are NOT stamped",
@@ -229,7 +229,7 @@ def test_console_timestamps():
           str(help_lines[:2]))
     check("--help still shows the usage text",
           any(ln.startswith("usage:") for ln in help_lines), str(help_lines[:1]))
-    usage_err = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "no-such-command"],
+    usage_err = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "no-such-command"],
                                capture_output=True, text=True, timeout=300)
     err_lines = [ln for ln in (usage_err.stdout + usage_err.stderr).splitlines() if ln.strip()]
     check("an argparse usage error exits 2 with un-stamped lines",

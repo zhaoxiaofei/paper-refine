@@ -91,7 +91,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-nb = _load("nb_dbg1015", WS / "paper_pipeline.py")
+nb = _load("nb_dbg1015", WS / "paper_refine_pipeline.py")
 fmt = _load("fmt_dbg1015", WS / "paper_docx_format.py")
 rt = _load("rt_dbg1015", REVISE_SCRIPTS / "revision_token.py")
 cc = _load("cc_dbg1015", REVIEW_SCRIPTS / "convert_corpus.py")

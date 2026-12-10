@@ -2207,7 +2207,7 @@ disposition stays the auditor's and the revisers' job:
   Purpose, Enumeration, Artifact and Finding rules) numbered from M37, with no
   duplicate ids; or an explicit statement that there were no proposals (and
   why) — a bare `# none` is refused. The operator adopts validated proposals
-  with `paper_pipeline.py adopt-sweep --proposals guided_review/round2/new_sweeps.md`
+  with `paper_refine_pipeline.py adopt-sweep --proposals guided_review/round2/new_sweeps.md`
   (`--yes` writes them into `references/sweeps.md`).
 - `OUT2/round2_summary.md` — the round's counts (gap rows, probes, X-findings,
   proposed sweeps); a missing honest-limits statement is reported as a WARNING

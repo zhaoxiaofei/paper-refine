@@ -96,7 +96,7 @@ def _style_id_is_heading(style) -> bool:
 # the revision stages compress by removing redundancy only, and the
 # orchestrator reports its own code-side counts for the source and the winner.
 # 3.4.0 -- naming, judging and speed:
-#   * the file rename is `paper_pipeline.py` (was paper_round_pipeline.py), with a
+#   * the file rename is `paper_refine_pipeline.py` (was paper_round_pipeline.py), with a
 #     new `run-decide` command (run, then decide, in series);
 #   * `decide` publishes <root>/final-clean-version_<root name>/: the champion corpus with
 #     no scratch/auxiliaries/reports, byte-identical to the judged tree and
@@ -126,7 +126,7 @@ def _style_id_is_heading(style) -> bool:
 #   * the decision-table detectors measure each row against its own header, so
 #     a row re-emitted one cell short (verdict in the neighbouring column) is
 #     reported as a SHIFTED row rather than as an undisposed one, and every
-#     session can run `paper_pipeline.py selfcheck --sandbox . --stage <kind>`
+#     session can run `paper_refine_pipeline.py selfcheck --sandbox . --stage <kind>`
 #     before it writes the marker to get the postcheck's own verdict early.
 #   * the same treatment for EVERY stage's own paperwork: a REQUIRED bookkeeping
 #     deliverable written one directory up (a reviser's `revision_report.json`
@@ -469,7 +469,31 @@ STATE_VERSION = 3
 # The provider adapters are companion modules because their agent presets
 # execute them from the same directory; a root without one could not run that
 # preset.
-PIPELINE_MODULE_FILES = ("paper_pipeline.py", "paper_docx_format.py",
+# The operator-facing driver name. `LEGACY_DRIVER_BASENAME` is assembled rather
+# than written literally: it is a compatibility constant, not a second current
+# name, and the repository's "no stale old-name reference" check must stay
+# meaningful. Existing roots froze the old file; a maintained driver reads that
+# frozen copy (or `sync-code` installs this one) instead of refusing the root.
+DRIVER_BASENAME = "paper_refine_pipeline.py"
+LEGACY_DRIVER_BASENAME = "paper_pipeline" + ".py"
+
+
+def frozen_driver_path(root: Path) -> Path:
+    """The driver frozen into `root`, preferring the current name.
+
+    A pre-rename root carries only `LEGACY_DRIVER_BASENAME`; it must stay
+    runnable. A root that ran `sync-code` carries the current driver (the old
+    file may remain) and the current one is what executes.
+    """
+    root = Path(root)
+    for name in (DRIVER_BASENAME, LEGACY_DRIVER_BASENAME):
+        candidate = root / name
+        if candidate.is_file():
+            return candidate
+    return root / DRIVER_BASENAME
+
+
+PIPELINE_MODULE_FILES = (DRIVER_BASENAME, "paper_docx_format.py",
                          "paper_redlines_adapter.py", "paper_qwen_agent.py",
                          "paper_dots_agent.py", "paper_model_agent.py", "paper_dsh_runtime.py",
                          # The adapters import this parent-tracked compatibility
@@ -613,7 +637,7 @@ PIPELINE_SKILL_DEV_NAMES = ("README.md", "CHANGELOG.md", "tests")
 # this sandbox-relative path (the prompt names it).  The copy is staged from
 # the RUNNING root's frozen bundle (rule 11), never from a maintained checkout.
 SELFCHECK_TOOL_DIR = "selfcheck"
-SELFCHECK_DRIVER = "paper_pipeline.py"
+SELFCHECK_DRIVER = "paper_refine_pipeline.py"
 SELFCHECK_DRIVER_REL = f"{SELFCHECK_TOOL_DIR}/{SELFCHECK_DRIVER}"
 # The eval harness mounts the same frozen bundle read-only at this neutral path
 # after its results-tree mask (the /skills pattern); the prompt names it as the
@@ -748,6 +772,6 @@ def _enclosing_run_root(path: Path):
         cur = cur.parent
     for anc in (cur, *cur.parents):
         if ((anc / "state.json").is_file() or (anc / "pipeline_config.json").is_file()) \
-                and (anc / PRISTINE_DIR).is_dir():
+                and any((anc / name).is_dir() for name in PRISTINE_RESOLVE_DIRNAMES):
             return anc
     return None

@@ -56,7 +56,7 @@ def group(name, fn):
 
 
 sys.path.insert(0, str(HERE))
-pipe = load("paper_fixbugs_wave1_pipe", WS / "paper_pipeline.py")
+pipe = load("paper_fixbugs_wave1_pipe", WS / "paper_refine_pipeline.py")
 fmt = load("paper_fixbugs_wave1_fmt", WS / "paper_docx_format.py")
 import docx_format_lib as dxl                                          # noqa: E402
 
@@ -73,7 +73,7 @@ def test_docs():
     hist = (WS / "revision_history" / "REV_HISTORY.md").read_text("utf-8")
     venue = (WS / "venue_profiles" / "README.md").read_text("utf-8")
     adapter = (WS / "paper_redlines_adapter.py").read_text("utf-8")
-    loader = (WS / "paper_pipeline.py").read_text("utf-8")
+    loader = (WS / "paper_refine_pipeline.py").read_text("utf-8")
     cli = (WS / "paper_pipeline_parts" / "p17_cli.py").read_text("utf-8")
 
     check("F031 the adapter no longer claims it clears OUT before the probes",

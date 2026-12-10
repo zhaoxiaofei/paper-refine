@@ -36,7 +36,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_debug_1024", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_debug_1024", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_debug_1024"] = nb
 spec.loader.exec_module(nb)

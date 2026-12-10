@@ -47,7 +47,7 @@ WS = HERE.parent
 if str(WS) not in sys.path:
     sys.path.insert(0, str(WS))
 
-import paper_pipeline as pp  # noqa: E402
+import paper_refine_pipeline as pp  # noqa: E402
 
 FAILS = []
 

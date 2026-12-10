@@ -42,7 +42,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs1105eval_pp", "paper_pipeline.py")
+pp = load("fixbugs1105eval_pp", "paper_refine_pipeline.py")
 
 PROMPTS = WS / "paper_pipeline_parts" / "p03_prompts.py"
 

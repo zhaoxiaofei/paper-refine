@@ -34,7 +34,7 @@ def load(name: str, path: Path):
 
 
 fmt = load("paper_docx_format_audit_c", WS / "paper_docx_format.py")
-nb = load("paper_pipeline_audit_c", WS / "paper_pipeline.py")
+nb = load("paper_pipeline_audit_c", WS / "paper_refine_pipeline.py")
 
 
 def check(name, cond, detail=""):
@@ -339,7 +339,7 @@ def test_docs_counts_and_cross_references():
 
 
 def _pipeline_help() -> str:
-    proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "--help"],
+    proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "--help"],
                           capture_output=True, text=True, timeout=120)
     return proc.stdout + proc.stderr
 

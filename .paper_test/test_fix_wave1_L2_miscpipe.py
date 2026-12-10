@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import paper_pipeline as pp  # noqa: E402
+import paper_refine_pipeline as pp  # noqa: E402
 
 FAILS: list[str] = []
 TMP = Path(tempfile.mkdtemp(prefix="fix_wave1_L2_miscpipe_"))

@@ -50,7 +50,7 @@ def load(name, rel):
 
 
 import paper_docx_format as fmt
-import paper_pipeline as pp
+import paper_refine_pipeline as pp
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"

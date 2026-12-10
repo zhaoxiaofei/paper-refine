@@ -1808,11 +1808,12 @@ def tier_net_scores(items) -> dict:
 #            `resolved` rows);
 #   * rows are DEDUPLICATED per (session, version, tier, severity, check,
 #     normalized evidence): the same defect a judge repeats in every opponent
-#     comparison of one session is ONE issue, never |field|-1 of them. NO
-#     cross-sheet matching is performed by default (`dedup_mode` "off"): a row
-#     two sessions both filed counts twice. The OPT-IN "location" mode merges
-#     rows across sheets only on a structured key (defect class + exact line +
-#     fuzzy-matchable >= 7-word excerpt); see DEDUP_MODES below.
+#     comparison of one session is ONE issue, never |field|-1 of them. The
+#     default "location" mode merges rows across sheets only on a structured
+#     key (defect class + exact line +
+#     fuzzy-matchable >= 7-word excerpt); the opt-in "off" mode performs NO
+#     cross-sheet matching, so a row two sessions both filed counts twice. See
+#     DEDUP_MODES below.
 # The own/peer split is deliberate: the two sources have different scrutiny
 # depth (own = an artifact-backed sweep of the version, peer = a read-only
 # comparison against it), so a large own/peer gap is the visible symptom of a

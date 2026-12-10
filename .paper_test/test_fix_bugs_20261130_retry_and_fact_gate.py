@@ -34,7 +34,7 @@ sys.path.insert(0, str(WS))
 sys.path.insert(0, str(WS / "agent-common"))
 
 spec = importlib.util.spec_from_file_location("paper_fix_bugs_20261130",
-                                              str(WS / "paper_pipeline.py"))
+                                              str(WS / "paper_refine_pipeline.py"))
 pp = importlib.util.module_from_spec(spec)
 sys.modules["paper_fix_bugs_20261130"] = pp
 spec.loader.exec_module(pp)
@@ -72,7 +72,7 @@ def _outcome_literals(node):
 
 
 def shipped_python_files():
-    files = [WS / "paper_pipeline.py"]
+    files = [WS / "paper_refine_pipeline.py"]
     files += sorted((WS / "paper_pipeline_parts").glob("p*.py"))
     files += sorted(WS.glob("paper_*agent.py"))
     return [f for f in files if f.is_file()]

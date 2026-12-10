@@ -403,7 +403,7 @@ A venue can now ship a shared exemplar corpus and a derived template pack:
   prose from an exemplar, never add empty sections to match it, never treat it
   as a gate or score, and the venue's own author guidelines always win. Venues
   without a pack produce byte-identical prompts to before.
-- `paper_pipeline.py add-venue <id> [--journal NAME] [--agent …] [--agent-cmd …]`
+- `paper_refine_pipeline.py add-venue <id> [--journal NAME] [--agent …] [--agent-cmd …]`
   drives one agent session that writes/updates `<id>.json` (validated against
   the schema in `venue_profiles/README.md`, every number citing the venue's
   guidelines) and adds its row to that README, downloads 8-15 recent OA
@@ -724,7 +724,7 @@ scans read its files too). That is now fixed end to end:
   document role or a finding quote; M30 alone reads it, as the producer side,
   and editors'/reviewers' feedback is external prose that is never attributed
   to the authors.
-- `paper_pipeline.py`'s code-side scans (M18 captions, M19 lengths, OOXML
+- `paper_refine_pipeline.py`'s code-side scans (M18 captions, M19 lengths, OOXML
   formatting, placeholders, number provenance, document-set comparison) and
   `paper_docx_format.py`'s directory expansion skip `raw_data/`; the shared
   prompt block now says the area is not submission content.
@@ -831,7 +831,7 @@ makes every pair symmetric:
   verified locator in both directions, an M29 finding is fixed by adding the
   missing description as well as by removing a false promise, and compression
   may remove only hedging that carries no meaning.
-- `paper_pipeline.py` carries the rule in the shared decision block (D1), the
+- `paper_refine_pipeline.py` carries the rule in the shared decision block (D1), the
   defect-class vocabulary, the writing rubric (Q1) and the language pass (L1);
   the judge prompt states that a weakened supported claim is `introduced`
   correctness, never neutral caution; the M5/M21/M22/M27/M29 prompt text and
@@ -869,7 +869,7 @@ enumerative work:
   J5 licenses SCOPED restructuring (reorder/split/merge/transition edits inside
   the finding's declared scope) under a content freeze, a numbering check and
   one `WORK/RESTRUCTURE_<finding-id>.md` artifact per finding.
-- `paper_pipeline.py`'s guided-review/audit/revise prompts carry the new checks, the
+- `paper_refine_pipeline.py`'s guided-review/audit/revise prompts carry the new checks, the
   review's coverage contract requires M25–M29 + J5 with their artifacts (and a
   disposed `guided_review/ARCHITECTURE.md`), the auditor attacks the dispositions that
   closed these classes (M1 name-bar rows, "artwork is read-only", per-document
@@ -884,7 +884,7 @@ enumerative work:
 
 ## 0.8 — any venue, any journal (2026-09-25)
 
-The skills no longer assume Nature Biotechnology. `paper_pipeline.py` gained a
+The skills no longer assume Nature Biotechnology. `paper_refine_pipeline.py` gained a
 configured VENUE (a rule set, selected with `set-venue <id>` / `setup --venue`)
 ARTICLE TYPE (the venue's content type -- `set-article-type <id>` /
 `setup --article-type`, since a venue's word limits belong to the type: Article,
@@ -931,7 +931,7 @@ trailing token is replaced (`-a.docx` → `-<token>.docx`, `manuscript_v2.tex` �
 `refs-<token>.bib`). Letter/digit INCREMENTS are withdrawn; the only other
 rename is the `_rev2` collision fallback.
 
-`paper_pipeline.py`'s revision, rewrite and integration directives carry the same
+`paper_refine_pipeline.py`'s revision, rewrite and integration directives carry the same
 rule; the pipeline recognises 7-hex tokens when matching documents (legacy
 letter/digit names still work), records the package token on each producing run,
 warns when a filename token contradicts the content-derived one, and reports the
@@ -940,7 +940,7 @@ final winner's token. The judging directive treats a name difference as a rename
 
 ## 0.6 — pipeline alignment (2026-09-19)
 
-Aligns the skills with the current `paper_pipeline.py` policy surface.
+Aligns the skills with the current `paper_refine_pipeline.py` policy surface.
 
 - **Length rule (M19, always on).** Replaces the blanket "abstract/main-text
   length is exempt" standing exemption in both SKILL.md files, both standalone
@@ -1026,7 +1026,7 @@ checks (C25–C26 cover the artifact).
   contexts.
 - **Both prompts** re-synced verbatim with those references (D10/D10b stay
   green) and the `extract_acronyms.py` script-table line documents the audit.
-- **Orchestrator (`paper_pipeline.py`)**: `REVISE_DIRECTIVES` item 8 carries
+- **Orchestrator (`paper_refine_pipeline.py`)**: `REVISE_DIRECTIVES` item 8 carries
   the rule-(k) recipe and the zero-M1b rescan gate; `JUDGE_DIRECTIVES` states
   that systematic consistency failures are NOT cosmetic, naming the M1b table
   as the evidence surface; the review postcheck now fails a review whose M1b

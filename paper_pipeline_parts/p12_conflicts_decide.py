@@ -7511,7 +7511,7 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
             L.append(f"NO package archive was written ({_zip.get('error') or 'unknown error'}); "
                      f"the directory is kept for handing the package over.")
         L.append("")
-        L.append(f"```\npython paper_pipeline.py setup --source {final_clean['path']} "
+        L.append(f"```\npython paper_refine_pipeline.py setup --source {final_clean['path']} "
                  f"--root <new-root>\n```")
     elif final_clean and final_clean.get("skipped"):
         L.append(f"**Clean version for a new round: NOT (re)built** -- "
@@ -7765,13 +7765,14 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                      "version's own sweep sessions (`introduced` rows), `peer` = the other "
                      "versions' comparisons against it (`resolved` rows); rows are "
                      "deduplicated per session, so one defect repeated across a session's "
-                     "opponent comparisons counts once. There is NO cross-session matching "
-                     "by default (`dedup_mode` off): merging rows across judge sheets by "
-                     "their evidence text alone is a noise source of its own. The OPT-IN "
-                     "`dedup_mode` location merges across sheets only on the structured key "
+                     "opponent comparisons counts once. The default `dedup_mode` location "
+                     "merges across sheets only on the structured key "
                      "(same defect class, same exact line number, both excerpts >= 7 words "
                      "with token-set Jaccard >= 0.8) and audits every merge in "
-                     f"`reports/round{r}_dedup_audit.json`. `per session` divides by the sessions that COULD mention the "
+                     f"`reports/round{r}_dedup_audit.json`; the opt-in `dedup_mode` off "
+                     "performs NO cross-session matching (merging rows across judge sheets by "
+                     "their evidence text alone is a noise source of its own). `per session` "
+                     "divides by the sessions that COULD mention the "
                      "version (field-size-stable); `own rate`/`peer rate` divide the "
                      "counts by the OPPORTUNITIES (own judge sessions vs "
                      "opponent slots). Tier columns and severity columns overlap (a tier "
@@ -7793,7 +7794,8 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                      f"`reports/round{r}_issue_census.csv` (one "
                      "row per version/tier/severity) for concatenation across runs, and "
                      f"`reports/round{r}_dedup_audit.json` records every cross-sheet merge the "
-                     "opt-in `dedup_mode` location made (zero merges when it is off).")
+                     "default `dedup_mode` location made (zero merges when the opt-in `off` "
+                     "mode is selected).")
             L.append(_tbl(issue_census_table(agg), list(ISSUE_CENSUS_TABLE_HEAD)))
         # The incumbent margin is the number a human reads before trusting a
         # "progress" claim, but it is deliberately NOT a ranking key (a 2*judges
@@ -8244,7 +8246,7 @@ def cmd_sync_code(args) -> None:
     the maintained tree gains a rule (the 2026-10-19 layout scans), an existing
     root keeps running the old bundle until the operator deliberately replaces
     it. That replacement copies the `PIPELINE_MODULE_FILES` bundle --
-    `paper_pipeline.py`, `paper_docx_format.py`, `paper_redlines_adapter.py`,
+    `paper_refine_pipeline.py`, `paper_docx_format.py`, `paper_redlines_adapter.py`,
     `paper_qwen_agent.py`, `paper_dots_agent.py`, `paper_model_agent.py`,
     `docx2pdf.sh` and `docxcompare.sh` -- plus the `agent-common/agent_common/` runtime asset
     directory (`model_runtime.py`, `llm_retry.py`, `llm_policy.json`,
@@ -8263,13 +8265,13 @@ def cmd_sync_code(args) -> None:
                 and not frozen_snapshot_root(origin)
                 else "run `sync-code` from the maintained checkout you mean to ship")
         die("sync-code must be run from the MAINTAINED tree, not from a root's frozen "
-            f"paper_pipeline.py; {hint}.")
+            f"paper_refine_pipeline.py; {hint}.")
     src = Path(__file__).resolve().parent
     if src.resolve() == root.resolve():
         die("sync-code: the maintained tree and the root are the same directory; nothing "
             "to copy.")
     ctx = Ctx(root, strict_venue=bool(getattr(args, "strict_venue", False)))
-    ctx.load(need_cfg=False)
+    ctx.load(need_cfg=False, allow_legacy_pristine=True)
     holder = _root_lock_holder(root)
     if holder:
         die(f"sync-code: {root} is locked by pid {holder[0]} ({holder[1]}); stop the live "
@@ -8659,7 +8661,7 @@ TREND_RUN_FIELDS = ("run", "rounds", "champion", "format_rows", "format_high",
 def cmd_decide(args) -> None:
     ctx = Ctx(Path(args.root).resolve(),
               strict_venue=bool(getattr(args, "strict_venue", False)))
-    ctx.load()
+    ctx.load(allow_legacy_pristine=True)
     refuse_foreign_pipeline(ctx, "decide")
     # Same note as `run` (see there): the decision is produced BY this code, so
     # which code it is has to be in the log of the decision too.

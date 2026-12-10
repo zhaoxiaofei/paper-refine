@@ -41,7 +41,7 @@ from pathlib import Path
 from write_quality_fixture_lib import audit_fixture
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_probe", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_probe", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_probe"] = nb
 spec.loader.exec_module(nb)
@@ -545,7 +545,7 @@ def test_cli():
     src = tmp / "src"
     write(src / "manuscript.md", "text\n")
     proc = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src),
          "--root", str(root), "--rounds", "1", "--rewrites", "0", "--revises", "1",
          "--judges", "1", "--integrators", "0"],
         capture_output=True, text=True, check=False)
@@ -556,7 +556,7 @@ def test_cli():
     # A REAL run record makes the policy change a --force decision.
     stub = WS / ".paper_test" / "stub_agent.py"
     proc = subprocess.run(
-        [sys.executable, str(root / "paper_pipeline.py"), "run", "--root", str(root),
+        [sys.executable, str(root / "paper_refine_pipeline.py"), "run", "--root", str(root),
          "--agent-cmd", json.dumps([sys.executable, str(stub)]),
          "--only", "cold_start_review", "--retries", "1"],
         capture_output=True, text=True, check=False, cwd=str(tmp), timeout=600)
@@ -565,14 +565,14 @@ def test_cli():
           (st.get("runs", {}).get("r1_cold_start_review") or {}).get("status") == "done",
           (proc.stdout + proc.stderr)[-300:])
     proc = subprocess.run(
-        [sys.executable, str(root / "paper_pipeline.py"), "set-cold-start-review", "off",
+        [sys.executable, str(root / "paper_refine_pipeline.py"), "set-cold-start-review", "off",
          "--root", str(root)],
         capture_output=True, text=True, check=False, cwd=str(tmp))
     check("P5g set-cold-start-review refuses an existing root without --force",
           proc.returncode != 0 and "--force" in (proc.stdout + proc.stderr),
           (proc.stdout + proc.stderr)[-200:])
     proc = subprocess.run(
-        [sys.executable, str(root / "paper_pipeline.py"), "set-cold-start-review", "off",
+        [sys.executable, str(root / "paper_refine_pipeline.py"), "set-cold-start-review", "off",
          "--root", str(root), "--force"],
         capture_output=True, text=True, check=False, cwd=str(tmp))
     cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))

@@ -126,7 +126,7 @@ def test_policy_text():
           "never propose a replacement address" in flat
           and "never infer a domain from the affiliation" in flat)
 
-    pp = load("email_policy_prompts", WS / "paper_pipeline.py")
+    pp = load("email_policy_prompts", WS / "paper_refine_pipeline.py")
     P = Path("/tmp/x")
     prompts = {
         "review": pp.review_prompt(P, "r1_guided_review", 1),
@@ -157,7 +157,7 @@ def test_policy_text():
 
 def test_gate():
     print("\n== the package gate ==")
-    pp = load("email_policy_gate", WS / "paper_pipeline.py")
+    pp = load("email_policy_gate", WS / "paper_refine_pipeline.py")
     tmp = scratch("email_policy_")
     base = make_pkg(tmp, "base", "Contact: mart.ksk@ut.ee\n")
     same = make_pkg(tmp, "same", "Contact: mart.ksk@ut.ee\n")
@@ -239,7 +239,7 @@ def test_gate():
 
 def test_docx_runs():
     print("\n== DOCX text is joined before the address is matched ==")
-    pp = load("email_policy_docx", WS / "paper_pipeline.py")
+    pp = load("email_policy_docx", WS / "paper_refine_pipeline.py")
     tmp = scratch("email_policy_docx_")
     base = tmp / "base"
     revised = tmp / "revised"

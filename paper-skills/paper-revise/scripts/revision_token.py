@@ -19,12 +19,12 @@ document identity). Payload = every file except:
     raw-data/, human-review-feedback/, llm-review-feedback/: those areas keep
     the ORIGINAL file names, so a token in one of them belongs to the run
     that produced the source corpus, never to this package (keep in step with
-    paper_pipeline.revision_token_for_dir, whose `hex_tokens`/`tokens_seen`
+    paper_refine_pipeline.revision_token_for_dir, whose `hex_tokens`/`tokens_seen`
     apply the same rule while the token VALUE still hashes every payload file);
   * the process scratch: work/ at any depth.
 
 The walk descends into symlinked DIRECTORIES (see `tree_files`), exactly like
-paper_pipeline._iter_tree_files(follow_dir_links=True): a sandbox package
+paper_refine_pipeline._iter_tree_files(follow_dir_links=True): a sandbox package
 carries its evidence areas as relative symlinks to the root's canonical copy,
 so the payload -- and therefore the token -- must be identical whether an
 evidence area is a real directory or a link.
@@ -65,10 +65,10 @@ import re
 import sys
 from pathlib import Path
 
-# The pipeline twin (paper_pipeline.MAX_PAYLOAD_BYTES) refuses a payload file
+# The pipeline twin (paper_refine_pipeline.MAX_PAYLOAD_BYTES) refuses a payload file
 # larger than this: hashing a multi-gigabyte data file whole is unbounded (F10).
 MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
-# Keep in step with paper_pipeline.MAX_TREE_DEPTH: the pipeline twin records a
+# Keep in step with paper_refine_pipeline.MAX_TREE_DEPTH: the pipeline twin records a
 # gap and stops at this depth, so an uncapped walk here assigned a real token to
 # a package the twin tokenised as '' (F123).
 MAX_TREE_DEPTH = 200
@@ -82,7 +82,7 @@ REPORTS = {"changelog.md", "manual_steps.md", "manual_todo.csv", "revision_repor
            "visual_check.md",
            # The BOUNDED REPAIR's re-validation ledger: pipeline bookkeeping,
            # never manuscript payload (keep in step with
-           # paper_pipeline.BOOKKEEPING_FILES).
+           # paper_refine_pipeline.BOOKKEEPING_FILES).
            "repair_ledger.md", "repair_ledger.json",
            # The author's hand-off checklist (`author_to_complete: readme` in
            # the orchestrator). It is not a manuscript payload document: it is
@@ -92,7 +92,7 @@ REPORTS = {"changelog.md", "manual_steps.md", "manual_todo.csv", "revision_repor
            # The pipeline's own completion signals: a misplaced
            # `_pipeline_done.json`/`scores.json` INSIDE a package must not
            # travel into the content fingerprint either (keep this in step with
-           # paper_pipeline.BOOKKEEPING_FILES -- the two implementations must
+           # paper_refine_pipeline.BOOKKEEPING_FILES -- the two implementations must
            # compute the same token for the same package).
            "_pipeline_done.json", "scores.json"}
 # The family list has ONE definition shared with the pipeline and the review
@@ -124,7 +124,7 @@ def _bookkeeping_name_re():
 
 
 BOOKKEEPING_NAME_RE = _bookkeeping_name_re()
-# Keep in step with paper_pipeline.TRACKING_AUX_NAME_RE (the two implementations
+# Keep in step with paper_refine_pipeline.TRACKING_AUX_NAME_RE (the two implementations
 # MUST derive the same token for the same package): a difference-tracking
 # auxiliary is "<name>.tracking-<token>.<ext>" or "<name>.logging-<token>.<ext>",
 # where <token> names the baseline (original / a1 / w2 / a3 / winner1 / ...).
@@ -132,7 +132,7 @@ BOOKKEEPING_NAME_RE = _bookkeeping_name_re()
 AUX_NAME_RE = re.compile(r"\.(?:tracking|logging)-(?:original|winner[0-9]+|[awi][0-9]+)"
                          r"\.(?:docx|tex|bib|pdf)$", re.IGNORECASE)
 
-# Keep in step with paper_pipeline.EVIDENCE_DIRNAMES: the READ-ONLY input areas
+# Keep in step with paper_refine_pipeline.EVIDENCE_DIRNAMES: the READ-ONLY input areas
 # whose file names are never this package's naming evidence.
 # `setup` renames a source's pre-rename `raw_data/` in the new root.
 EVIDENCE_DIRS = {"raw-data", "human-review-feedback", "llm-review-feedback"}
@@ -148,7 +148,7 @@ EVIDENCE_DIRS = {"raw-data", "human-review-feedback", "llm-review-feedback"}
 # hex ending is ordinary filename text (not a compatibility fallback). The
 # `[-_]` separator remains only for the legacy arm-letter / vN alternatives;
 # the new token is introduced by a HYPHEN alone, exactly like the pipeline's
-# paper_pipeline.DOC_TOKEN_RE.
+# paper_refine_pipeline.DOC_TOKEN_RE.
 TOKEN_RE = re.compile(r"^(?P<base>.*?)(?:-(?P<tok>0x[0-9a-f]{12})"
                       r"|[-_](?P<legacy>[a-z]|[vV]\d+))$")
 TOKEN_VALUE_RE = re.compile(r"^0x[0-9a-f]{12}$")
@@ -159,7 +159,7 @@ def content_token_from_digest(digest: str) -> str:
 
     The old a-f window rule is gone: an all-digit prefix is a valid token and
     leading zeros are preserved. Keep this algorithm identical to
-    `paper_pipeline._content_token_from_digest` -- the two implementations must
+    `paper_refine_pipeline._content_token_from_digest` -- the two implementations must
     derive the same token for the same package.
     """
     text = str(digest or "").strip().lower()
@@ -205,7 +205,7 @@ def _enclosing_run_root(root: Path):
 def tree_files(root: Path, gaps: list = None, owner_root: Path = None) -> list:
     """Every file under `root`, descending into symlinked DIRECTORIES.
 
-    Keep in step with paper_pipeline._iter_tree_files(follow_dir_links=True): a
+    Keep in step with paper_refine_pipeline._iter_tree_files(follow_dir_links=True): a
     sandbox package carries its READ-ONLY evidence areas (raw-data/,
     human-review-feedback/, llm-review-feedback/) as symlinks to the root's canonical copy (see
     ensure_pristine_input), and the payload must see the same files whether the
@@ -256,10 +256,20 @@ def tree_files(root: Path, gaps: list = None, owner_root: Path = None) -> list:
             return False
         if owner_root is None:
             return (target.is_dir() and target.name == p.name
-                    and target.parent.name == "non-revised")
-        try:
-            canonical = (owner_root / "non-revised" / p.name).resolve(strict=True)
-        except (OSError, RuntimeError):
+                    and target.parent.name in ("non-revised", "non_revised"))
+        canonical = None
+        # A pre-rename root keeps `non_revised/`; the pipeline resolves both
+        # pristine names for reads, so the token twin must agree. A missing
+        # candidate name is not an error: try the other spelling.
+        for dirname in ("non-revised", "non_revised"):
+            try:
+                candidate = (owner_root / dirname / p.name).resolve(strict=True)
+            except (OSError, RuntimeError):
+                continue
+            if candidate == target:
+                canonical = candidate
+                break
+        if canonical is None:
             return False
         if not target.is_dir() or target != canonical:
             return False
@@ -313,7 +323,7 @@ def tree_files(root: Path, gaps: list = None, owner_root: Path = None) -> list:
                 out.append(p)
 
     # Seed the ancestor set with the ROOT's own inode, exactly like
-    # paper_pipeline._iter_tree_files(follow_dir_links=True): a link that points
+    # paper_refine_pipeline._iter_tree_files(follow_dir_links=True): a link that points
     # back at the tree being walked (`loop -> .`) would otherwise duplicate
     # every file once under the link's path and the two implementations would
     # derive DIFFERENT tokens for the same package.
@@ -339,7 +349,7 @@ def filename_token(name: str):
 def is_evidence_rel(rel: str) -> bool:
     """True when a package-relative path lives inside a READ-ONLY evidence area.
 
-    Keep in step with paper_pipeline.is_evidence_rel: an area the operator
+    Keep in step with paper_refine_pipeline.is_evidence_rel: an area the operator
     renamed to `<area>.disabled` / `.off` is INERT -- it is not evidence and not
     part of the submission, so a version token inside it is not this package's
     naming evidence either. Without the disabled-suffix rule the two

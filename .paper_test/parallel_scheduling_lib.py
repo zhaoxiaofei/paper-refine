@@ -40,7 +40,7 @@ WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 HERE = Path(__file__).resolve().parent
 STUB = HERE / "stub_timed.py"
 STUB_JUDGE = HERE / "stub_judge.py"
-_spec = importlib.util.spec_from_file_location("paper_sched", WS / "paper_pipeline.py")
+_spec = importlib.util.spec_from_file_location("paper_sched", WS / "paper_refine_pipeline.py")
 nb = importlib.util.module_from_spec(_spec)
 sys.modules["paper_sched"] = nb
 _spec.loader.exec_module(nb)
@@ -73,7 +73,7 @@ def run_round(tmp: Path, *, rewrites: str, revises: str, jobs: int, sleeps: dict
     (source / "raw-data" / "data.tsv").write_text("a\tb\n", encoding="utf-8")
     root = tmp / "root"
     log = tmp / "timing.log"
-    subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                     "--source", str(source), "--root", str(root), "--rounds", "1",
                     "--judges", "2", "--rewrites", rewrites, "--revises", revises],
                    capture_output=True, text=True, check=True)
@@ -82,7 +82,7 @@ def run_round(tmp: Path, *, rewrites: str, revises: str, jobs: int, sleeps: dict
     for key, value in sleeps.items():
         env[key] = str(value)
     env.update(extra_env or {})
-    proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "run",
+    proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "run",
                            "--root", str(root), "--jobs", str(jobs),
                            "--agent-cmd", json.dumps([sys.executable, str(STUB)]),
                            # the judge wave runs through the same instrumented stub, so its

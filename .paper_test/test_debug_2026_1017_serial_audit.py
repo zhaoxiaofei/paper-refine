@@ -34,7 +34,7 @@ def _load(name: str, path: Path):
     return module
 
 
-pp = _load("paper_serial_audit_pipeline", WS / "paper_pipeline.py")
+pp = _load("paper_serial_audit_pipeline", WS / "paper_refine_pipeline.py")
 ps = _load("paper_serial_audit_pairwise", WS / "pairwise_scores.py")
 
 
@@ -149,16 +149,16 @@ def test_readiness_relaxed_cap() -> None:
 def test_stale_driver_guard() -> None:
     print("\n== C06: every mutating command refuses a foreign driver ==")
     root = scratch("serial_c06_")
-    (root / "paper_pipeline.py").write_text("# stale\n", encoding="utf-8")
+    (root / "paper_refine_pipeline.py").write_text("# stale\n", encoding="utf-8")
     (root / "pipeline_config.json").write_text("{}\n", encoding="utf-8")
     (root / "state.json").write_text(json.dumps({
         "version": pp.STATE_VERSION, "runs": {}, "rounds": {},
         "pinned": [], "log": [],
-        "pipeline": {"path": str(root / "paper_pipeline.py"),
+        "pipeline": {"path": str(root / "paper_refine_pipeline.py"),
                      "sha256": "deadbeef", "version": pp.VERSION},
     }), encoding="utf-8")
     proc = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"),
          "set-submit-code", "on", "--root", str(root)],
         capture_output=True, text=True,
     )

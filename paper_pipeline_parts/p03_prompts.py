@@ -344,7 +344,7 @@ def pipeline_self_path() -> str:
     try:
         return str(Path(__file__).resolve())
     except (NameError, OSError):                                 # pragma: no cover
-        return "paper_pipeline.py"
+        return "paper_refine_pipeline.py"
 
 
 def pipeline_fallback_paths() -> list:
@@ -618,7 +618,7 @@ harness's read-only mount of the ROOT's own frozen bundle. Nothing outside the r
 (the maintained checkout `setup` ran from) is ever offered: rule 11 makes the
 root's copy authoritative.
 THE POSTCHECK'S ERROR LIST IS YOUR INPUT; ITS IMPLEMENTATION IS NOT. Do not read
-`paper_pipeline.py` or `paper_pipeline_parts/` in this sandbox or in the run root: the
+`paper_refine_pipeline.py` or `paper_pipeline_parts/` in this sandbox or in the run root: the
 contract you must satisfy is printed below and in the pre-flight's own output. Reading the
 implementation is not a step of this stage, it cannot change a verdict, and it spends the
 context the deliverables need.
@@ -662,7 +662,7 @@ harness's read-only mount of the ROOT's own frozen bundle. Nothing outside the r
 (the maintained checkout `setup` ran from) is ever offered: rule 11 makes the
 root's copy authoritative.
 THE POSTCHECK'S ERROR LIST IS YOUR INPUT; ITS IMPLEMENTATION IS NOT. Do not read
-`paper_pipeline.py` or `paper_pipeline_parts/` in this sandbox or in the run root: the
+`paper_refine_pipeline.py` or `paper_pipeline_parts/` in this sandbox or in the run root: the
 contract you must satisfy is printed below and in the pre-flight's own output. Reading the
 implementation is not a step of this stage, it cannot change a verdict, and it spends the
 context the deliverables need.
@@ -705,7 +705,7 @@ def judge_selfcheck_block(run_id: str) -> str:
 
 From the sandbox root, before you write `{MARKER_FILE}`:
     python "$PAPER_PIPELINE_SELF" selfcheck --sandbox . --stage judge
-(In a manual run, set `PAPER_PIPELINE_SELF` to the ROOT's `paper_pipeline.py`; set
+(In a manual run, set `PAPER_PIPELINE_SELF` to the ROOT's `paper_refine_pipeline.py`; set
 `PAPER_PIPELINE_MOUNT` only when you use that line.)
 It applies the orchestrator's OWN detectors to this sandbox -- scores.json, its schema, the integer
 against the rows that back it, your `checks` map and your coverage of every issued opponent label --

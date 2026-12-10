@@ -35,7 +35,7 @@ def load(name: str, path: Path):
 
 
 fmt = load("paper_docx_format_audit_b", WS / "paper_docx_format.py")
-nb = load("paper_pipeline_audit_b", WS / "paper_pipeline.py")
+nb = load("paper_pipeline_audit_b", WS / "paper_refine_pipeline.py")
 
 
 def check(name, cond, detail=""):
@@ -246,7 +246,7 @@ def test_decide_respects_root_lock():
             {"pid": holder.pid, "what": "run", "since": "2026-10-02T00:00:00Z",
              "root": str(root)}), encoding="utf-8")
         proc = subprocess.run(
-            [sys.executable, str(WS / "paper_pipeline.py"), "decide", "--root", str(root)],
+            [sys.executable, str(WS / "paper_refine_pipeline.py"), "decide", "--root", str(root)],
             capture_output=True, text=True, timeout=120)
         out = proc.stdout + proc.stderr
         check("decide refuses to run while a live process holds the root lock",

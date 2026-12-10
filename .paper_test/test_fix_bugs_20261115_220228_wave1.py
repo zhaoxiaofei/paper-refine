@@ -16,7 +16,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import paper_pipeline as pp          # noqa: E402
+import paper_refine_pipeline as pp          # noqa: E402
 import paper_docx_format as fmt      # noqa: E402
 
 FAILS = []
@@ -325,7 +325,7 @@ import zipfile      # noqa: E402
 
 
 def run_cli(*args, cwd=ROOT):
-    return subprocess.run([sys.executable, "-B", str(ROOT / "paper_pipeline.py"), *args],
+    return subprocess.run([sys.executable, "-B", str(ROOT / "paper_refine_pipeline.py"), *args],
                           cwd=str(cwd), capture_output=True, text=True, timeout=180)
 
 

@@ -392,7 +392,7 @@ class PaperRecovery:
             records=self._records(),
             started_at=self._started_at(),
             finished_at=_shared._timestamp(),
-            command="%s %s" % ("paper_pipeline.py", self.command),
+            command="%s %s" % ("paper_refine_pipeline.py", self.command),
             configuration={
                 "root": str(self.root),
                 "fail_tier": _shared.TIER_NAMES[self.fail_tier],

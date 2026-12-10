@@ -64,7 +64,7 @@ def test_f020(pipe, words, check, f020):
 
 
 def main():
-    pipe = load_bundle("word_count_pipeline", WS / "paper_pipeline.py")
+    pipe = load_bundle("word_count_pipeline", WS / "paper_refine_pipeline.py")
     words = load_bundle("word_count_skill", WS / "paper-skills/paper-review/scripts/count_words.py")
     failures = []
 

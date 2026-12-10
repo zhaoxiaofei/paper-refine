@@ -40,7 +40,7 @@ WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 SCRIPTS = WS / "paper-skills" / "paper-review" / "scripts"
 STUB = WS / ".paper_test" / "stub_agent.py"
 STUB_JUDGE = WS / ".paper_test" / "stub_judge.py"
-spec = importlib.util.spec_from_file_location("paper_llm", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_llm", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_llm"] = nb
 spec.loader.exec_module(nb)
@@ -296,7 +296,7 @@ def test_llm_mode_e2e_explicit():
     root = tmp / "root"
     # The non-empty area is present, but only the explicit mode selects it.
     r = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src),
          "--root", str(root), "--revision-mode", "llm", "--rounds", "1",
          "--rewrites", "0", "--revises", "1",
          "--integrators", "0x0", "--judges", "1", "--journal", "iScience"],
@@ -309,7 +309,7 @@ def test_llm_mode_e2e_explicit():
     check("LL5 the explicit mode is recorded as llm",
           cfg.get("revision_mode") == "llm", str(cfg.get("revision_mode")))
     r = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "run", "--root", str(root),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "run", "--root", str(root),
          "--agent-cmd", json.dumps([sys.executable, str(STUB)]),
          "--judge-agent-cmd", json.dumps([sys.executable, str(STUB_JUDGE)]),
          "--timeout", "300", "--retries", "0"], capture_output=True, text=True, timeout=900)
@@ -333,7 +333,7 @@ def test_mode_explicit_override_and_disable_switch():
     src = make_source(tmp, with_human=False)
     root = tmp / "root_explicit"
     r = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src),
          "--root", str(root), "--revision-mode", "llm", "--rounds", "1"],
         capture_output=True, text=True, timeout=600)
     cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8")) \
@@ -345,7 +345,7 @@ def test_mode_explicit_override_and_disable_switch():
     # corpus carries the LLM review area.
     root2 = tmp / "root_continue"
     r = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src),
          "--root", str(root2), "--rounds", "1"],
         capture_output=True, text=True, timeout=600)
     cfg2 = json.loads((root2 / "pipeline_config.json").read_text(encoding="utf-8")) \
@@ -370,7 +370,7 @@ def test_mode_explicit_override_and_disable_switch():
                   for rel, _p in nb.corpus_dir_view_files(src3)))
     root3 = tmp3 / "root_disabled"
     r = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(src3),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src3),
          "--root", str(root3), "--rounds", "1"],
         capture_output=True, text=True, timeout=600)
     cfg3 = json.loads((root3 / "pipeline_config.json").read_text(encoding="utf-8")) \

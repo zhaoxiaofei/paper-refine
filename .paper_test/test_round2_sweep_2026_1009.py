@@ -54,7 +54,7 @@ WS = Path(os.environ.get("PAPER_WS") or DEFAULT_WS)
 # caller wants to point at one explicitly.
 SKILLS = Path(os.environ.get("PAPER_SKILLS") or WS / "paper-skills")
 
-spec = importlib.util.spec_from_file_location("paper_rep_r2s", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_rep_r2s", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_rep_r2s"] = nb
 spec.loader.exec_module(nb)
@@ -495,7 +495,7 @@ def test_adopt_sweep():
                       "## APPENDIX: Discovery round D0–D5\n\nDiscovery.\n", encoding="utf-8")
     prop = tmp / "new_sweeps.md"
     prop.write_text(GOOD_PROPOSAL, encoding="utf-8")
-    base_cmd = [sys.executable, str(WS / "paper_pipeline.py"), "adopt-sweep",
+    base_cmd = [sys.executable, str(WS / "paper_refine_pipeline.py"), "adopt-sweep",
                 "--proposals", str(prop), "--sweeps", str(sweeps)]
     run = subprocess.run(base_cmd, capture_output=True, text=True)
     check("A5 the default is a dry run",
@@ -514,7 +514,7 @@ def test_adopt_sweep():
           "\n".join(lines[start:stop])[:240])
     bad = tmp / "bad.md"
     bad.write_text("# x\n\n## M36 — late (proposed)\n**Purpose:** x\n", encoding="utf-8")
-    run = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "adopt-sweep",
+    run = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "adopt-sweep",
                           "--proposals", str(bad), "--sweeps", str(sweeps), "--yes"],
                          capture_output=True, text=True)
     check("A8 a refused proposal leaves sweeps.md byte-identical",

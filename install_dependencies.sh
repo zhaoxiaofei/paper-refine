@@ -705,9 +705,9 @@ fi
 note "data:      the shipped venue profiles are local; venue exemplars are fetched per run by"
 note "           'add-venue' and are not a global dependency"
 if [ "$DRY_RUN" = 1 ]; then
-    note "run:       (after a real install) python paper_pipeline.py setup --source <manuscript-dir> --root <run-root>"
+    note "run:       (after a real install) python paper_refine_pipeline.py setup --source <manuscript-dir> --root <run-root>"
 else
-    note "run:       python paper_pipeline.py setup --source <manuscript-dir> --root <run-root>"
+    note "run:       python paper_refine_pipeline.py setup --source <manuscript-dir> --root <run-root>"
 fi
 note "Zotero:    \`zot\` CLI first, Zotero MCP service second, Zotero skill fallback;"
 note "           if all three are unavailable, the stage records manual verification."

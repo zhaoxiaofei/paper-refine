@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import xfix as xf  # noqa: E402
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_audit", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_audit", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_audit"] = nb
 spec.loader.exec_module(nb)
@@ -76,8 +76,8 @@ def test_c01_python310_parse():
         return
     proc = subprocess.run(
         [py, "-c", "import ast,sys;ast.parse(open(sys.argv[1],encoding='utf-8').read())",
-         str(WS / "paper_pipeline.py")], capture_output=True, text=True)
-    check("C01 paper_pipeline.py parses on Python 3.10", proc.returncode == 0,
+         str(WS / "paper_refine_pipeline.py")], capture_output=True, text=True)
+    check("C01 paper_refine_pipeline.py parses on Python 3.10", proc.returncode == 0,
           (proc.stderr or proc.stdout)[-160:])
 
 
@@ -561,7 +561,7 @@ def test_m01_lock_reclaim_race():
     child = tmp / "race_child.py"
     write(child, LOCK_RACE_CHILD)
     log = tmp / "acquired.log"
-    procs = [subprocess.Popen([sys.executable, str(child), str(WS / "paper_pipeline.py"),
+    procs = [subprocess.Popen([sys.executable, str(child), str(WS / "paper_refine_pipeline.py"),
                                str(root), str(log), delay],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
              for delay in ("0.2", "0.8")]
@@ -723,7 +723,7 @@ def test_l02_l04_l05_l09_l11():
     src.mkdir()
     write(src / "ms.md", "Abstract\n\nhello world\n\nMethods\n\nx\n")
     root = tmp / "root"
-    subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
+    subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src),
                     "--root", str(root), "--rounds", "2", "--judges", "1", "--rewrites", "1",
                     "--revises", "1"], capture_output=True, text=True, check=True)
     ctx = nb.Ctx(root)

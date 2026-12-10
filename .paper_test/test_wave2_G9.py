@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "agent-common"))
 
-import paper_pipeline as pp          # noqa: E402
+import paper_refine_pipeline as pp          # noqa: E402
 import paper_dsh_runtime as dsh      # noqa: E402
 
 FAILS = []

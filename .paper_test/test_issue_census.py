@@ -36,7 +36,7 @@ from pathlib import Path
 
 from bundle_source_lib import bundle_tree, source_text
 WS = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("paperp", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("paperp", WS / "paper_refine_pipeline.py")
 np = importlib.util.module_from_spec(spec)
 sys.modules["paperp"] = np
 spec.loader.exec_module(np)
@@ -313,7 +313,7 @@ def test_direction_flips(tmp):
     check("the pair where both sides claim to be better IS reported",
           len(flips) == 1 and flips[0].startswith("orig vs w1"), str(flips))
     report_gloss = "the two sides' judges disagree about who is better"
-    src = source_text(WS / "paper_pipeline.py", encoding="utf-8")
+    src = source_text(WS / "paper_refine_pipeline.py", encoding="utf-8")
     check("the report's gloss for the list matches the fixed condition",
           report_gloss in " ".join(src.split()))
 
@@ -648,7 +648,7 @@ def test_dedup_mode_cli(tmp):
     src = tmp / "src"
     src.mkdir(parents=True, exist_ok=True)
     (src / "manuscript.md").write_text("Abstract\n\nwords here.\n", encoding="utf-8")
-    cli = [sys.executable, str(WS / "paper_pipeline.py")]
+    cli = [sys.executable, str(WS / "paper_refine_pipeline.py")]
     r = subprocess.run(cli + ["setup", "--source", str(src), "--root", str(root),
                               "--rounds", "1", "--judges", "1", "--rewrites", "0",
                               "--revises", "1", "--dedup-mode", "location"],
@@ -679,13 +679,14 @@ def test_dedup_mode_cli(tmp):
     r = subprocess.run(cli + ["set-dedup-mode", "off", "--root", str(root)],
                        capture_output=True, text=True)
     cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
-    check("set-dedup-mode off restores the default",
+    check("set-dedup-mode off is still selectable (location is the default)",
           r.returncode == 0 and cfg.get("dedup_mode") == "off",
           (r.stderr or r.stdout)[-200:])
     r = subprocess.run(cli + ["set-dedup-mode", "--show", "--root", str(root)],
                        capture_output=True, text=True)
-    check("set-dedup-mode --show prints the current mode",
-          r.returncode == 0 and "mode: off" in r.stdout, (r.stdout or r.stderr)[-160:])
+    check("set-dedup-mode --show prints the current mode and names location as default",
+          r.returncode == 0 and "mode: off" in r.stdout
+          and "(default location;" in r.stdout, (r.stdout or r.stderr)[-160:])
     r = subprocess.run(cli + ["set-dedup-mode", "junk", "--root", str(root)],
                        capture_output=True, text=True)
     check("set-dedup-mode rejects an unknown mode", r.returncode != 0,

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-paper_pipeline.py -- ROUND-BASED iterative revision pipeline for a manuscript
+paper_refine_pipeline.py -- ROUND-BASED iterative revision pipeline for a manuscript
 submitted to ANY venue or journal (the submission rules come from a configurable
 VENUE PROFILE, the target journal from `set-journal`; Nature Biotechnology is the
 default profile and the pipeline's pre-venue behaviour): R fixed rounds (R is
@@ -600,27 +600,27 @@ CONTENTS OF THIS FILE
 
 USAGE
 -----
-    python paper_pipeline.py setup --source /path/to/non-revised \\
+    python paper_refine_pipeline.py setup --source /path/to/non-revised \\
         --root ./paper_rounds --rounds 3 --judges 2 [--rewrites 2,0,0] [--revises 1,1,1]
         [--integrators 0xFFFFFFFF] [--caption-limit N] [--strict-artifacts {on,fix,off}]
     # revise against a REAL journal decision letter (options 1-4):
-    python paper_pipeline.py setup --source /path/to/submission --root ./paper_rounds \\
+    python paper_refine_pipeline.py setup --source /path/to/submission --root ./paper_rounds \\
         --journal "Frontiers in Immunology" --revision-mode transfer \\
         --journal-feedback-from iScience [--journal-feedback FILE ...]
-    python paper_pipeline.py set-revision-mode major --root ./paper_rounds
+    python paper_refine_pipeline.py set-revision-mode major --root ./paper_rounds
         # transfer (1) | resubmit (2) | major (3) | minor (4) | llm (5)
-    python paper_pipeline.py run    --root ./paper_rounds --jobs 255
-    python paper_pipeline.py run    --root ./paper_rounds --only 1,2      # only rounds 1 and 2
-    python paper_pipeline.py run    --root ./paper_rounds --only 2:review,2:merge
-    python paper_pipeline.py run-decide --root ./paper_rounds   # run, then decide in series
-    python paper_pipeline.py status --root ./paper_rounds
-    python paper_pipeline.py redline --root ./paper_rounds [--round R] [--tool auto]
-    python paper_pipeline.py track   --root ./paper_rounds [--round R] [--no-pdf]
-    python paper_pipeline.py decide --root ./paper_rounds   # also writes final-clean-version_<root name>/
-    python paper_pipeline.py retry  --root ./paper_rounds --run r2_guided_review
-    python paper_pipeline.py retry  --root ./paper_rounds --runs 1:judge,2:feedback,2:review
-    python paper_pipeline.py prune  --root ./paper_rounds --keep-latest 1 [--yes]
-    python paper_pipeline.py conflicts --root ./paper_rounds [--round R] [--no-agent]
+    python paper_refine_pipeline.py run    --root ./paper_rounds --jobs 255
+    python paper_refine_pipeline.py run    --root ./paper_rounds --only 1,2      # only rounds 1 and 2
+    python paper_refine_pipeline.py run    --root ./paper_rounds --only 2:review,2:merge
+    python paper_refine_pipeline.py run-decide --root ./paper_rounds   # run, then decide in series
+    python paper_refine_pipeline.py status --root ./paper_rounds
+    python paper_refine_pipeline.py redline --root ./paper_rounds [--round R] [--tool auto]
+    python paper_refine_pipeline.py track   --root ./paper_rounds [--round R] [--no-pdf]
+    python paper_refine_pipeline.py decide --root ./paper_rounds   # also writes final-clean-version_<root name>/
+    python paper_refine_pipeline.py retry  --root ./paper_rounds --run r2_guided_review
+    python paper_refine_pipeline.py retry  --root ./paper_rounds --runs 1:judge,2:feedback,2:review
+    python paper_refine_pipeline.py prune  --root ./paper_rounds --keep-latest 1 [--yes]
+    python paper_refine_pipeline.py conflicts --root ./paper_rounds [--round R] [--no-agent]
         # cross-judge conflict audit -> reports/round<R>_judge_conflicts.md
         # + the cumulative reports/JUDGE_CONFLICTS_TODO.md manual TODO list
 
@@ -674,7 +674,7 @@ USAGE
 
     For a complete worked example of the default three-round pipeline,
     including every stage of one round and the artifacts it produces, run
-    `python paper_pipeline.py -h` and read the WORKED EXAMPLE section.
+    `python paper_refine_pipeline.py -h` and read the WORKED EXAMPLE section.
 
 MODEL / HARNESS SELECTION
 -------------------------
@@ -852,8 +852,16 @@ def _missing_bundle_assets(here: _Path) -> list:
     """Required directories and files defined by the pipeline prelude."""
     missing = [f"{name}/" for name in PIPELINE_ASSET_DIRS
                if not (here / name).is_dir()]
-    missing.extend(name for name in PIPELINE_MODULE_FILES + PIPELINE_REQUIRED_ASSET_FILES
-                   if not (here / name).is_file())
+    driver_name = globals().get("DRIVER_BASENAME", "")
+    legacy_name = globals().get("LEGACY_DRIVER_BASENAME", "")
+    for name in PIPELINE_MODULE_FILES + PIPELINE_REQUIRED_ASSET_FILES:
+        if (here / name).is_file():
+            continue
+        # A root that froze the pre-rename driver is still a complete bundle:
+        # the legacy file is the same loader under its old name.
+        if name == driver_name and legacy_name and (here / legacy_name).is_file():
+            continue
+        missing.append(name)
     missing.extend(name for name in PIPELINE_REQUIRED_PARTS
                    if not (here / name).is_file())
     return missing
@@ -906,7 +914,7 @@ def _load_parts() -> None:
             missing = _missing_bundle_assets(parts.parent)
             if missing:
                 raise SystemExit(
-                    "paper_pipeline.py: the running tree is missing "
+                    f"{_Path(__file__).name}: the running tree is missing "
                     f"{', '.join(missing)} beside {_Path(__file__).name}; refusing "
                     "to start a bundle whose stages cannot run. Run the command from "
                     "the maintained checkout (the tree that carries the loaders, "

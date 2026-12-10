@@ -27,7 +27,7 @@ what it pins is the behaviour that was WRONG on the unmodified tree:
     and `..` through the kernel, so `<dir>/link/../../x.docx` validated one
     document and redlined a DIFFERENT one (the converter had the same shape);
   * the skill's `count_words.py` caption rule diverged from the pipeline's own
-    (`paper_pipeline._caption_units_from_lines`), which its docstring says it
+    (`paper_refine_pipeline._caption_units_from_lines`), which its docstring says it
     mirrors: a bare `Fig. S3` label and a markdown heading did not end a legend
     (so the NEXT legend was subtracted from the main text -- an undercount,
     the direction that reads as a false "within limit"), and `Figures 2 |`,
@@ -58,7 +58,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("paper_debug1017_pipeline", WS / "paper_pipeline.py")
+pp = _load("paper_debug1017_pipeline", WS / "paper_refine_pipeline.py")
 fmt = _load("paper_debug1017_format", WS / "paper_docx_format.py")
 cw = _load("paper_debug1017_count_words", WS / "paper-skills/paper-review/scripts/count_words.py")
 

@@ -1533,12 +1533,12 @@ def dedup_audit_payload(ctx: Ctx, r: int, agg: dict) -> dict:
 
 def write_round_dedup_audit(ctx: Ctx, r: int, agg: dict = None,
                             name: str = None) -> Path:
-    """`reports/round<r>_dedup_audit.json`: every merge the opt-in mode made.
+    """`reports/round<r>_dedup_audit.json`: every merge the default `location` mode made.
 
     One record per merged row (version, source, session, defect class, line,
     excerpt, and the kept row's session/excerpt), so an operator can audit the
-    fuzzy step by hand. The file is written for every mode -- an "off" round
-    carries zero merges -- so the report shape does not change with the mode.
+    fuzzy step by hand. The file is written for every mode -- the opt-in `off`
+    mode carries zero merges -- so the report shape does not change with the mode.
     """
     r, agg = _issue_file_agg(ctx, r, agg)
     p = ctx.reports_dir / (name or f"round{r}_dedup_audit.json")
@@ -1748,10 +1748,11 @@ def score_model_doc(ctx=None, floor=None, dedup=None, rule=None) -> dict:
                           "ranking -- each cell is compared in turn (the median, then the mean, "
                           "the IQR and the digest are the fallbacks below it), so a fatal "
                           "defect never ties the same total of minor ones; "
-                          "`dedup_mode` off (the default) performs NO cross-sheet matching (a "
-                          "judge sheet that repeats a row in the same sheet counts it once, a row "
-                          "two sheets both filed counts twice); the opt-in `dedup_mode` location "
-                          "merges rows across sheets ONLY on the structured key (the same "
+                          "`dedup_mode` location (the default) merges rows across sheets ONLY on "
+                          "the structured key; the opt-in `dedup_mode` off performs NO "
+                          "cross-sheet matching (a judge sheet that repeats a row in the same "
+                          "sheet counts it once, a row two sheets both filed counts twice). The "
+                          "structured key is the same "
                           "defect class -- the NORMALIZED CHECK ID, whatever the sheet cites, "
                           "e.g. M01/M02/J3/FMT-*, never a closed set --, the same exact line "
                           "number, both excerpts >= DEDUP_MIN_WORDS words "

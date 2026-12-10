@@ -38,7 +38,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs1029_pp", "paper_pipeline.py")
+pp = load("fixbugs1029_pp", "paper_refine_pipeline.py")
 pf = load("fixbugs1029_pf", "paper_docx_format.py")
 cw = load("fixbugs1029_cw", "paper-skills/paper-review/scripts/count_words.py")
 rt = load("fixbugs1029_rt", "paper-skills/paper-revise/scripts/revision_token.py")
@@ -914,7 +914,7 @@ def test_f62() -> None:
     print("\n== F62: usage errors exit 2 ==")
     d = scratch("fixbugs1029_f62_")
     (d / "src").mkdir()
-    proc = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                            "--source", str(d / "src"), "--root", str(d / "root"),
                            "--rounds", "0"],
                           capture_output=True, text=True, cwd=str(WS))

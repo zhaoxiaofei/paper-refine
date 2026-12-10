@@ -70,7 +70,7 @@ def _load(name: str, path: Path):
 
 
 sys.path.insert(0, str(SCRIPT_DIR))
-NB = _load("fa_pipeline", WS / "paper_pipeline.py")
+NB = _load("fa_pipeline", WS / "paper_refine_pipeline.py")
 FMT = _load("fa_docx", WS / "paper_docx_format.py")
 CC = _load("fa_convert", SCRIPT_DIR / "convert_corpus.py")
 CW = _load("fa_count", SCRIPT_DIR / "count_words.py")

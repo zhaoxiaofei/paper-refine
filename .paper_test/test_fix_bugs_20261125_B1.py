@@ -36,7 +36,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fixbugs1125b1_pp", "paper_pipeline.py")
+pp = load("fixbugs1125b1_pp", "paper_refine_pipeline.py")
 
 FAILS = []
 TMPDIRS = []
@@ -95,7 +95,7 @@ def write_docx(path: Path, paragraphs, media: bytes = b"") -> None:
 
 
 def run_cli(argv, timeout=1200):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *argv],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *argv],
                           capture_output=True, text=True, timeout=timeout)
 
 

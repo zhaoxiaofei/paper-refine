@@ -34,7 +34,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fb1115wave1_pp", "paper_pipeline.py")
+pp = load("fb1115wave1_pp", "paper_refine_pipeline.py")
 fmt = load("fb1115wave1_fmt", "paper_docx_format.py")
 
 
@@ -51,7 +51,7 @@ def scratch(prefix: str) -> Path:
 
 
 def cli(*args, cwd=None):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *args],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *args],
                           cwd=str(cwd or WS), capture_output=True, text=True, timeout=300)
 
 

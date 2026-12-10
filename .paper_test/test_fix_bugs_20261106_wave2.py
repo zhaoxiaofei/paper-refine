@@ -39,7 +39,7 @@ def scratch(prefix):
     return Path(tempfile.mkdtemp(prefix=prefix))
 
 
-import paper_pipeline as pp
+import paper_refine_pipeline as pp
 import paper_docx_format as FMT
 
 

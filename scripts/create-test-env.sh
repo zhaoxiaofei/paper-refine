@@ -280,7 +280,7 @@ fi
 
 # --- 4. prove the environment is usable ----------------------------------
 # The verification runs in a fresh process: pass the workspace and the
-# EXPECTED version through the environment. Running `paper_pipeline.py` by
+# EXPECTED version through the environment. Running `paper_refine_pipeline.py` by
 # relative name used the caller's cwd and failed when the script was invoked by
 # absolute path from elsewhere (F39); the assertion also ignored the documented
 # PAPER_REFINE_TEST_PYTHON override (F40).
@@ -301,7 +301,7 @@ assert sys.version_info[:2] == want, (
     f"expected Python {'.'.join(str(p) for p in want)}, got {sys.version.split()[0]}")
 print(f"python {sys.version.split()[0]}; python-docx {docx.__version__}; "
       f"openpyxl {openpyxl.__version__}; lxml {lxml.__version__}")
-out = subprocess.run([sys.executable, str(os.path.join(ws, "paper_pipeline.py")), "--version"],
+out = subprocess.run([sys.executable, str(os.path.join(ws, "paper_refine_pipeline.py")), "--version"],
                      cwd=ws, capture_output=True, text=True)
 assert out.returncode == 0, out.stderr
 print("pipeline:", out.stdout.strip())

@@ -250,10 +250,14 @@ def is_canonical_evidence_link(path: str, root: str = None) -> bool:
             return False
         root_real = os.path.realpath(root)
         target = os.path.realpath(path)
-        canonical = os.path.realpath(os.path.join(root_real, "non-revised", name))
+        # A root created before the 2026-12-10 rename keeps `non_revised/`;
+        # its canonical evidence links must still be followed (the pipeline
+        # resolves both pristine names for reads).
+        canonicals = [os.path.realpath(os.path.join(root_real, dirname, name))
+                      for dirname in ("non-revised", "non_revised")]
     except OSError:
         return False
-    if not os.path.isdir(target) or target != canonical:
+    if not os.path.isdir(target) or target not in canonicals:
         return False
     return target == root_real or target.startswith(root_real + os.sep)
 
@@ -350,7 +354,7 @@ def _mc_visible_branch(m) -> str:
 
 # Untrusted DOCX parts: cap the DECOMPRESSED size before reading and refuse an
 # XML DTD/entity outright. The pipeline applies the same 64 MiB budget (see
-# paper_pipeline `_docx_xml_part`); without it here, the agents' converter
+# paper_refine_pipeline `_docx_xml_part`); without it here, the agents' converter
 # expanded a 70 MiB part from a 70 KiB submission while the orchestrator
 # refused it, so the two readers disagreed about the corpus.
 MAX_DOCX_PART_BYTES = 64 * 1024 * 1024

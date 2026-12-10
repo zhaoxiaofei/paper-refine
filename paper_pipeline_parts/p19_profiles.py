@@ -1,7 +1,7 @@
 # Part 19/30 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals.
 # This part carries NO module docstring on purpose: the loader executes every
-# part in the paper_pipeline module's own globals, and a module-level string
+# part in the paper_refine_pipeline module's own globals, and a module-level string
 # literal would REPLACE that module's `__doc__` with this file's text (the
 # pre-existing parts made the same choice for the same reason).
 #

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """The skill scripts' EVIDENCE-area sets are the pipeline's set.
 
-`paper_pipeline.EVIDENCE_DIRNAMES` names the READ-ONLY input areas
+`paper_refine_pipeline.EVIDENCE_DIRNAMES` names the READ-ONLY input areas
 (`raw-data/`, legacy `raw-data/`, `human-review-feedback/` and, since the LLM
 review mode, `llm-review-feedback/`). The bundled skill scripts carry their own
 copies of that set, and several of them say so in a comment ("keep in step with
-paper_pipeline.EVIDENCE_DIRNAMES") -- but the copies were not extended when
+paper_refine_pipeline.EVIDENCE_DIRNAMES") -- but the copies were not extended when
 `llm-review-feedback/` was added, with real consequences:
 
   * `revision_token.py` treated a revision token inside `llm-review-feedback/` as
@@ -32,7 +32,7 @@ import tempfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_evdirs", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_evdirs", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_evdirs"] = nb
 spec.loader.exec_module(nb)

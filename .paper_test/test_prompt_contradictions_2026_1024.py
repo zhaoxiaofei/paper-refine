@@ -21,7 +21,7 @@ from pathlib import Path
 
 from bundle_source_lib import source_text
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_contradictions", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_contradictions", str(WS / "paper_refine_pipeline.py"))
 pp = importlib.util.module_from_spec(spec)
 sys.modules["paper_contradictions"] = pp
 spec.loader.exec_module(pp)
@@ -37,7 +37,7 @@ def check(name, cond, detail=""):
 
 def read(rel):
     p = WS / rel
-    if rel in ("paper_pipeline.py", "paper_docx_format.py"):
+    if rel in ("paper_refine_pipeline.py", "paper_docx_format.py"):
         return source_text(p, encoding="utf-8")
     return p.read_text(encoding="utf-8")
 
@@ -86,7 +86,7 @@ check("C02 the M19 rule no longer says the excerpt below still carries the exemp
 check("C03 rewrite M30 block reports, never resolves",
       "do NOT resolve it here" in flat(pp.HIERARCHY_RECONCILE_REWRITE)
       and "resolve it only when" not in flat(pp.HIERARCHY_RECONCILE_REWRITE))
-pipeline_src = read("paper_pipeline.py")
+pipeline_src = read("paper_refine_pipeline.py")
 check("C03 rewrite hard rule 7 uses RECORD, not RESOLVE",
       "RESOLVE a source conflict" not in pipeline_src
       and "do NOT resolve it here" in flat(pipeline_src))

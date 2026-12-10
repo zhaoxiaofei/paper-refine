@@ -30,7 +30,7 @@ import tempfile
 from pathlib import Path
 
 WS = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("post_rev_gates", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("post_rev_gates", WS / "paper_refine_pipeline.py")
 pp = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = pp
 spec.loader.exec_module(pp)
@@ -162,6 +162,10 @@ def test_duplicate_documents():
           and pp.document_role_key("fig-1-b.pdf") == "fig-1-b.pdf"
           and pp.document_role_key("main-a.tex") == "main-a.tex"
           and pp.document_role_key("main-a-0x1234567890ab.docx") == "main.docx")
+    check("DU3c a TOKENIZED figure panel stays distinct from its sibling",
+          pp.document_role_key("fig-1-a-0x1234567890ab.tex") == "fig-1-a.tex"
+          and pp.document_role_key("fig-1-b-0x1234567890ab.tex") == "fig-1-b.tex"
+          and pp.document_role_key("Figure_2b-0x1234567890ab.tex") == "Figure_2b.tex")
     check("DU4 tracking auxiliaries are not payload roles",
           pp.document_role_key("supp-0x26e2659a1930.tracking-a1.tex") == "")
     check("DU5 a data table is not a payload document",

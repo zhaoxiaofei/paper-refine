@@ -26,7 +26,7 @@ from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 HERE = Path(__file__).resolve().parent
-CLI = [sys.executable, str(WS / "paper_pipeline.py")]
+CLI = [sys.executable, str(WS / "paper_refine_pipeline.py")]
 FAILS = []
 TMPDIRS = []
 
@@ -51,7 +51,7 @@ def load(name: str, path: Path):
     return mod
 
 
-pp = load("fix_bugs_pipeline_1031", WS / "paper_pipeline.py")
+pp = load("fix_bugs_pipeline_1031", WS / "paper_refine_pipeline.py")
 fmt = load("fix_bugs_formatter_1031", WS / "paper_docx_format.py")
 
 
@@ -482,7 +482,7 @@ def test_docs() -> None:
         encoding="utf-8")
     body = sync_doc[sync_doc.index("def cmd_sync_code"):]
     body = body[:body.index("\n    root = Path")]
-    for name in ("paper_pipeline.py", "paper_docx_format.py", "paper_redlines_adapter.py",
+    for name in ("paper_refine_pipeline.py", "paper_docx_format.py", "paper_redlines_adapter.py",
                  "paper_qwen_agent.py", "docx2pdf.sh", "docxcompare.sh"):
         check(f"F39 sync-code docstring names {name}", f"`{name}`" in body)
 

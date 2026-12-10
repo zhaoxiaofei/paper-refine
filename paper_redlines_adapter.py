@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Adapter: produce a tracked-changes .docx with python-redlines[docxodus].
 
-Used by paper_pipeline.py when the redline backend is `redlines` (or first in
+Used by paper_refine_pipeline.py when the redline backend is `redlines` (or first in
 the `auto` chain). It probes the installed package instead of assuming one API,
 prints which interface it used on success, and exits with
 

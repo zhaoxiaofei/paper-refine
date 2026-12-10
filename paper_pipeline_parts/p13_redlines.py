@@ -27,7 +27,7 @@ import zlib
 # =====================================================================
 
 REDLINE_DIRNAME = "redlines"
-REDLINE_AUTHOR = "paper_pipeline"
+REDLINE_AUTHOR = "paper_refine_pipeline"
 # The same deadline the subprocess backends use (`_run_redline_cmd`). The
 # in-process docxodus engine gets it too, so a hung native call cannot block
 # the redline/tracking pass and the whole run (F192).

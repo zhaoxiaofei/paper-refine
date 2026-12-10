@@ -31,7 +31,7 @@ def load(name, path):
 
 
 qwen = load("paper_qwen_agent", WS / "paper_qwen_agent.py")
-pipe = load("paper_pipeline_qwen_test", WS / "paper_pipeline.py")
+pipe = load("paper_pipeline_qwen_test", WS / "paper_refine_pipeline.py")
 
 FAILS = []
 

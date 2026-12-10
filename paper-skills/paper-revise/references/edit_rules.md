@@ -51,7 +51,7 @@ the same redundancy-only compression applies.
 
 ## E2 — Zotero live fields and the Zotero library
 
-The operator's Zotero policy (`paper_pipeline.py setup --zotero`) has four
+The operator's Zotero policy (`paper_refine_pipeline.py setup --zotero`) has four
 modes; follow the mode you were given, and default to `read` when running
 standalone without an explicit instruction:
 

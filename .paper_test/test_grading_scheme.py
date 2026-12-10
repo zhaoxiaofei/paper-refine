@@ -33,7 +33,7 @@ from pathlib import Path
 
 from bundle_source_lib import bundle_tree, source_text
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paperp", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("paperp", WS / "paper_refine_pipeline.py")
 np = importlib.util.module_from_spec(spec)
 sys.modules["paperp"] = np
 spec.loader.exec_module(np)
@@ -557,7 +557,7 @@ _floor_tmp = Path(tempfile.mkdtemp(prefix="paper_floor_"))
 _floor_src = _floor_tmp / "src"
 _floor_src.mkdir()
 (_floor_src / "manuscript.md").write_text("Abstract\n\nwords here.\n", encoding="utf-8")
-_cli = [sys.executable, str(WS / "paper_pipeline.py")]
+_cli = [sys.executable, str(WS / "paper_refine_pipeline.py")]
 r = subprocess.run(_cli + ["setup", "--source", str(_floor_src), "--root",
                            str(_floor_tmp / "root"), "--rounds", "1", "--judges", "1",
                            "--rewrites", "0", "--revises", "1",
@@ -624,7 +624,7 @@ doc_sources = {
         encoding="utf-8"),
     "ledger.md": (WS / "paper-skills/paper-revise/references/ledger.md").read_text(
         encoding="utf-8"),
-    "paper_pipeline.py": source_text(WS / "paper_pipeline.py", encoding="utf-8"),
+    "paper_refine_pipeline.py": source_text(WS / "paper_refine_pipeline.py", encoding="utf-8"),
 }
 for name, text in doc_sources.items():
     flat = " ".join(text.split())

@@ -40,7 +40,7 @@ def check(name: str, cond, detail="") -> None:
 
 
 def cli(*argv, timeout=300):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *argv],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *argv],
                           capture_output=True, text=True, timeout=timeout)
 
 
@@ -220,7 +220,7 @@ def test_c11_c12():
 # ---------------------------------------------------------------------------
 def test_docs():
     print("\n== C13-C20/C42-C46/C48/C51: documentation ==")
-    loader = (WS / "paper_pipeline.py").read_text(encoding="utf-8")
+    loader = (WS / "paper_refine_pipeline.py").read_text(encoding="utf-8")
     check("C13 the loader docstring uses the guided_review areas/ids",
           "writes\n                      review/*" not in loader
           and "runs/r<R>_review/" not in loader
@@ -453,7 +453,7 @@ def test_scripts():
     print("\n== C39/C40/C53: test-environment scripts ==")
     create = (WS / "scripts/create-test-env.sh").read_text(encoding="utf-8")
     check("C39 the verification runs the pipeline with cwd = the checkout",
-          "cwd=ws" in create and 'os.path.join(ws, "paper_pipeline.py")' in create)
+          "cwd=ws" in create and 'os.path.join(ws, "paper_refine_pipeline.py")' in create)
     check("C40 the Python assertion honours PAPER_REFINE_TEST_PYTHON",
           "PAPER_REFINE_TEST_EXPECT_PYTHON" in create
           and "sys.version_info[:2] == want" in create)
@@ -511,7 +511,7 @@ def test_repair_r01_r02_r03():
           arec is not None and rrec is not None and stale == [] and reset == [],
           f"{stale} {reset}")
 
-    # R02: the documented environment proof runs `paper_pipeline.py --version`.
+    # R02: the documented environment proof runs `paper_refine_pipeline.py --version`.
     p = cli("--version", timeout=120)
     check("R02 the documented global --version prints VERSION and exits 0",
           p.returncode == 0 and nb.VERSION in p.stdout,

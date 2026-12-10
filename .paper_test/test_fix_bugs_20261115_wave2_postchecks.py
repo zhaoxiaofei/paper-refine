@@ -26,7 +26,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fb1115wave2_post_pp", "paper_pipeline.py")
+pp = load("fb1115wave2_post_pp", "paper_refine_pipeline.py")
 
 
 def check(name: str, cond, detail="") -> None:

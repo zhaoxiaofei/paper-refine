@@ -21,7 +21,7 @@ import zipfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_fix1203", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_fix1203", str(WS / "paper_refine_pipeline.py"))
 pp = importlib.util.module_from_spec(spec)
 sys.modules["paper_fix1203"] = pp
 spec.loader.exec_module(pp)
@@ -175,7 +175,7 @@ def test_cli_diagnostics() -> None:
     root.mkdir()
     outdir = d / "outdir"
     outdir.mkdir()
-    cmd = [sys.executable, str(WS / "paper_pipeline.py"), "trend",
+    cmd = [sys.executable, str(WS / "paper_refine_pipeline.py"), "trend",
            "--roots", str(root)]
     r = __import__("subprocess").run(cmd + ["--out", str(outdir)],
                                      capture_output=True, text=True)
@@ -190,7 +190,7 @@ def test_cli_diagnostics() -> None:
           r.returncode == 2 and "same destination" in r.stderr and not same.exists(),
           f"rc={r.returncode} err={r.stderr[-200:]}")
     r = __import__("subprocess").run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "decide", "--help"],
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "decide", "--help"],
         capture_output=True, text=True)
     check("F39 decide no longer accepts a dead --champion-select override",
           r.returncode == 0 and "--champion-select" not in r.stdout)
@@ -675,7 +675,7 @@ def test_repair_fixes_2026_1203() -> None:
               "Pages were not visually verified; the rendering is handed to the author.")
           is True)
     # R06: the top-level usage matches the parser for `decide`.
-    help_run = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "--help"],
+    help_run = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "--help"],
                               cwd=str(WS), capture_output=True, text=True, timeout=120)
     usage = help_run.stdout
     decide_block = usage.split("  decide  --root", 1)[-1].split("\n  ", 1)[0]
@@ -692,7 +692,7 @@ def test_repair_fixes_2026_1203() -> None:
     (src / "main.md").write_text("# Title\n\nWe measured 40 mg.\n", encoding="utf-8")
     root = d / "root"
     setup_run = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup",
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
          "--root", str(root), "--source", str(src), "--rounds", "1", "--judges", "1"],
         cwd=str(WS), capture_output=True, text=True, timeout=180)
     check("R07 a blocking raw-data file is refused with code 2",

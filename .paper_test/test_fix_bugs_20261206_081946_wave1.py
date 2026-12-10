@@ -33,7 +33,7 @@ WS = HERE.parent
 PY = sys.executable
 sys.path.insert(0, str(WS))
 
-import paper_pipeline as pipe
+import paper_refine_pipeline as pipe
 import paper_docx_format as fmt
 
 FAILS: list[str] = []
@@ -164,7 +164,7 @@ def f01() -> None:
 
     def setup_policy():
         src = make_source(tmp)
-        proc = run_cli(WS / "paper_pipeline.py", "setup", "--source", src,
+        proc = run_cli(WS / "paper_refine_pipeline.py", "setup", "--source", src,
                        "--root", tmp / "root-fifo", "--rounds", "1",
                        "--judges", "1", "--format-policy", count_fifo,
                        timeout=30)
@@ -179,7 +179,7 @@ def f01() -> None:
         fifo(sandbox / "state.json")
         script = (
             "import importlib.util,sys,pathlib\n"
-            "spec=importlib.util.spec_from_file_location('pp','paper_pipeline.py')\n"
+            "spec=importlib.util.spec_from_file_location('pp','paper_refine_pipeline.py')\n"
             "pp=importlib.util.module_from_spec(spec); sys.modules['pp']=pp\n"
             "spec.loader.exec_module(pp)\n"
             "print(repr(pp._sandbox_run_record(pathlib.Path(sys.argv[1])/'runs'/'r1_a1','r1_a1')))\n")
@@ -377,7 +377,7 @@ def f06() -> None:
         "paper-skills/paper-revise/SKILL.md",
         "paper-skills/prompts/adress_issues.prompt.md",
         "paper-skills/README.md",
-        "paper_pipeline.py",
+        "paper_refine_pipeline.py",
         "paper_pipeline_parts/p03_prompts.py",
         "paper_pipeline_parts/p05_state_corpus.py",
     ):
@@ -409,7 +409,7 @@ def f07() -> None:
 # ---------------------------------------------------------------- F09
 def f09() -> None:
     tmp = scratch("fix1206_f09_")
-    missing = run_cli(WS / "paper_pipeline.py", "status", "--root",
+    missing = run_cli(WS / "paper_refine_pipeline.py", "status", "--root",
                       tmp / "does-not-exist", "--skip-hash", timeout=30)
     out = no_traceback(missing)
     eq(missing.returncode, 2, "missing root rc")
@@ -421,7 +421,7 @@ def f09() -> None:
     (root / "state.json").write_text(json.dumps(
         {"version": pipe.STATE_VERSION, "runs": {}, "rounds": {},
          "pinned": [], "log": []}), encoding="utf-8")
-    ok = run_cli(WS / "paper_pipeline.py", "status", "--root", root,
+    ok = run_cli(WS / "paper_refine_pipeline.py", "status", "--root", root,
                  "--skip-hash", timeout=30)
     eq(ok.returncode, 0, (ok.stdout + ok.stderr)[-400:])
     check("F09 a missing --root exits 2 like every other usage refusal", lambda: None)
@@ -440,7 +440,7 @@ def f10() -> None:
         "venue_derivation_gaps": [],
         "unlink_zotero_fields_at_publish": False,
     }), encoding="utf-8")
-    proc = run_cli(WS / "paper_pipeline.py", "setup", "--source", src,
+    proc = run_cli(WS / "paper_refine_pipeline.py", "setup", "--source", src,
                    "--root", tmp / "root", "--rounds", "1", "--judges", "1",
                    "--format-policy", policy, timeout=120)
     out = no_traceback(proc)
@@ -452,7 +452,7 @@ def f10() -> None:
     for bad in ({"url_stlye": "plain"}, {"image_dpi": {"min_dpi": "x"}}):
         path = tmp / "bad.json"
         path.write_text(json.dumps(bad), encoding="utf-8")
-        refused = run_cli(WS / "paper_pipeline.py", "setup", "--source", src,
+        refused = run_cli(WS / "paper_refine_pipeline.py", "setup", "--source", src,
                           "--root", tmp / "root-bad", "--format-policy", path,
                           timeout=30)
         bout = no_traceback(refused)

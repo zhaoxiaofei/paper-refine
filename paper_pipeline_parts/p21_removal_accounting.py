@@ -13,7 +13,7 @@
 # `fixed`.
 #
 # No module docstring: every part is exec'd into the loader's own globals, and a
-# string literal at a part's top would overwrite `paper_pipeline.__doc__` (the
+# string literal at a part's top would overwrite `paper_refine_pipeline.__doc__` (the
 # round-plan documentation) with the part's.
 from __future__ import annotations
 

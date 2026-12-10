@@ -241,7 +241,7 @@ def test_figure_text_size():
 
 def test_module_manifest():
     import importlib.util as _u
-    spec = _u.spec_from_file_location("paperp_live", WS / "paper_pipeline.py")
+    spec = _u.spec_from_file_location("paperp_live", WS / "paper_refine_pipeline.py")
     pp = _u.module_from_spec(spec)
     sys.modules["paperp_live"] = pp
     spec.loader.exec_module(pp)
@@ -253,7 +253,7 @@ def test_module_manifest():
 
 
 def main():
-    print("Round-2 regression suite (live paper_docx_format.py / paper_pipeline.py)")
+    print("Round-2 regression suite (live paper_docx_format.py / paper_refine_pipeline.py)")
     for fn in (test_claim_contradictions, test_logic_and_count, test_stats_floor,
                test_reporting_summary, test_helm_family_parser, test_figure_labels,
                test_table_tokens, test_figure_text_size, test_module_manifest):

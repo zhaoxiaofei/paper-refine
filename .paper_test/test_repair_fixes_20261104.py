@@ -35,7 +35,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("repair20261104_pp", "paper_pipeline.py")
+pp = load("repair20261104_pp", "paper_refine_pipeline.py")
 cc = load("repair20261104_cc", "paper-skills/paper-review/scripts/convert_corpus.py")
 ec = load("repair20261104_ec", "paper-skills/paper-review/scripts/extract_citations.py")
 

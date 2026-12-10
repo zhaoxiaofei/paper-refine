@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 WS = HERE.parent
 sys.path.insert(0, str(WS))
 
-import paper_pipeline as pp
+import paper_refine_pipeline as pp
 
 FAILS = []
 TMP = []

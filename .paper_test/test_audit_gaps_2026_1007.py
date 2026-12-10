@@ -42,7 +42,7 @@ import zipfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_gaps", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_gaps", str(WS / "paper_refine_pipeline.py"))
 PP = importlib.util.module_from_spec(spec)
 sys.modules["paper_gaps"] = PP
 spec.loader.exec_module(PP)
@@ -163,7 +163,7 @@ def test_scoped_setup_plan_is_consistent():
     src.mkdir()
     (src / "manuscript.txt").write_text("Abstract\nWe used scRNA-seq.\n", encoding="utf-8")
     root = tmp / "root"
-    r = subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), "setup",
+    r = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                         "--source", str(src), "--root", str(root),
                         "--revision-mode", "major", "--journal", "Journal of Tests"],
                        capture_output=True, text=True, timeout=600)

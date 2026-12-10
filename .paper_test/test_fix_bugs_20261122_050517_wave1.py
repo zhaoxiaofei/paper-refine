@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import paper_docx_format as fmt        # noqa: E402
-import paper_pipeline as pp            # noqa: E402
+import paper_refine_pipeline as pp            # noqa: E402
 import paper_dots_agent as dots        # noqa: E402
 import paper_qwen_agent as qwen        # noqa: E402
 import paper_dsh_runtime as rt         # noqa: E402

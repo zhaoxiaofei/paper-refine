@@ -63,7 +63,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-pp = _load("paper_pkg2_pipeline", WS / "paper_pipeline.py")
+pp = _load("paper_pkg2_pipeline", WS / "paper_refine_pipeline.py")
 fmt = _load("paper_pkg2_format", WS / "paper_docx_format.py")
 
 FAILS = []
@@ -488,7 +488,7 @@ def test_end_to_end_publish():
     root = tmp / "root"
 
     def run(argv):
-        return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *map(str, argv)],
+        return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *map(str, argv)],
                               capture_output=True, text=True, timeout=1200)
 
     proc = run(["setup", "--source", str(src), "--root", str(root), "--rounds", "1",

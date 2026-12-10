@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "paper-skills" / "paper-review" / "scripts"))
 
 import paper_docx_format as fmt                 # noqa: E402
-import paper_pipeline as pipe                   # noqa: E402
+import paper_refine_pipeline as pipe                   # noqa: E402
 import convert_corpus as corpus                 # noqa: E402
 import count_words as words                     # noqa: E402
 import extract_citations as citations           # noqa: E402

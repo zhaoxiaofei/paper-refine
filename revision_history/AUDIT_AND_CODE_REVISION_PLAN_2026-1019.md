@@ -20,7 +20,7 @@ Date: 2026-10-19. Workspace: `/home/zhaoxiaofei/paper-refine` (pipeline checkout
 | `…/cnb-to34-1019-0025-a755adf/round1_winner/` | `pandoc` docx→markdown; direct OOXML inspection with `zipfile`+regex (paragraph styles, `w:sectPr`, run properties, media); LibreOffice render to PDF; `pdftoppm`/`pdftotext -layout`; per-page inspection |
 | cnb round-1 artifacts | `reports/round1_review_findings.csv` (57 rows), `reports/round1_issue_matrix.csv`, `reports/FORMAT_FIX_original.json`, `runs/r1_review/review/artifacts/M20_formatting.md` (159-row disposition table), `runs/r1_a2_revise/revised/revision_report.json`, `VISUAL_CHECK.md`, `README-AUTHOR-TO-COMPLETE.md` |
 | neohet revise failures | `state.json` (`attempts_log`, `postcheck`, `last_error`), `runs/r1_a2_revise_try{1,2}_failed/record.json`, `_agent.log`, `PROMPT.md`, `FORMAT_FIX_*.json`, `revised/revision_report.json`, successful `runs/r1_a2_revise` |
-| Code | `paper_pipeline.py` (54,807 lines), `paper_docx_format.py` (rule registry, 87 `FMT-*` ids), `AGENTS.md` |
+| Code | `paper_refine_pipeline.py` (54,807 lines), `paper_docx_format.py` (rule registry, 87 `FMT-*` ids), `AGENTS.md` |
 
 Claims below are marked **[verified]** when read from the artifact, **[inferred]** when derived from prompt/log behaviour.
 
@@ -179,13 +179,13 @@ Each attempt started from `base/` again (the failed sandbox is preserved as
 ## 2.2 Failure 1 — a scratch DOCX inside `revised/work/`
 
 **[verified]** Attempt 1 left `revised/work/test_si_patched.docx` with a mismatched XML tag.
-`_validate_stage_package()` (`paper_pipeline.py:16225`) calls
+`_validate_stage_package()` (`paper_refine_pipeline.py:16225`) calls
 `paper_docx_format.validate_paths([pkg_dir])`, and `validate_paths()` (`paper_docx_format.py:12200`)
 recurses into **every** `.docx` under the package, excluding only evidence areas and
 `.tracking-*`/`.logging-*` auxiliary names. `work/` is not excluded. A scratch file therefore fails
 the deliverable validation.
 
-The agent could not see this coming: `sandbox_selfcheck()` (`paper_pipeline.py:34344`) — the command
+The agent could not see this coming: `sandbox_selfcheck()` (`paper_refine_pipeline.py:34344`) — the command
 its prompt tells it to run before writing the completion marker — never calls
 `_format_fix_stage_package()` (which is where `_validate_stage_package` lives, at line 16454) nor
 `validate_paths`. Its final log says *“the paperwork checks passed: the postcheck’s own detectors
@@ -197,7 +197,7 @@ is the postcheck’s OWN detector (called, not re-implemented)” — it is a **
 **[verified]** `README-AUTHOR-TO-COMPLETE.md` is written into `revised/` by policy
 (`author_to_complete: readme` is the default; `ensure_handoff_readme`, line 7312). In attempt 2 the
 agent wrote it as a single 667-word paragraph. `scan_format_in_sources()`
-(`paper_pipeline.py:14365`) scans `*.md` under the package and applies the paragraph rules
+(`paper_refine_pipeline.py:14365`) scans `*.md` under the package and applies the paragraph rules
 (`paper_docx_format.text_style_rows` → `long_text_rows`), so the file produced one `FMT-T9i` row
 (paragraph > 250 words). `scan_regression_problems()` (line 30485) compares base vs delivered by
 **rule count** and raises the fatal “NEW finding-tier defect family” error because the base had
@@ -267,7 +267,7 @@ are from this checkout and will drift.
 
 ### C1. One verdict function, used by both postcheck and selfcheck
 
-**Files:** `paper_pipeline.py:30993` (`postcheck_revise`), `:34344` (`sandbox_selfcheck`),
+**Files:** `paper_refine_pipeline.py:30993` (`postcheck_revise`), `:34344` (`sandbox_selfcheck`),
 `:16309` (`_format_fix_stage_package`), `:16225` (`_validate_stage_package`).
 
 Extract the body of `postcheck_revise` into
@@ -288,7 +288,7 @@ assert `sandbox_selfcheck` returns the same fatal error count as `postcheck_revi
 
 ### C2. Validate only files that can ship
 
-**File:** `paper_docx_format.py:12200` (`validate_paths`), `paper_pipeline.py:16225`.
+**File:** `paper_docx_format.py:12200` (`validate_paths`), `paper_refine_pipeline.py:16225`.
 
 Add `only_submission: bool = False` and `exclude_top: tuple = ()` to `validate_paths`; when set, keep
 only names matching the run’s submission contract (the same predicate the corpus builder uses) and
@@ -301,7 +301,7 @@ not a fatal validation error — unless it is inside a directory that ships.
 
 ### C3. Scope the regression scan to the submission surface, and name the row
 
-**File:** `paper_pipeline.py:30485` (`scan_regression_problems`), `:14365`
+**File:** `paper_refine_pipeline.py:30485` (`scan_regression_problems`), `:14365`
 (`scan_format_in_sources`).
 
 1. Add a `scope="submission"` argument to `scan_format_in_sources` that skips
@@ -320,13 +320,13 @@ paragraph in the message.
 
 ### C4. Make the retry inspectable and incremental
 
-**File:** `paper_pipeline.py:23381` (`materialize_revise`), `:11165` (`prior_failure_text`),
+**File:** `paper_refine_pipeline.py:23381` (`materialize_revise`), `:11165` (`prior_failure_text`),
 `:11214` (`prior_failure_block`).
 
 1. In `materialize_revise`, when a previous attempt exists, copy its `revised/` to
    `sb/"previous_attempt"/` (read-only) and add `previous_attempt/` to the prompt’s allowed reads.
 2. Change the prior-failure text from “Read it before repeating an approach” to an in-sandbox path,
-   and delete the contradictory sentence from `REVISE_DIRECTIVES` (`paper_pipeline.py:9393`; the containment paragraph is at line 9403).
+   and delete the contradictory sentence from `REVISE_DIRECTIVES` (`paper_refine_pipeline.py:9393`; the containment paragraph is at line 9403).
 3. Optional but high value: seed `revised/` with the previous package and tell the agent to
    **repair** it, keeping a `REPAIR_LOG.md`. The postcheck treats a repaired package exactly like a
    fresh one because the verdict is content-based.
@@ -336,7 +336,7 @@ contain no sentence forbidding its read.
 
 ### C5. Attribute the post-restyle token mismatch to the pipeline
 
-**File:** `paper_pipeline.py:21242` (`_record_revision_token`), `:16309`.
+**File:** `paper_refine_pipeline.py:21242` (`_record_revision_token`), `:16309`.
 
 After `_format_fix_stage_package` has changed bytes, recompute the content token and (a) if the
 package’s filenames carry the pre-fix token, rename them to the new token and update every
@@ -349,7 +349,7 @@ warning.
 
 ### C6. Fix the number-provenance scope
 
-**File:** `paper_pipeline.py:30334` (`number_provenance_report`), `paper_docx_format.py:1870`
+**File:** `paper_refine_pipeline.py:30334` (`number_provenance_report`), `paper_docx_format.py:1870`
 (`section_kinds`).
 
 Skip cover letters (`is_cover_letter_doc`) and pass the document role into `section_kinds`, so a
@@ -363,7 +363,7 @@ fall to the manuscript’s own abstract/legend numbers.
 
 ### C7. The ledger must carry before **and** after text, and the after text must be found
 
-**File:** `paper_pipeline.py:25112` (`revision_ledger_problems`), `:30785`
+**File:** `paper_refine_pipeline.py:25112` (`revision_ledger_problems`), `:30785`
 (`_frozen_review_findings`), the V3 rescan text at `:9467`.
 
 Contract change for `status in {"fixed", "fixed-with-caveat"}`:
@@ -380,7 +380,7 @@ evidence is a location.
 
 ### C8. Re-read the paragraph, not the span
 
-**File:** `paper_pipeline.py` `LANGUAGE_PASS_RULE` (`:10322`), `REVISE_DIRECTIVES`.
+**File:** `paper_refine_pipeline.py` `LANGUAGE_PASS_RULE` (`:10322`), `REVISE_DIRECTIVES`.
 
 * The language pass’s object changes from “every edited sentence” to “**every paragraph any edit
   touches, read whole before and after**”; every ledger row’s `after` is the whole paragraph.
@@ -411,7 +411,7 @@ postcheck a **re-runnable** test for the exact class the judges missed.
 
 ### C10. Make the seeded-format-row disposition non-boilerplate by default
 
-**File:** `paper_pipeline.py` `--strict-dispositions` (find `strict_dispositions`), the review prompt
+**File:** `paper_refine_pipeline.py` `--strict-dispositions` (find `strict_dispositions`), the review prompt
 `M20` block.
 
 * Default `--strict-dispositions on` when a venue profile is present.
@@ -442,7 +442,7 @@ sentence in the SI prose must still be found.
 
 ### C12. Give the judge a real copy-edit discovery pass
 
-**File:** `paper_pipeline.py` `JUDGE_DIRECTIVES` (`:8269`), `WRITING_RUBRIC` (`:30377`).
+**File:** `paper_refine_pipeline.py` `JUDGE_DIRECTIVES` (`:8269`), `WRITING_RUBRIC` (`:30377`).
 
 The judge already has Q1–Q12, but the cnb panel returned zero writing rows. Add to the judge’s
 discovery pass:
@@ -478,7 +478,7 @@ for italics, `_rpr_set_emphasis`), or `unlink` for the submission copy.
 
 ### C14. Ship a static bibliography in the submission copy
 
-**File:** `paper_pipeline.py` `zotero_mode_of`, `paper_docx_format.py:9943`
+**File:** `paper_refine_pipeline.py` `zotero_mode_of`, `paper_docx_format.py:9943`
 (“Drop fldChar/instrText runs; keep field RESULT runs (Zotero unlinking)”), `zotero-refresh`.
 
 The pipeline already has the machinery:
@@ -527,7 +527,7 @@ be given to the agent in the prompt (`AUTHOR_TO_COMPLETE_README_HEADER` + a row 
 
 ### C18. Do not certify a winner that still carries Major formatting items
 
-**File:** `paper_pipeline.py:49982` (`decide` gate), `:42833` (`decide_certification`).
+**File:** `paper_refine_pipeline.py:49982` (`decide` gate), `:42833` (`decide_certification`).
 
 `--format-gate` is opt-in and only counts **HIGH-severity** scan rows. The cnb winner carries
 12 Major artwork findings (F-030…F-036, X-901…X-905) that are `manual-required`. Add a default-on
@@ -559,8 +559,8 @@ Verification after each phase:
 ```bash
 python3 -m pytest .paper_test -q                     # the 152-test suite
 python3 .paper_test/run_all.py                       # orchestrator-level
-python3 paper_pipeline.py selfcheck --sandbox <a revise sandbox> --stage revise --round 1
-python3 paper_pipeline.py run --root <a copied root> --only r1_a2_revise   # forced retry
+python3 paper_refine_pipeline.py selfcheck --sandbox <a revise sandbox> --stage revise --round 1
+python3 paper_refine_pipeline.py run --root <a copied root> --only r1_a2_revise   # forced retry
 ```
 
 Regression fixtures to keep forever (copy into `.paper_test/fixtures/`):

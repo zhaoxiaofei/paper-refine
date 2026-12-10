@@ -53,7 +53,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-nb = _load("paper_two_sided", WS / "paper_pipeline.py")
+nb = _load("paper_two_sided", WS / "paper_refine_pipeline.py")
 fmt = _load("paper_two_sided_fmt", WS / "paper_docx_format.py")
 
 FAILS = []
@@ -216,7 +216,7 @@ def test_document_set_both_directions():
           got2["missing"] == [] and got2.get("added") == [], str(got2))
     check("the stage warning names the added document",
           "NEW document(s) not present in the base" in
-          source_text(WS / "paper_pipeline.py", encoding="utf-8"))
+          source_text(WS / "paper_refine_pipeline.py", encoding="utf-8"))
 
 
 # ---------------------------------------------------------------------------

@@ -15,7 +15,7 @@
 #
 # NO module docstring here: `_load_parts()` execs each part into the loader's
 # globals, and exec stores the part's docstring in `__doc__`; a docstring in
-# this (last) part overwrote `paper_pipeline.__doc__`, breaking the module
+# this (last) part overwrote `paper_refine_pipeline.__doc__`, breaking the module
 # docstring/CR1a check.
 from __future__ import annotations
 

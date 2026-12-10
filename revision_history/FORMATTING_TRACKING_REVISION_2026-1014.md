@@ -174,7 +174,7 @@ either.)
   word-budget question — "split it at the natural boundary" is wrong advice
   there (the merged captions are 250–280 words and were being reported).
 
-`paper_pipeline.py`
+`paper_refine_pipeline.py`
 
 * the `redlines` backend now runs `python-redlines[docxodus]` **in process**
   (temp cache retry included), so a root without the adapter file no longer

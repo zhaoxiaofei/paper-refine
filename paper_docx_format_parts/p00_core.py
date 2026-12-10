@@ -32,7 +32,7 @@ W = "{" + W_NS + "}"
 
 # A corpus's read-only EVIDENCE areas (`raw-data/`, and the human/LLM
 # editors'-reviewers' feedback -- keep in step with
-# `paper_pipeline.EVIDENCE_DIRNAMES`): never submission content, never a
+# `paper_refine_pipeline.EVIDENCE_DIRNAMES`): never submission content, never a
 # formatting/validation target. `setup` renames a source's pre-rename
 # `raw_data/` in the new root, so this set is canonical only.
 RAW_DATA_DIRNAMES = ("raw-data",)

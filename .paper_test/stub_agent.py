@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic stub agent for the paper_pipeline end-to-end validation."""
+"""Deterministic stub agent for the paper_refine_pipeline end-to-end validation."""
 from __future__ import annotations
 
 import hashlib
@@ -78,7 +78,7 @@ def discovery_ids(sb: Path) -> list:
 
 def np_aux(path: Path) -> bool:
     """Mirror the pipeline's auxiliary-name rule for this stub (keep in step with
-    paper_pipeline.TRACKING_AUX_NAME_RE): *.tracking-<token>.<ext> and its
+    paper_refine_pipeline.TRACKING_AUX_NAME_RE): *.tracking-<token>.<ext> and its
     *.logging-<token>.<ext> fallback, with <token> naming the baseline. <ext>
     covers docx/tex/bib plus the compiled .pdf of a tracking .tex root."""
     return re.search(r"\.(?:tracking|logging)-(?:original|winner[0-9]+|[awi][0-9]+)"

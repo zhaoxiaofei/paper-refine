@@ -19,7 +19,7 @@ import zipfile
 from pathlib import Path
 
 WS = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("fixbugs1130w1", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("fixbugs1130w1", str(WS / "paper_refine_pipeline.py"))
 pp = importlib.util.module_from_spec(spec)
 sys.modules["fixbugs1130w1"] = pp
 spec.loader.exec_module(pp)
@@ -311,13 +311,13 @@ def test_ledger_claims() -> None:
                                + "\n\nIntroduction\n\n" + "text " * 50 + "\n")
     root = tmp / "root"
     setup = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src),
          "--root", str(root), "--rounds", "1", "--judges", "1", "--rewrites", "1",
          "--revises", "0", "--format-fix", "off", "--zotero", "off"],
         capture_output=True, text=True)
     profile = WS / "venue_profiles" / "example-journal.json"
     selected = subprocess.run(
-        [sys.executable, str(WS / "paper_pipeline.py"), "set-venue", "--root", str(root),
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "set-venue", "--root", str(root),
          "--profile", str(profile)], capture_output=True, text=True)
     cfg = json.loads((root / "pipeline_config.json").read_text())
     check("F084 set-venue --profile derives the venue id from the file",

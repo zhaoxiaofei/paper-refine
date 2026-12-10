@@ -29,7 +29,7 @@ import tempfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_only_rounds", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_only_rounds", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_only_rounds"] = nb
 spec.loader.exec_module(nb)
@@ -58,7 +58,7 @@ def cleanup():
 
 
 def cli(*argv, timeout=1200):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *argv],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *argv],
                           capture_output=True, text=True, timeout=timeout)
 
 

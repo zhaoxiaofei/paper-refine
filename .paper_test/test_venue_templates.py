@@ -27,7 +27,7 @@ import tempfile
 from pathlib import Path
 
 WS = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("paperp_vt", WS / "paper_pipeline.py")
+spec = importlib.util.spec_from_file_location("paperp_vt", WS / "paper_refine_pipeline.py")
 np = importlib.util.module_from_spec(spec)
 sys.modules["paperp_vt"] = np
 spec.loader.exec_module(np)
@@ -429,7 +429,7 @@ def test_add_venue_cli(tmp: Path):
         "| `id` | slug |\n", encoding="utf-8")
     stub = tmp / "stub_add_venue.py"
     stub.write_text(ADD_VENUE_STUB, encoding="utf-8")
-    cli = [sys.executable, str(WS / "paper_pipeline.py")]
+    cli = [sys.executable, str(WS / "paper_refine_pipeline.py")]
     cmd = json.dumps([sys.executable, str(stub), str(store), "demo-venue"])
     r = subprocess.run(cli + ["add-venue", "demo-venue", "--profiles-dir", str(store),
                               "--agent-cmd", cmd, "--timeout", "120"],

@@ -37,7 +37,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-nb = _load("paper_consistency", WS / "paper_pipeline.py")
+nb = _load("paper_consistency", WS / "paper_refine_pipeline.py")
 stub_agent = _load("paper_consistency_stub", WS / ".paper_test" / "stub_agent.py")
 stub_judge = _load("paper_consistency_judge", WS / ".paper_test" / "stub_judge.py")
 FAILS = []
@@ -72,7 +72,7 @@ def cleanup():
 
 
 def cli(*argv, timeout=900):
-    return subprocess.run([sys.executable, str(WS / "paper_pipeline.py"), *argv],
+    return subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), *argv],
                           capture_output=True, text=True, timeout=timeout)
 
 
@@ -318,7 +318,7 @@ def test_check_id_coverage():
           and "M1–M24|J1–J4" not in format_line
           and "M1–M20|J1–J4" not in format_line,
           format_line[:160])
-    src = source_text(WS / "paper_pipeline.py", encoding="utf-8")
+    src = source_text(WS / "paper_refine_pipeline.py", encoding="utf-8")
     check("the review postcheck's required-coverage list names M21-M24",
           'wanted += ["M21", "M22", "M23", "M24"]' in src)
     # The rewrite-parity checks exist on the review -> audit -> revise path

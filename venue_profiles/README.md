@@ -56,7 +56,7 @@ In this order, first match wins:
    self-contained root has both);
 3. the built-in fallback defined in
    `paper_pipeline_parts/p01_venues.py` (`nature-biotechnology` and `generic`);
-   `paper_pipeline.py` is only the loader. The fallback covers those two
+   `paper_refine_pipeline.py` is only the loader. The fallback covers those two
    profiles only, and the loader still requires the `paper_pipeline_parts/`
    bundle beside it, so a single-file copy of the script does NOT run.
 
@@ -306,11 +306,11 @@ pipeline needs is data:
 Install the second one with:
 
 ```bash
-python paper_pipeline.py set-venue custom-clin-journal --profile custom-clin-journal.json \
+python paper_refine_pipeline.py set-venue custom-clin-journal --profile custom-clin-journal.json \
         --article-type research-article
-python paper_pipeline.py set-journal "Custom Clinical Journal"
-python paper_pipeline.py set-article-type --list   # research-article / review / letter-to-the-editor
-python paper_pipeline.py status   # venue, article type, journal and the resolved limits
+python paper_refine_pipeline.py set-journal "Custom Clinical Journal"
+python paper_refine_pipeline.py set-article-type --list   # research-article / review / letter-to-the-editor
+python paper_refine_pipeline.py status   # venue, article type, journal and the resolved limits
 ```
 
 For the default Research Article the promoted numbers become the M19 caps
@@ -335,12 +335,12 @@ always see where a number came from — and which type it belongs to.
 4. Install and select it:
 
    ```bash
-   python paper_pipeline.py set-venue <id> --profile <your-id>.json
+   python paper_refine_pipeline.py set-venue <id> --profile <your-id>.json
    ```
 
    (This writes it into `<root>/venue_profiles/`, where it wins over the
    shipped copy and travels with the root.)
-5. `python paper_pipeline.py set-venue --show` prints the resolved venue,
+5. `python paper_refine_pipeline.py set-venue --show` prints the resolved venue,
    journal, limits and any configuration problem.
 
 ### Adding a venue with an agent (`add-venue`)
@@ -348,7 +348,7 @@ always see where a number came from — and which type it belongs to.
 The manual steps above can be driven by an LLM session:
 
 ```bash
-python paper_pipeline.py add-venue <venue-id> --journal "Journal Name" \
+python paper_refine_pipeline.py add-venue <venue-id> --journal "Journal Name" \
         [--agent codex|claude|manual] [--agent-cmd '<json argv>'] [--timeout S]
 ```
 
@@ -373,7 +373,7 @@ read-only mount, an interrupted session), publish it without re-running the
 agent:
 
 ```bash
-python paper_pipeline.py add-venue <venue-id> --publish-only
+python paper_refine_pipeline.py add-venue <venue-id> --publish-only
 # or from a specific sandbox:  --publish-only --from-sandbox <dir>
 ```
 
@@ -393,7 +393,7 @@ A venue MAY ship THREE sibling directories of its profile:
 | `<venue-id>.templates/` | the DERIVED, pinned pack: `structure.json`, `venue_architecture.md`, `word-template.md`, `latex-template.tex` and `MANIFEST.json` (sha256 of every input exemplar and every output; no timestamps, so two builds are byte-identical). |
 
 ```bash
-python paper_pipeline.py build-venue-templates --venue <id> [--profiles-dir DIR] [--root DIR]
+python paper_refine_pipeline.py build-venue-templates --venue <id> [--profiles-dir DIR] [--root DIR]
 ```
 
 derives the pack from whatever inputs are present, code-side and

@@ -37,7 +37,7 @@ import tempfile
 from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
-spec = importlib.util.spec_from_file_location("paper_c24", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_c24", str(WS / "paper_refine_pipeline.py"))
 nb = importlib.util.module_from_spec(spec)
 sys.modules["paper_c24"] = nb
 spec.loader.exec_module(nb)
@@ -128,7 +128,7 @@ def test_setup_evidence_symlink():
     (secret / "key").write_text("TOP SECRET\n", encoding="utf-8")
     os.symlink(secret, src / "raw-data")
     root = base / "root"
-    r = run([str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
+    r = run([str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src),
              "--root", str(root), "--rounds", "1"])
     leaked = ((root / "non-revised" / "raw-data" / "key").is_file()
               or (root / "non-revised" / "raw-data" / "key").is_file())
@@ -150,7 +150,7 @@ def test_setup_evidence_symlink():
     (src2 / "ms.md").write_text("body\n", encoding="utf-8")
     os.symlink(os.path.relpath(store, src2), src2 / "raw-data")
     root2 = base2 / "root"
-    r2 = run([str(WS / "paper_pipeline.py"), "setup", "--source", str(src2),
+    r2 = run([str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src2),
               "--root", str(root2), "--rounds", "1"])
     check("setup refuses a link to another root's canonical store",
           r2.returncode == 0
@@ -224,14 +224,14 @@ def test_missing_root():
     base = tmpdir("c05")
     for cmd in ("redline", "track"):
         root = base / f"typo-{cmd}"
-        r = run([str(WS / "paper_pipeline.py"), cmd, "--root", str(root)])
+        r = run([str(WS / "paper_refine_pipeline.py"), cmd, "--root", str(root)])
         check(f"{cmd} exits nonzero on a nonexistent root",
               r.returncode != 0, f"rc={r.returncode} out={(r.stdout + r.stderr)[-200:]!r}")
         check(f"{cmd} creates nothing for a nonexistent root", not root.exists(),
               str(sorted(p.name for p in root.rglob('*'))) if root.exists() else "")
     empty = base / "empty-dir"
     empty.mkdir()
-    r = run([str(WS / "paper_pipeline.py"), "redline", "--root", str(empty)])
+    r = run([str(WS / "paper_refine_pipeline.py"), "redline", "--root", str(empty)])
     check("redline exits nonzero on an existing empty directory",
           r.returncode != 0, f"rc={r.returncode}")
     check("redline leaves no reports/ in a directory that is not a root",

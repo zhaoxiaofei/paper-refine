@@ -31,7 +31,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fb1108wave2_pp", "paper_pipeline.py")
+pp = load("fb1108wave2_pp", "paper_refine_pipeline.py")
 cc = load("fb1108wave2_cc", "paper-skills/paper-review/scripts/convert_corpus.py")
 ec = load("fb1108wave2_ec", "scripts/env_test_closure.py")
 

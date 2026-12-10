@@ -29,9 +29,9 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 def pipeline():
     if str(WS) not in sys.path:
         sys.path.insert(0, str(WS))
-    for mod in [m for m in sys.modules if m == "paper_pipeline"]:
+    for mod in [m for m in sys.modules if m == "paper_refine_pipeline"]:
         del sys.modules[mod]
-    return importlib.import_module("paper_pipeline")
+    return importlib.import_module("paper_refine_pipeline")
 
 
 def run() -> None:

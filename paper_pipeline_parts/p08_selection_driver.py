@@ -1506,7 +1506,7 @@ def _adapter_missing(argv: list, label: str) -> None:
               if _origin and Path(_origin).is_file()
               and not frozen_snapshot_root(_origin)
               else "run `sync-code` from the maintained checkout -- not from this "
-                   "root's frozen paper_pipeline.py")
+                   "root's frozen paper_refine_pipeline.py")
     die(f"the {label} adapter is missing next to the driver: {argv[0]}\n"
         f"       A root created before the adapter existed must be synced first:\n"
         f"       {_where}\n"
@@ -5266,6 +5266,8 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 return "signal"
             return "dirty"
         try:
+            print(f"  [prepare] {rid}: building the stage sandbox and evidence pack "
+                  f"...", flush=True)
             e["materialize"](ctx)
         except DepsNotMet as exc:
             print(f"  [info] {rid}: {exc}")

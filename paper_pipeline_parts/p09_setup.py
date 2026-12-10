@@ -435,25 +435,39 @@ def migrate_legacy_feedback_areas(ctx, record_manifest: bool = False) -> dict:
     if not pristine:
         return info
     pristine = Path(pristine)
-    for legacy, canonical in LEGACY_FEEDBACK_AREA_NAMES:
-        src, dst = pristine / legacy, pristine / canonical
-        try:
-            is_area = src.is_dir() or (src.is_symlink() and src.resolve().is_dir())
-        except OSError:
-            is_area = False
-        if not is_area:
-            continue
-        if dst.exists() or dst.is_symlink():
-            die(f"--source carries BOTH {legacy}/ and {canonical}/; keep one feedback "
-                f"area (the canonical {canonical}/) and re-run setup", code=2)
-        try:
-            with writable_parent_for_replace(src):
-                src.rename(dst)
-        except OSError as e:
-            die(f"could not rename {legacy}/ to the canonical {canonical}/ in {pristine}: {e}")
-        info["migrated"].append((legacy, canonical))
-        if record_manifest:
-            _rename_manifest_prefix(ctx, legacy, canonical)
+    # The format-fixed `working_original/` copy is the round's REAL source
+    # (`materialize_a1` copies it into `base/`). Renaming only the pristine
+    # copy left the removed underscore spelling inside every round sandbox, so
+    # the postcheck charged the stage for an input it never created. Migrate
+    # both trees; each rename is recorded once.
+    work_src = None
+    try:
+        work_src = Path(working_original_dir(ctx))
+    except (OSError, RuntimeError):
+        work_src = None
+    targets = [pristine]
+    if work_src is not None and work_src != pristine and work_src.is_dir():
+        targets.append(work_src)
+    for base in targets:
+        for legacy, canonical in LEGACY_FEEDBACK_AREA_NAMES:
+            src, dst = base / legacy, base / canonical
+            try:
+                is_area = src.is_dir() or (src.is_symlink() and src.resolve().is_dir())
+            except OSError:
+                is_area = False
+            if not is_area:
+                continue
+            if dst.exists() or dst.is_symlink():
+                die(f"{base} carries BOTH {legacy}/ and {canonical}/; keep one feedback "
+                    f"area (the canonical {canonical}/) and re-run setup", code=2)
+            try:
+                with writable_parent_for_replace(src):
+                    src.rename(dst)
+            except OSError as e:
+                die(f"could not rename {legacy}/ to the canonical {canonical}/ in {base}: {e}")
+            info["migrated"].append((legacy, canonical))
+            if record_manifest and base == pristine:
+                _rename_manifest_prefix(ctx, legacy, canonical)
     return info
 
 
@@ -490,6 +504,26 @@ def ensure_root_layout_for_command(ctx, command: str) -> list:
     if not migrated:
         return []
     report_feedback_area_migration(info, command, Path(ctx.pristine).name)
+    # The recorded digest describes the tree the root STARTED from. After a
+    # rename the path set changed, so leaving `original_digest` unchanged makes
+    # `materialize_a1` reject the canonical base ("base/ does not match its
+    # source"). Recompute both the version digest and the content fingerprint
+    # from the migrated working original, and keep the template-stage record in
+    # step when that stage is the actual round-1 source.
+    try:
+        src = Path(working_original_dir(ctx))
+        if src.is_dir():
+            _digest = manifest_digest(manifest_for_sources([(src, "", ())]))
+            _fp = corpus_content_set_fingerprint([(src, "", ())])
+            ctx.state["original_digest"] = _digest
+            ctx.state["original_content_fingerprint"] = _fp
+            _tpl = (ctx.state or {}).get("template_stage")
+            if isinstance(_tpl, dict) and _tpl.get("ok"):
+                _tpl["digest"] = _digest
+                _tpl["content_fingerprint"] = _fp
+    except (OSError, RuntimeError) as exc:
+        print(f"[{command}] WARNING: the feedback area rename could not be recorded in "
+              f"state.json ({exc})", file=sys.stderr)
     try:
         ctx.save_state()
     except (OSError, RuntimeError) as exc:
@@ -1051,6 +1085,14 @@ def cmd_setup(args) -> None:
         die("--source uses a removed input-area spelling:\n  - " + "\n  - ".join(_legacy)
             + "\n       Rename the directory once, then run setup again; the pipeline does not "
               "resolve legacy aliases.", code=2)
+    # A source carrying BOTH spellings of a feedback area is ambiguous. Refuse it
+    # HERE, before the root is created and before copytree, so a failed setup
+    # leaves no partial root and no source copy behind. The post-copy migration
+    # keeps the same refusal as a defensive guard.
+    for _legacy_fb, _canonical_fb in LEGACY_FEEDBACK_AREA_NAMES:
+        if (source / _legacy_fb).exists() and (source / _canonical_fb).exists():
+            die(f"--source carries BOTH {_legacy_fb}/ and {_canonical_fb}/; keep one "
+                f"feedback area (the canonical {_canonical_fb}/) and re-run setup", code=2)
     # Count only what the copy actually carries: `_ignore_symlinks` skips every
     # symlink (except a canonical evidence link), but `p.is_file()` followed the
     # link, so a source made only of symlinked documents passed this check and
@@ -1135,9 +1177,14 @@ def cmd_setup(args) -> None:
             # Store the RESOLVED paths: the later runtime lookup is root-then-cwd,
             # so a relative spelling could silently read a same-named cwd file.
             journal_feedback = _resolved_feedback
-        llm_dir = source / LLM_FEEDBACK_DIR
-        llm_hits = [p for p in sorted(llm_dir.rglob("*")) if _copyable(p)] \
-            if llm_dir.is_dir() else []
+        # `setup` migrates a legacy feedback area after the copy, so the
+        # preflight must see BOTH spellings or a documented legacy source is
+        # rejected in the one mode that consumes exactly that area.
+        llm_hits = []
+        for _name in (LLM_FEEDBACK_DIR, LLM_FEEDBACK_LEGACY_DIR):
+            llm_dir = source / _name
+            if llm_dir.is_dir():
+                llm_hits.extend(p for p in sorted(llm_dir.rglob("*")) if _copyable(p))
         if revision_mode == JOURNAL_MODE_LLM:
             if not llm_hits:
                 die(f"revision mode {JOURNAL_MODE_LLM!r} needs a NON-EMPTY "
@@ -1251,7 +1298,7 @@ def cmd_setup(args) -> None:
         _origin = _snap.get("origin_path") or ""
         _hint = (f"run THAT file instead:\n    python3 {_origin} setup ..."
                  if _origin and Path(_origin).is_file() else
-                 "run the `paper_pipeline.py` of the tree you actually maintain")
+                 "run the `paper_refine_pipeline.py` of the tree you actually maintain")
         die("this command would freeze another root's PIPELINE SNAPSHOT into the new root:\n"
             f"    running now : {_snap['script']}\n"
             f"    snapshot of : {_snap['root']} (frozen {_snap.get('frozen_at') or 'date unknown'}"
@@ -4331,13 +4378,13 @@ def cmd_set_placeholder_file(args) -> None:
 def cmd_set_dedup_mode(args) -> None:
     """Set (or show) the issue-census dedup mode of an existing root.
 
-    "off" (the default) counts every judge sheet's rows as separate mentions --
-    the mode every existing root was decided with. "location" additionally
-    merges rows ACROSS sheets on the structured key (the NORMALIZED CHECK ID the
-    sheet cites -- `M01`/`M02`/... are examples, never a closed set -- + exact
-    line number + >= 7-word excerpt, token-set Jaccard >= DEDUP_FUZZY_THRESHOLD);
-    the change takes effect on the next round decided by `run`, and every merge is
-    recorded in reports/round<r>_dedup_audit.json.
+    `DEFAULT_DEDUP_MODE` is "location": it merges rows ACROSS sheets on the
+    structured key (the NORMALIZED CHECK ID the sheet cites -- `M01`/`M02`/...
+    are examples, never a closed set -- plus exact line number and a >= 7-word
+    excerpt with token-set Jaccard >= DEDUP_FUZZY_THRESHOLD). "off" is the
+    opt-in legacy mode that counts every judge sheet's rows as separate
+    mentions. The change takes effect on the next round decided by `run`, and
+    every merge is recorded in reports/round<r>_dedup_audit.json.
     """
     ctx = Ctx(_venue_command_root(args, "set-dedup-mode"),
               strict_venue=bool(getattr(args, "strict_venue", False)))
@@ -4348,9 +4395,9 @@ def cmd_set_dedup_mode(args) -> None:
     # silently discard the operand and exit 0.
     show = not mode_arg
     if show:
-        print(f"[set-dedup-mode] mode: {dedup_mode_of(ctx)} (default off; 'location' merges "
-              f"rows across sheets on the normalized check id (any id works; M01/M02 are "
-              f"examples) + exact line number + a >= "
+        print(f"[set-dedup-mode] mode: {dedup_mode_of(ctx)} (default {DEFAULT_DEDUP_MODE}; "
+              f"'location' merges rows across sheets on the normalized check id (any id "
+              f"works; M01/M02 are examples) + exact line number + a >= "
               f"{DEDUP_MIN_WORDS}-word excerpt with token-set Jaccard >= "
               f"{DEDUP_FUZZY_THRESHOLD:g})")
         return
@@ -4471,8 +4518,8 @@ def cmd_adopt_sweep(args) -> None:
             f"running from ({_snap['root']}), which would stop that root matching its "
             f"own recorded module manifest.\n"
             f"       Run adopt-sweep from the MAINTAINED checkout (the tree holding the "
-            f"paper_pipeline.py you maintain), then sync the root:\n"
-            f"       python3 {_snap.get('origin_path') or '<maintained>/paper_pipeline.py'} "
+            f"paper_refine_pipeline.py you maintain), then sync the root:\n"
+            f"       python3 {_snap.get('origin_path') or '<maintained>/paper_refine_pipeline.py'} "
             f"sync-code --root {shlex.quote(str(_snap['root']))}", code=2)
     if not sweeps.is_file():
         die(f"the target sweeps.md {sweeps} does not exist (pass --sweeps PATH)", code=2)
@@ -4990,7 +5037,7 @@ def cmd_run(args) -> bool:
     _apply_reasoning_effort(args)
     ctx = Ctx(Path(args.root).resolve(),
               strict_venue=bool(getattr(args, "strict_venue", False)))
-    ctx.load()
+    ctx.load(allow_legacy_pristine=True)
     refuse_foreign_pipeline(ctx, "run")
     # The stages render prompts from the venue profile: refuse to start on a
     # venue that does not resolve, whatever --strict-venue says.

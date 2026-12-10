@@ -25,7 +25,7 @@ from urllib.parse import unquote
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 PY = sys.executable
 
-spec = importlib.util.spec_from_file_location("paper_fix1204", str(WS / "paper_pipeline.py"))
+spec = importlib.util.spec_from_file_location("paper_fix1204", str(WS / "paper_refine_pipeline.py"))
 pp = importlib.util.module_from_spec(spec)
 sys.modules["paper_fix1204"] = pp
 spec.loader.exec_module(pp)
@@ -62,7 +62,7 @@ def setup_root(tmp: Path, extra=()) -> Path:
     src.mkdir()
     (src / "main.md").write_text("# Title\n\nSome manuscript text here.\n", encoding="utf-8")
     root = tmp / "root"
-    r = subprocess.run([PY, str(WS / "paper_pipeline.py"), "setup", "--source", str(src),
+    r = subprocess.run([PY, str(WS / "paper_refine_pipeline.py"), "setup", "--source", str(src),
                         "--root", str(root), "--rounds", "1", "--rewrites", "0",
                         "--revises", "1", "--judges", "1", "--venue", "generic", *extra],
                        capture_output=True, text=True, timeout=240)
@@ -323,7 +323,7 @@ def test_f09() -> None:
 # F10/F12/F14/F16 -- read-only status/agents tolerate damaged records
 # ---------------------------------------------------------------------------
 def _run_status(root: Path):
-    return subprocess.run([PY, str(WS / "paper_pipeline.py"), "status", "--root", str(root)],
+    return subprocess.run([PY, str(WS / "paper_refine_pipeline.py"), "status", "--root", str(root)],
                           capture_output=True, text=True, timeout=180)
 
 
@@ -346,7 +346,7 @@ def test_f10_f12_f16() -> None:
     check("F12 status does not crash on a non-list round.field",
           r.returncode == 0 and "TypeError" not in (r.stdout + r.stderr),
           (r.stdout + r.stderr)[-300:])
-    r = subprocess.run([PY, str(WS / "paper_pipeline.py"), "agents", "--root", str(root)],
+    r = subprocess.run([PY, str(WS / "paper_refine_pipeline.py"), "agents", "--root", str(root)],
                        capture_output=True, text=True, timeout=180)
     check("F14 agents does not crash on a non-iterable round.field",
           "TypeError" not in (r.stdout + r.stderr), (r.stdout + r.stderr)[-300:])
@@ -384,7 +384,7 @@ def test_f13() -> None:
     ok = True
     for payload in ({"config": "x"}, {"rounds": ["x"]}):
         (root / "reports" / "decision.json").write_text(json.dumps(payload), encoding="utf-8")
-        r = subprocess.run([PY, str(WS / "paper_pipeline.py"), "trend", "--roots", str(root)],
+        r = subprocess.run([PY, str(WS / "paper_refine_pipeline.py"), "trend", "--roots", str(root)],
                            capture_output=True, text=True, timeout=120)
         if "AttributeError" in (r.stdout + r.stderr):
             ok = False
@@ -501,10 +501,10 @@ def test_f21() -> None:
           "run/decide --champion-select" not in p02
           and "setup/run/decide --champion-select" not in p02
           and "run/decide --champion-select" not in p09)
-    reject = subprocess.run([PY, str(WS / "paper_pipeline.py"), "decide", "--root", "/tmp/x",
+    reject = subprocess.run([PY, str(WS / "paper_refine_pipeline.py"), "decide", "--root", "/tmp/x",
                              "--champion-select", "judge"],
                             capture_output=True, text=True, timeout=60)
-    help_run = subprocess.run([PY, str(WS / "paper_pipeline.py"), "run", "--help"],
+    help_run = subprocess.run([PY, str(WS / "paper_refine_pipeline.py"), "run", "--help"],
                               capture_output=True, text=True, timeout=60)
     check("F21 decide rejects the flag while run still documents it",
           reject.returncode == 2 and "unrecognized arguments" in reject.stderr
@@ -645,11 +645,11 @@ def test_r03() -> None:
 def test_f29() -> None:
     tmp = scratch("fix1204_f29_")
     root = setup_root(tmp)
-    subprocess.run([PY, str(WS / "paper_pipeline.py"), "set-revision-mode", "--root",
+    subprocess.run([PY, str(WS / "paper_refine_pipeline.py"), "set-revision-mode", "--root",
                     str(root), "major", "--force"], capture_output=True, text=True, timeout=120)
     (root / "reports" / "decision.json").write_text("{}", encoding="utf-8")
     (root / "_superseded").write_text("x", encoding="utf-8")
-    r = subprocess.run([PY, str(WS / "paper_pipeline.py"), "decide", "--root", str(root)],
+    r = subprocess.run([PY, str(WS / "paper_refine_pipeline.py"), "decide", "--root", str(root)],
                        capture_output=True, text=True, timeout=180)
     err = r.stdout + r.stderr
     check("F29 a regular file named _superseded produces a named refusal, not a traceback",

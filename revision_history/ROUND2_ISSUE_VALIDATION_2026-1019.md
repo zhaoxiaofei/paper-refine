@@ -62,7 +62,7 @@ Verdicts:
 | C34 | Fig. 5 legend uses three connectives for one enumeration | **CONFIRMED** | "from top to bottom" + "Below them, the panels show" + "This is followed by". |
 | C35 | Fig. 3 caption "Red X, no output" vs artwork key "Missing" | **CONFIRMED (minor)** | Marks match Methods (SCYN red X, CHISEL hatched); only the key word differs. |
 | C36 | `CERTIFIED` beside `NOT READY` | **CONFIRMED** | `final_clean_version.readme.md` first line vs the readiness paragraph; the directory is then called "the certified champion corpus". |
-| C37 | Both roots ran an old pipeline snapshot | **CONFIRMED** | Root `paper_pipeline.py` sha256 `06047562…`, formatter `48171b65…`; workspace `5ed1ec3f…` / `ee76ee34…`. `grep -c FMT-AV3/IM5/TB5/T6h` = 0 in both roots, >0 in the workspace. |
+| C37 | Both roots ran an old pipeline snapshot | **CONFIRMED** | Root `paper_refine_pipeline.py` sha256 `06047562…`, formatter `48171b65…`; workspace `5ed1ec3f…` / `ee76ee34…`. `grep -c FMT-AV3/IM5/TB5/T6h` = 0 in both roots, >0 in the workspace. |
 | C38 | `FMT-IM5` masked split labels when the term appeared intact | **CONFIRMED** | On the delivered Figure 1 the old loop skipped `Heteroclitic` because the top-line `Heteroclitic` was present; the inset `Hetero`/`clitic` was never checked. |
 | C39 | `FMT-TB5` missed allele names | **CONFIRMED** | Old regex `^[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)*\d[A-Z0-9]*$` does not match `HLA-A*02:01` (`*`, `:`), `H2-K^b^`, `MHC-anchor`, `TCR-facing`. |
 | C40 | `FMT-AV3` did not scan PDFs | **CONFIRMED** | `scan_format_in_sources` iterated DOCX/text only; the CNB supplement and Reporting Summary are PDFs. |
@@ -173,7 +173,7 @@ defect (N14).
      not-negligible, near-invariance vs variability.
    * `image_resolution_rows()` — standalone figure dpi against the venue floor.
 
-2. **`paper_pipeline.py`**
+2. **`paper_refine_pipeline.py`**
    * `scan_format_in_sources()` now scans submitted **PDFs** (the CNB
      supplement and Reporting Summary) for text style, availability claims,
      statistics and Reporting Summary gaps.
@@ -183,7 +183,7 @@ defect (N14).
    * Scan rows are deduplicated by rule/document/location/evidence, so the
      DOCX path and the standalone figure path cannot double-report one defect.
    * `pipeline_identity()` records a **four-module manifest**
-     (`paper_pipeline.py`, `paper_docx_format.py`,
+     (`paper_refine_pipeline.py`, `paper_docx_format.py`,
      `paper_redlines_adapter.py`, `paper_qwen_agent.py`).
    * `root_pipeline_staleness()` compares the frozen modules with the
      maintained tree; `pipeline_snapshot_note()` warns; `refuse_foreign_pipeline()`

@@ -21,7 +21,7 @@ SUBMISSION_DIR ──► guided_review/findings.{md,json} ──► revised/ pac
                 (checklist growth loop)          + REVISION_REPORT.md
 ```
 
-Run inside this repository's round-based pipeline (`paper_pipeline.py`), those
+Run inside this repository's round-based pipeline (`paper_refine_pipeline.py`), those
 two steps are arms of a larger round — the round base, M rewrites, ONE review,
 N revises, K integrations and a blind judge panel that pins the champion. That
 round is drawn in `media/paper-refine-one-revision-round.png`, which `README.md`
@@ -300,7 +300,7 @@ paper-skills/
   `references/sweeps.md` M5/M13 are that profile's; a custom profile replaces
   the numbers the pipeline enforces without editing the skill.
 - **Zotero**: `ZOTERO_SKILL` / `ZOT_CLI` paths in both SKILL.md files, plus the
-  operator's policy (`paper_pipeline.py setup --zotero off|read|edit|apply`).
+  operator's policy (`paper_refine_pipeline.py setup --zotero off|read|edit|apply`).
   Both skills resolve references read-only by default. paper-revise may edit a
   citation field in its REVISED copy (live-field rules + snapshot validation);
   library writes happen only in `apply` mode, one field of one existing item,

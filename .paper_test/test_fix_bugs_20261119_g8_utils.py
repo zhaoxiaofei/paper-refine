@@ -33,7 +33,7 @@ def load(name: str, rel: str):
     return mod
 
 
-pp = load("fb1119g8_pp", "paper_pipeline.py")
+pp = load("fb1119g8_pp", "paper_refine_pipeline.py")
 ec = load("fb1119g8_ec", "scripts/env_test_closure.py")
 rt = load("fb1119g8_rt", "paper-skills/paper-revise/scripts/revision_token.py")
 
