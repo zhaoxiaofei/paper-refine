@@ -596,6 +596,8 @@ PIPELINE_REQUIRED_ASSET_FILES = (
     "agent-common/agent_common/model_catalog.json",
     "agent-common/agent_common/dsh_events.py",
     "agent-common/agent_common/recovery.py",
+    # The agent-session and bounded-tool waits import this from p08/p18.
+    "agent-common/agent_common/pausetime.py",
     "paper_pipeline_parts/ranking.py",
     "paper_pipeline_parts/decision_report.py",
     # p02 loads this shared bookkeeping-name module unconditionally at import;

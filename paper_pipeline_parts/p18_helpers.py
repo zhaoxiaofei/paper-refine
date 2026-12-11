@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import html as _html
 
+from agent_common import pausetime
+
 
 def ensure_aux_output_root(root, dirname: str) -> Path:
     """Create `<root>/<dirname>/` and refuse a symlinked/escaping root.
@@ -295,7 +297,7 @@ def run_bounded(argv, timeout, cwd=None, env=None):
             t.start()
         timed_out = False
         try:
-            proc.wait(timeout=timeout)
+            pausetime.wait(proc, timeout)
         except subprocess.TimeoutExpired:
             timed_out = True
             _kill_process_group(proc)

@@ -8,6 +8,7 @@ from __future__ import annotations
 # The turn cap counts the harness's own turn-end events. `agent_common` is
 # importable from part 1 onward; the default agent (dsh, --json) is the one
 # that emits them.
+from agent_common import pausetime
 from agent_common.dsh_events import (
     is_turn_end as _is_turn_end,
     parse_event as _parse_event,
@@ -2327,7 +2328,7 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
             pipe_readers.append(reader)
         try:
             try:
-                rc, exc = proc.wait(timeout=(timeout or None)), None
+                rc, exc = pausetime.wait(proc, timeout), None
             except subprocess.TimeoutExpired:
                 _terminate_agent_tree(proc)
                 rc, exc = None, f"TIMEOUT after {timeout}s"
