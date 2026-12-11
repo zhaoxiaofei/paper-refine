@@ -7339,8 +7339,13 @@ def parse_markdown_blocks(path: Path) -> list:
     """Every markdown table block of one artifact, each against ITS OWN header.
 
     Returns [{"header": [...], "rows": [{column: cell}], "appended": n,
-    "ragged": n}, ...] in file order. A block is a run of consecutive `|` lines:
-    the first is the header, a separator row is skipped, the rest are data rows.
+    "ragged": n, "blank_splits": n}, ...] in file order. A block starts at a
+    `|` line (the header), skips the separator row and reads the rest as data
+    rows. A BLANK line inside the block is tolerated when the next non-blank
+    line is a data row -- a session may dispose a seeded table in place and
+    separate its rows -- and `blank_splits` counts those tolerated breaks. A
+    genuinely NEW table starts at a `|` header line followed by a separator
+    row; that pair, not a blank line by itself, is the block boundary.
 
     Blocks must be parsed separately because the artifacts legitimately contain
     MORE THAN ONE table: the M20 sweep requires the review to add the classes the

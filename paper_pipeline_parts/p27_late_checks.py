@@ -79,7 +79,31 @@ def _sandbox_seed_pins(sb: Path):
     for rel, entries in doc.items():
         if not isinstance(rel, str) or not isinstance(entries, list):
             continue
-        clean = [e for e in entries if isinstance(e, dict)]
+        clean = []
+        for e in entries:
+            if not isinstance(e, dict):
+                continue
+            # Validate the shape the comparison below consumes. A pin is DATA
+            # the sandbox can write, so a malformed one must degrade the
+            # PREVIEW (report it), never escape as a TypeError from the
+            # selfcheck the session is told to trust.
+            columns = e.get("columns")
+            rows = e.get("rows")
+            count = e.get("count")
+            if columns is not None and not isinstance(columns, list):
+                clean.append({"error": (f"{SEED_PINS_FILE}: the `{rel}` pin's columns are "
+                                        f"malformed; the identity preview is unavailable")})
+                continue
+            if rows is not None and not (isinstance(rows, list)
+                                         and all(isinstance(r, (list, tuple)) for r in rows)):
+                clean.append({"error": (f"{SEED_PINS_FILE}: the `{rel}` pin's rows are "
+                                        f"malformed; the identity preview is unavailable")})
+                continue
+            if count is not None and (isinstance(count, bool) or not isinstance(count, int)):
+                clean.append({"error": (f"{SEED_PINS_FILE}: the `{rel}` pin's count is not "
+                                        f"an integer; the identity preview is unavailable")})
+                continue
+            clean.append(e)
         if clean:
             pins[rel] = clean
     if not pins:
@@ -90,7 +114,7 @@ def _sandbox_seed_pins(sb: Path):
         for entry in entries:
             try:
                 total += int(entry.get("count") or 0)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 # An unreadable count leaves the table's seeded count UNKNOWN
                 # (0 skips the header-only branch; the pin itself still gates).
                 continue

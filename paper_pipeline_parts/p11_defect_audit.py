@@ -510,23 +510,30 @@ def resolve_defect_audit_cmd(args, judge_cmd, judge_manual: bool,
         if _conflict_cmd_usable(env_cmd):
             return env_cmd, "defect-audit-env"
         return None, "unusable-env"
-    if judge_manual:
-        return None, "manual"
-    if not _looks_like_preset_cmd(judge_cmd):
-        # A custom/stub judge backend is usually a test harness or a foreign CLI:
-        # do not spawn a second protocol on it unless the operator opts in.
-        return None, "custom-backend"
     recorded = recorded or {}
     recorded_cmd = recorded.get("cmd")
     recorded_source = str(recorded.get("source") or "")
+    # A recorded EXPLICIT choice is the operator asking for the audit: it
+    # outranks the judge-shape heuristics, so a `--defect-audit-cmd` chosen on
+    # `run` is not silently lost on a later `decide` just because the judge is
+    # manual or a custom/stub backend. A recorded opt-out still wins.
     if recorded_source == "disabled":
         return None, "disabled"        # a previous --no-defect-audit stays off
     if recorded_source == "manual":
         return None, "manual"
-    # An operator's explicit backend outranks the run-wide default ...
     if recorded_source in DEFECT_AUDIT_EXPLICIT_SOURCES \
             and isinstance(recorded_cmd, list) and recorded_cmd:
         return [str(x) for x in recorded_cmd], "recorded"
+    if judge_manual:
+        return None, "manual"
+    if judge_cmd is None:
+        # The judge argv was not replayable (a legacy/redacted root): refuse
+        # rather than launching a lone binary as if it were a full backend.
+        return None, "unavailable"
+    if not _looks_like_preset_cmd(judge_cmd):
+        # A custom/stub judge backend is usually a test harness or a foreign CLI:
+        # do not spawn a second protocol on it unless the operator opts in.
+        return None, "custom-backend"
     # ... and everything else is the run's own backend, at the same harness and
     # model, unless the judge is not a shipped agent CLI.
     same = same_backend_cmd(judge_cmd)
@@ -536,6 +543,43 @@ def resolve_defect_audit_cmd(args, judge_cmd, judge_manual: bool,
     if light is not None:
         return light, "lightweight-default"
     return None, "unavailable"
+
+
+def defect_audit_record(cmd, source, previous: dict = None) -> dict:
+    """The state record for one resolved defect-audit backend.
+
+    `resolve_defect_audit_cmd` reports the DIAGNOSTIC label "recorded" when it
+    reuses a backend read from state.  Persisting that label would erase the
+    operator's explicit source: the next command would treat an explicit choice
+    as automatic, re-derive it from the judge and silently drop it.  Keep the
+    source that made the record explicit instead (an explicit recorded choice
+    always has one).
+    """
+    source = str(source or "")
+    if source == "recorded":
+        previous = previous or {}
+        previous_source = str(previous.get("source") or "")
+        if previous_source in DEFECT_AUDIT_EXPLICIT_SOURCES:
+            source = previous_source
+    return {
+        "cmd": ([str(x) for x in cmd] if cmd else None),
+        "source": source,
+        "recorded": utcnow(),
+    }
+
+
+def record_defect_audit_choice(ctx, cmd, source) -> dict:
+    """Persist the resolved defect-audit backend on this run's state.
+
+    `run` and `decide` must record the SAME shape: an explicit choice made on
+    either command is "remembered across run/decide", and a later invocation
+    reads it back instead of re-deriving a different backend.
+    """
+    record = defect_audit_record(cmd, source,
+                                 ctx.state.get("defect_audit") or {})
+    ctx.state["defect_audit"] = record
+    ctx.save_state()
+    return record
 
 
 def apply_defect_audit(rows: list, verdicts: dict) -> list:

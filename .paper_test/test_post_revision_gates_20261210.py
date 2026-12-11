@@ -221,7 +221,7 @@ def test_gate_is_wired():
           "after_sources = stage_after_sources(rec, after_sources)" in src)
     check("WR2 the repair baseline is revised_prerepair/",
           'sb / "revised_prerepair"' in ovf
-          and "stage_baseline_dir(rec, sb, input_dir, warns)" in src)
+          and "stage_baseline_dir(rec, sb, input_dir, warns, errs)" in src)
     check("WR3 every write stage runs the duplicate check",
           "duplicate_stage_gate(rec, _before_dir, pkg_dir, warns, errs)" in src)
     p07 = (WS / "paper_pipeline_parts" / "p07_stage_quality_journal.py").read_text(encoding="utf-8")

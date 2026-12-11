@@ -8292,6 +8292,11 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
     else:
         work, art = sb / "work", None
     safe_mkdir(work)                 # refuse a planted symlink, never follow it (F002)
+    # `_seed_write` below keeps an EXISTING table (the session disposes it in
+    # place). Capture whether this is a fresh sandbox BEFORE seeding: only a
+    # fresh build's bytes may be published to the corpus cache. A reused
+    # sandbox would otherwise publish the previous agent's verdicts.
+    _clean_build = _evidence_cache_sandbox_clean(work, art)
     cache_state = evidence_cache_begin(ctx, sb, work, art, corpus_dir, where)
     if isinstance(cache_state, dict):
         return cache_state
@@ -8869,7 +8874,8 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
         write_text_atomic(
             sb / (GUIDED_REVIEW_DIR if where == "review" else "judge_review")
             / "EVIDENCE_PACK.md", _pack)
-    evidence_cache_finish(ctx, cache_dir, sb, work, art, where, cache_digest)
+    evidence_cache_finish(ctx, cache_dir, sb, work, art, where, cache_digest,
+                          clean_build=_clean_build)
     return ev
 
 

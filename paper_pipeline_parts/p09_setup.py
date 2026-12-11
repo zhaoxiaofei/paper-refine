@@ -275,6 +275,13 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
     except OSError:
         is_area = False
     if not is_area:
+        if legacy.exists() or legacy.is_symlink():
+            # A non-directory at the legacy name is NOT an area to migrate; it
+            # was copied as ordinary content and the canonical area would be
+            # created empty beside it. Fail closed instead of publishing it.
+            die(f"--source carries a non-directory legacy {RAW_DATA_SOURCE_LEGACY_DIR}: "
+                f"only a directory (or a link to one) can be migrated to "
+                f"{RAW_DATA_DIR}/")
         return info
     try:
         canonical_is_dir = (canonical.is_dir()
@@ -585,6 +592,10 @@ def migrate_legacy_feedback_areas(ctx, record_manifest: bool = False) -> dict:
             except OSError:
                 is_area = False
             if not is_area:
+                if src.exists() or src.is_symlink():
+                    die(f"{base} carries a non-directory legacy {legacy}: only a "
+                        f"directory (or a link to one) can be migrated to "
+                        f"{canonical}")
                 continue
             if dst.exists() or dst.is_symlink():
                 die(f"{base} carries BOTH {legacy}/ and {canonical}/; keep one feedback "
@@ -715,6 +726,16 @@ def ensure_root_layout_for_command(ctx, command: str) -> list:
                  if not _rollback_failed else
                  "the rename could NOT be rolled back for: "
                  + ", ".join(_rollback_failed[:5])), file=sys.stderr)
+        if _rollback_failed:
+            # Some canonical directories now exist while state.json still
+            # records the old paths/digest: a half-migrated root. Continuing
+            # makes the next stage run against two disagreeing layouts, so fail
+            # closed with the paths the operator must restore.
+            die(f"[{command}] the feedback area rename could not be saved to "
+                f"state.json ({exc}) and could NOT be rolled back for: "
+                + ", ".join(_rollback_failed[:8])
+                + ". The root is HALF-MIGRATED; restore the listed path(s) by hand "
+                  "before re-running.")
         return []
     return migrated
 
@@ -1290,6 +1311,19 @@ def cmd_setup(args) -> None:
         die(f"--source is a {_kind}, not a manuscript source: {source}\n"
             f"       Point it at the authored package (the `non-revised/` content), "
             f"never at the root or the checkout that runs the pipeline.", code=2)
+    # A setup interrupted BEFORE the config write (runs/ and reports/ exist from
+    # line ~1590, pipeline_config.json is written later) has neither state.json
+    # nor pipeline_config.json, so the checks above miss it. Its registry and
+    # transcripts would be copied into the blinded pristine corpus. These names
+    # are pipeline-private (none is a documented manuscript area), so a source
+    # carrying one is a partial/complete ROOT, not a manuscript package.
+    _pipeline_private = [name for name in ("runs", "reports", PIN_DIRNAME, "_cache")
+                         if (source / name).is_dir()]
+    if _pipeline_private:
+        die(f"--source carries pipeline registry director(ies) "
+            f"{', '.join(_pipeline_private)}: it is an interrupted/full pipeline root, "
+            f"not a manuscript source. Point --source at the authored package (the "
+            f"`non-revised/` content), never at the root.", code=2)
     _legacy = legacy_input_area_problems(source)
     if _legacy:
         die("--source uses a removed input-area spelling:\n  - " + "\n  - ".join(_legacy)
@@ -1319,7 +1353,9 @@ def cmd_setup(args) -> None:
         """
         try:
             name = p.name
-            legacy = name == RAW_DATA_SOURCE_LEGACY_DIR
+            legacy = name in (RAW_DATA_SOURCE_LEGACY_DIR,
+                              *(legacy for legacy, _canonical
+                                in LEGACY_FEEDBACK_AREA_NAMES))
             if not p.is_symlink() or not (is_evidence_rel(name) or legacy):
                 return None
             target = p.resolve(strict=True)
@@ -1333,11 +1369,11 @@ def cmd_setup(args) -> None:
         if not legacy and is_canonical_evidence_link(p, owner):
             return owner
         if legacy:
-            # The pre-rename spelling is migrated after the copy, so setup is
-            # the ONE place that must still recognize it. An old root keeps
+            # The pre-rename spellings are migrated after the copy, so setup is
+            # the ONE place that must still recognize them. An old root keeps
             # `non_revised/` rather than the canonical `non-revised/`, and its
-            # valid `non_revised/raw_data` store must not be dropped as a
-            # foreign link (F09).
+            # valid `non_revised/raw_data` or feedback store must not be dropped
+            # as a foreign link (F09).
             for pristine_name in (PRISTINE_DIR, PRISTINE_LEGACY_DIR):
                 try:
                     if (owner / pristine_name / name).resolve(strict=True) == target \
@@ -1484,6 +1520,22 @@ def cmd_setup(args) -> None:
         if _present and not _is_dir:
             die(f"--source carries a non-directory {_area}: the documented source area "
                 f"cannot be created. Rename/remove that file and re-run setup.", code=2)
+    # The LEGACY spellings are migrated after the copy, not created: a regular
+    # file at one of those names is copied as ordinary pristine content while
+    # the canonical area is created EMPTY beside it, so the evidence becomes
+    # ambiguous manuscript text. Refuse it before anything is created.
+    for _area in (RAW_DATA_SOURCE_LEGACY_DIR,
+                  *(legacy for legacy, _canonical in LEGACY_FEEDBACK_AREA_NAMES)):
+        _area_path = source / _area
+        try:
+            _present = _area_path.exists() or _area_path.is_symlink()
+            _is_dir = _area_path.is_dir()
+        except OSError:
+            _present, _is_dir = False, False
+        if _present and not _is_dir:
+            die(f"--source carries a non-directory legacy {_area}: only a directory "
+                f"(or a link to one) can be migrated to its canonical source area. "
+                f"Rename/remove that file and re-run setup.", code=2)
     root = Path(args.root).resolve()
     marker = root / SETUP_MARKER
     if root.exists() and not root.is_dir():
@@ -1637,7 +1689,9 @@ def cmd_setup(args) -> None:
             if os.path.islink(path):
                 canonical = (at_source_root
                              and (is_evidence_rel(name)
-                                  or name == RAW_DATA_SOURCE_LEGACY_DIR)
+                                  or name in (RAW_DATA_SOURCE_LEGACY_DIR,
+                                              *(legacy for legacy, _canonical
+                                                in LEGACY_FEEDBACK_AREA_NAMES)))
                              and _canonical_source_link(path) is not None)
                 if not canonical:
                     _skipped_links.append(os.path.join(_dir, name))
@@ -5810,11 +5864,8 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
         defect_cmd, defect_src = None, "unavailable"
     # Record the backend the defect audit actually resolves (diagnostic only):
     # a later `decide` reuses the same one for the fingerprint-matched re-check.
-    ctx.state["defect_audit"] = {
-        "cmd": ([str(x) for x in defect_cmd] if defect_cmd else None),
-        "source": defect_src,
-        "recorded": utcnow(),
-    }
+    ctx.state["defect_audit"] = defect_audit_record(
+        defect_cmd, defect_src, ctx.state.get("defect_audit") or {})
     # Say which backend the audit will use BEFORE the round spends hours on it:
     # the audit is ON by default, and an operator who sees an unintended CLI
     # here can stop the run now instead of discovering it at the stage timeout.

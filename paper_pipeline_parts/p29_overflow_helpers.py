@@ -1222,7 +1222,7 @@ def _stage_kind(rec: dict) -> str:
     return str(rec.get("chain_stage") or rec.get("kind") or "")
 
 
-def stage_baseline_dir(rec: dict, sb, input_dir, warns: list):
+def stage_baseline_dir(rec: dict, sb, input_dir, warns: list, errs: list = None):
     """The directory a stage's before/after evidence delta starts from.
 
     The bounded repair's baseline is its OWN pre-repair package, not the round's
@@ -1232,19 +1232,36 @@ def stage_baseline_dir(rec: dict, sb, input_dir, warns: list):
     finding-tier format row, e.g. the FMT-T8b nested parenthesis).
     `revised_prerepair/` is the snapshot the applied-change audit already uses
     for that guarantee.
+
+    The sandbox is agent-writable, so `revised_prerepair/` can be replaced with
+    a symlink after the snapshot: `is_dir()` follows it and the evidence gate
+    then hashes an outside tree. A symlink -- or a directory resolving outside
+    the sandbox -- is TAMPERED, never a baseline: the repair is refused instead
+    of comparing it with outside content.
     """
     if _stage_kind(rec) != "revision_repair":
         rec["evidence_baseline"] = "input"
         return input_dir
     pre = sb / "revised_prerepair"
+    tampered = ""
     try:
-        built = pre.is_dir() and any(pre.iterdir())
+        if pre.is_symlink():
+            tampered = "revised_prerepair/ is a symlink"
+        elif pre.exists() and not is_within(pre, sb):
+            tampered = "revised_prerepair/ resolves outside the sandbox"
+        built = not tampered and pre.is_dir() and any(pre.iterdir())
     except OSError:
         built = False
     if built:
         rec["evidence_baseline"] = "prerepair"
         return pre
     rec["evidence_baseline"] = "input"
+    if tampered:
+        (errs if errs is not None else warns).append(
+            f"REPAIR-REGRESSION: the pre-repair baseline {tampered}; the repaired "
+            f"package cannot be compared with its own pre-repair baseline, so the "
+            f"repair is refused")
+        return input_dir
     warns.append(
         "REPAIR-REGRESSION: revised_prerepair/ is missing, so the mechanical "
         "regression gate cannot compare the repaired package with its pre-repair "
@@ -1327,7 +1344,7 @@ def package_gates_without_format_fix(ctx, rec: dict, sb, input_dir, pkg_dir,
     delta is re-derived here against `revised_prerepair/`; the duplicate rule
     runs for every stage. Nothing is normalized and no file is written.
     """
-    base = stage_baseline_dir(rec, sb, input_dir, warns)
+    base = stage_baseline_dir(rec, sb, input_dir, warns, errs)
     if (_stage_kind(rec) == "revision_repair" and base.is_dir()
             and Path(pkg_dir).is_dir()):
         try:
@@ -1456,12 +1473,14 @@ def _ev_seeded_pins(ev: dict) -> dict:
     add("artifacts/CLAIM_STRENGTH.md", ["document", "paragraph", "kind", "direction"],
         (ev.get("claims") or {}).get("rows") or [], "CLAIM_STRENGTH")
     add("artifacts/M30_hierarchy_reconciliation.md",
-        ["document", "kind", "number", "sentence"],
+        ["document", "kind", "number", "unit", "sentence"],
         (ev.get("hierarchy") or {}).get("rows") or [],
         "A. written values with candidate producers",
-        # The renderer caps the sentence at 110 characters.
+        # The renderer caps the sentence at 110 characters. `unit` is an
+        # identity cell: without it a `5 mg` -> `5 g` edit kept the same
+        # identity and passed the seeded-row gate.
         identity=lambda r: [_seed_cell(v) for v in (
-            r.get("document"), r.get("kind"), r.get("number"),
+            r.get("document"), r.get("kind"), r.get("number"), r.get("unit"),
             (r.get("sentence") or "")[:110])])
     add("artifacts/M30_hierarchy_reconciliation.md",
         ["file", "line", "symbol", "value"],
@@ -1535,7 +1554,13 @@ def _identity_hints(missing, cols, want_ids, have_ids, blocks) -> list:
                 break
     split = [b for b in blocks
              if not b["rows"] and len(b["header"]) > 2
-             and any(c in b["header"] for c in cols)]
+             and (any(c in b["header"] for c in cols)
+                  # A data row read as the HEADER carries VALUE cells, so none
+                  # of the identity COLUMN NAMES appear. Same width as the pin's
+                  # columns and no name match is the wrapped-cell split, not a
+                  # header-only table.
+                  or (len(b["header"]) == len(cols)
+                      and not any(c in b["header"] for c in cols)))]
     if split:
         hints.append(
             f"{len(split)} block(s) of this file are a single data row read as a table "
@@ -1577,12 +1602,19 @@ def seeded_identity_problems(blocks: list, pins: list,
             continue
         try:
             want = int(pin.get("count") or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             want = 0
         if want <= 0:
             continue
+        label = str(pin.get("label") or "").strip()
+        named = f" for the `{label}` table" if label else ""
+        raw_cols = pin.get("columns") or []
+        if not isinstance(raw_cols, list):
+            problems.append(f"{label or 'the seeded table'}: the identity pin's `columns` "
+                            f"is malformed, so the identity preview is unavailable")
+            continue
         cols = [re.sub(r"\s+", " ", str(c or "").strip().lower())
-                for c in (pin.get("columns") or [])]
+                for c in raw_cols]
         cols = [c for c in cols if c]
         if not cols:
             continue
@@ -1593,9 +1625,15 @@ def seeded_identity_problems(blocks: list, pins: list,
             if all(c in header for c in cols):
                 matching.append(block)
         present = sum(len(b["rows"]) for b in matching)
-        seed_ids = [list(x) for x in (pin.get("rows") or []) if x]
-        label = str(pin.get("label") or "").strip()
-        named = f" for the `{label}` table" if label else ""
+        raw_rows = pin.get("rows") or []
+        if not isinstance(raw_rows, list) or any(
+                x and not isinstance(x, (list, tuple)) for x in raw_rows):
+            # A malformed sandbox-writable pin must degrade the preview, not
+            # raise `list(1)`. The postcheck still re-derives its own pins.
+            problems.append(f"{label or 'the seeded table'}: the identity pin's `rows` "
+                            f"are malformed, so the identity preview is unavailable")
+            continue
+        seed_ids = [list(x) for x in raw_rows if x]
         if seed_ids:
             # Column names + row COUNT alone accepted wholesale fabrication: a
             # session could delete the code-derived rows and emit the same number

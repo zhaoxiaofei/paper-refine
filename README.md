@@ -806,7 +806,7 @@ With no `--source` it rebuilds `<root>/final-clean-version_<root name>/`, else t
 `round<r>_winner/`.
 
 **`conform --agent` — the LLM fills the journal's own templates.** With `--agent`
-(default name `codex`; `manual` stages only) the command does not restyle anything: it stages a
+(default name `dsh`, the run's own harness; `manual` stages the prompt only) the command does not restyle anything: it stages a
 session sandbox — the journal's DOCX templates read-only in `venue_template/`, the source package
 read-only in `source/`, an empty `out/` — and writes the prompt that says exactly: *copy the
 template, then replace every placeholder/sample element with the actual content of `source/`, keep
@@ -838,7 +838,7 @@ report lands in
 and marks a document failed if its rebuild lost them:
 
 ```bash
-python paper_refine_pipeline.py conform --root ./paper_rounds --agent            # one codex session
+python paper_refine_pipeline.py conform --root ./paper_rounds --agent            # one dsh session
 python paper_refine_pipeline.py conform --root ./paper_rounds --agent manual     # stage the prompt only
 python paper_refine_pipeline.py conform --root ./paper_rounds --agent --agent-cmd '["myagent"]'
 ```
@@ -4055,7 +4055,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 358 suites (a few
+any failure. They are independent, so run them in parallel — 359 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash
@@ -4143,8 +4143,10 @@ This tree deliberately keeps **no** compatibility aliases, with the documented
 exceptions below. The breaking changes an older command line or root can hit:
 
 * input areas have ONE canonical name each: `non-revised/` and `raw-data/`.
-  `non-revised/` and `raw_figs/` are refused by `setup` and by every command
-  that loads a root — rename once, then re-run; neither is migrated.
+  `raw_figs/` is refused by `setup` and by every command that loads a root;
+  the pre-rename pristine spelling `non_revised/` is still RESOLVED for reads
+  (a writing command may migrate it). Rename any other legacy spelling once,
+  then re-run; it is not migrated.
   The OTHER exception is the raw-data area's pre-rename spelling: `setup`
   renames a source's `raw_data/` to `raw-data/` in the new root (repointing
   textual references; `--source` is untouched). After setup every command and

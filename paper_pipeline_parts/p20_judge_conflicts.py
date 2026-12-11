@@ -1164,6 +1164,30 @@ BACKEND_PROBE_TIMEOUT = 20
 _BACKEND_PROBE_BINARIES = frozenset({"codex", "codex.exe"})
 
 
+def _backend_probe_target(cmd):
+    """(executable, label) whose login state must be checked, or (None, "").
+
+    A direct `codex` argv is probed as before. The shipped adapters hide the
+    harness in their own flags: `paper_model_agent.py --harness gpt-codex` and
+    the qwen/dots adapters' default route EXEC `codex`, so a logged-out codex
+    behind them can still block for the whole stage budget. Resolve the
+    adapter's effective harness and probe codex for it.
+    """
+    argv = [str(x) for x in (cmd or [])]
+    if not argv:
+        return None, ""
+    exe = os.path.basename(argv[0]).lower()
+    if exe in _BACKEND_PROBE_BINARIES:
+        return argv[0], exe
+    try:
+        harness = str((effective_agent_model(argv) or {}).get("harness") or "")
+    except Exception:                                                # noqa: BLE001
+        harness = ""
+    if harness == "gpt-codex":
+        return "codex", "codex"
+    return None, ""
+
+
 def _agent_backend_problem(cmd, timeout: int = None) -> str:
     """A short reason this CLI cannot serve a session, or "" when it can.
 
@@ -1179,12 +1203,12 @@ def _agent_backend_problem(cmd, timeout: int = None) -> str:
     counts as unusable, because an unverifiable backend must not be handed a
     stage budget.
     """
-    exe = os.path.basename(str(cmd[0])).lower() if cmd else ""
-    if exe not in _BACKEND_PROBE_BINARIES:
+    target, exe = _backend_probe_target(cmd)
+    if not target:
         return ""
     seconds = BACKEND_PROBE_TIMEOUT if timeout is None else int(timeout)
     try:
-        probe = subprocess.run([str(cmd[0]), "login", "status"],
+        probe = subprocess.run([target, "login", "status"],
                                stdin=subprocess.DEVNULL, capture_output=True,
                                text=True, timeout=seconds)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -1242,7 +1266,20 @@ def same_backend_cmd(judge_cmd) -> list:
     if not _looks_like_preset_cmd(judge_cmd):
         return None
     try:
-        return _write_fresh_command([str(x) for x in judge_cmd])
+        argv = [str(x) for x in judge_cmd]
+    except Exception:                                                # noqa: BLE001
+        return None
+    # A preset whose argv NEEDS a subcommand (`codex exec`, `dsh --profile`,
+    # `claude --print`) is not replayable as the bare binary: a legacy root's
+    # `judge` field holds only argv[0]. The shipped one-element adapters (qwen/
+    # dots) do take the prompt without a subcommand and stay usable.
+    if len(argv) < 2:
+        one_element = {os.path.basename(str(v[0])).lower()
+                       for v in AGENT_PRESETS.values() if v and len(v) == 1}
+        if os.path.basename(argv[0]).lower() not in one_element:
+            return None
+    try:
+        return _write_fresh_command(argv)
     except Exception:                                                # noqa: BLE001
         return None
 

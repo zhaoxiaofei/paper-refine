@@ -8865,11 +8865,18 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             # `judge_argv` is a recorded JSON list; anything else (a legacy or
             # hand-edited string) is ignored rather than iterated per character.
             _jargv = _prov.get("judge_argv")
-            _jcmd = ([str(x) for x in _jargv] if isinstance(_jargv, list) and _jargv
-                     else ([str(_prov["judge"])] if _prov.get("judge") else None))
+            # Only a recorded argv is replayable. The old fallback to the lone
+            # `judge` basename launched `dsh`/`codex` with no subcommand and no
+            # prompt; pass None so resolution reports it unavailable.
+            _jcmd = ([str(x) for x in _jargv]
+                     if isinstance(_jargv, list) and _jargv else None)
             _dcmd, _dsrc = resolve_defect_audit_cmd(
                 args, _jcmd, bool(_prov.get("judge_manual")),
                 ctx.state.get("defect_audit") or {})
+            # An explicit choice made on `decide` must be remembered like one
+            # made on `run`; otherwise the next decide re-derives a different
+            # backend (or skips the audit) despite the documented contract.
+            record_defect_audit_choice(ctx, _dcmd, _dsrc)
             _da = write_round_defect_audit(
                 ctx, r, agg=agg, agent_cmd=_dcmd,
                 timeout=getattr(args, "timeout", None), source=_dsrc)

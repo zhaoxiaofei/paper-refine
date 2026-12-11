@@ -4673,6 +4673,50 @@ EVIDENCE_CACHE_ORCHESTRATOR_FILES = frozenset({
     "SEED_PINS.json",
 })
 EVIDENCE_CACHE_FILES = EVIDENCE_CACHE_SESSION_FILES | EVIDENCE_CACHE_ORCHESTRATOR_FILES
+# The members EVERY valid entry must carry. A cache entry that lost its seeded
+# tables (an empty/truncated `artifacts/`) is not a hit: a review sandbox would
+# be "seeded" with no M18/M19/M20/M4 tables while `seed_evidence_pack` reported
+# success (F05). These are the files the build path writes unconditionally for
+# the layout, so their absence proves the entry partial.
+EVIDENCE_CACHE_REQUIRED_WORK = frozenset({
+    "CODE_SCANS.json", "FORMAT_SCAN.json", "EVIDENCE_PACK.md",
+})
+EVIDENCE_CACHE_REQUIRED_ARTIFACTS = frozenset({
+    "M18_caption_words.md", "M19_length.md", "M4_numbers.md", "M8_terms.md",
+    "OUTLINE.md", "PLACEHOLDERS.md", "CLAIM_STRENGTH.md",
+    "M30_hierarchy_reconciliation.md", "M20_formatting.md",
+})
+
+
+def _evidence_cache_members(base: Path) -> set:
+    """Top-level regular-file names of one cache tree (empty on any read error)."""
+    try:
+        return {p.name for p in Path(base).iterdir() if p.is_file()}
+    except OSError:
+        return set()
+
+
+def _evidence_cache_sandbox_clean(work: Path, art: Path = None) -> bool:
+    """True when no seeded session table already exists in this sandbox.
+
+    `_seed_write` deliberately does not overwrite an existing table: the
+    session disposes the seeded evidence IN PLACE, and a re-materialized
+    sandbox keeps those verdicts. A cache MISS on such a reused sandbox must
+    therefore NOT publish `work/`/`artifacts/` -- those bytes belong to the
+    previous agent. Only a fresh build's orchestrator-rendered seeds are safe
+    to publish.
+    """
+    for base in (work, art):
+        if base is None:
+            continue
+        try:
+            for name in EVIDENCE_CACHE_SESSION_FILES:
+                candidate = Path(base) / name
+                if candidate.exists() or candidate.is_symlink():
+                    return False
+        except OSError:
+            return False
+    return True
 
 
 def _cache_member_allowed(name: str) -> bool:
@@ -4781,7 +4825,7 @@ def _after_evidence_gate_for_format_fix(ctx, rec, sb, inp, pkg_dir, errs, warns)
     _before_dir = None
     delta = {}
     try:
-        _before_dir = stage_baseline_dir(rec, sb, input_dir, warns)
+        _before_dir = stage_baseline_dir(rec, sb, input_dir, warns, errs)
         # The produced package's corpus is not just its output directory:
         # the run's own `code/` directory ships with it under the `code/`
         # prefix (see corpus_sources), so the pack is scanned from the SAME
@@ -4953,6 +4997,17 @@ def _evidence_cache_restore(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
         # reported success (F06).
         if not cache_work.is_dir() or (art is not None and not cache_art.is_dir()):
             return None
+        # Directory existence is not completeness: an empty `artifacts/` is a
+        # valid directory that seeds no decision table. Require the members the
+        # build path always writes for this layout (F05).
+        if EVIDENCE_CACHE_REQUIRED_WORK - _evidence_cache_members(cache_work):
+            return None
+        if art is not None:
+            if EVIDENCE_CACHE_REQUIRED_ARTIFACTS - _evidence_cache_members(cache_art):
+                return None
+            if where == "review" \
+                    and not (cache_work / SEED_PINS_FILE).is_file():
+                return None
         cached_ev = read_json(cache_work / "CODE_SCANS.json", revive=False, lenient=True)
         if not isinstance(cached_ev, dict):
             return None
@@ -4999,9 +5054,18 @@ def _evidence_cache_restore(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
 
 
 def _evidence_cache_publish(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
-                            art: Path, where: str, corpus_digest: str) -> None:
-    """Publish a complete pack atomically; a cache failure is never fatal."""
+                            art: Path, where: str, corpus_digest: str,
+                            clean_build: bool = True) -> None:
+    """Publish a complete pack atomically; a cache failure is never fatal.
+
+    `clean_build` is False for a cache MISS on a REUSED sandbox: its session
+    tables carry the previous agent's dispositions (`_seed_write` keeps them),
+    so publishing here would make the next cache hit seed another session with
+    those verdicts. Wait for a fresh build to publish.
+    """
     tmp = None
+    if not clean_build:
+        return
     try:
         # Never publish a link: a symlink in an agent-writable tree would turn
         # the next cache hit into a read outside the sandbox.
@@ -5062,10 +5126,11 @@ def evidence_cache_begin(ctx, sb, work, art, corpus_dir, where):
 
 
 def evidence_cache_finish(ctx, cache_dir, sb, work, art, where,
-                          corpus_digest=None):
+                          corpus_digest=None, clean_build: bool = True):
     """Publish a freshly built pack; never fatal, never part of the digest."""
     if cache_dir is not None:
-        _evidence_cache_publish(ctx, cache_dir, sb, work, art, where, corpus_digest)
+        _evidence_cache_publish(ctx, cache_dir, sb, work, art, where, corpus_digest,
+                                clean_build=clean_build)
 
 
 def evidence_seed_phase(sb, step, label):
