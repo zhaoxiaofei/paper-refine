@@ -27,6 +27,7 @@ import importlib.util
 import shutil
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 WS = Path(__file__).resolve().parent.parent
@@ -211,7 +212,8 @@ def test_duplicate_documents():
 def test_gate_is_wired():
     print()
     print("== WIRING: the gates run in the real code paths ==")
-    src = (WS / "paper_pipeline_parts" / "p04_utils.py").read_text(encoding="utf-8")
+    src = ((WS / "paper_pipeline_parts" / "p04_utils.py").read_text(encoding="utf-8")
+           + (WS / "paper_pipeline_parts" / "p18_helpers.py").read_text(encoding="utf-8"))
     ovf = (WS / "paper_pipeline_parts" / "p29_overflow_helpers.py").read_text(encoding="utf-8")
     check("WR1 the repair postcheck calls the regression gate",
           "repair_stage_errors(rec, delta)" in src)
@@ -227,10 +229,12 @@ def test_gate_is_wired():
           'check["chain_stage"] = "revision_repair"' in p07)
     check("WR3c the repair postcheck copies its gate evidence back",
           '"repair_regression", "duplicate_documents"' in p07)
-    check("WR3d --format-fix off does not unenforce the gates",
-          "package_gates_without_format_fix(ctx, rec, sb, inp, pkg_dir, warns, errs)"
+    check("WR3d --format-fix off delegates to the after-evidence gate that owns the hard gates",
+          "_validate_package_for_format_fix(ctx, rec, pkg_dir, inp, errs, warns)\n"
+          "        _after_evidence_gate_for_format_fix(ctx, rec, sb, inp, pkg_dir, errs, warns)"
           in src
-          and src.count("package_gates_without_format_fix(ctx, rec, sb, inp, pkg_dir, warns, errs)") == 2)
+          and "package_gates_without_format_fix(ctx, rec, sb, inp, pkg_dir, warns, errs)"
+          in src)
     setup = (WS / "paper_pipeline_parts" / "p09_setup.py").read_text(encoding="utf-8")
     check("WR4 setup consults the resolution-gap helper",
           "single_judge_resolution_gap(" in setup)
@@ -239,10 +243,141 @@ def test_gate_is_wired():
           "--allow-single-judge" not in cli)
 
 
+def test_gate_runs_off_branch():
+    """EXECUTE `_format_fix_stage_package`; source substrings are not proof.
+
+    A wrong call site, a call in a dead branch or a gate skipped by an exception
+    all still contain the same text. This fixture calls the real function with
+    `format_fix=off` and the scan helpers replaced by recorders: validation, the
+    after evidence scan and the duplicate gate must all have run (F35/F41).
+    """
+    print()
+    print("== EXECUTION: --format-fix off still validates, scans and gates ==")
+    root = scratch("prg_exec_")
+    sb = root / "sb"
+    pkg = sb / "revised"
+    pkg.mkdir(parents=True)
+    (pkg / "main.tex").write_text("x", encoding="utf-8")
+    base = root / "base"
+    base.mkdir()
+    (base / "main.tex").write_text("x", encoding="utf-8")
+    calls = {"validation": 0, "scan": 0, "duplicate": 0, "gates": 0}
+    delta = {"over_cap_sections": {"before": 0, "after": 0},
+             "placeholders": {"before": 0, "after": 0}}
+    saved = {}
+    overrides = {
+        "zotero_field_continuity_check": lambda *a, **k: {},
+        "ensure_handoff_readme": lambda *a, **k: {},
+        "strip_stage_non_shippable": lambda *a, **k: {},
+        "hold_internal_readme_notes": lambda *a, **k: [],
+        "strip_dangling_references_in_dir": lambda *a, **k: {},
+        "merge_reference_strips": lambda *a, **k: {},
+        "stage_baseline_dir": lambda *a, **k: base,
+        "corpus_sources": lambda *a, **k: [],
+        "freshness_vid": lambda rec: "a1",
+        "stage_evidence_delta": lambda *a, **k: delta,
+        "_validate_stage_package": lambda *a, **k: calls.__setitem__(
+            "validation", calls["validation"] + 1) or {},
+        "package_gates_without_format_fix": lambda *a, **k: calls.__setitem__(
+            "gates", calls["gates"] + 1),
+        "duplicate_stage_gate": lambda *a, **k: calls.__setitem__(
+            "duplicate", calls["duplicate"] + 1),
+        "code_side_evidence": lambda *a, **k: calls.__setitem__(
+            "scan", calls["scan"] + 1) or {},
+    }
+    for name, value in overrides.items():
+        saved[name] = getattr(pp, name)
+        setattr(pp, name, value)
+    try:
+        ctx = types.SimpleNamespace(cfg={"format_fix": "off"}, root=root,
+                                    sandbox_of=lambda rec: sb,
+                                    reports_dir=root / "reports")
+        rec = {"id": "a1", "kind": "integrate", "round": 1}
+        pp._format_fix_stage_package(ctx, rec, pkg, [], [])
+        check("EX1 --format-fix off still validates the deliverable",
+              calls["validation"] == 1, str(calls))
+        check("EX2 --format-fix off still re-derives the after evidence",
+              calls["scan"] >= 1, str(calls))
+        check("EX3 --format-fix off still runs the duplicate/repair gates",
+              calls["duplicate"] == 1, str(calls))
+        check("EX4 the after-evidence record is written",
+              (sb / "CODE_SCANS_after.json").is_file())
+    finally:
+        for name, value in saved.items():
+            setattr(pp, name, value)
+
+
+def test_gate_runs_off_branch_once():
+    """The OFF branch must charge a duplicate ONCE, with the real gate helper.
+
+    `test_gate_runs_off_branch` stubs `package_gates_without_format_fix`, so its
+    `duplicate == 1` assertion could not see the real double call: the off branch
+    ran the helper and then `_after_evidence_gate_for_format_fix` ran the same
+    duplicate/repair gates again (F41/R01). This fixture leaves the helper real
+    and counts the duplicate errors the package receives.
+    """
+    print()
+    print("== EXECUTION: --format-fix off runs a hard gate exactly once ==")
+    root = scratch("prg_exec_once_")
+    sb = root / "sb"
+    pkg = sb / "revised"
+    pkg.mkdir(parents=True)
+    base = root / "base"
+    base.mkdir()
+    (base / "submit-main.docx").write_bytes(b"base")
+    (pkg / "submit-main.docx").write_bytes(b"one")
+    (pkg / "submit-main-0x1234567890ab.docx").write_bytes(b"two")
+    delta = {"over_cap_sections": {"before": 0, "after": 0},
+             "placeholders": {"before": 0, "after": 0}}
+    calls = {"duplicate": 0}
+    real_duplicate = pp.duplicate_stage_gate
+
+    def counting_duplicate(*a, **k):
+        calls["duplicate"] += 1
+        return real_duplicate(*a, **k)
+
+    saved = {}
+    overrides = {
+        "zotero_field_continuity_check": lambda *a, **k: {},
+        "ensure_handoff_readme": lambda *a, **k: {},
+        "strip_stage_non_shippable": lambda *a, **k: {},
+        "hold_internal_readme_notes": lambda *a, **k: [],
+        "strip_dangling_references_in_dir": lambda *a, **k: {},
+        "merge_reference_strips": lambda *a, **k: {},
+        "stage_baseline_dir": lambda *a, **k: base,
+        "corpus_sources": lambda *a, **k: [],
+        "freshness_vid": lambda rec: "a1",
+        "stage_evidence_delta": lambda *a, **k: delta,
+        "_validate_stage_package": lambda *a, **k: {},
+        "code_side_evidence": lambda *a, **k: {"format": {"rows": []}},
+        "duplicate_stage_gate": counting_duplicate,
+        # `package_gates_without_format_fix` stays REAL: it calls the counting
+        # duplicate gate, so a second call would be visible.
+    }
+    for name, value in overrides.items():
+        saved[name] = getattr(pp, name)
+        setattr(pp, name, value)
+    try:
+        ctx = types.SimpleNamespace(cfg={"format_fix": "off"}, root=root,
+                                    sandbox_of=lambda rec: sb,
+                                    reports_dir=root / "reports")
+        rec = {"id": "a1", "kind": "integrate", "round": 1}
+        errs, warns = [], []
+        pp._format_fix_stage_package(ctx, rec, pkg, warns, errs)
+    finally:
+        for name, value in saved.items():
+            setattr(pp, name, value)
+    dup_errors = [e for e in errs if str(e).startswith("DUPLICATE-DOCUMENTS")]
+    check("EX5 --format-fix off charges a duplicate document exactly once",
+          calls["duplicate"] == 1 and len(dup_errors) == 1,
+          f"calls={calls} errors={len(dup_errors)}")
+
+
 def main() -> int:
     for fn in (test_dedup_default, test_judge_resolution,
                test_repair_regression_gate, test_duplicate_documents,
-               test_gate_is_wired):
+               test_gate_is_wired, test_gate_runs_off_branch,
+               test_gate_runs_off_branch_once):
         try:
             fn()
         except Exception as e:                                     # noqa: BLE001

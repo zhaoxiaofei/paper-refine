@@ -541,7 +541,8 @@ def t_f99():
     check("F99 a deliverable-validation crash is an error",
           any("could not run" in e and "UNVALIDATED" in e for e in errs), str(errs))
     shutil.rmtree(t, ignore_errors=True)
-    src = (WS / "paper_pipeline_parts" / "p04_utils.py").read_text(encoding="utf-8")
+    src = ((WS / "paper_pipeline_parts" / "p04_utils.py").read_text(encoding="utf-8")
+           + (WS / "paper_pipeline_parts" / "p18_helpers.py").read_text(encoding="utf-8"))
     check("F99 the crash still records its warning",
           "warns.append(_validation_error)" in src)
 

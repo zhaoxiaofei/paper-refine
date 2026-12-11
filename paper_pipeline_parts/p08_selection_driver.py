@@ -6217,8 +6217,21 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
                       f"reports/round{r}_auditedTP_defects.csv "
                       f"(+ audited census/matrix/cumulative/raw scores)")
             else:
+                # Which backend was asked, and how long it took, is the one
+                # thing an operator needs to act on a failed audit: "no verdict"
+                # alone left a four-hour codex timeout looking like a hang.
+                # Both fields are optional on the record (a refused launch has a
+                # command but no duration), so neither may be indexed blindly.
+                _aa = defect_audit.get("agent") or {}
+                _bits = []
+                if _aa.get("duration") is not None:
+                    _bits.append(f"after {_aa['duration']}s")
+                if _aa.get("command"):
+                    _bits.append(f"with {_backend_label(_aa.get('command'))}")
+                _where = (" " + " ".join(_bits)) if _bits else ""
                 print(f"[run] r{r} WARNING: the LLM defect audit produced no verdict "
-                      f"({defect_audit.get('reason')}); no audited files were written")
+                      f"({defect_audit.get('reason')}){_where}; no audited files were "
+                      f"written")
         else:
             print(f"[run] r{r} note: the LLM defect audit is off "
                   f"({defect_audit.get('reason')})")

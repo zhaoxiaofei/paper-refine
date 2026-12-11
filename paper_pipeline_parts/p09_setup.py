@@ -417,6 +417,103 @@ def report_raw_data_migration(info: dict, label: str = "setup") -> None:
               + ", ".join(_u[:5]) + (" ..." if len(_u) > 5 else ""))
 
 
+def _refresh_migrated_pin_digests(ctx, docs_paths) -> None:
+    """Keep a renamed pin's PATH-sensitive digest and meta.json in step.
+
+    `pinned_integrity` compares `corpus_tree_digest(documents)` with the
+    recorded digest. A feedback-area rename changes the manifest keys, so the
+    old digest would report the pin as changed (F20). Only pins whose
+    documents/ directory was actually renamed are refreshed.
+    """
+    if not docs_paths:
+        return
+    state = getattr(ctx, "state", None)
+    pins = state.get("pinned") if isinstance(state, dict) else None
+    if not isinstance(pins, list):
+        return
+    root = getattr(ctx, "root", None)
+    if root is None:
+        return
+    pins_dir = Path(getattr(ctx, "pins_dir", None) or Path(root) / PIN_DIRNAME)
+    for pin in pins:
+        if not isinstance(pin, dict):
+            continue
+        pid = str(pin.get("id") or "")
+        if not _safe_state_segment(pid):
+            continue
+        docs = pins_dir / pid / "documents"
+        if str(docs) not in docs_paths:
+            continue
+        try:
+            new_digest = corpus_tree_digest(docs)
+        except OSError:
+            continue
+        if not new_digest or new_digest == pin.get("digest"):
+            continue
+        pin["digest"] = new_digest
+        meta_path = docs.parent / "meta.json"
+        if meta_path.is_file():
+            try:
+                meta = read_json(meta_path, revive=False, lenient=True)
+                if isinstance(meta, dict):
+                    meta["digest"] = new_digest
+                    write_json_atomic(meta_path, meta)
+            except (OSError, TypeError, ValueError):
+                pass
+
+
+def _refresh_migrated_input_manifests(ctx, renamed_bases) -> dict:
+    """Re-hash a run's recorded input area after the migration renamed it.
+
+    A run's `inputs_manifest` stores the byte manifest of each read-only input
+    area. Renaming a legacy feedback directory inside `runs/<id>/base` (or
+    `self`) changes that area's path set, so the old manifest no longer equals
+    the tree and `input_mismatches` reports "modified after the sandbox was
+    built" on a resumed root. Recompute only the areas the migration actually
+    renamed, before the caller saves state. Returns the pre-refresh manifests so
+    a failed save can roll them back with the renames.
+    """
+    state = getattr(ctx, "state", None)
+    runs = state.get("runs") if isinstance(state, dict) else None
+    root = getattr(ctx, "root", None)
+    if not isinstance(runs, dict) or root is None or not renamed_bases:
+        return {}
+    renamed = set()
+    for p in renamed_bases:
+        try:
+            renamed.add(str(Path(p).resolve()))
+        except (OSError, RuntimeError):
+            continue
+    if not renamed:
+        return {}
+    before = {}
+    for rid, rec in runs.items():
+        if not isinstance(rec, dict):
+            continue
+        im = rec.get("inputs_manifest")
+        if not isinstance(im, dict):
+            continue
+        sb = contained_under_or_none(root, rec.get("sandbox"))
+        if sb is None:
+            continue
+        refreshed = False
+        for area in list(im):
+            p = contained_under_or_none(sb, area)
+            if p is None:
+                continue
+            try:
+                key = str(p.resolve())
+            except (OSError, RuntimeError):
+                continue
+            if key not in renamed or not p.is_dir():
+                continue
+            if not refreshed:
+                before[rid] = copy.deepcopy(im)
+                refreshed = True
+            im[area] = hash_manifest(p, follow_dir_links=True)
+    return before
+
+
 def migrate_legacy_feedback_areas(ctx, record_manifest: bool = False) -> dict:
     """Rename the root's pre-2026-12-10 feedback areas to their hyphenated names.
 
@@ -428,7 +525,7 @@ def migrate_legacy_feedback_areas(ctx, record_manifest: bool = False) -> dict:
     is refused: the root must hold exactly one area per name, and silently
     dropping either one would discard evidence.
     """
-    info = {"migrated": []}
+    info = {"migrated": [], "bases": [], "renamed": []}
     # A unit caller (or a context built before the root was bound) may carry no
     # pristine path: there is nothing to migrate, and retry must not crash.
     pristine = getattr(ctx, "pristine", None)
@@ -448,7 +545,39 @@ def migrate_legacy_feedback_areas(ctx, record_manifest: bool = False) -> dict:
     targets = [pristine]
     if work_src is not None and work_src != pristine and work_src.is_dir():
         targets.append(work_src)
+    # A resumed old root ALSO carries frozen copies that later commands read as
+    # a corpus: a pin's documents/ (the next round's base) and a sandbox's
+    # base/ (materialize_a1 copies it). Leaving the removed spelling there made
+    # `verify_readonly_raw_data` fail a package the migration was supposed to
+    # fix (F20). Attempt archives are resumed too, so their base/ is included.
+    _root = getattr(ctx, "root", None)
+    if _root is not None:
+        _pins = Path(getattr(ctx, "pins_dir", None) or Path(_root) / PIN_DIRNAME)
+        try:
+            for docs in sorted(_pins.glob("*/documents")):
+                if docs.is_dir() and not docs.is_symlink():
+                    targets.append(docs)
+        except OSError:
+            pass
+        _runs = Path(getattr(ctx, "runs_dir", None) or Path(_root) / "runs")
+        for _sub in ("base", "revised", "self"):
+            for pattern in (f"*/{_sub}", f"*_try*_failed/{_sub}",
+                            f"*_try*_failed-[0-9]*/{_sub}"):
+                try:
+                    for base in sorted(_runs.glob(pattern)):
+                        if base.is_dir() and not base.is_symlink():
+                            targets.append(base)
+                except OSError:
+                    pass
+    seen = set()
     for base in targets:
+        try:
+            key = str(Path(base).resolve())
+        except OSError:
+            key = str(base)
+        if key in seen:
+            continue
+        seen.add(key)
         for legacy, canonical in LEGACY_FEEDBACK_AREA_NAMES:
             src, dst = base / legacy, base / canonical
             try:
@@ -466,8 +595,18 @@ def migrate_legacy_feedback_areas(ctx, record_manifest: bool = False) -> dict:
             except OSError as e:
                 die(f"could not rename {legacy}/ to the canonical {canonical}/ in {base}: {e}")
             info["migrated"].append((legacy, canonical))
+            info["bases"].append(Path(base).name)
+            info["renamed"].append((Path(base), legacy, canonical))
             if record_manifest and base == pristine:
                 _rename_manifest_prefix(ctx, legacy, canonical)
+    # A renamed sandbox input changes the recorded manifest but not its bytes:
+    # recompute only the affected areas so `input_mismatches` stays a
+    # byte-identity check rather than a rename alarm (R03).
+    info["inputs_before"] = _refresh_migrated_input_manifests(
+        ctx, {Path(base) for base, _legacy, _canonical in info["renamed"]})
+    _refresh_migrated_pin_digests(
+        ctx, {str(Path(base)) for base, _l, _c in info["renamed"]
+              if Path(base).name == "documents"})
     return info
 
 
@@ -510,6 +649,10 @@ def ensure_root_layout_for_command(ctx, command: str) -> list:
     # source"). Recompute both the version digest and the content fingerprint
     # from the migrated working original, and keep the template-stage record in
     # step when that stage is the actual round-1 source.
+    _old = {k: (ctx.state or {}).get(k)
+            for k in ("original_digest", "original_content_fingerprint")}
+    _tpl = (ctx.state or {}).get("template_stage")
+    _old_tpl = _tpl.copy() if isinstance(_tpl, dict) else _tpl
     try:
         src = Path(working_original_dir(ctx))
         if src.is_dir():
@@ -527,8 +670,52 @@ def ensure_root_layout_for_command(ctx, command: str) -> list:
     try:
         ctx.save_state()
     except (OSError, RuntimeError) as exc:
+        # The rename and the recorded digest MUST travel together. If the save
+        # fails, the next invocation sees no legacy area and returns before
+        # recomputing, so state.json would keep the PRE-rename digest forever
+        # and `materialize_a1` would reject the migrated base (F21). Roll the
+        # rename back instead: the old root is then exactly as it was and the
+        # next writing command retries the migration.
+        _rollback_failed = []
+        for base, legacy, canonical in reversed(info.get("renamed") or []):
+            try:
+                with writable_parent_for_replace(base / canonical):
+                    (base / canonical).rename(base / legacy)
+            except OSError:
+                _rollback_failed.append(str(base / canonical))
+            else:
+                if isinstance(ctx.state, dict):
+                    if base == Path(ctx.pristine):
+                        _rename_manifest_prefix(ctx, canonical, legacy)
+                    for key, value in _old.items():
+                        ctx.state[key] = value
+                    if _old_tpl is None:
+                        ctx.state.pop("template_stage", None)
+                    else:
+                        ctx.state["template_stage"] = _old_tpl
+        # The input manifests were refreshed for the RENAMED tree; restore the
+        # pre-refresh values so the in-memory state matches the rolled-back
+        # paths (the save failed, so state.json itself is unchanged).
+        if isinstance(ctx.state, dict):
+            for _rid, _old_im in (info.get("inputs_before") or {}).items():
+                _rec = (ctx.state.get("runs") or {}).get(_rid)
+                if isinstance(_rec, dict):
+                    if _old_im is None:
+                        _rec.pop("inputs_manifest", None)
+                    else:
+                        _rec["inputs_manifest"] = _old_im
+        # The pin digest/meta above were refreshed for the RENAMED tree; after
+        # the rollback recompute them from the restored paths as well.
+        _refresh_migrated_pin_digests(
+            ctx, {str(Path(base)) for base, _l, _c in info.get("renamed") or []
+                  if Path(base).name == "documents"})
         print(f"[{command}] WARNING: the feedback area rename could not be saved to "
-              f"state.json ({exc})", file=sys.stderr)
+              f"state.json ({exc}); "
+              + ("the rename was rolled back and will be retried"
+                 if not _rollback_failed else
+                 "the rename could NOT be rolled back for: "
+                 + ", ".join(_rollback_failed[:5])), file=sys.stderr)
+        return []
     return migrated
 
 
@@ -541,9 +728,14 @@ def report_feedback_area_migration(info: dict, label: str = "setup",
     hard-coding the canonical name would print a path that does not exist.
     """
     where = pristine_name or PRISTINE_DIR
-    for legacy, canonical in info.get("migrated") or ():
+    bases = list(info.get("bases") or [])
+    for index, (legacy, canonical) in enumerate(info.get("migrated") or ()):
+        # A root with BOTH `non-revised/` and `working_original/` renames the
+        # same area twice; printing the pristine label for both named a path
+        # the second rename never touched (F26).
+        _where = bases[index] if index < len(bases) else where
         print(f"[{label}] feedback areas:        renamed {legacy}/ to the canonical "
-              f"{canonical}/ in {where}/")
+              f"{canonical}/ in {_where}/")
 
 
 def create_source_area_placeholders(ctx) -> dict:
@@ -1080,6 +1272,24 @@ def cmd_setup(args) -> None:
     source = Path(os.path.expanduser(str(args.source))).resolve()
     if not source.is_dir():
         die(f"--source directory not found: {source}", code=2)
+    # A pipeline ROOT or a repository checkout is not a manuscript source: the
+    # copy would freeze state.json (including the judge salt, prior scores and
+    # agent transcripts), runs/, reports/ and the implementation into
+    # `non-revised/`, where later judge views and corpus copies read them as
+    # package content (F02). Refuse structurally, before anything is created.
+    # `state.json` alone is not required: an interrupted/partial root can carry
+    # the config + run registry before its state file is written, and copying
+    # that machinery into the pristine corpus is the same F02 harm (R04).
+    _is_pipeline_root = ((source / "state.json").is_file()
+                         or (source / "pipeline_config.json").is_file())
+    _is_checkout = ((source / "paper_pipeline_parts").is_dir()
+                    and ((source / DRIVER_BASENAME).is_file()
+                         or (source / LEGACY_DRIVER_BASENAME).is_file()))
+    if _is_pipeline_root or _is_checkout:
+        _kind = "pipeline root" if _is_pipeline_root else "repository checkout"
+        die(f"--source is a {_kind}, not a manuscript source: {source}\n"
+            f"       Point it at the authored package (the `non-revised/` content), "
+            f"never at the root or the checkout that runs the pipeline.", code=2)
     _legacy = legacy_input_area_problems(source)
     if _legacy:
         die("--source uses a removed input-area spelling:\n  - " + "\n  - ".join(_legacy)
@@ -1124,16 +1334,33 @@ def cmd_setup(args) -> None:
             return owner
         if legacy:
             # The pre-rename spelling is migrated after the copy, so setup is
-            # the ONE place that must still recognize it.
-            try:
-                if (owner / PRISTINE_DIR / name).resolve(strict=True) == target \
-                        and is_within(target, owner):
-                    return owner
-            except (OSError, RuntimeError):
-                return None
+            # the ONE place that must still recognize it. An old root keeps
+            # `non_revised/` rather than the canonical `non-revised/`, and its
+            # valid `non_revised/raw_data` store must not be dropped as a
+            # foreign link (F09).
+            for pristine_name in (PRISTINE_DIR, PRISTINE_LEGACY_DIR):
+                try:
+                    if (owner / pristine_name / name).resolve(strict=True) == target \
+                            and is_within(target, owner):
+                        return owner
+                except (OSError, RuntimeError):
+                    continue
         return None
 
     def _copyable(p: Path) -> bool:
+        # A file INSIDE a symlinked directory is not copyable: `_ignore_symlinks`
+        # skips the link itself, so counting the followed contents let a
+        # symlinked `llm-review-feedback/` pass the non-empty preflight and
+        # produce an EMPTY required area (F03).
+        try:
+            rel = p.relative_to(source)
+        except ValueError:
+            return False
+        current = source
+        for part in rel.parts[:-1]:
+            current = current / part
+            if current.is_symlink():
+                return False
         if not p.is_file():
             return False
         if not p.is_symlink():
@@ -1243,6 +1470,20 @@ def cmd_setup(args) -> None:
             f"{RAW_DATA_SOURCE_LEGACY_DIR}/: the canonical evidence area cannot be created. "
             f"Rename/remove the {RAW_DATA_DIR} file and re-run so the legacy area migrates.",
             code=2)
+    # A regular file at ANY documented source-area name can never become the
+    # guaranteed directory: `create_source_area_placeholders` skips an existing
+    # entry, so setup exited 0 with `figures` a file (F27). Refuse before the
+    # root is created, for every area, not only raw-data beside a legacy one.
+    for _area in SOURCE_AREA_NAMES:
+        _area_path = source / _area
+        try:
+            _present = _area_path.exists() or _area_path.is_symlink()
+            _is_dir = _area_path.is_dir()
+        except OSError:
+            _present, _is_dir = False, False
+        if _present and not _is_dir:
+            die(f"--source carries a non-directory {_area}: the documented source area "
+                f"cannot be created. Rename/remove that file and re-run setup.", code=2)
     root = Path(args.root).resolve()
     marker = root / SETUP_MARKER
     if root.exists() and not root.is_dir():
@@ -1414,6 +1655,19 @@ def cmd_setup(args) -> None:
         if not rmtree_force(root, ignore_errors=True):
             print(f"[setup] WARNING: could not remove the partial root {root}", file=sys.stderr)
         die(f"could not copy the source {source} into the root: {e}", code=2)
+    # `copytree` preserves the source directory's mode. A read-only source
+    # (0555) therefore produced a read-only pristine root, and every documented
+    # area/marker/guideline write was swallowed as a warning while setup exited
+    # 0 (F04). The root is OUR copy, not the operator's source: make its top
+    # level writable so the guaranteed layout can actually be created.
+    try:
+        _pst = ctx.pristine.stat()
+        _want = stat.S_IMODE(_pst.st_mode) | stat.S_IWUSR | stat.S_IXUSR
+        if stat.S_IMODE(_pst.st_mode) != _want:
+            os.chmod(ctx.pristine, _want)
+    except OSError as e:
+        print(f"[setup] WARNING: could not make {ctx.pristine} writable ({e}); the "
+              f"documented source layout may be incomplete", file=sys.stderr)
     # The operator-source contract is "the bytes `--source` carried at setup".
     # Snapshot the copy BEFORE the setup-only raw_data/ -> raw-data/ migration
     # rewrites its names and text; recording it afterwards made every
@@ -4339,9 +4593,11 @@ def cmd_set_placeholder_file(args) -> None:
         print("[set-placeholder-file] cleared (no file is treated as a placeholder)")
         return
     # The declarations name PACKAGE-relative paths; on an existing root the
-    # package that carries them is the pristine copy (non-revised/), so the
-    # report resolves them there rather than against the bookkeeping root.
-    pkg_root = ctx.root / PRISTINE_DIR if (ctx.root / PRISTINE_DIR).is_dir() else ctx.root
+    # package that carries them is the pristine copy (`ctx.pristine`, which
+    # resolves a pre-rename root's `non_revised/`), so the report resolves them
+    # there rather than against the bookkeeping root. A fallback to `ctx.root`
+    # made a declared pattern match nothing on an old root (F12).
+    pkg_root = Path(ctx.pristine) if Path(ctx.pristine).is_dir() else ctx.root
     if not patterns:
         report = placeholder_files_report(
             pkg_root, extra_globs=current,
@@ -5559,6 +5815,11 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
         "source": defect_src,
         "recorded": utcnow(),
     }
+    # Say which backend the audit will use BEFORE the round spends hours on it:
+    # the audit is ON by default, and an operator who sees an unintended CLI
+    # here can stop the run now instead of discovering it at the stage timeout.
+    print(f"[run] LLM defect audit: {_backend_label(defect_cmd)} ({defect_src})"
+          if defect_cmd else f"[run] LLM defect audit: off ({defect_src})")
     # C24 (recorded, not changed): producers and judges may be the SAME backend,
     # which makes the panel a self-consistency instrument. The operator kept one
     # Codex backend on 2026-09-21; the least the pipeline owes the reader is to
@@ -5578,6 +5839,15 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
                               if agent_model_is_endpoint(agent_model) else None),
         "producer_prep_keys": sorted(_new_prep) if _new_prep else [],
         "judge": (judge_cmd[0] if judge_cmd else None),
+        # The FULL judge argv, so `decide` can run the auxiliary audits on the
+        # same harness and model without re-parsing the flags (and without
+        # guessing a default model from the binary name).  Recorded ONLY when it
+        # is replayable: `judge_provider` is published in decision.json, so a
+        # custom argv carrying a credential must never be written there, and a
+        # REDACTED argv must never be re-executed as if it were the command.
+        "judge_argv": ([str(x) for x in judge_cmd]
+                       if judge_cmd and [str(x) for x in redact_argv(judge_cmd)]
+                       == [str(x) for x in judge_cmd] else None),
         "judge_harness": judge_harness,
         "judge_model": _record_judge_model,
         "judge_model_name": (None if not agent_model_is_endpoint(judge_model)

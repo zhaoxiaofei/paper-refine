@@ -2389,8 +2389,9 @@ def run_redlines(ctx: Ctx, rounds=None, versions=None, tool: str = "auto",
         try:
             setup_manifest = (ctx.state.get("source_manifest_raw")
                               or ctx.source_manifest)
-            if setup_manifest and manifests_equal(hash_manifest(src_setup),
-                                                  setup_manifest):
+            if setup_manifest and manifests_equal(
+                    hash_manifest(src_setup, follow_dir_links=True),
+                    setup_manifest):
                 source_sources = [(src_setup, "", ())]
             else:
                 source_note = (f"the setup --source directory {str(src_setup)!r} no longer "

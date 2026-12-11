@@ -1155,6 +1155,52 @@ def _conflict_agent_cmd_from_env(name: str):
     return [str(x) for x in argv]
 
 
+#: How long the login probe may take (seconds).  It runs once per auxiliary
+#: audit, BEFORE any stage budget is committed to the backend.
+BACKEND_PROBE_TIMEOUT = 20
+
+#: The one shipped preset whose CLI reports a login state on demand.  Every
+#: other preset is used exactly as configured; nothing else is probed.
+_BACKEND_PROBE_BINARIES = frozenset({"codex", "codex.exe"})
+
+
+def _agent_backend_problem(cmd, timeout: int = None) -> str:
+    """A short reason this CLI cannot serve a session, or "" when it can.
+
+    `shutil.which` only proves the CLI is INSTALLED.  A logged-out codex is
+    installed, and `codex exec` then blocks for the WHOLE stage budget while it
+    retries an authentication refresh instead of failing: on 2026-12-11 the LLM
+    defect audit spent its full 14400 s on a `Not logged in` codex (twice, on
+    two roots) and the round could only continue after the timeout.  That audit
+    is ON by default, so an unusable backend has to be refused in the first
+    second, not discovered after four hours.
+
+    Only codex is probed (`codex login status`); a probe that cannot complete
+    counts as unusable, because an unverifiable backend must not be handed a
+    stage budget.
+    """
+    exe = os.path.basename(str(cmd[0])).lower() if cmd else ""
+    if exe not in _BACKEND_PROBE_BINARIES:
+        return ""
+    seconds = BACKEND_PROBE_TIMEOUT if timeout is None else int(timeout)
+    try:
+        probe = subprocess.run([str(cmd[0]), "login", "status"],
+                               stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, timeout=seconds)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return (f"the {exe} CLI login state could not be checked ({exc}), so it is "
+                f"treated as unusable")
+    text = "\n".join(x for x in (probe.stdout or "", probe.stderr or "") if x)
+    if probe.returncode == 0 and "not logged in" not in text.lower():
+        return ""
+    # Skip the CLI's own stderr banner (a read-only-FS warning) and the verdict
+    # itself: the reason above already says "NOT logged in".
+    detail = next((line.strip() for line in text.splitlines()
+                   if line.strip() and "path aliases" not in line.lower()
+                   and "not logged in" not in line.lower()), "")
+    return f"the {exe} CLI is NOT logged in" + (f" ({detail})" if detail else "")
+
+
 def _conflict_cmd_usable(cmd) -> bool:
     if not cmd:
         return False
@@ -1177,6 +1223,28 @@ def _looks_like_preset_cmd(cmd) -> bool:
         return bool(cmd) and os.path.basename(str(cmd[0])).lower() in AGENT_PRESET_BINARIES
     except Exception:                                                # noqa: BLE001
         return False
+
+
+def same_backend_cmd(judge_cmd) -> list:
+    """The judge panel's own argv, rewound to a FRESH session (None when not one).
+
+    One run drives every agent session at ONE harness and model (2026-12-11): an
+    auxiliary audit that resolves its own default backend silently depends on a
+    SECOND CLI with its own login, quota and model, while the panel and every
+    writing stage run the run's configured agent.  The judge argv is reused
+    as-is -- `_write_fresh_command` drops only the continuation flags, so the
+    audit is a fresh, independent session and never a continuation of a judge.
+
+    Nothing is probed here: backend RESOLUTION stays free of machine state (a
+    test can resolve the same answer on any host).  An unusable backend is
+    refused at launch instead, in the first second, by `_agent_backend_problem`.
+    """
+    if not _looks_like_preset_cmd(judge_cmd):
+        return None
+    try:
+        return _write_fresh_command([str(x) for x in judge_cmd])
+    except Exception:                                                # noqa: BLE001
+        return None
 
 
 def resolve_round_audit_cmd(conflict_cmd, conflict_agent: bool, judge_cmd,

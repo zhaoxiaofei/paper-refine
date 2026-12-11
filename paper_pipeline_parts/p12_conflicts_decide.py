@@ -8859,7 +8859,14 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         # `run` + `decide` pair pays for the audit once.
         try:
             _prov = ctx.state.get("judge_provider") or {}
-            _jcmd = [str(_prov.get("judge"))] if _prov.get("judge") else None
+            # The audit defaults to the judge's OWN harness and model, so hand it
+            # the argv the judge ran, not just the binary: `run` records
+            # `judge_argv`; a root recorded before it falls back to the path.
+            # `judge_argv` is a recorded JSON list; anything else (a legacy or
+            # hand-edited string) is ignored rather than iterated per character.
+            _jargv = _prov.get("judge_argv")
+            _jcmd = ([str(x) for x in _jargv] if isinstance(_jargv, list) and _jargv
+                     else ([str(_prov["judge"])] if _prov.get("judge") else None))
             _dcmd, _dsrc = resolve_defect_audit_cmd(
                 args, _jcmd, bool(_prov.get("judge_manual")),
                 ctx.state.get("defect_audit") or {})

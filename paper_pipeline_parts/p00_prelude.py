@@ -453,7 +453,7 @@ def _style_id_is_heading(style) -> bool:
 #   sidecar string and degenerate intervals in a shipped source table all
 #   survived every layer in real runs -- and the discovery round's own probes
 #   had read the very table and reported "no anomalies".
-# 3.11.9 (unreleased) -- the manuscript revision token is `0x` + the first 12 lowercase hex
+# 3.11.9 -- the manuscript revision token is `0x` + the first 12 lowercase hex
 # digits of the existing normalized package SHA-256 digest, 14 characters in
 # all. Leading zeros are preserved and an all-digit prefix is accepted (it is
 # not a document identity). Only a trailing `-0x[0-9a-f]{12}` on a filename
@@ -462,7 +462,21 @@ def _style_id_is_heading(style) -> bool:
 # seven-character ending is ordinary filename text. The bundled
 # `paper-revise/scripts/revision_token.py`, the document matchers, the rename
 # pass, the reference repointing and `--verify` use the same format.
-VERSION = "3.11.8"
+# 3.11.9 also makes the auxiliary LLM sessions share the run's ONE backend. The
+# LLM defect audit (ON by default) defaults to the judge panel's own harness and
+# model (`same_backend_cmd`) instead of a second `codex-lite` CLI; only an
+# operator's explicit --defect-audit[-cmd] / PAPER_DEFECT_AUDIT_CMD (which is
+# remembered across commands) or, failing an agent-preset judge, the old
+# lightweight fallback can select another one. An installed-but-unauthenticated
+# CLI is refused at launch in the first second (`_agent_backend_problem` probes
+# `codex login status`) instead of blocking for the whole stage budget, and the
+# audit now prints its backend, row count and timeout before the session starts
+# and a heartbeat line while it runs, so a long audit is no longer
+# indistinguishable from a hang; `run` prints the backend it resolved before the
+# first round. The legacy `--agent` default (conform, adopt-sweep, add-venue,
+# build-venue-templates and their write-quality audits) is `dsh` instead of
+# `codex`, so every auxiliary session runs the run's own harness too.
+VERSION = "3.11.9"
 STATE_VERSION = 3
 # The driver executes these siblings; a root freezes all of them. Recording only
 # the driver let a root run new code with an old formatter (the round-2 case).
@@ -707,9 +721,12 @@ DEFAULTS = {
     "retry_backoff": 30,    # base seconds for the exponential retry backoff (0 = no wait)
     "retry_backoff_max": 600,   # cap on a single backoff wait
     # Legacy --agent default for the non-run commands that still expose the old
-    # name (conform, adopt-sweep). `run`/`run-decide` default to the new pair:
-    # dsh + deepseek-flash.
-    "agent": "codex",
+    # name (conform, adopt-sweep, add-venue, build-venue-templates) and for the
+    # write-quality audits they launch.  It used to be `codex`, which left those
+    # auxiliary sessions as the only ones running a different harness from the
+    # run's own; `run`/`run-decide` default to dsh + deepseek-flash, so they do
+    # too (the dsh headless profile selects the DeepSeek model).
+    "agent": "dsh",
     "agent_harness": "dsh",
     "agent_model": "deepseek-flash",
     "poll": 10,             # manual-mode completion poll interval

@@ -2956,19 +2956,20 @@ def _toml_inline_table_values(raw: str):
     return out
 
 
-
 def _cached_visual_render(cache: Path, choice: str) -> tuple:
     """(reusable cached record or None, render attempts already made).
 
     A successful render is reused. A FAILED one is retried until
     VISUAL_MAX_RENDER_ATTEMPTS: one flaked Word/COM call must not silently
-    disable the template comparison for the whole root, and a renderer that
-    cannot work here must not be re-driven once per session either. `choice` is
-    the FIRST renderer the machine offers (the MCP tool); a record made by a
-    lower-fidelity fallback of the same choice is still reusable.
+    disable the template comparison, or re-drive a broken renderer every session.
+    A fallback record of the same `choice` is still reusable.
     """
     try:
-        stored = json.loads((cache / "manifest.json").read_text(encoding="utf-8"))
+        # A FIFO here would block `read_text` forever (F40).
+        text = read_text_bounded(cache / "manifest.json")
+        if text is None:
+            return None, 0
+        stored = json.loads(text)
     except (OSError, ValueError):
         return None, 0
     if not isinstance(stored, dict) \

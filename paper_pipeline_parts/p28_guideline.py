@@ -199,7 +199,7 @@ def _record_guideline_file(ctx, path: Path) -> str:
         # update yet -- not a failure.
         return "none"
     try:
-        data = path.read_bytes()
+        data = read_regular_file(path)
     except OSError:
         return "failed"
     files[PAPER_REFINE_GUIDELINE_NAME] = hashlib.sha256(data).hexdigest()
@@ -221,16 +221,17 @@ def ensure_paper_refine_guideline(ctx) -> dict:
     * `created` -- no file: write the commented template and make it read-only.
     * `adopted` -- the operator placed the file but the recorded manifest does
       not list it: record its digest, leaving the operator's bytes intact.
-    * `updated` -- the operator EDITED the file (its purpose); refresh the
-      recorded digest so the edit is auditable instead of reading as corrupt
-      pristine.
+    * `updated` -- the operator EDITED the file (its purpose): refresh the
+      recorded digest so the edit is auditable and is the new baseline, instead
+      of reading as corrupt pristine. The edit is ADOPTED, not rejected.
     * `present` -- unchanged and already recorded; nothing is written.
-    * `refused` -- a symlink or an unreadable file; `problem` says why.
+    * `refused` -- a symlink or an unreadable/non-regular file; `problem` says
+      why.
 
-    An existing file whose digest DISAGREES with the recorded manifest is not
-    adopted (that is a changed pristine, which the integrity check must keep
-    reporting). A symlink is refused with a recorded problem, never replaced:
-    the loader already refuses to read one.
+    A changed guideline is intentionally adopted (the file is the operator's
+    override surface); the old docstring claimed it was not, which hid that any
+    edit is auto-accepted (F33). A special file (FIFO/device) is refused BEFORE
+    any read, so `run` cannot hang on one (F39).
     """
     pristine = getattr(ctx, "pristine", None)
     if not pristine:
@@ -247,9 +248,16 @@ def ensure_paper_refine_guideline(ctx) -> dict:
                 "problem": (f"{path}: the guideline is a symlink; it was not read and "
                             f"was not replaced")}
     if path.exists():
+        if not path.is_file():
+            # A FIFO/device here used to reach `read_bytes()` and block `run`
+            # forever (F39). The file is DATA; a non-regular entry is refused
+            # before any open.
+            return {"action": "refused", "path": str(path),
+                    "problem": (f"{path}: the guideline is not a regular file; it was "
+                                f"not read and was not replaced")}
         if recorded:
             try:
-                current = hashlib.sha256(path.read_bytes()).hexdigest()
+                current = hashlib.sha256(read_regular_file(path)).hexdigest()
             except OSError:
                 return {"action": "refused", "path": str(path),
                         "problem": (f"{path}: the guideline could not be read, so a change "

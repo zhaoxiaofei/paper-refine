@@ -3227,6 +3227,15 @@ numbers instead of re-estimating, dispose or reconcile every seeded row in your
 own artifact, and state before → after numbers whenever your work changes one of
 them.
 
+**The pack is cached per root.** The complete scan is stored under
+`<root>/_cache/evidence/<24-hex>/` and reused for the same corpus, config,
+policy, `VERSION` and implementation digest; only the whitelisted evidence
+tables are cached (never the agent's `work/` scratch). A pack built with
+`--placeholder-lookup online` also records its build time and is not reused
+after `LOOKUP_CACHE_TTL_DAYS` (14). `prune --yes` clears the cache along with the
+completed rounds' sandboxes; a cleared entry is simply rebuilt by the next
+seed. The cache is an optimisation, never an input to a digest, pin or gate.
+
 **The judge gets none of it — blinding holds by construction and by prompt.** A
 judge sandbox contains only the blinded views (`target/`, `field/<label>/` and the
 designated evidence subtrees those views carry) and the prompt;
@@ -3589,11 +3598,18 @@ before, and a SECOND table then shows the same scores with `defects@K` and the
 severity totals re-counted over the TP rows only. **The champion selection
 still reads the non-audited aggregation**: the audited dict is a copy, `sel` is
 computed before it, and neither the pin nor the winner is touched. The audit is
-ON by default with a real agent backend (the judge-side
-`codex`/`claude`/`dsh`/`qwen`/`dots` preset); `--defect-audit
+ON by default with a real agent backend, and it runs on the SAME backend as the
+judge panel -- the run's own harness and model -- so one run never depends on a
+second CLI being installed and logged in. `--defect-audit
 {codex-lite|codex|claude|dsh|qwen|dots}`, `--defect-audit-cmd JSON`
-or `PAPER_DEFECT_AUDIT_CMD` choose/force a backend, and `--no-defect-audit`
-(or `--defect-audit manual`) writes only the non-audited reports. A manual or
+or `PAPER_DEFECT_AUDIT_CMD` choose/force a different backend (an explicit choice
+is remembered across `run`/`decide`; an automatic one is re-derived each
+command), and `--no-defect-audit`
+(or `--defect-audit manual`) writes only the non-audited reports. An
+installed-but-unauthenticated CLI (a logged-out `codex`) is refused before the
+session starts instead of spending the stage timeout on it, and the audit prints
+its backend, row count and timeout up front plus a heartbeat while it runs, so a
+long audit is never mistaken for a hang. A manual or
 custom/stub judge backend does not silently get a second protocol -- opt in
 explicitly. A stored audit is reused when the defect rows are unchanged, so a
 `run` + `decide` pair pays for the audit once. `.paper_test/test_defect_audit.py`
@@ -4039,7 +4055,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 355 suites (a few
+any failure. They are independent, so run them in parallel — 357 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

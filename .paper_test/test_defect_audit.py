@@ -157,7 +157,13 @@ def main() -> int:
           got == (None, "custom-backend"), got)
     got = pd.resolve_defect_audit_cmd(plain, ["codex", "exec", "-"], False,
                                       {"cmd": recorded_cmd, "source": "lightweight-default"})
-    check("a recorded backend is still reused for an agent-preset judge backend",
+    check("an AUTOMATIC recorded backend no longer pins the audit: the run's own "
+          "judge backend wins",
+          got == (["codex", "exec", "-"], "same-as-judge"), got)
+    got = pd.resolve_defect_audit_cmd(plain, ["dsh", "--profile", "headless", "-"],
+                                      False,
+                                      {"cmd": recorded_cmd, "source": "defect-audit"})
+    check("an EXPLICIT recorded backend is still reused",
           got == (recorded_cmd, "recorded"), got)
     saved = os.environ.pop("PAPER_DEFECT_AUDIT_CMD", None)
     try:
@@ -169,10 +175,23 @@ def main() -> int:
         del os.environ["PAPER_DEFECT_AUDIT_CMD"]
         if saved is not None:
             os.environ["PAPER_DEFECT_AUDIT_CMD"] = saved
-    if shutil.which("codex"):
-        got = pd.resolve_defect_audit_cmd(plain, ["codex", "exec", "-"], False, {})
-        check("an agent-preset judge backend turns the audit on by default",
-              got[1] == "lightweight-default" and bool(got[0]), got)
+    got = pd.resolve_defect_audit_cmd(plain, ["codex", "exec", "-"], False, {})
+    check("an agent-preset judge backend turns the audit on, on THAT backend",
+          got == (["codex", "exec", "-"], "same-as-judge"), got)
+    # The same model and harness everywhere: the audit reuses the judge argv
+    # verbatim, including the model the operator selected.
+    routed = [str(WS / "paper_model_agent.py"), "--harness", "dsh",
+              "--model", "deepseek-flash"]
+    check("the audit reuses the judge's own harness/model argv verbatim",
+          pd.resolve_defect_audit_cmd(plain, routed, False, {})
+          == (routed, "same-as-judge"),
+          pd.resolve_defect_audit_cmd(plain, routed, False, {}))
+    # ... and a continuation flag is stripped: the audit is never a continuation
+    # of a judge session.
+    check("the audit's argv is a FRESH session",
+          pd.resolve_defect_audit_cmd(
+              plain, [*routed, "--session-id", "abc"], False, {})
+          == (routed, "same-as-judge"))
 
     # ---- 3. census filtering + the champion invariant -----------------------
     agg = synthetic_agg()

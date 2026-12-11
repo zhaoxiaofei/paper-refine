@@ -1350,10 +1350,35 @@ def _iter_tree_files(root: Path, follow_dir_links: bool = False,
         a TARGET-SHAPE test, not a root-identity proof: callers that hold the
         owning root should always pass it.
         """
-        if not p.is_symlink() or not top_level or not is_evidence_rel(p.name):
+        if not p.is_symlink() or not top_level:
+            return False
+        # `setup` accepts the pre-rename `raw_data/` spelling for a top-level
+        # evidence link (F09) and materializes it; the setup-time manifest then
+        # records those followed bytes. The redline comparison must follow the
+        # SAME link, or every old-root source with a legacy link looks changed
+        # on disk and the from-setup-source comparison is skipped (R02).
+        legacy_evidence = p.name == RAW_DATA_SOURCE_LEGACY_DIR
+        if not (is_evidence_rel(p.name) or legacy_evidence):
             return False
         if owner_root is not None:
-            return is_canonical_evidence_link(p, owner_root)
+            if is_canonical_evidence_link(p, owner_root):
+                return True
+            if not legacy_evidence:
+                return False
+            try:
+                target = p.resolve(strict=True)
+            except (OSError, RuntimeError):
+                return False
+            if (not target.is_dir() or target.name != p.name
+                    or not is_within(target, owner_root)):
+                return False
+            for dirname in PRISTINE_RESOLVE_DIRNAMES:
+                try:
+                    if (owner_root / dirname / p.name).resolve(strict=True) == target:
+                        return True
+                except (OSError, RuntimeError):
+                    continue
+            return False
         try:
             target = p.resolve(strict=True)
         except (OSError, RuntimeError):
@@ -7094,9 +7119,15 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
     if str((ctx.cfg or {}).get("format_fix") or DEFAULT_FORMAT_FIX) == "off":
         rec["format_fix"] = {"label": rec["id"], "skipped": "format_fix=off"}
         _field_gate()
-        # The repair's regression gate and the duplicate rule do NOT depend on
-        # the formatter: an operator `--format-fix off` must not unenforce them.
-        package_gates_without_format_fix(ctx, rec, sb, inp, pkg_dir, warns, errs)
+        # `--format-fix off` overrides the FORMATTER, not deliverable validation,
+        # the after-evidence record, or the hard repair/duplicate gates: the old
+        # early return shipped an unvalidated package and never scanned it (F41).
+        # The after-evidence helper runs those gates exactly ONCE on its normal
+        # path (and re-runs them itself when the scan raises), so calling the
+        # independent gate helper here as well charged every duplicate twice
+        # (F41/R01).
+        _validate_package_for_format_fix(ctx, rec, pkg_dir, inp, errs, warns)
+        _after_evidence_gate_for_format_fix(ctx, rec, sb, inp, pkg_dir, errs, warns)
         return rec["format_fix"]
     if not pkg_dir.is_dir():
         rec["format_fix"] = {"label": rec["id"], "skipped": f"{pkg_dir.name}/ is missing"}
@@ -7119,91 +7150,8 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
     # Field continuity is checked on the package as it now stands (after the
     # repair), against the stage's own base/self input.
     _field_gate()
-    # DELIVERABLE VALIDATION: the package the stage produced must be readable
-    # (every DOCX part parses; the `docx` schema check when the CLI exists) and
-    # its LaTeX must compile when the package it started from compiled. A failure
-    # is an ERROR, so the retry policy gives the session another attempt (the
-    # agent prompt asks for the same check, with up to three iterations).
-    try:
-        rec["validation"] = _validate_stage_package(ctx, rec, pkg_dir, inp, errs, warns)
-    except Exception as e:                                            # noqa: BLE001
-        # A crash means the package was never validated; the comment above says
-        # validation failure is an ERROR so the retry policy runs. Downgrading
-        # the crash to a warning let an unvalidated package reach the pin/judge
-        # (F99-20261126). It is still recorded, and the stage now FAILS.
-        _validation_error = (f"VALIDATION: the deliverable check could not run "
-                             f"({type(e).__name__}: {e}); the package is UNVALIDATED")
-        warns.append(_validation_error)
-        if isinstance(errs, list):
-            errs.append(_validation_error)
-    # Consistency check: re-derive the SAME code-side evidence the other sessions
-    # were given, for the package this stage produced, and compare it with the
-    # package the stage started from. Regressions are reported (never silently
-    # accepted), because the review, the change-ledger and the judge panel all
-    # quote these numbers.
-    input_dir = sb / ("self" if rec.get("kind") == "integrate" else "base")
-    try:
-        # The produced package's corpus is not just its output directory: the
-        # run's own `code/` directory ships with it under the `code/` prefix (see
-        # corpus_sources), so the pack is scanned from the SAME source list the
-        # recorded corpus digest uses -- otherwise the pack's identity would
-        # differ from the digest the pin, the judge target and the next round's
-        # base are built from.
-        vid = freshness_vid(rec)
-        after_sources = None
-        if vid and rec.get("round"):
-            after_sources = corpus_sources(ctx, int(rec["round"]), vid) or None
-        after_sources = stage_after_sources(rec, after_sources)
-        after = code_side_evidence(ctx, pkg_dir, f"{rec['id']}:after", sources=after_sources)
-        _before_dir = stage_baseline_dir(rec, sb, input_dir, warns)
-        before = code_side_evidence(ctx, _before_dir, f"{rec['id']}:before") \
-            if _before_dir.is_dir() else None
-        delta = {}
-        if before:
-            delta = stage_evidence_delta(
-                before, after, rec.get("format_fix_rules_introduced"))
-            if delta["over_cap_sections"]["after"] > delta["over_cap_sections"]["before"]:
-                warns.append(
-                    f"EVIDENCE: this stage left MORE over-cap section(s) than it started with "
-                    f"({delta['over_cap_sections']['before']} -> "
-                    f"{delta['over_cap_sections']['after']}); the length rows are in "
-                    f"CODE_SCANS.json and the agents' M19 artifact is authoritative")
-            ph_delta = delta["placeholders"]["after"] - delta["placeholders"]["before"]
-            if ph_delta:
-                msg = (f"EVIDENCE: hand-off placeholders "
-                       f"{delta['placeholders']['before']} -> "
-                       f"{delta['placeholders']['after']} (+{ph_delta}); they are the stage's "
-                       f"declared hand-offs, never scored, and are listed in CODE_SCANS.json")
-                _atc = author_to_complete_mode_of(ctx)
-                if _atc == "document":
-                    warns.append(msg)
-                else:
-                    # `readme` / `off`: the operator forbade the marker in a
-                    # document, so a stage that WROTE one disobeyed its own
-                    # prompt. The attempt FAILS (the declaration is what the
-                    # operator asked for, not a preference): the item belongs in
-                    # the package's hand-off README or in MANUAL_STEPS.md.
-                    (errs if isinstance(errs, list) else warns).append(
-                        f"EVIDENCE: the stage ADDED {ph_delta} hand-off placeholder(s) "
-                        f"({delta['placeholders']['before']} -> "
-                        f"{delta['placeholders']['after']}) although this root runs with "
-                        f"`author_to_complete: {_atc}`: no document may carry the "
-                        f"[AUTHOR TO COMPLETE: ...] token. Remove the marker(s) from the "
-                        f"files (keeping whatever content around them is real) and record the "
-                        f"hand-off item(s) in the package's own {handoff_target(_atc)}"
-                        f"{' / CHANGELOG.md' if _atc == 'off' else ''} "
-                        f"instead -- the rows are in CODE_SCANS_after.json")
-                    warns.append(msg)
-            errs.extend(repair_stage_errors(rec, delta))
-        duplicate_stage_gate(rec, _before_dir, pkg_dir, warns, errs)
-        rec["evidence_after"] = after
-        rec["evidence_delta"] = delta
-        write_json_atomic(sb / "CODE_SCANS_after.json", {"after": after, "before": before,
-                                                         "delta": delta})
-        write_json_atomic(sb / "CODE_SCANS_before.json", before or {})
-    except Exception as e:                                            # noqa: BLE001
-        warns.append(f"EVIDENCE: the code-side evidence re-scan failed "
-                     f"({type(e).__name__}: {e})")
+    _validate_package_for_format_fix(ctx, rec, pkg_dir, inp, errs, warns)
+    _after_evidence_gate_for_format_fix(ctx, rec, sb, inp, pkg_dir, errs, warns)
     return rec["format_fix"]
 
 

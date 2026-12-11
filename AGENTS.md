@@ -63,6 +63,10 @@ preserves the order of the binding rules.
   `high` and `medium` execution profiles. Give each stage its own sandbox and
   postcheck. Record dependencies and follow the retry contract, including
   the exception for blinded judges.
+- Treat `<root>/_cache/evidence/` as a disposable evidence-pack cache keyed by
+  corpus, effective config, VERSION and the implementation digest. A code change or
+  `sync-code` must never reuse an entry computed by the old code; `prune` may delete
+  the cache, and `--keep-latest` does not make it permanent.
 - Give application diagnostics stable codes, severities, and bounded recovery.
   Apply the strict `--fail-tier` threshold at emission. The read-only commands
   `status`, `trend`, `agents`, and `selfcheck` leave the inspected root untouched.

@@ -1789,12 +1789,13 @@ def build_parser() -> argparse.ArgumentParser:
                           f"<root>/{TEMPLATE_PACKAGE_DIRNAME}/)")
     pat.add_argument("--force", action="store_true",
                      help="replace a non-empty destination")
-    pat.add_argument("--agent", nargs="?", const="codex", default=None, metavar="NAME",
+    pat.add_argument("--agent", nargs="?", const="dsh", default=None, metavar="NAME",
                      help="TEMPLATE-FIRST REWRITE: stage the journal's templates read-only + the "
                           "source package + a prompt that says 'copy the template, replace its "
                           "placeholders with the source content' and run one agent session "
-                          "(default name: codex; `manual` stages the prompt only). Without "
-                          "--agent the command does the deterministic code-side rebuild instead")
+                          "(default name: dsh, the run's own harness; `manual` stages the prompt "
+                          "only). Without --agent the command does the deterministic code-side "
+                          "rebuild instead")
     pat.add_argument("--agent-cmd", default=None,
                      help="JSON argv for the agent command, e.g. '[\"codex\",\"exec\"]'")
     # The template-first stage now runs under rule 13's ONE retry contract, so

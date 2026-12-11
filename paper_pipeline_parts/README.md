@@ -25,9 +25,9 @@ it executes is a real Python file (each carries
 | `p13_redlines.py` | tracked-changes generation |
 | `p14_tracking.py` | difference-tracking copies and persistent renders |
 | `p15_pdf.py` | PDF rendering |
-| `p16_retry.py` | `retry` |
+| `p16_retry.py` | `retry`, and `prune` (sandboxes, attempt archives and the disposable evidence cache) |
 | `p17_cli.py` | argument parser, command dispatch, and the `trend` and `agents` reporting views |
-| `p18_helpers.py` | the `--only`/`--runs` ROUND/STAGE/SESSION selection grammar (`OnlySpec` and its parsers), shared bounded-subprocess/aux-root/text helpers, and the lenient JSON recovery (`_json_from_text`) -- split out to keep `p04_utils.py` under 10,000 lines |
+| `p18_helpers.py` | the `--only`/`--runs` ROUND/STAGE/SESSION selection grammar (`OnlySpec` and its parsers), shared bounded-subprocess/aux-root/text helpers, the lenient JSON recovery (`_json_from_text`), and the per-root `<root>/_cache/evidence/` pack cache (corpus/config/version/implementation keyed, whitelisted members, lookup-TTL aware) -- split out to keep `p04_utils.py` under 10,000 lines |
 | `p19_profiles.py` | the EXECUTION PROFILE (`high` / `medium`: `medium` pages the elaborative rule blocks out of every stage prompt into `INSTRUCTIONS/PROFILE_RULES.md`) and the GUIDED-REVIEW switch (`--no-guided-review`: the cold-start review alone, with the guided classes recorded as a named gap) |
 | `p20_judge_conflicts.py` | the cross-judge conflict audit (split from `p12` to keep every part under 10,000 lines) |
 | `p21_removal_accounting.py` | removal accounting: soft-deletion unit filter, finding-removal ledger gate, the revision-ledger final-status reader, and the outline/disposition-artifact gate (split from `p06`/`p07` to keep every part under 10,000 lines) |
@@ -38,7 +38,7 @@ it executes is a real Python file (each carries
 | `p26_recovery.py` | shared five-tier diagnostic severity, recovery records and `--fail-tier`; writes `<resolved --root>/RECOVERY.md` and the incremental `.recovery/` journal (engine: `agent-common/agent_common/recovery.py`) |
 | `p27_late_checks.py` | sandbox self-check implementation and PKG-1 internal-artifact checks |
 | `p28_guideline.py` | `PAPER-REFINE-GUIDELINE.md` (source root) manual overrides (`ignore:`/`tolerate:`), the readiness gate and the final-clean open-item helpers (split out to keep `p04`/`p12` under 10,000 lines) |
-| `p29_overflow_helpers.py` | overflow helpers split out of `p04`/`p06`/`p12` to keep every part under 10,000 lines: template-placeholder detection, the run-audit note cells and the other small shared renderers |
+| `p29_overflow_helpers.py` | overflow helpers split out of `p04`/`p06`/`p12` to keep every part under 10,000 lines: template-placeholder detection, the run-audit note cells, the repair/regression and duplicate-document role gates and the other small shared renderers |
 
 `ranking.py` and `decision_report.py` are **not** executed parts: the loader
 imports them on demand with `_load_pipeline_module` (`p02_journal_modes.py`

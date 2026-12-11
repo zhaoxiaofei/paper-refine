@@ -1155,14 +1155,30 @@ def duplicate_role_problems(before_dir: Path, after_dir: Path) -> tuple:
     """
     def _files(root: Path) -> dict:
         out = {}
+        root = Path(root)
         try:
-            names = [p.name for p in Path(root).iterdir() if p.is_file()]
+            walk = os.walk(str(root), followlinks=False)
+            for dirpath, dirnames, filenames in walk:
+                # A symlinked subdirectory is not package content (the corpus
+                # walkers refuse it too), and walking it could read outside the
+                # package.
+                dirnames[:] = sorted(
+                    d for d in dirnames if not (Path(dirpath) / d).is_symlink())
+                for name in sorted(filenames):
+                    # CHANGELOG.md/agent_log.md and the rest of the pipeline's
+                    # bookkeeping are not payload documents: two generations of
+                    # a CHANGELOG were charged as a duplicate role (F13).
+                    if is_bookkeeping_name(name):
+                        continue
+                    p = Path(dirpath) / name
+                    if p.is_symlink() or not p.is_file():
+                        continue
+                    key = document_role_key(name)
+                    if key:
+                        out.setdefault(key, []).append(
+                            p.relative_to(root).as_posix())
         except OSError:
             return out
-        for name in names:
-            key = document_role_key(name)
-            if key:
-                out.setdefault(key, []).append(name)
         return out
 
     before, after = _files(before_dir), _files(after_dir)

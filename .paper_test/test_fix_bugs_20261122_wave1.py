@@ -558,6 +558,7 @@ def test_harness_and_docs() -> None:
     # itself is read-only: the refusal needs a non-empty path that is NOT under
     # `tempfile.gettempdir()`, or the gate deletes it instead of refusing.
     base = ROOT / "tmp"
+    keep = None
     try:
         base.mkdir(parents=True, exist_ok=True)
         # An EXISTING but read-only `tmp/` makes mkdir succeed; the mkdtemp
@@ -565,19 +566,28 @@ def test_harness_and_docs() -> None:
         keep = Path(tempfile.mkdtemp(prefix="s092-", dir=base))
     except OSError:
         base = Path.home() / ".cache" / "paper-refine-tests"
-        base.mkdir(parents=True, exist_ok=True)
-        keep = Path(tempfile.mkdtemp(prefix="s092-", dir=base))
-    (keep / "precious.txt").write_text("keep", encoding="utf-8")
-    try:
-        refused = False
         try:
-            v._fresh_run_dir(str(keep), str(ROOT / "paper-skills"))
-        except SystemExit:
-            refused = True
-        check("F092 a non-empty run dir outside the temp tree is refused",
-              refused and (keep / "precious.txt").exists())
-    finally:
-        shutil.rmtree(keep, ignore_errors=True)
+            base.mkdir(parents=True, exist_ok=True)
+            keep = Path(tempfile.mkdtemp(prefix="s092-", dir=base))
+        except OSError as exc:
+            # The suite's TMPDIR is private and read-only checkouts/HOMEs are a
+            # valid environment. This one check needs a writable path OUTSIDE
+            # the system temp tree; when no such path exists skip ONLY this
+            # check, not the F093/F102/F103 checks that follow it (F34/R05).
+            print(f"[skip] F092 needs a writable non-temp directory ({exc}); "
+                  f"the read-only-checkout refusal is untested here")
+    if keep is not None:
+        (keep / "precious.txt").write_text("keep", encoding="utf-8")
+        try:
+            refused = False
+            try:
+                v._fresh_run_dir(str(keep), str(ROOT / "paper-skills"))
+            except SystemExit:
+                refused = True
+            check("F092 a non-empty run dir outside the temp tree is refused",
+                  refused and (keep / "precious.txt").exists())
+        finally:
+            shutil.rmtree(keep, ignore_errors=True)
 
     ids = re.findall(r'check\("([A-Za-z]+\d+)\b',
                      src("paper-skills/tests/validate_skill.py"))

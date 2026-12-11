@@ -4177,10 +4177,14 @@ AGENT_PRESETS = {
     # because an MCP tool call the operator is never asked about is denied
     # outright in a non-interactive session (see MCP_APPROVALS).
     "codex": ["codex", "exec", "-"],
-    # The cross-judge conflict audit is a small, bounded task: its default
-    # backend is the same CLI at the cheapest reasoning effort, so the audit is
-    # lightweight without needing a second model configuration.
-    "codex-lite": ["codex", "exec", "-c", 'model_reasoning_effort="low"', "-"],
+    # The cross-judge conflict audit is a small, bounded task: this preset is
+    # the same CLI at the cheapest reasoning effort, for an operator who asks
+    # for it by name. It is NOT the backend of any audit the pipeline SCHEDULES
+    # any more (2026-12-11): the LLM defect audit runs on the run's own harness
+    # and model (`same_backend_cmd`), so one run never depends on a second CLI's
+    # login. The legacy `default_conflict_agent_cmd()` helper still returns it.
+    "codex-lite": ["codex", "exec", "-s", "workspace-write",
+                   "-c", 'model_reasoning_effort="low"', "-"],
     # The DeepSeek Harness CLI (`dsh`): `headless` is its one-shot driver, so a
     # session is non-interactive and the stage ends with the process. The task
     # is read from stdin (`-`, the delivery codex gets; `dsh` also accepts the

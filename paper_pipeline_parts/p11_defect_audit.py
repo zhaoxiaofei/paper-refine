@@ -285,6 +285,28 @@ def _defect_audit_answer_error(answer: Path) -> str:
     return None
 
 
+def _backend_label(cmd) -> str:
+    """The argv as an operator reads it, with secret-shaped values redacted."""
+    try:
+        return " ".join(str(x) for x in redact_argv(cmd)) or "(none)"
+    except Exception:                                                # noqa: BLE001
+        return " ".join(str(x) for x in (cmd or [])) or "(none)"
+
+
+def _audit_heartbeat(tag: str, stop: threading.Event, every: int = 300) -> None:
+    """One line per `every` seconds while a long audit session runs.
+
+    `_execute_attempt_raw` appends the transcript only after the child returns,
+    so a four-hour session leaves the console completely silent: it is
+    indistinguishable from a hang.  The heartbeat is the operator's evidence
+    that the stage is alive and how long it has been running.
+    """
+    started = time.time()
+    while not stop.wait(every):
+        print(f"{tag} still running ({int((time.time() - started) // 60)}m); "
+              f"no verdict yet", flush=True)
+
+
 def run_defect_audit_agent(ctx: Ctx, r: int, payload: dict, cmd: list,
                            timeout: int = None) -> tuple:
     """Run the LLM defect audit; returns ({defect_id: (label, reason)}, info).
@@ -349,11 +371,36 @@ def run_defect_audit_agent(ctx: Ctx, r: int, payload: dict, cmd: list,
             return _refuse(
                 "the previous audit.json still exists after removal; refusing "
                 "to read it as this attempt's answer")
+    # A CLI that is installed but cannot authenticate (a logged-out codex) does
+    # not fail: it blocks for the whole stage budget while it retries.  Probe it
+    # BEFORE the budget is committed, so a broken backend costs a second, not
+    # four hours (2026-12-11: two roots each lost their full 14400 s this way).
+    backend_problem = _agent_backend_problem(cmd)
+    if backend_problem:
+        print(f"[defect-audit] WARNING: round {int(r)}: {backend_problem}; the audit "
+              f"is skipped instead of spending its {seconds}s stage budget",
+              flush=True)
+        return _refuse(f"{backend_problem}; the session was not launched")
     rec = {"id": F"defect_audit_round{int(r)}", "kind": "defect_audit",
            "attempts_done": 0}
-    res = _execute_attempt_in(sb, rec, [str(x) for x in cmd], seconds,
-                              prompt_name="PROMPT.md", log_name="_agent.log",
-                              archive_marker=False)
+    # A long audit is a silent audit: the verdict is only readable when the
+    # session ends, so say what is running, on which backend, and for how long,
+    # then keep saying it is alive.  A stage that prints nothing for hours used
+    # to be indistinguishable from a hang (2026-12-11).
+    n_rows = len(payload.get("defects") or [])
+    print(f"[defect-audit] round {int(r)}: {n_rows} defect row(s) -> "
+          f"{_backend_label(cmd)} (timeout {seconds}s); the verdict is written when "
+          f"the session ends", flush=True)
+    stop = threading.Event()
+    threading.Thread(target=_audit_heartbeat,
+                     args=(f"[defect-audit] round {int(r)}:", stop),
+                     daemon=True, name="defect-audit-heartbeat").start()
+    try:
+        res = _execute_attempt_in(sb, rec, [str(x) for x in cmd], seconds,
+                                  prompt_name="PROMPT.md", log_name="_agent.log",
+                                  archive_marker=False)
+    finally:
+        stop.set()
     info = {"used": True, "command": [str(x) for x in cmd], "rc": res.get("rc"),
             "error": res.get("error"), "duration": round(float(res.get("dur") or 0.0), 1),
             "timeout_requested": timeout, "timeout": seconds,
@@ -385,11 +432,34 @@ def run_defect_audit_agent(ctx: Ctx, r: int, payload: dict, cmd: list,
     return verdicts, info
 
 
-def default_defect_audit_cmd():
-    """The lightweight default backend for the defect audit (None when unusable)."""
+#: Sources that are an OPERATOR's explicit choice: such a backend survives into
+#: a later `decide` through state.json.  An AUTOMATIC resolution is re-derived on
+#: every command, so repairing the default (or changing the run's agent) takes
+#: effect at the next invocation instead of being frozen by the first one.
+DEFECT_AUDIT_EXPLICIT_SOURCES = ("defect-audit-cmd", "defect-audit",
+                                 "defect-audit-env")
+
+
+def default_defect_audit_cmd(judge_cmd=None):
+    """The default backend for the defect audit (None when unusable).
+
+    The audit runs on the JUDGE PANEL's backend by default: the same harness and
+    model as every other session in the run.  A separate `codex-lite` default
+    made an audit that is ON by default depend on a SECOND CLI being installed
+    and logged in; on 2026-12-11 a logged-out codex spent the full 4 h stage
+    budget on an authentication retry (twice, on two roots) and the round could
+    only finish after its timeout.  PAPER_DEFECT_AUDIT_CMD still wins; the
+    lightweight `codex-lite` preset and PAPER_AGENT_CMD survive only as a LAST
+    RESORT for the case where the judge argv cannot be reused at all (a judge
+    that is not a shipped agent CLI leaves the audit OFF instead -- see
+    `resolve_defect_audit_cmd`).
+    """
     cmd = _conflict_agent_cmd_from_env(PAPER_DEFECT_AUDIT_ENV)
     if cmd:
         return cmd if _conflict_cmd_usable(cmd) else None
+    same = same_backend_cmd(judge_cmd)
+    if same:
+        return same
     try:
         cmd = resolve_agent_cmd("codex-lite", None, use_env=False)
     except SystemExit:
@@ -404,14 +474,18 @@ def resolve_defect_audit_cmd(args, judge_cmd, judge_manual: bool,
                              recorded: dict = None) -> tuple:
     """(cmd, source) for ONE round's LLM defect audit (None = skip).
 
-    The audit is ON by default with a real agent backend, but never silently on a
-    backend that cannot run it: an explicit --defect-audit[-cmd] wins, then
-    PAPER_DEFECT_AUDIT_CMD, then -- when the judge backend IS an agent preset --
-    the backend a previous round recorded, then the lightweight default
-    (codex-lite, else PAPER_AGENT_CMD).  A manual judge wave and a custom/stub
-    judge backend stay off unless the operator asks for the audit explicitly, and
-    the recorded backend is DIAGNOSTIC: like the conflict audit's, it never turns
-    the audit back on for a backend that must not run it.
+    The audit is ON by default and, by default, on the run's OWN backend: the
+    judge panel's harness and model (see `same_backend_cmd`), so every agent
+    session in one run is one configuration.  An explicit --defect-audit[-cmd] /
+    PAPER_DEFECT_AUDIT_CMD wins and is remembered across commands; a manual
+    judge wave and a custom/stub judge backend stay off unless the operator asks
+    for the audit explicitly.  A recorded backend is DIAGNOSTIC: it never turns
+    the audit back on for a backend that must not run it, and an AUTOMATIC one is
+    re-derived rather than reused, so it cannot pin a broken default forever.
+
+    An unusable-but-installed CLI (a logged-out codex) is refused when the
+    session is launched, not here: resolution stays a pure function of the
+    arguments and the recorded state.
     """
     if getattr(args, "no_defect_audit", False):
         return None, "disabled"
@@ -444,14 +518,21 @@ def resolve_defect_audit_cmd(args, judge_cmd, judge_manual: bool,
         return None, "custom-backend"
     recorded = recorded or {}
     recorded_cmd = recorded.get("cmd")
-    if recorded.get("source") == "disabled":
+    recorded_source = str(recorded.get("source") or "")
+    if recorded_source == "disabled":
         return None, "disabled"        # a previous --no-defect-audit stays off
-    if recorded.get("source") == "manual":
+    if recorded_source == "manual":
         return None, "manual"
-    if recorded.get("source") not in ("manual", "disabled", "unavailable") \
+    # An operator's explicit backend outranks the run-wide default ...
+    if recorded_source in DEFECT_AUDIT_EXPLICIT_SOURCES \
             and isinstance(recorded_cmd, list) and recorded_cmd:
         return [str(x) for x in recorded_cmd], "recorded"
-    light = default_defect_audit_cmd()
+    # ... and everything else is the run's own backend, at the same harness and
+    # model, unless the judge is not a shipped agent CLI.
+    same = same_backend_cmd(judge_cmd)
+    if same:
+        return same, "same-as-judge"
+    light = default_defect_audit_cmd(judge_cmd)
     if light is not None:
         return light, "lightweight-default"
     return None, "unavailable"

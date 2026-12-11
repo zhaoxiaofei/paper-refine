@@ -168,7 +168,22 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
                     protected.append(arch)
                 else:
                     archives.append((rec["id"], r, arch, dir_size(arch)))
-    total = sum(t[3] for t in targets) + sum(t[3] for t in archives)
+    # `<root>/_cache/evidence/` is a persistent, content-addressed cache. It is
+    # never referenced by a run, so prune used to leave every corpus/config
+    # variation's full work/+artifacts/ tree behind forever (F30). A cache is
+    # disposable by contract: `--yes` clears it (the next seed rebuilds), and a
+    # dry run reports it like any other target.
+    cache_entries = []
+    try:
+        _cache_root = Path(ctx.root) / EVIDENCE_CACHE_REL
+        if _cache_root.is_dir() and not _cache_root.is_symlink():
+            for _entry in sorted(_cache_root.iterdir()):
+                if _entry.is_dir() and not _entry.is_symlink():
+                    cache_entries.append((_entry, dir_size(_entry)))
+    except OSError:
+        cache_entries = []
+    total = (sum(t[3] for t in targets) + sum(t[3] for t in archives)
+             + sum(size for _p, size in cache_entries))
     print(f"[prune] root: {ctx.root}")
     if not kept_rounds:
         # `--keep-latest 0` is legal ("keep no completed round").
@@ -193,11 +208,15 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
         print(f"[prune] kept {path}: contains a protected evidence copy")
     for path in missing_archive:
         print(f"[prune] kept {path}: review evidence was not fully archived")
-    if not targets and not archives:
+    if cache_entries:
+        print(f"[prune] evidence cache:         {len(cache_entries)} entries, "
+              f"{sum(size for _p, size in cache_entries) / 1e9:.2f} GB (always disposable)")
+    if not targets and not archives and not cache_entries:
         print("[prune] nothing to prune.")
         return
-    print(f"[prune] {len(targets)} sandbox(es) + {len(archives)} attempt archive(s), "
-          f"{total / 1e9:.2f} GB:")
+    print(f"[prune] {len(targets)} sandbox(es) + {len(archives)} attempt archive(s)"
+          + (f" + {len(cache_entries)} evidence-cache entr(y/ies)" if cache_entries else "")
+          + f", {total / 1e9:.2f} GB:")
     for rid, r, sb, size in sorted(targets, key=lambda t: nat_key(t[0]))[:40]:
         print(f"  round {r}  {rid:<26} {size / 1e6:8.1f} MB  {sb}")
     if len(targets) > 40:
@@ -210,7 +229,8 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
         print("[prune] DRY RUN: nothing was deleted. Re-run with --yes to reclaim the space "
               "above. (`decide` keeps working: judge sheets live in state.json, the attempt "
               "history stays readable from state.json's attempts_log, and the pinned "
-              "champion-producing sandboxes above are never pruned.)")
+              "champion-producing sandboxes above are never pruned. The evidence cache is "
+              "always disposable: a cleared entry is rebuilt by the next seed.)")
         return
     freed = 0
     failed = []
@@ -295,6 +315,13 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
                 archive_failed.add(rid)
                 failed.append(str(arch))
                 print(f"[prune] FAILED to remove {arch} ({rid}, attempt archives); it still exists")
+        for _entry, _size in cache_entries:
+            if rmtree_force(_entry, ignore_errors=True):
+                freed += _size
+                print(f"[prune] removed {_entry} (evidence cache)")
+            else:
+                failed.append(str(_entry))
+                print(f"[prune] FAILED to remove {_entry} (evidence cache); it still exists")
         # Only a run whose archives are ALL gone may claim its attempts were pruned.
         pruned_runs = archive_seen - archive_failed
         for rec in ctx.runs():

@@ -4659,6 +4659,22 @@ EVIDENCE_CACHE_SESSION_FILES = frozenset({
     "M18_caption_words.md", "M19_length.md", "M4_numbers.md", "M8_terms.md",
     "OUTLINE.md", "PLACEHOLDERS.md", "M20_formatting.md",
 })
+# The ONLY files an evidence cache entry may carry. The cache is a corpus-level
+# computation, not a copy of the agent's work tree: without a whitelist a
+# publish after a cache-invalidated rebuild copied every file the session had
+# left in `work/`/`artifacts/` into later sessions (F05). The orchestrator's
+# fixed outputs are named separately from the seeded tables because they are
+# overwritten on restore instead of `_seed_write`-guarded.
+EVIDENCE_CACHE_ORCHESTRATOR_FILES = frozenset({
+    "CODE_SCANS.json", "FORMAT_SCAN.json", "EVIDENCE_PACK.md", "PROVENANCE.json",
+    "OFFICIAL_TEMPLATE.json", "OFFICIAL_TEMPLATE.md",
+})
+EVIDENCE_CACHE_FILES = EVIDENCE_CACHE_SESSION_FILES | EVIDENCE_CACHE_ORCHESTRATOR_FILES
+
+
+def _cache_member_allowed(name: str) -> bool:
+    """True for a top-level evidence-cache member this cache may publish/restore."""
+    return str(name) in EVIDENCE_CACHE_FILES
 
 
 def _cache_tree_problem(root: Path) -> str:
@@ -4667,7 +4683,9 @@ def _cache_tree_problem(root: Path) -> str:
     A cache entry is DATA under the root, not a second source of authority: a
     symlink in it could make the restore read (or install a link to) a path
     outside the sandbox, so any symlink -- or a non-directory root -- rejects
-    the whole entry and the caller rebuilds.
+    the whole entry and the caller rebuilds. A FIFO/device/socket is rejected
+    for the same reason: the restore would otherwise block forever opening it
+    (F40).
     """
     root = Path(root)
     if root.is_symlink() or not root.is_dir():
@@ -4677,6 +4695,8 @@ def _cache_tree_problem(root: Path) -> str:
             p = Path(dirpath) / name
             if p.is_symlink():
                 return f"symlinked cache entry {p.relative_to(root)}"
+            if not (p.is_dir() or p.is_file()):
+                return f"special cache entry {p.relative_to(root)}"
     return ""
 
 
@@ -4696,9 +4716,16 @@ def _restore_cached_tree(src: Path, dst: Path) -> bool:
     entries = []
     for dirpath, _dirnames, filenames in os.walk(str(src), followlinks=False):
         for name in sorted(filenames):
+            if not _cache_member_allowed(name):
+                # Agent-authored scratch is not evidence and must never travel
+                # to another session (F05).
+                continue
             p = Path(dirpath) / name
             try:
-                text = p.read_text(encoding="utf-8")
+                # A regular-file/digest-safe read: `read_text` on a FIFO blocks
+                # forever, and a binary cache member is a corrupt entry, not a
+                # session to seed (F05/F40).
+                text = read_regular_file(p).decode("utf-8")
             except (OSError, UnicodeDecodeError):
                 return False
             entries.append((p.relative_to(src), name, text))
@@ -4714,6 +4741,140 @@ def _restore_cached_tree(src: Path, dst: Path) -> bool:
         except (OSError, ValueError, TypeError):
             return False
     return True
+
+
+def _validate_package_for_format_fix(ctx, rec, pkg_dir, inp, errs, warns) -> None:
+    # DELIVERABLE VALIDATION: the package the stage produced must be readable
+    # (every DOCX part parses; the `docx` schema check when the CLI exists)
+    # and its LaTeX must compile when the package it started from compiled.
+    # A failure is an ERROR, so the retry policy gives the session another
+    # attempt (the agent prompt asks for the same check, with up to three
+    # iterations).
+    try:
+        rec["validation"] = _validate_stage_package(
+            ctx, rec, pkg_dir, inp, errs, warns)
+    except Exception as e:                                        # noqa: BLE001
+        # A crash means the package was never validated; validation failure
+        # is an ERROR so the retry policy runs. Downgrading the crash to a
+        # warning let an unvalidated package reach the pin/judge
+        # (F99-20261126). It is still recorded, and the stage now FAILS.
+        _validation_error = (f"VALIDATION: the deliverable check could not run "
+                             f"({type(e).__name__}: {e}); the package is UNVALIDATED")
+        warns.append(_validation_error)
+        if isinstance(errs, list):
+            errs.append(_validation_error)
+
+
+def _after_evidence_gate_for_format_fix(ctx, rec, sb, inp, pkg_dir, errs, warns) -> None:
+    """The after scan + the hard gates that must survive its failure.
+
+    The duplicate rule and (for a repair) the regression gate used to sit
+    INSIDE the same try as `code_side_evidence`, so one scanner exception
+    silently skipped both and the stage continued with `errs` unchanged
+    (F18). The independent gate helper is re-run on that path; on the normal
+    path the gates run after the try, never inside it.
+    """
+    input_dir = sb / ("self" if rec.get("kind") == "integrate" else "base")
+    _before_dir = None
+    delta = {}
+    try:
+        _before_dir = stage_baseline_dir(rec, sb, input_dir, warns)
+        # The produced package's corpus is not just its output directory:
+        # the run's own `code/` directory ships with it under the `code/`
+        # prefix (see corpus_sources), so the pack is scanned from the SAME
+        # source list the recorded corpus digest uses -- otherwise the
+        # pack's identity would differ from the digest the pin, the judge
+        # target and the next round's base are built from.
+        vid = freshness_vid(rec)
+        after_sources = None
+        if vid and rec.get("round"):
+            after_sources = corpus_sources(ctx, int(rec["round"]), vid) or None
+        after_sources = stage_after_sources(rec, after_sources)
+        after = code_side_evidence(ctx, pkg_dir, f"{rec['id']}:after",
+                                   sources=after_sources)
+        before = code_side_evidence(ctx, _before_dir, f"{rec['id']}:before") \
+            if _before_dir.is_dir() else None
+        if before:
+            delta = stage_evidence_delta(
+                before, after, rec.get("format_fix_rules_introduced"))
+            if delta["over_cap_sections"]["after"] > delta["over_cap_sections"]["before"]:
+                warns.append(
+                    f"EVIDENCE: this stage left MORE over-cap section(s) than it started "
+                    f"with ({delta['over_cap_sections']['before']} -> "
+                    f"{delta['over_cap_sections']['after']}); the length rows are in "
+                    f"CODE_SCANS.json and the agents' M19 artifact is authoritative")
+            ph_delta = delta["placeholders"]["after"] - delta["placeholders"]["before"]
+            if ph_delta:
+                msg = (f"EVIDENCE: hand-off placeholders "
+                       f"{delta['placeholders']['before']} -> "
+                       f"{delta['placeholders']['after']} (+{ph_delta}); they are the "
+                       f"stage's declared hand-offs, never scored, and are listed in "
+                       f"CODE_SCANS.json")
+                _atc = author_to_complete_mode_of(ctx)
+                if _atc == "document":
+                    warns.append(msg)
+                else:
+                    # `readme` / `off`: the operator forbade the marker in a
+                    # document, so a stage that WROTE one disobeyed its own
+                    # prompt. The attempt FAILS (the declaration is what the
+                    # operator asked for, not a preference): the item belongs
+                    # in the package's hand-off README or in MANUAL_STEPS.md.
+                    (errs if isinstance(errs, list) else warns).append(
+                        f"EVIDENCE: the stage ADDED {ph_delta} hand-off placeholder(s) "
+                        f"({delta['placeholders']['before']} -> "
+                        f"{delta['placeholders']['after']}) although this root runs with "
+                        f"`author_to_complete: {_atc}`: no document may carry the "
+                        f"[AUTHOR TO COMPLETE: ...] token. Remove the marker(s) from the "
+                        f"files (keeping whatever content around them is real) and record "
+                        f"the hand-off item(s) in the package's own {handoff_target(_atc)}"
+                        f"{' / CHANGELOG.md' if _atc == 'off' else ''} "
+                        f"instead -- the rows are in CODE_SCANS_after.json")
+                    warns.append(msg)
+        rec["evidence_after"] = after
+        rec["evidence_delta"] = delta
+        write_json_atomic(sb / "CODE_SCANS_after.json", {
+            "after": after, "before": before, "delta": delta})
+        write_json_atomic(sb / "CODE_SCANS_before.json", before or {})
+    except Exception as e:                                        # noqa: BLE001
+        warns.append(f"EVIDENCE: the code-side evidence re-scan failed "
+                     f"({type(e).__name__}: {e})")
+        # Do NOT let the scanner exception unenforce the hard gates: the
+        # helper re-derives the repair delta (when it can) and always runs
+        # the duplicate rule.
+        try:
+            package_gates_without_format_fix(
+                ctx, rec, sb, inp, pkg_dir, warns, errs)
+        except Exception as inner:                                # noqa: BLE001
+            warns.append(f"EVIDENCE: the independent repair/duplicate gates could "
+                         f"not run after the scan failure "
+                         f"({type(inner).__name__}: {inner}); the gate is UNENFORCED")
+        return
+    if before:
+        errs.extend(repair_stage_errors(rec, delta))
+    if _before_dir is not None:
+        duplicate_stage_gate(rec, _before_dir, pkg_dir, warns, errs)
+
+
+def _evidence_implementation_digest() -> dict:
+    """The code identity a cached evidence pack was computed by.
+
+    `VERSION` alone is not enough: a code-only change (sync-code or a checkout
+    edit) keeps the same version string, so the next sandbox restored rows the
+    OLD code computed (F07). The parts directory is hashed too, because the
+    scans live in it and the driver digest does not cover them.
+    """
+    ident = pipeline_identity()
+    # `__file__` is the LOADER's path in the shared globals (the parts are
+    # exec'd into it), so name the parts directory explicitly rather than
+    # assuming this module's own path.
+    parts = Path(__file__).resolve().parent / _PARTS_DIRNAME
+    try:
+        parts_digest = asset_dir_digest(parts.parent, parts.name)
+    except (OSError, RuntimeError):
+        parts_digest = "<unreadable>"
+    return {"driver": ident.get("sha256") or "<unreadable>",
+            "parts": parts_digest,
+            "modules": ident.get("modules") or {}}
 
 
 def _evidence_cache_key(ctx: Ctx, corpus_dir: Path, where: str):
@@ -4733,6 +4894,7 @@ def _evidence_cache_key(ctx: Ctx, corpus_dir: Path, where: str):
     blob = json.dumps({
         "version": EVIDENCE_CACHE_VERSION,
         "pipeline": VERSION,
+        "implementation": _evidence_implementation_digest(),
         "corpus": digest,
         "where": where,
         "config": getattr(ctx, "cfg", None),
@@ -4767,7 +4929,27 @@ def _evidence_cache_restore(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
                 or meta.get("where") != where \
                 or meta.get("corpus") != corpus_digest:
             return None
+        # A pack built from public lookups embeds verdicts that expire after
+        # LOOKUP_CACHE_TTL_DAYS. A cache hit never enters `_lookup_batch`, so
+        # without this check the verdicts were frozen forever (F08). An entry
+        # that does not record its build time cannot prove freshness.
+        if placeholder_lookup_of(ctx) == "online":
+            stamp = str(meta.get("built_at") or "")
+            try:
+                when = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) - when > timedelta(days=LOOKUP_CACHE_TTL_DAYS):
+                return None
         cache_work = cache_dir / "work"
+        cache_art = cache_dir / "artifacts"
+        # A cache entry with work/ but no artifacts/ is PARTIAL: accepting it
+        # gave a review sandbox no M18/M19/M20/M4 tables while the seed
+        # reported success (F06).
+        if not cache_work.is_dir() or (art is not None and not cache_art.is_dir()):
+            return None
         cached_ev = read_json(cache_work / "CODE_SCANS.json", revive=False, lenient=True)
         if not isinstance(cached_ev, dict):
             return None
@@ -4775,8 +4957,7 @@ def _evidence_cache_restore(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
         old_label = str(cached_ev.get("label") or "")
         if not _restore_cached_tree(cache_work, work):
             return None
-        cache_art = cache_dir / "artifacts"
-        if art is not None and cache_art.is_dir():
+        if art is not None:
             if not _restore_cached_tree(cache_art, art):
                 return None
         # Per-sandbox fields are rewritten on a hit: a cache is a corpus-level
@@ -4827,15 +5008,25 @@ def _evidence_cache_publish(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
         base = cache_dir.parent
         base.mkdir(parents=True, exist_ok=True)
         tmp = Path(tempfile.mkdtemp(prefix=".tmp-evidence-", dir=base))
-        shutil.copytree(work, tmp / "work", symlinks=True)
-        if art is not None and art.is_dir():
-            shutil.copytree(art, tmp / "artifacts", symlinks=True)
+        # Copy ONLY the documented evidence members. `copytree(work)` also
+        # carried agent-authored notes and extracted data (and a binary file
+        # then made every later hit fail), while the cache's contract is the
+        # orchestrator's pack, not a snapshot of the session's work tree (F05).
+        for _src, _dst in ((work, tmp / "work"), (art, tmp / "artifacts")):
+            if _src is None or not Path(_src).is_dir():
+                continue
+            safe_mkdir(_dst)
+            for _p in Path(_src).iterdir():
+                if (_p.is_file() and not _p.is_symlink()
+                        and _cache_member_allowed(_p.name)):
+                    shutil.copy2(_p, _dst / _p.name)
         pack = sb / "EVIDENCE_PACK.md"
-        if pack.is_file():
+        if pack.is_file() and not pack.is_symlink():
             shutil.copy2(pack, tmp / "EVIDENCE_PACK.md")
         write_json_atomic(tmp / "CACHE.json", {
             "version": EVIDENCE_CACHE_VERSION, "where": where,
-            "corpus": corpus_digest})
+            "corpus": corpus_digest, "built_at": utcnow(),
+            "lookup": placeholder_lookup_of(ctx)})
         # A corrupt/partial entry must be REPLACED, not preserved: dropping the
         # fresh temp dir would keep the unusable cache forever.
         if cache_dir.exists():
