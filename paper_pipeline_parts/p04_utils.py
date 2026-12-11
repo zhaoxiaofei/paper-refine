@@ -8267,6 +8267,11 @@ def seed_format_policy_file(ctx: Ctx, sb: Path) -> Path:
     return p
 
 
+#: The seed pins the in-session pre-flight compares against (captured by the
+#: materializer from the SAME `ev` the postcheck re-derives them from).
+SEED_PINS_FILE = "SEED_PINS.json"
+
+
 def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict:
     """Write the code-side evidence pack into one session sandbox.
 
@@ -8292,6 +8297,22 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
         return cache_state
     cache_dir, cache_digest = cache_state if cache_state else (None, None)
     ev = code_side_evidence(ctx, corpus_dir, f"{sb.name}:{where}")
+    # The seeded-row identity pins, captured where `ev` is already in hand: the
+    # pre-flight can then run the postcheck's OWN `seeded_identity_problems`
+    # instead of skipping the one check that failed two completed attempts
+    # (2026-12-11). A COPY for the preview -- the postcheck still re-derives the
+    # pins from the read-only `base/`, so tampering with this file cannot weaken
+    # the gate.
+    if where == "review":
+        try:
+            _pins = work / SEED_PINS_FILE
+            if not _pins.exists():
+                write_json_atomic(_pins, _ev_seeded_pins(ev))
+        except Exception:                                     # noqa: BLE001
+            # An AUXILIARY preview input: a shape change in `ev` must never
+            # fail the materialization it merely decorates. Without the file,
+            # the pre-flight is what it was before the identity gate existed.
+            pass
     evidence_seed_phase(sb, "2/4", "format/policy")
     write_json_atomic(work / "FORMAT_SCAN.json", ev.get("format") or {})
     seed_format_policy_file(ctx, sb)
@@ -8877,6 +8898,8 @@ def seeded_evidence_paths(sb: Path) -> set:
     # Judge sandboxes are deliberately absent: nothing is seeded there (blinding).
     rels += [f"{GUIDED_REVIEW_DIR}/EVIDENCE_PACK.md", f"{GUIDED_REVIEW_DIR}/work/CODE_SCANS.json",
              f"{GUIDED_REVIEW_DIR}/work/FORMAT_SCAN.json", f"{GUIDED_REVIEW_DIR}/work/EVIDENCE_PACK.md",
+             # The seed pins the pre-flight reads: an input, like the seed itself.
+             f"{GUIDED_REVIEW_DIR}/work/{SEED_PINS_FILE}",
              f"{GUIDED_REVIEW_DIR}/artifacts/M18_caption_words.md",
              f"{GUIDED_REVIEW_DIR}/artifacts/M19_length.md",
              f"{GUIDED_REVIEW_DIR}/artifacts/M20_formatting.md",
@@ -8918,7 +8941,20 @@ def evidence_pack_block(where: str) -> str:
                  "`skipped`) and the code-side signals (a year token inside the DOI that "
                  "contradicts the entry's year, one DOI on two entries); a `found` record that "
                  "names a DIFFERENT work than the entry, and an `absent` DOI an entry states, "
-                 "are both findings)")
+                 "are both findings). "
+                 "THE SEEDED CELLS ARE INPUTS: re-emit every seeded row EXACTLY as "
+                 "given -- same document, caption/section/heading, location, number, "
+                 "unit and evidence text -- and put your verdict ONLY in the last "
+                 "(`disposition`) cell. Do not annotate a seeded cell: adding the "
+                 "document name to `location`, a page range to `caption 1`, or a "
+                 "re-derived count to `words` makes the row unrecognisable to the "
+                 "gate, which then reports a row you did write as DELETED. Keep ONE row "
+                 "per physical line: a blank line between rows, or a cell wrapped onto "
+                 "a second line, splits the Markdown table into several one-row "
+                 "tables. Adding rows is expected (a sweep's own extra rows); rows "
+                 "that share an identity are separate occurrences and are never merged "
+                 "or dropped. Your pre-flight runs the same identity check, so a "
+                 "mismatch is reported to you before the marker, not after it.")
     elif where == "audit":
         paths = ("`work/CODE_SCANS.json` / `EVIDENCE_PACK.md` next to your PROMPT.md, the "
                  "seeded `work/FORMAT_SCAN.json` rows (each with a `tier`), "

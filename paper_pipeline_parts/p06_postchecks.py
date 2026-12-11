@@ -7268,17 +7268,50 @@ def _markdown_blocks_from_text(text: str) -> list:
     compares against are exactly the ones the session was given (R04).
     """
     text = _mask_fenced_blocks(text)
-    raw_blocks, cur = [], []
-    for line in text.splitlines():
+    # A BLANK LINE between two rows is tolerated (2026-12-11): a session that
+    # disposes a seeded table in place may separate its rows with blank lines,
+    # and the strict "a blank line ends the table" split made every row after the
+    # first a one-row table whose DATA row became its HEADER -- the identity gate
+    # then reported rows that were present, byte-identical, as "deleted or
+    # replaced" (12 of 13 M18 rows on a real attempt). A blank line ends the
+    # block only when the next non-blank line is a header (a `|` line followed by
+    # a separator), i.e. when a genuinely NEW table starts. `blank_splits`
+    # records the tolerated ones so the postcheck can say the file renders as
+    # several tables.
+    lines = text.splitlines()
+    raw_blocks, cur, cur_split = [], [], 0
+    i = 0
+    while i < len(lines):
+        line = lines[i]
         if line.strip().startswith("|"):
             cur.append(line.strip())
-        elif cur:
-            raw_blocks.append(cur)
-            cur = []
+            i += 1
+            continue
+        if cur and not line.strip():
+            nxt = i + 1
+            while nxt < len(lines) and not lines[nxt].strip():
+                nxt += 1
+            after = nxt + 1
+            while after < len(lines) and not lines[after].strip():
+                after += 1
+            nxt_row = lines[nxt].strip() if nxt < len(lines) else ""
+            after_row = lines[after].strip() if after < len(lines) else ""
+            # Continue ONLY when the next non-blank line is a ROW: a real second
+            # table starts with its header line followed by a separator, so the
+            # line AFTER the next is the separator that must stop us.
+            if (nxt_row.startswith("|")
+                    and not _is_separator_row(_table_line_cells(after_row))):
+                cur_split += 1
+                i = nxt
+                continue
+        if cur:
+            raw_blocks.append((cur, cur_split))
+            cur, cur_split = [], 0
+        i += 1
     if cur:
-        raw_blocks.append(cur)
+        raw_blocks.append((cur, cur_split))
     blocks = []
-    for raw in raw_blocks:
+    for raw, blank_splits in raw_blocks:
         header = [c.lower() for c in _table_line_cells(raw[0])]
         rows, widths, appended, ragged = [], [], 0, 0
         for line in raw[1:]:
@@ -7297,7 +7330,8 @@ def _markdown_blocks_from_text(text: str) -> list:
             ragged += 1 if note == "ragged" else 0
             rows.append(row)
         blocks.append({"header": header, "rows": rows, "widths": widths,
-                       "appended": appended, "ragged": ragged})
+                       "appended": appended, "ragged": ragged,
+                       "blank_splits": blank_splits})
     return blocks
 
 
@@ -7630,71 +7664,10 @@ def artifact_quality_report(review_dir: Path, require_files: bool = False,
         # whose header still matches the seed but has fewer rows is reported;
         # so is a table whose shape was replaced (no matching header at all),
         # because changing the columns cannot dispose the seeded rows.
-        for _pin in (seeded_row_pins or {}).get(rel) or []:
-            _pin_error = str((_pin or {}).get("error") or "").strip()
-            if _pin_error:
-                # A pin that records WHY it could not be derived (a failed M2
-                # reference scan) is UNKNOWN evidence, never a clean table.
-                report.setdefault(rel, []).append(_pin_error)
-                continue
-            try:
-                _want = int((_pin or {}).get("count") or 0)
-            except (TypeError, ValueError):
-                _want = 0
-            if _want <= 0:
-                continue
-            _cols = [re.sub(r"\s+", " ", str(c or "").strip().lower())
-                     for c in ((_pin or {}).get("columns") or [])]
-            _cols = [c for c in _cols if c]
-            if not _cols:
-                continue
-            _matching = []
-            for _b in blocks:
-                _hdr = {re.sub(r"\s+", " ", str(h or "").strip().lower())
-                        for h in _b["header"]}
-                if all(c in _hdr for c in _cols):
-                    _matching.append(_b)
-            _present = sum(len(_b["rows"]) for _b in _matching)
-            _seed_ids = [list(x) for x in ((_pin or {}).get("rows") or []) if x]
-            if _seed_ids:
-                # Column names + row COUNT alone accepted wholesale fabrication:
-                # a session could delete the code-derived rows and emit the same
-                # number of invented rows with a real disposition. Every seeded
-                # row's identity cells must be PRESENT in the delivered table.
-                # MULTISETS: two seeded rows may share an identity (a repeated
-                # number/caption in one document), and a set collapsed them so
-                # deleting one copy was invisible (F065).
-                _want_ids = Counter(tuple(_seed_cell(c) for c in row)
-                                    for row in _seed_ids)
-                _have_ids = Counter()
-                for _b in _matching:
-                    for _r in _b["rows"]:
-                        _have_ids[tuple(_seed_cell(_r.get(c, "")) for c in _cols)] += 1
-                _missing = sorted((_want_ids - _have_ids).elements())
-                if _missing:
-                    _label = str((_pin or {}).get("label") or "").strip()
-                    _named = f" for the `{_label}` table" if _label else ""
-                    _shown = "; ".join(" | ".join(row) for row in _missing[:3])
-                    report.setdefault(rel, []).append(
-                        f"is missing {len(_missing)} of the {sum(_want_ids.values())} code-seeded "
-                        f"row identity(ies){_named} (columns: {', '.join(_cols)}): the "
-                        f"seeded rows were DELETED or REPLACED, not disposed -- re-emit "
-                        f"every seeded row with its own verdict in the `disposition` "
-                        f"cell (missing: {_shown}"
-                        + (f" (+{len(_missing) - 3} more)" if len(_missing) > 3 else "")
-                        + ")")
-                    continue
-            if _present >= _want:
-                continue
-            if _present == 0 and _empty_keyed:
-                # The header-only branch above already names this deletion.
-                continue
-            _label = str((_pin or {}).get("label") or "").strip()
-            _named = f" for the `{_label}` table" if _label else ""
-            report.setdefault(rel, []).append(
-                f"carries only {_present} of the {_want} code-seeded row(s){_named} "
-                f"(columns: {', '.join(_cols)}): every seeded row must be DISPOSED, not "
-                f"deleted -- re-emit it with its verdict in the `disposition` cell")
+        for _problem in seeded_identity_problems(
+                blocks, (seeded_row_pins or {}).get(rel) or [],
+                empty_keyed=bool(_empty_keyed)):
+            report.setdefault(rel, []).append(_problem)
         seeded_counts = Counter()
         if rel.endswith("M20_formatting.md"):
             # M20's seed is reproducible from the code-side scan the orchestrator
@@ -7985,68 +7958,14 @@ def review_seeded_row_pins(ctx: Ctx, base: Path) -> dict:
     pins = {}
 
     def add(rel: str, columns: list, rows, label: str, identity=None) -> None:
-        rows = list(rows or [])
-        identities = []
-        for row in rows:
-            if not isinstance(row, dict):
-                identities = []
-                break
-            identities.append(list(identity(row) if identity
-                                   else _seed_row_identity(row, columns)))
-        pins.setdefault(rel, []).append({"columns": list(columns),
-                                         "count": len(rows),
-                                         "label": label,
-                                         "rows": identities})
+        pins.setdefault(rel, []).append(
+            _seed_pin(rel, columns, rows, label, identity))
 
     try:
         ev = code_side_evidence(ctx, base, "review")
-    except Exception:                                                 # noqa: BLE001
+    except Exception:                                             # noqa: BLE001
         return pins
-    add("artifacts/M18_caption_words.md",
-        ["document", "caption", "words"],
-        (ev.get("captions") or {}).get("captions") or [], "M18")
-    add("artifacts/M19_length.md", ["document", "section", "words"],
-        (ev.get("lengths") or {}).get("rows") or [], "M19")
-    add("artifacts/M8_terms.md", ["document", "term", "count"],
-        (ev.get("terms") or {}).get("rows") or [], "M8")
-    # M20 was the one seeded table without an identity pin: the gate counted
-    # rule ids, so deleting the code-seeded row and emitting an invented row
-    # with the same rule id passed (F045). The three identity cells are the
-    # rendered seed's stable columns.
-    add("artifacts/M20_formatting.md", ["rule", "location", "evidence"],
-        (ev.get("format") or {}).get("rows") or [], "M20")
-    add("artifacts/OUTLINE.md", ["document", "heading", "paragraph"],
-        (ev.get("outline") or {}).get("rows") or [], "OUTLINE")
-    add("artifacts/PLACEHOLDERS.md", ["document", "paragraph", "class", "payload"],
-        (ev.get("placeholder_ledger") or {}).get("rows") or [], "PLACEHOLDERS",
-        # The renderer caps the payload at 100 characters (p04_utils
-        # `ph_rows`); the identity must use the SAME cell.
-        identity=lambda r: [_seed_cell(v) for v in (
-            r.get("document"), r.get("document_paragraph"),
-            r.get("class"), (r.get("payload") or "")[:100])])
-    add("artifacts/CLAIM_STRENGTH.md", ["document", "paragraph", "kind", "direction"],
-        (ev.get("claims") or {}).get("rows") or [], "CLAIM_STRENGTH")
-    add("artifacts/M30_hierarchy_reconciliation.md",
-        ["document", "kind", "number", "sentence"],
-        (ev.get("hierarchy") or {}).get("rows") or [],
-        "A. written values with candidate producers",
-        # The renderer caps the sentence at 110 characters.
-        identity=lambda r: [_seed_cell(v) for v in (
-            r.get("document"), r.get("kind"), r.get("number"),
-            (r.get("sentence") or "")[:110])])
-    add("artifacts/M30_hierarchy_reconciliation.md",
-        ["file", "line", "symbol", "value"],
-        (ev.get("code_literals") or {}).get("rows") or [],
-        "B. code/config literals")
-    add("artifacts/M30_hierarchy_reconciliation.md",
-        ["written claim", "method token"],
-        (ev.get("negative_claims") or {}).get("rows") or [],
-        "C. written negative claims",
-        # The seed rows carry `claim`/`token`; the artifact's own columns are
-        # "written claim"/"method token".
-        # The renderer caps the written claim at 110 characters.
-        identity=lambda r: [_seed_cell(v) for v in
-                            ((r.get("claim") or "")[:110], r.get("token"))])
+    pins.update(_ev_seeded_pins(ev))
     try:
         mod = _format_module()
         if mod is None or not hasattr(mod, "reference_integrity_rows"):
@@ -8090,15 +8009,10 @@ def review_seeded_row_pins(ctx: Ctx, base: Path) -> dict:
     # `_evidence_artifact_table` shape (a final `disposition` column), so the
     # per-row and partial-deletion gates apply to them too (F083). Their judged
     # cells (`source`, `verification`) are NOT identity: the session fills them.
-    def _number_identity(r) -> list:
-        return [_seed_cell(v) for v in (r.get("document"), r.get("document_paragraph"),
-                                        r.get("number"), r.get("unit"))]
-
     try:
         mod = _format_module()
         if mod is None:
             raise RuntimeError("the format module is unavailable")
-        num_rows = [dict(r) for r in ((ev.get("numbers") or {}).get("rows") or [])]
         _num_gaps = []
         docs = corpus_text_documents([(base, "", CORPUS_EXCLUDE_TOP)],
                                      problems=_num_gaps)
@@ -8106,10 +8020,6 @@ def review_seeded_row_pins(ctx: Ctx, base: Path) -> dict:
             raise RuntimeError(
                 "unreadable corpus document(s): "
                 + ", ".join(f"{g['document']} ({g['error']})" for g in _num_gaps[:5]))
-        add("artifacts/M4_numbers.md", ["document", "paragraph", "number", "unit"],
-            num_rows, "M4", identity=_number_identity)
-        add("artifacts/NUMBERS_LEDGER.md", ["document", "paragraph", "number", "unit"],
-            num_rows, "NUMBERS_LEDGER", identity=_number_identity)
         add("artifacts/IDENTIFIERS.md", ["document", "kind", "value"],
             mod.identifier_rows(docs), "IDENTIFIERS",
             identity=lambda r: [_seed_cell(v) for v in
@@ -8120,9 +8030,7 @@ def review_seeded_row_pins(ctx: Ctx, base: Path) -> dict:
             identity=lambda r: [_seed_cell(v) for v in
                                 (r.get("document"), r.get("symbol"))])
     except Exception as e:                                             # noqa: BLE001
-        for _rel, _label in (("artifacts/M4_numbers.md", "M4"),
-                             ("artifacts/NUMBERS_LEDGER.md", "NUMBERS_LEDGER"),
-                             ("artifacts/IDENTIFIERS.md", "IDENTIFIERS"),
+        for _rel, _label in (("artifacts/IDENTIFIERS.md", "IDENTIFIERS"),
                              ("artifacts/GENE_LEDGER.md", "GENE_LEDGER")):
             pins.setdefault(_rel, []).append({
                 "columns": [], "count": 0, "label": _label,

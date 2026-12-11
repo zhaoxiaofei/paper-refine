@@ -1393,3 +1393,242 @@ def duplicate_stage_gate(rec: dict, before_dir, pkg_dir, warns: list, errs: list
             "document for role(s) " + ", ".join(r for r, _b, _a in carried)
             + " before this stage; it is reported (not charged to this stage), and the "
             "author must keep one copy per role")
+
+
+# ======================================================================================
+# Seeded decision-table IDENTITY gate (split out of p06 to keep every part under
+# 10,000 lines). `_ev_seeded_pins` builds the pins from the code-side evidence pack,
+# `review_seeded_row_pins` (p06) adds the seeds that need the corpus, and
+# `seeded_identity_problems` is the ONE comparison the postcheck and the session's own
+# pre-flight both run, so their verdicts agree by construction.
+# ======================================================================================
+def _seed_pin(rel: str, columns: list, rows, label: str, identity=None) -> dict:
+    """One seeded table's pin: the header shape, the count and each row identity."""
+    rows = list(rows or [])
+    identities = []
+    for row in rows:
+        if not isinstance(row, dict):
+            identities = []
+            break
+        identities.append(list(identity(row) if identity
+                               else _seed_row_identity(row, columns)))
+    return {"columns": list(columns), "count": len(rows), "label": label,
+            "rows": identities}
+
+
+def _ev_seeded_pins(ev: dict) -> dict:
+    """The seed pins that follow from the code-side evidence pack ALONE.
+
+    Split out of `review_seeded_row_pins` so the sandbox materializer -- which
+    already holds the same `ev` -- can capture the pins beside the seed for the
+    in-session pre-flight, without a second corpus scan. The postcheck keeps
+    re-deriving them from the read-only `base/`, so the captured copy is a
+    PREVIEW input only and tampering with it cannot weaken the gate.
+    """
+    pins = {}
+
+    def add(rel: str, columns: list, rows, label: str, identity=None) -> None:
+        pins.setdefault(rel, []).append(
+            _seed_pin(rel, columns, rows, label, identity))
+
+    add("artifacts/M18_caption_words.md",
+        ["document", "caption", "words"],
+        (ev.get("captions") or {}).get("captions") or [], "M18")
+    add("artifacts/M19_length.md", ["document", "section", "words"],
+        (ev.get("lengths") or {}).get("rows") or [], "M19")
+    add("artifacts/M8_terms.md", ["document", "term", "count"],
+        (ev.get("terms") or {}).get("rows") or [], "M8")
+    # M20 was the one seeded table without an identity pin: the gate counted
+    # rule ids, so deleting the code-seeded row and emitting an invented row
+    # with the same rule id passed (F045). The three identity cells are the
+    # rendered seed's stable columns.
+    add("artifacts/M20_formatting.md", ["rule", "location", "evidence"],
+        (ev.get("format") or {}).get("rows") or [], "M20")
+    add("artifacts/OUTLINE.md", ["document", "heading", "paragraph"],
+        (ev.get("outline") or {}).get("rows") or [], "OUTLINE")
+    add("artifacts/PLACEHOLDERS.md", ["document", "paragraph", "class", "payload"],
+        (ev.get("placeholder_ledger") or {}).get("rows") or [], "PLACEHOLDERS",
+        # The renderer caps the payload at 100 characters (p04_utils
+        # `ph_rows`); the identity must use the SAME cell.
+        identity=lambda r: [_seed_cell(v) for v in (
+            r.get("document"), r.get("document_paragraph"),
+            r.get("class"), (r.get("payload") or "")[:100])])
+    add("artifacts/CLAIM_STRENGTH.md", ["document", "paragraph", "kind", "direction"],
+        (ev.get("claims") or {}).get("rows") or [], "CLAIM_STRENGTH")
+    add("artifacts/M30_hierarchy_reconciliation.md",
+        ["document", "kind", "number", "sentence"],
+        (ev.get("hierarchy") or {}).get("rows") or [],
+        "A. written values with candidate producers",
+        # The renderer caps the sentence at 110 characters.
+        identity=lambda r: [_seed_cell(v) for v in (
+            r.get("document"), r.get("kind"), r.get("number"),
+            (r.get("sentence") or "")[:110])])
+    add("artifacts/M30_hierarchy_reconciliation.md",
+        ["file", "line", "symbol", "value"],
+        (ev.get("code_literals") or {}).get("rows") or [],
+        "B. code/config literals")
+    add("artifacts/M30_hierarchy_reconciliation.md",
+        ["written claim", "method token"],
+        (ev.get("negative_claims") or {}).get("rows") or [],
+        "C. written negative claims",
+        # The seed rows carry `claim`/`token`; the artifact's own columns are
+        # "written claim"/"method token".
+        # The renderer caps the written claim at 110 characters.
+        identity=lambda r: [_seed_cell(v) for v in
+                            ((r.get("claim") or "")[:110], r.get("token"))])
+    def _number_identity(r) -> list:
+        return [_seed_cell(v) for v in (r.get("document"), r.get("document_paragraph"),
+                                        r.get("number"), r.get("unit"))]
+
+    num_rows = [dict(r) for r in ((ev.get("numbers") or {}).get("rows") or [])]
+    add("artifacts/M4_numbers.md", ["document", "paragraph", "number", "unit"],
+        num_rows, "M4", identity=_number_identity)
+    add("artifacts/NUMBERS_LEDGER.md", ["document", "paragraph", "number", "unit"],
+        num_rows, "NUMBERS_LEDGER", identity=_number_identity)
+    return pins
+
+
+def _identity_hints(missing, cols, want_ids, have_ids, blocks) -> list:
+    """Why a seeded identity is missing, in the terms the session can act on.
+
+    Three failure modes have been observed to produce the same "deleted" verdict
+    (2026-12-11): a seeded cell ANNOTATED (the delivered cell contains the seed's
+    value plus a document name or a page range), the table SPLIT by blank lines
+    (rows read back as one-row tables), and a row MOVED or collapsed (a shared
+    document/paragraph merged into one row, or a different paragraph value). Each
+    hint names the mechanism, never just "the row is gone".
+    """
+    hints = []
+    for row in missing[:2]:
+        key = tuple(row)
+        seeded, delivered = want_ids.get(key, 0), have_ids.get(key, 0)
+        if seeded > 1:
+            hints.append(
+                f"`{' | '.join(row)}` is seeded {seeded} time(s) and the delivered table "
+                f"carries {delivered}: rows that share an identity are separate "
+                f"occurrences, so never merge or drop one")
+    seen = set()
+    for row in missing[:3]:
+        for block in blocks:
+            for candidate in block["rows"]:
+                got = tuple(_seed_cell(candidate.get(c, "")) for c in cols)
+                if got == tuple(row) or len(got) != len(row):
+                    continue
+                diffs = [k for k in range(len(cols)) if got[k] != row[k]]
+                if len(diffs) != 1:
+                    continue
+                k = diffs[0]
+                # The observed annotation mode: the delivered cell CONTAINS the
+                # seed's value (`p169` -> `<doc> p169`, `caption 1` ->
+                # `caption 1 (S1-S22 template)`). A merely different value is
+                # not a near miss worth naming.
+                if not row[k] or row[k] not in got[k] or got in seen:
+                    continue
+                seen.add(got)
+                hints.append(
+                    f"the nearest delivered row is `{' | '.join(got)}` -- `{cols[k]}` "
+                    f"reads `{got[k]}` where the seed has `{row[k]}`; a seeded identity cell "
+                    f"is reproduced as given (an added document name, page range or page "
+                    f"count belongs in `disposition`)")
+                break
+            if len(hints) >= 2:
+                break
+    split = [b for b in blocks
+             if not b["rows"] and len(b["header"]) > 2
+             and any(c in b["header"] for c in cols)]
+    if split:
+        hints.append(
+            f"{len(split)} block(s) of this file are a single data row read as a table "
+            f"HEADER (a wrapped cell ends a Markdown table): keep one row per physical line")
+    elif any((b.get("blank_splits") or 0) for b in blocks):
+        hints.append("the table was split by blank lines (tolerated now); one row per "
+                     "physical line with no blank line between rows is the expected format")
+    if not hints:
+        hints.append(
+            "no delivered row carries these cells: the seeded row is ABSENT or was MOVED "
+            "to another identity (for example a merged document/paragraph, or a different "
+            "paragraph/heading value) -- keep every seeded row as it is and dispose it")
+    return hints
+
+
+def seeded_identity_problems(blocks: list, pins: list,
+                             empty_keyed: bool = False) -> list:
+    """The seeded-row identity verdict for ONE artifact's blocks and its pins.
+
+    Shared by the postcheck (pins re-derived from the read-only `base/`) and the
+    sandbox pre-flight (the same derivation, captured beside the seed), so the
+    two verdicts agree by construction instead of by a second implementation.
+
+    A missing identity is NOT always a deletion: on 2026-12-11 two attempts
+    annotated a seeded cell (`p4` -> `<doc> p4`), split the table with blank
+    lines and merged duplicate identities, and every one of them read as
+    "DELETED or REPLACED". The message names the failing cell and the structural
+    cause, because a session that cannot see which cell is wrong spends a whole
+    retry on the wrong fix.
+    """
+    problems = []
+    for pin in pins or []:
+        pin = pin or {}
+        error = str(pin.get("error") or "").strip()
+        if error:
+            # A pin that records WHY it could not be derived (a failed M2
+            # reference scan) is UNKNOWN evidence, never a clean table.
+            problems.append(error)
+            continue
+        try:
+            want = int(pin.get("count") or 0)
+        except (TypeError, ValueError):
+            want = 0
+        if want <= 0:
+            continue
+        cols = [re.sub(r"\s+", " ", str(c or "").strip().lower())
+                for c in (pin.get("columns") or [])]
+        cols = [c for c in cols if c]
+        if not cols:
+            continue
+        matching = []
+        for block in blocks:
+            header = {re.sub(r"\s+", " ", str(h or "").strip().lower())
+                      for h in block["header"]}
+            if all(c in header for c in cols):
+                matching.append(block)
+        present = sum(len(b["rows"]) for b in matching)
+        seed_ids = [list(x) for x in (pin.get("rows") or []) if x]
+        label = str(pin.get("label") or "").strip()
+        named = f" for the `{label}` table" if label else ""
+        if seed_ids:
+            # Column names + row COUNT alone accepted wholesale fabrication: a
+            # session could delete the code-derived rows and emit the same number
+            # of invented rows with a real disposition. Every seeded row's
+            # identity cells must be PRESENT in the delivered table. MULTISETS:
+            # two seeded rows may share an identity (a repeated number/caption in
+            # one document), and a set collapsed them so deleting one copy was
+            # invisible (F065).
+            want_ids = Counter(tuple(_seed_cell(c) for c in row) for row in seed_ids)
+            have_ids = Counter()
+            for block in matching:
+                for row in block["rows"]:
+                    have_ids[tuple(_seed_cell(row.get(c, "")) for c in cols)] += 1
+            missing = sorted((want_ids - have_ids).elements())
+            if missing:
+                shown = "; ".join(" | ".join(row) for row in missing[:3])
+                hints = _identity_hints(missing, cols, want_ids, have_ids, blocks)
+                problems.append(
+                    f"is missing {len(missing)} of the {sum(want_ids.values())} code-seeded "
+                    f"row identity(ies){named} (columns: {', '.join(cols)}): the seeded rows "
+                    f"were DELETED, EDITED or REPLACED, not disposed -- re-emit every seeded "
+                    f"row with its own verdict in the `disposition` cell and leave the seeded "
+                    f"cells as they were (missing: {shown}"
+                    + (f" (+{len(missing) - 3} more)" if len(missing) > 3 else "")
+                    + ")" + "".join(f". {hint}" for hint in hints[:3]))
+                continue
+        if present >= want:
+            continue
+        if present == 0 and empty_keyed:
+            # The header-only branch above already names this deletion.
+            continue
+        problems.append(
+            f"carries only {present} of the {want} code-seeded row(s){named} "
+            f"(columns: {', '.join(cols)}): every seeded row must be DISPOSED, not "
+            f"deleted -- re-emit it with its verdict in the `disposition` cell")
+    return problems

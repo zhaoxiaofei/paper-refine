@@ -4668,6 +4668,9 @@ EVIDENCE_CACHE_SESSION_FILES = frozenset({
 EVIDENCE_CACHE_ORCHESTRATOR_FILES = frozenset({
     "CODE_SCANS.json", "FORMAT_SCAN.json", "EVIDENCE_PACK.md", "PROVENANCE.json",
     "OFFICIAL_TEMPLATE.json", "OFFICIAL_TEMPLATE.md",
+    # The seed pins the manual pre-flight reads (they are re-derived by the
+    # postcheck, so the cached copy is a preview input only).
+    "SEED_PINS.json",
 })
 EVIDENCE_CACHE_FILES = EVIDENCE_CACHE_SESSION_FILES | EVIDENCE_CACHE_ORCHESTRATOR_FILES
 

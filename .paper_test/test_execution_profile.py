@@ -76,9 +76,14 @@ FAILS = []
 # now names `non-revised/`, `human-review-feedback/` and
 # `llm-review-feedback/`, and the guaranteed source-package areas are stated.
 GOLDEN = {
-    "review": "0294af12d1422ce6",
-    "review_split_a": "e2868937998a0211",
-    "review_scoped": "698035646d360211",
+    # Regenerated 2026-12-11 for the deliberate prompt change that states the
+    # seeded-table identity rule (the seeded cells are INPUTS; one row per
+    # physical line; added rows are expected, merged or dropped ones are not):
+    # the guided-review/cold-start review prompts carry the evidence-pack block,
+    # so their three hashes moved with it.
+    "review": "f7d755580bd1b584",
+    "review_split_a": "75ccabbc93f7a725",
+    "review_scoped": "5131ca3cb90b2295",
     "cold_start_review": "33392ce1a9d87100",
     "audit": "90984749ef07d7e2",
     # Regenerated for the F31 deliberate prompt change: the revise expected set

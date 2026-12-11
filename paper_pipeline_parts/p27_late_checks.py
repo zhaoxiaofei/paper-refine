@@ -62,6 +62,42 @@ def _sandbox_input_digests(sb: Path, run_id: str = "") -> tuple:
     return digests, keys
 
 
+def _sandbox_seed_pins(sb: Path):
+    """(pins, counts) the materializer captured beside the seeded tables.
+
+    `work/SEED_PINS.json` is SANDBOX-writable, so it is validated here: a
+    malformed copy must degrade the PREVIEW (no identity preview; the postcheck
+    still re-derives the pins from `base/` and gates exactly as before), never
+    crash the pre-flight the session is told to trust. Returns (None, None) when
+    nothing usable is there.
+    """
+    doc = read_json(sb / GUIDED_REVIEW_DIR / "work" / SEED_PINS_FILE,
+                    revive=False, lenient=True)
+    if not isinstance(doc, dict):
+        return None, None
+    pins = {}
+    for rel, entries in doc.items():
+        if not isinstance(rel, str) or not isinstance(entries, list):
+            continue
+        clean = [e for e in entries if isinstance(e, dict)]
+        if clean:
+            pins[rel] = clean
+    if not pins:
+        return None, None
+    counts = {}
+    for rel, entries in pins.items():
+        total = 0
+        for entry in entries:
+            try:
+                total += int(entry.get("count") or 0)
+            except (TypeError, ValueError):
+                # An unreadable count leaves the table's seeded count UNKNOWN
+                # (0 skips the header-only branch; the pin itself still gates).
+                continue
+        counts[rel] = total
+    return pins, counts
+
+
 def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                       prompt_text: str | None = None) -> tuple:
     """(ok, errors, warnings) for the paperwork of one sandbox (read-only).
@@ -287,9 +323,18 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                 m20_seed_rows = [r for r in (info.get("rows") or []) if isinstance(r, dict)]
             except Exception:                                      # noqa: BLE001 -- preview only
                 m20_seed_rows = None
+        # The seeded-row IDENTITY gate needs pins derived from `base/` with the
+        # ROOT's config, so this pre-flight used to skip exactly the check that
+        # failed two completed attempts (2026-12-11: rows present and
+        # byte-identical, reported as "deleted"). The materializer captures the
+        # same pins beside the seed; when they are absent (an older sandbox) the
+        # preview is exactly what it was and the postcheck stays authoritative.
+        seeded_pins, seeded_counts = _sandbox_seed_pins(sb)
         report = artifact_quality_report(sb / GUIDED_REVIEW_DIR,
                                          require_files=True,
-                                         m20_seed_rows=m20_seed_rows)
+                                         m20_seed_rows=m20_seed_rows,
+                                         seeded_row_counts=seeded_counts,
+                                         seeded_row_pins=seeded_pins)
         for rel, problems in sorted(report.items()):
             for p in problems:
                 errs.append(f"decision artifact {rel}: {p}")
@@ -776,8 +821,9 @@ def _cmd_selfcheck_impl(args) -> None:
     if ok:
         print(f"  [ok]   the paperwork checks passed: the postcheck's own detectors found "
               f"nothing to reject"
-              + (" (content checks that need the pipeline root still run at postcheck time)"
-                 if not warns else ""))
+              + (" (the seeds that need the run's own state -- M2 references, "
+                 "IDENTIFIERS, GENE_LEDGER -- and the checks that read the root still "
+                 "run at postcheck time)" if not warns else ""))
         raise SystemExit(0)
     print(f"  {len(errs)} problem(s): fix them, re-run this check, and write the completion "
           f"marker LAST (the postcheck reads the same files)")
