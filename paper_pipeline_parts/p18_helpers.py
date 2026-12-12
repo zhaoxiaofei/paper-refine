@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import html as _html
+import zlib
 
 from agent_common import pausetime
 
@@ -914,9 +915,15 @@ def _docx_xml_part(z: zipfile.ZipFile, name: str):
     # `ZipFile.read(name)` (no length) decompresses the WHOLE stream before the
     # CRC check, so a forged small size still expanded without bound (F017).
     # Read through a bounded length and reject the one byte that proves the
-    # real part is over budget.
-    with z.open(info) as fh:
-        data = fh.read(MAX_DOCX_PART_BYTES + 1)
+    # real part is over budget. A corrupt DEFLATE stream raises zlib.error
+    # (and a truncated one EOFError) rather than BadZipFile: both mean the part
+    # is UNREADABLE, so the caller's documented "cannot parse" result applies.
+    try:
+        with z.open(info) as fh:
+            data = fh.read(MAX_DOCX_PART_BYTES + 1)
+    except (zlib.error, EOFError, OSError, RuntimeError, NotImplementedError,
+            zipfile.BadZipFile):
+        return None
     if len(data) > MAX_DOCX_PART_BYTES:
         return None
     text = data.decode("utf-16", "ignore") if data[:2] in (b"\xff\xfe", b"\xfe\xff") \
@@ -4838,7 +4845,7 @@ def _after_evidence_gate_for_format_fix(ctx, rec, sb, inp, pkg_dir, errs, warns)
         after_sources = None
         if vid and rec.get("round"):
             after_sources = corpus_sources(ctx, int(rec["round"]), vid) or None
-        after_sources = stage_after_sources(rec, after_sources)
+        after_sources = stage_after_sources(rec, after_sources, ctx=ctx, pkg_dir=pkg_dir)
         after = code_side_evidence(ctx, pkg_dir, f"{rec['id']}:after",
                                    sources=after_sources)
         before = code_side_evidence(ctx, _before_dir, f"{rec['id']}:before") \
@@ -5383,3 +5390,30 @@ def _doc_key(rel: str) -> str:
     parent = p.parent.as_posix()
     prefix = "" if parent in (".", "") else parent + "/"
     return prefix + stem.lower() + p.suffix.lower()
+
+
+def input_mismatches(ctx: Ctx, rec: dict) -> list:
+    """Byte-identity check of every read-only input recorded for a run sandbox."""
+    if hash_checks_skipped():
+        return []               # not verified (--skip-hash)
+    sb = ctx.sandbox_of(rec)
+    im = rec.get("inputs_manifest") or {}
+    errs = []
+    if not isinstance(im, dict):
+        return ["inputs_manifest is damaged: it must be an object of area manifests"]
+    for area in sorted(im):
+        man = im[area]
+        if not isinstance(man, dict):
+            # The schema accepts any JSON value here, but the integrity check
+            # compares a manifest object. Naming the damage keeps a hand-edited
+            # state.json from aborting the check with an AttributeError.
+            errs.append(f"inputs_manifest[{area!r}] is damaged: it must be a manifest "
+                        f"object, not {type(man).__name__}")
+            continue
+        p = area_dir(sb, area)
+        if not p.is_dir():
+            errs.append(f"{area}/ is missing from the sandbox")
+            continue
+        if not manifests_equal(hash_manifest(p, follow_dir_links=True), man):
+            errs.append(f"{area}/ was modified after the sandbox was built")
+    return errs

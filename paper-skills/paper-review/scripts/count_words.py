@@ -51,6 +51,7 @@ import re
 import stat
 import sys
 import zipfile
+import zlib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -303,9 +304,26 @@ def _docx_visible_nodes(el):
         yield from _docx_visible_nodes(child)
 
 
+def _docx_table_part_deleted(el, prop_tag: str, mark_tag: str) -> bool:
+    """True when a table row/cell carries Word's own deletion mark.
+
+    Word's Final view hides a `w:tr` whose `w:trPr` carries `w:del`, and a
+    `w:tc` whose `w:tcPr` carries `w:cellDel`. Walking every row as live text
+    counted withdrawn prose and disagreed with the formatter's own row rule.
+    """
+    props = el.find(_DOCX_W + prop_tag)
+    return props is not None and props.find(_DOCX_W + mark_tag) is not None
+
+
 def _docx_visible_paragraphs(el):
     """The `w:p` elements Word renders, each exactly once (one Choice branch)."""
     for child in list(el):
+        if child.tag == _DOCX_W + "tr" and _docx_table_part_deleted(
+                child, "trPr", "del"):
+            continue
+        if child.tag == _DOCX_W + "tc" and _docx_table_part_deleted(
+                child, "tcPr", "cellDel"):
+            continue
         if child.tag == _DOCX_MC + "AlternateContent":
             branch = child.find(_DOCX_MC + "Choice")
             if branch is None:
@@ -338,7 +356,7 @@ def docx_paragraph_text(path: Path, include_tables: bool = True):
                 return None
             data = z.read("word/document.xml")
     except (OSError, KeyError, zipfile.BadZipFile, zipfile.LargeZipFile,
-            RuntimeError, NotImplementedError):
+            RuntimeError, NotImplementedError, zlib.error, EOFError):
         return None
     # ElementTree expands internal entities; refuse the DTD before parsing,
     # exactly as the pipeline's shared DOCX part reader does.

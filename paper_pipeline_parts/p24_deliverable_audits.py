@@ -421,12 +421,17 @@ def _coverage_problems(rows, required_files, rel: str) -> list:
     for r in coverage:
         examined = r.get("examined")
         if isinstance(examined, str) and examined.strip().isdigit():
-            examined = int(examined.strip())
+            # Bound the digit count before int(): a 5000-digit string passes
+            # isdigit and raises ValueError beyond CPython's conversion limit,
+            # aborting the postcheck instead of reporting a malformed row.
+            digits = examined.strip()
+            examined = (int(digits) if len(digits) <= 18
+                        else f"<{len(digits)}-digit integer>")
         # `bool` is a subclass of `int`: `examined: true/false` used to pass as
         # 1/0 and certify a malformed coverage row (F094).
         if isinstance(examined, bool) or not isinstance(examined, int) or examined < 1:
             errs.append(f"{rel}: a coverage row's `examined` must be a positive "
-                        f"integer (got {r.get('examined')!r}); a file the audit claims to "
+                        f"integer (got {examined!r}); a file the audit claims to "
                         f"cover was examined at least once")
         if not _defect_basis_ok(r.get("note")):
             errs.append(f"{rel}: a coverage row carries no usable `note` (say what was "

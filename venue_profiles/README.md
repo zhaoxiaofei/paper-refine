@@ -349,8 +349,10 @@ The manual steps above can be driven by an LLM session:
 
 ```bash
 python paper_refine_pipeline.py add-venue <venue-id> --journal "Journal Name" \
-        [--agent codex|claude|manual] [--agent-cmd '<json argv>'] [--timeout S]
+        [--agent codex|claude|dsh|qwen|dots|manual] [--agent-cmd '<json argv>'] [--timeout S]
 ```
+
+`--agent` defaults to `dsh`; `--agent-cmd` overrides the named preset.
 
 The session (a) writes/updates `<venue-id>.json` against the schema in this
 file, with every number citing the venue's own guidelines, (b) adds one row to

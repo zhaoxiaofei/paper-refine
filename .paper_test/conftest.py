@@ -4,9 +4,11 @@ Every ``.paper_test/test_*.py`` is a standalone script: it runs its checks at
 module scope and prints the ``[ok ]``/``[FAIL]`` contract that
 ``run_all.py``/``run_one.sh`` enforces.  Importing one during pytest
 collection therefore EXECUTES the whole suite -- ``pytest --collect-only`` on
-``test_artifact_repair.py`` hung instead of collecting (F34).  Only the two
-suites written as pytest modules expose ``test_*`` functions; every other
-module is ignored here and keeps running through ``run_all.py``.
+``test_artifact_repair.py`` hung instead of collecting (F34).  Many of the
+ignored suites do define ``test_*`` functions, but their module scope still has
+side effects, so importing them is unsafe; they are exercised through
+``run_all.py`` instead.  Only the two suites listed in ``_PYTEST_STYLE`` are
+import-safe pytest modules.
 
 ``collect_ignore`` alone only covers a DIRECTORY walk: pytest still collects a
 file named explicitly on the command line, so the wrapper below also drops the
@@ -25,7 +27,13 @@ _PYTEST_STYLE = {
 _SCRIPT_STYLE = {
     p.name for p in _HERE.glob("test_*.py") if p.name not in _PYTEST_STYLE
 }
-collect_ignore = sorted(_SCRIPT_STYLE)
+# `logs/` is gitignored run output, and `run_one.sh` copies whole test trees
+# under it (including an agent-common/ checkout with its own test_*.py files).
+# pytest recursed into those leftovers and aborted collection with 96 import
+# errors, making the documented directory check red after any run.  Ignore the
+# directory explicitly; the wrapper below cannot see it because it is not a
+# top-level file.
+collect_ignore = sorted(_SCRIPT_STYLE) + ["logs"]
 
 
 class _EmptyScriptFile(pytest.File):

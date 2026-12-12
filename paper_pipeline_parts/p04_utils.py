@@ -5,6 +5,8 @@
 # the single-file source.
 from __future__ import annotations
 
+import zlib
+
 # =====================================================================
 # UTILITIES
 # =====================================================================
@@ -5183,7 +5185,7 @@ def _docx_paragraph_texts(path: Path) -> list:
                 if note is not None:
                     bodies.append(_decode_text_source(note, "replace"))
         xml = "\n".join(bodies)
-    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError):
+    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError, zlib.error, EOFError):
         return []
     out = []
     for _p0, _p1, frag in mod.paragraphs(xml):
@@ -5299,7 +5301,7 @@ def _email_texts_in_file(path: Path) -> tuple:
                     # as UTF-8 and losing every address/identifier in it (F66).
                     parts.append((n, _decode_text_source(data, "replace")))
         except (OSError, zipfile.BadZipFile, KeyError, RuntimeError,
-                NotImplementedError) as e:
+                NotImplementedError, zlib.error, EOFError) as e:
             return [], f"unreadable DOCX ({type(e).__name__}: {e})"
         texts = []
         for _name, xml in parts:
@@ -5621,7 +5623,8 @@ def _docx_hf_signature(path: Path) -> dict:
                     return {"roles": [], "parts": [], "logo": False, "page": False,
                             "unreadable": True}
                 hf[n] = _decode_text_source(raw_hf, "replace")
-    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError):
+    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError,
+            zlib.error, EOFError):
         # A corrupt/encrypted/oversize template is UNREADABLE, never "a
         # template with no headers/footers" (F122).
         return unreadable

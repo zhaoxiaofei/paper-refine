@@ -464,6 +464,83 @@ def _run_is_hidden(run: str) -> bool:
     return False
 
 
+_TABLE_ELEMENT_TAG_RE = re.compile(
+    r"<(?P<close>/?)(?P<name>w:(?:tr|tc))\b"
+    r"(?P<attrs>(?:[^>\"']|\"[^\"]*\"|'[^']*')*)>", re.S)
+_TABLE_BLOCK_START_RE = re.compile(r"<w:(?:tc|tbl|p)(?=[\s/>])")
+
+
+def _balanced_table_element_spans(xml: str, tag: str) -> list:
+    """(start, end) of every BALANCED `w:<tag>` element in `xml`.
+
+    A lazy `.*?` match stops at the first `</w:tr>`/`</w:tc>`, which is a
+    nested table's close tag when a table sits inside a cell: a deleted outer
+    row then leaked its later text (or swallowed a nested row's visible text).
+    Balance nested copies of the same element instead, exactly like the
+    formatter's `_element_spans_by_name`.
+    """
+    spans, stack = [], []
+    for m in _TABLE_ELEMENT_TAG_RE.finditer(xml):
+        if m.group("name") != f"w:{tag}":
+            continue
+        closing = m.group("close")
+        self_closing = (closing == "") and (m.group("attrs") or "").rstrip().endswith("/")
+        if closing:
+            if stack:
+                spans.append((stack.pop(), m.end()))
+        elif self_closing:
+            spans.append((m.start(), m.end()))
+        else:
+            stack.append(m.start())
+    spans.sort()
+    return spans
+
+
+def _own_table_props(block: str, tag: str) -> str:
+    """The row/cell's OWN property fragment, never a nested table's.
+
+    `w:trPr`/`w:tcPr` is the row/cell's first block-level child. A nested
+    table's `w:trPr` appears later, inside a cell, so only the prefix before
+    the first `w:tc` (for a row) or block content (for a cell) is searched.
+    """
+    head = _TABLE_ELEMENT_TAG_RE.match(block)
+    rest = block[head.end():] if head else block
+    return _TABLE_BLOCK_START_RE.split(rest, maxsplit=1)[0]
+
+
+def _drop_deleted_table_parts(xml: str) -> str:
+    """Remove table rows/cells Word's Final view hides.
+
+    A `w:tr` marks its own deletion in `w:trPr/w:del`, and a `w:tc` in
+    `w:tcPr/w:cellDel`; neither is a run-level deletion, so `_DEL_SPAN_RE`
+    never saw them. Keeping them wrote withdrawn table text into the review
+    corpus as current prose. The span walk balances nested tables, so a
+    deleted outer row hides its whole subtree while a visible outer row keeps
+    the text around a deleted nested row.
+    """
+    for tag, prop, mark in (("tr", "trPr", "del"),
+                            ("tc", "tcPr", "cellDel")):
+        if f"<w:{mark}" not in xml:
+            continue
+        prop_re = re.compile(rf"<w:{prop}\b[^>]*>.*?</w:{prop}\s*>", re.S)
+        mark_re = re.compile(rf"<w:{mark}(?=[\s/>])")
+        drop = []
+        for start, end in _balanced_table_element_spans(xml, tag):
+            props = prop_re.search(_own_table_props(xml[start:end], tag))
+            if props and mark_re.search(props.group(0)):
+                drop.append((start, end))
+        drop.sort()
+        outer = []
+        for start, end in drop:
+            if outer and start < outer[-1][1]:
+                # Nested inside an already-dropped element: one splice covers it.
+                continue
+            outer.append((start, end))
+        for start, end in reversed(outer):
+            xml = xml[:start] + xml[end:]
+    return xml
+
+
 def docx_part_to_lines(xml: str):
     """Paragraph lines + notes for one WordprocessingML part."""
     notes, out_lines = [], []
@@ -475,6 +552,10 @@ def docx_part_to_lines(xml: str):
     # current text. Extracting both duplicated passages (F26).
     xml = re.sub(r"<w:moveFrom\b.*?</w:moveFrom\s*>", "", xml, flags=re.S)
     xml = re.sub(r"<w:moveFrom\b[^>]*/>", "", xml)
+    # Deleted table rows/cells are hidden by their own property, not by a run
+    # `w:del`; drop them before the paragraph split so their text never enters
+    # the review/rewrite corpus.
+    xml = _drop_deleted_table_parts(xml)
     # Hidden runs (`w:vanish`) are not visible prose. Dropping them (with a
     # note) keeps a hidden draft value from entering the manuscript corpus as
     # an ordinary claim (F27). Only a property that is ON hides the run.

@@ -44,7 +44,11 @@ def _sandbox_input_digests(sb: Path, run_id: str = "") -> tuple:
     file is a note, never a false pre-flight failure (F05).
     """
     rec = _sandbox_run_record(sb, run_id)
-    if rec is not None:
+    # A registered run whose `inputs_manifest` is null (never materialized, or
+    # damaged) is NOT evidence that it inherited nothing: taking the record
+    # branch returned empty digests and skipped the content-keyed fallback, so
+    # a malformed file inherited from base/ was charged to this session.
+    if rec is not None and isinstance(rec.get("inputs_manifest"), dict):
         return _input_digests(rec), _input_doc_keys(rec)
     digests, keys = set(), set()
     for area in _SELFCHECK_INPUT_AREAS:

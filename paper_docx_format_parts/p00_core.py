@@ -663,7 +663,9 @@ def load_policy(path) -> dict:
         # malformed --policy used to escape as a raw traceback.
         try:
             data = json.loads(_read_regular_text(path))
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, RecursionError) as e:
+            # A valid but deeply nested JSON array raises RecursionError, not
+            # ValueError; it must get the same clean exit-2 diagnostic.
             print(f"error: cannot read --policy {path}: {e}", file=sys.stderr)
             raise SystemExit(2)
         if not isinstance(data, dict):
@@ -2053,7 +2055,8 @@ def zotero_report_for_docx(path) -> dict:
     # NotImplementedError for an unsupported compression method (see
     # `analyse_package`): a password-protected .docx is unreadable like any
     # other, never a crash out of a reader that returns a fallback verdict.
-    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError) as e:
+    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError,
+            zlib.error, EOFError) as e:
         return {"fields": [], "errors": [f"unreadable DOCX package: {type(e).__name__}: {e}"],
                 "error_codes": {"unreadable-docx": 1},
                 "counts": {"item": 0, "bibliography": 0, "zotero_other": 0, "zotero": 0,
@@ -2281,7 +2284,7 @@ def parse_styles(pkg: zipfile.ZipFile) -> dict:
     out = {}
     if "word/styles.xml" not in pkg.namelist():
         return out
-    raw = pkg.read("word/styles.xml")
+    raw = _docx_part_bytes(pkg, "word/styles.xml")
     # The same untrusted-DOCX rule as the pipeline reader: a part carrying an
     # XML DTD/entity declaration is refused before ElementTree expands it.
     text = xml_guard_text(raw)
@@ -2409,7 +2412,8 @@ def _template_uses_even_odd(template: Path) -> bool:
                 if "word/settings.xml" in names else "")
             doc = (ooxml_part_text(_docx_xml_part_guarded(tpkg, "word/document.xml"))
                 if "word/document.xml" in names else "")
-    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError):
+    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError,
+            zlib.error, EOFError):
         return False
     if is_on(settings, "evenAndOddHeaders"):
         return True

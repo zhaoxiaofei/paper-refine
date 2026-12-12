@@ -539,6 +539,10 @@ def _cmd_retry_locked(ctx: Ctx, args) -> None:
     # A pre-rename root is migrated once here too: `retry` re-enters stages that
     # read the evidence areas, so the layout must be settled before them.
     ensure_root_layout_for_command(ctx, "retry")
+    # README promises the writing commands refresh PAPER-REFINE-GUIDELINE.md's
+    # recorded digest and print the change. `run`/`decide` already call this;
+    # `retry` re-enters stages that read the same overrides, so it must too.
+    ensure_guideline_for_command(ctx, "retry")
     given = [name for name, on in (("--run", getattr(args, "run", None) is not None),
                                    ("--runs", getattr(args, "runs", None) is not None),
                                    ("--all-failed", bool(getattr(args, "all_failed", False))))
