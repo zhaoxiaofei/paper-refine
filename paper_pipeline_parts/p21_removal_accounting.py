@@ -549,18 +549,22 @@ def _reason_denies_movement(reason: str) -> bool:
     the deleted text is not the disposition's own negation (review R04).
     """
     verbs = (r"(?:moved?|moving|merged?|merging|folded?|folding|relocated?|relocating|"
-             r"integrated?|integrating|included?|including|placed?|placing|put|putting|"
+             r"integrated?|integrating|includ\w*|placed?|placing|put|putting|"
              r"found|finding|surviv\w*|retain\w*|keep(?:s|t|ing)?|preserv\w*|"
              r"remain\w*|reprint\w*|reproduc\w*|carr(?:y|ies|ied)|"
              r"record(?:s|ed)?|match(?:es|ed)?|name(?:s|d)?|list(?:s|ed)?|"
              r"suppl(?:y|ies|ied)|repeat(?:s|ed)?|sets?\s+out|reads?|stays?|"
              r"restat\w*|report\w*|unchanged|intact|verbatim|"
-             # The identity bases are reasons too: `not a duplicate` /
-             # `not identical` denies the very basis its clause claims.
-             r"duplicat\w*|identic\w*|same)")
-    negations = (r"(?:not|never|no|none|nothing|failed|unable|didn['\u2019]t|did\s+not|"
-                 r"wasn['\u2019]t|isn['\u2019]t|aren['\u2019]t|weren['\u2019]t|"
-                 r"could\s+not|cannot|can['\u2019]t|without)")
+             # The presence/preservation synonyms F33 accepts in the OK
+             # vocabulary; without their negated form `does not appear` closes
+             # a deleted row (review R02).
+             r"appear\w*|show(?:s|n|ed)?|cover(?:s|ed)?|replac\w*|present)")
+    negations = (r"(?:not|never|no|none|nothing|nowhere|failed|unable|didn['\u2019]t|did\s+not|"
+                 r"doesn['\u2019]t|does\s+not|wasn['\u2019]t|isn['\u2019]t|"
+                 r"aren['\u2019]t|weren['\u2019]t|hasn['\u2019]t|haven['\u2019]t|"
+                 r"couldn['\u2019]t|wouldn['\u2019]t|shouldn['\u2019]t|won['\u2019]t|"
+                 r"could\s+not|would\s+not|should\s+not|will\s+not|"
+                 r"cannot|can['\u2019]t|without)")
     # A denial can be POST-POSED after the movement word: "moving to Methods
     # was not possible" / "merging into Results could not be done". The old
     # clause test required the negation to precede the verb, so these fell
@@ -587,16 +591,48 @@ def _reason_denies_movement(reason: str) -> bool:
         r"preserv\w*|reprint\w*|reproduc\w*|carr(?:y|ies|ied)|"
         r"record(?:s|ed)?|match(?:es|ed)?|name(?:s|d)?|list(?:s|ed)?|"
         r"suppl(?:y|ies|ied)|repeat(?:s|ed)?|remains?|reads?|stays?|"
-        r"restat\w*|report\w*|unchanged|intact|verbatim)\b")
+        r"restat\w*|report\w*|unchanged|intact|verbatim|"
+        r"appear\w*|show(?:s|n|ed)?|cover(?:s|ed)?|includ\w*|replac\w*|present|"
+        r"(?:is|are|was|were)\s+(?:still\s+|also\s+|now\s+)?in|"
+        r"(?:now|still|also)\s+in)\b")
     _negation = re.compile(
         r"(?i)(?<![\w-])" + negations + r"(?![\w-])|\bnot\s+(?:only|just)\b")
+    # The negated form of every presence/preservation synonym F33 accepts:
+    # `does not appear`, `were not shown`, `not covered`, `not replaced`,
+    # `appears in no table`. A negation may precede the verb or be post-posed
+    # as `in no <location>`/`nowhere`; without this test the claim vocabulary
+    # accepted the opposite of the required reason (review R02).
+    _presence = (r"(?:appear\w*|show(?:s|n|ed)?|cover(?:s|ed)?|includ\w*|"
+                 r"replac\w*|present)")
+    _negated_presence = re.compile(
+        r"(?i)(?<![\w-])(?:" + negations + r")(?![\w-])\s+"
+        r"(?:\w+\s+){0,4}?" + _presence + r"\b"
+        r"|\b(?:in|on|at)\s+no\s+(?:tables?|figures?|sections?|paragraphs?|"
+        r"lines?|rows?|pages?|lists?|results?|discussions?|methods?|"
+        r"appendi(?:x|ces)|supplementary)\b"
+        r"|\b" + _presence + r"\b[^.;\n]{0,30}?\bnowhere\b")
     if any(_survival.search(c) and not _negation.search(c) for c in clauses):
         return False
+    # The identity bases are reasons too, but they are NOUNS: treating them as
+    # movement predicates made a valid "no values were removed from the
+    # duplicate" read as a negated movement towards "duplicate". Only a
+    # negation attached to the identity basis denies it (`not a duplicate`,
+    # `not the same value`); a separated failure (`failed to duplicate`,
+    # `unable to be identical`) still denies it (review R03).
+    _identity_denial = re.compile(
+        r"(?i)(?<![\w-])(?:" + negations + r")(?![\w-])\s+"
+        r"(?:to\s+(?:be\s+)?)?"
+        r"(?:(?:a|an|the|this|that|these|those)\s+)?"
+        r"(?:duplicat\w*|identic\w*|same)\b")
+    if any(_identity_denial.search(c) for c in clauses):
+        return True
     for clause in clauses:
         # "not only moved but also merged" is additive, not a denial.
         if re.search(r"(?i)\bnot\s+(?:only|just)\b", clause):
             continue
         if postposed.search(clause):
+            return True
+        if _negated_presence.search(clause):
             return True
         neg = re.search(r"(?i)(?<![\w-])" + negations + r"(?![\w-])", clause)
         verb = re.search(r"(?i)\b" + verbs + r"\b", clause)
@@ -648,7 +684,8 @@ def _reason_denies_survival(reason: str) -> bool:
                   r"information)")
     loss_verbs = (r"(?:lost|losing|loses?|dropped|dropping|drops?|deleted|"
                   r"deleting|deletes?|removed|removing|removes?|discarded|"
-                  r"discarding|discards?|missing|absent|gone)")
+                  r"discarding|discards?|erased?|erasing|erases?|omitted?|"
+                  r"omitting|omits?|missing|absent|gone)")
     # Carrier/relocation verbs state that the content moved or survives
     # somewhere. `report`/`reads` are deliberately absent: a reporting phrase
     # describes the loss, it does not assert survival (F10).
@@ -665,7 +702,8 @@ def _reason_denies_survival(reason: str) -> bool:
         r"(?:remain\w*|stay\w*)\b")
     neg = (r"(?i)(?<![\w-])(?:not|never|no|none|nothing|without|"
            r"didn['\u2019]t|doesn['\u2019]t|wasn['\u2019]t|isn['\u2019]t|"
-           r"aren['\u2019]t|weren['\u2019]t|hasn['\u2019]t|haven['\u2019]t)"
+           r"aren['\u2019]t|weren['\u2019]t|hasn['\u2019]t|haven['\u2019]t|"
+           r"couldn['\u2019]t|wouldn['\u2019]t|shouldn['\u2019]t|won['\u2019]t)"
            r"(?![\w-])")
     noun_then_verb = re.compile(
         r"(?i)\b" + fact_nouns + r"\b[^.;\n]{0,40}?\b" + loss_verbs + r"\b")
@@ -918,6 +956,12 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
             r"match(?:es|ed)?|name(?:s|d)?|list(?:s|ed)?|"
             r"suppl(?:y|ies|ied)|repeat(?:s|ed)?|restat\w*|report(?:s|ed)?|"
             r"reads?|sets?\s+out|stays?|"
+            # Ordinary presence/preservation verbs the audit prompt's
+            # `OK — <why no fact is lost>` shape accepts (F33).
+            r"appear\w*|show(?:s|n|ed)?|cover(?:s|ed)?|includ\w*|replac\w*|"
+            r"(?:is|are|was|were)\s+in\b|"
+            r"(?:is|are|was|were|remains?|still|also|now)\s+"
+            r"(?:still\s+|also\s+|now\s+)?present\b|"
             r"same\s+(?:fact|statement|sentence|value|content|definition|"
             r"meaning|term|symbol|wording)|"
             r"no\s+(?:fact|value|information)|nothing\s+(?:new|additional)|"

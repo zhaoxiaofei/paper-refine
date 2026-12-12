@@ -1069,7 +1069,22 @@ def repair_regression_problems(delta: dict) -> list:
             problems.append(f"{label} {b} -> {a}")
 
     _pair("format_rows", "before", "after", "finding-tier format row(s)")
-    _pair("format_rows", "high_before", "high_after", "high-severity format row(s)")
+    _fmt = delta.get("format_rows") or {}
+    _sev_before, _sev_after = _fmt.get("severity_before"), _fmt.get("severity_after")
+    if isinstance(_sev_before, dict) and isinstance(_sev_after, dict):
+        # ANY tier may not grow, even when the total is unchanged.
+        for _tier in sorted(set(_sev_before) | set(_sev_after)):
+            try:
+                _b = int(_sev_before.get(_tier) or 0)
+                _a = int(_sev_after.get(_tier) or 0)
+            except (TypeError, ValueError):
+                continue
+            if _a > _b:
+                problems.append(
+                    f"{_tier}-severity format row(s) {_b} -> {_a}")
+    else:
+        # Older recorded deltas carry only the high counter.
+        _pair("format_rows", "high_before", "high_after", "high-severity format row(s)")
     _pair("over_cap_sections", "before", "after", "over-cap section(s)")
     _pair("placeholders", "before", "after", "hand-off placeholder(s)")
     return problems
@@ -1195,7 +1210,7 @@ def duplicate_role_problems(before_dir: Path, after_dir: Path) -> tuple:
     return regressions, carried
 
 
-def stage_after_sources(rec: dict, after_sources):
+def stage_after_sources(rec: dict, after_sources, ctx=None, pkg_dir=None):
     """The corpus sources the stage's AFTER evidence scan must use.
 
     The bounded repair's postcheck runs on a COPY of the parent revise record, so
@@ -1203,10 +1218,28 @@ def stage_after_sources(rec: dict, after_sources):
     `corpus_sources` would scan the pre-repair package instead of `pkg_dir`, and
     a before/after delta would compare a package with itself (no regression can
     ever be seen). The repaired package IS `pkg_dir` (`revised/`), so its scan
-    uses the plain directory view.
+    uses the plain directory view -- but it must keep the run's `code/` source
+    under the `code/` prefix, because the recorded corpus digest and the judge
+    target include it. Dropping code/ made the AFTER pack describe a smaller
+    corpus than the pin, so a code-only regression was invisible (design F30).
     """
     if _stage_kind(rec) == "revision_repair":
-        return None
+        srcs = []
+        try:
+            sb = ctx.sandbox_of(rec) if ctx is not None else None
+        except (OSError, ValueError, RuntimeError):
+            sb = None
+        if sb is not None:
+            code_dir = Path(sb) / CODE_DIR
+            try:
+                refused = _symlinked_source_root_refused(code_dir, ctx.root)
+            except (OSError, ValueError, RuntimeError):
+                refused = True
+            if code_dir.is_dir() and not refused:
+                srcs.append((code_dir, CODE_DIR + "/", ()))
+        if pkg_dir is not None and Path(pkg_dir).is_dir():
+            srcs.append((Path(pkg_dir), "", CORPUS_EXCLUDE_TOP))
+        return srcs or None
     return after_sources
 
 
@@ -1293,6 +1326,16 @@ def stage_evidence_delta(before: dict, after: dict, fixer_rules=None) -> dict:
         return sum(1 for r in _fmt_rows(ev)
                    if str(r.get("severity") or "").strip().lower() == "high")
 
+    def _fmt_severities(ev):
+        # Per-tier counts, not only total+high: a count-preserving low->medium
+        # upgrade left both old counters unchanged, so the hard repair gate
+        # could not see it (design finding F21).
+        counts = {}
+        for r in _fmt_rows(ev):
+            tier = str(r.get("severity") or "").strip().lower() or "unspecified"
+            counts[tier] = counts.get(tier, 0) + 1
+        return counts
+
     return {
         "over_cap_sections": {"before": _over_cap(before), "after": _over_cap(after)},
         "placeholders": {"before": _placeholders(before), "after": _placeholders(after)},
@@ -1300,7 +1343,9 @@ def stage_evidence_delta(before: dict, after: dict, fixer_rules=None) -> dict:
             "before": len(_fmt_rows(before)),
             "after": len(_fmt_rows(after)),
             "high_before": _fmt_high(before),
-            "high_after": _fmt_high(after)},
+            "high_after": _fmt_high(after),
+            "severity_before": _fmt_severities(before),
+            "severity_after": _fmt_severities(after)},
     }
 
 
@@ -1600,14 +1645,19 @@ def seeded_identity_problems(blocks: list, pins: list,
             # reference scan) is UNKNOWN evidence, never a clean table.
             problems.append(error)
             continue
-        try:
-            want = int(pin.get("count") or 0)
-        except (TypeError, ValueError, OverflowError):
-            want = 0
-        if want <= 0:
-            continue
         label = str(pin.get("label") or "").strip()
         named = f" for the `{label}` table" if label else ""
+        raw_count = pin.get("count")
+        if isinstance(raw_count, bool) or not isinstance(raw_count, int):
+            # A malformed/missing count used to become 0, which the `want <= 0`
+            # branch skipped: the preview reported no problem while the
+            # postcheck re-derived the real count and rejected the table.
+            problems.append(f"{label or 'the seeded table'}: the identity pin's `count` "
+                            f"is malformed, so the identity preview is unavailable")
+            continue
+        want = raw_count
+        if want <= 0:
+            continue
         raw_cols = pin.get("columns") or []
         if not isinstance(raw_cols, list):
             problems.append(f"{label or 'the seeded table'}: the identity pin's `columns` "

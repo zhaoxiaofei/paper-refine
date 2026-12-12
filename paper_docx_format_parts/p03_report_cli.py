@@ -811,13 +811,14 @@ def _docx_entity_problem(data: bytes, name: str) -> str:
     return ""
 
 
-def _docx_xml_part_guarded(pkg: zipfile.ZipFile, name: str) -> bytes:
-    """One XML part inside the per-part budget, without a DTD/entity.
+def _docx_part_bytes(pkg: zipfile.ZipFile, name: str) -> bytes:
+    """One package part, read through a bounded descriptor.
 
-    The shared reader for every call site that used to hand `z.read(name)` to
-    an XML parser: the fixer's own scanner/validator and the template path read
-    the same untrusted package as the pipeline, so they must apply the same cap
-    and entity refusal (the 2026-10-28 audit's F05).
+    `ZipInfo.file_size` is attacker-controlled central-directory metadata: a
+    forged small size passes `_docx_zip_problem`, and `ZipFile.read(name)`
+    still inflates the WHOLE member before its CRC check. Read at most one byte
+    over the budget and refuse the extra byte, exactly like the pipeline
+    reader in `paper_pipeline_parts/p18_helpers.py` (F017/F10).
     """
     try:
         info = pkg.getinfo(name)
@@ -826,7 +827,22 @@ def _docx_xml_part_guarded(pkg: zipfile.ZipFile, name: str) -> bytes:
     if info.file_size > MAX_DOCX_PART_BYTES:
         raise OSError(f"part {name!r} expands to {info.file_size} bytes "
                       f"(limit {MAX_DOCX_PART_BYTES})")
-    data = pkg.read(name)
+    with pkg.open(info) as fh:
+        data = fh.read(MAX_DOCX_PART_BYTES + 1)
+    if len(data) > MAX_DOCX_PART_BYTES:
+        raise OSError(f"part {name!r} expands to more than {MAX_DOCX_PART_BYTES} bytes")
+    return data
+
+
+def _docx_xml_part_guarded(pkg: zipfile.ZipFile, name: str) -> bytes:
+    """One XML part inside the per-part budget, without a DTD/entity.
+
+    The shared reader for every call site that used to hand `z.read(name)` to
+    an XML parser: the fixer's own scanner/validator and the template path read
+    the same untrusted package as the pipeline, so they must apply the same cap
+    and entity refusal (the 2026-10-28 audit's F05).
+    """
+    data = _docx_part_bytes(pkg, name)
     problem = _docx_entity_problem(data, name)
     if problem:
         raise OSError(problem)
@@ -990,7 +1006,7 @@ def analyse_package(path: Path, policy: dict) -> dict:
             problem = _docx_duplicate_member_problem(pkg)
             if problem:
                 raise ValueError(problem)
-            raw = pkg.read("word/document.xml")
+            raw = _docx_part_bytes(pkg, "word/document.xml")
             problem = _docx_entity_problem(raw, "word/document.xml")
             if problem:
                 raise ValueError(problem)
@@ -1012,7 +1028,7 @@ def analyse_package(path: Path, policy: dict) -> dict:
             # numbered part produced the row instead.
             rels_name = "word/_rels/document.xml.rels"
             if rels_name in pkg.namelist():
-                rels_xml = ooxml_part_text(pkg.read(rels_name))
+                rels_xml = ooxml_part_text(_docx_part_bytes(pkg, rels_name))
                 for rel in _rels_entries(rels_xml):
                     if rel["type"] in ("header", "footer"):
                         target = str(rel["target"]).lstrip("/").replace("\\", "/")
@@ -1021,10 +1037,10 @@ def analyse_package(path: Path, policy: dict) -> dict:
             for name in sorted(pkg.namelist()):
                 if re.match(r"word/(?:header|footer)[A-Za-z0-9_\-]*\.xml$", name):
                     aux_parts.append((name, part_rels(pkg, name)))
-                    aux_xml[name] = ooxml_part_text(pkg.read(name))
+                    aux_xml[name] = ooxml_part_text(_docx_part_bytes(pkg, name))
             if "docProps/app.xml" in pkg.namelist():
                 m = re.search(r"<Pages>(\d+)</Pages>",
-                              ooxml_part_text(pkg.read("docProps/app.xml")))
+                              ooxml_part_text(_docx_part_bytes(pkg, "docProps/app.xml")))
                 if m:
                     app_pages = int(m.group(1))
     except (zipfile.BadZipFile, KeyError, ET.ParseError, UnicodeDecodeError, OSError,
@@ -1061,10 +1077,10 @@ def analyse_package(path: Path, policy: dict) -> dict:
             zotero_parts = {}
             for cand in ("word/settings.xml", "docProps/custom.xml"):
                 if cand in pkg.namelist():
-                    zotero_parts[cand] = ooxml_part_text(pkg.read(cand))
+                    zotero_parts[cand] = ooxml_part_text(_docx_part_bytes(pkg, cand))
             for cand in pkg.namelist():
                 if re.match(r"customXml/item\d*\.xml$", cand):
-                    zotero_parts[cand] = ooxml_part_text(pkg.read(cand))
+                    zotero_parts[cand] = ooxml_part_text(_docx_part_bytes(pkg, cand))
             styles_found = zotero_style_ids(zotero_parts)
             if len(set(styles_found.values())) > 1:
                 res["rows"].append({
@@ -1079,7 +1095,7 @@ def analyse_package(path: Path, policy: dict) -> dict:
                     "fix": "manual", "protected": True, "tier": tier_of("FMT-Z5")})
     except (zipfile.BadZipFile, KeyError, OSError, RuntimeError,
             NotImplementedError, UnicodeDecodeError, ValueError,
-            ET.ParseError) as exc:
+            ET.ParseError, zlib.error, EOFError) as exc:
         # The SAME unreadable-package tuple the document-read block above
         # catches: `pkg.read` raises RuntimeError for an ENCRYPTED entry and
         # NotImplementedError for an unsupported compression method, so the
@@ -1127,13 +1143,13 @@ def analyse_package(path: Path, policy: dict) -> dict:
     _aux_rev_parts = [(n, aux_xml.get(n, "")) for n in sorted(referenced)
                       if n in aux_xml]
     with contextlib.suppress(zipfile.BadZipFile, KeyError, OSError,
-                             RuntimeError, NotImplementedError):
+                             RuntimeError, NotImplementedError, zlib.error, EOFError):
         with zipfile.ZipFile(path) as _pkg:
             for _n in ("word/footnotes.xml", "word/endnotes.xml",
                        "word/comments.xml"):
                 if _n in _pkg.namelist():
                     _aux_rev_parts.append(
-                        (_n, ooxml_part_text(_pkg.read(_n))))
+                        (_n, ooxml_part_text(_docx_part_bytes(_pkg, _n))))
     for name, ax in _aux_rev_parts:
         # Same live-content reading as the document counter above.
         ax_scan = _revision_scan_text(ax)
@@ -2435,7 +2451,7 @@ def fix_package(src: Path, out: Path, policy: dict) -> dict:
                 raise ValueError(problem)
             parts = {}
             for info in pkg.infolist():
-                data = pkg.read(info.filename)
+                data = _docx_part_bytes(pkg, info.filename)
                 if info.filename.lower().endswith((".xml", ".rels")):
                     problem = _docx_entity_problem(data, info.filename)
                     if problem:
@@ -5370,7 +5386,11 @@ def xfa_live_packets(path: Path) -> dict:
     if m:
         for name, onum in re.findall(rb"\(([^)]*)\)\s*(\d+)\s+0\s+R", m.group(1)):
             pname = name.decode("latin-1")
-            onum = int(onum)
+            # A digit string from the PDF is untrusted: `int()` on a 5000-digit
+            # object number raises ValueError past CPython's conversion limit.
+            onum = _pdf_small_int(onum)
+            if onum is None:
+                continue
             pbody = objs.get(onum)
             text = _obj_stream_text(pbody) if pbody is not None else None
             if text is None:
@@ -5388,13 +5408,15 @@ def xfa_live_packets(path: Path) -> dict:
         # packet is the part this report needs.
         sm = re.search(rb"/XFA\s+(\d+)\s+0\s+R", body)
         if sm:
-            text = _obj_stream_text(objs.get(int(sm.group(1)), b""))
-            if text and b"xfa:data" in text:
-                answers = [(em.group(1), em.group(2).strip())
-                           for em in XFA_LEAF_RE.finditer(text.decode("utf-8", "replace"))
-                           if em.group(2).strip()]
-                out["packets"]["<single-stream>"] = (int(sm.group(1)), len(answers), text)
-                out["resolved"] = True
+            onum = _pdf_small_int(sm.group(1))
+            if onum is not None:
+                text = _obj_stream_text(objs.get(onum, b""))
+                if text and b"xfa:data" in text:
+                    answers = [(em.group(1), em.group(2).strip())
+                               for em in XFA_LEAF_RE.finditer(text.decode("utf-8", "replace"))
+                               if em.group(2).strip()]
+                    out["packets"]["<single-stream>"] = (onum, len(answers), text)
+                    out["resolved"] = True
     out["live_datasets"] = [k for k, v in out["packets"].items()
                             if v[2] and (b"xfa:datasets" in v[2] or b"<xfa:data" in v[2])]
     return out

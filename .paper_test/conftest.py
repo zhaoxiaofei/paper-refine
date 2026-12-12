@@ -4,9 +4,11 @@ Every ``.paper_test/test_*.py`` is a standalone script: it runs its checks at
 module scope and prints the ``[ok ]``/``[FAIL]`` contract that
 ``run_all.py``/``run_one.sh`` enforces.  Importing one during pytest
 collection therefore EXECUTES the whole suite -- ``pytest --collect-only`` on
-``test_artifact_repair.py`` hung instead of collecting (F34).  Only the two
-suites written as pytest modules expose ``test_*`` functions; every other
-module is ignored here and keeps running through ``run_all.py``.
+``test_artifact_repair.py`` hung instead of collecting (F34).  Many of the
+ignored suites do define ``test_*`` functions, but their module scope still has
+side effects, so importing them is unsafe; they are exercised through
+``run_all.py`` instead.  Only the two suites listed in ``_PYTEST_STYLE`` are
+import-safe pytest modules.
 
 ``collect_ignore`` alone only covers a DIRECTORY walk: pytest still collects a
 file named explicitly on the command line, so the wrapper below also drops the
@@ -30,8 +32,11 @@ _SCRIPT_STYLE = {
 # directory, and a suite's temp root carries a copy of the runtime bundle --
 # including the agent-common submodule's own test_*.py files.  pytest then walks
 # that copy and collects those modules (96 collection errors, rc=2), which is
-# how the 2026-12-12 gate failed F34 in test_fix_bugs_20261130_wave2.  No
-# subdirectory of .paper_test/ is ever a suite, so ignore them all.
+# how the 2026-12-12 gate failed F34 in test_fix_bugs_20261130_wave2 -- and it
+# is why the gitignored `logs/` run output turned the documented directory
+# check red after any run.  No subdirectory of .paper_test/ is ever a suite, so
+# ignore them all rather than naming the current run directories one by one;
+# the wrapper below cannot see them because they are not top-level files.
 _SUBDIRS = {p.name for p in _HERE.iterdir() if p.is_dir()}
 collect_ignore = sorted(_SCRIPT_STYLE | _SUBDIRS)
 

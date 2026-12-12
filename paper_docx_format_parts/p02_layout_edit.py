@@ -540,7 +540,8 @@ def strip_reference_sentences(src: Path, out: Path, finder, fact_test=None) -> d
             problem = _docx_zip_problem(pkg) or _docx_duplicate_member_problem(pkg)
             if problem:
                 raise OSError(problem)
-            parts = {i.filename: pkg.read(i.filename) for i in pkg.infolist()}
+            parts = {i.filename: _docx_part_bytes(pkg, i.filename)
+                     for i in pkg.infolist()}
     except (zipfile.BadZipFile, OSError, KeyError, RuntimeError, NotImplementedError) as e:
         res["error"] = f"unreadable DOCX package: {type(e).__name__}: {e}"
         return res
@@ -847,7 +848,8 @@ def strip_local_path_links(src: Path, out: Path) -> dict:
             problem = _docx_zip_problem(pkg) or _docx_duplicate_member_problem(pkg)
             if problem:
                 raise OSError(problem)
-            parts = {i.filename: pkg.read(i.filename) for i in pkg.infolist()}
+            parts = {i.filename: _docx_part_bytes(pkg, i.filename)
+                     for i in pkg.infolist()}
     except (zipfile.BadZipFile, OSError, KeyError, RuntimeError, NotImplementedError) as e:
         res["error"] = f"unreadable DOCX package: {type(e).__name__}: {e}"
         return res
@@ -3363,7 +3365,7 @@ def media_pixel_sizes(pkg: zipfile.ZipFile) -> dict:
         if "/media/" not in name or not _IMAGE_EXT_RE.search(name):
             continue
         try:
-            size = image_pixel_size(pkg.read(name))
+            size = image_pixel_size(_docx_part_bytes(pkg, name))
         except (KeyError, OSError, zipfile.BadZipFile, zlib.error, EOFError):
             # A corrupt DEFLATE member is an unreadable size, not a crash (F25).
             size = None
@@ -3381,7 +3383,7 @@ def part_rels(pkg: zipfile.ZipFile, part: str) -> dict:
     if relname not in pkg.namelist():
         return {}
     out = {}
-    xml = _mask_noncontent(ooxml_part_text(pkg.read(relname)))
+    xml = _mask_noncontent(ooxml_part_text(_docx_part_bytes(pkg, relname)))
     for m in _REL_ENTRY_RE.finditer(xml):
         el = m.group(0)
         rid, typ, target = attr_of(el, "Id"), attr_of(el, "Type"), attr_of(el, "Target")
@@ -6177,7 +6179,7 @@ def refresh_zotero_package(src, out=None, policy: dict = None) -> dict:
             problem = _docx_zip_problem(pkg) or _docx_duplicate_member_problem(pkg)
             if problem:
                 raise OSError(problem)
-            parts = {n: pkg.read(n) for n in names}
+            parts = {n: _docx_part_bytes(pkg, n) for n in names}
             # Validate the part the refresh EDITS before the regex readers: a
             # malformed main part (an unclosed tag) used to reach them, yield
             # "no live citation fields", and print "no change" with exit 0.

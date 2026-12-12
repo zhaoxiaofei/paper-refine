@@ -4,6 +4,8 @@
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
 from __future__ import annotations
+
+import zlib
 # ---------------------------------------------------------------------
 # PACKAGE HYGIENE (rule family PKG-*).
 #
@@ -1246,12 +1248,12 @@ def embedded_media_digests(root: Path, rel_files) -> dict:
                                     break
                                 h.update(chunk)
                     except (OSError, RuntimeError, zipfile.BadZipFile,
-                            NotImplementedError):
+                            NotImplementedError, zlib.error, EOFError):
                         out.truncated.append(f"{rel}::{name}")
                         continue
                     out.setdefault(h.hexdigest(), []).append(f"{rel}::{name}")
                     total += size
-        except (OSError, zipfile.BadZipFile, RuntimeError):
+        except (OSError, zipfile.BadZipFile, RuntimeError, zlib.error, EOFError):
             continue
     return out
 
@@ -5353,12 +5355,28 @@ def package_display_item_rows(root: Path, areas=None, limit: int = 20) -> list:
         elif p.suffix.lower() in PACKAGE_TEXT_EXTS:
             try:
                 if p.stat().st_size > PACKAGE_TEXT_BYTES_LIMIT:
-                    # Same cap the PKG-2 scan applies: a very large data dump is
-                    # not manuscript prose, and reading it here would make the
-                    # published-package scan pay for a file no citation lives in.
+                    # Same cap the PKG-2 scan applies, but skipping it silently
+                    # made PKG-4 read clean for a submission whose only prose was
+                    # never scanned. Name the coverage gap, as the PDF/DOCX
+                    # unreadable paths do.
+                    rows.append({
+                        "rule": "PKG-4", "severity": "low", "fix": "none", "file": rel,
+                        "line": 0, "gap": True, "advisory": True,
+                        "detail": (f"{rel}: {p.stat().st_size} bytes exceeds the "
+                                   f"{PACKAGE_TEXT_BYTES_LIMIT}-byte text scan limit, so "
+                                   f"the display items it cites were NOT checked against "
+                                   f"the package; open it and check the cited figures by "
+                                   f"hand")})
                     continue
                 lines = p.read_text("utf-8", "replace").splitlines()
-            except OSError:
+            except OSError as e:
+                rows.append({
+                    "rule": "PKG-4", "severity": "low", "fix": "none", "file": rel,
+                    "line": 0, "gap": True, "advisory": True,
+                    "detail": (f"{rel}: the submitted text could not be read "
+                               f"({type(e).__name__}: {e}), so the display items it cites "
+                               f"were NOT checked against the package; open it and check "
+                               f"the cited figures by hand")})
                 continue
         else:
             continue

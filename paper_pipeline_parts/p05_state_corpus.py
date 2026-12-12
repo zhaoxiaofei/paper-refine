@@ -1035,8 +1035,15 @@ class Ctx:
                 # `r.get("round") == int(round_no)`, so that record was invisible
                 # to every round-scoped query and its judge session was never
                 # revalidated (F109). Only the string spelling is coerced; a
-                # non-integral numeric stays non-integral (never silently
-                # truncated into another round).
+                # non-integral numeric is refused below, because silently
+                # truncating it would move the record into another round.
+                if isinstance(rec["round"], float) and rec["round"] != _round_no:
+                    # `int()` validated the value but the record kept `1.5`, so
+                    # `Ctx.runs(round_no=1)` compared 1.5 == 1 and never returned
+                    # it: the record was orphaned from every round-scoped query.
+                    die(f"state.json is damaged: run record {rid!r} has a non-integral "
+                        f"'round' ({rec['round']!r}); fix it to an integer.\n"
+                        f"       {self.state_path}")
                 if isinstance(rec["round"], str):
                     rec["round"] = _round_no
                 if rec.get("status") not in RUN_STATUSES:
@@ -1051,6 +1058,15 @@ class Ctx:
                     die(f"state.json is damaged: run record {rid!r} has a non-object "
                         f"'inputs_manifest' ({type(rec.get('inputs_manifest')).__name__}).\n"
                         f"       {self.state_path}")
+                if isinstance(rec.get("inputs_manifest"), dict):
+                    _bad_area = next(
+                        (str(k) for k, v in rec["inputs_manifest"].items()
+                         if not isinstance(v, dict)), None)
+                    if _bad_area is not None:
+                        die(f"state.json is damaged: run record {rid!r} has a "
+                            f"non-object manifest for input area {_bad_area!r} "
+                            f"(value {rec['inputs_manifest'][_bad_area]!r}).\n"
+                            f"       {self.state_path}")
                 if rec.get("kind") == "judge":
                     _lm = rec.get("label_map")
                     if "label_map" in rec and not (
@@ -1658,23 +1674,6 @@ def pinned_integrity(ctx: Ctx) -> list:
         if cur != want:
             errs.append(f"{name}/ no longer matches its pinned champion "
                         f"(digest {cur[:12]} != {want[:12]})")
-    return errs
-
-
-def input_mismatches(ctx: Ctx, rec: dict) -> list:
-    """Byte-identity check of every read-only input recorded for a run sandbox."""
-    if hash_checks_skipped():
-        return []               # not verified (--skip-hash)
-    sb = ctx.sandbox_of(rec)
-    im = rec.get("inputs_manifest") or {}
-    errs = []
-    for area in sorted(im):
-        p = area_dir(sb, area)
-        if not p.is_dir():
-            errs.append(f"{area}/ is missing from the sandbox")
-            continue
-        if not manifests_equal(hash_manifest(p, follow_dir_links=True), im[area]):
-            errs.append(f"{area}/ was modified after the sandbox was built")
     return errs
 
 

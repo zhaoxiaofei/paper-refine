@@ -1691,7 +1691,8 @@ def build_parser() -> argparse.ArgumentParser:
                           "original-research); the profile itself still carries the whole table")
     pav.add_argument("--agent", choices=list(AGENT_CHOICES),
                      default=DEFAULTS["agent"], help="the agent that writes the profile and "
-                                                     "downloads the exemplars (default: codex)")
+                                                     "downloads the exemplars (default: "
+                                                     f"{DEFAULTS['agent']})")
     pav.add_argument("--agent-cmd", default=None, metavar="JSON",
                      help="a custom agent argv (JSON list); overrides --agent")
     pav.add_argument("--profiles-dir", default=None, metavar="DIR",

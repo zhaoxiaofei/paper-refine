@@ -2381,7 +2381,9 @@ _TEMPLATE_HEADING_KEY_RE = re.compile(r"[^a-z0-9]+")
 # body sentence, not a caption); the earlier template pattern accepted that prose
 # as a caption and fed it to the numbering check (F72).
 _TEMPLATE_CAPTION_RE = re.compile(
-    r"^\s*(Figure|Fig\.?|Table)\s*S?(\d{1,3})[A-Za-z]?\s*(?:\||:|\u2014|\u2013|-|\.)(?=\s|$)",
+    r"^\s*(?:(?:Supplementary|Suppl\.?)\s+)?"
+    r"(Figure|Fig\.?|Table)\s*S?(\d{1,3})[A-Za-z]?\s*"
+    r"(?:\||:|\u2014|\u2013|-|\.)(?=\s|$)",
     re.I)
 
 

@@ -218,7 +218,7 @@ def test_gate_is_wired():
     check("WR1 the repair postcheck calls the regression gate",
           "repair_stage_errors(rec, delta)" in src)
     check("WR1b the after-scan is resolved for the stage, not the parent",
-          "after_sources = stage_after_sources(rec, after_sources)" in src)
+          "after_sources = stage_after_sources(rec, after_sources, ctx=ctx, pkg_dir=pkg_dir)" in src)
     check("WR2 the repair baseline is revised_prerepair/",
           'sb / "revised_prerepair"' in ovf
           and "stage_baseline_dir(rec, sb, input_dir, warns, errs)" in src)
