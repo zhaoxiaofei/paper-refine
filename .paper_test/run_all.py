@@ -14,8 +14,14 @@ paths they use are per-suite), so they can run at once:
     python3 .paper_test/run_all.py --engine python # no GNU parallel on this box
 
 Every suite runs through `run_one.sh`, which gives it a private TMPDIR
-(`$rundir/tmp/<suite>`) and captures its output to `$rundir/<suite>.log` plus its
-status/timing in `$rundir/status/`. The runner prints one line per suite and a
+(`<work>/<suite>`) and captures its output to `$rundir/<suite>.log` plus its
+status/timing in `$rundir/status/`. `<work>` defaults to a tmpfs directory when
+the box has room for one (`--work-dir` overrides it): the suites are I/O-bound --
+each builds a root with `mkdtemp`, copies a runtime bundle into it and writes
+thousands of small files -- and on 2026-12-12 the same three suites took 291 s
+with those roots on the 90%-full ext4 against 68 s on tmpfs, and the full
+359-suite gate 1,943 s against 310 s. The logs/status evidence still goes
+wherever `--logs` says. The runner prints one line per suite and a
 total; a suite that fails is RE-RUN ALONE once (`--no-rerun` disables that), so a
 timing-sensitive suite that only failed because the other suites were competing
 is reported as `flaky` instead of a false alarm -- and a suite that fails alone
@@ -34,6 +40,7 @@ or exited 0 without printing a single check line (NOCHK) even when run alone;
 from __future__ import annotations
 
 import argparse
+import atexit
 import concurrent.futures as futures
 import os
 import re
@@ -88,6 +95,101 @@ FAIL_CHECK_RE = re.compile(r"(?im)^(?:\[fail\]|fail\b)")
 # more sessions than cores is the point -- and a suite that only trips over the
 # contention is re-run alone and reported as `flaky`, never as a false failure.
 DEFAULT_JOBS = 32
+# The per-suite TMPDIR trees go to tmpfs when the box has one with room for a
+# whole run: the suites are I/O-bound (a `mkdtemp` root, a copied runtime
+# bundle, thousands of small files), and on 2026-12-12 the same three suites
+# took 291 s with those roots on the 90%-full ext4 against 68 s on tmpfs at the
+# same -j, the full 359-suite gate 1,943 s against 310 s.  `--logs` keeps
+# deciding where the small, durable evidence goes, so reviewable logs survive a
+# run whose scratch space lived in RAM.
+TMPFS_CANDIDATES = ("/dev/shm", "/run/shm")
+TMPFS_MIN_FREE = 4 << 30        # 4 GiB; a 359-suite -j 20 run peaks well below this
+
+
+def is_inside(path: Path, parent: Path) -> bool:
+    try:
+        path.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def is_tmpfs(path: Path) -> bool:
+    """True when `path` lives on a tmpfs (Linux; same device as a /proc/mounts entry)."""
+    try:
+        dev = os.stat(path).st_dev
+        mounts = Path("/proc/mounts").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    for line in mounts.splitlines():
+        parts = line.split()
+        if len(parts) < 3 or parts[2] != "tmpfs":
+            continue
+        # /proc/mounts octal-escapes space, tab, newline and backslash.
+        point = (parts[1].replace("\\040", " ").replace("\\011", "\t")
+                 .replace("\\012", "\n").replace("\\134", "\\"))
+        try:
+            if os.stat(point).st_dev == dev:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def tmpfs_root() -> Path:
+    """The first writable tmpfs with room for a whole run, or None."""
+    for name in TMPFS_CANDIDATES:
+        cand = Path(name)
+        try:
+            if not cand.is_dir() or not os.access(cand, os.W_OK | os.X_OK):
+                continue
+            if not is_tmpfs(cand):
+                continue        # a size-limited shm mount, or not a tmpfs at all
+            if shutil.disk_usage(cand).free < TMPFS_MIN_FREE:
+                continue
+        except OSError:
+            continue
+        return cand
+    return None
+
+
+def work_dir_for(rundir: Path) -> tuple:
+    """(per-suite TMPDIR base, whether this run created it).
+
+    A run directory already on tmpfs (the gate passes `--logs /dev/shm/...`)
+    keeps its work trees beside it; otherwise a fresh directory on the best
+    tmpfs; otherwise the historical `<rundir>/tmp` of a box without one.
+    """
+    if is_tmpfs(rundir):
+        return rundir / "work", False
+    root = tmpfs_root()
+    if root is not None:
+        try:
+            return Path(tempfile.mkdtemp(prefix="paper-tests-work-", dir=str(root))), True
+        except OSError:
+            pass
+    return rundir / "tmp", False
+
+
+def refuse_inside_harness(raw: str, flag: str) -> Path:
+    """Reject a run/work directory inside `.paper_test/`.
+
+    `run_one.sh` puts every suite's TMPDIR under the work directory, and a
+    suite's temp root carries a copy of the runtime bundle -- including the
+    agent-common submodule's own `test_*.py` files.  A run directory here
+    therefore drops copies of pytest modules under the directory `pytest
+    --collect-only .paper_test` walks, and test_fix_bugs_20261130_wave2 F34
+    fails whenever the run happens under an interpreter that has pytest
+    (2026-12-12: 96 collection errors, rc=2).  Refuse the location instead of
+    documenting it.
+    """
+    p = Path(raw).resolve()
+    if is_inside(p, HERE):
+        usage_error(f"{flag} {p} is inside {HERE}, the directory pytest collects: each "
+                    f"suite's TMPDIR would copy the runtime bundle (and the agent-common "
+                    f"test_*.py files) under it and turn test_fix_bugs_20261130_wave2 "
+                    f"F34 red. Use /tmp or /dev/shm.")
+    return p
 
 
 def suites() -> list:
@@ -128,9 +230,10 @@ def run_dir_under(path: str = None) -> Path:
     return Path(tempfile.mkdtemp(prefix="paper-tests-"))
 
 
-def run_one(suite: str, rundir: Path, python: str) -> None:
+def run_one(suite: str, rundir: Path, python: str, workdir: Path) -> None:
     env = dict(os.environ,
-               PAPER_TEST_RUNDIR=str(rundir), PAPER_TEST_WS=str(WS), PAPER_TEST_PYTHON=python)
+               PAPER_TEST_RUNDIR=str(rundir), PAPER_TEST_WS=str(WS),
+               PAPER_TEST_PYTHON=python, PAPER_TEST_WORKDIR=str(workdir))
     subprocess.run(["/bin/sh", str(RUN_ONE), suite], env=env, check=False)
 
 
@@ -151,10 +254,15 @@ def parallel_available() -> bool:
     return shutil.which("parallel") is not None
 
 
-def engine_parallel(todo: list, jobs: int, rundir: Path, python: str) -> None:
+def engine_parallel(todo: list, jobs: int, rundir: Path, python: str,
+                    workdir: Path = None) -> None:
     """GNU parallel drives `run_one.sh`; `{}` is the suite name."""
+    # `workdir` is optional so a caller that drives the engine directly (F56/F57)
+    # keeps the historical <rundir>/tmp contract.
+    workdir = workdir or (rundir / "tmp")
     env = dict(os.environ,
-               PAPER_TEST_RUNDIR=str(rundir), PAPER_TEST_WS=str(WS), PAPER_TEST_PYTHON=python)
+               PAPER_TEST_RUNDIR=str(rundir), PAPER_TEST_WS=str(WS),
+               PAPER_TEST_PYTHON=python, PAPER_TEST_WORKDIR=str(workdir))
     proc = subprocess.run(["parallel", "--jobs", str(jobs), "--no-notice",
                            "--joblog", str(rundir / "joblog"),
                            f"{shlex.quote(str(RUN_ONE))} {{}}"],
@@ -164,10 +272,12 @@ def engine_parallel(todo: list, jobs: int, rundir: Path, python: str) -> None:
         sys.exit("GNU parallel failed before running any suite (see its output above)")
 
 
-def engine_python(todo: list, jobs: int, rundir: Path, python: str) -> None:
+def engine_python(todo: list, jobs: int, rundir: Path, python: str,
+                  workdir: Path = None) -> None:
     """Fallback for a box without GNU parallel: the same helper, thread-pooled."""
+    workdir = workdir or (rundir / "tmp")
     with futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-        list(ex.map(lambda s: run_one(s, rundir, python), todo))
+        list(ex.map(lambda s: run_one(s, rundir, python, workdir), todo))
 
 
 def tail_failures(suite: str, rundir: Path, limit: int = 6) -> list:
@@ -234,6 +344,9 @@ def main() -> int:
                     help="GNU parallel (default when installed), or the built-in thread pool")
     ap.add_argument("--logs", metavar="DIR",
                     help="keep logs/status/timing here (default: a fresh temp directory)")
+    ap.add_argument("--work-dir", metavar="DIR",
+                    help="per-suite TMPDIR base (default: tmpfs when available, else "
+                         "<logs>/tmp; PAPER_TEST_KEEP_WORK=1 keeps an auto-created one)")
     ap.add_argument("--no-rerun", action="store_true",
                     help="do not re-run a failed suite alone (see the docstring)")
     ap.add_argument("-v", "--verbose", action="store_true",
@@ -271,17 +384,33 @@ def main() -> int:
         usage_error(f"-j/--jobs must be a positive integer (got {args.jobs}); "
                     f"use `-j 1` for the sequential loop")
     jobs = max(1, min(args.jobs, len(todo)))
+    if args.logs:
+        refuse_inside_harness(args.logs, "--logs")
+    work_arg = (refuse_inside_harness(args.work_dir, "--work-dir")
+                if args.work_dir else None)
     rundir = run_dir_under(args.logs)
+    if work_arg is not None:
+        workdir, owned = work_arg, False
+    else:
+        workdir, owned = work_dir_for(rundir)
+    try:
+        workdir.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        usage_error(f"--work-dir {workdir} cannot be written ({e}); choose another directory")
+    if owned and not os.environ.get("PAPER_TEST_KEEP_WORK"):
+        # A run leaves GBs of scratch behind; the logs/status evidence (the part
+        # an operator reviews) is on disk. PAPER_TEST_KEEP_WORK=1 keeps it.
+        atexit.register(shutil.rmtree, workdir, True)
     python = os.environ.get("PAPER_TEST_PYTHON") or sys.executable
 
     print(f"[tests] {len(todo)} suite(s), jobs={jobs}, engine={engine}, "
-          f"logs={rundir}")
+          f"logs={rundir} work={workdir}")
     started = time.time()
     results = {}
     if engine == "parallel":
-        engine_parallel(todo, jobs, rundir, python)
+        engine_parallel(todo, jobs, rundir, python, workdir)
     else:
-        engine_python(todo, jobs, rundir, python)
+        engine_python(todo, jobs, rundir, python, workdir)
     for suite in todo:
         results[suite] = result_of(suite, rundir)
     # A FAIL line is evidence that the suite ran, but it is also evidence that a
@@ -325,7 +454,11 @@ def main() -> int:
         for suite in failed:
             quiet = rundir / "alone"
             quiet.mkdir(exist_ok=True)
-            run_one(suite, quiet, python)
+            # A separate `alone/` base: the quiet re-run must not inherit the
+            # parallel pass's scratch (a NOCHK suite signals "I am the quiet
+            # second run" by its TMPDIR, F03), and it stays on the fast work
+            # root instead of falling back to the run directory's filesystem.
+            run_one(suite, quiet, python, workdir / "alone")
             rc, secs = result_of(suite, quiet)
             if rc == 0 and tail_failures(suite, quiet):
                 # Same guard as the parallel pass: a zero exit with a printed

@@ -4075,7 +4075,10 @@ need `python-docx` and will report it missing.)
 Each suite runs in its own `TMPDIR` and writes `<logs>/<suite>.log`; a suite that
 fails is re-run alone once, so a timing-sensitive suite that merely lost a race
 with the other suites is reported as `flaky` (named, exit 0) while a real failure
-keeps its `[FAIL]` lines and exit 1. The raw one-liner, if you prefer GNU parallel
+keeps its `[FAIL]` lines and exit 1. The `TMPDIR` trees go to tmpfs when the box
+has one (`--work-dir` overrides): the suites are I/O-bound, and on 2026-12-12 the
+359-suite gate took 1,943 s with them on disk against 310 s on tmpfs at `-j 20`.
+The raw one-liner, if you prefer GNU parallel
 directly (`mkdir -p /tmp/paper-logs && export PAPER_TEST_RUNDIR=/tmp/paper-logs`):
 
 ```bash

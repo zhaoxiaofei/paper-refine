@@ -4,8 +4,10 @@
 # built-in Python engine, so both produce identical evidence.
 #
 #   run_one.sh <suite.py>            environment:
-#     PAPER_TEST_RUNDIR   directory for <suite>.log, status/<suite>.rc,
-#                       status/<suite>.time and the per-suite tmp/ sandbox
+#     PAPER_TEST_RUNDIR   directory for <suite>.log, status/<suite>.rc and
+#                       status/<suite>.time
+#     PAPER_TEST_WORKDIR  base for the per-suite TMPDIR tree (defaults to
+#                       $PAPER_TEST_RUNDIR/tmp); run_all.py points it at tmpfs
 #     PAPER_TEST_WS       the tree under test (defaults to this script's parent)
 #     PAPER_TEST_PYTHON   interpreter (defaults to python3)
 #
@@ -18,8 +20,13 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ws=${PAPER_TEST_WS:-$(dirname -- "$here")}
 rundir=${PAPER_TEST_RUNDIR:-$(dirname -- "$here")}
 python=${PAPER_TEST_PYTHON:-python3}
+# The suites are I/O-bound, so run_all.py puts these trees on tmpfs when it can;
+# a standalone run_one.sh keeps the historical <rundir>/tmp.  Only `mkdir` is
+# used here: F140 runs this script with a PATH carrying just the few tools it
+# needs (dirname, date, mkdir, timeout).
+workdir=${PAPER_TEST_WORKDIR:-$rundir/tmp}
 
-mkdir -p "$rundir/tmp/$suite" "$rundir/status"
+mkdir -p "$workdir/$suite" "$rundir/status"
 start=$(date +%s)
 # A per-suite cap: one hung suite used to block the whole gate forever (the
 # 2026-11-30 audit had suites at 1,427 s and one that never finished). The
@@ -39,7 +46,7 @@ esac
 # for an hour with empty logs.  Unbuffered output costs nothing at this volume
 # and makes such a stall diagnosable.
 if command -v timeout >/dev/null 2>&1; then
-    TMPDIR="$rundir/tmp/$suite" TMP="$rundir/tmp/$suite" TEMP="$rundir/tmp/$suite" \
+    TMPDIR="$workdir/$suite" TMP="$workdir/$suite" TEMP="$workdir/$suite" \
     PYTHONDONTWRITEBYTECODE=1 \
         timeout -k 30 "$timeout_s" \
         "$python" -u "$ws/.paper_test/$suite" >"$rundir/$suite.log" 2>&1
@@ -47,7 +54,7 @@ else
     # The cap is a documented contract; a box without `timeout` must say it is
     # not enforcing it instead of silently running unbounded (F140).
     echo "WARNING: 'timeout' is not on PATH; the ${timeout_s}s per-suite cap is NOT enforced" >&2
-    TMPDIR="$rundir/tmp/$suite" TMP="$rundir/tmp/$suite" TEMP="$rundir/tmp/$suite" \
+    TMPDIR="$workdir/$suite" TMP="$workdir/$suite" TEMP="$workdir/$suite" \
     PYTHONDONTWRITEBYTECODE=1 \
         "$python" -u "$ws/.paper_test/$suite" >"$rundir/$suite.log" 2>&1
 fi

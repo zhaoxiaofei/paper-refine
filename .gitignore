@@ -26,7 +26,10 @@ tmp*/
 # Python bytecode from running the .paper_test/ and paper-skills/tests/ harnesses
 __pycache__/
 *.pyc
-# `.paper_test/run_all.py --logs` may keep its per-suite logs inside the tree
+# Leftovers of older runs that kept their logs inside the harness directory;
+# run_all.py now refuses `--logs`/`--work-dir` there (it drops runtime-bundle
+# copies under the directory pytest collects and reddens
+# test_fix_bugs_20261130_wave2 F34), but an old tree may still carry one.
 .paper_test/logs/
 
 # Node dependencies of mcp-docx-converter/: installed from its package-lock.json

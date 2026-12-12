@@ -65,7 +65,20 @@ python3 .paper_test/run_all.py -j 1        # exactly the old sequential loop
 python3 .paper_test/run_all.py --only test_pipeline test_docx_format_1_scan_fix
 python3 .paper_test/run_all.py --engine python   # no GNU parallel on this box
 python3 .paper_test/run_all.py --logs /tmp/paper-logs   # keep logs/status/timing
+python3 .paper_test/run_all.py --work-dir /dev/shm/work # where the TMPDIRs go
 ```
+
+The per-suite `TMPDIR` trees go to tmpfs when the box has one with room for a
+run (`--work-dir` overrides): the suites are I/O-bound, and on 2026-12-12 the
+same three suites took 291 s with those trees on the 90%-full ext4 against 68 s
+on tmpfs at the same `-j`, the full 359-suite gate 1,943 s against 310 s.
+`--logs` still decides where the `<suite>.log`/status evidence goes, so
+reviewable logs survive a run whose scratch space lived in RAM (an
+auto-created work directory is removed at exit; `PAPER_TEST_KEEP_WORK=1` keeps
+it). `--logs` and `--work-dir` refuse a path inside `.paper_test/`: that
+location drops runtime-bundle copies — including the `agent-common`
+submodule's own `test_*.py` files — under the directory pytest collects,
+which is what reddened `test_fix_bugs_20261130_wave2` F34.
 
 `run_all.py` drives every suite through `run_one.sh`, which gives it a private
 `TMPDIR`, captures its output to `<logs>/<suite>.log`, and records its exit
