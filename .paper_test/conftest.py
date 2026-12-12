@@ -25,7 +25,15 @@ _PYTEST_STYLE = {
 _SCRIPT_STYLE = {
     p.name for p in _HERE.glob("test_*.py") if p.name not in _PYTEST_STYLE
 }
-collect_ignore = sorted(_SCRIPT_STYLE)
+# A RUN directory can be left inside this harness directory (`--logs
+# .paper_test/logs`): run_one.sh puts every suite's TMPDIR under the run
+# directory, and a suite's temp root carries a copy of the runtime bundle --
+# including the agent-common submodule's own test_*.py files.  pytest then walks
+# that copy and collects those modules (96 collection errors, rc=2), which is
+# how the 2026-12-12 gate failed F34 in test_fix_bugs_20261130_wave2.  No
+# subdirectory of .paper_test/ is ever a suite, so ignore them all.
+_SUBDIRS = {p.name for p in _HERE.iterdir() if p.is_dir()}
+collect_ignore = sorted(_SCRIPT_STYLE | _SUBDIRS)
 
 
 class _EmptyScriptFile(pytest.File):
