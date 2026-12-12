@@ -703,7 +703,11 @@ def _reason_denies_survival(reason: str) -> bool:
     neg = (r"(?i)(?<![\w-])(?:not|never|no|none|nothing|without|"
            r"didn['\u2019]t|doesn['\u2019]t|wasn['\u2019]t|isn['\u2019]t|"
            r"aren['\u2019]t|weren['\u2019]t|hasn['\u2019]t|haven['\u2019]t|"
-           r"couldn['\u2019]t|wouldn['\u2019]t|shouldn['\u2019]t|won['\u2019]t)"
+           r"couldn['\u2019]t|wouldn['\u2019]t|shouldn['\u2019]t|won['\u2019]t|"
+           # `cannot`/`can't` are negations of the same loss predicate as
+           # `couldn't`/`won't`: without them "the value cannot be lost" read
+           # as "the value was lost" and refused a valid closure.
+           r"cannot|can['\u2019]t|can\s+not)"
            r"(?![\w-])")
     noun_then_verb = re.compile(
         r"(?i)\b" + fact_nouns + r"\b[^.;\n]{0,40}?\b" + loss_verbs + r"\b")
@@ -959,7 +963,10 @@ def _deletion_disposition_ok(value, allow_nothing_removed: bool = True) -> bool:
             # Ordinary presence/preservation verbs the audit prompt's
             # `OK — <why no fact is lost>` shape accepts (F33).
             r"appear\w*|show(?:s|n|ed)?|cover(?:s|ed)?|includ\w*|replac\w*|"
-            r"(?:is|are|was|were)\s+in\b|"
+            # The movement guard above already reads "is still/also/now in"
+            # as a survival claim; the retention vocabulary must accept the
+            # same phrase instead of refusing the valid disposition.
+            r"(?:is|are|was|were)\s+(?:still\s+|also\s+|now\s+)?in\b|"
             r"(?:is|are|was|were|remains?|still|also|now)\s+"
             r"(?:still\s+|also\s+|now\s+)?present\b|"
             r"same\s+(?:fact|statement|sentence|value|content|definition|"

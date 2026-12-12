@@ -7555,6 +7555,19 @@ def evidence_pack_summary(ev: dict) -> str:
             return f"ERROR({str(family['error'])[:60]})"
         return len(family.get(key) or [])
 
+    def _gap_count(family, key="rows"):
+        """Coverage-gap rows in a scan: not findings, but not a clean zero."""
+        if not isinstance(family, dict):
+            return 0
+        return sum(1 for r in (family.get(key) or [])
+                   if isinstance(r, dict)
+                   and (r.get("gap") or r.get("coverage_gap")))
+
+    def _n_findings(family, key="rows"):
+        """Rows minus coverage gaps: a gap has no finding to count."""
+        total = _n(family, key)
+        return total - _gap_count(family, key) if isinstance(total, int) else total
+
     cap = (ev.get("captions") or {})
     lng = (ev.get("lengths") or {})
     fmt = (ev.get("format") or {})
@@ -7571,7 +7584,9 @@ def evidence_pack_summary(ev: dict) -> str:
             + f"; PKG-2 dangling references "
               f"{_n(ev.get('submission_references'))}"
             + f"; PKG-4 missing display items "
-              f"{_n(ev.get('display_items'))}"
+              f"{_n_findings(ev.get('display_items'))}"
+            + (f" ({_gap_count(ev.get('display_items'))} coverage gap(s))"
+               if _gap_count(ev.get("display_items")) else "")
             + f"; PKG-5 producer contradiction(s) "
               f"{_n(ev.get('display_provenance'))}"
             + f"; PKG-6/7/8/9 self-contradiction(s) "

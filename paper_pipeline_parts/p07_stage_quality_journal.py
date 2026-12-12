@@ -902,8 +902,6 @@ def _m30_seed_reference_state(sb: Path) -> tuple:
     return [], False, str(pin)
 
 
-
-
 def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
                      check_selfreport: bool = True,
                      package_dir: str = REVISED_DIR):
@@ -1860,7 +1858,7 @@ DEDUP_DOC_RE = re.compile(
     r"(?::\d+|\b)", re.I)
 # The FROZEN vocabulary also contains J ids, and the review contract's
 # norm() maps `J05` to `J5`; the judge-side mapping must do the same (F069).
-_FROZEN_NUMERIC_CHECK_RE = re.compile(r"^([MJ])0*(\d+)$", re.I)
+_FROZEN_NUMERIC_CHECK_RE = re.compile(r"^([MJ])0*(\d{1,18})$", re.I)
 
 
 def dedup_mode_of(ctx=None) -> str:
@@ -1903,7 +1901,7 @@ def dedup_location_of(evidence) -> tuple:
     """(line or None, word tuple, document or None) parsed from one row."""
     text = " ".join(str(evidence or "").split())
     m = DEDUP_LINE_RE.search(text)
-    line = int(m.group(1)) if m else None
+    line = int(m.group(1)) if m and len(m.group(1)) <= 18 else None
     d = DEDUP_DOC_RE.search(text)
     doc = d.group(1).replace("\\", "/").lower() if d else None
     # Tokenize the EXCERPT, not the whole cell: the location prefix alone
@@ -5190,6 +5188,8 @@ def _base_location_problem(location, base_dir) -> str:
         text = read_text_bounded(target)
         if text is None:
             return f"names an unreadable/oversize file in base/ ({path_part})"
+        if len(m.group(2)) > 18 or (m.group(3) and len(m.group(3)) > 18):
+            return f"names an implausible line locator in base/{path_part}"
         start, end = int(m.group(2)), int(m.group(3) or m.group(2))
         line_count = len(text.splitlines())
         if start < 1 or end < start or end > line_count:
@@ -5469,7 +5469,7 @@ def concerns_finding_list_problems(sb: Path, data: dict) -> tuple:
                             f"Critical|Major|Minor")
             cat = f.get("category")
             if isinstance(cat, str) and cat.strip().isdigit():
-                cat = int(cat.strip())
+                cat = (int(cat.strip()) if len(cat.strip()) <= 18 else cat)
             if isinstance(cat, bool) or not isinstance(cat, int) or cat != 0:
                 errs.append(f"finding {f.get('id')!r}: category {f.get('category')!r} must be "
                             f"0 (the scoped finding schema's category)")

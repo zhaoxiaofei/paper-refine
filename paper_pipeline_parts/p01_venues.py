@@ -5,6 +5,8 @@
 # the single-file source.
 from __future__ import annotations
 
+import zlib
+
 try:
     from agent_common import model_runtime as _model_runtime
 except ImportError:  # a test loader may not put the checkout root on sys.path
@@ -2918,7 +2920,8 @@ def _docx_exemplar_text(path: Path):
     # NotImplementedError for an unsupported compression method: neither is an
     # OSError/BadZipFile/KeyError, so a reader that answers "unreadable" must
     # name them (see `paper_docx_format.analyse_package`).
-    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError):
+    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError,
+            NotImplementedError, zlib.error, EOFError):
         return None
     sections, lines = [], []
     style_names = _docx_style_name_map(path)

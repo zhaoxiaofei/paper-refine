@@ -354,7 +354,14 @@ def docx_paragraph_text(path: Path, include_tables: bool = True):
             info = z.getinfo("word/document.xml")
             if info.file_size > MAX_DOCX_PART_BYTES:
                 return None
-            data = z.read("word/document.xml")
+            # `file_size` is attacker-controlled central-directory metadata:
+            # `z.read()` inflated the WHOLE member before its CRC check, so a
+            # forged small size still allocated the real payload. Read at most
+            # one byte over the budget and refuse the extra byte.
+            with z.open(info) as fh:
+                data = fh.read(MAX_DOCX_PART_BYTES + 1)
+            if len(data) > MAX_DOCX_PART_BYTES:
+                return None
     except (OSError, KeyError, zipfile.BadZipFile, zipfile.LargeZipFile,
             RuntimeError, NotImplementedError, zlib.error, EOFError):
         return None

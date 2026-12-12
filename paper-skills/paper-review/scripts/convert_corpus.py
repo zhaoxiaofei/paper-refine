@@ -63,6 +63,7 @@ import signal
 import subprocess
 import sys
 import zipfile
+import zlib
 import xml.etree.ElementTree as _ET
 from html import unescape as _html_unescape
 from pathlib import Path
@@ -373,7 +374,18 @@ def _docx_part(z, name: str):
         return None
     if info.file_size > MAX_DOCX_PART_BYTES:
         return None
-    data = z.read(name)
+    # `file_size` is attacker-controlled central-directory metadata:
+    # `z.read(name)` inflated the WHOLE member before its CRC check, so a
+    # forged small size still allocated the real payload. Read at most one
+    # byte over the budget and refuse the extra byte.
+    try:
+        with z.open(info) as fh:
+            data = fh.read(MAX_DOCX_PART_BYTES + 1)
+    except (zlib.error, EOFError, OSError, RuntimeError,
+            NotImplementedError, zipfile.BadZipFile):
+        return None
+    if len(data) > MAX_DOCX_PART_BYTES:
+        return None
     text = data.decode("utf-16", "ignore") if data[:2] in (b"\xff\xfe", b"\xfe\xff") \
         else data.decode("utf-8", "ignore")
     if "<!DOCTYPE" in text or "<!ENTITY" in text:
@@ -687,7 +699,13 @@ def _xlsx_part(z, name):
         return None
     if info.file_size > MAX_DOCX_PART_BYTES:
         return None
-    return z.read(name)
+    try:
+        with z.open(info) as fh:
+            data = fh.read(MAX_DOCX_PART_BYTES + 1)
+    except (zlib.error, EOFError, OSError, RuntimeError,
+            NotImplementedError, zipfile.BadZipFile):
+        return None
+    return data if len(data) <= MAX_DOCX_PART_BYTES else None
 
 
 def _xlsx_shared_strings(z):

@@ -120,6 +120,16 @@ import sys as _sys
 from pathlib import Path as _Path
 
 _PARTS_DIRNAME = "paper_docx_format_parts"
+# Every ordered part is required and an unlisted pNN_*.py is refused: the
+# pipeline's loader has the same all-or-nothing preflight. Without it a bundle
+# missing p03 loaded and then died at `main` with `NameError`, and a stray part
+# would execute arbitrary code before any completeness check.
+REQUIRED_PARTS = (
+    "p00_core.py",
+    "p01_text_rules.py",
+    "p02_layout_edit.py",
+    "p03_report_cli.py",
+)
 
 
 def _parts_dir() -> _Path:
@@ -138,6 +148,20 @@ def _load_parts() -> None:
     files = sorted(parts.glob("p[0-9][0-9]_*.py"))
     if not files:
         raise SystemExit(f"{_PARTS_DIRNAME}/ carries no implementation parts")
+    found = {p.name for p in files}
+    missing = [name for name in REQUIRED_PARTS if name not in found]
+    unexpected = sorted(found - set(REQUIRED_PARTS))
+    if missing:
+        raise SystemExit(
+            f"{_Path(__file__).name}: the running tree is missing "
+            f"{', '.join(_PARTS_DIRNAME + '/' + name for name in missing)} beside "
+            f"{_Path(__file__).name}; refusing to start a bundle whose formatter "
+            "cannot run.")
+    if unexpected:
+        raise SystemExit(
+            f"{_Path(__file__).name}: the running tree carries unlisted "
+            f"formatter part(s) in {_PARTS_DIRNAME}/: {', '.join(unexpected)}; "
+            "refusing to execute code the bundle manifest does not name.")
     for part in files:
         code = compile(part.read_text(encoding="utf-8"), str(part), "exec")
         exec(code, globals(), globals())

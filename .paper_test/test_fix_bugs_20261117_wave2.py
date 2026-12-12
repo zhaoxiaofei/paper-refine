@@ -351,9 +351,15 @@ def test_r06_per_version_report() -> None:
     """R06: a per-version panel never reaches a report as the literal None."""
     print("\n== R06: a per-version score set is never reported as None ==")
     check("R06 the label names the per-version map for a selector round",
-          pp.scores_per_version_label({"scores_per_version": None})
+          pp.scores_per_version_label(
+              {"scores_per_version": None,
+               "scores_per_version_by_version": {"w1": 2}})
           == "per-version (see `scores_per_version_by_version`)"
           and pp.scores_per_version_label({"scores_per_version": 4}) == "4")
+    check("R06 an empty score record is not claimed as a per-version panel",
+          pp.scores_per_version_label({}) == "not recorded"
+          and pp.scores_per_version_label({"scores_per_version": None})
+          == "not recorded")
     root = Path(tempfile.mkdtemp())
     (root / "reports").mkdir()
     (root / "runs").mkdir()

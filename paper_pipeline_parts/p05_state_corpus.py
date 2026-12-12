@@ -1025,6 +1025,8 @@ class Ctx:
                     die(f"state.json is damaged: run record {rid!r} has a non-string "
                         f"'upstream_run_id' ({rec.get('upstream_run_id')!r}).\n"
                         f"       {self.state_path}")
+                if isinstance(rec["round"], bool):
+                    die(f"state.json is damaged: run record {rid!r} has a non-numeric 'round' ({rec['round']!r}).\n       {self.state_path}")
                 try:
                     _round_no = int(rec["round"])
                 except (TypeError, ValueError, OverflowError):
@@ -7063,6 +7065,13 @@ def cold_start_obligation_rows(root: Path, limit: int = 200, area_names=None) ->
                      "where": "the 'written pointer' family is INCOMPLETE"})
     try:
         for r in package_display_item_rows(root):
+            if r.get("gap") or r.get("coverage_gap"):
+                rows.append({"family": "cited display item", "resolves": "gap",
+                             "obligation": str(r.get("detail") or
+                                               f"{r.get('file') or 'the package'}: NOT checked"),
+                             "where": (f"{r.get('file') or 'the package'}: the display-item "
+                                       f"scan did not inspect it")})
+                continue
             rows.append({"family": "cited display item",
                          "obligation": f"{r.get('reference')} (cited in {r.get('file')})",
                          "resolves": "no (no matching file)",

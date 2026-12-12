@@ -169,7 +169,13 @@ def _metric_key(label: str, val) -> str:
         compact = (text.replace(",", "").replace("\u00a0", "")
                    .replace("\u202f", "").replace(" ", "").strip())
         if re.fullmatch(r"[+\-]?\d+", compact):
-            return str(int(compact))
+            digits = compact.lstrip("+-")
+            # int() refuses a digit run beyond CPython's conversion limit; a
+            # 5000-digit manuscript count is malformed, so keep the raw text as
+            # the key instead of aborting the M4 sweep.
+            if len(digits) <= 18:
+                return str(int(compact))
+            return compact
     _op = ""
     if label == "p-value":
         # Preserve the comparator so equal numeric thresholds with different

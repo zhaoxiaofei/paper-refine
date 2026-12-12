@@ -1163,6 +1163,21 @@ def _with_table_gaps(rows: list, gaps: list, rule: str, limit: int) -> list:
 # `--runs` range must be able to name that whole supported plan (F024). The
 # bound is kept: `1-999999999` must not expand into a billion-element set.
 ONLY_ROUND_RANGE_CAP = MAX_ROUNDS
+_ONLY_ORDINAL_MAX_DIGITS = 18
+
+
+def _only_ordinal(digits, part: str, flag: str, what: str) -> int:
+    """One `--only`/`--runs` ordinal, bounded before int().
+
+    A 5000-digit round/session argument belongs to a CLI parser: it must be the
+    documented exit-2 usage error, not `ValueError` from int()'s conversion
+    limit.
+    """
+    text = str(digits)
+    if len(text) > _ONLY_ORDINAL_MAX_DIGITS:
+        die(f"{flag}: {part!r} names a {len(text)}-digit {what}; "
+            f"that is not a usable ordinal", code=2)
+    return int(text)
 
 
 def parse_only_rounds(text: str, item: str, flag: str = "--only") -> set:
@@ -1178,7 +1193,8 @@ def parse_only_rounds(text: str, item: str, flag: str = "--only") -> set:
             continue
         m = re.fullmatch(r"(\d+)\s*-\s*(\d+)", chunk)
         if m:
-            lo, hi = int(m.group(1)), int(m.group(2))
+            lo = _only_ordinal(m.group(1), item, flag, "round ordinal")
+            hi = _only_ordinal(m.group(2), item, flag, "round ordinal")
             if lo < 1 or hi < 1:
                 die(f"{flag}: round ordinals are 1-based, got {item!r}", code=2)
             if hi < lo:
@@ -1196,9 +1212,10 @@ def parse_only_rounds(text: str, item: str, flag: str = "--only") -> set:
         if not chunk.isdigit():
             die(f"{flag}: {chunk!r} in {item!r} is not a round ordinal (1, 2, ... "
                 f"or a range like 1-3)", code=2)
-        if int(chunk) < 1:
+        n = _only_ordinal(chunk, item, flag, "round ordinal")
+        if n < 1:
             die(f"{flag}: round ordinals are 1-based, got {item!r}", code=2)
-        rounds.add(int(chunk))
+        rounds.add(n)
     if not rounds:
         die(f"{flag}: {item!r} names no round", code=2)
     return rounds
@@ -1590,12 +1607,17 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
         # of one round run (see OnlySpec.judge_selectors).
         sel = re.fullmatch(r"r?(\d+)\s*[_:/.-]\s*judge\s*[_:/.-]\s*(.+)", token)
         if sel:
-            _add_judge_selector(spec, int(sel.group(1)), sel.group(2), part, flag)
+            _add_judge_selector(
+                spec, _only_ordinal(sel.group(1), part, flag, "round"),
+                sel.group(2), part, flag)
             continue
         # `r1_judge1` / `1_judge2`: judge index k of every version of one round.
         sel = re.fullmatch(r"r?(\d+)\s*[_:/.-]\s*judge\s*(\d+)\s*$", token)
         if sel:
-            _add_judge_selector(spec, int(sel.group(1)), f"j{int(sel.group(2))}", part, flag)
+            _add_judge_selector(
+                spec, _only_ordinal(sel.group(1), part, flag, "round"),
+                f"j{_only_ordinal(sel.group(2), part, flag, 'judge index')}",
+                part, flag)
             continue
         # `r2_r1_w2` / `r2_r1_w2_j1`: a PIN id as the version of one round's
         # judge panel (the inherited base of round 2). `judge_item_parts()`
@@ -1604,8 +1626,9 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
         sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(r\d+[_:/.-](?:w\d+|a\d+|i\d+))"
                            r"((?:[_:/.-]j\d+)?)", token)
         if sel:
-            _add_judge_selector(spec, int(sel.group(1)), sel.group(2) + sel.group(3),
-                                part, flag)
+            _add_judge_selector(
+                spec, _only_ordinal(sel.group(1), part, flag, "round"),
+                sel.group(2) + sel.group(3), part, flag)
             continue
         # `r1_w2` / `r1_guided_review` / `r1_audit`: ONE session of one round (a
         # `_j<k>` tail makes it a judge session); the old spellings still work.
@@ -1623,13 +1646,19 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
                 # The pre-rename run id selects the renamed session.
                 session = "review_audit"
             if re.fullmatch(r"[_:/.-]j\d+", sel.group(3)):
-                _add_judge_selector(spec, int(sel.group(1)), session, part, flag)
+                _add_judge_selector(
+                    spec, _only_ordinal(sel.group(1), part, flag, "round"),
+                    session, part, flag)
             elif re.fullmatch(r"a\d+", session):
                 # `r1_a2` names the round's a2 ARM (the id the round plan and
                 # `agents` use), while `r1_reviser2` keeps the friendly count.
-                _add_session_id(spec, int(sel.group(1)), session, part, flag)
+                _add_session_id(
+                    spec, _only_ordinal(sel.group(1), part, flag, "round"),
+                    session, part, flag)
             else:
-                _add_session_token(spec, int(sel.group(1)), session, part, flag)
+                _add_session_token(
+                    spec, _only_ordinal(sel.group(1), part, flag, "round"),
+                    session, part, flag)
             continue
         # `r1_a2_revise`: the exact RUN ID `agents` prints for a revise arm (the
         # others -- `r1_w1`, `r1_i1`, `r1_guided_review`, `r1_audit` -- are already
@@ -1641,13 +1670,16 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
             # `r1_a2r_repair`, `r1_a2r_verify`): the printed id names ONE step,
             # so it is matched verbatim rather than through the stage class
             # (which would also select every other arm's step).
-            _add_run_id(spec, int(sel.group(1)),
-                        f"r{int(sel.group(1))}_{sel.group(2)}_{sel.group(3)}",
+            _round = _only_ordinal(sel.group(1), part, flag, "round")
+            _add_run_id(spec, _round,
+                        f"r{_round}_{sel.group(2)}_{sel.group(3)}",
                         part, flag)
             continue
         sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(a\d+)[_:/.-]revise", token)
         if sel:
-            _add_session_id(spec, int(sel.group(1)), sel.group(2), part, flag)
+            _add_session_id(
+                spec, _only_ordinal(sel.group(1), part, flag, "round"),
+                sel.group(2), part, flag)
             continue
         m = re.fullmatch(r"([0-9][0-9,\-\s]*)\s*[:/.]\s*(.+?)\s*", token)
         if m and re.match(r"^\s*\d", m.group(1)):
@@ -1866,13 +1898,15 @@ def _judge_selector_token(raw: str, part: str, flag: str = "--only") -> str:
     tok = str(raw).strip().strip("_:/.-").lower().replace(" ", "")
     m = re.fullmatch(r"(judge|j)[_:/.-]?(\d+)", tok)
     if m:
-        return f"j{int(m.group(2))}"
+        return f"j{_only_ordinal(m.group(2), part, flag, 'judge index')}"
     if re.fullmatch(r"\d+", tok):        # `r1_judge_1` / `2:judge_2` -> `j<k>`
-        return f"j{int(tok)}"
+        return f"j{_only_ordinal(tok, part, flag, 'judge index')}"
     m = re.fullmatch(r"(rewriter|writer|w|reviser|revise|a|integrator|integrate|i)"
                      r"(\d+)(?:[_:/.-]j(\d+))?", tok)
     if m:
-        cls, idx, j = m.group(1), int(m.group(2)), m.group(3)
+        cls, idx, j = (m.group(1),
+                       _only_ordinal(m.group(2), part, flag, "session index"),
+                       m.group(3))
         if cls in ("rewriter", "writer", "w"):
             vid = f"w{idx}"
         elif cls in ("reviser", "revise"):
@@ -1905,7 +1939,7 @@ def _session_token(raw: str, part: str, flag: str = "--only") -> str:
             f"`rewriter1`, `integrator2`, `w2`, `r1_w2` or `r1_judge_w2_j1`)", code=2)
     m = re.fullmatch(r"(rewriter|writer|w)(\d+)", tok)
     if m:
-        n = int(m.group(2))
+        n = _only_ordinal(m.group(2), part, flag, "session index")
         if n < 1:
             die(f"{flag}: {part!r} names {tok}: session indices are 1-based "
                 f"(`rewriter1`/`w1` is the first rewrite arm)", code=2)
@@ -1917,14 +1951,14 @@ def _session_token(raw: str, part: str, flag: str = "--only") -> str:
         # round base COPY that _add_session_id() refuses; returning it here made
         # `--only reviser0` select a session no round-plan entry carries (a
         # silent no-op) instead of dying like every other a1 spelling (F96).
-        n = int(m.group(2))
+        n = _only_ordinal(m.group(2), part, flag, "session index")
         if n < 1:
             die(f"{flag}: {part!r} names {tok}: revise sessions are 1-based "
                 f"(`reviser1` is the first reviser, which edits a1 into a2)", code=2)
         return f"a{n + 1}"
     m = re.fullmatch(r"(integrator|integrate|i)(\d+)", tok)
     if m:
-        n = int(m.group(2))
+        n = _only_ordinal(m.group(2), part, flag, "session index")
         if n < 1:
             die(f"{flag}: {part!r} names {tok}: session indices are 1-based "
                 f"(`integrator1`/`i1` is the first integrate arm)", code=2)

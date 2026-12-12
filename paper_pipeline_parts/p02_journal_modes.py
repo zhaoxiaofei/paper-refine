@@ -5253,6 +5253,22 @@ def _drop_manual_todo_rows(text: str, ids: set) -> str:
     return ("\n".join(out).rstrip("\n") + "\n") if out else ""
 
 
+def _manual_todo_ids(*texts) -> list:
+    """Numeric T-ids in the given manual-todo texts, bounded before int().
+
+    A 5000-digit T-id in an agent-written file passes the regex and raised
+    ValueError while looking for the next free id; an unparseable id is a
+    malformed row, not a reason to abort the hand-off writer.
+    """
+    ids = []
+    for text in texts:
+        for m in re.finditer(r"\bT-(\d+)\b", text or ""):
+            digits = m.group(1)
+            if len(digits) <= 18:
+                ids.append(int(digits))
+    return ids
+
+
 def ensure_handoff_readme(ctx: Ctx, pkg_dir: Path, warns: list = None,
                           rec: dict = None) -> dict:
     """Materialize the author hand-off README from a stage's MANUAL_STEPS.md.
@@ -5324,8 +5340,7 @@ def ensure_handoff_readme(ctx: Ctx, pkg_dir: Path, warns: list = None,
     # (F20). The id space is SHARED with MANUAL_STEPS.md (the gate reads both
     # files as ONE inventory), so `text` -- the source of these items -- counts
     # toward the collision check as well.
-    used = [int(m.group(1)) for m in
-            re.finditer(r"\bT-(\d+)\b", "\n".join(t for t in (existing, text) if t))]
+    used = _manual_todo_ids(existing, text)
     next_n = max(used, default=0) + 1
     classified = []
     for offset, it in enumerate(new):
@@ -6391,8 +6406,7 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
     # T-id that does not collide with the author's own rows), not a bullet list
     # (F61). The description keeps the ledger/marker text, so no item is
     # invented and none is lost.
-    used = [int(m.group(1)) for m in re.finditer(
-        r"\bT-(\d+)\b", existing + ("\n" + stage_text if stage_text else ""))]
+    used = _manual_todo_ids(existing, stage_text)
     next_n = max(used, default=0) + 1
     managed_rows = list(upgrade_rows) + [{
         MANUAL_TODO_COLUMNS[0]: f"T-{next_n + i:03d}",

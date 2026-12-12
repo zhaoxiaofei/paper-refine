@@ -5243,6 +5243,10 @@ def _pkg4_cited_labels(expr: str, plural: bool = True) -> list:
         m = re.fullmatch(
             r"(?i)(S?)(\d+)[a-z]?(?:\s*[\u2013\u2014-]\s*|\s+to\s+)(S?)(\d+)[a-z]?", token)
         if m and m.group(1).lower() == m.group(3).lower():
+            # A 5000-digit endpoint passes the regex and raised ValueError in
+            # int(); it is a malformed label, not a figure range.
+            if len(m.group(2)) > 18 or len(m.group(4)) > 18:
+                continue
             lo, hi = int(m.group(2)), int(m.group(4))
             if lo <= hi and hi - lo <= 50:
                 out.extend(f"{(m.group(1) or '').lower()}{n}" for n in range(lo, hi + 1))
@@ -6558,9 +6562,15 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
         info["manual_steps"] = steps.relative_to(ctx.root).as_posix()
         info["manual_steps_text"] = text
         m = MANUAL_STEPS_COUNT_RE.search(text)
-        if m:
+        if m and len(m.group(1)) <= 18:
             info["manual_steps_items"] = int(m.group(1))
         else:
+            if m:
+                # A 5000-digit hand-off count passes the regex and raised
+                # ValueError out of the open-review report; treat the header
+                # as malformed and fall back to the classified table.
+                info["manual_steps_malformed"] = (
+                    f"the hand-off count has {len(m.group(1))} digits")
             # The classified table IS the inventory: its data rows are the
             # items. Prose bullets (a "Detail notes" section) are notes, not
             # extra items -- counting them made a 56-row checklist report 59.
@@ -7932,12 +7942,19 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         r = rounds_data[-1].get("round", 0)
         agg = rounds_data[-1].get("agg") or {}
     _scores_label = scores_per_version_label(agg)
-    if agg.get("scores_per_version") is None:
+    if agg.get("scores_per_version") is None \
+            and agg.get("scores_per_version_by_version"):
         _score_set_text = ("a PER-VERSION panel (`scores_per_version_by_version`); "
                            "no single count applies")
         _complete_text = ("A version is only ELIGIBLE to win when its own per-version panel "
                           "is complete (every score `scores_per_version_by_version` names for "
                           "it was collected)")
+    elif agg.get("scores_per_version") is None:
+        # An empty/unmeasured aggregate has no panel at all: naming the
+        # per-version map described scores a round never collected (F34).
+        _score_set_text = _scores_label
+        _complete_text = ("A version is only ELIGIBLE to win when its own panel is "
+                          "complete (no round scores were recorded)")
     else:
         _score_set_text = (f"{_scores_label} at judges={round_judges(ctx, r)}, "
                            f"|field|={agg.get('field_size')}")

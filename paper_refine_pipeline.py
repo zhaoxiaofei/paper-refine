@@ -906,20 +906,43 @@ def _load_parts() -> None:
             "to start a bundle whose stages cannot run. Run the command from the "
             "maintained checkout (the tree that carries the loaders, their parts and "
             "the companion modules).")
-    preflighted = False
+    prelude = parts / "p00_prelude.py"
+    if not prelude.is_file():
+        raise SystemExit(
+            f"{_Path(__file__).name}: the running tree is missing "
+            f"{_PARTS_DIRNAME}/p00_prelude.py beside {_Path(__file__).name}; refusing "
+            "to start a bundle whose stages cannot run. Run the command from the "
+            "maintained checkout (the tree that carries the loaders, their parts and "
+            "the companion modules).")
+    # Execute the required, trusted prelude FIRST: it defines
+    # PIPELINE_REQUIRED_PARTS, which the exact-bundle preflight needs. No other
+    # part (not even a stray p00_*.py that sorts before the prelude) runs
+    # before that preflight: a complete bundle is an EXACT bundle.
+    code = compile(prelude.read_text(encoding="utf-8"), str(prelude), "exec")
+    exec(code, globals(), globals())
+    missing = _missing_bundle_assets(parts.parent)
+    if missing:
+        raise SystemExit(
+            f"{_Path(__file__).name}: the running tree is missing "
+            f"{', '.join(missing)} beside {_Path(__file__).name}; refusing "
+            "to start a bundle whose stages cannot run. Run the command from "
+            "the maintained checkout (the tree that carries the loaders, "
+            "their parts and the companion modules).")
+    expected_parts = {
+        _Path(name).name for name in PIPELINE_REQUIRED_PARTS
+        if str(name).startswith(_PARTS_DIRNAME + "/")}
+    unexpected = [p.name for p in files if p.name not in expected_parts]
+    if unexpected:
+        raise SystemExit(
+            f"{_Path(__file__).name}: the running tree carries unlisted "
+            f"implementation part(s) in {_PARTS_DIRNAME}/: "
+            f"{', '.join(unexpected)}; refusing to execute code the "
+            "bundle manifest does not name.")
     for part in files:
+        if part.name == prelude.name:
+            continue
         code = compile(part.read_text(encoding="utf-8"), str(part), "exec")
         exec(code, globals(), globals())
-        if not preflighted and part.name.startswith("p00_"):
-            missing = _missing_bundle_assets(parts.parent)
-            if missing:
-                raise SystemExit(
-                    f"{_Path(__file__).name}: the running tree is missing "
-                    f"{', '.join(missing)} beside {_Path(__file__).name}; refusing "
-                    "to start a bundle whose stages cannot run. Run the command from "
-                    "the maintained checkout (the tree that carries the loaders, "
-                    "their parts and the companion modules).")
-            preflighted = True
 
 
 _load_parts()

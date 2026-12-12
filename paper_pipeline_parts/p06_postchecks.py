@@ -1410,7 +1410,11 @@ def _category2_count(findings) -> int:
             continue
         cat = f.get("category")
         if isinstance(cat, str) and cat.strip().isdigit():
-            cat = int(cat.strip())
+            digits = cat.strip()
+            # Bound the digit count before int(): a 5000-digit category passes
+            # isdigit and raises ValueError, aborting the postcheck.
+            if len(digits) <= 18:
+                cat = int(digits)
         if cat == 2:
             total += 1
     return total
@@ -2173,7 +2177,7 @@ def required_review_check_ids() -> list:
     return wanted
 
 
-_CHECK_ID_RE = re.compile(r"([MJ])0*(\d+)", re.I)
+_CHECK_ID_RE = re.compile(r"([MJ])0*(\d{1,18})", re.I)
 
 
 def _split_check_owned(mode: str, part_b: bool, cid: str) -> bool:
@@ -2191,6 +2195,10 @@ def _split_check_owned(mode: str, part_b: bool, cid: str) -> bool:
         m = re.match(r"^([MJ])(\d+)$", cid)
         if not m:
             return True                 # JF and unknown labels: not divided
+        if len(m.group(2)) > 18:
+            # An absurdly long digit run is not a check id; report it as a
+            # malformed/unknown label instead of aborting on int().
+            return True
         letter, n = m.group(1), int(m.group(2))
         if letter == "J":
             return n in (4, 5) if part_b else n in (1, 2, 3)
@@ -4034,6 +4042,11 @@ def parse_sweep_proposals(text: str) -> tuple:
         sid, name = m.group(1), m.group(2).strip()
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
         block = text[m.start():end].rstrip() + "\n"
+        if len(sid[1:]) > 18:
+            # int() refuses a digit run beyond CPython's conversion limit; a
+            # 5000-digit M id is malformed, not a reason to crash the parser.
+            problems.append(f"{sid}: malformed sweep id (more than 18 digits)")
+            continue
         if int(sid[1:]) < DISCOVERY_PROPOSAL_MIN:
             problems.append(f"{sid}: below the numbering floor M{DISCOVERY_PROPOSAL_MIN} "
                             f"(M18-M20 are reserved and M21-M36 already adopted)")
@@ -4054,12 +4067,21 @@ def adopt_sweep_problems(proposals: list, sweeps_text: str) -> list:
     problems = []
     existing = []
     for m in re.finditer(r"(?m)^#{2,3}\s*(M\d+)\b", sweeps_text):
-        n = int(m.group(1)[1:])
+        digits = m.group(1)[1:]
+        if len(digits) > 18:
+            problems.append(f"{m.group(1)}: malformed sweep id in the target "
+                            f"sweeps.md (more than 18 digits)")
+            continue
+        n = int(digits)
         if n not in existing:
             existing.append(n)
     top = max(existing) if existing else 0
     for sid, _name, _block in proposals:
-        n = int(sid[1:])
+        digits = str(sid)[1:]
+        if not digits.isdigit() or len(digits) > 18:
+            problems.append(f"{sid}: malformed proposal id")
+            continue
+        n = int(digits)
         if n in existing:
             problems.append(f"{sid} already exists in the target sweeps.md")
         elif n <= top:

@@ -219,8 +219,14 @@ def scores_per_version_label(agg: dict) -> str:
     (R06).
     """
     count = (agg or {}).get("scores_per_version")
-    return ("per-version (see `scores_per_version_by_version`)"
-            if count is None else str(count))
+    if count is not None:
+        return str(count)
+    # A scalar `None` only names a per-version panel when that panel actually
+    # exists: an empty/unmeasured aggregate has neither, and claiming the map
+    # made status/decision describe scores a round never collected.
+    if (agg or {}).get("scores_per_version_by_version"):
+        return "per-version (see `scores_per_version_by_version`)"
+    return "not recorded"
 
 
 
@@ -1087,6 +1093,25 @@ def repair_regression_problems(delta: dict) -> list:
         _pair("format_rows", "high_before", "high_after", "high-severity format row(s)")
     _pair("over_cap_sections", "before", "after", "over-cap section(s)")
     _pair("placeholders", "before", "after", "hand-off placeholder(s)")
+    # Counts alone cannot see a same-severity SWAP: removing FMT-A and adding
+    # a different FMT-B leaves every tier total unchanged. Compare the row
+    # identities too and report any identity the repair introduced.
+    _ids_before = _fmt.get("row_ids_before")
+    _ids_after = _fmt.get("row_ids_after")
+    if isinstance(_ids_before, list) and isinstance(_ids_after, list):
+        def _identity(raw):
+            if isinstance(raw, (list, tuple)):
+                return tuple(str(x) for x in raw)
+            return (str(raw), "", "", "")
+        before_ids = {_identity(x) for x in _ids_before}
+        for raw in _ids_after:
+            ident = _identity(raw)
+            if ident in before_ids:
+                continue
+            rule, document, location, severity = (list(ident) + ["", "", "", ""])[:4]
+            problems.append(
+                f"new {severity or 'unspecified'}-severity format row "
+                f"{rule or '?'} at {document or '?'}:{location or '?'}")
     return problems
 
 
@@ -1336,6 +1361,14 @@ def stage_evidence_delta(before: dict, after: dict, fixer_rules=None) -> dict:
             counts[tier] = counts.get(tier, 0) + 1
         return counts
 
+    def _fmt_row_ids(ev):
+        # Rule + document + location + severity: the per-tier counts cannot
+        # distinguish a removed low row from a newly introduced low row.
+        return sorted({(str(r.get("rule") or ""), str(r.get("document") or ""),
+                        str(r.get("location") or ""),
+                        str(r.get("severity") or "").strip().lower())
+                       for r in _fmt_rows(ev)})
+
     return {
         "over_cap_sections": {"before": _over_cap(before), "after": _over_cap(after)},
         "placeholders": {"before": _placeholders(before), "after": _placeholders(after)},
@@ -1345,7 +1378,9 @@ def stage_evidence_delta(before: dict, after: dict, fixer_rules=None) -> dict:
             "high_before": _fmt_high(before),
             "high_after": _fmt_high(after),
             "severity_before": _fmt_severities(before),
-            "severity_after": _fmt_severities(after)},
+            "severity_after": _fmt_severities(after),
+            "row_ids_before": _fmt_row_ids(before),
+            "row_ids_after": _fmt_row_ids(after)},
     }
 
 

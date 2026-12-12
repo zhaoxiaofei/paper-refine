@@ -542,7 +542,8 @@ def strip_reference_sentences(src: Path, out: Path, finder, fact_test=None) -> d
                 raise OSError(problem)
             parts = {i.filename: _docx_part_bytes(pkg, i.filename)
                      for i in pkg.infolist()}
-    except (zipfile.BadZipFile, OSError, KeyError, RuntimeError, NotImplementedError) as e:
+    except (zipfile.BadZipFile, OSError, KeyError, RuntimeError,
+            NotImplementedError, zlib.error, EOFError) as e:
         res["error"] = f"unreadable DOCX package: {type(e).__name__}: {e}"
         return res
     if "word/document.xml" not in parts:
@@ -799,7 +800,8 @@ def local_path_link_rows(path: Path) -> list:
                     continue
                 try:
                     text = ooxml_part_text(_docx_xml_part_guarded(pkg, name))
-                except (KeyError, OSError, RuntimeError, NotImplementedError):
+                except (KeyError, OSError, RuntimeError, NotImplementedError,
+                        zlib.error, EOFError):
                     continue
                 for m in _REL_ENTRY_RE.finditer(text):
                     entry = m.group(0)
@@ -808,7 +810,8 @@ def local_path_link_rows(path: Path) -> list:
                         continue
                     rows.append((name, attr_of(entry, "Id") or "",
                                  attr_of(entry, "Type") or "", target.strip()))
-    except (zipfile.BadZipFile, OSError, KeyError, RuntimeError, NotImplementedError):
+    except (zipfile.BadZipFile, OSError, KeyError, RuntimeError,
+            NotImplementedError, zlib.error, EOFError):
         return []
     return rows
 
@@ -850,7 +853,8 @@ def strip_local_path_links(src: Path, out: Path) -> dict:
                 raise OSError(problem)
             parts = {i.filename: _docx_part_bytes(pkg, i.filename)
                      for i in pkg.infolist()}
-    except (zipfile.BadZipFile, OSError, KeyError, RuntimeError, NotImplementedError) as e:
+    except (zipfile.BadZipFile, OSError, KeyError, RuntimeError,
+            NotImplementedError, zlib.error, EOFError) as e:
         res["error"] = f"unreadable DOCX package: {type(e).__name__}: {e}"
         return res
     settings = "word/_rels/settings.xml.rels"
@@ -6191,7 +6195,7 @@ def refresh_zotero_package(src, out=None, policy: dict = None) -> dict:
                 raise OSError(problem)
             ET.fromstring(parts["word/document.xml"])
     except (OSError, zipfile.BadZipFile, ET.ParseError, RuntimeError,
-            NotImplementedError, UnicodeDecodeError) as e:
+            NotImplementedError, UnicodeDecodeError, zlib.error, EOFError) as e:
         # An unsupported compression method or a malformed part is an unreadable
         # package like any other, never a traceback out of a documented command.
         return dict(rep, ok=False, skip=f"unreadable DOCX ({type(e).__name__}: {e})")

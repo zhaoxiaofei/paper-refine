@@ -3232,12 +3232,13 @@ def _template_front_parts(tpkg: zipfile.ZipFile, parts: dict, tnames: set) -> di
     prose. Every substitution is reported in `footer_replaced`.
     """
     try:
-        tdoc = ooxml_part_text(tpkg.read("word/document.xml"))
-        trels = (ooxml_part_text(tpkg.read("word/_rels/document.xml.rels"))
+        tdoc = ooxml_part_text(_docx_part_bytes(tpkg, "word/document.xml"))
+        trels = (ooxml_part_text(_docx_part_bytes(tpkg, "word/_rels/document.xml.rels"))
                  if "word/_rels/document.xml.rels" in tnames else "")
-        tset = (ooxml_part_text(tpkg.read("word/settings.xml"))
+        tset = (ooxml_part_text(_docx_part_bytes(tpkg, "word/settings.xml"))
                 if "word/settings.xml" in tnames else "")
-    except (KeyError, OSError, RuntimeError, NotImplementedError):
+    except (KeyError, OSError, RuntimeError, NotImplementedError,
+            zlib.error, EOFError):
         return {}
     rel_map = {e["id"]: (e["type"], e["target"]) for e in _rels_entries(trels)}
     refs = {"header": {}, "footer": {}}
@@ -3280,11 +3281,11 @@ def _template_front_parts(tpkg: zipfile.ZipFile, parts: dict, tnames: set) -> di
         full = f"word/{src_name}"
         if full not in tnames:
             return False
-        parts[f"word/{dest_name}"] = tpkg.read(full)
+        parts[f"word/{dest_name}"] = _docx_part_bytes(tpkg, full)
         copied.append(dest_name)
         rels_name = f"word/_rels/{src_name}.rels"
         if rels_name in tnames:
-            rxml, rxml_encode = _ooxml_part_codec(tpkg.read(rels_name))
+            rxml, rxml_encode = _ooxml_part_codec(_docx_part_bytes(tpkg, rels_name))
             for rm in _rels_entries(rxml):
                 if rm["type"] != "image":
                     continue
@@ -3306,7 +3307,7 @@ def _template_front_parts(tpkg: zipfile.ZipFile, parts: dict, tnames: set) -> di
                 dest_media = posixpath.join(posixpath.dirname(src_media),
                                             f"venue_{posixpath.basename(media)}")
                 if dest_media not in parts and src_media in tnames:
-                    parts[dest_media] = tpkg.read(src_media)
+                    parts[dest_media] = _docx_part_bytes(tpkg, src_media)
                 rel_target = posixpath.relpath(dest_media, "word")
                 # The relationship may use either quote character: a
                 # double-quote-only replace left the copied part pointing at the
@@ -3316,7 +3317,7 @@ def _template_front_parts(tpkg: zipfile.ZipFile, parts: dict, tnames: set) -> di
                     lambda mm: mm.group(1) + mm.group(2) + rel_target + mm.group(2),
                     rxml)
             parts[f"word/_rels/{dest_name}.rels"] = rxml_encode(rxml)
-        hdr = ooxml_part_text(tpkg.read(full))
+        hdr = ooxml_part_text(_docx_part_bytes(tpkg, full))
         issued[dest_name] = bool(re.search(r"<w:drawing|<w:pict|<v:imagedata|<a:blip", hdr))
         return True
 
@@ -3364,7 +3365,7 @@ def _template_front_parts(tpkg: zipfile.ZipFile, parts: dict, tnames: set) -> di
         target = target_of("footer", role)
         if not target:
             return False
-        xml = ooxml_part_text(tpkg.read(f"word/{target}"))
+        xml = ooxml_part_text(_docx_part_bytes(tpkg, f"word/{target}"))
         has_page = bool(re.search(r"<w:instrText[^>]*>[^<]*\bPAGE\b", xml, re.I))
         if not has_page:
             # `w:instr` may be either quote character; a double-quote-only
@@ -3554,8 +3555,12 @@ def _run_sizes(run: str) -> list:
     live = _mask_noncontent(live_rpr(run or ""))
     for tag in re.findall(r"<w:sz(?=[\s/>])[^>]*/?>", live):
         val = attr_of(tag, "w:val")
-        if val is not None and str(val).strip().isdigit():
-            out.append(int(str(val).strip()))
+        digits = str(val).strip() if val is not None else ""
+        # Bound the digit count before int(): a 5000-digit `w:val` passes
+        # isdigit and raises ValueError beyond CPython's conversion limit,
+        # aborting the template restyle instead of ignoring a nonsense size.
+        if digits.isdigit() and len(digits) <= 18:
+            out.append(int(digits))
     return out
 
 
@@ -4453,11 +4458,13 @@ def _merge_source_lists(parts: dict, src_numbering: str, doc_part_re) -> dict:
     if not missing:
         return {}
     both = tpl_numbering + src_numbering
-    next_abs = max((int(x) for x in re.findall(
+    # Bound every numbering id before int(): a 5000-digit attribute in an
+    # untrusted template raised ValueError out of apply_word_template.
+    next_abs = max((_pdf_small_int(x) or 0 for x in re.findall(
         r"w:abstractNumId\s*=\s*[\"'](\d+)[\"']", both)), default=0) + 1
-    next_num = max((int(x) for x in re.findall(
+    next_num = max((_pdf_small_int(x) or 0 for x in re.findall(
         r"<w:num(?=[\s/>])[^>]*w:numId\s*=\s*[\"'](\d+)[\"']", both)), default=0) + 1
-    next_pic = max((int(x) for x in re.findall(
+    next_pic = max((_pdf_small_int(x) or 0 for x in re.findall(
         r"w:numPicBulletId\s*=\s*[\"'](\d+)[\"']", both)), default=0) + 1
     abs_map, abs_blocks, num_blocks, pic_blocks = {}, [], [], []
     num_map = {}
@@ -4585,7 +4592,8 @@ def apply_word_template(src: Path, out: Path, template: Path, containers=()) -> 
             if problem:
                 return {"file": str(src), "ok": False,
                         "error": f"unreadable DOCX package: {problem}"}
-            parts = {i.filename: spkg.read(i.filename) for i in spkg.infolist()}
+            parts = {i.filename: _docx_part_bytes(spkg, i.filename)
+                     for i in spkg.infolist()}
             for name, data in parts.items():
                 if name.lower().endswith((".xml", ".rels")):
                     problem = _docx_entity_problem(data, name)
@@ -4598,13 +4606,13 @@ def apply_word_template(src: Path, out: Path, template: Path, containers=()) -> 
             # expands internal entities) before any DTD/entity check ran.
             for name in sorted(tnames):
                 if name.lower().endswith((".xml", ".rels")):
-                    problem = _docx_entity_problem(tpkg.read(name), name)
+                    problem = _docx_entity_problem(_docx_part_bytes(tpkg, name), name)
                     if problem:
                         return {"file": str(src), "ok": False,
                                 "error": f"unreadable DOCX template: {problem}"}
             src_styles = ooxml_part_text(parts.get("word/styles.xml", b""))
             src_numbering = ooxml_part_text(parts.get("word/numbering.xml", b""))
-            tpl_styles = ooxml_part_text(tpkg.read("word/styles.xml"))
+            tpl_styles = ooxml_part_text(_docx_part_bytes(tpkg, "word/styles.xml"))
             s_by_id, _s_names = _style_index(src_styles)
             t_by_id, t_by_name = _style_index(tpl_styles)
             mapping = {}
@@ -4636,13 +4644,13 @@ def apply_word_template(src: Path, out: Path, template: Path, containers=()) -> 
             copied = []
             for name in ("word/styles.xml", "word/fontTable.xml", "word/numbering.xml"):
                 if name in tnames:
-                    parts[name] = tpkg.read(name)
+                    parts[name] = _docx_part_bytes(tpkg, name)
                     copied.append(name)
             for name in sorted(tnames):
                 if name.startswith("word/theme/"):
-                    parts[name] = tpkg.read(name)
+                    parts[name] = _docx_part_bytes(tpkg, name)
                     copied.append(name)
-            tpl_doc = ooxml_part_text(tpkg.read("word/document.xml"))
+            tpl_doc = ooxml_part_text(_docx_part_bytes(tpkg, "word/document.xml"))
 
             # A manuscript-only style the document still references must survive
             # the styles.xml replacement (otherwise its pStyle/rStyle points at
@@ -4747,7 +4755,8 @@ def apply_word_template(src: Path, out: Path, template: Path, containers=()) -> 
                 if front_parts.get("even_odd"):
                     _with_even_odd_headers(parts)
             _write_zip_parts_atomic(out, parts)
-    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError) as e:
+    except (OSError, zipfile.BadZipFile, KeyError, RuntimeError,
+            NotImplementedError, zlib.error, EOFError) as e:
         return {"file": str(src), "ok": False, "error": f"{type(e).__name__}: {e}"}
 
     def _text(p: Path) -> str:
@@ -4769,7 +4778,7 @@ def apply_word_template(src: Path, out: Path, template: Path, containers=()) -> 
             for name in check_parts:
                 ET.fromstring(_docx_xml_part_guarded(z, name))
     except (OSError, zipfile.BadZipFile, ET.ParseError, KeyError, RuntimeError,
-            NotImplementedError) as e:
+            NotImplementedError, zlib.error, EOFError) as e:
         return {"file": str(src), "ok": False, "error": f"verification failed: {e}"}
     changes = [f"copied {len(copied)} template part(s)",
                f"remapped {remapped} style reference(s)"]
@@ -7152,7 +7161,10 @@ def repair_layout_package(src: Path, out: Path, policy: dict = None) -> dict:
             names = z.namelist()
             data = {}
             for n in names:
-                raw = z.read(n)
+                # Same bounded descriptor read as fix_package/analyse_package:
+                # a forged central-directory size must not inflate a whole
+                # member before the CRC check.
+                raw = _docx_part_bytes(z, n)
                 if n.lower().endswith((".xml", ".rels")):
                     problem = _docx_entity_problem(raw, n)
                     if problem:

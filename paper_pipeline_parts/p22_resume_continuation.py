@@ -920,7 +920,11 @@ def audit_artifact_problems(audit, frozen_ids, expected_round=None, base_dir=Non
             problems.append(f"{aid}: severity must be Critical|Major|Minor|Fatal")
         cat = row.get("category")
         if isinstance(cat, str) and cat.strip().isdigit():
-            cat = int(cat.strip())
+            digits = cat.strip()
+            # Bound the digit count before int(): a 5000-digit category passes
+            # isdigit and aborted the resume/audit postcheck with ValueError.
+            if len(digits) <= 18:
+                cat = int(digits)
         if not isinstance(cat, int) or not 0 <= cat <= 5:
             problems.append(f"{aid}: category must be an integer 0-5")
         if not str(row.get("check") or "").strip():

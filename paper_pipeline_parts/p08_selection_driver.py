@@ -5,6 +5,8 @@
 # the single-file source.
 from __future__ import annotations
 
+import zlib
+
 # The turn cap counts the harness's own turn-end events. `agent_common` is
 # importable from part 1 onward; the default agent (dsh, --json) is the one
 # that emits them.
@@ -3759,11 +3761,25 @@ def _repair_binary_parts(path: Path) -> dict:
         return {}
     try:
         with zipfile.ZipFile(path) as zf:
-            return {name: hashlib.sha256(zf.read(name)).hexdigest()
-                    for name in zf.namelist()
-                    if not name.endswith("/")
-                    and not name.endswith((".xml", ".rels"))}
-    except (OSError, KeyError, RuntimeError, zipfile.BadZipFile):
+            digests = {}
+            for name in zf.namelist():
+                if name.endswith("/") or name.endswith((".xml", ".rels")):
+                    continue
+                # A raw `zf.read(name)` inflated the whole member even when
+                # the central directory declared a small size, and a corrupt
+                # DEFLATE stream raised zlib.error/EOFError out of the repair
+                # span validation. Use the shared bounded part read.
+                info = zf.getinfo(name)
+                if info.file_size > MAX_DOCX_PART_BYTES:
+                    return {}
+                with zf.open(info) as fh:
+                    payload = fh.read(MAX_DOCX_PART_BYTES + 1)
+                if len(payload) > MAX_DOCX_PART_BYTES:
+                    return {}
+                digests[name] = hashlib.sha256(payload).hexdigest()
+            return digests
+    except (OSError, KeyError, RuntimeError, zipfile.BadZipFile,
+            zlib.error, EOFError):
         return {}
 
 
@@ -4037,6 +4053,10 @@ def _repair_location_regions(text: str, location, norm_text: str = None):
             # locator" and accept ANY occurrence of the repeated value. Fail
             # closed as the docstring promises (F019).
             return None
+        if len(m.group(1)) > 18:
+            # A 5000-digit line is not a locator; int() would raise and abort
+            # the repair revalidation.
+            return None
         n = int(m.group(1))
         lines = text.splitlines(keepends=True)
         if 1 <= n <= len(lines):
@@ -4053,6 +4073,11 @@ def _repair_location_regions(text: str, location, norm_text: str = None):
             return [region] if region else None
         return None
     pm = re.search(r"(?i)(?:paragraph|para)\.?\s*(\d+)\b", loc)
+    if pm is not None and len(pm.group(1)) > 18:
+        # A 5000-digit paragraph is not a locator either: int() would raise and
+        # abort the repair revalidation (the line branch above fails closed for
+        # the same reason).
+        return None
     paragraph = int(pm.group(1)) if pm else None
     anchors = []
     for chunk in re.split(r"[,;:—–]|\s+-\s+", loc):
