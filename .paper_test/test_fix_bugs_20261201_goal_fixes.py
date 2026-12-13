@@ -129,7 +129,7 @@ def test_a05_a06_a07_manual_inventory():
         "F-001": {"severity": "Critical", "location": "cnb-33-3-suppAll-a1bb00b.pdf / Supplementary Table S3"},
     }
     out = pp.write_final_manual_csv(c, root / "atc.md", findings)
-    csv_path = root / "final-clean-version.manual_todo.csv"
+    csv_path = root / "corpus.manual_todo.csv"
     body = csv_path.read_text(encoding="utf-8").splitlines()
     header = body[0].split(",")
     check("A06 the CSV mirrors every README row and adds severity+scope",

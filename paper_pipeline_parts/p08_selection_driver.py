@@ -1265,7 +1265,7 @@ def invalidate_from_round(ctx: Ctx, r: int, reason: str) -> list:
     """
     R = ctx.rounds_count()
     touched = []
-    # F137: a certified decision and its published final-clean-version are the
+    # F137: a certified decision and its published corpus are the
     # answer for the OLD chain. Once a round is invalidated their pins/rounds no
     # longer exist, so archive them instead of leaving certified bytes on disk
     # until a later `decide` happens to overwrite them.

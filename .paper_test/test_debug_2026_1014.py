@@ -35,7 +35,7 @@ and this round reproduced on the tree:
     as a reply (`cover_letter_response.md`): `extract_citations.py` tests the
     cover rule FIRST and five siblings do not (two lack it entirely).
   * the shipped docs and the CLI help still named the pre-rename
-    `final-clean-version/` while `decide` publishes `final-clean-version_<root
+    `corpus/` while `decide` publishes `corpus_<root
     name>/` (plus a sibling `.zip`): a reader following the docs looks for a
     directory that no longer exists.
 
@@ -618,7 +618,7 @@ def test_scan_and_validate_report_missing_paths():
 def test_docs_name_the_published_directory():
     print()
     print("== P19 the user-facing docs and CLI help name the published directory ==")
-    # `decide` publishes `final-clean-version_<root name>/` (see
+    # `decide` publishes `corpus_<root name>/` (see
     # final_clean_dirname). The docs and CLI help must name that prefix and
     # must no longer spell the pre-rename `final_clean_version` one.
     stale, named = [], False
@@ -631,7 +631,7 @@ def test_docs_name_the_published_directory():
         nonlocal named
         if stale_re.search(line):
             stale.append(f"{where}: {line.strip()[:100]}")
-        if "final-clean-version_" in line:
+        if "corpus_" in line:
             named = True
 
     docs = ["README.md", "AGENTS.md", ".paper_test/README.md"]
@@ -644,7 +644,7 @@ def test_docs_name_the_published_directory():
                               capture_output=True, text=True, timeout=120)
         for line in (proc.stdout + proc.stderr).splitlines():
             _scan(f"CLI {' '.join(argv)}", line)
-    check("P19 the docs and CLI help name final-clean-version_<root>, not the old prefix",
+    check("P19 the docs and CLI help name corpus_<root>, not the old prefix",
           not stale and named, " | ".join(stale)[:400] or "the new prefix is not named")
 
 

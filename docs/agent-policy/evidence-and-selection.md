@@ -28,6 +28,13 @@ that report.
 ## Rule 3.
 
 **No rule the venue did not state.** A venue is a recorded rule set. A journal name selects nothing.
+The pipeline carries NO default venue: when the operator names none, `setup` reads the
+`paper-refine.config.json` a published corpus carries, otherwise an LLM selects an installed
+profile and one of its article types, otherwise it falls back to `generic` (no journal, no venue
+rules) and says so. The resolved venue, journal and article type are recorded with their source
+(`operator`, `corpus-config`, `auto-infer`, `operator-env` or `generic-fallback`), and an
+inference that names an uninstalled profile or an unknown article type is a failed inference,
+never a silent default.
 An article type is measured only against its own limits. A conformance session may use general
 academic conventions for presentation. Only recorded venue rules can establish a venue violation. If a limit, caption rule, section or
 template requirement is absent, the pipeline counts and names the gap; it never hard-codes a

@@ -252,7 +252,7 @@ def test_operational_contract():
     check("AGENTS.md scopes the candidate digest to the judged corpus",
           "The candidate digest covers the judged corpus" in flat_agents
           and "The assembled journal submission is a derived, narrower view" in flat_agents)
-    check("AGENTS.md does not claim final-clean-version is always written",
+    check("AGENTS.md does not claim corpus is always written",
           "written whenever a publishable champion corpus exists" in flat_agents
           and "When there is no publishable champion corpus" in flat_agents)
     check("AGENTS.md normalizes rule 12's two transformations before comparing lines",

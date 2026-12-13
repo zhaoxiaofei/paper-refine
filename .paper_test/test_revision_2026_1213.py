@@ -144,7 +144,7 @@ def test_manifest():
     print("\n== REV-03: the metadata manifest ==")
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        pkg = root / ("final-clean-version_" + root.name)
+        pkg = root / ("corpus_" + root.name)
         pkg.mkdir()
         (pkg / "submit-main.docx").write_bytes(b"docx")
         fc = {"path": str(pkg), "files": 1, "digest": "abc", "pin_digest": "abc",
@@ -156,7 +156,7 @@ def test_manifest():
         cert = {"integrity": "verified", "certified": True, "exit_code": 0,
                 "blockers": [], "package_findings": []}
         doc = nb.final_clean_manifest(_Ctx(root), {}, fc, cert)
-        path = root / "final-clean-version.manifest.json"
+        path = root / "corpus.manifest.json"
         check("R3 the manifest is written", path.is_file())
         on_disk = json.loads(path.read_text())
         check("R3 section band is recorded",
@@ -190,8 +190,8 @@ def test_token_scope():
                                    ).read_text(), "reference not rewritten")
         check("R7 a tokenized final dir name is deterministic",
               nb.final_clean_dirname(Path(td) / "root", "abcdef123456789") ==
-              "final-clean-version_root-0xabcdef123456")
-        tok = Path(td) / "root" / "final-clean-version_root-0xabcdef123456"
+              "corpus_root-0xabcdef123456")
+        tok = Path(td) / "root" / "corpus_root-0xabcdef123456"
         tok.mkdir(parents=True)
         check("R7 the resolver finds the tokenized copy",
               nb.final_clean_dirname(Path(td) / "root") == tok.name)

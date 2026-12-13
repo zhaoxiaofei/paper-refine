@@ -983,18 +983,22 @@ SETUP_MARKER = "_setup_in_progress"
 WINNER_DIR_FMT = "round{r}_winner"
 # `decide` also publishes the final champion as a clean, self-contained corpus
 # that can seed a NEW pipeline run, named after the root directory that hosts
-# it: <root>/final-clean-version_<root directory name>/. It is the winner
+# it: <root>/corpus_<root directory name>/. It is the winner
 # corpus byte-for-byte (no process scratch, no auxiliaries, no self-written
-# reports), so `setup --source <root>/final-clean-version_<root directory
+# reports), so `setup --source <root>/corpus_<root directory
 # name>` starts from exactly the content the judges scored. It is generated on
 # every decide for which a champion/pin exists, certified or not; when no
 # winner/pin exists, the corpus is empty or the digest mismatches the pin,
-# nothing is published and the SIBLING <root>/final-clean-version.readme.md
+# nothing is published and the SIBLING <root>/corpus.readme.md
 # records the skip reason. The verdict and the package's provenance live there. Nothing is written
 # INSIDE it: an added README/manifest would become manuscript content for the
 # next round. The same tree is also compressed into the SIBLING
-# <root>/final-clean-version_<root directory name>.zip; the directory is KEPT.
-FINAL_CLEAN_DIRNAME = "final-clean-version"
+# <root>/corpus_<root directory name>.zip; the directory is KEPT.
+FINAL_CLEAN_DIRNAME = "corpus"
+# The configuration record a published corpus carries INTO the next run: the
+# venue, journal and article type the operator (or the inference) resolved.
+# It is bookkeeping (excluded from the corpus identity) and never manuscript.
+PAPER_REFINE_CONFIG_NAME = "paper-refine.config.json"
 # The SIBLING status file: the directory itself stays a byte-clean manuscript
 # corpus (anything inside it would become manuscript content in the next run),
 # so the certification verdict and the package's provenance live beside it.
@@ -1003,7 +1007,7 @@ FINAL_CLEAN_AUTHOR_README_NAME = FINAL_CLEAN_DIRNAME + ".author_to_complete.md"
 
 
 def final_clean_dirname(root: Path, token: str = "") -> str:
-    """The published package's directory name: `final-clean-version_<root>-0x<token>`.
+    """The published package's directory name: `corpus_<root>-0x<token>`.
 
     The run-root name alone is NOT unique across operators or across a package
     passed between collaborators, so the corpus digest's first 12 hex digits
@@ -1015,11 +1019,19 @@ def final_clean_dirname(root: Path, token: str = "") -> str:
     base = f"{FINAL_CLEAN_DIRNAME}_{Path(root).resolve().name}"
     if token:
         return f"{base}-0x{str(token)[:12]}"
-    try:
-        hits = sorted(p.name for p in Path(root).glob(base + "-0x[0-9a-f]*")
-                      if p.is_dir())
-    except OSError:
-        hits = []
+    # A root decided before the 2026-12-13 rename still holds
+    # `final-clean-version_<root>`; it must stay resolvable.
+    legacy = f"final-clean-version_{Path(root).resolve().name}"
+    hits = []
+    for stem in (base, legacy):
+        try:
+            hits += sorted(p.name for p in Path(root).glob(stem + "-0x[0-9a-f]*")
+                           if p.is_dir())
+        except OSError:
+            continue
+    for stem in (base, legacy):
+        if (Path(root) / stem).is_dir():
+            hits.append(stem)
     return hits[-1] if hits else base
 
 
@@ -5433,7 +5445,7 @@ MANUAL_TODO_CSV_NAME = "MANUAL_TODO.csv"
 MANUAL_TODO_COLUMNS = ("TODO item ID", "importance", "author_action", "description")
 MANUAL_TODO_MAX_BYTES = 8 * 1024 * 1024
 MANUAL_IMPORTANCES = ("fatal", "critical", "major", "minor")
-# The DELIVERED (sibling) CSV beside `final-clean-version.author_to_complete.md`.
+# The DELIVERED (sibling) CSV beside `corpus.author_to_complete.md`.
 # It mirrors the README's classified rows and adds the two columns the author
 # needs to triage: the authoritative severity (the frozen finding's rung, never
 # the agent's re-rating) and the scope/type of the work (which surface and which

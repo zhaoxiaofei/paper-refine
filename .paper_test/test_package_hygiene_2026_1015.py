@@ -115,7 +115,7 @@ RERUN_README = (
 
 
 def make_package(root: Path) -> Path:
-    pkg = root / "final-clean-version_demo"
+    pkg = root / "corpus_demo"
     write(pkg / "paper-1-mainText-abc1234.docx", "not really a docx")
     write(pkg / "README.md", AUTHOR_README)
     write(pkg / "code" / "README.md", SESSION_NOTE)
@@ -335,7 +335,7 @@ def test_real_packages_are_clean_now():
     pkg = Path(os.environ.get("PAPER_REFINE_REAL_DATA",
                               Path.home() / "manuscript-postgrad-data")
                ) / "cnb-30to31-1015-1812-669237d" / \
-        "final-clean-version_cnb-30to31-1015-1812-669237d"
+        "corpus_cnb-30to31-1015-1812-669237d"
     if not pkg.is_dir():
         print("skip: the CNB delivered package is not readable here")
         return
@@ -378,7 +378,7 @@ def test_delivered_packages_if_present():
         print("skip: the operator's manuscript-postgrad-data tree is not readable here")
         return
     for root_name in pkgs:
-        pkg = base / root_name / f"final-clean-version_{root_name}"
+        pkg = base / root_name / f"corpus_{root_name}"
         if not pkg.is_dir():
             print(f"skip: {pkg} is not present")
             continue

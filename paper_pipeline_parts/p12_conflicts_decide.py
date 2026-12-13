@@ -5796,7 +5796,7 @@ def _stage_dangling_report(ctx: Ctx, final: dict):
 
 def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = "",
                         flatten_zotero: bool = False, residuals: dict = None) -> dict:
-    """Publish <root>/final-clean-version_<root dir name>/: the champion corpus
+    """Publish <root>/corpus_<root dir name>/: the champion corpus
     for a new run.
 
     The copy starts byte-identical to the pinned champion's corpus and remains
@@ -5812,13 +5812,13 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
 
     The copy is ALWAYS attempted (2026-10-01): an uncertified champion's corpus
     is still materialized, and its certification verdict travels in the SIBLING
-    `final-clean-version.readme.md` (see write_final_clean_readme), never inside
+    `corpus.readme.md` (see write_final_clean_readme), never inside
     this directory -- so `--source` never silently mixes a status file into the
     next run's manuscript. `certified`/`reason` are carried into the returned
     record for that readme (they no longer gate the copy).
 
     The same tree is also compressed into the SIBLING
-    `<root>/final-clean-version_<root dir name>.zip` (see write_final_clean_zip)
+    `<root>/corpus_<root dir name>.zip` (see write_final_clean_zip)
     for handing the package over; the directory itself is KEPT in place and is
     still the next run's `--source`.
 
@@ -5853,7 +5853,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         """The skipped record, naming any PREVIOUS package still on disk.
 
         A skipped publication never touches `dst`, so an older
-        `final-clean-version_<root>/` can survive beside a status readme that
+        `corpus_<root>/` can survive beside a status readme that
         said no package existed. The readme cannot claim the directory is gone:
         naming it (and saying it is NOT this decision's) is what keeps the
         operator from starting the next run from stale, unverified bytes (F039).
@@ -6186,6 +6186,26 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         hygiene["directory_readme"] = DIRECTORY_README_NAME
     except OSError as exc:
         hygiene["directory_readme_error"] = str(exc)
+    # THE CONFIG THE NEXT RUN INHERITS (2026-12-13). A published corpus carries
+    # the venue/journal/article type it was built for, as a BOOKKEEPING file
+    # (`is_bookkeeping_name`): excluded from the corpus identity and the judged
+    # bytes, but readable by `setup --source <this corpus>` so the next run
+    # starts from the same venue instead of guessing one. Deterministic content
+    # (no timestamp) keeps a repeat `decide` byte-identical.
+    try:
+        write_json_atomic(tmp / PAPER_REFINE_CONFIG_NAME, {
+            "schema": 1,
+            "tool": "paper-refine",
+            "tool_version": VERSION,
+            "venue": ctx.cfg.get("venue"),
+            "journal": ctx.cfg.get("journal"),
+            "article_type": ctx.cfg.get("article_type"),
+            "venue_source": ctx.cfg.get("venue_source"),
+            "journal_source": ctx.cfg.get("journal_source"),
+            "submission_prefix": ctx.cfg.get("submission_prefix"),
+        })
+    except OSError as exc:
+        hygiene["embedded_config_error"] = str(exc)
     manifest = corpus_dir_manifest(tmp)
     final_digest = manifest_digest(manifest)
     # "Unchanged" must mean the delivered tree carries the SAME FILES **and**
@@ -6280,7 +6300,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
 
 def write_final_clean_readme(ctx: Ctx, certification: dict, final: dict,
                              final_clean: dict) -> Path:
-    """Write `<root>/final-clean-version.readme.md`; always called by `decide`."""
+    """Write `<root>/corpus.readme.md`; always called by `decide`."""
     p = ctx.root / FINAL_CLEAN_README_NAME
     write_text_atomic(p, final_clean_readme_text(ctx, certification, final, final_clean))
     try:
@@ -6298,12 +6318,12 @@ def final_clean_publication_problems(final_clean: dict) -> list:
     `publish_final_clean` reports both failures as data (`skipped`, and
     `zip.ok == False` with an error) instead of aborting. The certification gate
     used to read only `skipped`, so a decision could stay CERTIFIED while the
-    promised `final-clean-version_<root>.zip` was never written.
+    promised `corpus_<root>.zip` was never written.
     """
     fc = final_clean or {}
     problems = []
     if fc.get("skipped"):
-        problems.append("the final-clean-version package was not published: "
+        problems.append("the corpus package was not published: "
                         + str(fc.get("skipped")))
     # The hand-over package must BE the corpus the panel scored (rule 5): the
     # gate never re-read the digest/pin pair, so a package mutated after the
@@ -6316,7 +6336,7 @@ def final_clean_publication_problems(final_clean: dict) -> list:
             f"the corpus the panel scored")
     archive = fc.get("zip") or {}
     if isinstance(archive, dict) and archive.get("ok") is False:
-        problems.append("the final-clean-version archive was not written: "
+        problems.append("the corpus archive was not written: "
                         + str(archive.get("error") or "unknown archive error"))
     if isinstance(archive, dict) and archive.get("ok") is not False \
             and (archive.get("skipped_links") or []):
@@ -6325,7 +6345,7 @@ def final_clean_publication_problems(final_clean: dict) -> list:
         # silently differs from the judged corpus (F098).
         links = [str(x) for x in (archive.get("skipped_links") or [])]
         problems.append(
-            f"the final-clean-version archive OMITS {len(links)} symlinked "
+            f"the corpus archive OMITS {len(links)} symlinked "
             f"entr{'y' if len(links) == 1 else 'ies'} the published directory carries "
             f"({', '.join(links[:5])}{' ...' if len(links) > 5 else ''}), so unzipping it "
             f"does not restore the published tree")
@@ -6339,7 +6359,7 @@ def final_clean_publication_problems(final_clean: dict) -> list:
 # Both live INSIDE the producing run's sandbox, which is never delivered: the
 # 2026-10-15 operator report on the two clean packages was the visible half of
 # this --
-#   * `final-clean-version.readme.md` said CERTIFIED / submission-ready while
+#   * `corpus.readme.md` said CERTIFIED / submission-ready while
 #     the champion's own revision had handed the author 7 (neohet) and 9 (cnb)
 #     `manual-required` items, including two Major artwork defects and a
 #     discarded-then-refuted data/manuscript contradiction;
@@ -6349,7 +6369,7 @@ def final_clean_publication_problems(final_clean: dict) -> list:
 # The fix is a carrier, not a new judgement: the same rows the stage wrote are
 # listed in the published status (readiness findings REV-1/REV-2), the
 # MANUAL_STEPS file is copied to a SIBLING of the published directory
-# (`final-clean-version.manual_steps.md` -- never inside it, which would make it
+# (`corpus.manual_steps.md` -- never inside it, which would make it
 # manuscript content in the next run), and the decision report prints both.
 OPEN_ITEM_STATUSES = ("manual-required", "fixed-with-caveat", "unresolved", "unknown")
 STAGE_REPORT_NAMES = ("revision_report.json", "integration_report.json")
@@ -6579,7 +6599,7 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
 
 
 def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) -> dict:
-    """Write `<root>/final-clean-version.manual_steps.md` (a SIBLING, never inside).
+    """Write `<root>/corpus.manual_steps.md` (a SIBLING, never inside).
 
     A sibling is the pipeline's own rule for status documents: anything written
     INSIDE the published directory would become manuscript content in the next
@@ -6801,7 +6821,7 @@ def package_readiness(final_clean: dict, residuals: dict = None,
     if _skip_reason:
         findings.append({
             "rule": "PUB-1", "document": "",
-            "detail": (f"no final-clean-version package was published ({_skip_reason}); "
+            "detail": (f"no corpus package was published ({_skip_reason}); "
                        f"there is no package to assess for submission readiness")})
     elif submission_policy == "filename-prefix":
         _pkg_path = str((final_clean or {}).get("path") or "").strip()
@@ -8716,7 +8736,7 @@ def cmd_decide(args) -> None:
 
 def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # `decide` is NOT the read-only audit the comment in cmd_run_decide claims:
-    # it writes decision.json, the round reports and final-clean-version_<root>/, so it
+    # it writes decision.json, the round reports and corpus_<root>/, so it
     # must hold the same root lock as run/retry/prune/redline.
     # A root created before the 2026-12-10 rename migrates its feedback areas
     # once, and the manual-override file must exist (and be recorded) before the
@@ -9165,7 +9185,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             print(f"[decide] WARNING: could not write the status readme: {e}")
             recover_stage_incident("ARTIFACT_INCOMPLETE", "no-round publication status", e,
                                    action="preserve any earlier decision reports",
-                                   effect="final-clean-version.readme.md may be missing or stale")
+                                   effect="corpus.readme.md may be missing or stale")
         # This is a normal no-round verdict, not a refusal: the command wrote
         # decision.json, DECISION_REPORT.md and the status readme.  Tell main()
         # so the recovery journal does not label it COMMAND_REFUSED/blocked
@@ -9398,9 +9418,9 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     for it in residuals.get("advisory") or []:
         print(f"[decide] residual (advisory, never gated): {it}")
     # A clean, self-contained copy of the champion that can seed the NEXT
-    # pipeline run (`setup --source <root>/final-clean-version_<root name>`). It is ALWAYS
+    # pipeline run (`setup --source <root>/corpus_<root name>`). It is ALWAYS
     # built, certified or not (2026-10-01, operator's request): the certification
-    # verdict and the reasons travel in the SIBLING `final-clean-version.readme.md`
+    # verdict and the reasons travel in the SIBLING `corpus.readme.md`
     # (never inside the directory, which must stay byte-clean manuscript
     # content). `_clean_reason` is now only the note the readme carries.
     # A final champion the panel judged WORSE than the pristine original is not
@@ -9411,8 +9431,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # recorded on every decision; `--require-ready` turns them into blockers.
     # The copy is built whenever a champion/pin exists (certified or not), so
     # these findings are known BEFORE the verdict is stamped: the readiness blockers join `gate_problems`
-    # first, and `final-clean-version.certified` is derived from the completed
-    # reason afterwards. Stamping it first wrote `final-clean-version.certified:
+    # first, and `corpus.certified` is derived from the completed
+    # reason afterwards. Stamping it first wrote `corpus.certified:
     # true` beside `certification.certified: false` -- exactly the split
     # `final_clean_reason` exists to prevent.
     final_clean = publish_final_clean(ctx, final, True, "",
@@ -9888,7 +9908,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         print(f"[decide] PKG-2: {_ref['removed']} sentence(s) referring to content this "
               f"submission does not carry were REMOVED from the to-be-submitted "
               f"document(s); the removed text is in "
-              f"`final-clean-version.readme.md` and decision.json")
+              f"`corpus.readme.md` and decision.json")
     if _ref.get("removed_links"):
         print(f"[decide] PKG-2: {_ref['removed_links']} attached-template link(s) pointing at "
               f"a path on somebody's own machine were REMOVED from the published package "

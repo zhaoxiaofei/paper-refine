@@ -33,6 +33,10 @@ BOOKKEEPING_NAME_RE = re.compile(
     # and by the PKG-2 scan itself.
     r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
     r"\.(?:md|txt|json)$"
+    # The resolved venue/journal/article-type record a published corpus carries
+    # for the NEXT run (`paper-refine.config.json`). It is bookkeeping: excluded
+    # from the judged corpus, its digest and the archive's manuscript view.
+    r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)$"
     # The documented source areas' empty markers (`raw-data.placeholder.md`,
     # `human-review-feedback.placeholder.md`, ...): pipeline-authored DATA that
     # propagates with the pristine copy but is never manuscript, submission or

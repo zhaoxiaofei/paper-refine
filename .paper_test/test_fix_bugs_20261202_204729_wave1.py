@@ -344,8 +344,8 @@ def test_single_defects() -> None:
           is False)
     comment = (WS / "paper_pipeline_parts/p12_conflicts_decide.py").read_text(encoding="utf-8")
     check("F42 the operator comment names the root-suffixed directory",
-          "final-clean-version_<root name>`" in comment
-          and "setup --source <root>/final-clean-version`" not in comment)
+          "corpus_<root name>`" in comment
+          and "setup --source <root>/corpus`" not in comment)
 
     check("F48 concern rows: a non-list member is a schema error, not a TypeError",
           any("must be a list" in e for e in

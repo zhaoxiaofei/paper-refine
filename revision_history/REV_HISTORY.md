@@ -1188,6 +1188,29 @@ touching this area:
     remembering which spaces the breaks contributed — a real glue still reports,
     and the OLD package's truly glued line still does too.
 
+## 2026-12-13 — auto-infer the venue, carry it in the corpus, rename final-clean to corpus
+
+* **No built-in venue default.** `setup` with no `--venue` now runs `auto-infer`:
+  the source corpus' `paper-refine.config.json`, then an LLM selection
+  (`--infer-agent-cmd` / `PAPER_INFER_AGENT_CMD` / `PAPER_AGENT_CMD`), then
+  `generic` with a warning (or `--strict-venue` refuses). `PAPER_DEFAULT_VENUE`
+  is an explicit operator default, not a code path. The NeoHeteroclitic package
+  had been retargeted to Nature Biotechnology by the old built-in default.
+* **The published corpus carries the config.** `publish_final_clean` writes
+  `paper-refine.config.json` (schema 1: venue, journal, article type, sources,
+  tool version) into the corpus; it is a bookkeeping name, so it is excluded
+  from the corpus identity, the judged bytes and the archive's manuscript view,
+  and the next `setup --source` reads it before creating anything.
+* **`final-clean-version_*` is now `corpus_*`** (directory, readme, manual-steps
+  and manifest names). `final_clean_dirname` still resolves a legacy
+  `final-clean-version_*` directory, so an older root stays readable.
+* `venue_source`/`journal_source` record where each value came from and appear
+  in `pipeline_config.json` and the published manifest.
+* Tests: `.paper_test/test_auto_infer_2026_1213.py` covers carried config,
+  generic fallback, the explicit env default, `--venue auto-infer` with a stub
+  agent, and `--strict-venue`; `test_final_clean_version` checks the corpus
+  carries the config.
+
 ## 2026-12-13 — verdict vocabulary, venue band, checklist dedupe, run compaction
 
 The 2113f55 CNB and NeoHeteroclitic packages were read against the contracts;
@@ -1224,14 +1247,14 @@ contract change and ships with its suite
 * **The version token is scoped to what a person hands over.** `submi*` files
   (and their tracking auxiliaries) carry the token; unsubmitted documents, the
   README checklist and the corpus evidence keep stable names. `final-*`
-  directories carry it too (`final-clean-version_<root>-0x<digest12>`), because
+  directories carry it too (`corpus_<root>-0x<digest12>`), because
   a run-root name is not unique across operators or collaborators. The
   cross-active check still fails a second token on an editable document.
 * **Two archives.** The corpus archive for hand-over and
   `submission_<root>-0x<digest12>.zip` for the journal, holding only the
   `submi*` files at the archive root. The submission writer re-applies the
   prefix rule, so a stray path can never enter the upload archive.
-* **`final-clean-version.manifest.json`.** One machine-readable record of the
+* **`corpus.manifest.json`.** One machine-readable record of the
   submitted set (path/bytes/sha256), each section's words against both caps, the
   decision's two axes and the open-item count, so the readme and the report
   cannot disagree.

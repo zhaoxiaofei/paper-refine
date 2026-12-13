@@ -2024,7 +2024,7 @@ def decide_certification(gate_problems, rounds_data, chain_ok, panel_gaps, final
     `certified` is true only when nothing blocks AND the answer is not
     provisional; `exit_code` is 5 for a blocker, 4 for a provisional answer
     under --require-complete, and 0 otherwise. `clean_version` records whether
-    THIS invocation published final-clean-version_<root>/ (and why not), so a reader
+    THIS invocation published corpus_<root>/ (and why not), so a reader
     can tell a fresh package from one left by an earlier decision.
 
     `auto_promoted` lists rounds whose champion was chosen without a judge panel
@@ -2149,12 +2149,12 @@ def final_clean_reason(final: dict, rounds_data: list, rounds_total: int, final_
                        chain_ok: bool, provisional: bool, panel_gaps: dict,
                        gate_problems: list, auto_promoted=None, skipped=None,
                        named_gaps=None) -> str:
-    """The note the final-clean-version sibling readme carries ("" = none).
+    """The note the corpus sibling readme carries ("" = none).
 
     Mirrors decide_certification's blockers: ANY round whose stored champion
     failed recomputation blocks the verdict, not only the final round. The
     inlined form checked `final["mismatch"]` alone, so decision.json could carry
-    `final-clean-version.certified: true` beside `certification.certified:
+    `corpus.certified: true` beside `certification.certified:
     false` when an earlier round mismatched.
     """
     _gap_suffix = (("; named gap(s): " + "; ".join(str(g) for g in named_gaps))
@@ -2171,7 +2171,7 @@ def final_clean_reason(final: dict, rounds_data: list, rounds_total: int, final_
         return (reason + _gap_suffix) if reason else reason
 
     if skipped:
-        return _with_gaps(f"the final-clean-version package was not published: {skipped}")
+        return _with_gaps(f"the corpus package was not published: {skipped}")
     if any(rd.get("mismatch") for rd in rounds_data):
         return _with_gaps("a stored champion failed recomputation")
     if final_regression:

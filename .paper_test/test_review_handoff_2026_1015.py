@@ -214,7 +214,7 @@ def test_review_handoff():
 # --------------------------------------------------------------------------
 
 def test_publish_carries_open_items():
-    """The real publication path: winner -> final-clean-version + sibling + status."""
+    """The real publication path: winner -> corpus + sibling + status."""
     print()
     print("== publish_final_clean carries the hand-off items ==")
     root = make_root_with_revision("paper_pub_")
@@ -356,7 +356,7 @@ def test_front_matter_and_junk():
                       "venue": "nature-biotechnology", "article_type": "article"}))
     write(root / "state.json", json.dumps({"version": pp.STATE_VERSION, "runs": {},
                                            "rounds": {}, "log": [], "pinned": []}))
-    pkg = root / "final-clean-version_root"
+    pkg = root / "corpus_root"
     make_docx(pkg / "cnb-2-mainText-6d29898.docx",
               ["CopyNumBench", "Authors", "Abstract"])
     ctx = pp.Ctx(root)

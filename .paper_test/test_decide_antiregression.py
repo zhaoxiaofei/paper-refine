@@ -190,9 +190,9 @@ def test_decide_refuses_to_certify_a_regression():
           cert.get("certified") is False and cert.get("blockers")
           and any("WORSE than the pristine original" in str(b) for b in cert["blockers"]),
           json.dumps(cert)[:300])
-    readme = root / "final-clean-version.readme.md"
+    readme = root / "corpus.readme.md"
     fc_dir = root / nb.final_clean_dirname(root)
-    check("an uncertified decision STILL builds final-clean-version/ (always generated)",
+    check("an uncertified decision STILL builds corpus/ (always generated)",
           (cert.get("clean_version") or {}).get("published") is True
           and fc_dir.is_dir(),
           f"clean={cert.get('clean_version')} dir={fc_dir.exists()}")

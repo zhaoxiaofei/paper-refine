@@ -711,7 +711,7 @@ def carried_repair_items(ctx: Ctx, r, champion: str, frozen: dict = None) -> lis
 def write_final_manual_csv(ctx: Ctx, readme_path: Path, findings: dict = None) -> dict:
     """Write the DELIVERED CSV beside the author checklist (same rows, +2 columns).
 
-    The checklist is the ONE classified inventory: `final-clean-version.
+    The checklist is the ONE classified inventory: `corpus.
     author_to_complete.md` after the publisher merged the stage rows and the
     revision-ledger items (de-duplicated by finding id). This reads THAT table
     and writes the sibling CSV with the authoritative severity and the scope of
@@ -802,7 +802,7 @@ def open_items_text(open_items: dict, limit: int = None) -> str:
     return "\n".join(L) + ("\n" if L else "")
 
 
-FINAL_CLEAN_MANIFEST_NAME = "final-clean-version.manifest.json"
+FINAL_CLEAN_MANIFEST_NAME = "corpus.manifest.json"
 
 
 def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
@@ -866,7 +866,9 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
                      "advisory": len([f for f in (cert.get("package_findings") or [])
                                       if f.get("advisory")])},
         "venue": {"id": ctx.cfg.get("venue"), "journal": ctx.cfg.get("journal"),
-                  "article_type": ctx.cfg.get("article_type")},
+                  "article_type": ctx.cfg.get("article_type"),
+                  "venue_source": ctx.cfg.get("venue_source"),
+                  "journal_source": ctx.cfg.get("journal_source")},
         "sections": rows,
         "submitted_set": files,
         "open_items": {"count": len(((fc.get("open_items") or {}).get("list") or []))},

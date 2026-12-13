@@ -659,7 +659,7 @@ def test_docs():
           # Later rows may quote HISTORICAL run filenames with the old spelling;
           # the author-facing "delivered ..." statement must be the real one.
           lambda: eq(re.search(r"The delivered `([^`]+)`", todo).group(1),
-                     "final-clean-version.manual_todo.csv"))
+                     "corpus.manual_todo.csv"))
     skills_readme = (WS / "paper-skills" / "README.md").read_text()
     check("F44 the skill package advertises 0.37",
           lambda: eq("**Package version:** 0.37" in skills_readme, True))

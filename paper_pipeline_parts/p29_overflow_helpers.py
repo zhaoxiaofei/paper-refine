@@ -171,7 +171,7 @@ def archive_decision_artifacts(ctx: Ctx, reason: str) -> list:
 
     A concern-scoped `decide` produces no champion decision, but an earlier
     continue-mode `decide` may have left `decision.json`/`DECISION_REPORT.md`/
-    `final-clean-version_*` on disk. Returning 0 without touching them let
+    `corpus_*` on disk. Returning 0 without touching them let
     `status` print the old CERTIFIED verdict beside the new revision mode.
     Nothing is deleted: the artifacts move under `_superseded/`.
     """
@@ -681,7 +681,7 @@ def length_note(info) -> str:
 
 def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
                             final_clean: dict) -> str:
-    """The SIBLING status document that always accompanies final-clean-version_<root>/.
+    """The SIBLING status document that always accompanies corpus_<root>/.
 
     The verdict, the blockers, the champion identity and the package digests --
     written next to the directory, never inside it (anything inside would become

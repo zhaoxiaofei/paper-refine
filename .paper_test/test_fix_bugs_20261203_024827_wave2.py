@@ -378,7 +378,7 @@ def test_f46_scoped_decide_archives_old_decision():
          "config": {"revision_mode": "continue"}}), encoding="utf-8")
     (root / "reports" / "DECISION_REPORT.md").write_text("old decision\n",
                                                         encoding="utf-8")
-    fc = root / f"final-clean-version_{root.name}"
+    fc = root / f"corpus_{root.name}"
     fc.mkdir()
     (fc / "old.txt").write_text("old\n", encoding="utf-8")
     status = run_cli("status", "--root", str(root))
@@ -387,7 +387,7 @@ def test_f46_scoped_decide_archives_old_decision():
           status.stdout[-600:])
     r = run_cli("decide", "--root", str(root))
     check("F46 the scoped decide still exits 0", r.returncode == 0, r.stderr[-500:])
-    check("F46 decision.json / DECISION_REPORT.md / final-clean-version are archived",
+    check("F46 decision.json / DECISION_REPORT.md / corpus are archived",
           not (root / "reports" / "decision.json").exists()
           and not (root / "reports" / "DECISION_REPORT.md").exists()
           and not fc.exists()

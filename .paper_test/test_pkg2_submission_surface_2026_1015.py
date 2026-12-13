@@ -27,7 +27,7 @@ What this suite pins:
     heading line is not swallowed, a structural file (`.json`/`.csv`) is left
     alone and reported, and the result is re-scanned;
   * the REporting: the run record, the journal manifest, decision.json's
-    readiness block and `final-clean-version.readme.md` all name what was
+    readiness block and `corpus.readme.md` all name what was
     removed (verbatim) and what could not be;
   * the PUBLISH path runs the removal too (a champion produced before the
     stage-side repair existed), and a Word owner (lock) file is never published;
@@ -516,9 +516,9 @@ def test_end_to_end_publish():
           supp is not None, supp.read_text(encoding="utf-8")[:160] if supp else "?")
     check("K7 a staged Word owner file is reported when it cannot be removed post-pin",
           not any("~$" in k for k in docs)
-          or "~$" in (root / "final-clean-version.readme.md").read_text(encoding="utf-8"),
+          or "~$" in (root / "corpus.readme.md").read_text(encoding="utf-8"),
           str(sorted(docs))[:400])
-    readme = root / "final-clean-version.readme.md"
+    readme = root / "corpus.readme.md"
     text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
     check("K7 the readme names the Word owner file that was not published",
           "Word owner" in text, text[-600:])

@@ -1262,7 +1262,7 @@ class Ctx:
         deliverable -- and both save their own state.json copy, so the second
         save silently drops the first one's run records. `run`, `decide`, `retry`,
         `prune` and `redline` therefore take this lock for the whole command
-        (`decide` writes decision.json, the round reports and final-clean-version_<root>/).
+        (`decide` writes decision.json, the round reports and corpus_<root>/).
 
         The lock is a plain file holding the owner's pid. A lock whose pid is
         gone (crashed/killed pipeline) is reclaimed with a warning instead of

@@ -234,6 +234,14 @@ def run_one(suite: str, rundir: Path, python: str, workdir: Path) -> None:
     env = dict(os.environ,
                PAPER_TEST_RUNDIR=str(rundir), PAPER_TEST_WS=str(WS),
                PAPER_TEST_PYTHON=python, PAPER_TEST_WORKDIR=str(workdir))
+    # The pipeline has NO built-in venue default any more (2026-12-13): a setup
+    # with no --venue reads the source corpus' config, then infers, then (only
+    # with an EXPLICIT operator default) falls back. The suites predate that and
+    # assert Nature Biotechnology's numbers, so the harness supplies the two
+    # explicit knobs: a default venue and an inference command that never
+    # answers. Both are ordinary environment overrides, not code paths.
+    env.setdefault("PAPER_DEFAULT_VENUE", "nature-biotechnology")
+    env.setdefault("PAPER_INFER_AGENT_CMD", '["/bin/false"]')
     subprocess.run(["/bin/sh", str(RUN_ONE), suite], env=env, check=False)
 
 

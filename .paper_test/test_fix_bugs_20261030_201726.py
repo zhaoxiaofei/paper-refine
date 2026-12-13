@@ -427,7 +427,7 @@ def test_c53_new_symlink():
 # C55 -- the always-built documentation names the skip states
 # ---------------------------------------------------------------------------
 def test_c55_docs():
-    print("\n== C55: final-clean-version docs match the skip states ==")
+    print("\n== C55: corpus docs match the skip states ==")
     readme = (WS / "README.md").read_text("utf-8")
     check("the README no longer promises ALWAYS built", "ALWAYS built" not in readme)
     check("the README names the no-champion skip contract",

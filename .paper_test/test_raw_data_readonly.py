@@ -4,7 +4,7 @@
 Run:  python3 .paper_test/test_raw_data_readonly.py
 
 The 2026-09-25 `decide` runs died inside `publish_final_clean` with
-`PermissionError` on `final-clean-version.tmp/raw_data/...` and then again while
+`PermissionError` on `corpus.tmp/raw_data/...` and then again while
 deleting that temp tree: the operator's raw-data directory is read-only BY
 CONTRACT (the corpus rule is "raw data is an input: never edit, rename, add or
 drop anything inside it"), often enforced with `chmod -R a-w`, and every
@@ -18,9 +18,9 @@ pipeline-owned copy inherits those modes. Asserts, with a fixture whose
     read-only modes (they are the author's protection, not an accident), and the
     formatter never even opens a file under raw_data (a deliberately malformed
     `.docx` there is not reported as a failed repair);
-  * a full stub round + `decide` publishes `final-clean-version/`: the manuscript
+  * a full stub round + `decide` publishes `corpus/`: the manuscript
     keeps the judged filenames, while raw_data keeps its names, its bytes and
-    its read-only modes, with no `final-clean-version.tmp` left behind and a repeat `decide`
+    its read-only modes, with no `corpus.tmp` left behind and a repeat `decide`
     reporting `unchanged`;
   * the ONE sanctioned write inside raw_data (restoring a package from the
     pristine original) still works when the file is read-only: `enforce_/
@@ -259,18 +259,18 @@ def test_round_and_publish(root: Path, src: Path):
                   f"unchanged", same_tree(area, src / "raw_data"))
     check("RO3 the stage sandboxes really carry raw-data copies", seen > 0, str(seen))
     dec = cli("decide", "--root", root)
-    clean = root / f"final-clean-version_{root.name}"
-    check("RO3 decide publishes final-clean-version", dec.returncode == 0
+    clean = root / f"corpus_{root.name}"
+    check("RO3 decide publishes corpus", dec.returncode == 0
           and clean.is_dir(), (dec.stdout + dec.stderr)[-400:])
     check("RO3 no PermissionError and no leftover temp tree",
           "PermissionError" not in (dec.stdout + dec.stderr)
-          and not (root / f"final-clean-version_{root.name}.tmp").exists())
+          and not (root / f"corpus_{root.name}.tmp").exists())
     if not (clean / "raw-data").is_dir():
         # The detail expression must not crash on the very failure it reports
-        # (F033): a missing final-clean-version directory made iterdir() raise
+        # (F033): a missing corpus directory made iterdir() raise
         # FileNotFoundError instead of printing one failed check.
         detail = (str(sorted(clean.iterdir())) if clean.is_dir()
-                  else f"(no final-clean-version directory at {clean})")
+                  else f"(no corpus directory at {clean})")
         check("RO3 the published package carries raw-data/", False, detail)
         return
     names = sorted(p.name for p in clean.glob("cnb-*"))

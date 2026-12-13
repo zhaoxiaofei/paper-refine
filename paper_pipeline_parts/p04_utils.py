@@ -1063,7 +1063,7 @@ _HASH_CACHE_FORCED = _env_hash_cache()
 # stat identity unchanged -- a stat-keyed cache would then serve a stale digest
 # and HIDE exactly the kind of tampering the integrity checks exist to catch.
 # Commands that run agents (notably `run`) or write the trees they hash
-# (`decide` repoints references inside final-clean-version.tmp AFTER hashing
+# (`decide` repoints references inside corpus.tmp AFTER hashing
 # it) may hash a file, rewrite it in place with the same size inside one
 # filesystem timestamp tick, and hash it again, so they must not use the
 # cache. `PAPER_HASH_CACHE=1` forces it on (only for operators who know their
@@ -1125,7 +1125,7 @@ def configure_hash_cache_for_command(cmd: str, root) -> str:
     hashes) unless another live pipeline process holds the root lock (a
     `run`/`decide`/`retry`/`prune`/`redline` can be writing that tree right
     now), in which case the audit re-reads every byte; it is OFF for everything
-    else -- `decide` included, because it rewrites final-clean-version.tmp
+    else -- `decide` included, because it rewrites corpus.tmp
     after hashing it. PAPER_HASH_CACHE=1/0 overrides the whole rule.
     """
     global HASH_CACHE_ENABLED
@@ -9418,7 +9418,7 @@ def contained_under(root, rel) -> Path:
 # and that breaks two mechanical operations that have nothing to do with
 # content:
 #   * deleting a tree the pipeline owns (a scratch copy, a pruned sandbox, a
-#     stale final-clean-version.tmp): unlinking an entry needs WRITE on the
+#     stale corpus.tmp): unlinking an entry needs WRITE on the
 #     directory that holds it;
 #   * rewriting the pipeline's own copy of a package (a stage-side repair or
 #     restoring raw-data from the pristine copy): writing a file needs WRITE on

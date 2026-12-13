@@ -337,3 +337,15 @@ instead.
 `run_one.sh` also caps each suite with `PAPER_TEST_TIMEOUT` (default 1800 s) and
 records the `timeout` exit code (124) like any other failure, so one hung suite
 cannot block the whole gate indefinitely.
+
+**Venue defaults in the suites.** The pipeline has no built-in venue default
+(2026-12-13). `run_all.py` sets two explicit knobs for every suite it launches:
+`PAPER_DEFAULT_VENUE=nature-biotechnology` (the number the older suites assert)
+and `PAPER_INFER_AGENT_CMD='["/bin/false"]'` (so venue inference never reaches a
+model). A suite run directly must export the same two variables, or `setup`
+will fall back to `generic` and its NBT-specific assertions will fail:
+
+```bash
+PAPER_DEFAULT_VENUE=nature-biotechnology PAPER_INFER_AGENT_CMD='["/bin/false"]' \
+  python3 .paper_test/test_final_clean_version.py
+```

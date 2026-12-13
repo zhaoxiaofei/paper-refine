@@ -92,12 +92,12 @@ extended so that a dangling reference appears to resolve.
 
 ## Rule 10.
 
-**Output is not certification.** `final-clean-version_<root name>-0x<digest12>/` is written whenever a
+**Output is not certification.** `corpus_<root name>-0x<digest12>/` is written whenever a
 publishable champion corpus exists — a champion or pin on disk, a non-empty corpus, and, when the
 pin records a digest, a corpus digest that matches it — and its sibling
-`final-clean-version.readme.md` records, when publication reporting completes, the certification verdict or the reason
+`corpus.readme.md` records, when publication reporting completes, the certification verdict or the reason
 no package was published. Neither means the decision passed. `decide` refuses
-`--unlink-zotero-fields`: `final-clean-version_<root name>-0x<digest12>/` must be the champion pin's bytes, and a
+`--unlink-zotero-fields`: `corpus_<root name>-0x<digest12>/` must be the champion pin's bytes, and a
 post-pin flatten would publish a different artifact (that refusal names the reason and the
 pre-run route). Request field flattening before `run` with
 `format_policy.unlink_zotero_fields` (or its compatibility key
@@ -120,7 +120,7 @@ with the round's decision, as an author warning in the linear chain. A separate 
 gate retains its own effect. A skipped integrity check is reported as skipped. Provisional and blocked results stay
 labelled and are never presented as a signed answer.
 
-**Readiness is judged on what is submitted.** `final-clean-version.readme.md` lists the
+**Readiness is judged on what is submitted.** `corpus.readme.md` lists the
 package-level findings the submission still owes, and the submitted set is every carried file
 whose NAME starts with `submi` (the filename-prefix policy; a README declaration cannot widen
 or narrow it, and a package with no such file has an empty submission that the assembly refuses).

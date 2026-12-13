@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`decide` publishes <root>/final-clean-version_<root name>/ (plus a sibling
+"""`decide` publishes <root>/corpus_<root name>/ (plus a sibling
 zip) byte-identical to the judged champion.
 
 Run:  python3 .paper_test/test_final_clean_version.py
@@ -61,7 +61,7 @@ def cleanup():
 
 def main() -> int:
     print()
-    print("== FCV: final-clean-version preserves the judged cnb-<N>- names ==")
+    print("== FCV: corpus preserves the judged cnb-<N>- names ==")
     tmp = scratch("paper_fcv_")
     source = tmp / "source"
     write(source / "cnb-11-2-mainText-b.md", "Abstract\n\n" + ("word " * 100).strip()
@@ -91,7 +91,14 @@ def main() -> int:
     check("FCV run-decide succeeds", proc.returncode == 0, out[-300:])
     final = root / nb.final_clean_dirname(root)
     names = sorted(p.name for p in final.rglob("*") if p.is_file()) if final.is_dir() else []
-    check("FCV final-clean-version exists and carries files", bool(names), str(names))
+    check("FCV corpus exists and carries files", bool(names), str(names))
+    _cfg = final / "paper-refine.config.json"
+    check("FCV the corpus carries the config the next run inherits", _cfg.is_file(),
+          str(names)[:300])
+    if _cfg.is_file():
+        _cj = json.loads(_cfg.read_text())
+        check("FCV the carried config names the resolved venue",
+              bool(_cj.get("venue")) and _cj.get("schema") == 1, _cj)
     check("FCV publication preserves the judged cnb-11-* names",
           any(n.startswith("cnb-11-") for n in names)
           and not any(n.startswith("cnb-12-") for n in names), str(names))
@@ -116,10 +123,10 @@ def main() -> int:
           and (cert.get("clean_version") or {}).get("published") is True
           and (cert.get("clean_version") or {}).get("status") == "certified",
           json.dumps(cert)[:200])
-    fcv_readme = root / "final-clean-version.readme.md"
+    fcv_readme = root / "corpus.readme.md"
     fcv_text = fcv_readme.read_text(encoding="utf-8") if fcv_readme.is_file() else ""
     check("FCV the sibling readme states CERTIFIED and how to reuse the package",
-          fcv_readme.is_file() and fcv_text.startswith("# final-clean-version")
+          fcv_readme.is_file() and fcv_text.startswith("# corpus")
           and "Decision: VERIFIED" in fcv_text
           and "setup --source" in fcv_text,
           fcv_text[:200])
@@ -147,7 +154,7 @@ def main() -> int:
     zip_before = nb.sha256_file(zpath)
     proc = run(["decide", "--root", str(root)])
     after = sorted(nb.sha256_file(p) for p in final.rglob("*") if p.is_file())
-    check("FCV a second decide leaves final-clean-version unchanged",
+    check("FCV a second decide leaves corpus unchanged",
           before == after and "unchanged" in (proc.stdout + proc.stderr), out[-120:])
     check("FCV the repeat decide leaves the zip byte-identical (no churn)",
           nb.sha256_file(zpath) == zip_before and zpath.is_file())

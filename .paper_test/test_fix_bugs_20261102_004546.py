@@ -590,7 +590,7 @@ def test_published_single_checklist():
     (src / "README-AUTHOR-TO-COMPLETE.md").write_text(
         "# Author to complete\n\n- supply the ethics statement\n", encoding="utf-8")
     out = scratch("f68_out_")
-    target = out / "final-clean-version.README-AUTHOR-TO-COMPLETE.md"
+    target = out / "corpus.README-AUTHOR-TO-COMPLETE.md"
     pp.write_published_handoff_readme(
         out, {"items": [{"id": "F-1", "status": "open", "severity": "major",
                          "location": "a.md:1", "evidence": "x"}]},

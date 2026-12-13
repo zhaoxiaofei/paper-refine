@@ -98,7 +98,7 @@ def test_docs():
     check("F049 the loader limits --skip-hash to root-loading commands",
           "Every command also accepts `--skip-hash`" not in loader
           and "Every root-loading command also accepts `--skip-hash`" in loader)
-    check("F050 the loader no longer promises final-clean-version on every decide",
+    check("F050 the loader no longer promises corpus on every decide",
           "written on EVERY decide" not in loader
           and "always generated" not in loader
           and "attempted on EVERY decide" in loader)

@@ -722,7 +722,7 @@ def test_f42_zip_tmp_cleanup():
     print()
     print("== F42: a failed final-clean archive leaves no .tmp behind ==")
     tmp = scratch("f42_")
-    pkg = tmp / "final-clean-version_x"
+    pkg = tmp / "corpus_x"
     pkg.mkdir()
     (pkg / "a.txt").write_text("x", encoding="utf-8")
     old = pp.shutil.copyfileobj

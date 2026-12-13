@@ -195,10 +195,10 @@ USAGE_EXAMPLES = """usage:
           selection runs only the selection and does NOT start the decide
           phase; `--only all` is a plain run): the `run` phase
           holds the root lock and finishes first, then `decide` recomputes the
-          decision and publishes <root>/final-clean-version_<root name>/ -- the
+          decision and publishes <root>/corpus_<root name>/ -- the
           champion corpus byte-for-byte (no scratch, no auxiliaries, no
           self-written reports), ready to seed the NEXT pipeline run with
-          `paper_refine_pipeline.py setup --source <root>/final-clean-version_<root name>`.
+          `paper_refine_pipeline.py setup --source <root>/corpus_<root name>`.
   status  --root <dir> [--skip-hash]
           integrity, per-round progress and the per-run table.
           It also prints the venue, the journal and the resolved length limits.
@@ -255,11 +255,11 @@ USAGE_EXAMPLES = """usage:
           [--require-clean-captions] [--skip-hash]
           recompute every completed round in code, verify the pinned chain,
           write reports/DECISION_REPORT.md + decision.json + raw_scores.csv,
-          and publish <root>/final-clean-version_<root name>/ (the champion
+          and publish <root>/corpus_<root name>/ (the champion
           corpus without process scratch, auxiliaries or self-written reports)
           so a new pipeline can be seeded directly from it. The clean copy is
           ALWAYS written (2026-10-01), certified or not; the verdict and its
-          blockers travel in the sibling final-clean-version.readme.md, so an
+          blockers travel in the sibling corpus.readme.md, so an
           uncertified copy is never silent. Only a corpus that cannot be built
           at all is skipped, with the reason.
           The round-R champion is the final answer; each round's winner is also
@@ -411,7 +411,7 @@ integrity verification and --skip-hash:
   WITHOUT the flag verifies the same chain, and the reports say the checks were
   SKIPPED: `status` prints "not verified (--skip-hash)", decision.json carries
   integrity.hash_checks + certification.hash_checks ("verified" | "skipped")
-  with a note, and final-clean-version.readme.md carries it too. NOT skipped:
+  with a note, and corpus.readme.md carries it too. NOT skipped:
   the within-invocation freshness checks that decide what an agent READS, and
   the raw-data/ + human-review-feedback/ read-only enforcement.
 
@@ -670,14 +670,23 @@ def build_parser() -> argparse.ArgumentParser:
     add_content_edit_policy_opts(ps, default=True)
     ps.add_argument("--champion-select", choices=list(CHAMPION_SELECT_MODES),
                     default=None, metavar="MODE", help=CHAMPION_SELECT_HELP)
+    ps.add_argument("--infer-agent-cmd", default=None, metavar="JSON",
+                    help="argv (JSON list) used to INFER the venue/journal/article type "
+                         "when they are not given and the source corpus carries no "
+                         "paper-refine.config.json. Default: PAPER_INFER_AGENT_CMD, then "
+                         "PAPER_AGENT_CMD, then the default agent preset")
+    ps.add_argument("--infer-timeout", type=int, default=600, metavar="SECONDS",
+                    help="timeout for the venue-inference session (default 600)")
     ps.add_argument("--venue", default=None, metavar="ID",
                     help=f"the venue profile whose submission rules every stage enforces "
                          f"(`set-venue --list` shows the shipped and installed ids; "
                          f"{', '.join(sorted(BUILTIN_VENUE_PROFILES))} are always available). "
-                         f"Default: "
-                         f"{DEFAULTS['venue']} -- this pipeline's pre-venue behaviour, kept as "
-                         f"the default for backward compatibility. A venue is a RULE SET, not a "
-                         f"journal: `--journal` names the publication the manuscript goes to")
+                         f"Default: auto-infer -- the venue, journal and article type carried by "
+                         f"the source corpus' `paper-refine.config.json`, else chosen by an LLM "
+                         f"(`--infer-agent-cmd`), else `generic` with a warning. There is NO "
+                         f"built-in Nature Biotechnology default. Pass `--venue auto-infer` to "
+                         f"force the inference. A venue is a RULE SET, not a journal: "
+                         f"`--journal` names the publication the manuscript goes to")
     ps.add_argument("--venue-profile", default=None, metavar="FILE",
                     help="install and use a NEW venue profile from a JSON file on a FRESH root "
                          "(no prior root needed): the file is validated, its `id` selects the "
@@ -1423,7 +1432,7 @@ def build_parser() -> argparse.ArgumentParser:
                               "census). Read-only: no root is modified, no lock is taken")
     ptr.add_argument("--roots", nargs="+", default=None, metavar="ROOT",
                      help="the roots to report; the ORDER is inferred from each root's recorded "
-                          "`source` (the chain of final-clean-version inputs) when it can be, "
+                          "`source` (the chain of corpus inputs) when it can be, "
                           "otherwise the order given here is kept. Default: --root alone")
     ptr.add_argument("--out", default=None, metavar="FILE",
                      help="also write the markdown report to FILE")
@@ -1508,7 +1517,7 @@ def build_parser() -> argparse.ArgumentParser:
     pd = sub.add_parser("decide",
                         parents=[common, decide_opts, conflict_opts, defect_audit_opts],
                         help="recompute rounds, verify pins, write the decision report and "
-                             "publish <root>/final-clean-version_<root name>/")
+                             "publish <root>/corpus_<root name>/")
     # `--champion-select` was accepted here but cmd_decide never read it: a
     # completed round keeps the mode recorded in its plan, so the flag could
     # not change anything while its help promised a per-invocation override
@@ -1799,7 +1808,7 @@ def build_parser() -> argparse.ArgumentParser:
                               "--agent the same job is done by the code-side pass")
     pat.add_argument("--source", default=None, metavar="DIR",
                      help="the package to rebuild (default: "
-                          "<root>/final-clean-version_<root name>/, else "
+                          "<root>/corpus_<root name>/, else "
                           "the last complete round's round<r>_winner/)")
     pat.add_argument("--dest", default=None, metavar="DIR",
                      help=f"destination package directory (default: "
@@ -2133,7 +2142,7 @@ def trend_order(roots: list) -> list:
     """Order roots into the chain each one's recorded `source` implies.
 
     A root whose `config.source` lies inside another root's tree consumed that
-    root (usually its final-clean-version), so it comes AFTER it. Roots that
+    root (usually its corpus), so it comes AFTER it. Roots that
     cannot be linked keep the order they were given; a cycle is also kept in the
     given order rather than guessed at. A repeated root is listed once.
     """
