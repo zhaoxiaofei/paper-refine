@@ -240,11 +240,7 @@ def test_directory_component_prefix() -> None:
     decl = pp.prefix_submission_set(pkg)
     files = set(decl["files"])
     check("every path under a `submi*` directory is submitted",
-          files == set(selected) - {"submission/README.md",
-                                    "submission/MANUAL_STEPS.md"}
-          or files >= set(selected) - {"submission/README.md",
-                                       "submission/MANUAL_STEPS.md"},
-          json.dumps(sorted(files))[:600])
+          files == set(selected), json.dumps(sorted(files))[:600])
     check("a `submission/` directory carries its nested subtree",
           {"submission/figs/fig1.png", "submission/docs/supp.pdf",
            "submission/raw-data/extra.tsv"} <= files, str(sorted(files))[:400])
@@ -298,6 +294,9 @@ def test_prefix_is_package_relative() -> None:
     base = scratch("prefix_relative_")
     pkg = base / "submission-data-source"
     pkg.mkdir()
+    # The folder that carries the directory README is the working directory for
+    # the prefix: paths above it never count, paths below it do.
+    write(pkg, "README-DIRECTORY-STRUCURE.md", "# Directory structure\n")
     write(pkg, "main.docx")
     write(pkg, "code/submit-paper.docx")
     write(pkg, "raw-data/submitted-data.tsv")
@@ -307,7 +306,14 @@ def test_prefix_is_package_relative() -> None:
     check("a `submit*` file inside code/ or raw-data/ is not submitted",
           not any(f.startswith(("code/", "raw-data/")) for f in decl["files"]))
     check("the carried files are still listed", set(decl["carried_not_submitted"])
-          == {"main.docx", "code/submit-paper.docx", "raw-data/submitted-data.tsv"})
+          == {"README-DIRECTORY-STRUCURE.md", "main.docx",
+              "code/submit-paper.docx", "raw-data/submitted-data.tsv"})
+    # Relative to the README's directory, `submission/` is exactly one level
+    # below it and therefore selects its whole subtree.
+    write(pkg, "submission/main.docx")
+    decl = pp.prefix_submission_set(pkg)
+    check("the prefix is read relative to the directory holding the README",
+          decl["files"] == ["submission/main.docx"], str(decl["files"]))
 
 
 def main() -> int:

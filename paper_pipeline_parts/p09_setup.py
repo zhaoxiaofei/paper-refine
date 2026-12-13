@@ -2412,7 +2412,7 @@ def cmd_setup(args) -> None:
     _ss = prefix_submission_set(ctx.pristine)
     if _ss.get("files"):
         print(f"[setup] submission policy:       path prefix "
-              f"{SUBMISSION_FILE_PREFIX!r} ({len(_ss['files'])} file(s) submitted: "
+              f"{SUBMISSION_FILE_PREFIX!r} ({len(_ss['files'])} path(s) submitted: "
               f"{', '.join(_ss['files'][:4])}"
               + (f" ... +{len(_ss['files']) - 4}" if len(_ss["files"]) > 4 else "") + ")")
     else:

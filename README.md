@@ -329,10 +329,11 @@ submits itself: `submit-main.docx`, `SUBMIT-supp.pdf`, `submission-notes.md`,
 `submission-paper-main.docx`, `Submitting-videos.zip`. A directory such as
 `to-submit/` or `should-submit/` does NOT start with the prefix, so it and its
 contents are ordinary package content, like a plain `main.docx` or a `.tex`
-source. The prefix is evaluated on the PACKAGE-RELATIVE path, so the source
-directory's own name never counts (a `--source` folder called
-`submission-data/` does not submit everything in it) and a `submi*` file inside
-the top-level `code/` or `raw-data/` is not submitted. Every other carried file
+source. The prefix is evaluated on the paths RELATIVE to the directory that
+holds `README-DIRECTORY-STRUCURE.md` (in a source package, its root — the
+package's own name never counts, so a `--source` folder called
+`submission-data/` does not submit everything in it), and a `submi*` file
+inside the top-level `code/` or `raw-data/` is not submitted. Every other carried file
 is NOT submitted, and `journal_submission/` copies only the selected paths at
 their relative paths. The exclusions that
 survive are machinery: the TOP-LEVEL `raw-data/` and feedback areas, `code/`,

@@ -908,8 +908,8 @@ def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
               if str(f).strip() and submission_rel_selected(str(f))]
     if not wanted:
         return {"path": str(zip_path), "files": 0, "bytes": 0, "ok": False,
-                "error": "the package carries no submi* file, so there is no submission "
-                         "archive to write"}
+                "error": "the package carries no `submi*` path, so there is no "
+                         "submission archive to write"}
     ztmp = None
     written = 0
     missing = []

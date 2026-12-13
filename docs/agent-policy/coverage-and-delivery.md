@@ -123,7 +123,8 @@ labelled and are never presented as a signed answer.
 
 **Readiness is judged on what is submitted.** `corpus.readme.md` lists the
 package-level findings the submission still owes, and the submitted set is every carried path
-whose OWN file name or ANY directory on its path starts with `submi` (the path-prefix policy: a
+whose OWN file name or ANY directory on its path, RELATIVE TO THE FOLDER THAT HOLDS
+`README-DIRECTORY-STRUCURE.md`, starts with `submi` (the path-prefix policy: a
 `submission/` directory ships its whole subtree; a README declaration cannot widen or narrow it,
 and a package with no such path has an empty submission that the assembly refuses). Top-level
 `raw-data/`, the feedback areas, `code/`, `work/`, a previous `journal_submission/` tree, the
