@@ -92,7 +92,9 @@ def main() -> int:
                                  "article_type": "article"})
         env = _env(venue="nature-biotechnology")
         env["PAPER_JOURNAL"] = "From Env"
-        proc, cfg, out = run_case("envwins", src, env)
+        proc, cfg, out = run_case("envwins", src, env,
+                                  extra=("--journal", "auto-infer",
+                                         "--article-type", "auto-infer"))
         check("env > config: venue", cfg.get("venue") == "nature-biotechnology",
               cfg.get("venue"))
         check("env > config: journal", cfg.get("journal") == "From Env", cfg.get("journal"))
