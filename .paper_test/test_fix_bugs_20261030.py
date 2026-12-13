@@ -382,10 +382,10 @@ def test_f66_f68_scan_figures() -> None:
 def test_f07_deletion_audit_vocabulary() -> None:
     print("\n== F07: deletion-audit dispositions ==")
     d = scratch("fixbugs30_f07_")
-    (d / "revision_audit").mkdir()
+    (d / "revision_review").mkdir()
     rows = [{"document": "m.md", "line": 3,
              "paragraph": "A fact-bearing paragraph."}]
-    p = d / "revision_audit" / "DELETED_PARAGRAPHS.md"
+    p = d / "revision_review" / "DELETED_PARAGRAPHS.md"
     p.write_text(pp.deletion_audit_markdown(rows), encoding="utf-8")
     probs = pp.deletion_audit_problems(d)
     check("an empty seed is still reported", bool(probs), str(probs))
@@ -545,7 +545,7 @@ def test_f08_revision_audit_stub() -> None:
     d = scratch("fixbugs30_f08_")
     rows = [{"document": "m.md", "line": 3,
              "paragraph": "A fact-bearing paragraph the revision removed."}]
-    write(d / "revision_audit" / "DELETED_PARAGRAPHS.md",
+    write(d / "revision_review" / "DELETED_PARAGRAPHS.md",
           pp.deletion_audit_markdown(rows))
     stub._revision_audit_stub(d)
     check("the stub disposes every seeded deletion row",

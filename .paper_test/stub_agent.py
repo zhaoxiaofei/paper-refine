@@ -1262,13 +1262,13 @@ def do_judge(sb: Path, name: str, round_no: int, prompt: str) -> int:
 def _revision_audit_stub(sb: Path) -> int:
     """Write the audit's repair plan: empty by default, one stub row on request.
 
-    The pipeline seeds revision_audit/DELETED_PARAGRAPHS.md with one EMPTY
+    The pipeline seeds revision_review/DELETED_PARAGRAPHS.md with one EMPTY
     disposition cell per base paragraph the revision removed. The stub must
     dispose those rows like a real auditor (the deletion audit is a gate), or a
     revision with a normal edited paragraph fails every time on the empty cell --
     which is exactly how the PKG-2 end-to-end fixture broke.
     """
-    out = sb / "revision_audit"
+    out = sb / "revision_review"
     out.mkdir(parents=True, exist_ok=True)
     fill_seeded_tables(out)
     rows = []
@@ -1293,7 +1293,7 @@ def _revision_audit_stub(sb: Path) -> int:
 
 def _revision_repair_stub(sb: Path) -> int:
     """Apply the stub plan: append a marker and record the re-validation ledger."""
-    plan = json.loads((sb / "revision_audit" / "REPAIR_PLAN.json").read_text(encoding="utf-8"))
+    plan = json.loads((sb / "revision_review" / "REPAIR_PLAN.json").read_text(encoding="utf-8"))
     ledger = []
     for row in plan.get("rows") or []:
         target = sb / "revised" / str(row.get("file") or "")
@@ -1333,8 +1333,8 @@ def revision_aux_session(prompt_text: str) -> str:
     variables otherwise trigger for the same run id -- otherwise the audit
     session would re-run the revise stage or move the stage's marker again.
     """
-    if "REVISION AUDITOR" in (prompt_text or ""):
-        return "revision_audit"
+    if "REVISION REVIEWER" in (prompt_text or "") or "REVISION AUDITOR" in (prompt_text or ""):
+        return "revision_review"
     if "BOUNDED REPAIR" in (prompt_text or ""):
         return "revision_repair"
     return ""
@@ -1359,7 +1359,7 @@ def main(prompt_text: str = None) -> int:
     if (prompt_text or "").startswith("BOUNDED WRITE REPAIR"):
         raise RuntimeError("the default stub writes an empty write-audit plan")
     aux = revision_aux_session(prompt_text)
-    if aux == "revision_audit":
+    if aux == "revision_review":
         return _revision_audit_stub(sb)
     if aux == "revision_repair":
         return _revision_repair_stub(sb)

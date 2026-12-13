@@ -275,9 +275,9 @@ class WriteAuditTests(unittest.TestCase):
 
     def test_optouts_and_legacy_skip_records_do_not_disable_revision_audits(self):
         with patch.dict(os.environ, {"PAPER_REVISION_AUDIT": "off"}):
-            self.assertEqual(pp.revision_audit_of(type("Ctx", (), {"cfg": {"revision_audit": "off"}})()), "on")
+            self.assertEqual(pp.revision_audit_of(type("Ctx", (), {"cfg": {"revision_review": "off"}})()), "on")
         self.assertTrue(pp.revision_chain_pending({"kind": "revise", "status": "done",
-                                                  "revision_audit": {"status": "skipped", "reason": "audit off"}}))
+                                                  "revision_review": {"status": "skipped", "reason": "audit off"}}))
 
 
 class ScopedWorkflowTests(unittest.TestCase):
@@ -444,7 +444,7 @@ class ScopedWorkflowTests(unittest.TestCase):
                         # The linear chain's independent checks are separate runs;
                         # the arm itself carries no generic write-quality record.
                         self.assertEqual(
-                            state["runs"]["r1_a2_audit"]["revision_audit"]["status"], "done")
+                            state["runs"]["r1_a2_audit"]["revision_review"]["status"], "done")
                         # This fixture's audit plan is empty, so the repair and
                         # its verification are skipped, not failed.
                         self.assertEqual(state["runs"]["r1_a2r_repair"]["status"], "skipped")

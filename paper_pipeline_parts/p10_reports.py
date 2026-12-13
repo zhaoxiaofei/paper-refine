@@ -640,7 +640,7 @@ def review_finding_index(ctx: Ctx, r) -> dict:
 def carried_repair_items(ctx: Ctx, r, champion: str, frozen: dict = None) -> list:
     """Bounded-repair plan rows the pre-repair CHAMPION still carries.
 
-    When `a{k}` wins and `a{k}r` is the repaired arm, a row the revision audit
+    When `a{k}` wins and `a{k}r` is the repaired arm, a row the revision review
     confirmed (and the repair applied only to `a{k}r`) is a defect the delivered
     package still has. `collect_open_review_items` reads only the champion's own
     ledger, so that row vanished from the author list -- the 2026-12-01 champion
@@ -664,7 +664,7 @@ def carried_repair_items(ctx: Ctx, r, champion: str, frozen: dict = None) -> lis
         return []
     audit_sb = ctx.runs_dir / rid_revision_audit(rn, j)
     repair_sb = ctx.runs_dir / rid_revision_repair(rn, j)
-    plan = read_json(audit_sb / "revision_audit" / "REPAIR_PLAN.json",
+    plan = read_json(audit_sb / "revision_review" / "REPAIR_PLAN.json",
                      revive=False, lenient=True)
     ledger = None
     for rel in (REPAIR_POST_DIR, REVISED_DIR):
@@ -698,7 +698,7 @@ def carried_repair_items(ctx: Ctx, r, champion: str, frozen: dict = None) -> lis
             "check": f"confirmed repair row ({', '.join(fids) or 'no finding id'})",
             "severity": sev or None,
             "category": None, "location": rel,
-            "evidence": (f"the revision audit confirmed this row and the bounded repair "
+            "evidence": (f"the revision review confirmed this row and the bounded repair "
                          f"applied it only in `{repaired}`; the champion `{champion}` "
                          f"still carries the pre-repair text: "
                          f"{str(row.get('wrong') or '')!r} -> "

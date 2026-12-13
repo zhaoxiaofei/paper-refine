@@ -294,8 +294,8 @@ def test_c20_ok_reason():
           pp._deletion_disposition_ok("OK — the fact survives in Sec. 2 of main.md"))
     tmp = scratch("fixbugs30_del_")
     sb = tmp / "sb"
-    (sb / "revision_audit").mkdir(parents=True)
-    (sb / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(
+    (sb / "revision_review").mkdir(parents=True)
+    (sb / "revision_review" / "DELETED_PARAGRAPHS.md").write_text(
         "| # | document | line | paragraph | disposition |\n"
         "|---|---|---|---|---|\n"
         "| 1 | a.md | 3 | Fact one. | OK — x |\n", encoding="utf-8")

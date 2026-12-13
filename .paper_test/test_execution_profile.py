@@ -114,14 +114,17 @@ GOLDEN = {
     # format-clean repair contract (2026-11-30): the audit asks for a
     # FORMAT-CLEAN `correct` and the repair applies a paraphrase that keeps the
     # plan's words instead of nesting parentheses (FMT-T8b).
-    "revision_audit": "0f141ccea629d77b",
+        # Regenerated 2026-12-13 for the deliberate renames: the stage is the
+    # REVISION REVIEWER (it generates the proposed repair rows; the deterministic
+    # disposition audits them), and its sandbox directory is `revision_review/`.
+    "revision_review": "b331d28460143cae",
     # Regenerated for the bounded-repair marker/token contract (2026-11-29):
     # the marker names the repair run explicitly and a token rename is
     # documented as bookkeeping, not an unplanned edit. Regenerated again for
     # the same 2026-11-30 format-clean/filename-only repair contract.
     # Regenerated 2026-12-01 for the same derived-PDF token rule.
-    "revision_repair": "c5940f28e51e4572",
-    "repair_verify": "30c707101770908d",
+    "revision_repair": "84b12ec33c2b6bb3",
+    "repair_verify": "0e20aaa25550f8db",
     "feedback": "9279989db69b74c1",
     "concerns": "71f396d92914a792",
     "response": "93f2b8adc954cad1",

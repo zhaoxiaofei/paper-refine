@@ -853,8 +853,8 @@ def f073():
 def f074():
     text = (WS / ".paper_test" / "README.md").read_text(encoding="utf-8")
     check("F074 the test README names both REPAIR_PLAN deliverables",
-          "revision_audit/REPAIR_PLAN.json` and a readable "
-          "`revision_audit/REPAIR_PLAN.md" in text)
+          "revision_review/REPAIR_PLAN.json` and a readable "
+          "`revision_review/REPAIR_PLAN.md" in text)
 
 
 TESTS = [

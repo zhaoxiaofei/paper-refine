@@ -156,7 +156,7 @@ def _stage_calls(P, sb, prof, execution_profile: str, prior_failure: str = "") -
         # (the retry path is asserted separately in test_execution_profile).
         "judge": lambda: P.judge_prompt(sb, "judge_x_j1", 1, "v1", 1, 2, [], venue=prof,
                                         execution_profile=execution_profile),
-        "revision_audit": lambda: P.revision_audit_prompt(sb, "r1_revision_audit", 1,
+        "revision_review": lambda: P.revision_audit_prompt(sb, "r1_revision_audit", 1,
                                                           execution_profile=execution_profile,
                                                           prior_failure=note),
         "revision_repair": lambda: P.revision_repair_prompt(sb, "r1_repair", 1, 3,

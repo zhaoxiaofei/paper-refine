@@ -73,7 +73,7 @@ def _cleanup_tmpdirs() -> None:
 
 def _audit_accepted(ctx, rec):
     """Record the audit chain a consumed revise arm must carry (Rule 1C)."""
-    rec["revision_audit"] = {"status": "done", "rows": 0}
+    rec["revision_review"] = {"status": "done", "rows": 0}
     rec["revision_chain"] = "complete"
     rec["write_quality"] = {
         "status": "done", "role": "revise", "sessions": [], "repairs": 0,
@@ -343,7 +343,7 @@ def test_stale_downstream_inputs_are_reset():
     rec_a2["status"] = "done"
     rec_a2["corpus_digest"] = np.recompute_corpus_digest(ctx, r, "a2")
     # A consumed revise arm carries its completed audit chain (Rule 1C).
-    rec_a2["revision_audit"] = {"status": "done", "rows": 0}
+    rec_a2["revision_review"] = {"status": "done", "rows": 0}
     rec_a2["revision_chain"] = "complete"
     rec_a2["write_quality"] = {
         "status": "done", "role": "revise", "sessions": [], "repairs": 0,
@@ -363,7 +363,7 @@ def test_stale_downstream_inputs_are_reset():
     write(ctx.sandbox_of(rec_a2) / "revised" / "manuscript.md", "# v3 -- really different\n")
     rec_a2["status"] = "done"
     rec_a2["corpus_digest"] = np.recompute_corpus_digest(ctx, r, "a2")
-    rec_a2["revision_audit"] = {"status": "done", "rows": 0}
+    rec_a2["revision_review"] = {"status": "done", "rows": 0}
     rec_a2["revision_chain"] = "complete"
     rec_a2["write_quality"] = {
         "status": "done", "role": "revise", "sessions": [], "repairs": 0,
@@ -672,7 +672,7 @@ def test_response_target_copy_is_repaired_not_frozen():
     rev["status"] = "done"
     # A consumed revise run must carry its completed audit chain (Rule 1C):
     # the fixture is about the response target copy, not about that gate.
-    rev["revision_audit"] = {"status": "done", "rows": 0}
+    rev["revision_review"] = {"status": "done", "rows": 0}
     rev["revision_chain"] = "complete"
     # the concerns source the response sandbox copies
     con_sb = ctx.runs_dir / "r1_concerns"

@@ -66,7 +66,7 @@ def test_only_selection():
     check("F02 the canonical run id is accepted",
           pp.parse_only_spec("r1_review_audit").entry_selected(1, audit))
     chain = {
-        "audit": {"id": "r1_a2_audit", "kind": "revision_audit",
+        "audit": {"id": "r1_a2_audit", "kind": "revision_review",
                   "stage": "revision_audit 1/1", "vid": None},
         "repair": {"id": "r1_a2r_repair", "kind": "revision_repair",
                    "stage": "revision_repair 1/1", "vid": "a2r"},
@@ -196,7 +196,7 @@ def test_revalidate_chain():
                "review_split": "off", "revision_chain": "linear",
                "revision_audit_chain": "on"}
     ids = ("r1_a2_revise", "r1_a2_audit", "r1_a2r_repair", "r1_a2r_verify")
-    kinds = {"r1_a2_revise": "revise", "r1_a2_audit": "revision_audit",
+    kinds = {"r1_a2_revise": "revise", "r1_a2_audit": "revision_review",
              "r1_a2r_repair": "revision_repair", "r1_a2r_verify": "repair_verify"}
     for rid in ids:
         (root / "runs" / rid).mkdir(parents=True)
@@ -224,7 +224,7 @@ def test_upstream_deps():
     print("\n== F10 the chain's upstream dependencies are declared ==")
     root = scratch("w1_deps_")
     ctx = pp.Ctx(root)
-    for rid, kind in (("r1_a2_revise", "revise"), ("r1_a2_audit", "revision_audit"),
+    for rid, kind in (("r1_a2_revise", "revise"), ("r1_a2_audit", "revision_review"),
                       ("r1_a2r_repair", "revision_repair"),
                       ("r1_a2r_verify", "repair_verify")):
         ctx.register(rid, kind, 1, f"runs/{rid}", status="done")
@@ -325,7 +325,7 @@ def test_scoped_setup_chain_key():
           off.returncode == 0 and cfg_off.get("revision_audit_chain") == "off",
           (off.stdout + off.stderr)[-200:])
     check("F14 the opt-out is not reported as 'audit on'",
-          "revision audit OFF" in (off.stdout + off.stderr),
+          "revision review OFF" in (off.stdout + off.stderr),
           (off.stdout + off.stderr)[-240:])
 
 
@@ -391,34 +391,34 @@ def test_retention_matcher():
 def test_chain_selfcheck():
     print("\n== F20/F21/F23 the chain stages are first-class stages ==")
     check("F20 the self-check knows the three chain kinds",
-          {"revision_audit", "revision_repair", "repair_verify"}
+          {"revision_review", "revision_repair", "repair_verify"}
           <= set(pp.SELFCHECK_STAGES))
     check("F21 the chain deliverables are registered",
-          pp.STAGE_DELIVERABLES.get("revision_audit", {}).get("required")
-          == ("revision_audit/REPAIR_PLAN.json",)
+          pp.STAGE_DELIVERABLES.get("revision_review", {}).get("required")
+          == ("revision_review/REPAIR_PLAN.json",)
           and pp.STAGE_DELIVERABLES.get("repair_verify", {}).get("required")
           == ("AUDIT.json",))
     root = scratch("w1_selfcheck_")
     audit_sb = root / "rev"
-    (audit_sb / "revision_audit").mkdir(parents=True)
-    (audit_sb / "revision_audit" / "REPAIR_PLAN.json").write_text(
+    (audit_sb / "revision_review").mkdir(parents=True)
+    (audit_sb / "revision_review" / "REPAIR_PLAN.json").write_text(
         '{"rows": []}', encoding="utf-8")
     # The orchestrator seeds DELETED_PARAGRAPHS.md before the audit session, and
     # the postcheck's deletion-audit detector requires it: the pre-flight now
     # runs that same detector (F08), so a "compliant" fixture must carry the
     # seed (the empty-table row is its documented disposition).
-    (audit_sb / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(
+    (audit_sb / "revision_review" / "DELETED_PARAGRAPHS.md").write_text(
         "| # | document | line | paragraph | disposition |\n"
         "|---|---|---|---|---|\n"
         "| - | — | — | no base prose paragraph was removed | "
         "OK — nothing removed |\n", encoding="utf-8")
     (audit_sb / "_pipeline_done.json").write_text(
-        '{"stage": "revision_audit", "status": "complete"}', encoding="utf-8")
-    ok, errs, _w = pp.sandbox_selfcheck(audit_sb, "revision_audit", "r1_a2_audit", 1)
+        '{"stage": "revision_review", "status": "complete"}', encoding="utf-8")
+    ok, errs, _w = pp.sandbox_selfcheck(audit_sb, "revision_review", "r1_a2_audit", 1)
     check("F20 a compliant revision_audit sandbox passes its pre-flight", ok, str(errs)[:140])
     repair_sb = root / "rep"
-    (repair_sb / "revision_audit").mkdir(parents=True)
-    (repair_sb / "revision_audit" / "REPAIR_PLAN.json").write_text(
+    (repair_sb / "revision_review").mkdir(parents=True)
+    (repair_sb / "revision_review" / "REPAIR_PLAN.json").write_text(
         '{"rows": []}', encoding="utf-8")
     (repair_sb / "revised_prerepair").mkdir(parents=True)
     (repair_sb / "revised").mkdir(parents=True)
@@ -436,7 +436,7 @@ def test_chain_selfcheck():
     ok, errs, _w = pp.sandbox_selfcheck(ver_sb, "repair_verify", "r1_a2r_verify", 1)
     check("F20 a compliant repair_verify sandbox passes its pre-flight", ok, str(errs)[:140])
     ctx = pp.Ctx(root)
-    for kind, rel in (("revision_audit", "revision_audit/REPAIR_PLAN.json"),
+    for kind, rel in (("revision_review", "revision_review/REPAIR_PLAN.json"),
                       ("revision_repair", "revised/REPAIR_LEDGER.json"),
                       ("repair_verify", "AUDIT.json")):
         sb = root / kind
@@ -459,8 +459,8 @@ def test_repair_reporting():
     ctx.state["runs"] = {
         "r1_a2_revise": {"id": "r1_a2_revise", "kind": "revise", "round": 1,
                          "status": "done"},
-        "r1_a2_audit": {"id": "r1_a2_audit", "kind": "revision_audit", "round": 1,
-                        "status": "done", "revision_audit": {"status": "done", "rows": 2}},
+        "r1_a2_audit": {"id": "r1_a2_audit", "kind": "revision_review", "round": 1,
+                        "status": "done", "revision_review": {"status": "done", "rows": 2}},
         "r1_a2r_repair": {"id": "r1_a2r_repair", "kind": "revision_repair", "round": 1,
                           "status": "skipped",
                           "last_error": "an upstream revision-chain step did not finish"},
@@ -544,15 +544,15 @@ def test_pkg_and_leftovers():
 
     root = scratch("w1_leftovers_")
     sb = root / "runs" / "r1_a2_audit"
-    (sb / "revision_audit").mkdir(parents=True)
-    (sb / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text("# seed\n", encoding="utf-8")
-    rec = {"id": "r1_a2_audit", "kind": "revision_audit", "round": 1,
+    (sb / "revision_review").mkdir(parents=True)
+    (sb / "revision_review" / "DELETED_PARAGRAPHS.md").write_text("# seed\n", encoding="utf-8")
+    rec = {"id": "r1_a2_audit", "kind": "revision_review", "round": 1,
            "sandbox": "runs/r1_a2_audit"}
     ctx = pp.Ctx(root)
     ctx.state["runs"][rec["id"]] = rec
     check("F52 the seeded deletion audit alone is not agent work",
           not pp.leftovers_present(ctx, rec))
-    (sb / "revision_audit" / "NEEDS_EVIDENCE.md").write_text("missing basis\n",
+    (sb / "revision_review" / "NEEDS_EVIDENCE.md").write_text("missing basis\n",
                                                             encoding="utf-8")
     check("F52 a written NEEDS_EVIDENCE.md reads as agent work",
           pp.leftovers_present(ctx, rec))
@@ -565,7 +565,7 @@ def test_repair_round_findings():
     print("\n== R01/R02/R03/R05 selection, legacy audit, PKG-1 and completion ==")
     # R01: an exact chain run id is a whitelist, but a bare round in the same
     # UNION still names the whole round.
-    audit = {"id": "r1_a2_audit", "kind": "revision_audit",
+    audit = {"id": "r1_a2_audit", "kind": "revision_review",
              "stage": "revision_audit 1/1", "vid": None}
     check("R01 an exact chain run id does not select the judge wave",
           not pp.parse_only_spec("r1_a2_audit").stage_selected(1, "judge"))
@@ -623,10 +623,10 @@ def test_repair_round_findings():
     root = scratch("w1_revaudit_done_")
     ctx = pp.Ctx(root)
     sb = root / "runs" / "r1_a2_audit"
-    (sb / "revision_audit").mkdir(parents=True)
-    (sb / "revision_audit" / "REPAIR_PLAN.json").write_text('{"rows": []}',
+    (sb / "revision_review").mkdir(parents=True)
+    (sb / "revision_review" / "REPAIR_PLAN.json").write_text('{"rows": []}',
                                                            encoding="utf-8")
-    rec = ctx.register("r1_a2_audit", "revision_audit", 1, "runs/r1_a2_audit")
+    rec = ctx.register("r1_a2_audit", "revision_review", 1, "runs/r1_a2_audit")
     check("R05 a plan-only revision audit is a completion signal",
           pp.completion_signal_exists(ctx, rec))
     check("R05 the plan-only audit is also adoptable as complete artifacts",
@@ -827,7 +827,7 @@ def test_rebuild_never_deletes_a_sandbox():
     ctx = pp.Ctx(root)
     ctx.register("r1_a2_revise", "revise", 1, "runs/r1_a2_revise", status="done",
                  produces="a2")
-    ctx.register("r1_a2_audit", "revision_audit", 1, "runs/r1_a2_audit",
+    ctx.register("r1_a2_audit", "revision_review", 1, "runs/r1_a2_audit",
                  status="failed", upstream_run_id="r1_a2_revise")
     real = pp.move_failed_sandbox
 
@@ -856,7 +856,7 @@ def test_move_failed_sandbox_keeps_the_original():
     sb.mkdir(parents=True)
     (sb / "deliverable.md").write_text("agent work\n", encoding="utf-8")
     ctx = pp.Ctx(root)
-    rec = ctx.register("r1_a2_audit", "revision_audit", 1, "runs/r1_a2_audit",
+    rec = ctx.register("r1_a2_audit", "revision_review", 1, "runs/r1_a2_audit",
                        status="failed")
     real_rename = pp.Path.rename
 
@@ -1037,7 +1037,7 @@ def test_retried_chain_stages_are_told_what_failed():
         "@@PRIOR_FAILURE@@",
         "the deletion audit is incomplete: 58 of 161 dispositions repeat one TEMPLATE sentence")
     for label, text in (
-            ("revision_audit", pp.revision_audit_prompt(sb, "r1_a2_audit", 1,
+            ("revision_review", pp.revision_audit_prompt(sb, "r1_a2_audit", 1,
                                                         prior_failure=note)),
             ("revision_repair", pp.revision_repair_prompt(sb, "r1_a2_audit", 1, 2,
                                                           prior_failure=note))):
@@ -1048,7 +1048,7 @@ def test_retried_chain_stages_are_told_what_failed():
         check(f"F63 {label}: no unresolved placeholder survives",
               "@@PRIOR_FAILURE@@" not in text)
         first = (pp.revision_audit_prompt(sb, "r1_a2_audit", 1)
-                 if label == "revision_audit"
+                 if label == "revision_review"
                  else pp.revision_repair_prompt(sb, "r1_a2_audit", 1, 2))
         check(f"F63 {label}: a first attempt says so instead",
               "=== FIRST ATTEMPT ===" in first

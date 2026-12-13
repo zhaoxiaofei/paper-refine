@@ -285,7 +285,7 @@ def test_f26_profile_table() -> None:
     rows = {
         "review": "review", "cold_start_review": "cold_start_review",
         "audit": "audit", "revise": "revise", "integrate": "integrate",
-        "rewrite": "rewrite", "judge": "judge", "revision_audit": "revision_audit",
+        "rewrite": "rewrite", "judge": "judge", "revision_review": "revision_review",
         "revision_repair": "revision_repair",
     }
     for name in rows:

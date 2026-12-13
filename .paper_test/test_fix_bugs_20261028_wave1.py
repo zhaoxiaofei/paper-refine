@@ -487,8 +487,8 @@ def test_f29_f33_f37_f38() -> None:
           pp._revised_repair_violations(pre, cur, rows, {"RP-001"}))
     sb = tmp / "sb"
     (sb / "revised" / "figures").mkdir(parents=True)
-    (sb / "revision_audit").mkdir()
-    (sb / "revision_audit" / "REPAIR_PLAN.json").write_text(
+    (sb / "revision_review").mkdir()
+    (sb / "revision_review" / "REPAIR_PLAN.json").write_text(
         json.dumps({"rows": rows}), encoding="utf-8")
     check("F29 a plan row naming an existing directory invalidates the plan",
           pp._revision_plan_rows(sb) is None)
@@ -498,9 +498,9 @@ def test_f29_f33_f37_f38() -> None:
     # skips symlinks) sees nothing change.
     dangling = tmp / "sb_dangling"
     (dangling / "revised").mkdir(parents=True)
-    (dangling / "revision_audit").mkdir()
+    (dangling / "revision_review").mkdir()
     os.symlink(tmp / "not-there-yet.json", dangling / "revised" / "figures")
-    (dangling / "revision_audit" / "REPAIR_PLAN.json").write_text(
+    (dangling / "revision_review" / "REPAIR_PLAN.json").write_text(
         json.dumps({"rows": [{"id": "RP-002", "file": "figures"}]}), encoding="utf-8")
     check("F29 a plan row naming a DANGLING symlink invalidates the plan",
           pp._revision_plan_rows(dangling) is None,
@@ -522,8 +522,8 @@ def test_f29_f33_f37_f38() -> None:
     # plan is written before the repair creates the file.
     future = tmp / "sb_future"
     (future / "revised").mkdir(parents=True)
-    (future / "revision_audit").mkdir()
-    (future / "revision_audit" / "REPAIR_PLAN.json").write_text(
+    (future / "revision_review").mkdir()
+    (future / "revision_review" / "REPAIR_PLAN.json").write_text(
         json.dumps({"rows": [{"id": "RP-004", "file": "new/passage.md",
                               "location": "new section", "wrong": "",
                               "correct": "text", "basis": "review finding F-001",

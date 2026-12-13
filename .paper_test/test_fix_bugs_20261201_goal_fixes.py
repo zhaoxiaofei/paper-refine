@@ -240,9 +240,9 @@ class _RepairCtx:
 
 def test_a11_carried_repair_item():
     root = _scratch("a11_")
-    (root / "runs" / "r1_a2_audit" / "revision_audit").mkdir(parents=True)
+    (root / "runs" / "r1_a2_audit" / "revision_review").mkdir(parents=True)
     (root / "runs" / "r1_a2r_repair" / "revised_postrepair").mkdir(parents=True)
-    (root / "runs" / "r1_a2_audit" / "revision_audit" / "REPAIR_PLAN.json").write_text(
+    (root / "runs" / "r1_a2_audit" / "revision_review" / "REPAIR_PLAN.json").write_text(
         '{"rows": [{"id": "RP-002", "finding": "X-001", "file": "supp.tex", '
         '"wrong": "the dataset", "correct": "the datasets"}, '
         '{"id": "RP-001", "finding": "none", "file": "README-AUTHOR-TO-COMPLETE.md", '

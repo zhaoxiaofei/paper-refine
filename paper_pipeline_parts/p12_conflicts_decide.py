@@ -7368,7 +7368,7 @@ def revision_repair_summary(stored) -> dict:
     """The bounded-repair outcome carried by a round record, or {}.
 
     `p08` records `rec["revision_repair"]` on the run record; the decision used
-    to read it nowhere, so an arm whose own revision audit confirmed defects
+    to read it nowhere, so an arm whose own revision review confirmed defects
     that its repair did NOT apply reached a certified champion with no mention
     in decision.json or DECISION_REPORT.md (F014). Only the reportable fields
     are copied (the repair ledger can be large).
@@ -7421,7 +7421,8 @@ def revision_repair_record(ctx, rd) -> dict:
     arec = ctx.run(rid_revision_audit(r, j))
     rrec = ctx.run(rid_revision_repair(r, j))
     vrec = ctx.run(rid_repair_verify(r, j))
-    audit = (arec or {}).get("revision_audit") or {}
+    audit = ((arec or {}).get("revision_review")
+             or (arec or {}).get("revision_audit") or {})
     _audit_status = str((arec or {}).get("status") or "")
     if arec is not None and _audit_status != "done":
         # The MANDATORY audit never completed (non-optional, rule 13): a decision
@@ -7430,7 +7431,7 @@ def revision_repair_record(ctx, rd) -> dict:
         return {"status": "audit_failed",
                 "audit_status": _audit_status or "missing",
                 "error": (str((arec or {}).get("last_error") or "")
-                          or f"the revision audit did not finish (status "
+                          or f"the revision review did not finish (status "
                              f"{_audit_status or 'missing'})"),
                 "rows": int(audit.get("rows") or 0)}
     repair = revision_repair_summary(rrec or {})
@@ -7448,7 +7449,7 @@ def revision_repair_record(ctx, rd) -> dict:
         # The audit confirmed rows but no repair/verification record exists at
         # all: that is the strongest form of the unrepaired-defect gap.
         return {"status": "not_run", "rows": int(audit.get("rows") or 0),
-                "error": "the revision audit confirmed defect(s) but the bounded repair "
+                "error": "the revision review confirmed defect(s) but the bounded repair "
                          "did not run; the un-repaired arm was judged"}
     if vrec is not None and (vrec.get("repair_verify") or {}).get("warnings"):
         return {"status": "unverified",
@@ -7730,7 +7731,7 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                    if _repair.get("rolled_back") else
                    "the rejected edits could NOT be rolled back")
                 + "). The confirmed repair-plan rows were NOT applied to this package; "
-                  "the unresolved defects remain visible in the arm's revision audit.")
+                  "the unresolved defects remain visible in the arm's revision review.")
         elif _repair.get("status") == "done":
             _ledger = _repair.get("ledger") or {}
             L.append(f"- bounded repair: done ({_repair.get('rows', '?')} planned row(s)"
@@ -9209,7 +9210,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     for _rf in _repair_failures:
         if str(_rf.get("status") or "") == "audit_failed":
             problems.append(
-                f"round {_rf.get('round')}: the MANDATORY revision audit FAILED "
+                f"round {_rf.get('round')}: the MANDATORY revision review FAILED "
                 f"({str(_rf.get('error') or 'no error recorded')[:240]}); no bounded "
                 f"repair plan was produced")
             continue
@@ -9218,7 +9219,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             # The audit confirmed rows but the repair never ran: there are no
             # rejected edits and no rollback to describe (F127).
             problems.append(
-                f"round {_rf.get('round')}: the revision audit confirmed "
+                f"round {_rf.get('round')}: the revision review confirmed "
                 f"{_rf.get('rows', '?')} repair-plan row(s) but the bounded repair NEVER RAN "
                 f"({str(_rf.get('error') or 'no error recorded')[:240]}); the un-repaired "
                 f"arm was judged")
@@ -9545,7 +9546,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         if _audit_only:
             certification["notes"] = list(certification.get("notes") or []) + [
                 f"round(s) {', '.join(str(x.get('round')) for x in _audit_only)}: the "
-                f"mandatory revision audit FAILED, so no bounded repair plan was produced"]
+                f"mandatory revision review FAILED, so no bounded repair plan was produced"]
         if len(_audit_only) != len(_repair_failures):
             certification["notes"] = list(certification.get("notes") or []) + [
                 f"round(s) {_repair_rounds}: a bounded repair FAILED, so its confirmed "

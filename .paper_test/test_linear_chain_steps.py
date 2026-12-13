@@ -77,7 +77,7 @@ def main() -> int:
         check("the audit step carries the package copy",
               (audit / "base" / "m.md").is_file())
         check("the deletion seed is written",
-              (audit / "revision_audit" / "DELETED_PARAGRAPHS.md").read_text()
+              (audit / "revision_review" / "DELETED_PARAGRAPHS.md").read_text()
               == "# deleted seed\n")
         check("the audit prompt is the run's PROMPT.md",
               (audit / "PROMPT.md").read_text() == "AUDIT PROMPT")
@@ -92,7 +92,7 @@ def main() -> int:
 
         # the audit must be done before the repair consumes its plan
         rec["status"] = "done"
-        (audit / "revision_audit" / "REPAIR_PLAN.json").write_text(json.dumps(
+        (audit / "revision_review" / "REPAIR_PLAN.json").write_text(json.dumps(
             {"rows": [{"id": "R-1", "file": "m.md", "location": "p1",
                        "wrong": "Hello", "correct": "Hello there", "basis": "b",
                        "edit": "e", "evidence": "v"}]}))
@@ -104,7 +104,7 @@ def main() -> int:
         check("the repair step has the audited package",
               (repair / "revised" / "m.md").read_text() == "# A\n\nHello there.\n")
         check("the repair step carries the plan",
-              (repair / "revision_audit" / "REPAIR_PLAN.json").is_file())
+              (repair / "revision_review" / "REPAIR_PLAN.json").is_file())
         check("the pre-repair baseline is frozen",
               (repair / "revised_prerepair" / "m.md").read_text() == "# A\n\nHello there.\n")
         check("the repair prompt is the run's PROMPT.md",

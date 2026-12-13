@@ -192,8 +192,8 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
         # judge whose sheet the postcheck accepts (F187).
         warns.append(f"{MARKER_FILE} missing (scores.json alone is accepted as the "
                      f"judge signal)")
-    elif kind == "revision_audit":
-        # The revision audit's contract is its plan, not a root completion
+    elif is_revision_review_kind(kind):
+        # The revision review's contract is its plan, not a root completion
         # marker (the revise run owns that signal; the linear postcheck judges
         # REPAIR_PLAN.json). A pre-flight that demanded a
         # marker would reject a compliant sandbox and contradict PR151-013.
@@ -487,18 +487,18 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
             else:
                 _resp_rows = [x for x in (_raw_rows or []) if isinstance(x, dict)]
             errs.extend(_response_change_span_problems(sb, sb / "target", _resp_rows))
-    elif kind == "revision_audit":
+    elif is_revision_review_kind(kind):
         # PRE-FLIGHT PARITY with `revision_audit_result`: the postcheck's own
         # deletion-audit detector (`deletion_audit_problems`) decides the
         # attempt, but this pre-flight used to check only the plan's structured
         # output and marker shape. The 2026-12-09 operator run wrote a
         # disposition the detector rejected AFTER `[ok]`, spending the attempt
         # (F08). The detector needs only sandbox-local data
-        # (`revision_audit/DELETED_PARAGRAPHS.md`, `REPAIR_PLAN.json`).
+        # (`revision_review/DELETED_PARAGRAPHS.md`, `REPAIR_PLAN.json`).
         _rec = _sandbox_run_record(sb, str(rec.get("id") or "")) or {}
         _deleted = _rec.get("revision_deleted_rows")
         _plan_rows = _revision_plan_rows(sb)
-        _plan_path = sb / REVISION_AUDIT_DIRNAME / "REPAIR_PLAN.json"
+        _plan_path = revision_review_dir(sb) / "REPAIR_PLAN.json"
         _plan_ids = ([str(r.get("id") or "") for r in _plan_rows]
                      if _plan_rows is not None else None)
         if _plan_rows is None:
@@ -510,7 +510,7 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
             # missing artifact is already an error in the deliverables loop
             # above (rule 12 keeps the preview deterministic).
             if _plan_path.is_file():
-                errs.append("no valid revision_audit/REPAIR_PLAN.json (every row "
+                errs.append("no valid revision_review/REPAIR_PLAN.json (every row "
                             "needs a unique id and a package-relative file)")
         else:
             # LITERAL/NESTING PARITY: the postcheck also rejects a plan whose

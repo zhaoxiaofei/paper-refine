@@ -2320,13 +2320,13 @@ def postcheck_response_repair(ctx: Ctx, rec: dict):
 
 
 # ---------------------------------------------------------------------
-# PROMPT BLOCK: the revision audit's scoped variant
+# PROMPT BLOCK: the revision review's scoped variant
 # ---------------------------------------------------------------------
 
 def journal_revision_audit_block(ctx: Ctx) -> str:
     """The block appended to REVISION AUDIT in a major/minor revision.
 
-    The revision audit keeps its own object (the revision's delta); this block
+    The revision review keeps its own object (the revision's delta); this block
     tells it that the frozen findings are the REPAIRED human concerns and that
     the scope guard, not a general review, defines the allowed edits.
     """

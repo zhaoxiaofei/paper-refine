@@ -342,8 +342,8 @@ def test_e2e_drop_and_reject():
     _audit = _runs.get("r1_a2_audit") or {}
     _draft = _runs.get("r1_response_draft") or {}
     check("the scoped revised manuscript was revision-audited",
-          (_audit.get("revision_audit") or {}).get("status") == "done",
-          str(_audit.get("revision_audit")))
+          (_audit.get("revision_review") or {}).get("status") == "done",
+          str(_audit.get("revision_review")))
     check("the point-by-point response plan was written before the revision",
           bool(_draft.get("finished")) and bool(_rev.get("started"))
           and str(_draft["finished"]) <= str(_rev["started"]),
@@ -424,7 +424,7 @@ def test_scoped_chain_is_enabled():
           and "journal_revision_audit_block(ctx)" in p05)
     check("setup no longer forces revision_audit off for a scoped mode",
           'forced.append("revision_audit=off' not in p09
-          and 'ctx.cfg["revision_audit"] = "off"' not in p09)
+          and 'ctx.cfg["revision_review"] = "off"' not in p09)
     p02 = (WS / "paper_pipeline_parts" / "p02_journal_modes.py").read_text("utf-8")
     check("the scoped concern audit/repair are planned stages",
           '"concern_audit"' in p02 and '"concern_repair"' in p02)

@@ -219,15 +219,15 @@ def completion_signal_exists(ctx: Ctx, rec: dict) -> bool:
     if rec["kind"] == "judge":
         return (_own_completion_signal(sb, rec["kind"], SCORES_FILE, rec) is not None
                 or _own_completion_signal(sb, rec["kind"], MARKER_FILE, rec) is not None)
-    if rec["kind"] == "revision_audit":
-        # The revision audit's acceptance contract is `revision_audit/
+    if is_revision_review_kind(rec["kind"]):
+        # The revision review's acceptance contract is `revision_review/
         # REPAIR_PLAN.json`, not a completion marker: its prompt never asks for
         # one and `sandbox_selfcheck(..., marker=False)` says the marker is not
         # owed. Manual mode and `sweep_artifacts()` must therefore accept the
         # plan as the completion signal, or they wait for a file the agent was
         # never told to write (R05).
         return (_own_completion_signal(sb, rec["kind"], MARKER_FILE, rec) is not None
-                or (sb / "revision_audit" / "REPAIR_PLAN.json").is_file())
+                or (revision_review_dir(sb) / "REPAIR_PLAN.json").is_file())
     return _own_completion_signal(sb, rec["kind"], MARKER_FILE, rec) is not None
 
 
@@ -264,11 +264,11 @@ def likely_complete_artifacts(ctx: Ctx, rec: dict) -> bool:
         # file; REPRODUCTION.md is written by the postcheck, so it is not a
         # completion signal of its own.
         return (sb / COLD_START_FINDINGS_REL).is_file()
-    if rec["kind"] == "revision_audit":
+    if is_revision_review_kind(rec["kind"]):
         # The audit's whole product is the repair plan (the deletion audit is
         # seeded): a process that died after writing a complete plan should be
         # re-verified, not re-run.
-        return (sb / "revision_audit" / "REPAIR_PLAN.json").is_file()
+        return (revision_review_dir(sb) / "REPAIR_PLAN.json").is_file()
     if rec["kind"] == "revision_repair":
         return (sb / REVISED_DIR / "REPAIR_LEDGER.json").is_file()
     if rec["kind"] == "repair_verify":
@@ -605,14 +605,14 @@ def leftovers_present(ctx: Ctx, rec: dict) -> bool:
     if rec["kind"] == "a1":
         return False
     sb = ctx.sandbox_of(rec)
-    if rec["kind"] == "revision_audit":
+    if is_revision_review_kind(rec["kind"]):
         # The sandbox is materialized WITH the package it audits. Every file
-        # under revision_audit/ except the SEEDED DELETED_PARAGRAPHS.md is the
+        # under revision_review/ except the SEEDED DELETED_PARAGRAPHS.md is the
         # auditor's own work -- including the plan files and the prompt's
         # NEEDS_EVIDENCE.md escape for undecidable rows. Recognising only the
         # plan let a crashed audit that had already written its evidence read as
         # an untouched sandbox, so a second agent could be launched into it.
-        d = sb / "revision_audit"
+        d = revision_review_dir(sb)
         if not d.is_dir():
             return False
         return any(p.is_file() and p.name != "DELETED_PARAGRAPHS.md"
@@ -5060,7 +5060,7 @@ STRUCTURED_OUTPUT_JSON = {
     # The linear chain's products are machine-readable contracts too: a
     # truncated plan/ledger/AUDIT must fail the attempt before a handler
     # interprets it.
-    "revision_audit": ("revision_audit/REPAIR_PLAN.json",),
+    "revision_review": ("revision_review/REPAIR_PLAN.json",),
     "revision_repair": ("revised/REPAIR_LEDGER.json",),
     "repair_verify": ("AUDIT.json",),
     "rewrite": ("_pipeline_done.json",),
@@ -8164,7 +8164,7 @@ REPAIR_TIMEOUT_MAX = 3600
 RESUME_PROMPT_FILE = "RESUME_PROMPT.md"
 RESUME_ATTEMPT_LIMIT = 2
 # A failure produced by the PIPELINE's own session -- its write-quality audit, or
-# the revision audit/repair/verification chain -- is not an unfinished AGENT
+# the revision review/repair/verification chain -- is not an unfinished AGENT
 # session: the agent process already exited, so a continuation would re-ask an
 # agent that finished (and a process re-verify has no process failure to check).
 # The failing step records the kind; `resume_unfinished_reason` and the driver's
@@ -9373,7 +9373,7 @@ def prepare_repair_session(ctx: Ctx, rec: dict, problems: list):
     # chain's record describes the OLD bytes, so it must not suppress the chain
     # on the next acceptance.
     if rec.get("kind") == "revise":
-        rec.pop("revision_audit", None)
+        rec.pop("revision_review", None); rec.pop("revision_audit", None)
         rec.pop("revision_repair", None)
         rec.pop("revision_chain", None)
     n = next_attempt_number(rec)
@@ -9441,7 +9441,7 @@ def prepare_resume_session(ctx: Ctx, rec: dict, argv: list, key: str, reason: st
     if rec.get("kind") == "revise":
         # The continuation edits the same package: the chain record describes
         # the bytes before it, so the chain must run again after acceptance.
-        rec.pop("revision_audit", None)
+        rec.pop("revision_review", None); rec.pop("revision_audit", None)
         rec.pop("revision_repair", None)
         rec.pop("revision_chain", None)
     resumed_cli = str(mode or "cli") != "sandbox"

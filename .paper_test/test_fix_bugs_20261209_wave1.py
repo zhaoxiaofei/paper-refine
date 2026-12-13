@@ -73,8 +73,8 @@ def test_f01_count_identity():
               "OK — the base and revised payload documents have the same content",
               allow_nothing_removed=True))
     sb = scratch("f01_seed_") / "sb"
-    (sb / "revision_audit").mkdir(parents=True)
-    (sb / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(
+    (sb / "revision_review").mkdir(parents=True)
+    (sb / "revision_review" / "DELETED_PARAGRAPHS.md").write_text(
         "| # | document | line | paragraph | disposition |\n"
         "|---|---|---|---|---|\n"
         f"| - | — | — | no base prose paragraph was removed | {ARCHIVED_F01} |\n",

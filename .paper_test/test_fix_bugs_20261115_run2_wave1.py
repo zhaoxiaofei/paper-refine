@@ -313,7 +313,7 @@ def test_f201_toml_array():
 
 def test_f169_deletion_audit_summary_table():
     d = Path(tempfile.mkdtemp())
-    ra = d / "revision_audit"
+    ra = d / "revision_review"
     ra.mkdir()
     (ra / "DELETED_PARAGRAPHS.md").write_text(
         "# DELETED PARAGRAPHS\n\n"

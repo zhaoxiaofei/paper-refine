@@ -501,7 +501,7 @@ def test_detection_repair_separation():
           and "UNRESOLVED.md" in P["audit"])
     rev_audit = nb.revision_audit_prompt(Path("/tmp/x"), "r1_revision_audit", 1)
     check("the revision audit writes only its repair plan, never a package",
-          "Write only under `revision_audit/`" in rev_audit
+          "Write only under `revision_review/`" in rev_audit
           and "REPAIR_PLAN.json" in rev_audit
           and "Never touch `base/`, `revised/`" in rev_audit)
     check("the judge reads a read-only target and does not apply findings",

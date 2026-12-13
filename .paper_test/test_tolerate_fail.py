@@ -281,7 +281,7 @@ def test_tolerated_trial_is_used_end_to_end() -> None:
         "text = sys.stdin.read()\n"
         "aux = (text.startswith('INDEPENDENT WRITE AUDITOR')\n"
         "       or text.startswith('BOUNDED WRITE REPAIR')\n"
-        "       or 'REVISION AUDITOR' in text or 'BOUNDED REPAIR' in text)\n"
+        "       or 'REVISION REVIEWER' in text or 'REVISION AUDITOR' in text or 'BOUNDED REPAIR' in text)\n"
         "rc = _sa.main(text)\n"
         "sys.exit(rc if aux else (1 if rc == 0 else rc))\n", encoding="utf-8")
     stub.chmod(0o755)

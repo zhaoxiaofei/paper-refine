@@ -138,13 +138,13 @@ def test_a1_deletion_seed_roundtrip():
     # check. (The shared boilerplate check is separate and is given distinct
     # dispositions here.)
     audit = scratch("evala1_audit_")
-    (audit / "revision_audit").mkdir()
+    (audit / "revision_review").mkdir()
     lines = []
     for i, line in enumerate(seed.splitlines()):
         if line.startswith("| ") and line.endswith(" |  |"):
             line = line[:-4] + f" | OK — row {i} is a duplicate; facts survive |"
         lines.append(line)
-    (audit / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(
+    (audit / "revision_review" / "DELETED_PARAGRAPHS.md").write_text(
         "\n".join(lines) + "\n", encoding="utf-8")
     probs = pp.deletion_audit_problems(
         audit, expected_rows=len(rows),
@@ -162,7 +162,7 @@ def test_a1_deletion_seed_roundtrip():
         elif line.startswith("| ") and line.endswith(" |  |"):
             line = line[:-4] + f" | OK — row {i}: facts survive in revised/paper.md |"
         lines.append(line)
-    (audit / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(
+    (audit / "revision_review" / "DELETED_PARAGRAPHS.md").write_text(
         "\n".join(lines) + "\n", encoding="utf-8")
     probs = pp.deletion_audit_problems(
         audit, expected_rows=len(rows),
@@ -310,7 +310,7 @@ def test_c1_parent_marker_restored():
     def fake_execute(sandbox, rec, cmd, timeout, prompt_file, log_name, archive):
         # The audit session's real behaviour: it writes its OWN marker last.
         (Path(sandbox) / pp.MARKER_FILE).write_text(json.dumps(
-            {"stage": "revision_audit", "run_id": rec["id"], "round": 1,
+            {"stage": "revision_review", "run_id": rec["id"], "round": 1,
              "status": "complete"}), encoding="utf-8")
         return {"rc": 0, "dur": 1.0, "error": "", "log": ""}
 
@@ -325,7 +325,7 @@ def test_c1_parent_marker_restored():
           (sb / pp.MARKER_FILE).read_bytes() == parent_bytes,
           (sb / pp.MARKER_FILE).read_text()[:120])
     check("the aux stage does not leak into the parent marker",
-          "revision_audit" not in (sb / pp.MARKER_FILE).read_text())
+          "revision_review" not in (sb / pp.MARKER_FILE).read_text())
     # With no parent marker, the aux marker must not linger as the stage's own.
     sb2 = tmp / "nomarker"
     sb2.mkdir()

@@ -78,10 +78,10 @@ def test_plan_row_path() -> None:
     tmp = scratch("paper_plan_rel_")
     sb = tmp / "sb"
     (sb / "revised").mkdir(parents=True)
-    (sb / "revision_audit").mkdir()
+    (sb / "revision_review").mkdir()
     (sb / "revised" / "manuscript.md").write_text(
         "preamble alpha beta postamble\n", encoding="utf-8")
-    (sb / "revision_audit" / "REPAIR_PLAN.json").write_text(json.dumps({"rows": [{
+    (sb / "revision_review" / "REPAIR_PLAN.json").write_text(json.dumps({"rows": [{
         "id": "RP-001", "finding": "none",
         "file": "revised/manuscript.md",
         "location": "Results, paragraph 3",

@@ -2749,7 +2749,7 @@ def prefer_repair_over_manual(ctx=None) -> bool:
     ON by default since 3.11.8 (the production policy): a defect whose correct
     form follows from the package, common knowledge or a public source is
     corrected IN PLACE in every EDITING stage that can defer it -- revise,
-    rewrite, integrate and bounded repair; the revision audit reports a
+    rewrite, integrate and bounded repair; the revision review reports a
     deferral rather than editing. `manual-required` is reserved for a value
     only the author can supply: an identifier or address the package does not
     carry and no public record verifies, a date, a consent/funding statement,
@@ -3104,6 +3104,24 @@ def placeholder_lookup_of(ctx) -> str:
 # The review-disposition audit's canonical name is `review_audit` (CLI
 # `review-audit`); `audit` is accepted for roots/records created before the
 # rename, and the old on-disk `audit/` artifact keeps its name.
+# The revision stage is a REVIEW (it generates the findings/proposed repairs);
+# the disposition is the recorded audit of those rows. `revision_audit` is the
+# 2026-12-12 spelling, still accepted when reading a pre-rename root.
+REVISION_REVIEW_KINDS = ("revision_review", "revision_audit")
+
+
+def is_revision_review_kind(kind) -> bool:
+    return str(kind) in REVISION_REVIEW_KINDS
+
+
+def revision_review_dir(sb):
+    """The stage's directory, preferring the current name over the legacy one."""
+    for name in ("revision_review", "revision_audit"):
+        d = Path(sb) / name
+        if d.is_dir():
+            return d
+    return Path(sb) / "revision_review"
+
 REVIEW_AUDIT_KINDS = ("review_audit", "audit")
 
 
@@ -4750,7 +4768,7 @@ def apply_hierarchy_reconcile(text: str, where: str) -> str:
              "revise": HIERARCHY_RECONCILE_REVISE,
              "rewrite": HIERARCHY_RECONCILE_REWRITE,
              "integrate": HIERARCHY_RECONCILE_INTEGRATE,
-             "revision_audit": HIERARCHY_RECONCILE_REVISION_AUDIT,
+             "revision_review": HIERARCHY_RECONCILE_REVISION_AUDIT,
              "revision_repair": HIERARCHY_RECONCILE_REVISION_REPAIR}.get(where, "")
     # The block spells the hierarchy itself: the guided-review/audit/rewrite builders
     # fill @@SOURCE_HIERARCHY@@ only inside the attached master prose, so a

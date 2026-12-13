@@ -342,7 +342,7 @@ def _stage_rules_rel(sb: Path, stage: str) -> str:
     """The paged-rules path for THIS stage in `sb`.
 
     A sandbox normally carries exactly one stage, so the documented
-    `INSTRUCTIONS/PROFILE_RULES.md` is used. The revision audit and the bounded
+    `INSTRUCTIONS/PROFILE_RULES.md` is used. The revision review and the bounded
     repair are auxiliary sessions that run in the REVISE sandbox, though: a
     plain overwrite replaced the reviser's nine paged sections with the audit's
     one, and the revise `PROMPT.md` still pointed at the truncated file
@@ -366,7 +366,7 @@ def _stage_rules_rel(sb: Path, stage: str) -> str:
                 # stage must still get its OWN sidecar: returning the reviser's
                 # relative path let it overwrite the reviser's paged file
                 # (PR6F7-036).
-                if stage in ("revision_audit", "revision_repair"):
+                if stage in ("revision_review", "revision_repair"):
                     safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(stage)).strip("_") or "stage"
                     return f"{PROFILE_INSTRUCTIONS_DIR}/PROFILE_RULES_{safe}.md"
                 return PROFILE_RULES_REL

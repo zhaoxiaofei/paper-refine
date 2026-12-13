@@ -1079,8 +1079,8 @@ def test_deletion_audit_and_m30_seed() -> None:
     check("a short fact sentence is auditable",
           bool(pp._deleted_para_candidate(
               "We drank the species of every seedling in the field book.")))
-    (d / "sb" / "revision_audit").mkdir(parents=True)
-    _write(d / "sb" / "revision_audit" / "DELETED_PARAGRAPHS.md",
+    (d / "sb" / "revision_review").mkdir(parents=True)
+    _write(d / "sb" / "revision_review" / "DELETED_PARAGRAPHS.md",
            pp.deletion_audit_markdown(rows))
     check("an undisposed deletion table is a problem",
           bool(pp.deletion_audit_problems(d / "sb")),
@@ -1088,7 +1088,7 @@ def test_deletion_audit_and_m30_seed() -> None:
     text = pp.deletion_audit_markdown(rows).replace(
         "|  |", "| OK — duplicate/artifact checked; no fact lost |", 1)
     text = text.replace("|  |", "| fact removed — RP-001; restore the fact |", 1)
-    _write(d / "sb" / "revision_audit" / "DELETED_PARAGRAPHS.md", text)
+    _write(d / "sb" / "revision_review" / "DELETED_PARAGRAPHS.md", text)
     check("a disposed deletion table passes",
           pp.deletion_audit_problems(d / "sb") == [],
           str(pp.deletion_audit_problems(d / "sb")))
@@ -1109,7 +1109,7 @@ def test_deletion_audit_and_m30_seed() -> None:
           str(pp.deletion_audit_problems(d / "sb", expected_paragraphs=expected)))
     replaced = text.replace(rows[0]["paragraph"],
                             "A replacement row that was never in the seed.", 1)
-    _write(d / "sb" / "revision_audit" / "DELETED_PARAGRAPHS.md", replaced)
+    _write(d / "sb" / "revision_review" / "DELETED_PARAGRAPHS.md", replaced)
     check("a replaced seed row is rejected",
           any("no longer carries" in p
               for p in pp.deletion_audit_problems(d / "sb",

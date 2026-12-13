@@ -122,7 +122,7 @@ def test_chain_guards():
     pp = load("rev_audit_guards", WS / "paper_refine_pipeline.py")
     sb = scratch("rev_audit_guards_") / "sb"
     (sb / "revised").mkdir(parents=True)
-    plan_dir = sb / "revision_audit"
+    plan_dir = sb / "revision_review"
     plan_dir.mkdir()
 
     def write_plan(rows):
@@ -191,16 +191,16 @@ def test_chain_guards():
     # run_revision_chain unreachable in exactly this state.
     rec = {"kind": "revise", "status": "done"}
     check("F07 no audit record yet is pending", pp.revision_chain_pending(rec))
-    rec["revision_audit"] = {"status": "failed", "error": "bad plan"}
+    rec["revision_review"] = {"status": "failed", "error": "bad plan"}
     check("F07 a failed audit is retried", pp.revision_chain_pending(rec))
-    rec["revision_audit"] = {"status": "skipped", "reason": "revision audit off"}
+    rec["revision_review"] = {"status": "skipped", "reason": "revision audit off"}
     check("F07 a legacy skip still owes its mandatory audit", pp.revision_chain_pending(rec))
-    rec["revision_audit"] = {"status": "skipped", "reason": "manual mode: re-run that round"}
+    rec["revision_review"] = {"status": "skipped", "reason": "manual mode: re-run that round"}
     check("F07 a manual-mode skip resumes on an automated run",
           pp.revision_chain_pending(rec))
-    rec["revision_audit"] = {"status": "done", "rows": 0}
+    rec["revision_review"] = {"status": "done", "rows": 0}
     check("F07 an empty plan still owes independent final verification", pp.revision_chain_pending(rec))
-    rec["revision_audit"] = {"status": "done", "rows": 2}
+    rec["revision_review"] = {"status": "done", "rows": 2}
     check("F07 a non-empty plan with no repair record is pending",
           pp.revision_chain_pending(rec))
     rec["revision_repair"] = {"status": "done"}
@@ -222,9 +222,9 @@ def test_skip():
     check("the round completes", r.returncode == 0, (r.stdout or r.stderr)[-300:])
     audit = _run_rec(root, "r1_a2_audit")
     check("the mandatory audit ran in its own run",
-          (audit.get("revision_audit") or {}).get("status") == "done")
+          (audit.get("revision_review") or {}).get("status") == "done")
     sb = root / "runs" / "r1_a2_audit"
-    check("an audit plan is written", (sb / "revision_audit" / "REPAIR_PLAN.json").exists())
+    check("an audit plan is written", (sb / "revision_review" / "REPAIR_PLAN.json").exists())
     check("the arm's sandbox is untouched by the audit",
           not (root / "runs" / "r1_a2_revise" / "revised_prerepair").exists())
 
@@ -233,7 +233,7 @@ def test_empty_plan():
     print("\n== an empty plan ends at the revised version ==")
     _, root, r = setup_and_run("rev_audit_empty_")
     check("the round completes", r.returncode == 0, (r.stdout or r.stderr)[-300:])
-    audit = _run_rec(root, "r1_a2_audit").get("revision_audit") or {}
+    audit = _run_rec(root, "r1_a2_audit").get("revision_review") or {}
     check("the audit ran", audit.get("status") == "done", str(audit))
     check("the plan is empty", audit.get("rows") == 0, str(audit))
     check("the repair step is skipped",
@@ -241,7 +241,7 @@ def test_empty_plan():
     check("the verification step is skipped",
           _run_rec(root, "r1_a2r_verify").get("status") == "skipped")
     check("the plan file is present and empty",
-          json.loads((root / "runs" / "r1_a2_audit" / "revision_audit" /
+          json.loads((root / "runs" / "r1_a2_audit" / "revision_review" /
                       "REPAIR_PLAN.json").read_text())["rows"] == [])
 
 
@@ -250,7 +250,7 @@ def test_one_row_repair():
     _, root, r = setup_and_run("rev_audit_rows_",
                                env={"PAPER_STUB_REVISION_AUDIT_ROWS": "1"})
     check("the round completes", r.returncode == 0, (r.stdout or r.stderr)[-400:])
-    audit = (_run_rec(root, "r1_a2_audit").get("revision_audit") or {})
+    audit = (_run_rec(root, "r1_a2_audit").get("revision_review") or {})
     repair = (_run_rec(root, "r1_a2r_repair").get("revision_repair") or {})
     verify = (_run_rec(root, "r1_a2r_verify").get("repair_verify") or {})
     check("the audit found one row", audit.get("rows") == 1, str(audit))
@@ -315,7 +315,7 @@ def test_failed_audit_is_skipped():
         # A TRUE failure: exit BEFORE writing the plan. A process that wrote a
         # complete plan is re-verified instead of failed (the recovery
         # contract), so it would not exercise this path.
-        "if 'REVISION AUDITOR' in prompt:\n"
+        "if 'REVISION REVIEWER' in prompt or 'REVISION AUDITOR' in prompt:\n"
         "    sys.exit(1)\n"
         "sys.exit(stub_agent.main(prompt))\n", encoding="utf-8")
     r = run(["setup", "--source", str(src), "--root", str(root), "--rounds", "1",

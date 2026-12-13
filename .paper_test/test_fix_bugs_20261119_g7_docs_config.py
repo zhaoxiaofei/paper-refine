@@ -76,7 +76,7 @@ def test_aux_stage_sidecar():
     old = pp.read_text_bounded
     pp.read_text_bounded = lambda _p: None
     try:
-        got = pp._stage_rules_rel(sb, "revision_audit")
+        got = pp._stage_rules_rel(sb, "revision_review")
         got_repair = pp._stage_rules_rel(sb, "revision_repair")
         got_revise = pp._stage_rules_rel(sb, "revise")
     finally:

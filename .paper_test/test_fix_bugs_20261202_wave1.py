@@ -684,7 +684,7 @@ def test_second_batch():
           and "vs_original median " not in rank)
     p09 = (WS / "paper_pipeline_parts/p09_setup.py").read_text(encoding="utf-8")
     check("F149 a legacy revision_audit restore value cannot disable the chain",
-          'saved.get("revision_audit_chain") or saved.get("revision_audit")' not in p09)
+          'saved.get("revision_audit_chain") or saved.get("revision_review")' not in p09)
 
 
 # ---------------------------------------------------------------------------

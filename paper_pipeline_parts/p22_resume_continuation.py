@@ -140,7 +140,7 @@ def resume_unfinished_reason(ctx: Ctx, rec: dict) -> str:
     """
     if rec.get("status") != "failed":
         return ""
-    if str(rec.get("kind") or "") in ("revision_audit", "revision_repair", "repair_verify"):
+    if str(rec.get("kind") or "") in ("revision_review", "revision_repair", "repair_verify"):
         # A chain STEP is retried by the scheduler as a step; it is never a
         # stopped authoring session, so a continuation (which re-asks an agent
         # to "finish the job") is the wrong recovery.

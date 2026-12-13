@@ -420,7 +420,7 @@ def upstream_deps(rec: dict, ctx=None) -> list:
         if not pool and rec.get("self_id"):
             pool = [rec["self_id"]]
         return [rid_for_fresh(r, v) for v in pool if is_fresh_vid(v)]
-    if kind in ("revision_audit", "revision_repair", "repair_verify"):
+    if kind in ("revision_review", "revision_repair", "repair_verify"):
         # The linear chain consumes its PREDECESSOR's package
         # (`_chain_sandbox` calls `_require_done`). Returning [] made
         # `unmet_deps` empty, so a retry/rebuild renamed the live sandbox to
@@ -429,7 +429,7 @@ def upstream_deps(rec: dict, ctx=None) -> list:
             return [rec["upstream_run_id"]]
         r = int(rec.get("round") or 0)
         j = _chain_index(rec)
-        if kind == "revision_audit":
+        if is_revision_review_kind(kind):
             return [rid_for_fresh(r, revise_vid(j))]
         if kind == "revision_repair":
             return [rid_revision_audit(r, j)]
@@ -8689,7 +8689,7 @@ CHAIN_COPY_EXCLUDE = ("write_quality", "previous_attempt", "revised_prerepair",
 def _chain_tree_is_built(src: Path, dst: Path, exclude_top) -> bool:
     """Does `dst` already carry every file of `src`'s chain payload?
 
-    Extra entries in `dst` (the materializer's own `revision_audit/`, its
+    Extra entries in `dst` (the materializer's own `revision_review/`, its
     prompt) are ignored: only the predecessor's payload has to be present and
     byte-identical. A partial copy, a modified file or an empty destination
     returns False, so the caller re-copies and `copy_into` self-heals it.
@@ -8755,14 +8755,14 @@ def _chain_sandbox(ctx: Ctx, src_rid: str, dst_rid: str, why: str) -> Path:
 def materialize_revision_audit(ctx: Ctx, r: int, j: int) -> dict:
     """The audit step: a copy of the arm's package plus the seeded plan inputs."""
     rid = rid_revision_audit(r, j)
-    ctx.register(rid, "revision_audit", r, f"runs/{rid}")
+    ctx.register(rid, "revision_review", r, f"runs/{rid}")
     ctx.save_state()
     parent = _chain_parent_rec(ctx, r, j)
     sb = _chain_sandbox(ctx, rid_for_fresh(r, revise_vid(j)), rid,
-                        "the revision audit consumes the reviewed-and-revised package")
-    (sb / "revision_audit").mkdir(parents=True, exist_ok=True)
-    for rel in ("revision_audit/REPAIR_PLAN.json", "revision_audit/REPAIR_PLAN.md",
-                "revision_audit/DELETED_PARAGRAPHS.md",
+                        "the revision review consumes the reviewed-and-revised package")
+    (sb / "revision_review").mkdir(parents=True, exist_ok=True)
+    for rel in ("revision_review/REPAIR_PLAN.json", "revision_review/REPAIR_PLAN.md",
+                "revision_review/DELETED_PARAGRAPHS.md",
                 "revised/REPAIR_LEDGER.json", "revised/REPAIR_LEDGER.md"):
         (sb / rel).unlink(missing_ok=True)
     rmtree_force(sb / "revised_prerepair")
@@ -8774,7 +8774,7 @@ def materialize_revision_audit(ctx: Ctx, r: int, j: int) -> dict:
     if skipped:
         raise ValueError("the deletion audit could not read submitted file(s): "
                          + ", ".join(sorted(set(skipped))[:6]))
-    write_text_atomic(sb / "revision_audit" / "DELETED_PARAGRAPHS.md",
+    write_text_atomic(sb / "revision_review" / "DELETED_PARAGRAPHS.md",
                       deletion_audit_markdown(rows))
     _ins, _del = content_edit_policy_allowed(ctx, parent)
     # A retried audit must be told what its previous attempt was rejected for.
@@ -8854,7 +8854,7 @@ def materialize_revision_repair(ctx: Ctx, r: int, j: int) -> dict:
     ctx.save_state()
     parent = _chain_parent_rec(ctx, r, j)
     sb = _chain_sandbox(ctx, rid_revision_audit(r, j), rid,
-                        "the bounded repair consumes the revision audit's plan")
+                        "the bounded repair consumes the revision review's plan")
     # `_chain_sandbox` copies the predecessor's TREE; the M30 identity pin is a
     # sibling file. The repair inherits the ledger but not its reference, and
     # its postcheck fails closed on the missing pin once the applied-change
@@ -8955,6 +8955,8 @@ REBUILD_HANDLERS = {
     "a1": lambda ctx, rec: materialize_a1(ctx, int(rec["round"])),
     "review_audit": lambda ctx, rec: materialize_audit(ctx, int(rec["round"]),
                                                        str(rec["id"])),
+    "revision_review": lambda ctx, rec: materialize_revision_audit(
+        ctx, int(rec["round"]), _chain_index(rec)),
     "revision_audit": lambda ctx, rec: materialize_revision_audit(
         ctx, int(rec["round"]), _chain_index(rec)),
     "revision_repair": lambda ctx, rec: materialize_revision_repair(
@@ -9023,7 +9025,7 @@ def rebuild_sandbox(ctx: Ctx, rec: dict) -> None:
     # the audit/repair records would make the next accepted revision look
     # audited and suppress the chain on bytes that were never audited.
     rec.pop("write_quality", None)
-    rec.pop("revision_audit", None)
+    rec.pop("revision_review", None); rec.pop("revision_audit", None)
     rec.pop("revision_repair", None)
     rec.pop("revision_chain", None)
     # The archived attempt's CLI session id names a conversation about the OLD
@@ -9079,7 +9081,7 @@ def reset_run_record(rec: dict) -> None:
               # that package (a rebuilt sandbox, a revalidation reset), so the
               # chain must run again on the new one -- inheriting these keys
               # made a retried revise run look audited when it was not.
-              "write_quality", "revision_audit", "revision_repair", "revision_chain",
+              "write_quality", "revision_review", "revision_repair", "revision_chain",
               # The CLI session id names the attempt whose transcript is in THIS
               # sandbox (see capture_agent_session_id) -- and every caller of this
               # reset replaces that sandbox: `rebuild_sandbox` moves the old one

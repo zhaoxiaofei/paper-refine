@@ -135,7 +135,7 @@ def test_false_bases_still_refused():
 def test_full_deletion_table():
     print("\n== W2-4: the full table check accepts the reported rows ==")
     sb = scratch("w2_del_table_") / "sb"
-    (sb / "revision_audit").mkdir(parents=True)
+    (sb / "revision_review").mkdir(parents=True)
     header = ("| # | document | line | paragraph | disposition |\n"
               "|---|---|---|---|---|\n")
     paragraphs = ["Frontiers in Immunology",
@@ -150,7 +150,7 @@ def test_full_deletion_table():
         f"| {pp._deletion_audit_ref(i, occ)} | {occ['document']} | {occ['line']} | "
         f"{occ['paragraph']} | {disp} |\n"
         for i, (occ, disp) in enumerate(zip(occurrences, REPORTED)))
-    (sb / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(
+    (sb / "revision_review" / "DELETED_PARAGRAPHS.md").write_text(
         header + rows, encoding="utf-8")
     probs = pp.deletion_audit_problems(
         sb, expected_rows=2, expected_paragraphs=paragraphs,

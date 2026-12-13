@@ -59,8 +59,8 @@ def test_pr151_007_occurrence_identity():
     first = next(x for x in lines if x.startswith("| D1-"))
     disposed = first.rsplit("|", 2)[0] + "| OK — duplicate; no fact lost |"
     sb = scratch("w2p7_")
-    (sb / "revision_audit").mkdir()
-    (sb / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(
+    (sb / "revision_review").mkdir()
+    (sb / "revision_review" / "DELETED_PARAGRAPHS.md").write_text(
         "\n".join([header, "|---|---|---|---|---|", disposed, disposed]) + "\n",
         encoding="utf-8")
     probs = pp.deletion_audit_problems(
@@ -75,7 +75,7 @@ def test_pr151_007_occurrence_identity():
                         + f"| OK — row {i} duplicate; the facts survive elsewhere |")
         else:
             body.append(line)
-    (sb / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(
+    (sb / "revision_review" / "DELETED_PARAGRAPHS.md").write_text(
         "\n".join(body) + "\n", encoding="utf-8")
     check("PR151-007 the verbatim disposed seed still passes",
           pp.deletion_audit_problems(

@@ -1320,7 +1320,7 @@ def invalidate_from_round(ctx: Ctx, r: int, reason: str) -> list:
                 # The accepted package may be rebuilt; its post-revise chain
                 # record describes the old bytes and must not suppress the
                 # chain on the next acceptance.
-                run_rec.pop("revision_audit", None)
+                run_rec.pop("revision_review", None); rec.pop("revision_audit", None)
                 run_rec.pop("revision_repair", None)
                 run_rec.pop("revision_chain", None)
     # A stop record describes the OLD chain: after this round is re-run with a
@@ -1365,7 +1365,7 @@ def reconcile_inputs(ctx: Ctx) -> tuple:
             rec["status"] = "stale"
             rec["last_error"] = f"stale: {detail}"
             rec["stale_reason"] = detail
-            rec.pop("revision_audit", None)
+            rec.pop("revision_review", None); rec.pop("revision_audit", None)
             rec.pop("revision_repair", None)
             rec.pop("revision_chain", None)
             stale.append(rec["id"])
@@ -2725,9 +2725,9 @@ def manual_run_one(ctx: Ctx, rec: dict, poll: int, timeout: int) -> None:
               f"{rec['id']}`.")
     print("  expected: " + ("a parseable scores.json (the judge completion signal)"
                            if rec["kind"] == "judge"
-                           else ("revision_audit/REPAIR_PLAN.json (the audit's acceptance "
+                           else ("revision_review/REPAIR_PLAN.json (the audit's acceptance "
                                  "contract; no completion marker is owed)"
-                                 if rec["kind"] == "revision_audit"
+                                 if rec["kind"] == "revision_review"
                                  else f"{MARKER_FILE} written LAST (a non-empty output directory is "
                                       f"NOT treated as completion)")))
     print("=" * 72)
@@ -3262,14 +3262,14 @@ def round_run_plan(ctx: Ctx, r: int) -> list:
                 audit_rid = rid_revision_audit(r, j)
                 repair_rid = rid_revision_repair(r, j)
                 verify_rid = rid_repair_verify(r, j)
-                entries.append({"id": audit_rid, "kind": "revision_audit", "vid": None,
+                entries.append({"id": audit_rid, "kind": "revision_review", "vid": None,
                                 # NOT optional: rule 13 names exactly ONE stage
                                 # that may settle as skipped on exhaustion -- the
                                 # independent verification. A mandatory audit that
                                 # never ran must fail the round, never leave a
                                 # decision that looks audited (rule 1/1C/10).
                                 "deps": [rid_for_fresh(r, vid)],
-                                "stage": f"revision_audit {j}/{n}",
+                                "stage": f"revision_review {j}/{n}",
                                 "materialize": (lambda c, j=j: materialize_revision_audit(c, r, j))})
                 entries.append({"id": repair_rid, "kind": "revision_repair",
                                 "vid": repaired_vid(j),
@@ -3325,7 +3325,7 @@ def round_run_plan(ctx: Ctx, r: int) -> list:
     return entries
 
 
-REVISION_AUDIT_DIRNAME = "revision_audit"
+REVISION_AUDIT_DIRNAME = "revision_review"
 REVISION_AUDIT_PROMPT_FILE = "REVISION_AUDIT_PROMPT.md"
 
 
@@ -3346,7 +3346,7 @@ def _revision_plan_rows(sb: Path, package_dir: str = REVISED_DIR):
     rows" and silently drop a defect the auditor found (and make `id`/`file`
     collisions invisible to the repair ledger).
     """
-    path = sb / REVISION_AUDIT_DIRNAME / "REPAIR_PLAN.json"
+    path = revision_review_dir(sb) / "REPAIR_PLAN.json"
     text = read_text_bounded(path)
     if text is None:
         return None
@@ -3417,7 +3417,7 @@ def _retarget_repair_plan(sb: Path, token: str) -> str:
     repoints every row's `file` after the token has been applied. A row whose
     document was not renamed keeps its name. Returns an error string or "".
     """
-    path = Path(sb) / "revision_audit" / "REPAIR_PLAN.json"
+    path = Path(sb) / "revision_review" / "REPAIR_PLAN.json"
     text = read_text_bounded(path)
     if text is None:
         return "the repair plan is missing or unreadable"
@@ -4984,10 +4984,10 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
 
 def record_revision_chain_skip(ctx, rec: dict, reason: str) -> None:
     """Record that the post-revise chain did not run, and why (never silent)."""
-    if rec.get("kind") != "revise" or rec.get("revision_audit"):
+    if rec.get("kind") != "revise" or rec.get("revision_review") or rec.get("revision_audit"):
         return
     rec.pop("revision_chain", None)
-    rec["revision_audit"] = {"status": "skipped", "rows": 0, "reason": reason}
+    rec["revision_review"] = {"status": "skipped", "rows": 0, "reason": reason}
     ctx.save_state()
     print(f"  [revision-audit] {rec['id']}: skipped ({reason})")
 
@@ -5012,7 +5012,7 @@ def revision_chain_pending(rec: dict) -> bool:
     """
     if rec.get("kind") != "revise" or rec.get("status") != "done":
         return False
-    audit = rec.get("revision_audit") or {}
+    audit = rec.get("revision_review") or rec.get("revision_audit") or {}
     if not audit:
         return True
     status = str(audit.get("status") or "")
@@ -5076,7 +5076,7 @@ def _run_aux_session(sb: Path, rec: dict, cmd: list, timeout: int,
     The SAME rule covers the rest of the attempt's identity (F122):
     `_execute_attempt_in` also writes `agent_command`, `prompt_file`,
     `prompt_sha256`, `agent_model`, `max_turns` and the turn flags, so after a
-    revision audit the done revise record claimed it had received
+    revision review the done revise record claimed it had received
     `REVISION_AUDIT_PROMPT.md` with the audit's digest, command and model. The
     accepted attempt's identity is snapshotted before the auxiliary session and
     restored after it, so the run record still identifies the bytes that
@@ -5159,7 +5159,7 @@ REVISION_AUDIT_GUARDED_DIRS = ("base", GUIDED_REVIEW_DIR, "audit", *RAW_DATA_DIR
 
 
 def revision_audit_readonly_snapshot(sb: Path) -> dict:
-    """Digest every area the revision audit is documented to leave untouched.
+    """Digest every area the revision review is documented to leave untouched.
 
     An unreadable file is a sentinel digest, not a PermissionError out of the
     postcheck/publication path: the before/after comparison then still detects
@@ -5202,7 +5202,7 @@ def revision_audit_result(rec: dict, sb: Path, res: dict, readonly_before: dict,
     if res.get("error") or res.get("rc") not in (0,):
         audit_rec["error"] = audit_rec["error"] or f"audit session exited rc={res.get('rc')}"
     elif rows is None:
-        audit_rec["error"] = ("no valid revision_audit/REPAIR_PLAN.json (every row needs a "
+        audit_rec["error"] = ("no valid revision_review/REPAIR_PLAN.json (every row needs a "
                               "unique id and a package-relative file)")
     elif _plan_literal:
         audit_rec["error"] = ("the repair plan quotes text the file does not carry: "
@@ -5211,7 +5211,7 @@ def revision_audit_result(rec: dict, sb: Path, res: dict, readonly_before: dict,
         _drops = [d for d in _plan_audit["rows"] if d["verdict"] == "dropped"]
         audit_rec["error"] = (
             f"the auditor dropped {len(_drops)} of {len(_plan_audit['rows'])} plan row(s) "
-            "(see revision_audit/audit.json): "
+            "(see revision_review/audit.json): "
             + " | ".join(f"{d.get('id') or '?'}: {d.get('reason')}" for d in _drops[:4]))
         audit_rec["audit"] = _plan_audit
     elif _plan_nesting:
@@ -5237,9 +5237,9 @@ def revision_audit_result(rec: dict, sb: Path, res: dict, readonly_before: dict,
                if audit_rec["status"] == "done" else [])
     if changed:
         audit_rec["status"] = "failed"
-        audit_rec["error"] = ("the revision audit modified read-only area(s) "
+        audit_rec["error"] = ("the revision review modified read-only area(s) "
                               + ", ".join(changed)
-                              + "/ although it may write only revision_audit/REPAIR_PLAN.json")
+                              + "/ although it may write only revision_review/REPAIR_PLAN.json")
     return audit_rec
 
 

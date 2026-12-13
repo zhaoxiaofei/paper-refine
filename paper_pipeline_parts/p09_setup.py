@@ -1308,7 +1308,7 @@ def cmd_setup(args) -> None:
     # A scoped (major/minor) mode overrides three operator policies. Remember
     # what the operator actually chose so `set-revision-mode` can restore it
     # when the root leaves the scoped mode instead of silently turning the
-    # revision audit (and the probe) back on.
+    # revision review (and the probe) back on.
     scoped_mode_restore = None
     journal_feedback = [str(x) for x in (getattr(args, "journal_feedback", None) or [])
                         if str(x).strip()]
@@ -1378,7 +1378,7 @@ def cmd_setup(args) -> None:
                 forced.append("integrators=0 (nothing to integrate without rewrite arms)")
             scoped_mode_restore = {
                 "audit": str(getattr(args, "audit", DEFAULT_AUDIT) or DEFAULT_AUDIT),
-                "revision_audit": str(getattr(args, "revision_audit_chain", "on") or "on").lower(),
+                "revision_review": str(getattr(args, "revision_audit_chain", "on") or "on").lower(),
                 "revision_audit_chain": str(getattr(args, "revision_audit_chain", "on")
                                             or "on").lower(),
                 "cold_start_review": str(getattr(args, "cold_start_review", COLD_START_REVIEW_DEFAULT)
@@ -1404,10 +1404,10 @@ def cmd_setup(args) -> None:
             args.revision_audit = _scoped_chain
             args.revision_audit_chain = _scoped_chain
             if _scoped_chain == "on":
-                forced.append("revision audit on (mandatory concern-scoped post-write "
+                forced.append("revision review on (mandatory concern-scoped post-write "
                               "verification)")
             else:
-                forced.append("revision audit OFF (operator --no-revision-audit; the scoped "
+                forced.append("revision review OFF (operator --no-revision-audit; the scoped "
                               "round is recorded as a named gap)")
             # The scoped review is formatting/writing only: a full discovery
             # probe would freeze X-9xx rows the reviser is asked to resolve,
@@ -2150,7 +2150,7 @@ def cmd_setup(args) -> None:
                # non-empty; "off" (--no-revision-audit) disables the audit and
                # every run after it. The legacy `revision_audit` key and the
                # environment opt-outs are deliberately ignored.
-               "revision_audit": str(getattr(args, "revision_audit_chain", "on") or "on").lower(),
+               "revision_review": str(getattr(args, "revision_audit_chain", "on") or "on").lower(),
                "revision_audit_chain": str(getattr(args, "revision_audit_chain", "on")
                                            or "on").lower(),
                # The concern ledger and the response-to-reviewers letter are
@@ -5403,7 +5403,7 @@ def cmd_set_revision_mode(args) -> None:
                 # carries this record.
                 ctx.cfg.setdefault("scoped_mode_restore", {
                     "audit": str(ctx.cfg.get("audit", DEFAULT_AUDIT) or DEFAULT_AUDIT),
-                    "revision_audit": str(ctx.cfg.get("revision_audit", "on") or "on").lower(),
+                    "revision_review": str(ctx.cfg.get("revision_review", "on") or "on").lower(),
                     # The chain reader uses this key, and an explicit `off` is
                     # the operator's opt-out. Omitting it from the snapshot made
                     # the restore branch re-enable the chain with its `or "on"`
@@ -5482,7 +5482,7 @@ def cmd_set_revision_mode(args) -> None:
             _chain_key = str(ctx.cfg.get("revision_audit_chain", "on") or "on").lower()
             _mode_chain = "off" if _chain_key == "off" else "on"
             ctx.cfg["revision_audit_chain"] = _mode_chain
-            ctx.cfg["revision_audit"] = _mode_chain
+            ctx.cfg["revision_review"] = _mode_chain
             forced.append(f"revision_audit_chain={_mode_chain} (mandatory concern-scoped "
                           f"post-write audit)")
             if str(ctx.cfg.get("cold_start_review", COLD_START_REVIEW_DEFAULT)).lower() != "off":
@@ -5513,7 +5513,8 @@ def cmd_set_revision_mode(args) -> None:
                 forced.append(f"review_scope={ctx.cfg['review_scope']} (restored)")
             ctx.cfg["audit"] = str(saved.get("audit") or DEFAULT_AUDIT)
             forced.append(f"audit={ctx.cfg['audit']} (restored)")
-            ctx.cfg["revision_audit"] = str(saved.get("revision_audit") or "on").lower()
+            ctx.cfg["revision_review"] = str(saved.get("revision_review")
+                                                or saved.get("revision_audit") or "on").lower()
             # Restore ONLY the key the chain reader uses. The legacy
             # `revision_audit` spelling is documented as ignored; falling back
             # to it let a pre-key restore record resurrect an opt-out and

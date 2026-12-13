@@ -579,11 +579,11 @@ human letter should drive the revision.
 | — | `init` | start a **new submission**: conform to the venue's template (or its guidelines → academic convention when no template ships) first, then the default rounds | **not written** | allowed | the round's full review |
 | option 1 | `transfer` | revise for a **new journal** (e.g. read iScience, submit to Frontiers in Immunology) | **not written** | allowed | the round's full review + the decision letter's concerns |
 | option 2 | `resubmit` | new submission to the **same journal** | **required** | allowed | the round's full review + the concerns |
-| option 3 | `major` | complete a **major revision** at the same journal | **required** | forbidden | **concern-scoped only** — no general review and no judge panel; the scoped revision audit/bounded repair, the concern audit/repair and the response audit/repair are enabled by default |
+| option 3 | `major` | complete a **major revision** at the same journal | **required** | forbidden | **concern-scoped only** — no general review and no judge panel; the scoped revision review/bounded repair, the concern audit/repair and the response audit/repair are enabled by default |
 | option 4 | `minor` | as 3, for a **minor revision** | **required** | forbidden | concern-scoped only (same audit/repair chain as 3) |
 | option 5 | `llm` | revise against the pre-filtered `llm-review-feedback/` area only (explicit selection only; an unconfigured root remains on `continue`) | **not written** | allowed | the round's full review + the LLM review's concerns |
 
-**The pre-filtered `llm` area supplements the normal full review; it never replaces it.** Options 3–4 are concern-scoped major/minor modes: their edits are confined to the admitted HUMAN concerns, and their base is the previously reviewed submission — the round itself stages no general review and no judge panel. By default it stages the concern audit → concern repair pair, the scoped revision audit → bounded repair pair, and the response audit → response repair pair: each enabled chain checks its own deliverable and handles repairable findings under Rule 1C. Where a mode replaces the general review, every class the external pre-filter dropped and every class the concern ledger does not cover is recorded as a named gap, never treated as clean.
+**The pre-filtered `llm` area supplements the normal full review; it never replaces it.** Options 3–4 are concern-scoped major/minor modes: their edits are confined to the admitted HUMAN concerns, and their base is the previously reviewed submission — the round itself stages no general review and no judge panel. By default it stages the concern audit → concern repair pair, the scoped revision review → bounded repair pair, and the response audit → response repair pair: each enabled chain checks its own deliverable and handles repairable findings under Rule 1C. Where a mode replaces the general review, every class the external pre-filter dropped and every class the concern ledger does not cover is recorded as a named gap, never treated as clean.
 
 Both `init` and `transfer` run the conforming agent before round 1: an
 applicable official Word template takes precedence; otherwise the agent uses
@@ -630,7 +630,7 @@ How each mode runs:
   those ids
   (every other observation goes to `MANUAL_STEPS.md`), and the code-side scope
   guard fails the attempt for a changed file the ledger does not name or a
-  file added/removed. The revised package then gets the scoped `REVISION AUDIT`
+  file added/removed. The revised package then gets the scoped `REVISION REVIEW`
   → `BOUNDED REPAIR` pair (auditing the revision's own delta against the
   repaired concerns). There is no judge panel and no champion decision —
   `decide` reports the scoped revision instead.
@@ -1132,7 +1132,7 @@ Setup-time policy flags:
 The setup option below also applies to major/minor revisions. Legacy `revision_audit: off`
 and `PAPER_REVISION_AUDIT=off` do not select the setup opt-out.
 `--revision-audit {on,off}` / `--no-revision-audit` (the post-revise
-chain; **on by default**): `--no-revision-audit` disables the revision audit
+chain; **on by default**): `--no-revision-audit` disables the revision review
 and its bounded repair and verification. The original revised candidate remains available.
 Independent rewrites, integration and judging still follow the configured plan. The opt-out is recorded as a named gap in
 `pipeline_config.json`, the setup summary and `reports/NAMED_GAPS.md`; the
@@ -1217,7 +1217,7 @@ boxes.
 | `guided_review` | `r<r>_guided_review` | ONE frozen identification pass (`$paper-review`) — the GUIDED review (M1–M36 / J1–J5 + D0–D5) that feeds every revise session. **on by default**; `setup --no-guided-review` runs the cold-start review alone and records the guided classes as a named gap (see "The GUIDED review and `--no-guided-review`"). Recorded as the run kind `guided_review`, the id `r<r>_guided_review` and the area `guided_review/` |
 | `cold_start_review` | `r<r>_cold_start_review` | **on by default** for every full-scope round **with at least one revision arm** (`--revises 0` plans no review, so no cold-start session either) (`setup --cold-start-review off` / `--no-cold-start-review` / `set-cold-start-review off` disables): an INDEPENDENT, cold-context discovery session launched IN PARALLEL with the review and given the corpus only (no review, no finding list). It is GENERIC — any defect class may be filed — and wherever a defect can be shown by a computation the finding declares a re-runnable verifier; the orchestrator re-runs every declared verifier (a non-reproducing computation FAILS the attempt) and the findings ride in the frozen discovery list as `X-9xx` rows (reviser resolves, auditor disposes, integrator reconciles) |
 | `review_audit` | `r<r>_review_audit` | **on by default** (`setup --review-audit off` / `--no-review-audit` disables; `--audit`/`--no-audit` remain aliases, and pre-rename `r<r>_audit` records are still read): an INDEPENDENT REVIEW AUDITOR between the reviewer and the revisers — it disposes every frozen finding (confirm, or drop WITH evidence), attacks the reviewer's boilerplate `OK` closures without filing new findings (an observation goes to `audit/UNRESOLVED.md`), and hands the AUDITED list to the revision arms |
-| `revise` | `r<r>_a2…a{1+N}` | reviewed-and-revised versions that consume the frozen review (or the audited list, when the auditor ran). **After its postcheck**, an independent REVISION AUDITOR writes `revision_audit/REPAIR_PLAN.json` (no edits), and a non-empty plan runs ONE bounded-repair session that re-validates and applies only confirmed rows, records `revised/REPAIR_LEDGER.json`, and re-passes the revise postcheck (scheduled by default in general and concern-scoped major/minor revisions) |
+| `revise` | `r<r>_a2…a{1+N}` | reviewed-and-revised versions that consume the frozen review (or the audited list, when the auditor ran). **After its postcheck**, an independent REVISION REVIEWOR writes `revision_review/REPAIR_PLAN.json` (no edits), and a non-empty plan runs ONE bounded-repair session that re-validates and applies only confirmed rows, records `revised/REPAIR_LEDGER.json`, and re-passes the revise postcheck (scheduled by default in general and concern-scoped major/minor revisions) |
 | `integrate` | `r<r>_i1…iK` | "merge from the other versions": every pool member SELECTED by the round's `--integrators` mask reworked with the WHOLE pool as donors (the default mask 0xFFFFFFFF selects all K = 1+M+N members). It reconciles every frozen X-* id in its difference ledger — a dropped id is accounted for, never applied |
 | `revision_audit` | `r<r>_a<k>_audit` | (linear chain) the independent audit of revise arm `a<k>`; own sandbox; **not optional** — an audit that exhausts its attempts leaves the round `failed_hard` (only `repair_verify` may be skipped) |
 | `revision_repair` | `r<r>_a<k>r_repair` | (linear chain) the one bounded repair; produces the repaired candidate `a<k>r` in `revised_postrepair/`, re-tokenized to the post-repair content token; **not optional** — a repair that exhausts its attempts leaves the round `failed_hard` |
@@ -2578,7 +2578,7 @@ completed independent verification reports unresolved items as author warnings. 
 a failed required gate blocks the affected output. A skipped optional chain step leaves
 other eligible candidates available.
 
-The revision chain retains `revision_audit/REPAIR_PLAN.json` and, for the
+The revision chain retains `revision_review/REPAIR_PLAN.json` and, for the
 accepted package, `revised_postrepair/REPAIR_LEDGER.json` (the pre-repair
 baseline stays in `revised_prerepair/`). Major/minor revisions now run this chain against
 the admitted concerns and regressions caused by their edits; they still have
@@ -2598,7 +2598,7 @@ Setup accepts `--revision-audit off` or `--no-revision-audit` and records the ga
 Legacy settings and environment opt-outs do not select this mode. `--audit off`
 still skips only the earlier review-disposition auditor.
 
-The revision chain's audit writes ONE product, `revision_audit/REPAIR_PLAN.json`
+The revision chain's audit writes ONE product, `revision_review/REPAIR_PLAN.json`
 (plus a readable `REPAIR_PLAN.md`): one row per defect it confirms in the
 revision, each naming the location, the LITERAL `wrong` text of the file it
 names (the shortest verbatim fragment that contains the change) and the correct
@@ -2753,7 +2753,7 @@ postcheck.
   dropped, summarised or weakened, and nothing is added that changes a mandate: the same bytes ship
   in the root, the prompt states that the paged sections are mandatory and authoritative, and the
   postchecks are unchanged — the difference is WHERE the instructions live, not what they demand.
-  An auxiliary session that runs in the revise sandbox (the revision audit and the bounded repair)
+  An auxiliary session that runs in the revise sandbox (the revision review and the bounded repair)
   pages into a stage-named sidecar (`INSTRUCTIONS/PROFILE_RULES_<stage>.md`) when the reviser's file
   is already there, so it never replaces the reviser's sections.
   The profile-only text (the capacity contract, the read policy, the pointer sentences and the
@@ -2875,7 +2875,7 @@ The rule travels in the shared content-edit policy block, so every editing
 stage applies it: the revision, the integration and the bounded repair. The
 rewrite is a candidate producer, not the correction surface (rule 1 of
 `docs/agent-policy/roles-and-audits.md`): it consumes no findings, so its prompt
-does not receive the repair-in-place rule. The revision audit receives the block
+does not receive the repair-in-place rule. The revision review receives the block
 but not the editing rule -- an audit does not edit; it reports a deferral and
 states the correction the repair session must apply.
 `--no-prefer-repair-over-manual` restores the historical behaviour: a resolved
@@ -4240,7 +4240,7 @@ root executes or reads.
 
 **Finding generation and repair are separate.** The guided reviewer, the cold-start reviewer, the
 review auditor,
-revision auditor, judge and journal concern sessions identify or dispose findings and do not
+revision reviewor, judge and journal concern sessions identify or dispose findings and do not
 edit the target; the reviser, bounded repair and integrator consume findings (and, for an
 integration, the caller-supplied read-only donor candidate source) and must re-verify every
 input item, record a `confirmed`/`rejected` verdict with its evidence, and edit only the

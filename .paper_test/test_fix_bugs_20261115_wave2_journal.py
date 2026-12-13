@@ -378,7 +378,7 @@ def test_preflights() -> None:
 def test_deletion_audit() -> None:
     print("\n== F190/F191/F199: the deletion-audit disposition contract ==")
     sb = scratch("f190")
-    audit = sb / "revision_audit" / "DELETED_PARAGRAPHS.md"
+    audit = sb / "revision_review" / "DELETED_PARAGRAPHS.md"
     write(audit,
           "| # | document | line | paragraph | disposition notes |\n"
           "|---|---|---|---|---|\n"

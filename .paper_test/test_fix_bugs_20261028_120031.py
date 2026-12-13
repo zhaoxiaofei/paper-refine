@@ -186,9 +186,9 @@ def test_f03_f04_f05_f06() -> None:
     check("F05 _docx_root refuses the part instead of reading it", raised)
 
     sb = scratch("f06_")
-    (sb / "revision_audit").mkdir()
+    (sb / "revision_review").mkdir()
     (sb / "revised").mkdir()
-    plan = sb / "revision_audit" / "REPAIR_PLAN.json"
+    plan = sb / "revision_review" / "REPAIR_PLAN.json"
     plan.write_text('{"rows": [{"id": "RP-1", "file": "main.docx", "pad": "'
                     + ("x" * (65 * 1024 * 1024)) + '"}]}', encoding="utf-8")
     check("F06 an over-cap REPAIR_PLAN is not parsed",
@@ -223,13 +223,13 @@ def test_f13_f14() -> None:
                "adds": [{"id": "AU-1"}]}, ["F-001"])))
 
     plan_sb = scratch("f14_")
-    (plan_sb / "revision_audit").mkdir()
+    (plan_sb / "revision_review").mkdir()
     (plan_sb / "revised").mkdir()
-    (plan_sb / "revision_audit" / "REPAIR_PLAN.json").write_text(
+    (plan_sb / "revision_review" / "REPAIR_PLAN.json").write_text(
         json.dumps({"rows": [{"id": "RP-001", "file": "main.docx"}]}), encoding="utf-8")
     check("F14 a plan row with no described repair is rejected",
           pp._revision_plan_rows(plan_sb) is None)
-    (plan_sb / "revision_audit" / "REPAIR_PLAN.json").write_text(json.dumps(
+    (plan_sb / "revision_review" / "REPAIR_PLAN.json").write_text(json.dumps(
         {"rows": [{"id": "RP-001", "file": "main.docx",
                    "location": "Results p3", "wrong": "n = 12",
                    "correct": "n = 13", "basis": "raw-data/t.csv",

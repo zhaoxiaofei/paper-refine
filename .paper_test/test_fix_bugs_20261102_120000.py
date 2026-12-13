@@ -255,7 +255,7 @@ def test_p4_contradiction_rule() -> None:
         "integrate": pp.integrate_prompt(sb, "r1_i1", 1, "v1", ["v2"]),
         "rewrite": pp.rewrite_prompt(sb, "r1_w1", 1),
         "judge": pp.judge_prompt(sb, "judge_x_j1", 1, "v1", 1, 2, []),
-        "revision_audit": pp.revision_audit_prompt(sb, "r1_revision_audit", 1),
+        "revision_review": pp.revision_audit_prompt(sb, "r1_revision_audit", 1),
         "revision_repair": pp.revision_repair_prompt(sb, "r1_repair", 1, 3),
         "defect_audit": pp._defect_audit_prompt(1, 4),
         "judge_conflict": pp._judge_conflict_agent_prompt(1),

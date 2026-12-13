@@ -1279,6 +1279,18 @@ contract change and ships with its suite
   report any table row that closes as OK/resolves while its verification cell
   says not checked/unchecked/not verified. An empty cell is not a claim and is
   left alone; a probed row passes.
+* **`revision_audit` is now `revision_review`.** The stage GENERATES the
+  revision's findings and the proposed repair rows; the disposition (confirm or
+  drop every row against the bytes) is the recorded audit inside the same run
+  (`revision_review/audit.json`), and the bounded-repair plan is its confirmed
+  subset. Renamed: the stage kind (`revision_review`), the sandbox directory
+  (`revision_review/`), the prompt role ("REVISION REVIEWER") and the plan path
+  in every message. `revision_audit`, the `revision_audit/` directory, the
+  `revision_audit_chain` config key and the `--no-revision-audit` flag keep
+  working for a pre-rename root (aliases and a directory resolver). The run-id
+  suffix stays `r<r>_a<k>_audit` so an old root's state, `--only` and `retry`
+  selections keep resolving; the run table shows the new kind.
+  Prompt goldens refreshed; high/medium equivalence still holds.
 * **The decision and manifest records validate themselves.** `decide` checks
   the record it just wrote (`decision_record_problems`) and the published
   manifest (`manifest_record_problems`) against internal invariants: a

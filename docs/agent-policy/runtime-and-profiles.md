@@ -74,7 +74,7 @@ reference, and the two profiles must resolve a conflict to the same instruction.
 attempts by default, two retries, each handed the previous attempt's failure except the blinded
 judge), and the stages relate only by a recorded DAG.** A STAGE is one RUN of one role: the guided
 review (a split review's A and B are two), the cold-start review, the review audit, each revise arm
-with its revision audit, bounded repair and verification (`repair_verify`), each judge, each
+with its revision review, bounded repair and verification (`repair_verify`), each judge, each
 integration and rewrite arm, and the journal-mode sessions. Two stages may exercise one role; each
 still has its own sandbox, attempts and postcheck.
 
@@ -122,7 +122,7 @@ still has its own sandbox, attempts and postcheck.
   session's findings (the prior round's
   frozen list is rule 8's reconciliation input), and no stage rescues another: an ancestor's success
   never satisfies a descendant's postcheck. The order is base -> rewrites, guided review A/B and
-  cold-start review -> review audit -> revise -> revision audit -> bounded repair -> verification ->
+  cold-start review -> review audit -> revise -> revision review -> bounded repair -> verification ->
   integration of the whole pool -> judge wave -> round decision -> the next round's base from this
   round's pin; the `deps_settled` edge into integration lets integration use available repaired donors once the chain settles. There is
   no in-place (nested) chain: `revision_chain` accepts only `linear`, and any other value is

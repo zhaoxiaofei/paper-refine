@@ -43,14 +43,14 @@ role that owns it.
   against the base and the source hierarchy (rule 1B) and records `confirmed` / `rejected` with the
   reason in its ledger; a rejected finding is carried as `unable — <reason>` and is not edited. The
   review and pristine copies it reads stay byte-identical.
-* REVISION AUDIT (after each revise arm, before integration/judge/round decision; in the linear
-  chain a run of its own) — audits that arm's revised version for the revision's own classes and
-  writes the arm's BOUNDED-REPAIR PLAN: one row per defect it confirms, with the location, the wrong
+* REVISION REVIEW (after each revise arm, before integration/judge/round decision; in the linear
+  chain a run of its own) — reviews that arm's revised version for the revision's own classes and
+  proposes one repair row per defect it confirms, with the location, the wrong
   text or value, the correct value, the basis another session can re-run, and the exact proposed
   repair. It GENERATES NO REVISED FILE and edits nothing (no manuscript, package, ledger or manual
   report); it does not re-review the submission and runs no discovery hunt; it neither scores nor
   selects (rule 7). It is mandatory in every revision mode unless the operator disables it at setup
-  with `--no-revision-audit` (`revision_audit_chain: off`); that opt-out disables the revision audit, its bounded repair and its verification, is recorded as a NAMED GAP in the round, the config and the decision, and no
+  with `--no-revision-audit` (`revision_audit_chain: off`); that opt-out disables the revision review, its bounded repair and its verification, is recorded as a NAMED GAP in the round, the config and the decision, and no
   output may call such a round clean. The legacy `revision_audit: off` key and the environment
   opt-outs are ignored. In concern-scoped modes its object is concern resolution, authorized edits
   and the regressions those edits caused; it never expands the admitted concerns. In the linear chain the independent
@@ -169,7 +169,7 @@ not a new finding.
 The roles are classified by what they consume and produce, not by whether they write a file:
 
 * finding-generating or disposition-only: REVIEW, COLD-START REVIEW, REVIEW AUDIT (dispositions
-  only), REVISION AUDIT (the repair plan), CONCERN AUDIT, RESPONSE AUDIT, JUDGE, and the journal
+  only), REVISION REVIEW (the repair proposal), CONCERN AUDIT, RESPONSE AUDIT, JUDGE, and the journal
   feedback/concerns sessions (the concern ledger). A REWRITE writes a candidate but is not a finding
   consumer: it applies no finding list, and a source-hierarchy conflict goes to its
   problems-surfaced report.
@@ -242,7 +242,7 @@ scientific evidence or an unverifiable repair is recorded as blocked/manual work
 
 There is at most ONE bounded-repair PASS per accepted writer attempt: one bounded plan, re-executed
 against the same confirmed rows at most a fixed number of times, never re-planned by the repairer.
-In the linear chain the revision audit, the bounded repair and the independent verification are
+In the linear chain the revision review, the bounded repair and the independent verification are
 separate runs; the arm's revised bytes stay frozen at its own postcheck and remain one candidate
 (`a{k}`), and the repaired bytes are a second candidate (`a{k}r`). The repaired output must pass the
 original code-side checks (the stage postchecks) before it is consumed, published, pinned or

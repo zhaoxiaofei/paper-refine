@@ -19,5 +19,5 @@ def audit_fixture(pp, ctx, rec):
     pp.audit_write_output(sb, rec, [sys.executable, str(stub)], 30,
                           output_rel=output, verify_only=True)
     if rec["kind"] == "revise":
-        rec["revision_audit"] = {"status": "done", "rows": 0, "fixture": True}
+        rec["revision_review"] = {"status": "done", "rows": 0, "fixture": True}
         rec["revision_chain"] = "complete"

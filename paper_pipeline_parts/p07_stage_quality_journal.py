@@ -3128,7 +3128,7 @@ def postcheck_revision_audit(ctx: Ctx, rec: dict):
         before = revision_audit_readonly_snapshot(sb)
     res = {"rc": 0, "dur": float(rec.get("last_duration") or 0.0), "error": ""}
     audit_rec = revision_audit_result(rec, sb, res, before, rows)
-    rec["revision_audit"] = audit_rec
+    rec["revision_review"] = audit_rec
     if audit_rec["status"] != "done":
         errs.append(audit_rec["error"])
     return (not errs), errs, warns, None
@@ -3286,6 +3286,8 @@ def postcheck_repair_verify(ctx: Ctx, rec: dict):
 # failed attempt) is reported before its agents are launched.
 POSTCHECK_HANDLERS = {
     "a1": postcheck_a1,
+    "revision_review": postcheck_revision_audit,
+    # The 2026-12-12 spelling, for a root that predates the rename.
     "revision_audit": postcheck_revision_audit,
     "revision_repair": postcheck_revision_repair,
     "repair_verify": postcheck_repair_verify,
@@ -5802,7 +5804,7 @@ def deletion_audit_rows(base: Path, revised: Path, exempt_removed=None,
     A paragraph that was moved, merged or lightly reworded appears here too:
     the audit row asks the auditor to decide whether every fact survived, not
     merely whether the bytes moved. That is the point -- a silent deletion is
-    exactly the failure the revision audit exists to catch.
+    exactly the failure the revision review exists to catch.
 
     `exempt_removed` is the pipeline's own PKG-2 removal list, as
     `(document, sentence)` pairs. A row is dropped when the ONLY reason its
@@ -5954,9 +5956,9 @@ def _deletion_audit_ref(index: int, row) -> str:
 
 
 def deletion_audit_markdown(rows: list) -> str:
-    """The seeded table the revision auditor must dispose."""
+    """The seeded table the revision reviewor must dispose."""
     lines = [
-        "# DELETED PARAGRAPHS — revision audit (base -> revised)",
+        "# DELETED PARAGRAPHS — revision review (base -> revised)",
         "",
         "Every base prose paragraph whose text is absent from its own document in",
         "`revised/` is listed below (a renamed counterpart is the same document; a",
@@ -8278,7 +8280,7 @@ def fact_preservation_problems(base_package: Path, candidate_package: Path,
 def deletion_audit_problems(sb: Path, expected_rows: int = None,
                             expected_paragraphs=None, plan_ids=None,
                             expected_occurrences=None) -> list:
-    """Problems with the revision audit's deleted-paragraph dispositions.
+    """Problems with the revision review's deleted-paragraph dispositions.
 
     `expected_rows` is the seed's row count: an audit that deletes rows instead
     of disposing them must not pass. A block without a disposition column is a
@@ -8293,7 +8295,7 @@ def deletion_audit_problems(sb: Path, expected_rows: int = None,
     their first 1,200 characters are distinct ids, so re-emitting one of them
     twice cannot cover both (PR151-007).
     """
-    p = Path(sb) / "revision_audit" / "DELETED_PARAGRAPHS.md"
+    p = revision_review_dir(sb) / "DELETED_PARAGRAPHS.md"
     if not p.is_file():
         return [f"{p.name} is missing: the deletion audit was not written"]
 
@@ -9762,7 +9764,7 @@ def postcheck(ctx: Ctx, rec: dict, source: str = "postcheck") -> bool:
 SELFCHECK_STAGES = ("rewrite", "guided_review", "cold_start_review", "review_audit", "audit", "revise",
                     "integrate", "judge",
                     # The linear post-revise chain's three agent sessions.
-                    "revision_audit", "revision_repair", "repair_verify",
+                    "revision_review", "revision_repair", "repair_verify",
                     # The journal-mode sessions are agent runs too: they had no
                     # pre-flight at all, so a missing marker, an empty letter or an
                     # inconsistent concern ledger was only discovered by the
@@ -9790,16 +9792,16 @@ STAGE_DELIVERABLES = {
               "expected": ("audit/AUDIT.md", "audit/DISPOSITION_AUDIT.md",
                            "audit/PROBE_AUDIT.md")},
     # The renamed stage shares the auditor's on-disk deliverables (`audit/`
-    # keeps its name for existing roots and for the revision audit's inputs).
+    # keeps its name for existing roots and for the revision review's inputs).
     "review_audit": {"required": ("audit/audit.json",),
                      "expected": ("audit/AUDIT.md", "audit/DISPOSITION_AUDIT.md",
                                   "audit/PROBE_AUDIT.md")},
     # The linear post-revise chain's machine-readable products. Their rescue
     # semantics are the same as every other stage's: a plan/ledger/AUDIT
     # written one directory up is adopted, and a missing required one fails.
-    "revision_audit": {"required": ("revision_audit/REPAIR_PLAN.json",),
-                       "expected": ("revision_audit/REPAIR_PLAN.md",
-                                    "revision_audit/NEEDS_EVIDENCE.md")},
+    "revision_review": {"required": ("revision_review/REPAIR_PLAN.json",),
+                       "expected": ("revision_review/REPAIR_PLAN.md",
+                                    "revision_review/NEEDS_EVIDENCE.md")},
     "revision_repair": {"required": ("revised/REPAIR_LEDGER.json",),
                         "expected": ("revised/REPAIR_LEDGER.md",)},
     "repair_verify": {"required": ("AUDIT.json",), "expected": ()},

@@ -524,7 +524,7 @@ def add_content_edit_policy_opts(parser: argparse.ArgumentParser,
                              "(the default)")
     # A GRANULARITY policy, not a stage switch: the deferral decision is made in
     # every stage that can record a finding `manual-required` (revise, rewrite,
-    # integrate, revision audit and bounded repair), so the rule is carried by
+    # integrate, revision review and bounded repair), so the rule is carried by
     # the shared content-edit policy block those stages already get. The name
     # deliberately does not mention `bounded repair`: that stage is only one of
     # the places the rule applies.

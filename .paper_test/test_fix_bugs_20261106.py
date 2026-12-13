@@ -135,9 +135,9 @@ def test_cold_start_verifier_budget_is_stated() -> None:
 # 4. A bounded-repair plan can represent a pure deletion.
 # ---------------------------------------------------------------------------
 def _plan(sb: Path, rows: list) -> None:
-    (sb / "revision_audit").mkdir(parents=True, exist_ok=True)
+    (sb / "revision_review").mkdir(parents=True, exist_ok=True)
     (sb / "revised").mkdir(parents=True, exist_ok=True)
-    (sb / "revision_audit" / "REPAIR_PLAN.json").write_text(
+    (sb / "revision_review" / "REPAIR_PLAN.json").write_text(
         json.dumps({"rows": rows}), encoding="utf-8")
 
 

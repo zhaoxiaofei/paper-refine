@@ -383,7 +383,7 @@ def test_f95_f96_literal_operator_values() -> None:
     for name, build in (
         ("judge", lambda s: pp.judge_prompt(s, "r1_judge_w2_j1", 1, "w2", 1, 2,
                                             ["w1", "a2"])),
-        ("revision_audit", lambda s: pp.revision_audit_prompt(s, "r1_audit", 1)),
+        ("revision_review", lambda s: pp.revision_audit_prompt(s, "r1_audit", 1)),
         ("revision_repair", lambda s: pp.revision_repair_prompt(s, "r1_repair", 1, 2)),
     ):
         built = build(sb)
@@ -448,7 +448,7 @@ def test_f99_auxiliary_prompts_state_hierarchy() -> None:
     sb = scratch("fbw2_f99_")
     audit = pp.revision_audit_prompt(sb, "r1_audit", 1)
     repair = pp.revision_repair_prompt(sb, "r1_repair", 1, 2)
-    for name, text in (("revision_audit", audit), ("revision_repair", repair)):
+    for name, text in (("revision_review", audit), ("revision_repair", repair)):
         check(f"F99 the {name} prompt carries the hierarchy order",
               "github code >" in text and pp.SOURCE_HIERARCHY in text)
         check(f"F99 the {name} prompt resolves its hierarchy token",
@@ -472,11 +472,11 @@ def test_f102_plan_contract_matches_gate() -> None:
     # edit/evidence, at least one of wrong/correct.
     (sb / "revised").mkdir(parents=True)
     (sb / "revised" / "manuscript.md").write_text("The value is 5.\n", encoding="utf-8")
-    (sb / "revision_audit").mkdir()
+    (sb / "revision_review").mkdir()
     row = {"id": "RP-001", "file": "manuscript.md", "location": "Results p3",
            "wrong": "value is 5", "correct": "value is 6", "basis": "raw-data/x.csv",
            "edit": "replace 5 with 6"}
-    plan = sb / "revision_audit" / "REPAIR_PLAN.json"
+    plan = sb / "revision_review" / "REPAIR_PLAN.json"
     plan.write_text(json.dumps({"rows": [row]}), encoding="utf-8")
     check("F102 a row without `evidence` invalidates the plan",
           pp._revision_plan_rows(sb) is None)

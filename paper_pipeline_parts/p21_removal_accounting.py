@@ -161,7 +161,7 @@ def soft_deletion_missing_units(missing, cand_units, exempt_removed=(),
 def deletion_row_fact_loss_problems(sandbox: Path, rows, full_by_ref=None) -> list:
     """Per-row backstop: an `OK — no fact is lost` row that DID lose a value.
 
-    The revision audit's dispositions are the pipeline's own record of what a
+    The revision review's dispositions are the pipeline's own record of what a
     deletion cost. A row disposed `OK — <why no fact is lost>` while the value
     it carried appears nowhere in `revised/`'s own prose is a false record,
     whatever the revise stage was told. The compliant dispositions already

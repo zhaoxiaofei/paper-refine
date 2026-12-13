@@ -112,7 +112,7 @@ class _FakeCtx:
             "rounds": 3, "rewrites": [2, 0, 0], "revises": [1, 1, 1],
             "integrators": [3, 3, 3], "review_scope": ["formatting-writing"],
             "champion_select": "integrate", "audit": "on",
-            "revision_audit": "on", "cold_start_review": "on",
+            "revision_review": "on", "cold_start_review": "on",
         }
         self.state = {"runs": {}}
         self.pristine = self.root / "pristine"
@@ -1010,7 +1010,7 @@ def test_f06_audit_readonly_areas():
     tmp = scratch("f06_")
     sb = tmp / "runs" / "r1"
     for name in ("base", "guided_review", "audit", "raw-data", "code", "revised",
-                 "revision_audit"):
+                 "revision_review"):
         (sb / name).mkdir(parents=True)
     (sb / "revised" / "manuscript.md").write_text("judged text\n", encoding="utf-8")
     (sb / "guided_review" / "findings.json").write_text('{"findings": []}', encoding="utf-8")
@@ -1045,17 +1045,17 @@ def test_f06_audit_readonly_areas():
         # empty plan where it is allowed to write.
         (_sb / "guided_review" / "findings.json").write_text('{"findings": ["tampered"]}',
                                                      encoding="utf-8")
-        (_sb / "revision_audit" / "REPAIR_PLAN.json").write_text('{"rows": []}',
+        (_sb / "revision_review" / "REPAIR_PLAN.json").write_text('{"rows": []}',
                                                                 encoding="utf-8")
         return {"rc": 0, "dur": 1.0, "error": ""}
 
-    (sb / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(
+    (sb / "revision_review" / "DELETED_PARAGRAPHS.md").write_text(
         pp.deletion_audit_markdown([]), encoding="utf-8")
     fake_session(sb, rec, [], 10, "PROMPT.md", "_revision_audit.log")
     res = {"rc": 0, "dur": 1.0, "error": ""}
     audit = pp.revision_audit_result(rec, sb, res, before, [])
-    rec["revision_audit"] = audit
-    audit = rec.get("revision_audit") or {}
+    rec["revision_review"] = audit
+    audit = rec.get("revision_review") or {}
     check("an audit that edits guided_review/ fails", audit.get("status") == "failed", audit)
     check("the failure names the modified area", "review" in str(audit.get("error") or ""),
           audit.get("error"))

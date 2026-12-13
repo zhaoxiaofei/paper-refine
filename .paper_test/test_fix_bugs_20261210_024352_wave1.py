@@ -206,10 +206,10 @@ def test_f03_pure_deletion_prompt_has_one_span():
 def _one_row_gate(paragraph, disposition):
     """Run the FULL deletion gate on one real deleted paragraph row."""
     sb = scratch("del_gate_") / "sb"
-    (sb / "revision_audit").mkdir(parents=True)
+    (sb / "revision_review").mkdir(parents=True)
     occ = [{"document": "main.md", "line": 7, "paragraph": paragraph}]
     text = pp.deletion_audit_markdown(occ).replace("|  |", f"| {disposition} |")
-    (sb / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(text, encoding="utf-8")
+    (sb / "revision_review" / "DELETED_PARAGRAPHS.md").write_text(text, encoding="utf-8")
     return pp.deletion_audit_problems(
         sb, expected_rows=1, expected_paragraphs=[paragraph],
         expected_occurrences=occ)
@@ -355,16 +355,16 @@ def test_r03_revision_audit_plan_parity():
     }
     for label, plan in cases.items():
         sb = scratch(f"r03_{label}_") / "r1_a2_audit"
-        (sb / "revision_audit").mkdir(parents=True)
+        (sb / "revision_review").mkdir(parents=True)
         (sb / "revised").mkdir(parents=True)
         (sb / "revised" / "main.md").write_text(
             "The value 0.018 was measured in three samples. See Table 2.\n",
             encoding="utf-8")
-        (sb / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(
+        (sb / "revision_review" / "DELETED_PARAGRAPHS.md").write_text(
             sheet, encoding="utf-8")
-        (sb / "revision_audit" / "REPAIR_PLAN.json").write_text(
+        (sb / "revision_review" / "REPAIR_PLAN.json").write_text(
             json.dumps(plan), encoding="utf-8")
-        ok, errs, _warns = pp.sandbox_selfcheck(sb, "revision_audit", "r1_a2_audit", 1)
+        ok, errs, _warns = pp.sandbox_selfcheck(sb, "revision_review", "r1_a2_audit", 1)
         rec = pp.revision_audit_result({}, sb, {"rc": 0, "dur": 1.0}, {}, [])
         check(f"the pre-flight fails the {label} plan", not ok and bool(errs),
               str(errs)[:200])
@@ -407,15 +407,15 @@ def test_r05_same_definition_is_a_retention_claim():
 def test_f08_revision_audit_preflight():
     print("\n== F08: the revision-audit pre-flight runs deletion_audit_problems ==")
     sb = scratch("f08_audit_") / "r1_a2_audit"
-    (sb / "revision_audit").mkdir(parents=True)
-    (sb / "revision_audit" / "REPAIR_PLAN.json").write_text(
+    (sb / "revision_review").mkdir(parents=True)
+    (sb / "revision_review" / "REPAIR_PLAN.json").write_text(
         json.dumps({"rows": []}), encoding="utf-8")
-    (sb / "revision_audit" / "DELETED_PARAGRAPHS.md").write_text(
+    (sb / "revision_review" / "DELETED_PARAGRAPHS.md").write_text(
         "| # | document | line | paragraph | disposition |\n"
         "|---|---|---|---|---|\n"
         "| D1 | main.md | 3 | The number 0.018 was measured in three samples. | "
         "OK " + BOM + " x |\n", encoding="utf-8")
-    ok, errs, _warns = pp.sandbox_selfcheck(sb, "revision_audit", "r1_a2_audit", 1)
+    ok, errs, _warns = pp.sandbox_selfcheck(sb, "revision_review", "r1_a2_audit", 1)
     check("the pre-flight fails a rejected disposition before the marker",
           not ok and any("deletion audit" in e for e in errs), str(errs)[:240])
 
@@ -423,14 +423,14 @@ def test_f08_revision_audit_preflight():
 def test_f08_revision_repair_preflight():
     print("\n== F08: the bounded-repair pre-flight runs the applied-change audit ==")
     sb = scratch("f08_repair_") / "r1_a2r_repair"
-    (sb / "revision_audit").mkdir(parents=True)
+    (sb / "revision_review").mkdir(parents=True)
     (sb / "revised_prerepair").mkdir(parents=True)
     (sb / "revised").mkdir(parents=True)
     row = {"id": "RP-001", "finding": "none", "file": "main.md",
            "location": "paragraph 1", "wrong": "0.018", "correct": "",
            "basis": "the source table", "edit": "delete the number",
            "evidence": "table row"}
-    (sb / "revision_audit" / "REPAIR_PLAN.json").write_text(
+    (sb / "revision_review" / "REPAIR_PLAN.json").write_text(
         json.dumps({"rows": [row]}), encoding="utf-8")
     (sb / "revised_prerepair" / "main.md").write_text(
         "The value 0.018 was measured.\n", encoding="utf-8")
