@@ -309,6 +309,59 @@ def refuse_inside_harness(raw: str, flag: str) -> Path:
     return p
 
 
+AGENT_COMMON = HERE.parent / "agent-common"
+
+
+def run_shared_suite() -> bool:
+    """Run the shared runtime's own gate first; it is the precondition.
+
+    ``agent-common`` is the submodule this repository imports at run time, so a
+    red shared suite makes the pipeline's results meaningless.  Failing here
+    says "the shared runtime is broken", not "a paper-refine suite failed".
+
+    Skipped when the submodule is not initialized (a trimmed checkout) or when
+    ``PAPER_SKIP_SHARED_TESTS=1``; a checkout whose pin predates the ``tests/``
+    layout fails with a message that says so, because unittest would otherwise
+    exit 5 with "no tests" and the cause would not be obvious.
+
+    Example: a full gate (no ``--only``) runs it once, before dispatching.
+
+    Counterexample: ``--only`` skips it: a focused iteration re-runs one suite
+    and should not pay for the 70-second shared gate on every invocation.
+    """
+    if os.environ.get("PAPER_SKIP_SHARED_TESTS"):
+        print("[tests] agent-common: skipped (PAPER_SKIP_SHARED_TESTS)", flush=True)
+        return True
+    if not (AGENT_COMMON / "agent_common").is_dir():
+        print("[tests] agent-common: skipped (submodule not initialized)", flush=True)
+        return True
+    if not (AGENT_COMMON / "tests").is_dir():
+        print(
+            "[tests] agent-common: FAILED -- no tests/ at this pin; advance the "
+            "submodule (git -C agent-common checkout v0.9.8-3-g1bc5577 or later)",
+            flush=True,
+        )
+        return False
+    print("[tests] agent-common: running the shared runtime's gate", flush=True)
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    completed = subprocess.run(
+        [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", ".",
+         "-p", "test_*.py"],
+        cwd=str(AGENT_COMMON),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=1800,
+    )
+    if completed.returncode == 0:
+        print("[tests] agent-common: PASS", flush=True)
+        return True
+    print("[tests] agent-common: FAILED -- the shared runtime's suite is red", flush=True)
+    sys.stderr.write(completed.stdout)
+    sys.stderr.write(completed.stderr)
+    return False
+
+
 def suites() -> list:
     return sorted(p.name for p in HERE.glob("test_*.py"))
 
@@ -556,6 +609,11 @@ def main() -> int:
         return 0
     if not all_suites:
         usage_error(f"no test_*.py suites under {HERE}")
+    # The shared runtime's own gate runs before any paper-refine suite (see
+    # run_shared_suite).  A filtered run skips it: the point of `--only` is a
+    # fast iteration.
+    if not args.only and not run_shared_suite():
+        return 1
     todo = all_suites
     if args.only:
         wanted = {n if n.endswith(".py") else f"{n}.py" for n in args.only}
