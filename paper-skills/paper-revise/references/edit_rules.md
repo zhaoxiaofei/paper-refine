@@ -289,9 +289,9 @@ reason in the ledger row.
 ## C — Code revisions (run whenever the corpus carries analysis code)
 
 Analysis code is revision content like any other file: it is revised and
-evaluated whether or not `submit_code` exports it in the submission. The
-submission-export setting decides what ships, never whether an identified code
-bug may be fixed.
+evaluated whether or not the submission ships it (under the filename-prefix
+policy it never does). What ships never decides whether an identified code bug
+may be fixed.
 
 Locate the relevant repository (path in the submission directory, the corpus's
 `code/` area, or a URL supplied by the user); copy it to `code/` and edit only
