@@ -275,8 +275,8 @@ JOURNAL_SUBMISSION_DIR = "journal_submission"
 # stage may revise it (rule C), the judges evaluate it, and a corpus, a pin and
 # a winner carry it. It is NOT part of the SUBMISSION: the submission copy
 # strips it exactly like the evidence areas, and no to-be-submitted file may
-# refer into it (the filename-prefix policy means only a file whose NAME starts
-# with `submi` ships).
+# refer into it (the path-prefix policy means only a path with a `submi*` file
+# or directory component ships).
 
 
 def normalize_revision_mode(value=None) -> str:

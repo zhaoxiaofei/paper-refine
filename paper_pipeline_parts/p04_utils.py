@@ -7497,7 +7497,7 @@ def evidence_pack_summary(ev: dict) -> str:
               f"{_n(ev.get('display_provenance'))}"
             + f"; PKG-6/7/8/9 self-contradiction(s) "
               f"{_n(ev.get('contradictions'))}"
-            + (f"; submitted set from the filename prefix `submi*` "
+            + (f"; submitted set from the path prefix `submi` "
                f"{(ev.get('submission_declaration') or {}).get('submitted_count')}"
                if (ev.get("submission_declaration") or {}).get("policy") == "filename-prefix"
                else
@@ -8756,8 +8756,8 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
     decl_ev = ev.get("submission_declaration") or {}
     if decl_ev.get("declared"):
         if decl_ev.get("policy") == "filename-prefix":
-            _how = ("The filename-prefix submission rule submits only file names starting "
-                    "with `submi`: ")
+            _how = ("The submission rule accepts every path whose file or directory name "
+                    "starts with `submi`: ")
         else:
             _how = (f"The package's own `{decl_ev.get('readme')}` declares the submitted "
                     "set: ")

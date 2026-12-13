@@ -4501,8 +4501,8 @@ def response_prompt(ctx: Ctx, sb: Path, r: int, target_label: str,
     to_j = str((ctx.cfg or {}).get("journal") or "").strip()
     ids = [str(c.get("id") or "") for c in (concern_ledger.get("concerns") or [])
            if isinstance(c, dict)]
-    # The analysis code is never part of the submission (the filename-prefix
-    # policy): the letter is a to-be-submitted file, so it must not refer into
+    # The top-level analysis-code area is never part of the submission (the
+    # path-prefix policy): the letter is a to-be-submitted file, so it must not refer into
     # `code/`.
     code_rule = (f"  * `{CODE_DIR}/` is NOT part of the submission (the analysis code is not "
                  f"submitted in this root): never cite a `{CODE_DIR}/` path in "
@@ -9217,8 +9217,8 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     submission copy strips it (and the pipeline's own bookkeeping and revision
     auxiliaries) and includes the response-to-reviewers letter when the mode
     requires one. The analysis-code area `code/` is stripped with it -- it is
-    revision content, but never part of the submission (the filename-prefix
-    policy), and the author's own
+    revision content, but the TOP-LEVEL `code/` area is never part of the
+    submission (the path-prefix policy), and the author's own
     `README*.md` / `README*.txt` files are stripped unconditionally (they are
     the author's documentation, never manuscript content). The manifest records
     exactly what shipped, including what was dropped and why.
@@ -9252,7 +9252,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     # pipeline-ADDED submission documents (the response letter, the marked-up
     # copies) are placed AFTER this filter and are never dropped by it.
     decl = prefix_submission_set(target)
-    # The prefix policy is ABSOLUTE: a package with no `submi*` file has an
+    # The prefix policy is ABSOLUTE: a package with no `submi*` path has an
     # EMPTY submission, not a legacy "submit everything" package. Refuse before
     # copying anything and name the rename the operator must do (the pipeline
     # never renames a source file).
@@ -9472,8 +9472,8 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
               + (" …" if len(word_owner_dropped) > 6 else ""))
     if dropped_by_declaration:
         print(f"[journal] {len(dropped_by_declaration)} carried file(s) are NOT submitted: the "
-              f"submission rule submits only file names starting with "
-              f"`{decl.get('prefix') or SUBMISSION_FILE_PREFIX}` "
+              f"submission rule accepts only paths whose file or directory name starts "
+              f"with `{decl.get('prefix') or SUBMISSION_FILE_PREFIX}` "
               + f"({', '.join(f'`{p}`' for p in decl.get('patterns') or [])})"
               + f" (every one is listed in the manifest as `not_submitted_by_declaration`); e.g. "
               + ", ".join(f"`{r}`" for r in dropped_by_declaration[:6])

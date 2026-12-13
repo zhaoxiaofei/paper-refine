@@ -2208,7 +2208,7 @@ def cmd_setup(args) -> None:
                "cold_start_review": str(getattr(args, "cold_start_review", COLD_START_REVIEW_DEFAULT)
                                    or COLD_START_REVIEW_DEFAULT),
                # The analysis-code area is revision content, never part of the
-               # submission (the filename-prefix policy).
+               # submission (the path-prefix policy).
                # Where a missing mandatory item goes (default: readme -- no
                # document carries the literal "[AUTHOR TO COMPLETE: ...]" marker;
                # the item is recorded in README-AUTHOR-TO-COMPLETE.md beside the
@@ -2411,17 +2411,18 @@ def cmd_setup(args) -> None:
     ctx.cfg["submission_prefix"] = SUBMISSION_FILE_PREFIX
     _ss = prefix_submission_set(ctx.pristine)
     if _ss.get("files"):
-        print(f"[setup] submission policy:       filename prefix "
+        print(f"[setup] submission policy:       path prefix "
               f"{SUBMISSION_FILE_PREFIX!r} ({len(_ss['files'])} file(s) submitted: "
               f"{', '.join(_ss['files'][:4])}"
               + (f" ... +{len(_ss['files']) - 4}" if len(_ss["files"]) > 4 else "") + ")")
     else:
         if _ss.get("prefix_present"):
-            _why = (f"the only file name(s) starting with {SUBMISSION_FILE_PREFIX!r} are in a "
+            _why = (f"the only path(s) starting with {SUBMISSION_FILE_PREFIX!r} are in a "
                     f"non-submission area or are bookkeeping/auxiliary")
         else:
-            _why = f"NO file in the source starts with {SUBMISSION_FILE_PREFIX!r}"
-        print(f"[setup] WARNING: submission policy: filename prefix "
+            _why = (f"NO file or directory name in the source starts with "
+                    f"{SUBMISSION_FILE_PREFIX!r}")
+        print(f"[setup] WARNING: submission policy: path prefix "
               f"{SUBMISSION_FILE_PREFIX!r}, but {_why}. The submission will be EMPTY "
               f"until the intended documents are renamed (the pipeline never renames a "
               f"source file).")

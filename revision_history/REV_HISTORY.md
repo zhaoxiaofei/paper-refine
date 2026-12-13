@@ -1188,6 +1188,28 @@ touching this area:
     remembering which spaces the breaks contributed — a real glue still reports,
     and the OLD package's truly glued line still does too.
 
+## 2026-12-13 — the submission rule is the PATH prefix, not the file name alone
+
+The submitted set changed from "a file whose name starts with `submi`" to "a
+path with ANY `submi*` component": a `submi*` DIRECTORY selects its whole
+subtree, and a `submi*` FILE name selects itself. So `submission/`, `submit/`,
+`Submit/`, `Submitting/` and `Submit-code/` ship in full (including
+`submission/raw-data/...`), and `submission-paper-main.docx`,
+`submit-paper-supp.pdf`, `Submitting-videos.zip` ship themselves. `to-submit/`,
+`should-submit/`, `main-text.docx`, `main.tex` and the like remain ordinary
+package content.
+
+The machinery exclusions did not change: the TOP-LEVEL `raw-data/`/feedback
+areas, `code/`, `work/`, a previous `journal_submission/` tree, the pipeline's
+bookkeeping/auxiliaries and every `README*.md`/`.txt` are never submitted. The
+top-level scope is deliberate: the assembly strips those whole, and a nested
+`submission/raw-data/` is self-declared content, not the evidence area.
+Everything that reads the submitted set (assembly, submission archive, PKG-2
+scans, readiness `SUB-0`, version-token naming) now uses the shared
+`submission_rel_selected` predicate. The config value `submission_policy:
+filename-prefix` is kept for old roots (the rule, not the label, changed), and
+the directory README, help text and policy were updated.
+
 ## 2026-12-13 — remove the retired placeholder markers and the deprecated CLI options
 
 * **The `<area>.placeholder.md` handling is gone entirely.** The markers were

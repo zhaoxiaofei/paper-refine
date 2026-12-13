@@ -12,11 +12,13 @@ import traceback
 # =====================================================================
 
 USAGE_EXAMPLES = """usage:
-  SUBMISSION RULE. The filename-prefix rule assembles a file only when its
-          BASENAME -- the name starting with `submi` (case-insensitively) --
-          matches; every other file is not submitted. The evidence areas
-          (`raw-data/`, the feedback areas), `code/`, the author's
-          `README*.md`/`.txt` and the pipeline's bookkeeping never ship.
+  SUBMISSION RULE. The path-prefix rule assembles a path when its BASENAME or
+          any DIRECTORY on its path is a name starting with `submi` (case-insensitively)
+          -- `submission/`, `submit-paper.pdf` and `Submit-code/` all count --
+          and every other file is not submitted. The top-level evidence areas
+          (`raw-data/`, the feedback areas), `code/`, `work/`, a previous
+          `journal_submission/`, the author's `README*.md`/`.txt` and the
+          pipeline's bookkeeping never ship.
   (every command) [--fail-tier debug|info|warning|error|critical|0..4]
           diagnostic stop threshold (default CRITICAL = always continue); the
           recovery report is <resolved --root>/RECOVERY.md

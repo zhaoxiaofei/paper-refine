@@ -447,7 +447,7 @@ _DECLARED_FIGURE_NAME_RE = re.compile(
     r"(?:fig(?:ure)?\.?[ _-]?)[S]?\d")
 
 
-# ---- the submission policy: filename prefix (2026-12-01) -------------------
+# ---- the submission policy: path prefix (2026-12-01, widened 2026-12-13) -----
 # BREAKING, by operator request: in the `--source` package (and therefore in
 # every corpus/pin/winner derived from it) ONLY files whose NAME starts with
 # `submi` (case-INSENSITIVE) are submitted. The shorter prefix deliberately
@@ -466,33 +466,69 @@ def _submission_prefix_name(name: str) -> bool:
     return str(name or "").lower().startswith(SUBMISSION_FILE_PREFIX)
 
 
+def _submission_component_match(rel: str) -> bool:
+    """Does ANY path component (directory or file name) start with `submi`?
+
+    The 2026-12-13 rule: a DIRECTION named `submission/`, `submit/`, `Submit/`,
+    `Submitting/`, `Submit-code/` intends its whole subtree for the submission,
+    and a file named `submission-paper-main.docx` / `Submit-code/appendix.pdf`
+    is submitted on the same rule. `to-submit/` and `should-submit/` do not
+    start with the prefix, so they are ordinary package content.
+    """
+    return any(str(part).lower().startswith(SUBMISSION_FILE_PREFIX)
+               for part in Path(str(rel or "")).parts)
+
+
 def _submission_not_content_area(rel: str) -> bool:
-    """A `submi*` file inside an evidence/code/scratch AREA is not submitted."""
-    parts = Path(str(rel or "")).parts[:-1]
-    if any(part in EVIDENCE_DIRNAMES for part in parts):
-        return True
-    if any(part == CODE_DIR for part in parts):
-        return True
-    if any(part == "work" for part in parts):
-        return True
-    # A previous publication tree is pipeline-owned derived output, not source
-    # content: copying it into the new submission produced
-    # `journal_submission/journal_submission/...`. Only the TOP-LEVEL tree is
-    # derived; a `supp/journal_submission/` is ordinary package content (F12).
-    if parts and parts[0] == JOURNAL_SUBMISSION_DIR:
-        return True
-    return False
+    """Is this path INSIDE a top-level evidence/code/scratch/publication AREA?
+
+    The area rule is about the TOP-LEVEL machine-owned areas only: the assembly
+    strips those whole (`raw-data/`, the feedback areas, `code/`, `work/`, a
+    previous `journal_submission/` tree), so a selected file inside one could
+    never actually ship. A nested `supp/code/...` or `submission/raw-data/...`
+    is ordinary package content and is governed by the component rule instead.
+    """
+    dirs = Path(str(rel or "")).parts[:-1]
+    if not dirs:
+        return False
+    top = dirs[0]
+    return (top in EVIDENCE_DIRNAMES or top == CODE_DIR or top == "work"
+            or top == JOURNAL_SUBMISSION_DIR)
+
+
+def submission_rel_selected(rel: str) -> bool:
+    """THE submission rule: any `submi*` path component, outside the machinery.
+
+    Machinery never ships whatever it is called: the pipeline's bookkeeping and
+    auxiliary files, Word owner files, and the author's own `README*.md`/`.txt`
+    documentation. A top-level evidence/code/scratch area is never submitted
+    either (the assembly removes it wholesale).
+    """
+    parts = Path(str(rel or "")).parts
+    if not parts:
+        return False
+    if not _submission_component_match(rel):
+        return False
+    if _submission_not_content_area(rel):
+        return False
+    name = parts[-1]
+    return not (is_bookkeeping_name(name) or _is_aux_doc(name)
+                or is_non_shippable_name(name)
+                or is_non_submitted_readme_name(name))
 
 
 def prefix_submission_set(root: Path) -> dict:
-    """The submitted-file set: every file whose name starts with `submi` (any case).
+    """The submitted set: every path with a `submi*` component (any case).
 
-    Returns {"declared": bool, "patterns": ["submi*"], "files": [...],
-    "carried_not_submitted": [...], "ignored_reason": str|None, "readme": None,
-    "policy": "filename-prefix", "prefix": "submi"}.
+    A DIRECTORY component selects its whole subtree (`submission/`,
+    `submit/`, `Submit-code/`), and a FILE name selects itself
+    (`submission-paper-main.docx`). Returns {"declared": bool,
+    "patterns": ["submi*"], "files": [...], "carried_not_submitted": [...],
+    "ignored_reason": str|None, "readme": None, "policy": "filename-prefix",
+    "prefix": "submi"}. `policy` keeps its historical value.
 
     `declared` is True for a readable package even when `files` is empty: the
-    ABSENCE of a `submi*` file means the submission is EMPTY, never that every
+    ABSENCE of a `submi*` path means the submission is EMPTY, never that every
     carried file becomes submitted. Callers that must refuse an empty
     submission do so explicitly (`publish_journal_submission`).
     """
@@ -518,25 +554,18 @@ def prefix_submission_set(root: Path) -> dict:
         return out
     for link_rel in walk_symlinks:
         # Record the entry even though it cannot be submitted: skipping it
-        # before `carried` made the package claim "no file name starts with
-        # submit" while a `submit-*.docx` link sat there.
+        # before `carried` made the package claim "no `submi*` path" while a
+        # `submission-*.docx` link sat there.
         carried.append(link_rel)
-        if _submission_prefix_name(Path(link_rel).name):
+        if _submission_component_match(link_rel):
             prefix_present = True
             refused_symlinks.append(link_rel)
     for q in entries:
         rel = q.relative_to(root).as_posix()
         carried.append(rel)
-        name = q.name
-        if not _submission_prefix_name(name):
-            continue
-        prefix_present = True
-        # A prefix alone is not enough: a `submi*` file inside an evidence,
-        # code or scratch AREA is still not submission content.
-        if _submission_not_content_area(rel):
-            continue
-        if (is_bookkeeping_name(name) or _is_aux_doc(name)
-                or is_non_shippable_name(name)):
+        if _submission_component_match(rel):
+            prefix_present = True
+        if not submission_rel_selected(rel):
             continue
         submitted.append(rel)
     out["files"] = submitted
@@ -558,17 +587,18 @@ def prefix_submission_set(root: Path) -> dict:
         elif refused_symlinks and not [r for r in carried if _submission_prefix_name(
                 Path(r).name) and r not in refused_symlinks]:
             out["ignored_reason"] = (
-                f"the only file name(s) starting with {SUBMISSION_FILE_PREFIX!r} are "
+                f"the only path(s) starting with {SUBMISSION_FILE_PREFIX!r} are "
                 f"symlinks, which are refused as submission content; the submission is "
                 f"EMPTY ({len(carried)} carried file(s) are all non-submitted)")
         elif prefix_present:
             out["ignored_reason"] = (
-                f"the only file name(s) starting with {SUBMISSION_FILE_PREFIX!r} are in a "
+                f"the only path(s) starting with {SUBMISSION_FILE_PREFIX!r} are in a "
                 f"non-submission area or are bookkeeping/auxiliary; the submission is "
                 f"EMPTY ({len(carried)} carried file(s) are all non-submitted)")
         else:
             out["ignored_reason"] = (
-                f"no file name starts with {SUBMISSION_FILE_PREFIX!r}; the submission is "
+                f"no file or directory name starts with {SUBMISSION_FILE_PREFIX!r}; the "
+                f"submission is "
                 f"EMPTY ({len(carried)} carried file(s) are all non-submitted)")
     return out
 
@@ -3734,7 +3764,7 @@ def _pkg2_hint(ref: str, area_set: set, declared_patterns=()) -> str:
         return (" (it is one of the pipeline's own by-product files, which never ship)")
     if declared_patterns:
         if tuple(declared_patterns) == (f"{SUBMISSION_FILE_PREFIX}*",):
-            # The filename-prefix rule: a `.tex`/`.bib` source, a
+            # The path-prefix rule: a `.tex`/`.bib` source, a
             # `supplementary_source_files/…` asset or any other carried file
             # whose name does not start with the prefix is not submitted.
             return (" (the submission rule submits only file names starting with "
@@ -6838,10 +6868,11 @@ def package_readiness(final_clean: dict, residuals: dict = None,
             if not _prefix.get("files"):
                 findings.append({
                     "rule": "SUB-0", "document": "",
-                    "detail": ("the filename-prefix submission policy submits only file names "
-                               "starting with `submi` (case-insensitively), and the published package carries none: "
-                               "the submission is EMPTY. Rename the intended documents (for "
-                               "example `submit-main.docx`, `submit-supp.pdf`) and re-run; the "
+                    "detail": ("the submission rule accepts every path whose file or "
+                               "directory name starts with `submi` (case-insensitively), and "
+                               "the published package carries none: the submission is EMPTY. "
+                               "Put the intended documents under a `submission/` directory "
+                               "(or rename them, e.g. `submit-main.docx`) and re-run; the "
                                "pipeline never renames a source file.")})
     # The operator-mandated directory README is a REQUIRED output (AGENTS.md).
     # `publish_final_clean` used to record the write error and publish anyway,

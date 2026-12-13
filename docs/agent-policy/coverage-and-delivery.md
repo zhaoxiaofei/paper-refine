@@ -82,7 +82,8 @@ itself, and rule 3 governs whether the venue requires it.
 
 The areas are not one kind: raw data and review feedback stay read-only inputs under rule 2, never
 revised and never submitted; the analysis code is revision content, revised and evaluated like any
-other file but never part of the assembled submission (the filename-prefix policy governs); the
+other file but the TOP-LEVEL `code/` area is never part of the assembled submission (the path-prefix
+policy governs; a directory named `Submit-code/` is ordinary package content and ships); the
 author's README files
 are carried by the corpus and never submitted. (`Submitted` means the assembled journal submission, not the
 published corpus: the corpus is the judged corpus under rule 5 and may carry the analysis code and
@@ -121,10 +122,13 @@ gate retains its own effect. A skipped integrity check is reported as skipped. P
 labelled and are never presented as a signed answer.
 
 **Readiness is judged on what is submitted.** `corpus.readme.md` lists the
-package-level findings the submission still owes, and the submitted set is every carried file
-whose NAME starts with `submi` (the filename-prefix policy; a README declaration cannot widen
-or narrow it, and a package with no such file has an empty submission that the assembly refuses).
-For a pre-migration package with no `submi*` file the internal scans keep the legacy
+package-level findings the submission still owes, and the submitted set is every carried path
+whose OWN file name or ANY directory on its path starts with `submi` (the path-prefix policy: a
+`submission/` directory ships its whole subtree; a README declaration cannot widen or narrow it,
+and a package with no such path has an empty submission that the assembly refuses). Top-level
+`raw-data/`, the feedback areas, `code/`, `work/`, a previous `journal_submission/` tree, the
+pipeline's bookkeeping and every `README*.md`/`.txt` are machinery and never ship.
+For a pre-migration package with no `submi*` path the internal scans keep the legacy
 README-declaration fallback (or every carried file when no README declares a set), but the
 assembly never does. A package self-consistency finding that names a file in a READ-ONLY EVIDENCE area (the pristine
 `raw-data/` or a review-feedback directory) is real and stays in the report, but it is ADVISORY:

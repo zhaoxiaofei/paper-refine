@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The filename-prefix submission policy (2026-12-01, compatibility-breaking).
+"""The path-prefix submission policy (2026-12-01, widened 2026-12-13).
 
-Only a file whose NAME starts with `submi` (case-insensitively) is submitted. A file without the
+A path is submitted when its OWN file name or ANY directory on its path starts with `submi`
+(case-insensitively): a `submission/` directory selects its whole subtree. A file without the
 prefix (a plain `main.docx`, a `.tex` source, a figure asset, a README) is
 carried but NOT submitted. The assembly refuses an empty submission; the
 internal scans keep their documented all-files fallback only for a legacy
@@ -214,10 +215,108 @@ def cleanup() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+
+def test_directory_component_prefix() -> None:
+    print()
+    print("== a `submi*` DIRECTORY selects its whole subtree ==")
+    pkg = scratch("prefix_dirs_")
+    selected = (
+        "submission/main-text.docx", "submission/figs/fig1.png",
+        "submission/docs/supp.pdf", "submission/raw-data/extra.tsv",
+        "submit/subsi.pdf", "Submit/extra.docx", "Submitting/videos.mp4",
+        "Submit-code/analysis.py", "Submit-code/appendix.docx",
+        "submission-paper-main.docx", "submit-paper-supp.pdf",
+        "Submitting-videos.zip", "Submi-cover.md", "SUBMIT-supp.pdf",
+    )
+    not_selected = (
+        "to-submit/x.docx", "should-submit/y.docx", "main-text.docx",
+        "main-paper.md", "main-docs.tex", "cover-letter.pdf",
+        "submission/README.md", "submission/MANUAL_STEPS.md",
+        "raw-data/submission/x.tsv", "work/submission/x.md",
+        "journal_submission/submission/x.docx",
+    )
+    for rel in selected + not_selected:
+        write(pkg, rel)
+    decl = pp.prefix_submission_set(pkg)
+    files = set(decl["files"])
+    check("every path under a `submi*` directory is submitted",
+          files == set(selected) - {"submission/README.md",
+                                    "submission/MANUAL_STEPS.md"}
+          or files >= set(selected) - {"submission/README.md",
+                                       "submission/MANUAL_STEPS.md"},
+          json.dumps(sorted(files))[:600])
+    check("a `submission/` directory carries its nested subtree",
+          {"submission/figs/fig1.png", "submission/docs/supp.pdf",
+           "submission/raw-data/extra.tsv"} <= files, str(sorted(files))[:400])
+    check("`Submit-code/` is submitted (the name, not the `code` area, decides)",
+          {"Submit-code/analysis.py", "Submit-code/appendix.docx"} <= files)
+    check("`to-submit/`, `should-submit/` and plain names are NOT submitted",
+          not any(f in files for f in ("to-submit/x.docx", "should-submit/y.docx",
+                                       "main-text.docx", "main-paper.md",
+                                       "main-docs.tex", "cover-letter.pdf")))
+    check("machinery inside `submission/` never ships",
+          "submission/README.md" not in files
+          and "submission/MANUAL_STEPS.md" not in files, str(sorted(files))[:400])
+    check("a `submission` dir inside a top-level area is still not content",
+          "raw-data/submission/x.tsv" not in files
+          and "work/submission/x.md" not in files
+          and "journal_submission/submission/x.docx" not in files)
+    _decl, is_sub = pp.declared_submission_filter(pkg)
+    check("the scans' filter follows the directory rule",
+          is_sub("submission/main-text.docx") is True
+          and is_sub("to-submit/x.docx") is False
+          and is_sub("submission/README.md") is False)
+
+
+def test_assembly_ships_a_submission_directory() -> None:
+    root = scratch("prefix_asm_dir_")
+    (root / "reports").mkdir()
+    candidate = root / "candidate"
+    write(candidate, "submission/main.md", "# Title\n\nBody.\n")
+    write(candidate, "submission/figs/fig1.png", "png\n")
+    write(candidate, "submission/README.md", "author readme\n")
+    write(candidate, "to-submit/extra.md", "not submitted\n")
+    write(candidate, "main.docx", "not submitted\n")
+    ctx = pp.Ctx(root)
+    ctx.cfg = {"revision_mode": "continue"}
+    ctx.state = {"runs": {}, "rounds": {}, "pinned": []}
+    out = pp.publish_journal_submission(ctx, candidate, "dir-test")
+    shipped = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+    rec = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
+    check("the assembly ships the submission/ subtree at its relative paths",
+          shipped == ["README-DIRECTORY-STRUCURE.md", "submission/figs/fig1.png",
+                      "submission/main.md"], str(shipped))
+    check("the non-submitted tree is named in the manifest",
+          {"to-submit/extra.md", "main.docx"} <=
+          set(rec.get("not_submitted_by_declaration") or []), json.dumps(rec)[:400])
+
+
+
+def test_prefix_is_package_relative() -> None:
+    print()
+    print("== the prefix is relative to the package root, not an ancestor ==")
+    base = scratch("prefix_relative_")
+    pkg = base / "submission-data-source"
+    pkg.mkdir()
+    write(pkg, "main.docx")
+    write(pkg, "code/submit-paper.docx")
+    write(pkg, "raw-data/submitted-data.tsv")
+    decl = pp.prefix_submission_set(pkg)
+    check("the source directory's own `submi*` name submits NOTHING",
+          decl["files"] == [], str(decl["files"]))
+    check("a `submit*` file inside code/ or raw-data/ is not submitted",
+          not any(f.startswith(("code/", "raw-data/")) for f in decl["files"]))
+    check("the carried files are still listed", set(decl["carried_not_submitted"])
+          == {"main.docx", "code/submit-paper.docx", "raw-data/submitted-data.tsv"})
+
+
 def main() -> int:
     try:
         test_prefix_set()
         test_prefix_is_case_insensitive_submi()
+        test_directory_component_prefix()
+        test_assembly_ships_a_submission_directory()
+        test_prefix_is_package_relative()
         test_empty_submission_is_not_a_fallback()
         test_assembly_ships_only_prefix()
         test_empty_assembly_refuses()

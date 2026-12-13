@@ -146,8 +146,8 @@ def test_docs() -> None:
           and "REPLACES the agent table's\n`importance` column" in readme
           and "for\nfive columns total" in readme,
           f"cols={cols}")
-    check("F104 the assembly paragraph states the filename-prefix policy",
-          "the carried files whose NAME starts with `submi`" in readme)
+    check("F104 the assembly paragraph states the path-prefix policy",
+          "the carried paths whose file or directory name starts with `submi`" in readme)
     wf = (WS / "figures/workflows/README.md").read_text(encoding="utf-8")
     check("F105 the caption says the final check needs a NON-empty plan",
           "NON-empty repair plan" in wf

@@ -319,22 +319,35 @@ rows (one row per item, de-duplicated by finding id), REPLACES the agent table's
 `manuscript-structure`, `git-history`, `author-confirmation`, `unknown`), for
 five columns total. A prose-only manual item is not classified.
 
-**What the submission actually carries is the filename prefix (2026-12-01,
-compatibility-breaking).** A file is submitted only when its NAME starts with
-`submi` case-insensitively (`submit-main.docx`, `SUBMIT-supp.pdf`,
-`submission-notes.md`, …). Every other carried file —
-a `.tex`/`.bib` source, a `supplementary_source_files/…` asset, a plain
-`main.docx`, a README — is NOT submitted, and `journal_submission/` copies only
-the `submi*` set. The old README glob declaration is IGNORED: it can neither
-widen nor narrow the set. A package with no `submi*` file has an EMPTY
-submission, and the assembly refuses with a message naming the rename the
-operator must do; the pipeline never renames a source file. Setup records the
-policy (`submission_policy: filename-prefix`, `submission_prefix: submi`) and
-warns when the source carries no `submi*` file. For a pre-migration package
-that carries none, the internal scans keep the legacy README-declaration
-fallback (and, when no README declares a set, every carried file), so a legacy
-root stays readable; but the ASSEMBLY never falls back: only `submi*` bytes
-can ship.
+**What the submission actually carries is the path prefix (2026-12-13).** A
+path is submitted when its OWN file name or ANY directory on its path starts
+with `submi` case-insensitively. A `submi*` DIRECTORY selects its whole
+subtree: `submission/`, `submit/`, `Submit/`, `Submitting/` and `Submit-code/`
+are submitted in full (including `submission/raw-data/…`, because the
+self-declared area is not the top-level evidence area). A `submi*` FILE name
+submits itself: `submit-main.docx`, `SUBMIT-supp.pdf`, `submission-notes.md`,
+`submission-paper-main.docx`, `Submitting-videos.zip`. A directory such as
+`to-submit/` or `should-submit/` does NOT start with the prefix, so it and its
+contents are ordinary package content, like a plain `main.docx` or a `.tex`
+source. The prefix is evaluated on the PACKAGE-RELATIVE path, so the source
+directory's own name never counts (a `--source` folder called
+`submission-data/` does not submit everything in it) and a `submi*` file inside
+the top-level `code/` or `raw-data/` is not submitted. Every other carried file
+is NOT submitted, and `journal_submission/` copies only the selected paths at
+their relative paths. The exclusions that
+survive are machinery: the TOP-LEVEL `raw-data/` and feedback areas, `code/`,
+`work/`, a previous `journal_submission/` tree, the pipeline's bookkeeping and
+auxiliaries, and every `README*.md`/`README*.txt` file. The old README glob
+declaration is IGNORED: it can neither widen nor narrow the set. A package with
+no `submi*` path has an EMPTY submission, and the assembly refuses with a
+message naming the rename (or the `submission/` directory) the operator must
+add; the pipeline never renames a source file. Setup records the policy
+(`submission_policy: filename-prefix`, `submission_prefix: submi`) and warns
+when the source carries no `submi*` path. For a pre-migration package that
+carries none, the internal scans keep the legacy README-declaration fallback
+(and, when no README declares a set, every carried file), so a legacy root
+stays readable; but the ASSEMBLY never falls back: only the selected paths can
+ship.
 
 ## Everyday commands
 
@@ -654,7 +667,8 @@ How each mode runs:
   REPAIR` applies only confirmed defects to `response/` (never to the
   manuscript) before `journal_submission/` is assembled.
 * **The four journal modes** finish by assembling `<root>/journal_submission/`:
-  the carried files whose NAME starts with `submi` (the filename-prefix policy),
+  the carried paths whose file or directory name starts with `submi` (the
+  path-prefix policy: a `submission/` directory ships its whole subtree),
   minus `raw-data/` and the analysis-code area (`code/`; it never ships), minus
   every `README*.md`/`README*.txt` file (the author's own documentation, never
   submitted), minus the pipeline's bookkeeping and revision auxiliaries (plus
@@ -1730,8 +1744,8 @@ the actual `code_included`, and a to-be-submitted document may not refer into
 it: a response-to-reviewers letter whose `changes`/`new_data` cites a `code/`
 path fails its postcheck (`code/` is not a submission document — the fix is
 described in the response text, and the submission document that carries it is
-cited instead). The copy ALWAYS strips `code/` under the filename-prefix policy
-and the letter may not cite it; the area never touches a pin, a score or a
+cited instead). The copy ALWAYS strips the top-level `code/` area and the letter
+may not cite it; the area never touches a pin, a score or a
 champion. The author's own documentation is never submitted either:
 **every file whose name matches `README*.md` or `README*.txt`, at any depth, is
 dropped from the submission copy** (it stays in the corpus, the pin and the

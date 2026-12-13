@@ -2487,21 +2487,21 @@ def apply_revision_token_to_dir(dirp: Path) -> dict:
                 "error": "the package has no content-derived revision token"}
     renames = {}
     blocked = []
-    # Scope the naming to what a person actually hands over: the `submi*` files
-    # (and their tracking auxiliaries). Non-submitted content keeps its stable
+    # Scope the naming to what a person actually hands over: every path with a
+    # `submi*` component (a `submission/` directory selects its whole subtree)
+    # and their tracking auxiliaries. Non-submitted content keeps its stable
     # name -- the corpus digest already identifies the bytes, and a token on it
     # only churns the evidence areas a reviewer reads.
     _submitted_only = _package_carries_submitted_docs(dirp)
 
-    def _in_scope(name: str) -> bool:
-        return (not _submitted_only
-                or name.lower().startswith(SUBMISSION_FILE_PREFIX))
+    def _in_scope(rel: str) -> bool:
+        return (not _submitted_only or submission_rel_selected(rel))
 
     for p in _payload_files_of_dir(dirp):
         rel = p.relative_to(dirp).as_posix()
         if is_evidence_rel(rel) or not is_tokenizable_package_doc(rel):
             continue
-        if not _in_scope(p.name):
+        if not _in_scope(rel):
             continue
         new_name = _tokenized_doc_name(p.name, token)
         if new_name == p.name:
@@ -2522,7 +2522,7 @@ def apply_revision_token_to_dir(dirp: Path) -> dict:
             # under code/ or figures/ is package content, not a manuscript
             # auxiliary, and must keep its name (F07).
             continue
-        if (not _in_scope(p.name)
+        if (not _in_scope(rel)
                 or not TRACKING_AUX_NAME_RE.search(p.name)
                 or p.name.lower() in _TOKEN_PACKAGE_READMES
                 or is_bookkeeping_name(p.name)

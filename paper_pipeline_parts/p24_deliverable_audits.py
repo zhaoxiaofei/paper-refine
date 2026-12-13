@@ -2471,7 +2471,7 @@ def response_local_problems(sb: Path, target: Path = None) -> list:
     The ctx-free rules below are SHARED with the postcheck (F057): a
     status:'addressed' row that cites no change, or a change into code/, an
     evidence area, bookkeeping or a README, used to pass the pre-flight and then
-    fail the postcheck. `code/` is NEVER submission content (the filename-prefix
+    fail the postcheck. the top-level `code/` area is NEVER submission content (the path-prefix
     policy is the one rule), so a code citation cannot pass.
     """
     errs = []

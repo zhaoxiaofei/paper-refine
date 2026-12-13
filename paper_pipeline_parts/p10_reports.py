@@ -561,7 +561,7 @@ def revision_verify_warnings(ctx: Ctx, round_no=None) -> list:
 def submitted_filename_tokens(root: Path) -> dict:
     """{revision token: [submitted rel paths]} for the package's submitted set.
 
-    The submitted set is the filename-prefix rule (`submi*` files); a legacy
+    The submitted set is the path-prefix rule (a `submi*` file or directory); a legacy
     package may still declare its set with a README glob. Any submitted file
     type can ship, so every submitted name is scanned for the 0x+12-hex token. A
     rebuilt derived PDF must carry the package token, but a read-only file the
@@ -900,9 +900,12 @@ def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
     """
     # Defense in depth: the archive is journal-facing, so a caller that passes a
     # stray path must not put a non-submitted file into it.
+    # THE submission rule (2026-12-13): a file OR any directory component
+    # starting with `submi` (so `submission/main.docx` is submitted too), with
+    # the machinery exclusions applied. `files` comes from the declaration, so
+    # this is defense in depth, not a second policy.
     wanted = [str(f) for f in (files or [])
-              if str(f).strip()
-              and Path(str(f)).name.lower().startswith(SUBMISSION_FILE_PREFIX)]
+              if str(f).strip() and submission_rel_selected(str(f))]
     if not wanted:
         return {"path": str(zip_path), "files": 0, "bytes": 0, "ok": False,
                 "error": "the package carries no submi* file, so there is no submission "
@@ -1036,12 +1039,12 @@ def _package_carries_submitted_docs(dirp: Path) -> bool:
 
     The token is a COLLABORATOR-FACING name (2026-12-13): it disambiguates two
     generations of the same document that a person hands to another person, so
-    it belongs on the submitted set. A package with no `submi*` file is a
+    it belongs on the submitted set. A package with no `submi*` path is a
     pre-migration root, and there the legacy rule (every editable document)
     still applies -- otherwise its stages would get no token at all.
     """
     try:
-        return any(p.name.lower().startswith(SUBMISSION_FILE_PREFIX)
+        return any(submission_rel_selected(p.relative_to(dirp).as_posix())
                    for p in _payload_files_of_dir(dirp))
     except OSError:
         return False

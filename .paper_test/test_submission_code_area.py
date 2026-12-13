@@ -10,7 +10,7 @@ area. The rules follow, and this suite pins them:
   * a to-be-submitted document -- the response-to-reviewers letter -- must not
     cite a `code/` path in `changes`/`new_data` (`postcheck_response`), while
     the round's own champion corpus still carries the code;
-  * under the filename-prefix policy a root never submits `code/`: the
+  * under the path-prefix policy a root never submits the TOP-LEVEL `code/`: the
     re-assembled copy neither carries the area nor accepts a code citation;
   * a shipped file that still refers into a stripped area is REPORTED (PKG-2,
     `journal_submission.json.non_submitted_references`), never rewritten and
