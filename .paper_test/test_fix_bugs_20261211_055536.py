@@ -123,9 +123,9 @@ def test_setup_preflights() -> None:
           (r.stdout + r.stderr)[-200:])
     check("F04 the copied pristine root is writable",
           bool(pristine4.stat().st_mode & stat.S_IWUSR))
-    check("F04 the documented areas/markers/guideline exist",
+    check("F04 the documented areas/guideline exist and no markers do",
           (pristine4 / "figures").is_dir()
-          and (pristine4 / "figures.placeholder.md").is_file()
+          and not (pristine4 / "figures.placeholder.md").exists()
           and (pristine4 / pp.README_REVISION_GUIDELINE_NAME).is_file())
     # F09: an old root's non_revised/raw_data link is a valid evidence store.
     old = tmp / "oldroot"

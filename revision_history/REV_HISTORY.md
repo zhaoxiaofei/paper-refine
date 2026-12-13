@@ -1279,6 +1279,17 @@ contract change and ships with its suite
   report any table row that closes as OK/resolves while its verification cell
   says not checked/unchecked/not verified. An empty cell is not a claim and is
   left alone; a probed row passes.
+* **The `<area>.placeholder.md` marker files are retired.** `setup` still
+  creates the documented source areas (`raw-data/`, the two feedback areas,
+  `code/`, `figures/`) as EMPTY directories, but no marker file: the generated
+  `README-DIRECTORY-STRUCURE.md` already describes every special entry,
+  including the ones that are ABSENT, so a second file competing with it was
+  noise. A pre-rename source still carrying the markers has them dropped at
+  setup, the version `base/` excludes them, and their names stay in the
+  bookkeeping rule so an older root's copies stay out of the corpus identity,
+  the judge views and the submission. Policy (rule 3's setup guarantee) and the
+  README are updated together; the layout and guideline suites assert the new
+  state.
 * **The revision guideline is renamed and carries the AUTHOR'S submission
   decision.** `README-REVISION-GUIDELINE.md` is now
   `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`; the old spelling (and

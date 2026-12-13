@@ -38,10 +38,10 @@ BOOKKEEPING_NAME_RE = re.compile(
     # for the NEXT run (`paper-refine.config.json`). It is bookkeeping: excluded
     # from the judged corpus, its digest and the archive's manuscript view.
     r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)$"
-    # The documented source areas' empty markers (`raw-data.placeholder.md`,
-    # `human-review-feedback.placeholder.md`, ...): pipeline-authored DATA that
-    # propagates with the pristine copy but is never manuscript, submission or
-    # judged content.
+    # RETIRED source-area markers (`raw-data.placeholder.md`, ...): setup no
+    # longer writes them (the generated directory README describes the areas),
+    # but a pre-rename root's pristine copy may carry them, so they stay
+    # bookkeeping -- never manuscript, submission or judged content.
     r"|^[A-Za-z0-9][A-Za-z0-9._\-]*\.placeholder\.md$"
     # The pipeline's completion signals: a misplaced judge sheet/marker inside
     # a package must not travel into the judged corpus or the token either.

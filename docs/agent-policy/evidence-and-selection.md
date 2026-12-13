@@ -157,6 +157,8 @@ report so the suppression is auditable.
 `setup`
 also guarantees the documented source-package areas: an absent `raw-data/`,
 `human-review-feedback/`, `llm-review-feedback/`, `code/` or `figures/` is
-created EMPTY, with an empty `<area>.placeholder.md` beside it; the directories
-and markers propagate with the package but never become submission or judged
-content.
+created EMPTY. No `<area>.placeholder.md` marker file is written: the generated
+`README-DIRECTORY-STRUCURE.md` already describes each entry, including the ones
+that are ABSENT, and a retired marker carried by a source is dropped at setup.
+The directories propagate with the package but never become submission or
+judged content.

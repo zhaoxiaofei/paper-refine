@@ -4465,10 +4465,12 @@ EVIDENCE_DIRNAMES = RAW_DATA_DIRNAMES + REVIEW_FEEDBACK_DIRS
 # The source-package areas `setup` guarantees: the three evidence areas plus the
 # analysis-code and figure-source areas. An absent one is created EMPTY.
 SOURCE_AREA_NAMES = EVIDENCE_DIRNAMES + ("code", "figures")
-# One empty marker file per area, beside it at the pristine top level
-# (raw-data.placeholder.md, human-review-feedback.placeholder.md, ...). The name
-# is bookkeeping: it propagates with the pristine copy but is never submission
-# text, a scanned surface, a corpus-identity file or a judged difference.
+# RETIRED marker names (2026-12-13): setup no longer writes one marker file per
+# area -- the generated README-DIRECTORY-STRUCURE.md describes every special
+# entry, including absent ones. The names are kept because a pre-rename root's
+# pristine copy may still carry them: they stay bookkeeping, outside the
+# submission text, the scanned surfaces, the corpus identity and the judged
+# differences, and setup drops them from a copied source.
 SOURCE_PLACEHOLDER_SUFFIX = ".placeholder.md"
 SOURCE_PLACEHOLDER_NAMES = tuple(a + SOURCE_PLACEHOLDER_SUFFIX for a in SOURCE_AREA_NAMES)
 # An evidence area the operator renamed to `<area>.disabled` (or `.off`) is

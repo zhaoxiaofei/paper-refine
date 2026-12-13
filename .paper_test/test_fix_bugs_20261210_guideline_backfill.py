@@ -63,7 +63,7 @@ def write(root: Path, rel: str, text: str = "x") -> Path:
 
 
 def make_root(tmp: Path, legacy_guideline: str = None,
-              guideline: str = None) -> Path:
+              guideline: str = None, marker_area: str = None) -> Path:
     """A real setup root, built by the same CLI the operator uses."""
     src = tmp / "source"
     write(src, "submit-main.md", "# Title\n\nBody.\n")
@@ -72,6 +72,9 @@ def make_root(tmp: Path, legacy_guideline: str = None,
         write(src, NEW, guideline)
     if legacy_guideline is not None:
         write(src, f"raw-data/{OLD}", legacy_guideline)
+    if marker_area is not None:
+        # A pre-2026-12-13 source may still carry the retired marker files.
+        write(src, f"{marker_area}.placeholder.md", "")
     root = tmp / "root"
     r = subprocess.run(
         [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
@@ -277,16 +280,17 @@ def test_unrelated_drift_is_not_absorbed() -> None:
 # renamed guideline constant updated, so the source-layout / feedback-rename /
 # legacy-root / evidence-link coverage is not lost.
 def test_source_layout_placeholders() -> None:
-    print("\n== B07 source areas + empty markers ==")
+    print("\n== B07 source areas (no placeholder markers) ==")
     root = make_root(scratch("gl_layout_"))
     pristine = root / "non-revised"
     for area in ("raw-data", "human-review-feedback", "llm-review-feedback",
                  "code", "figures"):
         d = pristine / area
         check(f"{area}/ exists", d.is_dir())
+        # The generated README-DIRECTORY-STRUCURE.md describes the areas,
+        # including the absent ones, so the retired marker files must not exist.
         marker = pristine / f"{area}.placeholder.md"
-        check(f"{area}.placeholder.md exists", marker.is_file())
-        check(f"{area}.placeholder.md is empty", marker.stat().st_size == 0)
+        check(f"{area}.placeholder.md is NOT created", not marker.exists())
     check("the guideline lives in the hyphenated pristine dir",
           (pristine / NEW).is_file())
     ctx = pp.Ctx(root)
@@ -294,15 +298,16 @@ def test_source_layout_placeholders() -> None:
     rec = pp.materialize_a1(ctx, 1)
     check("A1 materializes", rec.get("status") == "done")
     sb = ctx.runs_dir / "r1_a1"
-    check("a placeholder propagates into the sandbox non-revised/ copy",
-          (sb / "non-revised" / "raw-data.placeholder.md").is_file())
-    check("a placeholder travels with the version base/ like a regular file",
-          (sb / "base" / "raw-data.placeholder.md").is_file())
-    ident = pp.manifest_for_sources([(sb / "base", "", ())]).get("files") or {}
-    check("the marker stays out of the corpus identity",
-          not any(k.endswith(".placeholder.md") for k in ident), str(list(ident)[:5]))
+    check("no marker reaches the sandbox non-revised/ copy",
+          not (sb / "non-revised" / "raw-data.placeholder.md").exists())
+    check("no marker travels with the version base/",
+          not (sb / "base" / "raw-data.placeholder.md").exists())
     check("the area directory reached the sandbox",
           (sb / "non-revised" / "figures").is_dir())
+    legacy = make_root(scratch("gl_marker_"), marker_area="figures")
+    check("a legacy marker carried by the source is dropped at setup",
+          not (legacy / "non-revised" / "figures.placeholder.md").exists()
+          and (legacy / "non-revised" / "figures").is_dir())
 
 
 def test_legacy_feedback_rename() -> None:

@@ -759,17 +759,17 @@ def report_feedback_area_migration(info: dict, label: str = "setup",
               f"{canonical}/ in {_where}/")
 
 
-def create_source_area_placeholders(ctx) -> dict:
-    """Create the documented source-package areas and their empty markers.
+def ensure_source_area_dirs(ctx) -> dict:
+    """Create the documented source-package areas as EMPTY directories.
 
-    A stage expects a stable layout, so an absent area is created EMPTY, with an
-    empty `<area>.placeholder.md` beside it at the pristine top level. Both are
-    ordinary pristine content: they are recorded by `source_manifest`, copy into
-    every sandbox's `non-revised/`, and stay out of submission/judged bytes
-    (`.placeholder.md` is bookkeeping and is never scanned as manuscript prose).
-    An existing entry -- including a symlink -- is never replaced.
+    A stage expects a stable layout, so an absent area is created empty. NO
+    `<area>.placeholder.md` marker is written any more (2026-12-13): a marker
+    file was a second, competing description of the directory, and the
+    generated `README-DIRECTORY-STRUCURE.md` already documents every special
+    entry and states explicitly when it is ABSENT. An existing entry --
+    including a symlink -- is never replaced.
     """
-    info = {"areas": [], "files": []}
+    info = {"areas": []}
     pristine = Path(ctx.pristine)
     for area in SOURCE_AREA_NAMES:
         d = pristine / area
@@ -780,19 +780,10 @@ def create_source_area_placeholders(ctx) -> dict:
             except OSError as e:
                 print(f"[setup] WARNING: could not create the {area}/ area: {e}",
                       file=sys.stderr)
-        marker = pristine / (area + SOURCE_PLACEHOLDER_SUFFIX)
-        if marker.exists() or marker.is_symlink():
-            continue
-        try:
-            write_bytes_atomic(marker, b"")
-            info["files"].append(marker.name)
-        except OSError as e:
-            print(f"[setup] WARNING: could not create {marker.name}: {e}", file=sys.stderr)
-    if info["areas"] or info["files"]:
+    if info["areas"]:
         print(f"[setup] source layout:          created {len(info['areas'])} empty area(s) "
-              f"and {len(info['files'])} empty placeholder file(s) in {PRISTINE_DIR}/")
+              f"in {PRISTINE_DIR}/")
     return info
-
 
 AUTO_INFER = "auto-infer"
 # Any of these at a level means "not decided here; ask the next level".
@@ -1827,7 +1818,7 @@ def cmd_setup(args) -> None:
             f"Rename/remove the {RAW_DATA_DIR} file and re-run so the legacy area migrates.",
             code=2)
     # A regular file at ANY documented source-area name can never become the
-    # guaranteed directory: `create_source_area_placeholders` skips an existing
+    # guaranteed directory: `ensure_source_area_dirs` skips an existing
     # entry, so setup exited 0 with `figures` a file (F27). Refuse before the
     # root is created, for every area, not only raw-data beside a legacy one.
     for _area in SOURCE_AREA_NAMES:
@@ -1982,6 +1973,8 @@ def cmd_setup(args) -> None:
     _skipped_scratch = []
     _source_root = Path(source).resolve()
 
+    _skipped_markers = []
+
     def _ignore_symlinks(_dir, names):
         out = []
         # A top-level evidence area may legitimately be a link to the canonical
@@ -2002,6 +1995,13 @@ def cmd_setup(args) -> None:
                     ".ruff_cache", ".venv", "venv", "node_modules"}
         for name in names:
             path = Path(_dir) / name
+            if name.endswith(SOURCE_PLACEHOLDER_SUFFIX):
+                # A pre-2026-12-13 source may carry the retired marker files;
+                # the directory README now describes the areas, so the markers
+                # are dropped instead of propagating into the pristine copy.
+                _skipped_markers.append(os.path.join(_dir, name))
+                out.append(name)
+                continue
             if name in _scratch or name.endswith(".egg-info"):
                 _skipped_scratch.append(os.path.join(_dir, name))
                 out.append(name)
@@ -2020,6 +2020,9 @@ def cmd_setup(args) -> None:
 
     try:
         shutil.copytree(source, ctx.pristine, ignore=_ignore_symlinks)
+        if _skipped_markers:
+            print(f"[setup] source layout:          dropped {len(_skipped_markers)} legacy "
+                  f"`{SOURCE_PLACEHOLDER_SUFFIX}` marker file(s) from the source")
     except (OSError, shutil.Error) as e:
         # An unreadable/disappearing source file raised a raw shutil.Error
         # traceback out of setup and left the marker plus a partial
@@ -2057,7 +2060,7 @@ def cmd_setup(args) -> None:
     # sandbox and version corpus then carries the same layout. Created AFTER
     # `source_manifest_raw`, so the operator-source comparison still describes
     # the operator's own bytes.
-    create_source_area_placeholders(ctx)
+    ensure_source_area_dirs(ctx)
     _mapped_feedback = []
     # Only a mode that reads a journal letter freezes it. A no-feedback mode
     # (continue/init) or llm (feedback area only) documents the flag as

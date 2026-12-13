@@ -1271,13 +1271,13 @@ tree that still carries `raw_figs/`, or an un-migrated `human_review_feedback/`
 / `llm_review_feedback/`, is otherwise refused by every command.
 
 `setup` also guarantees the source-package layout: an absent area among those
-three evidence areas plus `code/` and `figures/` is created EMPTY, with an empty
-`<area>.placeholder.md` beside it at the pristine top level
-(`raw-data.placeholder.md`, `human-review-feedback.placeholder.md`, ...). Both
-are ordinary pristine content — recorded by the setup-time manifest and copied
-into every sandbox's `non-revised/` — but the marker is bookkeeping: it never
-enters a version corpus, a judge view or the submission, and it is never scanned
-as manuscript prose.
+three evidence areas plus `code/` and `figures/` is created EMPTY and recorded
+in the setup-time manifest. No `<area>.placeholder.md` marker file is written
+(2026-12-13): the generated `README-DIRECTORY-STRUCURE.md` describes every
+special entry, including the ones that are ABSENT, so a second marker file
+would compete with it. A source that still carries the retired markers has them
+dropped at setup, and they never enter a version corpus, a judge view or the
+submission.
 
 The evidence-area rule is enforced, not merely requested:
 
