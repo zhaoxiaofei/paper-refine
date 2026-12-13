@@ -4446,8 +4446,8 @@ def audit_revision_plan_rows(sb: Path, rows: list) -> dict:
             continue
         rid = str(row.get("id") or "").strip()
         rel = strip_leading_dot_slash(str(row.get("file") or ""))
-        wrong = str(row.get("wrong") or "")
-        correct = str(row.get("correct") or "")
+        wrong = str(row.get("wrong") or "").strip()
+        correct = str(row.get("correct") or "").strip()
         reason = ""
         if not rid:
             reason = "row has no id"
@@ -4457,13 +4457,11 @@ def audit_revision_plan_rows(sb: Path, rows: list) -> dict:
             reason = "row names no file"
         elif not str(row.get("location") or "").strip():
             reason = "row carries no location"
-        elif not wrong.strip():
-            reason = "row quotes no `wrong` text"
-        elif not correct.strip():
-            reason = "row proposes no `correct` text"
-        elif wrong.strip() == correct.strip():
+        elif not wrong and not correct:
+            reason = "row quotes neither side of the edit"
+        elif wrong and correct and wrong == correct:
             reason = "`correct` is identical to `wrong`"
-        elif (rel, wrong.strip()) in seen_pairs:
+        elif (rel, wrong or correct) in seen_pairs:
             reason = "the same file+text pair is planned twice"
         else:
             path = Path(sb) / REVISED_DIR / rel
@@ -4471,11 +4469,19 @@ def audit_revision_plan_rows(sb: Path, rows: list) -> dict:
                 reason = f"{rel} does not exist in {REVISED_DIR}/"
             text = _repair_file_text(path) if path.exists() else None
             if not reason and text is not None:
-                if _repair_text_norm(rel, wrong) not in _repair_text_norm(rel, text):
-                    reason = "`wrong` is not literal text of the file"
+                # A pure ADDITION quotes no `wrong` text; its check is that the
+                # correction is not already there. A pure DELETION quotes no
+                # `correct`; it must find its span. A replacement must find
+                # `wrong`. (The parser already requires the keys; this pass
+                # decides whether the row can be re-derived.)
+                if wrong:
+                    if _repair_text_norm(rel, wrong) not in _repair_text_norm(rel, text):
+                        reason = "`wrong` is not literal text of the file"
+                elif _repair_text_norm(rel, correct) in _repair_text_norm(rel, text):
+                    reason = "the proposed addition is already present"
         seen_ids.add(rid)
         if not reason:
-            seen_pairs.add((rel, wrong.strip()))
+            seen_pairs.add((rel, (wrong or correct).strip()))
         dispo.append({"id": rid, "file": rel,
                       "verdict": "dropped" if reason else "confirmed",
                       "reason": reason})

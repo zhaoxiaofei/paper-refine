@@ -224,6 +224,14 @@ def test_revision_plan_audit():
              "wrong": "quick brown", "correct": "quick brown"},
             {"id": "RP-004", "file": "missing.md", "location": "p4",
              "wrong": "x", "correct": "y"},
+            # A pure ADDITION quotes no `wrong`; a pure DELETION quotes no
+            # `correct`. Both are valid rows and must be confirmed, not dropped.
+            {"id": "RP-005", "file": "main.md", "location": "p5",
+             "wrong": "", "correct": "A brand new sentence."},
+            {"id": "RP-006", "file": "main.md", "location": "p6",
+             "wrong": "fox jumps", "correct": ""},
+            {"id": "RP-007", "file": "main.md", "location": "p7",
+             "wrong": "", "correct": "quick brown"},
         ]
         rep = nb.audit_revision_plan_rows(sb, rows)
         verdict = {d["id"]: d["verdict"] for d in rep["rows"]}
@@ -233,6 +241,10 @@ def test_revision_plan_audit():
         check("R12 absent text is dropped", verdict.get("RP-002") == "dropped")
         check("R12 an unchanged correction is dropped", verdict.get("RP-003") == "dropped")
         check("R12 an absent file is dropped", verdict.get("RP-004") == "dropped")
+        check("R12 a pure addition is confirmed", verdict.get("RP-005") == "confirmed", rep)
+        check("R12 a pure deletion is confirmed", verdict.get("RP-006") == "confirmed", rep)
+        check("R12 an addition already present is dropped",
+              verdict.get("RP-007") == "dropped", rep["rows"][-1])
         check("R12 the counts add up",
               rep["confirmed"] + rep["dropped"] == len(rep["rows"]), rep)
 
