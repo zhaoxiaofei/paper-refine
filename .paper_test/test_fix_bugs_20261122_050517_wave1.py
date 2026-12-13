@@ -464,8 +464,11 @@ def test_remaining_gates() -> None:
               pp.scan_mcb_rule_conflicts))
     check("F054 a grid is selected by its header, not its filename",
           '"grid" not in p.name.lower()' not in pkg)
+    # F059's guard now lives in the shared runtime (the parent patch that
+    # carried it was deleted when agent-common 0.9.0 shipped the same guard
+    # upstream), so the assertion reads the shared prep proxy.
     check("F059 the short-read guard covers GET too",
-          src("paper_agent_runtime_patch.py").count("def do_GET") >= 1)
+          src("agent-common/agent_common/model_runtime.py").count("def do_GET") >= 1)
     check("F065 the session id is read from a bounded transcript tail",
           "_open_regular_no_follow(log)" in
           src("paper_pipeline_parts/p22_resume_continuation.py"))
