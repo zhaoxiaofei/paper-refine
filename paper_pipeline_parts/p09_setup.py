@@ -989,7 +989,12 @@ def _write_component_manifest(root: Path) -> None:
     """
     try:
         from agent_common import components
-        source = Path(__file__).resolve().parents[1]
+        # The driver's directory is the checkout to collect from; a part module
+        # is loaded with its own __file__ pointing at the bundle, so argv[0] is
+        # the reliable anchor (and the frozen_driver_path check confirms it).
+        source = Path(sys.argv[0]).resolve().parent
+        if not (source / DRIVER_BASENAME).is_file():
+            source = Path(__file__).resolve().parents[1]
         document = components.write_manifest(
             Path(root), components.collect_components(source),
             extra={"pipeline_version": VERSION},
