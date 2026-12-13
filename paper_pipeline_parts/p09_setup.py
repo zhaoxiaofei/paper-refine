@@ -977,6 +977,28 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
     return result
 
 
+
+def _agent_common_identity() -> dict:
+    """The shared runtime's own identity record, or a reason it is unknown.
+
+    ``agent_common.describe()`` is the package's source of truth (version, source
+    commit, dirty flag and where the commit came from).  A copy that cannot name
+    its source returns ``commit: "unknown"`` there; a package that cannot be
+    imported records ``source: "unavailable"`` here instead of failing setup.
+    """
+    try:
+        from agent_common import describe
+        return dict(describe())
+    except Exception as exc:  # a missing or broken submodule must not fail setup
+        return {
+            "version": "",
+            "commit": "unknown",
+            "dirty": False,
+            "source": "unavailable",
+            "error": "%s: %s" % (type(exc).__name__, exc),
+        }
+
+
 def cmd_setup(args) -> None:
     rounds = int(args.rounds)
     # The venue is resolved BEFORE anything is created, so an unknown venue id
@@ -1980,6 +2002,13 @@ def cmd_setup(args) -> None:
     # operator deliberately froze another root's snapshot, its provenance
     # travels with it (see the guard above and `root_pipeline_staleness`).
     ctx.state["pipeline"] = dict(_pipeline_state)
+    # The shared runtime is part of the executed stack: the driver is the
+    # paper-refine code, `agent-common` decides the model route, the retry
+    # ladder and the recovery journal.  A root that cannot name the runtime it
+    # froze cannot be reproduced, and until this key existed no artifact did.
+    # Computed here for the operator line below; the registry is rebuilt from
+    # scratch later in setup, so the record itself is added to THAT dict.
+    _runtime_identity = _agent_common_identity()
     if _snap:
         print(f"[setup] WARNING: freezing a PIPELINE SNAPSHOT from {_snap['root']} "
               f"({_snap.get('frozen_at') or 'date unknown'}) although the origin tree "
@@ -1989,6 +2018,12 @@ def cmd_setup(args) -> None:
     print(f"[setup] pipeline:                {Path(_ident['path']).name} v{_ident['version']} "
           f"sha256 {_ident['sha256'][:16]}... from {Path(_ident['path']).parent}  (THIS copy is "
           f"frozen into the root and is what every later `run` executes)")
+    print(
+        f"[setup] shared runtime:          agent-common "
+        f"{_runtime_identity.get('version') or 'unknown'} "
+        f"({(_runtime_identity.get('commit') or 'unknown')[:12]}) "
+        f"source={_runtime_identity.get('source') or 'unknown'}"
+    )
     print(f"[setup] copying {len(files)} file(s) from {source} -> {ctx.pristine}")
     _skipped_links = []
     _skipped_scratch = []
@@ -2407,6 +2442,8 @@ def cmd_setup(args) -> None:
                  # `snapshot_of`/`snapshot_origin` are set when the operator asked
                  # for another root's frozen copy to be used on purpose.
                  "pipeline": _pipeline_state,
+                 # The shared runtime that ran setup and everything after it.
+                 "agent_common": _runtime_identity,
                  "source": str(source)}
     # ORIGIN PROVENANCE (2026-12-13): both delivered 2026-12-12 roots were
     # seeded from a PREVIOUS pipeline output, so "pristine" protects derived

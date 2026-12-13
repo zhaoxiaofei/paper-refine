@@ -488,7 +488,15 @@ def _style_id_is_heading(style) -> bool:
 # "the response carried only a reasoning channel". A truncation is still a
 # truncation and is never retried, and the reasoning channel is still never
 # returned as the answer.
-VERSION = "3.11.10"
+# 3.11.11 -- setup records the shared runtime's identity in the root's
+# registry (`state.json`, key `agent_common`: version, source commit, dirty flag
+# and where the commit came from, i.e. `agent_common.describe()`), and prints it
+# on the `[setup] shared runtime:` line. The driver and `agent-common` are two
+# repositories, and until this key existed a delivered root named the pipeline
+# commit but not the runtime that picked its model route, retried its calls and
+# wrote its recovery journal -- so two roots could claim the same pipeline
+# version while executing different retry policies.
+VERSION = "3.11.11"
 STATE_VERSION = 3
 # The driver executes these siblings; a root freezes all of them. Recording only
 # the driver let a root run new code with an old formatter (the round-2 case).
