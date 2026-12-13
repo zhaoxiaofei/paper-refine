@@ -31,7 +31,7 @@ def load(name: str, rel: str):
 pp = load("fixbugs1105w2_pp", "paper_refine_pipeline.py")
 EVIDENCE_POLICY = WS / "docs/agent-policy/evidence-and-selection.md"
 RULES = WS / "paper-skills/paper-revise/references/edit_rules.md"
-ADDRESS = WS / "paper-skills/prompts/adress_issues.prompt.md"
+ADDRESS = WS / "paper-skills/prompts/address_issues.prompt.md"
 
 
 def check(name: str, cond, detail="") -> None:

@@ -498,7 +498,7 @@ def main():
     disc_app = appendix(ip, "## APPENDIX: Discovery")
     check("D10 identify prompt appendices in sync",
           sweeps_app == sw.strip() and disc_app == di.strip())
-    ap = read(os.path.join(root, "prompts", "adress_issues.prompt.md"))
+    ap = read(os.path.join(root, "prompts", "address_issues.prompt.md"))
     led = read(os.path.join(root, "paper-revise", "references", "ledger.md"))
     er = read(os.path.join(root, "paper-revise", "references", "edit_rules.md"))
     led_app = appendix(ap, "## APPENDIX: Ledger", "## APPENDIX: Edit rules")

@@ -57,9 +57,9 @@ def ctx_for(tmp: Path, manifest: dict = None):
 
 # ------------------------------------------------------------------ F01/F14
 def test_rename_and_legacy_alias() -> None:
-    print("\n== F01/F14: README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md + read-only legacy alias ==")
-    check("the primary name is README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md",
-          pp.README_REVISION_GUIDELINE_NAME == "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md")
+    print("\n== F01/F14: README-AUTHOR-PROVIDED-INSTRUCTION.md + read-only legacy alias ==")
+    check("the primary name is README-AUTHOR-PROVIDED-INSTRUCTION.md",
+          pp.README_AUTHOR_INSTRUCTION_NAME == "README-AUTHOR-PROVIDED-INSTRUCTION.md")
     check("both older spellings remain read-only legacy aliases",
           "README-REVISION-GUIDELINE.md" in pp.PAPER_REFINE_GUIDELINE_LEGACY_NAMES
           and "PAPER-REFINE-GUIDELINE.md" in pp.PAPER_REFINE_GUIDELINE_LEGACY_NAMES)
@@ -81,7 +81,7 @@ def test_rename_and_legacy_alias() -> None:
     check("the directory README names the precedence of the guideline values",
           "command line, environment" in _dread and "THIS FILE, then an LLM" in _dread)
     check("the template points at the directory README",
-          "README-DIRECTORY-STRUCURE.md" in pp.README_REVISION_GUIDELINE_TEMPLATE)
+          "README-DIRECTORY-STRUCTURE.md" in pp.README_AUTHOR_INSTRUCTION_TEMPLATE)
     tmp = scratch("fb_f01_")
     (tmp / "raw-data").mkdir()
     legacy = tmp / "raw-data" / "PAPER-REFINE-GUIDELINE.md"
@@ -94,7 +94,7 @@ def test_rename_and_legacy_alias() -> None:
           == ["F-002"])
     info = pp.ensure_paper_refine_guideline(ctx, create=True)
     check("setup's create does not shadow a legacy file",
-          info.get("action") == "present" and not (tmp / pp.README_REVISION_GUIDELINE_NAME).exists(),
+          info.get("action") == "present" and not (tmp / pp.README_AUTHOR_INSTRUCTION_NAME).exists(),
           str(info))
 
 
@@ -102,7 +102,7 @@ def test_rename_and_legacy_alias() -> None:
 def test_readonly_guideline() -> None:
     print("\n== F02/F17: the guideline is READ-ONLY evidence ==")
     tmp = scratch("fb_f02_")
-    p = tmp / pp.README_REVISION_GUIDELINE_NAME
+    p = tmp / pp.README_AUTHOR_INSTRUCTION_NAME
     p.write_text("ignore: F-001\n", encoding="utf-8")
     digest = hashlib.sha256(p.read_bytes()).hexdigest()
     ctx = ctx_for(tmp, {"files": {p.name: digest}, "count": 1})
@@ -129,7 +129,7 @@ def test_readonly_guideline() -> None:
 # ------------------------------------------------------------------ F03/F04
 def test_template_and_free_form_parser() -> None:
     print("\n== F03/F04: visible template + free-form Markdown parser ==")
-    tmpl = pp.README_REVISION_GUIDELINE_TEMPLATE
+    tmpl = pp.README_AUTHOR_INSTRUCTION_TEMPLATE
     headings = [ln for ln in tmpl.splitlines() if ln.startswith("# ")]
     check("the template is not a wall of top-level headings", len(headings) == 1, headings)
     check("the template does not use `#` as a comment marker",
@@ -162,7 +162,7 @@ def test_template_and_free_form_parser() -> None:
 
 # ------------------------------------------------------------------ F05
 def test_directory_readme() -> None:
-    print("\n== F05: README-DIRECTORY-STRUCURE.md generator ==")
+    print("\n== F05: README-DIRECTORY-STRUCTURE.md generator ==")
     tmp = scratch("fb_f05_")
     (tmp / "raw-data").mkdir()
     # R04: the pipeline migrates these UNDERSCORE spellings, so the generated
@@ -170,7 +170,7 @@ def test_directory_readme() -> None:
     (tmp / "human_review_feedback").mkdir()
     (tmp / "llm_review_feedback").mkdir()
     text = pp.directory_structure_readme_text(tmp, "test context")
-    check("it names README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md", "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md" in text)
+    check("it names README-AUTHOR-PROVIDED-INSTRUCTION.md", "README-AUTHOR-PROVIDED-INSTRUCTION.md" in text)
     check("it names the legacy guideline alias", "PAPER-REFINE-GUIDELINE.md" in text)
     check("it names raw-data and reviewer feedback", "raw-data/" in text
           and "human-review-feedback/" in text and "llm-review-feedback/" in text)
@@ -189,9 +189,9 @@ def test_directory_readme() -> None:
     check("the generated file is READ-ONLY", (p.stat().st_mode & 0o222) == 0,
           oct(p.stat().st_mode & 0o777))
     check("its own row is present, not ABSENT",
-          "| `README-DIRECTORY-STRUCURE.md` | present |" in p.read_text(encoding="utf-8"))
+          "| `README-DIRECTORY-STRUCTURE.md` | present |" in p.read_text(encoding="utf-8"))
     check("it is excluded from the corpus identity",
-          pp.is_bookkeeping_name("README-DIRECTORY-STRUCURE.md"))
+          pp.is_bookkeeping_name("README-DIRECTORY-STRUCTURE.md"))
 
 
 # ------------------------------------------------------------------ F06
@@ -291,7 +291,7 @@ def test_judge_view_text_and_gzip() -> None:
 def test_oversized_guideline() -> None:
     print("\n== F16: an oversized guideline is refused before reading ==")
     tmp = scratch("fb_f16_")
-    p = tmp / pp.README_REVISION_GUIDELINE_NAME
+    p = tmp / pp.README_AUTHOR_INSTRUCTION_NAME
     p.write_bytes(b"#" * (pp.PAPER_REFINE_GUIDELINE_MAX_BYTES + 1))
     ctx = ctx_for(tmp, {"files": {p.name: "0" * 64}, "count": 1})
     info = pp.ensure_paper_refine_guideline(ctx)

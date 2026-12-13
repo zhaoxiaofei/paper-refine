@@ -9893,7 +9893,7 @@ def is_non_manuscript_rel(rel: str) -> bool:
     if is_evidence_rel(rel):
         return True
     base = str(rel or "").replace("\\", "/").rsplit("/", 1)[-1]
-    if base in (README_REVISION_GUIDELINE_NAME,
+    if base in (README_AUTHOR_INSTRUCTION_NAME,
                 *PAPER_REFINE_GUIDELINE_LEGACY_NAMES):
         # The manual-override file is DATA, not manuscript prose: it is never a
         # caption, a length, a placeholder or a submission document. Both the

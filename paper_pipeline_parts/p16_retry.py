@@ -539,7 +539,7 @@ def _cmd_retry_locked(ctx: Ctx, args) -> None:
     # A pre-rename root is migrated once here too: `retry` re-enters stages that
     # read the evidence areas, so the layout must be settled before them.
     ensure_root_layout_for_command(ctx, "retry")
-    # The revision guideline is READ-ONLY: the writing commands verify its
+    # The author-provided instruction is READ-ONLY: the writing commands verify its
     # recorded digest and refuse a changed copy. `run`/`decide` already call
     # this; `retry` re-enters stages that read the same overrides, so it does too.
     ensure_guideline_for_command(ctx, "retry")

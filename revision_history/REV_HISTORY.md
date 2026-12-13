@@ -1190,7 +1190,7 @@ touching this area:
 
 ## 2026-12-13 — setup generates the directory README in non-revised/
 
-`setup` now writes `README-DIRECTORY-STRUCURE.md` into `non-revised/` (0444)
+`setup` now writes `README-DIRECTORY-STRUCTURE.md` into `non-revised/` (0444)
 after the source areas and the guideline exist, so its special-entry table
 reports them correctly. The file opens with a DO NOT MODIFY / AUTO-GENERATED
 warning: it is pipeline-owned metadata, so any human edit is overridden (the
@@ -1237,7 +1237,7 @@ the directory README, help text and policy were updated.
   already stopped; the code kept recognising them (a bookkeeping-name branch, a
   setup copy filter, an a1 exclusion and a manuscript-classification exemption).
   All of it is removed: such a file is now ordinary package content with no
-  special meaning anywhere, and the generated `README-DIRECTORY-STRUCURE.md` is
+  special meaning anywhere, and the generated `README-DIRECTORY-STRUCTURE.md` is
   the one description of the source areas.
 * **`setup --submit-code` / `set-submit-code` are removed.** It was a LEGACY
   recorded preference with no effect (the filename-prefix policy always strips
@@ -1357,7 +1357,7 @@ contract change and ships with its suite
 * **The `<area>.placeholder.md` marker files are retired.** `setup` still
   creates the documented source areas (`raw-data/`, the two feedback areas,
   `code/`, `figures/`) as EMPTY directories, but no marker file: the generated
-  `README-DIRECTORY-STRUCURE.md` already describes every special entry,
+  `README-DIRECTORY-STRUCTURE.md` already describes every special entry,
   including the ones that are ABSENT, so a second file competing with it was
   noise. A pre-rename source still carrying the markers has them dropped at
   setup, the version `base/` excludes them, and their names stay in the
@@ -1365,13 +1365,20 @@ contract change and ships with its suite
   the judge views and the submission. Policy (rule 3's setup guarantee) and the
   README are updated together; the layout and guideline suites assert the new
   state.
-* **The revision guideline is renamed and carries the AUTHOR'S submission
-  decision.** `README-REVISION-GUIDELINE.md` is now
-  `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`; the old spelling (and
-  `PAPER-REFINE-GUIDELINE.md`) stays a read-only legacy alias, and setup does
-  not create the new template beside an existing legacy file. The
+* **The author instruction file is renamed and carries the AUTHOR'S submission
+  decision.** `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` is now
+  `README-AUTHOR-PROVIDED-INSTRUCTION.md`: "completed by the author" described
+  the wrong thing (the file is provided by the author, not filled in later) and
+  "revision guideline" narrowed a document that also records the venue,
+  journal and article type. `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`,
+  `README-REVISION-GUIDELINE.md` and `PAPER-REFINE-GUIDELINE.md` all stay
+  read-only legacy aliases, and setup does not create the new template beside
+  an existing legacy file. The same wave fixes the `STRUCURE` misspelling:
+  `README-DIRECTORY-STRUCTURE.md`, with the old spelling accepted as a
+  read-only alias so a pre-rename root keeps its generated README out of the
+  corpus, the judge views and the submission. The
   description is NOT carried by the guideline itself (it is read-only for LLM
-  agents): the generated `README-DIRECTORY-STRUCURE.md` states that the file is
+  agents): the generated `README-DIRECTORY-STRUCTURE.md` states that the file is
   HUMAN-ONLY -- created, edited or deleted only by a human operator -- and
   READ-ONLY to every LLM agent, stage, skill and command, together with its
   legacy spellings and the precedence of the values it carries. The guideline

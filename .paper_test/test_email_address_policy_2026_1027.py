@@ -111,7 +111,7 @@ def test_policy_text():
     check("all three author-to-complete modes insert it",
           p02.count("\n@@EMAIL_ADDRESS_RULE@@\n") == 3)
     for rel in ("paper-skills/paper-revise/references/edit_rules.md",
-                "paper-skills/prompts/adress_issues.prompt.md",
+                "paper-skills/prompts/address_issues.prompt.md",
                 "paper-skills/paper-revise/SKILL.md",
                 "paper-skills/paper-review/references/sweeps.md",
                 "paper-skills/prompts/identify_issues.prompt.md"):

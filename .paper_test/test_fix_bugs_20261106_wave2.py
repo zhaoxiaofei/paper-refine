@@ -547,7 +547,7 @@ def test_ledger_dropped_by_audit() -> None:
         "ledger": WS / "paper-skills" / "paper-revise" / "references" / "ledger.md",
         "edit rules": WS / "paper-skills" / "paper-revise" / "references"
         / "edit_rules.md",
-        "adress prompt": WS / "paper-skills" / "prompts" / "adress_issues.prompt.md",
+        "address prompt": WS / "paper-skills" / "prompts" / "address_issues.prompt.md",
     }
     for label, path in docs.items():
         text = " ".join(path.read_text(encoding="utf-8").split())

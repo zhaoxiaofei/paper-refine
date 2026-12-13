@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The revision guideline is READ-ONLY evidence (contract 2026-12-13).
+"""The author-provided instruction is READ-ONLY evidence (contract 2026-12-13).
 
 `setup` may create the default template ONCE when no guideline exists. No
 command ever rewrites, adopts or replaces an existing file:
@@ -51,7 +51,7 @@ pp = importlib.util.module_from_spec(spec)
 sys.modules["paper_gl"] = pp
 spec.loader.exec_module(pp)
 
-NEW = pp.README_REVISION_GUIDELINE_NAME
+NEW = pp.README_AUTHOR_INSTRUCTION_NAME
 OLD = pp.PAPER_REFINE_GUIDELINE_LEGACY_NAMES[0]
 
 
@@ -117,7 +117,7 @@ def test_absent_is_never_created_by_run() -> None:
           oct(guideline_of(root).stat().st_mode & 0o777))
     check("the template is a visible Markdown document, not a wall of headings",
           guideline_of(root).read_text(encoding="utf-8").startswith(
-              "# Author-completed revision guideline"))
+              "# Author-provided instruction"))
     remove_guideline(root)
     drop_from_manifest(root)
     ok, detail = integrity(root)
@@ -283,7 +283,7 @@ def test_free_form_parser() -> None:
           == ["F-002", "formatting"], str(parsed["directives"]))
     check("ordinary prose and fenced/comment examples are NOT problems",
           parsed["problems"] == [], str(parsed["problems"]))
-    tmpl = pp.README_REVISION_GUIDELINE_TEMPLATE
+    tmpl = pp.README_AUTHOR_INSTRUCTION_TEMPLATE
     check("the default template parses with no directives/problems",
           pp.parse_paper_refine_guideline(tmpl) == {"directives": [], "problems": [], "settings": {}},
           pp.parse_paper_refine_guideline(tmpl))

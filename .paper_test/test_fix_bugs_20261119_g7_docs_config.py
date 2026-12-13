@@ -54,8 +54,8 @@ def test_prompt_ranges():
     check("F112 the edit-rules title covers E13", "Edit Rules E1–E13" in rules)
     skill = text("paper-skills/paper-revise/SKILL.md")
     check("F112 the SKILL text covers E13", "rules E1–E13" in skill)
-    prompt = text("paper-skills/prompts/adress_issues.prompt.md")
-    check("F112 the standalone adress_issues body covers E13",
+    prompt = text("paper-skills/prompts/address_issues.prompt.md")
+    check("F112 the standalone address_issues body covers E13",
           "under rules E1–E13" in prompt and "E1–E12" not in prompt)
     readme = text("paper-skills/README.md")
     check("F112 the skills README indexes E13",

@@ -92,8 +92,8 @@ def main() -> int:
     final = root / nb.final_clean_dirname(root)
     names = sorted(p.name for p in final.rglob("*") if p.is_file()) if final.is_dir() else []
     check("FCV corpus exists and carries files", bool(names), str(names))
-    _gl = final / nb.README_REVISION_GUIDELINE_NAME
-    _gl_src = root / "non-revised" / nb.README_REVISION_GUIDELINE_NAME
+    _gl = final / nb.README_AUTHOR_INSTRUCTION_NAME
+    _gl_src = root / "non-revised" / nb.README_AUTHOR_INSTRUCTION_NAME
     check("FCV the author's guideline travels with the corpus",
           _gl.is_file() and _gl_src.is_file()
           and _gl.read_bytes() == _gl_src.read_bytes(), str(_gl))
@@ -102,21 +102,21 @@ def main() -> int:
         if _mf_path.is_file() else {}
     check("FCV the manifest records the travelled guideline",
           (_mf.get("package") or {}).get("author_guideline")
-          == nb.README_REVISION_GUIDELINE_NAME,
+          == nb.README_AUTHOR_INSTRUCTION_NAME,
           json.dumps((_mf.get("package") or {}).get("author_guideline")))
     check("FCV the travelled guideline stays read-only",
           _gl.is_file() and (_gl.stat().st_mode & 0o777) == 0o444,
           oct(_gl.stat().st_mode & 0o777) if _gl.is_file() else "missing")
-    _dread = final / "README-DIRECTORY-STRUCURE.md"
+    _dread = final / "README-DIRECTORY-STRUCTURE.md"
     check("FCV the corpus documents the human-only guideline in the directory README",
           _dread.is_file() and "HUMAN-ONLY" in _dread.read_text(encoding="utf-8")
-          and "The author-completed revision guideline" in _dread.read_text(encoding="utf-8"))
+          and "The author-provided instruction" in _dread.read_text(encoding="utf-8"))
     check("FCV the published directory README warns that it is auto-generated",
           _dread.is_file() and "DO NOT MODIFY" in _dread.read_text(encoding="utf-8")
           and "AUTO-GENERATED" in _dread.read_text(encoding="utf-8"))
     _dt = _dread.read_text(encoding="utf-8") if _dread.is_file() else ""
     check("FCV the directory README reports the travelled guideline and config as present",
-          "| `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` | present |" in _dt
+          "| `README-AUTHOR-PROVIDED-INSTRUCTION.md` | present |" in _dt
           and "| `paper-refine.config.json` | present |" in _dt,
           [l for l in _dt.splitlines() if "GUIDELINE.md` |" in l or "config.json` |" in l])
     _cfg = final / "paper-refine.config.json"
@@ -217,7 +217,7 @@ def main() -> int:
     check("FCV the published package seeds the next pipeline run",
           proc.returncode == 0, (proc.stdout + proc.stderr)[-200:])
     check("FCV the next run inherits the author's guideline",
-          (tmp / "next_root" / "non-revised" / nb.README_REVISION_GUIDELINE_NAME).is_file())
+          (tmp / "next_root" / "non-revised" / nb.README_AUTHOR_INSTRUCTION_NAME).is_file())
     check("FCV the published corpus reads its guideline settings",
           isinstance(nb.read_guideline_settings_from_source(final), dict))
     cleanup()

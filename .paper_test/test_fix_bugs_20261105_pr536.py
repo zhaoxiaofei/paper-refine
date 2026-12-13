@@ -466,7 +466,7 @@ def test_pr140_143_revise_reference() -> None:
           and "every `AU-*` finding is a NORMAL finding" not in rules)
     for name in ("README.md",
                  "paper-skills/paper-revise/references/edit_rules.md",
-                 "paper-skills/prompts/adress_issues.prompt.md",
+                 "paper-skills/prompts/address_issues.prompt.md",
                  "paper_pipeline_parts/p03_prompts.py"):
         blob = text(Path(name))
         check(f"PR536-143 {name}: no instruction to invent support or a sibling",

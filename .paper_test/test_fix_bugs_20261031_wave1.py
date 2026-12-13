@@ -372,6 +372,56 @@ def test_f30() -> None:
 
 
 # ---------------------------------------------------------------------------
+# agent-common 0.9.1 adoption -- a starved answer is retried with thinking off
+# ---------------------------------------------------------------------------
+def test_starved_answer_retries_with_thinking_off() -> None:
+    print("\n== a reasoning-starved chat answer is retried once, thinking off ==")
+    qwen = load("fixbugs20261031_qwen", "paper_qwen_agent.py")
+    cfg = {"base_url": "http://x", "model": "m", "api_key": "k", "max_tokens": 8}
+    calls = []
+
+    def fake_request(*args, **kwargs):
+        calls.append(kwargs.get("payload", {}).get("chat_template_kwargs"))
+        if len(calls) == 1:
+            return (200, {"choices": [{
+                "message": {"content": "", "reasoning_content": "x" * 500},
+                "finish_reason": "length"}]}, None)
+        return (200, {"choices": [{
+            "message": {"content": "the answer"},
+            "finish_reason": "stop"}]}, None)
+
+    original_request = qwen._request
+    qwen._request = fake_request
+    try:
+        text, err = qwen.chat_text(cfg, "prompt")
+    finally:
+        qwen._request = original_request
+    check("the retry returns the answer", (text, err) == ("the answer", ""), repr((text, err)))
+    check("it took exactly two calls", len(calls) == 2, repr(calls))
+    check("the first enables thinking", calls[0] == {"enable_thinking": True}, repr(calls[0]))
+    check("the retry disables thinking", calls[1] == {"enable_thinking": False}, repr(calls[1]))
+
+    # A truncation is NOT starvation: no retry, and the error still names it.
+    qwen = load("fixbugs20261031_qwen2", "paper_qwen_agent.py")
+    calls.clear()
+
+    def truncating(*args, **kwargs):
+        calls.append(1)
+        return (200, {"choices": [{"message": {"content": "half a sen"},
+                                   "finish_reason": "length"}]}, None)
+
+    original_request = qwen._request
+    qwen._request = truncating
+    try:
+        text, err = qwen.chat_text(cfg, "prompt")
+    finally:
+        qwen._request = original_request
+    check("a truncation returns no text", text == "", text)
+    check("a truncation is not retried", len(calls) == 1, str(len(calls)))
+    check("the error still names the truncation", "length" in err, err)
+
+
+# ---------------------------------------------------------------------------
 # F38/F40/F41/F42 -- the test harness itself
 # ---------------------------------------------------------------------------
 def test_f38_f42() -> None:
@@ -735,7 +785,7 @@ def test_r03_failed_swap_keeps_old_record() -> None:
     record = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
     record_files = (record.get("manifest") or {}).get("files") or {}
     check("R03 a successful swap publishes the matching new record",
-          sorted(record_files) == ["README-DIRECTORY-STRUCURE.md",
+          sorted(record_files) == ["README-DIRECTORY-STRUCTURE.md",
                                    "submit-manuscript.txt"],
           json.dumps(record.get("manifest"))[:300])
 
@@ -745,7 +795,8 @@ def main() -> int:
     print("Regression checks for fix-bugs 2026-10-31 (wave 1)")
     for fn in (test_f01, test_f02, test_f03, test_f05, test_f06, test_f08,
                test_f09, test_f10, test_f12, test_f16, test_f18, test_f19,
-               test_f23_f24_f27, test_f26, test_f30, test_f38_f42, test_f47,
+               test_f23_f24_f27, test_f26, test_f30,
+               test_starved_answer_retries_with_thinking_off, test_f38_f42, test_f47,
                test_f48_f49, test_f50, test_f52, test_f60, test_docs,
                test_f75, test_f77, test_f79, test_f80, test_f83,
                test_r02_conflicts_negative_timeout,

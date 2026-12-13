@@ -66,7 +66,7 @@ def c031():
 # C044/F058 -- standalone revise prompt carries V0 and honours A8
 # ---------------------------------------------------------------------------
 def c044():
-    prompt = (WS / "paper-skills/prompts/adress_issues.prompt.md").read_text()
+    prompt = (WS / "paper-skills/prompts/address_issues.prompt.md").read_text()
     vline = next((ln for ln in prompt.splitlines() if ln.startswith("- **V — Validate.**")), "")
     check("C044 the standalone V step carries V0 final content token",
           "V0 final content token" in vline)

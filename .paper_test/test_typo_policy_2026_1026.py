@@ -94,7 +94,7 @@ def test_static():
     check("the e-mail rule states the web-search record",
           "work/EMAIL_VERIFICATION.json" in p02 and "WEB-SEARCH" in p02)
 
-    prompt = (WS / "paper-skills" / "prompts" / "adress_issues.prompt.md").read_text(encoding="utf-8")
+    prompt = (WS / "paper-skills" / "prompts" / "address_issues.prompt.md").read_text(encoding="utf-8")
     rules = (WS / "paper-skills" / "paper-revise" / "references" / "edit_rules.md").read_text(encoding="utf-8")
     skill = (WS / "paper-skills" / "paper-revise" / "SKILL.md").read_text(encoding="utf-8")
     check("the revise prompt carries the rule", MARKER in prompt)

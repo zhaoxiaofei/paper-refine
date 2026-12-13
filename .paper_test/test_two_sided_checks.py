@@ -303,7 +303,7 @@ def test_skill_docs():
           "fixed by ADDING the missing description" in rules)
     ip = (WS / "paper-skills" / "prompts" / "identify_issues.prompt.md").read_text(
         encoding="utf-8")
-    ap = (WS / "paper-skills" / "prompts" / "adress_issues.prompt.md").read_text(
+    ap = (WS / "paper-skills" / "prompts" / "address_issues.prompt.md").read_text(
         encoding="utf-8")
     check("the standalone review prompt carries the same text (appendix sync)",
           "Underclaiming -- the same defect read in the other direction" in ip

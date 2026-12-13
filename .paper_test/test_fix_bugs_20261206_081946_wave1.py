@@ -375,7 +375,7 @@ def f06() -> None:
     for rel in (
         "paper-skills/paper-revise/scripts/revision_token.py",
         "paper-skills/paper-revise/SKILL.md",
-        "paper-skills/prompts/adress_issues.prompt.md",
+        "paper-skills/prompts/address_issues.prompt.md",
         "paper-skills/README.md",
         "paper_refine_pipeline.py",
         "paper_pipeline_parts/p03_prompts.py",

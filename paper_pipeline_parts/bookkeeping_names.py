@@ -26,7 +26,12 @@ BOOKKEEPING_NAME_RE = re.compile(
     r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
     r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
     r"paper-refine-guideline|readme-revision-guideline|"
-    r"readme-author-completed-revision-guideline|readme-directory-strucure|"
+    # The current spellings and the pre-2026-12-13 ones: an old root or
+    # published corpus still carries `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`
+    # and the `STRUCURE` misspelling, and both stay bookkeeping (never prose,
+    # never submitted) so the rename does not resurrect them as content.
+    r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
+    r"readme-directory-structure|readme-directory-strucure|"
     r"author_to_complete)"
     r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)$"
     # The pipeline's own MEASUREMENT artifacts (a scan/repair report, the

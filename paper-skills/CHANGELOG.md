@@ -63,7 +63,7 @@ before hashing, including the second argument of `\import`/`\subimport` and
   never a silent freeze. The readme states which of the three outcomes
   happened.
 - **Skill/prompt sync.** `paper-revise/SKILL.md`, `references/edit_rules.md`
-  (rule E2) and the standalone `adress_issues.prompt.md` now say the refresh is
+  (rule E2) and the standalone `address_issues.prompt.md` now say the refresh is
   automatic, so a stale citation is a hand-off only when the offline refresh
   refuses it.
 
@@ -112,7 +112,7 @@ before hashing, including the second argument of `\import`/`\subimport` and
   proposals must be re-probed or dispositioned, and `adopt-sweep` validates a
   proposal before appending it to `references/sweeps.md`.
 - **Prompt re-syncs (D10).** `prompts/identify_issues.prompt.md` and
-  `prompts/adress_issues.prompt.md` carry the M31–M36 and discovery-round
+  `prompts/address_issues.prompt.md` carry the M31–M36 and discovery-round
   changes and stay byte-identical to their sources.
 
 ## 0.33 — `llm-review-feedback/`: a pre-filtered LLM review is evidence too (2026-10-07)

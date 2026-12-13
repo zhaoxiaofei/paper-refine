@@ -119,7 +119,7 @@ def main() -> int:
                 "paper-skills/paper-revise/SKILL.md",
                 "paper-skills/README.md",
                 "paper-skills/prompts/identify_issues.prompt.md",
-                "paper-skills/prompts/adress_issues.prompt.md"):
+                "paper-skills/prompts/address_issues.prompt.md"):
         body = read(WS / rel)
         check(f"{rel} has no machine-specific Zotero path",
               not re.search(r"/mnt/d/software/plugins|/home/[A-Za-z0-9_.-]+/", body))

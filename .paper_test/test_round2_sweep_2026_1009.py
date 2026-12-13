@@ -178,7 +178,7 @@ LIVE_DOCS = {
          "the EVIDENCE-INTEGRITY sweeps M31–M36",
          "the evidence-integrity sweeps M31–M36 (the seeded "
          "`guided_review/artifacts/M31_artwork_legend.md`"],
-    "prompts/adress_issues.prompt.md":
+    "prompts/address_issues.prompt.md":
         ["the M1–M36 sweeps from paper-review", "(M1–M36 / J1–J5)"],
     "README.md": ["M1–M36 + J1–J5 (source of truth)"],
 }

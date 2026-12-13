@@ -764,7 +764,7 @@ def ensure_source_area_dirs(ctx) -> dict:
 
     A stage expects a stable layout, so an absent area is created empty. No
     marker file is written beside it: the generated
-    `README-DIRECTORY-STRUCURE.md` documents every special entry and states
+    `README-DIRECTORY-STRUCTURE.md` documents every special entry and states
     explicitly when it is ABSENT. An existing entry -- including a symlink --
     is never replaced.
     """
@@ -885,7 +885,7 @@ def guideline_prompt_section(text) -> str:
     if not body:
         return ""
     return (
-        "## Author-completed revision guideline (READ THIS FIRST)\n\n"
+        "## Author-provided instruction (READ THIS FIRST)\n\n"
         "This is the author's own decision. If it answers the venue, the journal\n"
         "or the article type you are asked for, USE THAT ANSWER VERBATIM and do\n"
         "not contradict it. If it does not answer a field, decide that field\n"
@@ -1054,11 +1054,11 @@ def cmd_setup(args) -> None:
 
     _embedded = embedded_pipeline_config(getattr(args, "source", None))
     _cfg_name = PAPER_REFINE_CONFIG_NAME
-    # The author-completed guideline outranks the LLM: its `venue:` /
+    # The author-provided instruction outranks the LLM: its `venue:` /
     # `journal:` / `article-type:` settings are read BEFORE any inference and
     # only a CLI flag, the environment or the carried config can precede them.
     _guide = read_guideline_settings_from_source(getattr(args, "source", None))
-    _guide_label = README_REVISION_GUIDELINE_NAME
+    _guide_label = README_AUTHOR_INSTRUCTION_NAME
     # `--venue-profile FILE` IS a command-line decision: read its id before the
     # chain so the run neither invokes the inference agent nor refuses under
     # --strict-venue while the operator supplied the profile (the full
@@ -2341,7 +2341,7 @@ def cmd_setup(args) -> None:
         # the evidence used for source integrity and reviewer comparisons.
         working = root / "working_original"
         copy_into(ctx.pristine, working,
-                  exclude_top=(README_REVISION_GUIDELINE_NAME,
+                  exclude_top=(README_AUTHOR_INSTRUCTION_NAME,
                                *PAPER_REFINE_GUIDELINE_LEGACY_NAMES), root=root)
         setup_warns = []
         format_fix_report = normalize_formatting_in_dir(
@@ -2488,7 +2488,7 @@ def cmd_setup(args) -> None:
             "directives": _gl.get("directives") or [],
             "problems": _gl.get("problems") or []}
         for _p in _gl.get("problems") or ():
-            print(f"[setup] WARNING: {README_REVISION_GUIDELINE_NAME}: {_p}")
+            print(f"[setup] WARNING: {README_AUTHOR_INSTRUCTION_NAME}: {_p}")
         print(f"[setup] manual overrides:        {len(_gl.get('directives') or [])} "
               f"directive(s) from {_gl_path or '(the guideline was not read)'}")
     # The config lives in pipeline_config.json (and is mirrored into state.json so

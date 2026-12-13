@@ -6477,14 +6477,15 @@ def materialize_a1(ctx: Ctx, r: int) -> dict:
         # The manual-override file is DATA at the source root, not manuscript
         # content: it is read from non-revised/ but must never enter a version
         # package (a stage could otherwise edit it as if it were a document).
-        # The generated README-DIRECTORY-STRUCURE.md describes every special
+        # The generated README-DIRECTORY-STRUCTURE.md describes every special
         # entry, including the ones that are absent. It is pipeline metadata, so
         # it stays out of the JUDGED corpus (base/); every sandbox still gets it
         # in non-revised/, and every published corpus regenerates it.
         copy_into(src_dir, base,
-                  exclude_top=(README_REVISION_GUIDELINE_NAME,
+                  exclude_top=(README_AUTHOR_INSTRUCTION_NAME,
                                *PAPER_REFINE_GUIDELINE_LEGACY_NAMES,
-                               DIRECTORY_README_NAME),
+                               DIRECTORY_README_NAME,
+                               *DIRECTORY_README_LEGACY_NAMES),
                   root=ctx.root)
     # The pristine input is materialized with the read-only evidence areas
     # SYMLINKED to the root's canonical copy (see ensure_pristine_input); the

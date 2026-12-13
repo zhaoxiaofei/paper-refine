@@ -224,7 +224,7 @@ def inspect_source(fn) -> str:
 # ---------------------------------------------------------------------------
 def test_f20_standalone_prompt() -> None:
     print("\n== F20: standalone revise prompt manual-list deliverable ==")
-    text = (WS / "paper-skills" / "prompts" / "adress_issues.prompt.md").read_text("utf-8")
+    text = (WS / "paper-skills" / "prompts" / "address_issues.prompt.md").read_text("utf-8")
     check("F20 the deliverable names the readme hand-off target",
           "or `REVISED/README-AUTHOR-TO-COMPLETE.md` under the readme hand-off mode" in text)
     check("F20 the unconditional old deliverable line is gone",

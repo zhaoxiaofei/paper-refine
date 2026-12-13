@@ -385,7 +385,7 @@ def test_skill_names_the_compare_engine():
     print("== the paper-revise skill names the compare engine FIRST ==")
     rules = (WS / "paper-skills/paper-revise/references/edit_rules.md").read_text(encoding="utf-8")
     skill = (WS / "paper-skills/paper-revise/SKILL.md").read_text(encoding="utf-8")
-    prompt = (WS / "paper-skills/prompts/adress_issues.prompt.md").read_text(encoding="utf-8")
+    prompt = (WS / "paper-skills/prompts/address_issues.prompt.md").read_text(encoding="utf-8")
     flat = " ".join(rules.split())
     check("E5 names docxcompare.sh / the docx-compare MCP tool as the first choice",
           "docxcompare.sh" in flat and "docx-compare" in flat and "FIRST choice" in flat,

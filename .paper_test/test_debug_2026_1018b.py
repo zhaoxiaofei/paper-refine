@@ -312,7 +312,7 @@ def test_default_total_cap_is_absent() -> None:
     skill = (WS / "paper-skills/paper-review/SKILL.md").read_text(encoding="utf-8")
     identify = (WS / "paper-skills/prompts/identify_issues.prompt.md").read_text(
         encoding="utf-8")
-    address = (WS / "paper-skills/prompts/adress_issues.prompt.md").read_text(
+    address = (WS / "paper-skills/prompts/address_issues.prompt.md").read_text(
         encoding="utf-8")
     check("F05 README no longer claims a default 650-word cap",
           "650-word operator cap" not in readme

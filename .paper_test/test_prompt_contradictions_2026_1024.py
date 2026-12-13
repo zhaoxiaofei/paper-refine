@@ -57,7 +57,7 @@ sweeps = read("paper-skills/paper-review/references/sweeps.md")
 edit_rules = read("paper-skills/paper-revise/references/edit_rules.md")
 revise_skill = read("paper-skills/paper-revise/SKILL.md")
 identify_prompt = read("paper-skills/prompts/identify_issues.prompt.md")
-adress_prompt = read("paper-skills/prompts/adress_issues.prompt.md")
+address_prompt = read("paper-skills/prompts/address_issues.prompt.md")
 check("C01 sweeps calls the list propagation order, not the value authority",
       "Conflict resolution priority (which occurrence is authoritative" not in sweeps
       and "Propagation order" in sweeps
@@ -68,8 +68,8 @@ check("C01 edit_rules P1 no longer says the list picks the authoritative value",
       and "never decides which VALUE wins" in flat(edit_rules))
 check("C01 revise SKILL P bullet is propagation-order wording",
       "Propagation order" in revise_skill and "source hierarchy in E12 decides" in flat(revise_skill))
-check("C01 adress prompt P bullet is propagation-order wording",
-      "Propagation order" in adress_prompt and "source hierarchy in E12 decides" in flat(adress_prompt))
+check("C01 address prompt P bullet is propagation-order wording",
+      "Propagation order" in address_prompt and "source hierarchy in E12 decides" in flat(address_prompt))
 
 # ---------------------------------------------------------------- C02
 prof = pp.default_venue_profile()
@@ -142,10 +142,10 @@ check("C11 identify prompt protects all three evidence areas",
       "llm-review-feedback/" in identify_prompt
       and "human-review-feedback/" in identify_prompt
       and "original_submission/" in identify_prompt)
-check("C11 adress prompt protects all three evidence areas",
-      "llm-review-feedback/" in adress_prompt
-      and "human-review-feedback/" in adress_prompt
-      and "original_submission/" in adress_prompt)
+check("C11 address prompt protects all three evidence areas",
+      "llm-review-feedback/" in address_prompt
+      and "human-review-feedback/" in address_prompt
+      and "original_submission/" in address_prompt)
 
 # ---------------------------------------------------------------- C15
 check("C15 integration class (d) means every donor, not at least one",

@@ -318,7 +318,7 @@ check("D1 after the P1a substitution the M1b table is empty for that acronym",
 sw = (SKILLS / "paper-review" / "references" / "sweeps.md").read_text(encoding="utf-8")
 er = (SKILLS / "paper-revise" / "references" / "edit_rules.md").read_text(encoding="utf-8")
 ip = (SKILLS / "prompts" / "identify_issues.prompt.md").read_text(encoding="utf-8")
-ap = (SKILLS / "prompts" / "adress_issues.prompt.md").read_text(encoding="utf-8")
+ap = (SKILLS / "prompts" / "address_issues.prompt.md").read_text(encoding="utf-8")
 check("E1 sweeps.md carries rule M1(k) and the M8 carve-out",
       "- (k) the un-abbreviated long form is used again" in sw
       and "Acronym long-form/short-form pairs are NOT M8 variants" in sw

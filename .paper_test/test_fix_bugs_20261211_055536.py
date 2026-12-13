@@ -125,7 +125,7 @@ def test_setup_preflights() -> None:
           bool(pristine4.stat().st_mode & stat.S_IWUSR))
     check("F04 the documented areas and guideline exist",
           (pristine4 / "figures").is_dir()
-          and (pristine4 / pp.README_REVISION_GUIDELINE_NAME).is_file())
+          and (pristine4 / pp.README_AUTHOR_INSTRUCTION_NAME).is_file())
     # F09: an old root's non_revised/raw_data link is a valid evidence store.
     old = tmp / "oldroot"
     (old / "non_revised" / "raw_data").mkdir(parents=True)
@@ -342,7 +342,7 @@ def test_guideline() -> None:
     tmp = scratch("fb_guideline_")
     pristine = tmp / "pristine"
     pristine.mkdir()
-    os.mkfifo(pristine / pp.README_REVISION_GUIDELINE_NAME)
+    os.mkfifo(pristine / pp.README_AUTHOR_INSTRUCTION_NAME)
 
     class C:
         state = {"source_manifest": {"files": {}, "count": 0}}

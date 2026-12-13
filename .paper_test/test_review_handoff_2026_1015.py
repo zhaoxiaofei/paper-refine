@@ -544,7 +544,7 @@ def test_declared_submission_set():
     shipped = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
     man = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
     check("the journal submission carries only the `submi*` files plus its README",
-          shipped == ["README-DIRECTORY-STRUCURE.md",
+          shipped == ["README-DIRECTORY-STRUCTURE.md",
                       "submit-2-mainText-abcdef0.docx"], str(shipped))
     check("the manifest names what the prefix kept out",
           set(man.get("not_submitted_by_declaration") or []) ==

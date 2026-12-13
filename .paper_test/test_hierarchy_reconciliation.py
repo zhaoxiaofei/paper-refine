@@ -371,7 +371,7 @@ def test_skill_docs():
           and "rule C owns the fix" in rules)
     ip = (WS / "paper-skills" / "prompts" / "identify_issues.prompt.md").read_text(
         encoding="utf-8")
-    ap = (WS / "paper-skills" / "prompts" / "adress_issues.prompt.md").read_text(
+    ap = (WS / "paper-skills" / "prompts" / "address_issues.prompt.md").read_text(
         encoding="utf-8")
     check("the standalone review prompt carries the M30 sweep (appendix sync)",
           "## M30 — Source-hierarchy reconciliation" in ip

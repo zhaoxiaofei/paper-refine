@@ -447,7 +447,7 @@ def test_cover_letter_under_length_path() -> None:
     revise = {
         "revise SKILL": WS / "paper-skills" / "paper-revise" / "SKILL.md",
         "edit rules": WS / "paper-skills" / "paper-revise" / "references" / "edit_rules.md",
-        "adress prompt": WS / "paper-skills" / "prompts" / "adress_issues.prompt.md",
+        "address prompt": WS / "paper-skills" / "prompts" / "address_issues.prompt.md",
     }
     rtexts = {name: " ".join(path.read_text(encoding="utf-8").split())
               for name, path in revise.items()}
@@ -456,9 +456,9 @@ def test_cover_letter_under_length_path() -> None:
     check("edit rules: an under-length letter is a manual item, not padding",
           "UNDER-length part is not padded or invented" in rtexts["edit rules"]
           and "record the shortfall in MANUAL_STEPS.md" in rtexts["edit rules"])
-    check("adress prompt: the summary and the edit-rules appendix both carry it",
-          "under-length part is not padded or invented" in rtexts["adress prompt"]
-          and "UNDER-length part is not padded or invented" in rtexts["adress prompt"])
+    check("address prompt: the summary and the edit-rules appendix both carry it",
+          "under-length part is not padded or invented" in rtexts["address prompt"]
+          and "UNDER-length part is not padded or invented" in rtexts["address prompt"])
 
 
 # ---------------------------------------------------------------------------

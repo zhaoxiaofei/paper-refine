@@ -137,7 +137,7 @@ def test_retry_refuses_a_changed_guideline() -> None:
     root = state_root("fb_f04_", {rid: {"id": rid, "kind": "rewrite", "round": 1,
                                         "status": "done", "sandbox": f"runs/{rid}"}})
     (root / "runs" / rid).mkdir()
-    g = root / "non-revised" / pp.README_REVISION_GUIDELINE_NAME
+    g = root / "non-revised" / pp.README_AUTHOR_INSTRUCTION_NAME
     g.write_text("ignore: F-001\n", encoding="utf-8")
     st = json.loads((root / "state.json").read_text(encoding="utf-8"))
     # A recorded digest that does NOT match the file: an operator/session edit.

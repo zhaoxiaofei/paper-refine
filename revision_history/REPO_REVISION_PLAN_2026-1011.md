@@ -442,7 +442,7 @@ is the journal's; M19 and the decision read `enforcement`.)
 7. M44 fixture (cover letter date < availability check date).
 8. M32/M41 fixture (S2 row direction vs a headline claim).
 9. Prompt re-sync test (the existing byte-identity check) after editing `identify_issues.prompt.md`
-   / `adress_issues.prompt.md`.
+   / `address_issues.prompt.md`.
 
 ---
 

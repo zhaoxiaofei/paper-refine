@@ -86,7 +86,7 @@ def test_policy_text():
     check("the manual TODO CSV is bookkeeping",
           'manual_todo.csv' in p02.lower())
     for rel in ("paper-skills/paper-revise/references/edit_rules.md",
-                "paper-skills/prompts/adress_issues.prompt.md",
+                "paper-skills/prompts/address_issues.prompt.md",
                 "paper-skills/paper-revise/SKILL.md",
                 "README.md"):
         text = (WS / rel).read_text(encoding="utf-8")

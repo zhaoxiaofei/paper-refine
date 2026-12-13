@@ -67,7 +67,7 @@ def _raises_system_exit(fn) -> bool:
 def test_guideline_integrity_and_loader() -> None:
     print("\n== F01/F02: oversized guideline fails integrity; edited directives are not applied ==")
     tmp = scratch("fb909_f01_")
-    p = tmp / pp.README_REVISION_GUIDELINE_NAME
+    p = tmp / pp.README_AUTHOR_INSTRUCTION_NAME
     p.write_text("ignore: F-002\n" + "x" * (pp.PAPER_REFINE_GUIDELINE_MAX_BYTES + 1),
                  encoding="utf-8")
     man = pp.hash_manifest(tmp)
@@ -81,7 +81,7 @@ def test_guideline_integrity_and_loader() -> None:
           pp.ensure_paper_refine_guideline(ctx).get("action") == "refused")
 
     tmp2 = scratch("fb909_f02_")
-    p2 = tmp2 / pp.README_REVISION_GUIDELINE_NAME
+    p2 = tmp2 / pp.README_AUTHOR_INSTRUCTION_NAME
     p2.write_text("ignore: F-002\n", encoding="utf-8")
     digest = pp.hashlib.sha256(p2.read_bytes()).hexdigest()
     man2 = {"files": {p2.name: digest}, "count": 1}
@@ -117,11 +117,11 @@ def test_guideline_parser_and_directory_readme() -> None:
 
     tmp = scratch("fb909_f35_")
     (tmp / "raw-data").mkdir()
-    (tmp / "raw-data" / pp.README_REVISION_GUIDELINE_NAME).write_text(
+    (tmp / "raw-data" / pp.README_AUTHOR_INSTRUCTION_NAME).write_text(
         "ignore: F-001\n", encoding="utf-8")
     text = pp.directory_structure_readme_text(tmp)
     row = next(line for line in text.splitlines()
-               if "| `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` |" in line)
+               if "| `README-AUTHOR-PROVIDED-INSTRUCTION.md` |" in line)
     check("the raw-data guideline is reported present, not ABSENT",
           "| present |" in row and "ABSENT" not in row, row)
     check("the row states where the accepted copy may live",
@@ -178,7 +178,7 @@ def test_readonly_files_on_failure() -> None:
     real_chmod = os.chmod
 
     def deny(path, mode, *a, **k):
-        if Path(path).name == pp.README_REVISION_GUIDELINE_NAME:
+        if Path(path).name == pp.README_AUTHOR_INSTRUCTION_NAME:
             raise OSError("chmod denied")
         return real_chmod(path, mode, *a, **k)
 
@@ -190,7 +190,7 @@ def test_readonly_files_on_failure() -> None:
     check("a failed template chmod is reported as refused",
           info.get("action") == "refused", str(info))
     check("the refused template is not left on disk",
-          not (tmp2 / pp.README_REVISION_GUIDELINE_NAME).exists())
+          not (tmp2 / pp.README_AUTHOR_INSTRUCTION_NAME).exists())
 
 
 # --------------------------------------------------------------- F09 / F37

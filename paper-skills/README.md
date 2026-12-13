@@ -14,7 +14,7 @@ first *identify* every problem in a manuscript package exhaustively, then
 originals stay read-only and nothing is ever fabricated.
 
 ```
-paper-review  (identify_issues)          paper-revise  (adress_issues)
+paper-review  (identify_issues)          paper-revise  (address_issues)
 SUBMISSION_DIR ──► guided_review/findings.{md,json} ──► revised/ package
             ▲                                    + CHANGELOG.md
             └── round2/new_sweeps.md ◄────────── + MANUAL_STEPS.md
@@ -95,7 +95,7 @@ therefore replaces it: the previous copy is moved to
 After installation, Codex auto-discovers both skills by their descriptions and
 the harness by their frontmatter `name`; no further registration is needed. If
 you prefer not to install skills, use
-`prompts/identify_issues.prompt.md` and `prompts/adress_issues.prompt.md`
+`prompts/identify_issues.prompt.md` and `prompts/address_issues.prompt.md`
 (standalone prompt fallbacks with the full sweep definitions inlined).
 What changed in this audit release: `CHANGELOG.md`.
 
@@ -160,7 +160,7 @@ validated exactly this way (see *Validation* below).
 
 - "Apply the findings in ./guided_review to fix the submission. Never modify
   ./submission itself."
-- "adress_issues" (legacy name)
+- "address_issues" (legacy name)
 
 Outputs land in `./revised/` (originals untouched, sha256-verified):
 
@@ -285,7 +285,7 @@ paper-skills/
 │                                    #   probe_hardcases.py
 └── prompts/                         # standalone prompt fallbacks
     ├── identify_issues.prompt.md
-    └── adress_issues.prompt.md
+    └── address_issues.prompt.md
 ```
 
 ## Tuning

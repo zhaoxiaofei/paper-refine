@@ -175,7 +175,7 @@ def main() -> int:
             "'venue': 'generic', 'journal': 'From Stub', "
             "'article_type': 'article', 'confidence': 'high', 'reason': 'stub'}))\n")
         src = _source(td / "h")
-        (src / "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md").write_text(
+        (src / "README-AUTHOR-PROVIDED-INSTRUCTION.md").write_text(
             "# Author decision\n\nvenue: generic\njournal: From Guideline\n"
             "article-type: article\n")
         proc, cfg, out = run_case(
@@ -187,7 +187,7 @@ def main() -> int:
         check("guideline: the source is recorded",
               cfg.get("venue_source") == "guideline", cfg.get("venue_source"))
         check("guideline: the trace names the file",
-              'README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md["journal"] = '
+              'README-AUTHOR-PROVIDED-INSTRUCTION.md["journal"] = '
               "'From Guideline' -> using it" in out, out[-700:])
 
         # 8. --venue-profile alone decides: no inference, no generic fallback

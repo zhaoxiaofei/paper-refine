@@ -2,7 +2,7 @@
 # Part 28/30 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals.
 #
-# Manual overrides: `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` at the source package root.
+# Manual overrides: `README-AUTHOR-PROVIDED-INSTRUCTION.md` at the source package root.
 from __future__ import annotations
 
 import hashlib
@@ -11,10 +11,10 @@ import re
 from pathlib import Path
 
 
-# README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md — operator/author manual overrides
+# README-AUTHOR-PROVIDED-INSTRUCTION.md — operator/author manual overrides
 #
 # The source package root (the parent of `raw-data/`) may carry one special
-# file, `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`, holding explicit manual-override
+# file, `README-AUTHOR-PROVIDED-INSTRUCTION.md`, holding explicit manual-override
 # instructions (for example "tolerate FMT-ST1", "ignore conflict-of-interest").
 # It is DATA, not manuscript prose and not a revised surface. The content is
 # free-form Markdown: `ignore:` / `tolerate:` lines are directives, while
@@ -22,20 +22,25 @@ from pathlib import Path
 # it never changes the ranking key, a digest, a pin, or a read-only input.
 #
 # The file is READ-ONLY, like the raw-data evidence area: setup may create a
-# default template when NO revision guideline exists at all, but nothing ever
+# default template when NO author instruction exists at all, but nothing ever
 # rewrites an existing file. A changed/unrecorded/symlinked/oversized file is
 # reported and refused; the bytes stay untouched. `PAPER-REFINE-GUIDELINE.md`
 # is accepted as a read-only LEGACY alias at the package root or in raw-data/.
 # ---------------------------------------------------------------------
-README_REVISION_GUIDELINE_NAME = "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md"
-PAPER_REFINE_GUIDELINE_LEGACY_NAMES = ("README-REVISION-GUIDELINE.md",
-                                       "PAPER-REFINE-GUIDELINE.md")
+README_AUTHOR_INSTRUCTION_NAME = "README-AUTHOR-PROVIDED-INSTRUCTION.md"
+#: Read-only legacy spellings, accepted only when the primary name is absent.
+#: `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` is what every package made
+#: before 2026-12-13 carries; the other two predate it.
+PAPER_REFINE_GUIDELINE_LEGACY_NAMES = (
+    "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md",
+    "README-REVISION-GUIDELINE.md",
+    "PAPER-REFINE-GUIDELINE.md")
 PAPER_REFINE_GUIDELINE_MAX_BYTES = 256 * 1024
 # A VISIBLE, free-form Markdown document (not a wall of `#` "comments"): the
 # parser accepts prose and headings as documentation and reads directives only
 # from directive-shaped lines. The examples sit in a fenced block, which the
 # parser ignores, so the sample directives never apply by accident.
-README_REVISION_GUIDELINE_TEMPLATE = """# Author-completed revision guideline
+README_AUTHOR_INSTRUCTION_TEMPLATE = """# Author-provided instruction
 
 This file is DATA, not manuscript prose, and it is never submitted. It carries
 explicit `ignore:` / `tolerate:` overrides for reported items. Add one directive
@@ -63,7 +68,7 @@ article-type: <one of that profile's article types>
 
 This file may be created, edited or deleted only by a human operator. It is
 READ-ONLY for automated agents; the pipeline never rewrites an existing copy.
-`README-DIRECTORY-STRUCURE.md` in this folder describes how the file is used,
+`README-DIRECTORY-STRUCTURE.md` in this folder describes how the file is used,
 its older spelling and the precedence of the values it carries.
 """
 _GUIDELINE_TARGET_ID_RE = re.compile(r"^[FX]-\d{3,}$", re.I)
@@ -100,10 +105,10 @@ def _guideline_candidate_paths(ctx) -> list:
     if not pristine:
         return []
     base = Path(pristine)
-    out = [base / README_REVISION_GUIDELINE_NAME]
+    out = [base / README_AUTHOR_INSTRUCTION_NAME]
     out += [base / name for name in PAPER_REFINE_GUIDELINE_LEGACY_NAMES]
     raw = base / RAW_DATA_DIR
-    out.append(raw / README_REVISION_GUIDELINE_NAME)
+    out.append(raw / README_AUTHOR_INSTRUCTION_NAME)
     out += [raw / name for name in PAPER_REFINE_GUIDELINE_LEGACY_NAMES]
     # A copy at the OPERATOR root is deliberately not read: the binding policy
     # names only the source package root (the parent of `raw-data/`), so a file
@@ -295,7 +300,7 @@ def read_guideline_settings_from_source(source) -> dict:
     """
     base = Path(source)
     for root in (base, base / RAW_DATA_DIR):
-        for name in (README_REVISION_GUIDELINE_NAME, *PAPER_REFINE_GUIDELINE_LEGACY_NAMES):
+        for name in (README_AUTHOR_INSTRUCTION_NAME, *PAPER_REFINE_GUIDELINE_LEGACY_NAMES):
             p = root / name
             try:
                 if p.is_symlink() or not p.is_file():
@@ -313,7 +318,7 @@ def read_guideline_text_from_source(source, limit: int = 4000) -> str:
     """The guideline's own words, for the inference prompt (bounded)."""
     base = Path(source)
     for root in (base, base / RAW_DATA_DIR):
-        for name in (README_REVISION_GUIDELINE_NAME, *PAPER_REFINE_GUIDELINE_LEGACY_NAMES):
+        for name in (README_AUTHOR_INSTRUCTION_NAME, *PAPER_REFINE_GUIDELINE_LEGACY_NAMES):
             p = root / name
             try:
                 if p.is_symlink() or not p.is_file():
@@ -327,9 +332,9 @@ def read_guideline_text_from_source(source, limit: int = 4000) -> str:
 
 
 def load_paper_refine_guideline(ctx) -> dict:
-    """Read the revision guideline from the source root (never required).
+    """Read the author-provided instruction from the source root (never required).
 
-    `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` is primary;
+    `README-AUTHOR-PROVIDED-INSTRUCTION.md` is primary;
     `README-REVISION-GUIDELINE.md` and `PAPER-REFINE-GUIDELINE.md` are
     read-only legacy alias at the package root or inside `raw-data/`.
     """
@@ -446,9 +451,9 @@ def ensure_paper_refine_guideline(ctx, *, create: bool = False) -> dict:
     if existing is None:
         if not create:
             return {"action": "absent", "path": None, "problem": None}
-        path = Path(pristine) / README_REVISION_GUIDELINE_NAME
+        path = Path(pristine) / README_AUTHOR_INSTRUCTION_NAME
         try:
-            write_text_atomic(path, README_REVISION_GUIDELINE_TEMPLATE)
+            write_text_atomic(path, README_AUTHOR_INSTRUCTION_TEMPLATE)
             os.chmod(path, 0o444)
         except OSError as exc:
             # A refused creation must not leave the template behind: the caller
@@ -523,7 +528,7 @@ def _note_guideline_action(ctx, action: str, path: Path) -> None:
     state = getattr(ctx, "state", None)
     if not isinstance(state, dict):
         return
-    detail = f"{action} {README_REVISION_GUIDELINE_NAME} at the pristine root"
+    detail = f"{action} {README_AUTHOR_INSTRUCTION_NAME} at the pristine root"
     # `Ctx.log` trims the log to a bounded history; a direct append would grow it
     # without limit. Unit callers pass a plain namespace, so fall back to it.
     log_method = getattr(ctx, "log", None)
@@ -544,7 +549,7 @@ def ensure_guideline_for_command(ctx, command: str) -> dict:
         print(f"[{command}] WARNING: {problem}")
     elif info.get("action") == "absent":
         print(f"[{command}] manual overrides:        "
-              f"{README_REVISION_GUIDELINE_NAME} is absent (no overrides)")
+              f"{README_AUTHOR_INSTRUCTION_NAME} is absent (no overrides)")
     return info
 
 

@@ -141,8 +141,8 @@ def test_assembly_ships_only_prefix() -> None:
     shipped = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
     rec = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
     check("the assembled submission carries the `submi*` file plus the directory README",
-          shipped == ["README-DIRECTORY-STRUCURE.md", "submit-main.md"], str(shipped))
-    dir_readme = out / "README-DIRECTORY-STRUCURE.md"
+          shipped == ["README-DIRECTORY-STRUCTURE.md", "submit-main.md"], str(shipped))
+    dir_readme = out / "README-DIRECTORY-STRUCTURE.md"
     check("the directory README is read-only and documents the submi regex",
           dir_readme.is_file()
           and (dir_readme.stat().st_mode & 0o222) == 0
@@ -184,13 +184,13 @@ def test_setup_creates_the_template() -> None:
     check("setup succeeds on a source with a submit* document",
           r.returncode == 0, (r.stdout + r.stderr)[-300:])
     if r.returncode == 0:
-        template = root / "non-revised" / pp.README_REVISION_GUIDELINE_NAME
+        template = root / "non-revised" / pp.README_AUTHOR_INSTRUCTION_NAME
         check("setup creates the guideline template in non-revised/",
               template.is_file() and "ignore:" in template.read_text(encoding="utf-8"),
               str(template))
         dreadme = root / "non-revised" / pp.DIRECTORY_README_NAME
         _dt = dreadme.read_text(encoding="utf-8") if dreadme.is_file() else ""
-        check("setup generates README-DIRECTORY-STRUCURE.md in non-revised/",
+        check("setup generates README-DIRECTORY-STRUCTURE.md in non-revised/",
               dreadme.is_file()
               and (dreadme.stat().st_mode & 0o222) == 0
               and "submi" in _dt, str(dreadme))
@@ -206,7 +206,7 @@ def test_setup_creates_the_template() -> None:
         gl = pp.load_paper_refine_guideline(ctx)
         check("the created template is read from non-revised/",
               gl.get("found") and str(gl.get("path", "")).endswith(
-                  "non-revised/" + pp.README_REVISION_GUIDELINE_NAME),
+                  "non-revised/" + pp.README_AUTHOR_INSTRUCTION_NAME),
               str(gl.get("path")))
         cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
         check("setup records the filename-prefix submission policy",
@@ -301,7 +301,7 @@ def test_assembly_ships_a_submission_directory() -> None:
     shipped = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
     rec = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
     check("the assembly ships the submission/ subtree at its relative paths",
-          shipped == ["README-DIRECTORY-STRUCURE.md", "submission/figs/fig1.png",
+          shipped == ["README-DIRECTORY-STRUCTURE.md", "submission/figs/fig1.png",
                       "submission/main.md"], str(shipped))
     check("the non-submitted tree is named in the manifest",
           {"to-submit/extra.md", "main.docx"} <=
@@ -317,7 +317,7 @@ def test_prefix_is_package_relative() -> None:
     pkg.mkdir()
     # The folder that carries the directory README is the working directory for
     # the prefix: paths above it never count, paths below it do.
-    write(pkg, "README-DIRECTORY-STRUCURE.md", "# Directory structure\n")
+    write(pkg, "README-DIRECTORY-STRUCTURE.md", "# Directory structure\n")
     write(pkg, "main.docx")
     write(pkg, "code/submit-paper.docx")
     write(pkg, "raw-data/submitted-data.tsv")
@@ -327,7 +327,7 @@ def test_prefix_is_package_relative() -> None:
     check("a `submit*` file inside code/ or raw-data/ is not submitted",
           not any(f.startswith(("code/", "raw-data/")) for f in decl["files"]))
     check("the carried files are still listed", set(decl["carried_not_submitted"])
-          == {"README-DIRECTORY-STRUCURE.md", "main.docx",
+          == {"README-DIRECTORY-STRUCTURE.md", "main.docx",
               "code/submit-paper.docx", "raw-data/submitted-data.tsv"})
     # Relative to the README's directory, `submission/` is exactly one level
     # below it and therefore selects its whole subtree.

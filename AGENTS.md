@@ -48,7 +48,7 @@ preserves the order of the binding rules.
 - Preserve the source and pristine copy, raw data, and external review feedback
   as read-only evidence. Use the source hierarchy and the session's admitted
   scope for edits. Apply only recorded venue and article-type requirements.
-  `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` (top level of the source package, beside
+  `README-AUTHOR-PROVIDED-INSTRUCTION.md` (top level of the source package, beside
   `raw-data/`; the old `PAPER-REFINE-GUIDELINE.md` spelling is a read-only
   legacy alias) is DATA carrying explicit `ignore:` / `tolerate:` overrides of
   reported items. It is READ-ONLY evidence: setup may create the default
@@ -56,7 +56,7 @@ preserves the order of the binding rules.
   edited copy, and a changed/added/deleted copy fails `pristine_integrity`. It
   is applied only to residuals, readiness and gate blockers, is recorded on the
   decision, and never changes a ranking key, digest, pin or read-only input.
-  `README-DIRECTORY-STRUCURE.md` documents it (and the other special
+  `README-DIRECTORY-STRUCTURE.md` documents it (and the other special
   files/directories); `setup` generates it into `non-revised/`, it travels into
   every run, and every published submission folder carries it.
 - Keep judges blind to provenance and other sessions' findings. Derive the

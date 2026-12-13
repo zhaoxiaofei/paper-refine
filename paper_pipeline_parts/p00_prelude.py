@@ -478,7 +478,17 @@ def _style_id_is_heading(style) -> bool:
 # first round. The legacy `--agent` default (conform, adopt-sweep, add-venue,
 # build-venue-templates and their write-quality audits) is `dsh` instead of
 # `codex`, so every auxiliary session runs the run's own harness too.
-VERSION = "3.11.9"
+# 3.11.10 -- the direct chat adapters classify a completion with the shared
+# `agent_common.chat.classify_answer` (agent-common >= 0.9.1) instead of the
+# older `finish_reason_error` check. A completion that spends the whole budget
+# on its reasoning channel and returns no answer (`finish_reason='length'` with
+# empty `content` and a non-empty `reasoning_content`) is now retried ONCE with
+# `enable_thinking=False`; that was the one retry that answered on more than
+# 1,800 logged calls of the Qwen route, which previously failed the stage with
+# "the response carried only a reasoning channel". A truncation is still a
+# truncation and is never retried, and the reasoning channel is still never
+# returned as the answer.
+VERSION = "3.11.10"
 STATE_VERSION = 3
 # The driver executes these siblings; a root freezes all of them. Recording only
 # the driver let a root run new code with an old formatter (the round-2 case).

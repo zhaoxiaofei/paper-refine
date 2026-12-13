@@ -139,7 +139,7 @@ def test_policy_text():
     check("the bounded repair names the opaque-fact rule",
           "revised/work/FACT_VERIFICATION.json" in p03)
     for rel in ("paper-skills/paper-revise/references/edit_rules.md",
-                "paper-skills/prompts/adress_issues.prompt.md",
+                "paper-skills/prompts/address_issues.prompt.md",
                 "paper-skills/paper-revise/SKILL.md",
                 "paper-skills/paper-review/references/sweeps.md",
                 "paper-skills/prompts/identify_issues.prompt.md"):

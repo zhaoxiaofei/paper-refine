@@ -519,12 +519,12 @@ def test_repair_r01_r02_r03():
 
     # R03: both copies of the revision skill carry the targeted-revision H1.
     skill = (WS / "paper-skills/paper-revise/SKILL.md").read_text(encoding="utf-8")
-    prompt = (WS / "paper-skills/prompts/adress_issues.prompt.md").read_text(
+    prompt = (WS / "paper-skills/prompts/address_issues.prompt.md").read_text(
         encoding="utf-8")
     check("R03 the revision skill and its prompt are headed Targeted Revision",
-          "# Targeted Revision — adress_issues" in skill
-          and "# Targeted Revision — adress_issues" in prompt
-          and "# Guided Revision — adress_issues" not in skill + prompt)
+          "# Targeted Revision — address_issues" in skill
+          and "# Targeted Revision — address_issues" in prompt
+          and "# Guided Revision — address_issues" not in skill + prompt)
 
 
 def cleanup():

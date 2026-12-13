@@ -336,7 +336,7 @@ def test_skill_surfaces() -> None:
                                   "out of scope — <reason>")))
 
     for rel in ("paper-skills/paper-revise/SKILL.md",
-                "paper-skills/prompts/adress_issues.prompt.md",
+                "paper-skills/prompts/address_issues.prompt.md",
                 "paper-skills/paper-revise/references/edit_rules.md"):
         text = " ".join((WS / rel).read_text(encoding="utf-8").split())
         check(f"S1 {rel} qualifies the marker default with the run's policy",

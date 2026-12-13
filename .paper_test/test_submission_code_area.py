@@ -212,10 +212,10 @@ def test_readme_files_are_never_submitted():
             "submit-notes.md": "Methods\nSee README.md for how the pipeline ran.\n"
                         "Mirror: https://github.com/team/repo/README.md\n"})
     files = lib.submission_files(root)
-    # README-DIRECTORY-STRUCURE.md is pipeline-generated metadata required by the
+    # README-DIRECTORY-STRUCTURE.md is pipeline-generated metadata required by the
     # operator in every submission folder; it is not an author README and is
     # still excluded from the corpus. Every AUTHOR README is dropped.
-    _generated_readme = "README-DIRECTORY-STRUCURE.md"
+    _generated_readme = "README-DIRECTORY-STRUCTURE.md"
     lib.check("SC5 the submission drops every author README*.md/.txt file (any depth)",
               not any(nb.is_non_submitted_readme_name(Path(f).name)
                       and Path(f).name != _generated_readme for f in files), str(files))
@@ -280,7 +280,7 @@ def test_readme_files_are_never_submitted():
     lib.check("SC5 the prefix rule ships neither code/ nor an author README",
               not any(f.startswith("code/") for f in files)
               and not any(nb.is_non_submitted_readme_name(Path(f).name)
-                          and Path(f).name != "README-DIRECTORY-STRUCURE.md"
+                          and Path(f).name != "README-DIRECTORY-STRUCTURE.md"
                           for f in files),
               str(files))
 

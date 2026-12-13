@@ -85,7 +85,13 @@ except ImportError:  # a test loader may not put the submodule root on sys.path
     from agent_common import model_runtime as rt
 
 from agent_common.agent_cli import build_dsh_argv as _build_dsh_argv
-from agent_common.chat import completion_budget, finish_reason_error, message_text
+from agent_common.chat import (
+    ANSWER_EMPTY,
+    ANSWER_REASONING_STARVED,
+    classify_answer,
+    completion_budget,
+    message_text,
+)
 
 # A redirect must never re-send the Bearer API key to another host. urllib's
 # default redirect handler reuses the original request's headers (Authorization
@@ -673,8 +679,55 @@ def _chat_output_budget(cfg: dict, prompt: str, system: str = "") -> int:
     )
 
 
+def _chat_message_problem(problem) -> str:
+    """The adapter's wording for a classified, non-deliverable answer.
+
+    ``agent_common.chat.classify_answer`` names the failure; this keeps the two
+    messages the paper-refine regression tests pin (F-203 "empty" and F30
+    "length") while the classifier decides WHICH failure it is.
+    """
+    if problem.kind == ANSWER_EMPTY:
+        return ("empty chat content: the response carried no final answer "
+                "(%s)" % problem.message)
+    if problem.kind == ANSWER_REASONING_STARVED:
+        return ("empty chat content: the completion budget was consumed by the "
+                "reasoning channel (%s)" % problem.message)
+    return problem.message
+
+
+def _chat_call(cfg: dict, messages: list, budget: int, *, thinking: bool):
+    """One chat completion: ``(choice, error)``.
+
+    ``thinking=False`` disables the same channel the endpoint enables with
+    ``enable_thinking``; it is the retry after a starved answer.
+    """
+    payload = {"model": cfg["model"], "messages": messages,
+               "temperature": 0, "max_tokens": budget,
+               # The chat budget above covers the thinking trace plus the
+               # answer; with thinking off the whole budget is answer.
+               "chat_template_kwargs": {"enable_thinking": bool(thinking)}}
+    status, body, err = _request_with_retry(
+        "POST", _request_url(cfg["base_url"], "/chat/completions"),
+        payload=payload, api_key=cfg["api_key"], timeout=600.0)
+    if err or status != 200 or not isinstance(body, dict):
+        return None, err or f"HTTP {status}: {str(body)[:400]}"
+    try:
+        return body["choices"][0], ""
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return None, f"unexpected chat response: {json.dumps(body)[:400]}"
+
+
 def chat_text(cfg: dict, prompt: str, system: str = "") -> tuple:
-    """(text, error) from one /v1/chat/completions call."""
+    """(text, error) from one /v1/chat/completions call.
+
+    A completion that spends the whole budget on its reasoning channel and
+    returns no answer (``finish_reason="length"`` with an empty ``content`` and
+    a non-empty ``reasoning_content``) is retried once with thinking disabled.
+    That is the failure this endpoint produced on more than 1,800 logged calls
+    at the previous default effort, and the only retry that answered; the
+    classification is the shared one (``agent_common.chat.classify_answer``), so
+    a truncation is still a truncation and is never retried blindly.
+    """
     messages = []
     if system:
         messages.append({"role": "system", "content": system})
@@ -683,40 +736,31 @@ def chat_text(cfg: dict, prompt: str, system: str = "") -> tuple:
     if budget <= 0:
         return "", ("the prompt does not fit the %s-token context window"
                     % cfg.get("context_window"))
-    payload = {"model": cfg["model"], "messages": messages,
-               "temperature": 0, "max_tokens": budget,
-               # Reasoning is required for every completion: the chat budget
-               # above covers the thinking trace plus the answer.
-               "chat_template_kwargs": {"enable_thinking": True}}
-    status, body, err = _request_with_retry(
-        "POST", _request_url(cfg["base_url"], "/chat/completions"),
-        payload=payload, api_key=cfg["api_key"], timeout=600.0)
-    if err or status != 200 or not isinstance(body, dict):
-        return "", err or f"HTTP {status}: {str(body)[:400]}"
-    try:
-        choice = body["choices"][0]
-        # Only a normal terminal reason is a deliverable. `length` is a
-        # max_tokens PREFIX; `content_filter` is a partial answer the provider
-        # refused to finish. Both used to pass as success (F30/F68).
-        finish_reason = choice.get("finish_reason")
-        problem = finish_reason_error(finish_reason, budget)
-        if problem:
-            return "", problem
-        message = choice["message"]
-        content = message_text(message.get("content"))
-        if not isinstance(content, str) or not content.strip():
-            # Qwen3 reasoning responses can carry the text in `reasoning_content`
-            # and leave `content` null. That is an INTERMEDIATE reasoning
-            # channel, not the requested deliverable: returning it as the answer
-            # let a stage consume the model's private scratchpad (F67).
-            reasoning = message.get("reasoning_content")
-            if isinstance(reasoning, str) and reasoning.strip():
-                return "", ("empty chat content: the response carried only a "
-                            "reasoning channel, with no final answer")
-            return "", f"empty chat content: {json.dumps(body)[:400]}"
-        return content, ""
-    except (KeyError, IndexError, TypeError, AttributeError):
-        return "", f"unexpected chat response: {json.dumps(body)[:400]}"
+    choice, err = _chat_call(cfg, messages, budget, thinking=True)
+    if err:
+        return "", err
+    # No effort is passed: this adapter always enables thinking, so it has no
+    # level to step down from -- the one cheaper state is thinking off.
+    problem = classify_answer(choice, budget)
+    if problem.kind == ANSWER_REASONING_STARVED:
+        retry_choice, retry_err = _chat_call(cfg, messages, budget, thinking=False)
+        if retry_err:
+            return "", retry_err
+        retry_problem = classify_answer(retry_choice, budget)
+        if retry_problem.ok:
+            return message_text((retry_choice.get("message") or {}).get("content")), ""
+        return "", _chat_message_problem(retry_problem)
+    if problem.ok:
+        # Only the visible content is the answer: a non-empty reasoning channel
+        # is an intermediate scratchpad, never the deliverable (F67).
+        return message_text((choice.get("message") or {}).get("content")), ""
+    if problem.kind == ANSWER_EMPTY:
+        # Keep the raw choice in the message: it is the only record of what the
+        # endpoint actually sent for an empty answer (the older code printed the
+        # whole body here).
+        return "", "%s; choice: %s" % (
+            _chat_message_problem(problem), json.dumps(choice)[:400])
+    return "", _chat_message_problem(problem)
 
 
 def _print_probe(cfg: dict) -> int:

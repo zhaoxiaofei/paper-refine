@@ -128,10 +128,10 @@ concern-scoped revision keeps every change inside the admitted concerns; an unsc
 different mode, not a quiet upgrade. Adding a journal mode must not change what a root does when no
 journal mode is on.
 
-## Manual overrides (`README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`)
+## Manual overrides (`README-AUTHOR-PROVIDED-INSTRUCTION.md`)
 
 The top level of the source package (the parent of `raw-data/`) may carry one
-special READ-ONLY data file, `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`, whose `ignore:` /
+special READ-ONLY data file, `README-AUTHOR-PROVIDED-INSTRUCTION.md`, whose `ignore:` /
 `tolerate:` directives let the operator/author explicitly dispose a reported
 item (`tolerate` keeps it as an advisory; `ignore` removes it from the gate). A
 target is a finding id, a check/rule code or a named class; an unrecognised
@@ -158,7 +158,7 @@ report so the suppression is auditable.
 also guarantees the documented source-package areas: an absent `raw-data/`,
 `human-review-feedback/`, `llm-review-feedback/`, `code/` or `figures/` is
 created EMPTY. No marker file is written beside them: `setup` generates
-`README-DIRECTORY-STRUCURE.md` into the pristine root, and it describes each
+`README-DIRECTORY-STRUCTURE.md` into the pristine root, and it describes each
 entry, including the ones that are ABSENT. The file opens with a DO NOT MODIFY
 warning: it is auto-generated, so a human edit is overridden (change the source
 or the author guideline instead). The README is bookkeeping (outside
