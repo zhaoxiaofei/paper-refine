@@ -97,6 +97,13 @@ def main() -> int:
     check("FCV the author's guideline travels with the corpus",
           _gl.is_file() and _gl_src.is_file()
           and _gl.read_bytes() == _gl_src.read_bytes(), str(_gl))
+    _mf_path = root / "corpus.manifest.json"
+    _mf = json.loads(_mf_path.read_text(encoding="utf-8")) \
+        if _mf_path.is_file() else {}
+    check("FCV the manifest records the travelled guideline",
+          (_mf.get("package") or {}).get("author_guideline")
+          == nb.README_REVISION_GUIDELINE_NAME,
+          json.dumps((_mf.get("package") or {}).get("author_guideline")))
     check("FCV the travelled guideline stays read-only",
           _gl.is_file() and (_gl.stat().st_mode & 0o777) == 0o444,
           oct(_gl.stat().st_mode & 0o777) if _gl.is_file() else "missing")
@@ -104,6 +111,11 @@ def main() -> int:
     check("FCV the corpus documents the human-only guideline in the directory README",
           _dread.is_file() and "HUMAN-ONLY" in _dread.read_text(encoding="utf-8")
           and "The author-completed revision guideline" in _dread.read_text(encoding="utf-8"))
+    _dt = _dread.read_text(encoding="utf-8") if _dread.is_file() else ""
+    check("FCV the directory README reports the travelled guideline and config as present",
+          "| `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` | present |" in _dt
+          and "| `paper-refine.config.json` | present |" in _dt,
+          [l for l in _dt.splitlines() if "GUIDELINE.md` |" in l or "config.json` |" in l])
     _cfg = final / "paper-refine.config.json"
     check("FCV the corpus carries the config the next run inherits", _cfg.is_file(),
           str(names)[:300])

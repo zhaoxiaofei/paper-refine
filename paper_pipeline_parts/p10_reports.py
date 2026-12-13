@@ -860,7 +860,11 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
                     "digest": fc.get("digest"),
                     "pin_digest": fc.get("pin_digest"),
                     "archive": fc.get("zip"),
-                    "submission_archive": fc.get("submission_zip")},
+                    "submission_archive": fc.get("submission_zip"),
+                    # The guideline travels with the corpus (bookkeeping): the
+                    # next `setup --source` reads its overrides and decision.
+                    "author_guideline": (fc.get("hygiene") or {}).get(
+                        "published_guideline")},
         "decision": {"integrity": cert.get("integrity"),
                      "certified": cert.get("certified"),
                      "exit_code": cert.get("exit_code"),

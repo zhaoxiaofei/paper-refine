@@ -272,13 +272,10 @@ def publish_author_guideline(ctx, package_dir) -> str:
             data = src.read_bytes()
         except (OSError, ValueError):
             continue
-        try:
-            dst = pkg / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            write_bytes_atomic(dst, data)
-            os.chmod(dst, 0o444)
-        except OSError:
-            return ""
+        dst = pkg / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        write_bytes_atomic(dst, data)
+        os.chmod(dst, 0o444)
         return rel.as_posix()
     return ""
 

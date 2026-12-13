@@ -934,40 +934,40 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
         '"confidence": "high|medium|low", '
         '"reason": "<one sentence citing the manuscript evidence>"}\n')
     sb = Path(tempfile.mkdtemp(prefix="paper-venue-infer-"))
-    try:
-        write_text_atomic(sb / "PROMPT.md", prompt)
-        rec = {"id": "venue_infer", "kind": "venue_infer", "attempts_done": 0}
-        res = _execute_attempt_in(sb, rec, [str(x) for x in cmd], int(timeout),
-                                  prompt_name="PROMPT.md", log_name="_agent.log")
-        data = read_json(sb / "venue.json", revive=False, lenient=True)
-        if not isinstance(data, dict):
-            return {"error": ("the inference agent wrote no parseable venue.json"
-                              + (f": {res.get('error')}" if res.get("error") else "")),
-                    "sandbox": str(sb)}
-        if fixed is not None:
-            prof = fixed
-        else:
-            vid = str(data.get("venue") or "").strip().lower()
-            try:
-                prof = load_venue_profile(vid)
-            except VenueProfileError as e:
-                return {"error": f"the inferred venue {vid!r} is not installed ({e})",
-                        "sandbox": str(sb)}
-        at = str(data.get("article_type") or "").strip().lower()
-        if at and at not in prof.article_type_ids():
-            at = ""
-        result = {"venue": prof.id,
-                  "journal": str(data.get("journal") or "").strip() or prof.default_journal,
-                  "article_type": at,
-                  "confidence": str(data.get("confidence") or "").strip(),
-                  "reason": str(data.get("reason") or "").strip(),
-                  "ok": True}
-        # A successful inference leaves no sandbox behind; a FAILED one keeps
-        # its transcript and reports the path for the operator.
-        shutil.rmtree(sb, ignore_errors=True)
-        return result
-    finally:
-        pass
+    write_text_atomic(sb / "PROMPT.md", prompt)
+    rec = {"id": "venue_infer", "kind": "venue_infer", "attempts_done": 0}
+    res = _execute_attempt_in(sb, rec, [str(x) for x in cmd], int(timeout),
+                              prompt_name="PROMPT.md", log_name="_agent.log")
+    data = read_json(sb / "venue.json", revive=False, lenient=True)
+
+    def _fail(msg: str) -> dict:
+        # The transcript is KEPT so the operator can see what the agent did;
+        # name it in the error, or the directory is an orphan nobody finds.
+        return {"error": f"{msg} (transcript kept at {sb})", "sandbox": str(sb)}
+    if not isinstance(data, dict):
+        return _fail("the inference agent wrote no parseable venue.json"
+                     + (f": {res.get('error')}" if res.get("error") else ""))
+    if fixed is not None:
+        prof = fixed
+    else:
+        vid = str(data.get("venue") or "").strip().lower()
+        try:
+            prof = load_venue_profile(vid)
+        except VenueProfileError as e:
+            return _fail(f"the inferred venue {vid!r} is not installed ({e})")
+    at = str(data.get("article_type") or "").strip().lower()
+    if at and at not in prof.article_type_ids():
+        at = ""
+    result = {"venue": prof.id,
+              "journal": str(data.get("journal") or "").strip() or prof.default_journal,
+              "article_type": at,
+              "confidence": str(data.get("confidence") or "").strip(),
+              "reason": str(data.get("reason") or "").strip(),
+              "ok": True}
+    # A successful inference leaves no sandbox behind; a FAILED one keeps
+    # its transcript and reports the path for the operator.
+    shutil.rmtree(sb, ignore_errors=True)
+    return result
 
 
 def cmd_setup(args) -> None:

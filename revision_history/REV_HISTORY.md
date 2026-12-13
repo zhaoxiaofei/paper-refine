@@ -1308,8 +1308,9 @@ contract change and ships with its suite
   `corpus_<root>-0x<digest12>/` at the same relative path and sets it 0444. A
   run seeded from that corpus therefore reads the author's overrides and the
   `venue:`/`journal:`/`article-type:` decision it recorded; the directory
-  README reports it as present, the manifest records the path, and the status
-  readme says so.
+  README reports it as present (both it and the inherited config are copied
+  BEFORE the README is generated, so the table cannot say ABSENT), the manifest
+  records `package.author_guideline`, and the status readme says so.
 * **The `<area>.placeholder.md` marker files are retired.** `setup` still
   creates the documented source areas (`raw-data/`, the two feedback areas,
   `code/`, `figures/`) as EMPTY directories, but no marker file: the generated

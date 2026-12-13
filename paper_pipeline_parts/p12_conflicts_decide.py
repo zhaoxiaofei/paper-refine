@@ -6172,21 +6172,12 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         published_lengths = {"error": f"{type(e).__name__}: {e}",
                              "over_limit": [], "rows": [], "checked": False}
     hygiene["lengths"] = published_lengths
-    # The operator-mandated directory README travels INSIDE the submission
-    # folder. It is bookkeeping (excluded from the corpus identity), so it does
-    # not change the pin digest or the judged bytes; it is written 0444.
-    try:
-        write_directory_structure_readme(
-            tmp, f"This folder is the next run's source package: "
-                 f"`setup --source {fc_name}`.")
-        hygiene["directory_readme"] = DIRECTORY_README_NAME
-    except OSError as exc:
-        hygiene["directory_readme_error"] = str(exc)
     # THE AUTHOR'S GUIDELINE TRAVELS (2026-12-13). It is bookkeeping for the
     # corpus identity, so adding it does not change the pin digest, but the next
     # run seeded from this corpus must read the same overrides and the same
-    # venue/journal/article-type decision. Copied before the manifests so the
-    # "unchanged" comparison sees it too.
+    # venue/journal/article-type decision. Copied BEFORE the directory README is
+    # generated, so the README's table reports it present (and before the
+    # manifests, so the "unchanged" comparison sees it too).
     try:
         _gl_rel = publish_author_guideline(ctx, tmp)
         if _gl_rel:
@@ -6213,6 +6204,16 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         })
     except OSError as exc:
         hygiene["embedded_config_error"] = str(exc)
+    # The operator-mandated directory README travels INSIDE the submission
+    # folder. It is bookkeeping (excluded from the corpus identity), so it does
+    # not change the pin digest or the judged bytes; it is written 0444.
+    try:
+        write_directory_structure_readme(
+            tmp, f"This folder is the next run's source package: "
+                 f"`setup --source {fc_name}`.")
+        hygiene["directory_readme"] = DIRECTORY_README_NAME
+    except OSError as exc:
+        hygiene["directory_readme_error"] = str(exc)
     manifest = corpus_dir_manifest(tmp)
     final_digest = manifest_digest(manifest)
     # "Unchanged" must mean the delivered tree carries the SAME FILES **and**
