@@ -6477,15 +6477,11 @@ def materialize_a1(ctx: Ctx, r: int) -> dict:
         # The manual-override file is DATA at the source root, not manuscript
         # content: it is read from non-revised/ but must never enter a version
         # package (a stage could otherwise edit it as if it were a document).
-        # The retired `<area>.placeholder.md` markers are never carried into a
-        # version package any more (2026-12-13): the generated
-        # README-DIRECTORY-STRUCURE.md describes the areas, including the ones
-        # that are absent. A pre-rename root's pristine copy may still hold
-        # them, so they are excluded here as well as at setup's copy.
+        # The generated README-DIRECTORY-STRUCURE.md describes every special
+        # entry, including the ones that are absent.
         copy_into(src_dir, base,
                   exclude_top=(README_REVISION_GUIDELINE_NAME,
-                               *PAPER_REFINE_GUIDELINE_LEGACY_NAMES,
-                               *SOURCE_PLACEHOLDER_NAMES),
+                               *PAPER_REFINE_GUIDELINE_LEGACY_NAMES),
                   root=ctx.root)
     # The pristine input is materialized with the read-only evidence areas
     # SYMLINKED to the root's canonical copy (see ensure_pristine_input); the

@@ -2458,8 +2458,7 @@ STRUCTURED_OUTPUT_ROOTS.update({
 
 # ---- Shared ctx-free response pre-flight (moved from p07 to keep it under the
 # 10,000-line limit); p27 calls it, p07's postcheck shares the rules. ----
-def response_local_problems(sb: Path, target: Path = None,
-                            submit_code: bool = None) -> list:
+def response_local_problems(sb: Path, target: Path = None) -> list:
     """The ctx-free half of `postcheck_response`, shared with the pre-flight.
 
     These are the detectors that need only the sandbox: the letter's per-concern
@@ -2473,14 +2472,9 @@ def response_local_problems(sb: Path, target: Path = None,
     status:'addressed' row that cites no change, or a change into code/, an
     evidence area, bookkeeping or a README, used to pass the pre-flight and then
     fail the postcheck. `code/` is NEVER submission content (the filename-prefix
-    policy is the one rule; see `submit_code_of`), so a legacy `submit_code`
-    argument cannot make a code citation pass.
+    policy is the one rule), so a code citation cannot pass.
     """
     errs = []
-    # A recorded `submit_code` is a legacy preference with no effect (it is not
-    # accepted, not parsed, and cannot ship `code/`); the argument remains only
-    # so an older caller does not fail on the third positional.
-    del submit_code
     md = sb / JOURNAL_RESPONSE_MD_REL
     letter = ""
     if not md.is_file():

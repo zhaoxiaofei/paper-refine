@@ -720,7 +720,7 @@ def test_pr215_code_scope():
     rules = text(RULES_REVISE)
     check("PR-215 the code heading no longer conditions on the submission",
           "## C — Code revisions (only if analysis code is part of the submission)" not in rules)
-    check("PR-215 E13 no longer conditions code revision on submit-code",
+    check("PR-215 E13 never conditions code revision on a submission switch",
           "only when the operator submits it" not in rules)
 
 

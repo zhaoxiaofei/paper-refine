@@ -848,6 +848,19 @@ def _conflict_dict_rows(value) -> tuple:
     return [], 1
 
 
+def _judges_per_version_of(ctx, r) -> "int | None":
+    """`ctx.judges_count(r)` when the context offers it, else None.
+
+    A duck-typed/pre-flight context (the stub callers in the suites) has no
+    state registry; the report then omits the single-judge note instead of
+    raising.
+    """
+    try:
+        return int(ctx.judges_count(r))
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
 def judge_conflicts_markdown(data: dict) -> str:
     """The per-round MANUAL TODO list (checkbox items) for the report files."""
     # `round` is schema-accepted as any JSON value; int() on a non-numeric
@@ -1139,7 +1152,7 @@ def write_round_judge_conflicts(ctx: Ctx, r: int, agg: dict = None, agent_cmd: l
         # Judges per VERSION, not judge runs in total: a per-comparison conflict
         # needs at least two independent sheets for the same pair, so a
         # single-judge panel cannot assert "0 conflicts" (2026-12-13).
-        "judges_per_version": ctx.judges_count(r),
+        "judges_per_version": _judges_per_version_of(ctx, r),
         "judges": sorted({o.get("judge_run") for o in opinions if o.get("judge_run")}),
         "opinions": len(opinions),
         "counts": counts, "conflicts": conflicts,

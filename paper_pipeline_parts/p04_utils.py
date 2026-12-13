@@ -158,7 +158,7 @@ FOREIGN_GUARD_COMMANDS = (
     "run", "run-decide", "decide", "redline", "track", "conflicts", "conform",
     "retry", "prune", "add-venue", "build-venue-templates", "adopt-sweep",
     "set-venue", "set-journal", "set-article-type", "set-revision-mode",
-    "set-submit-code", "set-author-to-complete", "set-placeholder-file",
+    "set-author-to-complete", "set-placeholder-file",
     "set-tiebreak-defect-floor", "set-dedup-mode", "set-cold-start-review",
     "set-champion-select",
 )
@@ -9878,11 +9878,6 @@ def is_non_manuscript_rel(rel: str) -> bool:
         # The manual-override file is DATA, not manuscript prose: it is never a
         # caption, a length, a placeholder or a submission document. Both the
         # primary name and its read-only legacy alias are recognised.
-        return True
-    if base.endswith(SOURCE_PLACEHOLDER_SUFFIX):
-        # The empty marker beside a documented source area is pipeline-authored
-        # DATA too: an empty .md must never be role-classified, counted or
-        # quoted as the authors' prose.
         return True
     if is_non_submitted_readme_name(base):
         # An author README is documentation, not a submission document: its

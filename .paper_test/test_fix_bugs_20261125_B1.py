@@ -161,7 +161,7 @@ def _decide_args(root: Path):
         root=str(root), strict_venue=False, champion_select=None,
         unlink_zotero_fields=False, timeout=None, residual_gate=True,
         format_gate=False, require_ready=False, require_complete=False,
-        package_winner=False, skip_hash=False, require_clean_captions=False,
+        package_winner=False, skip_hash=False,
         conflict_agent_cmd=None, defect_audit_cmd=None)
 
 

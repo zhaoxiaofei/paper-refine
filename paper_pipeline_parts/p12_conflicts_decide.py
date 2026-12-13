@@ -3356,8 +3356,7 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
 
     `areas` names the areas THIS package does not carry (the caller derives it
     from what the assembly stripped), so the same scan reports a `code/`
-    reference only while the code is not submitted -- with `submit_code: on` a
-    `code/` path resolves and is no finding at all. The author's `README*.md` /
+    reference as a finding whenever the submission does not carry the code. The author's `README*.md` /
     `README*.txt` FILES are never carried by a submission, so a bare
     `README*.md` / `.txt` token -- or one under a relative directory
     (`docs/README.md`) -- in a shipped document is a row unconditionally; a URL
@@ -3726,11 +3725,9 @@ def _pkg2_hint(ref: str, area_set: set, declared_patterns=()) -> str:
     head = (parts[0] or "").lower() if parts else ""
     base = parts[-1]
     if is_non_submitted_readme_name(base):
-        # `set-submit-code on` does not resurrect a README, so the code switch is
-        # the wrong advice in BOTH states.
         return (" (the author's README*.md/README*.txt files are never submitted)")
     if head == CODE_DIR:
-        return " (the analysis code ships only when `set-submit-code on` asks for it)"
+        return " (the analysis code never ships)"
     if head in area_set:
         return " (that area is a read-only input: it never ships)"
     if is_bookkeeping_name(base) or _is_aux_doc(base) or is_word_owner_name(base):
@@ -5691,8 +5688,7 @@ def submission_not_carried_areas_plain() -> list:
     """`submission_not_carried_areas` without a root: the standing areas.
 
     The published-package scans read the package AS a submission about to be
-    assembled, so the policy keys (`submit_code`) are not available there; the
-    standing answer is the one those scans always used.
+    assembled, so the standing answer is the one those scans always used.
     """
     return [str(n) for n in EVIDENCE_DIRNAMES] + [CODE_DIR]
 
@@ -8588,8 +8584,7 @@ def cmd_status(args) -> None:
         _jsub = _journal_state.get("submission_dir")
         if _jsub:
             print(f"               submission package: {_jsub}"
-                  f" (raw-data/ excluded, README*.md/.txt excluded"
-                  + ("" if submit_code_of(ctx) else ", code/ excluded")
+                  f" (raw-data/ excluded, README*.md/.txt excluded, code/ excluded"
                   + f"; response "
                   f"{'included' if _journal_state.get('response') else 'not written'})")
     # Filesystem-level numbers only: walking an 11 GB sandbox tree here would make
@@ -9968,11 +9963,3 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         print(f"[decide] exit 4: {_reason or 'the answer is provisional'} and "
               f"--require-complete was given; the answer is PROVISIONAL.")
         sys.exit(4)
-    if args.require_clean_captions and not cap_ok:
-        # Kept for CLI compatibility only. Caption length is the pipeline's own
-        # SUGGESTION (and 0/off by default), handled exactly like the master
-        # prompt's cover-letter word rule: it is reported, never enforced, so
-        # there is deliberately no non-zero exit here.
-        print("[decide] --require-clean-captions: caption length is advisory in this pipeline "
-              "and can no longer fail a decision (see the NOTE above for the suggested-length "
-              "report).")

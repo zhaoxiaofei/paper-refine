@@ -351,7 +351,6 @@ can ship.
 | `set-revision-mode continue\|init\|transfer\|resubmit\|major\|minor\|llm` | switch the revision mode (`llm` is option 5) |
 | `set-champion-select judge\|revise\|integrate` | how a future round's champion is chosen: the panel (default), or the no-judge auto-promotion of the revised / integrated revised submission (PROVISIONAL; see the champion-selection section) |
 | `set-tiebreak-defect-floor N` / `set-dedup-mode off\|location` | calibration of the selection key |
-| `set-submit-code off\|on` | records the LEGACY preference; it does not change the filename-prefix submission. `code/` is revision content the stages revise and the judges evaluate, but it never ships (`journal_submission/` strips it like `raw-data/`) and the response letter may not cite it |
 | `retry --run ID` / `retry --runs SELECTION` / `prune --keep-latest N --yes` | reset one session, or the same subset `run --only` would drive / reclaim disk from old sandboxes (`prune` is a dry run without `--yes`) |
 | `run-decide --compact {auto,reflink,hardlink,prune-only,off}` `--compact-keep-latest N` | reclaim `runs/` space AFTER a successful run-decide only: `auto` (default) reflinks when the filesystem supports copy-on-write, else hardlinks; the identical `base/`/`non-revised/` trees are grouped by content digest and re-materialized; `prune-only` deletes failed-attempt sandboxes. Every command is printed and written to `reports/compaction.json`; linking during a run stays forbidden |
 | `redline --root ROOT` / `track --root ROOT` | (re)write the tracked-changes `.docx` tree / the difference-tracking copies (`*.tracking-*`) plus the persistent PDF renders |
@@ -362,7 +361,6 @@ can ship.
 | `--retry-backoff S` / `--retry-backoff-max S` (`run`) | exponential retry wait: base S doubling per failed attempt (default 30s), capped per wait (default 600s); 0 retries immediately |
 | `--tolerate-fail` / `--no-tolerate-fail` (`setup`, `run`) | collection mode (default: off): a stage that exhausts its retries is printed `TOLERATED_FAIL` and its BEST FAILED TRIAL (most required output files, then fewest FAIL messages) is used so the pipeline continues; the decision stays PROVISIONAL and is never certified. The strict default keeps the round incomplete and exits 3 |
 | `--no-wait` (`run`, manual mode) | print every currently-runnable prompt at once instead of waiting for each dependency |
-| `--require-clean-captions` (`decide`) | print the suggested-length caption report; kept for CLI compatibility — caption length is advisory, so it never exits non-zero (use exit 4/5 for real problems) |
 | `--skip-hash` (every command except `selfcheck` and `adopt-sweep`) | skip the integrity VERIFICATION passes for this invocation (digests are still recorded; every report says they were skipped) |
 | `--fail-tier TIER` (every command) | diagnostic failure policy: a case-insensitive tier name or rank 0-4. A diagnostic strictly above the tier stops the command after its recovery record is preserved (exit 6); at or below it recovery continues. Default `CRITICAL` = always-continue. Invalid values are a usage error. Recovery records are in `<resolved --root>/RECOVERY.md` |
 
@@ -657,9 +655,7 @@ How each mode runs:
   manuscript) before `journal_submission/` is assembled.
 * **The four journal modes** finish by assembling `<root>/journal_submission/`:
   the carried files whose NAME starts with `submi` (the filename-prefix policy),
-  minus `raw-data/` and the analysis-code area (`code/`; the legacy
-  `--submit-code on`/`set-submit-code on` value is recorded but the
-  filename-prefix policy still strips it), minus
+  minus `raw-data/` and the analysis-code area (`code/`; it never ships), minus
   every `README*.md`/`README*.txt` file (the author's own documentation, never
   submitted), minus the pipeline's bookkeeping and revision auxiliaries (plus
   the response letter when the mode requires one), with
@@ -1087,7 +1083,7 @@ with a note, when it does not).
 `run`, `run-decide`, `decide`, `status`, `trend`, `agents`, `conflicts`,
 `sync-code`, `set-venue`, `set-journal`, `set-article-type`, `set-revision-mode`,
 `set-tiebreak-defect-floor`, `set-dedup-mode`, `set-champion-select`,
-`set-submit-code`, `set-author-to-complete`, `set-placeholder-file`,
+`set-author-to-complete`, `set-placeholder-file`,
 `set-cold-start-review`, `add-venue`, `build-venue-templates`, `conform`,
 `retry`, `prune`, `redline`, `track`) makes a missing
 journal, a journal/venue mismatch, a config/snapshot disagreement and an
@@ -1160,12 +1156,7 @@ policy: both kinds stay enabled, only the documented removable units may be
 removed; OFF by default — see "Content-edit policy" below),
 `--cold-start-review {on,off}`
 (the independent discovery session; ON by default, `--no-cold-start-review` turns it off,
-`set-cold-start-review off` flips an existing root), `--submit-code {off,on}`
-(a LEGACY recorded preference: OFF by default, and `on` no longer changes the
-submission -- `code/` is revision content the stages revise and the judges
-evaluate, but the filename-prefix policy strips it like `raw-data/` and the
-response letter may not cite it),
-`--placeholder-lookup {off,online}`
+`set-cold-start-review off` flips an existing root), `--placeholder-lookup {off,online}`
 (resolve searchable hand-off markers before the sessions run),
 `--strict-artifacts [on|fix|off]` (what a boilerplate or unfilled decision table
 does to an attempt: `on` fails it, `fix` first spends one scoped repair session
@@ -1272,12 +1263,9 @@ tree that still carries `raw_figs/`, or an un-migrated `human_review_feedback/`
 
 `setup` also guarantees the source-package layout: an absent area among those
 three evidence areas plus `code/` and `figures/` is created EMPTY and recorded
-in the setup-time manifest. No `<area>.placeholder.md` marker file is written
-(2026-12-13): the generated `README-DIRECTORY-STRUCURE.md` describes every
-special entry, including the ones that are ABSENT, so a second marker file
-would compete with it. A source that still carries the retired markers has them
-dropped at setup, and they never enter a version corpus, a judge view or the
-submission.
+in the setup-time manifest. No marker file is written beside them: the
+generated `README-DIRECTORY-STRUCURE.md` describes every special entry,
+including the ones that are ABSENT.
 
 The evidence-area rule is enforced, not merely requested:
 
@@ -1742,10 +1730,9 @@ the actual `code_included`, and a to-be-submitted document may not refer into
 it: a response-to-reviewers letter whose `changes`/`new_data` cites a `code/`
 path fails its postcheck (`code/` is not a submission document — the fix is
 described in the response text, and the submission document that carries it is
-cited instead). The legacy `setup --submit-code on` / `set-submit-code on`
-value is recorded but does NOT submit the area: under the filename-prefix
-policy the copy still strips `code/` and the letter may not cite it. The value
-never touches a pin, a score or a champion. The author's own documentation is never submitted either:
+cited instead). The copy ALWAYS strips `code/` under the filename-prefix policy
+and the letter may not cite it; the area never touches a pin, a score or a
+champion. The author's own documentation is never submitted either:
 **every file whose name matches `README*.md` or `README*.txt`, at any depth, is
 dropped from the submission copy** (it stays in the corpus, the pin and the
 published winner — it is treated like `code/` for submission purposes, with no

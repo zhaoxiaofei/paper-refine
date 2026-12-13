@@ -12,9 +12,7 @@ and this round reproduced on the tree:
     period is inside the "not a filename" lookahead), reports at most ONE
     reference per line (and the area pattern is tried first, so a README beside
     an area path is lost), reports a README name inside a URL QUERY as the
-    author's file, cannot see names the stripper removes (`README+.md`), and
-    tells the author to run `set-submit-code on` for `code/README.md`, a switch
-    that never restores a README;
+    author's file, and cannot see names the stripper removes (`README+.md`);
   * `paper_redlines_adapter.py` swallows a non-zero `SystemExit` from the
     backend's `main` without checking the code or dropping the partial OUT, so
     a backend that truncates OUT and exits 1 is reported as a SUCCESS;
@@ -132,9 +130,9 @@ def test_pkg2_reference_rows():
           sorted(refs(6)) == ["README.md", "raw-data/tables.tsv"], str(refs(6)))
     check("P1 two README references on one line are both reported",
           sorted(refs(7)) == ["README-dev.md", "README.md"], str(refs(7)))
-    check("P1 a code/README reference names the README rule, not the code switch",
+    check("P1 a code/README reference names the README rule",
           refs(8) == ["code/README.md"]
-          and "set-submit-code" not in (by_line[8][0]["detail"] if by_line.get(8) else ""),
+          and "never submitted" in (by_line[8][0]["detail"] if by_line.get(8) else ""),
           str(by_line.get(8))[:300])
 
     # The scanner must see the names the stripper drops: `is_non_submitted_

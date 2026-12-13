@@ -71,7 +71,7 @@ def build_source(root: Path, with_code: bool = False) -> Path:
     if with_code:
         # The analysis-code area: revision content like the documents, but not
         # part of the submission unless the root ships it (see
-        # publish_journal_submission / `set-submit-code`).
+        # publish_journal_submission).
         (src / "code").mkdir(parents=True)
         (src / "code" / "analysis.py").write_text("print('analysis')\n", encoding="utf-8")
     (src / "submit-manuscript.txt").write_text(

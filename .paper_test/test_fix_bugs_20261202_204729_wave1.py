@@ -81,13 +81,17 @@ def test_publication_is_the_pin() -> None:
              "pin": {"id": "r1_a2", "digest": pin_digest}}
     result = pp.publish_final_clean(ctx, final, True, "")
     published = Path(str(result.get("path") or ""))
-    names = sorted(p.name for p in published.rglob("*") if p.is_file()) \
+    # The published directory also carries the pipeline's BOOKKEEPING files
+    # (the directory README, the inherited config, the author guideline): they
+    # are outside the corpus identity, so the pinned-name comparison excludes
+    # them.
+    names = sorted(p.name for p in published.rglob("*")
+                   if p.is_file() and not pp.is_bookkeeping_name(p.name)) \
         if published.is_dir() else []
     check("F11 publication returns the pin digest and the pinned names",
           result.get("digest") == pin_digest
           and result.get("pin_digest") == pin_digest
-          and names == ["Fig-1.png", "README-DIRECTORY-STRUCURE.md",
-                        "cnb-11-main-b.md", "data-2024-05.tsv"],
+          and names == ["Fig-1.png", "cnb-11-main-b.md", "data-2024-05.tsv"],
           f"digest={result.get('digest')} pin={result.get('pin_digest')} names={names}")
     check("F10/J11 no ordinary figure/table/date name is renamed",
           result.get("renamed", -1) == 0
@@ -404,9 +408,8 @@ def test_static_contracts() -> None:
           "refusing to freeze asset directory" in
           (WS / "paper_pipeline_parts/p04_utils.py").read_text(encoding="utf-8"))
     journal = (WS / "paper_pipeline_parts/p07_stage_quality_journal.py").read_text(encoding="utf-8")
-    check("F23 the publish docstring no longer promises submit_code: on",
-          "unless the recorded `submit_code` policy is `on`" not in journal
-          and "never part of the submission" in journal)
+    check("F23 the publish docstring never promises the analysis code ships",
+          "never part of the submission" in journal)
     scheduler = (WS / "paper_pipeline_parts/p08_selection_driver.py").read_text(encoding="utf-8")
     decision = (WS / "paper_pipeline_parts/p12_conflicts_decide.py").read_text(encoding="utf-8")
     check("F49 the round plan's edges are persisted on the state record",

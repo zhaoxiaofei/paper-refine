@@ -762,12 +762,11 @@ def report_feedback_area_migration(info: dict, label: str = "setup",
 def ensure_source_area_dirs(ctx) -> dict:
     """Create the documented source-package areas as EMPTY directories.
 
-    A stage expects a stable layout, so an absent area is created empty. NO
-    `<area>.placeholder.md` marker is written any more (2026-12-13): a marker
-    file was a second, competing description of the directory, and the
-    generated `README-DIRECTORY-STRUCURE.md` already documents every special
-    entry and states explicitly when it is ABSENT. An existing entry --
-    including a symlink -- is never replaced.
+    A stage expects a stable layout, so an absent area is created empty. No
+    marker file is written beside it: the generated
+    `README-DIRECTORY-STRUCURE.md` documents every special entry and states
+    explicitly when it is ABSENT. An existing entry -- including a symlink --
+    is never replaced.
     """
     info = {"areas": []}
     pristine = Path(ctx.pristine)
@@ -1973,8 +1972,6 @@ def cmd_setup(args) -> None:
     _skipped_scratch = []
     _source_root = Path(source).resolve()
 
-    _skipped_markers = []
-
     def _ignore_symlinks(_dir, names):
         out = []
         # A top-level evidence area may legitimately be a link to the canonical
@@ -1995,13 +1992,6 @@ def cmd_setup(args) -> None:
                     ".ruff_cache", ".venv", "venv", "node_modules"}
         for name in names:
             path = Path(_dir) / name
-            if name.endswith(SOURCE_PLACEHOLDER_SUFFIX):
-                # A pre-2026-12-13 source may carry the retired marker files;
-                # the directory README now describes the areas, so the markers
-                # are dropped instead of propagating into the pristine copy.
-                _skipped_markers.append(os.path.join(_dir, name))
-                out.append(name)
-                continue
             if name in _scratch or name.endswith(".egg-info"):
                 _skipped_scratch.append(os.path.join(_dir, name))
                 out.append(name)
@@ -2020,9 +2010,6 @@ def cmd_setup(args) -> None:
 
     try:
         shutil.copytree(source, ctx.pristine, ignore=_ignore_symlinks)
-        if _skipped_markers:
-            print(f"[setup] source layout:          dropped {len(_skipped_markers)} legacy "
-                  f"`{SOURCE_PLACEHOLDER_SUFFIX}` marker file(s) from the source")
     except (OSError, shutil.Error) as e:
         # An unreadable/disappearing source file raised a raw shutil.Error
         # traceback out of setup and left the marker plus a partial
@@ -2055,7 +2042,7 @@ def cmd_setup(args) -> None:
     report_raw_data_migration(_raw_mig, "setup")
     _fb_mig = migrate_legacy_feedback_areas(ctx)
     report_feedback_area_migration(_fb_mig, "setup")
-    # The documented source areas (and one empty `<area>.placeholder.md` each)
+    # The documented source areas (empty directories, no marker files)
     # are guaranteed before anything copies the package: every working_original,
     # sandbox and version corpus then carries the same layout. Created AFTER
     # `source_manifest_raw`, so the operator-source comparison still describes
@@ -2222,8 +2209,6 @@ def cmd_setup(args) -> None:
                                    or COLD_START_REVIEW_DEFAULT),
                # Whether `code/` is part of the submission (default: off -- the
                # area is revision content, never submitted unless asked for).
-               "submit_code": str(getattr(args, "submit_code", DEFAULT_SUBMIT_CODE)
-                                  or DEFAULT_SUBMIT_CODE),
                # Where a missing mandatory item goes (default: readme -- no
                # document carries the literal "[AUTHOR TO COMPLETE: ...]" marker;
                # the item is recorded in README-AUTHOR-TO-COMPLETE.md beside the
@@ -2558,7 +2543,7 @@ def cmd_setup(args) -> None:
         print(f"[setup] pipeline:               concerns -> revision -> "
               f"{'response -> ' if revision_mode in (JOURNAL_MODE_MAJOR, JOURNAL_MODE_MINOR) else ''}"
               f"{JOURNAL_SUBMISSION_DIR}/ (raw-data/ and README*.md/.txt never submitted; "
-              f"code/ never submitted: `submit_code` is a legacy preference with no effect)")
+              f"code/ never submitted)")
         _jm_skip = True
     else:
         _jm_skip = False
@@ -4892,40 +4877,6 @@ def cmd_set_cold_start_review(args) -> None:
               "X-9xx, every declared verifier re-run at postcheck time" if mode_arg == "on"
               else "no cold-start session is planned")
     print(f"[set-cold-start-review] cold-start review: {mode_arg} ({detail})")
-
-
-def cmd_set_submit_code(args) -> None:
-    """Show or record the LEGACY `submit_code` preference.
-
-    The filename-prefix submission policy submits only file names starting with
-    `submi` (case-insensitively); `code/` is not submission content, so `submit_code` is
-    recorded but has no effect on the assembly or a response letter's citations. The
-    command remains for old roots and for a visible record of the retired preference.
-    """
-    ctx = Ctx(_venue_command_root(args, "set-submit-code"),
-              strict_venue=bool(getattr(args, "strict_venue", False)))
-    ctx.load()
-    mode_arg = str(getattr(args, "mode", None) or "").strip().lower()
-    # `--show` is a display request only when no operand is present: with a
-    # value it must apply it like `set-venue --show <id>` does, never
-    # silently discard the operand and exit 0.
-    show = not mode_arg
-    if show:
-        print(f"[set-submit-code] code/ in the submission: off "
-              f"(LEGACY preference {ctx.cfg.get('submit_code') or 'unset'}; the "
-              f"filename-prefix policy submits only file names starting with `submi` (case-insensitively), "
-              f"so code/ is not submitted)")
-        return
-    if mode_arg not in SUBMIT_CODE_MODES:
-        die(f"set-submit-code needs one of {', '.join(SUBMIT_CODE_MODES)} (got {mode_arg!r})",
-            code=2)
-    begin_run_log("set-submit-code", ctx.root, sys.argv)
-    with ctx.lock("set-submit-code"):
-        ctx.cfg["submit_code"] = mode_arg
-        _save_root_config(ctx, "set-submit-code", detail=mode_arg)
-    print(f"[set-submit-code] recorded the legacy preference submit_code={mode_arg}; "
-          f"the filename-prefix policy submits only file names starting with `submi` (case-insensitively), "
-          f"so code/ is NOT submitted and a response letter may not cite it")
 
 
 def cmd_set_author_to_complete(args) -> None:

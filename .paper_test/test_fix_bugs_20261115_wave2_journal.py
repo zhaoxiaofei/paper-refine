@@ -62,7 +62,7 @@ def pair(prefix: str, base_files: dict, cand_files: dict):
 
 def ctx_for(root: Path):
     ctx = pp.Ctx(root)
-    ctx.cfg = {"revision_mode": "transfer", "submit_code": "off", "rounds": 1}
+    ctx.cfg = {"revision_mode": "transfer", "rounds": 1}
     ctx.state = {"version": 3, "runs": {}, "rounds": {}, "pinned": [], "log": []}
     return ctx
 

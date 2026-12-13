@@ -252,7 +252,7 @@ USAGE_EXAMPLES = """usage:
           needs no document hashing (a few sha256 calls over the plan), so it
           takes well under a second on any root.
   decide  --root <dir> [--package-winner] [--require-complete]
-          [--require-clean-captions] [--skip-hash]
+          [--skip-hash]
           recompute every completed round in code, verify the pinned chain,
           write reports/DECISION_REPORT.md + decision.json + raw_scores.csv,
           and publish <root>/corpus_<root name>/ (the champion
@@ -266,7 +266,6 @@ USAGE_EXAMPLES = """usage:
           published at <root>/round<R>_winner/, and --package-winner copies the
           final one to <root>/final/ (refused when the pin/winner chain, the
           pristine reference or a judge's frozen inputs changed on disk).
-          --require-clean-captions is kept for CLI compatibility and only prints
           the suggested-length caption report for the final winner: caption
           length is advisory in this pipeline, so the flag deliberately no
           longer exits non-zero.
@@ -812,13 +811,6 @@ def build_parser() -> argparse.ArgumentParser:
     ps.add_argument("--journal-feedback-from", default=None, metavar="JOURNAL",
                     help="the journal the feedback came from (free text, e.g. \"iScience\"); "
                          "the response letter names it. The TARGET journal is still --journal")
-    ps.add_argument("--submit-code", choices=list(SUBMIT_CODE_MODES),
-                    default=DEFAULT_SUBMIT_CODE,
-                    help="LEGACY recorded preference (default: off). The area is revision "
-                         "content either way -- a stage may revise it and the judges evaluate "
-                         "it -- but the filename-prefix submission policy always strips `code/` "
-                         "like `raw-data/` and a to-be-submitted file (the response letter in "
-                         "particular) may not refer into it; `on` no longer changes the copy")
     ps.add_argument("--author-to-complete", dest="author_to_complete",
                     choices=list(AUTHOR_TO_COMPLETE_MODES),
                     default=DEFAULT_AUTHOR_TO_COMPLETE,
@@ -1104,11 +1096,6 @@ def build_parser() -> argparse.ArgumentParser:
                              help="exit 4 unless the answer is a complete, non-provisional "
                                   "decision: an incomplete round, a tolerated stage failure and "
                                   "an auto-promoted (unjudged) winner also exit 4")
-    decide_opts.add_argument("--require-clean-captions", action="store_true",
-                             help="print the suggested-length caption report for the final winner; "
-                                  "kept for CLI compatibility. Caption length is advisory, so this "
-                                  "flag never exits non-zero (use `decide` exit codes 4/5 for real "
-                                  "problems)")
     decide_opts.add_argument("--format-gate", action="store_true",
                              help="turn the code-side OOXML style/formatting scan's HIGH-severity "
                                   "findings for the final winner (break-only paragraph / blank "
@@ -1590,23 +1577,6 @@ def build_parser() -> argparse.ArgumentParser:
     psm.add_argument("--force", action="store_true",
                      help="change the mode although this root already has run records")
     psm.set_defaults(func=cmd_set_revision_mode)
-
-    psc = sub.add_parser("set-submit-code", parents=[common],
-                         help="show or record the LEGACY `submit_code` preference: the "
-                              "filename-prefix policy submits only file names starting with "
-                              "`submi` (case-insensitively), so the analysis-code area "
-                              "(`code/`) is NEVER part of "
-                              "the submission -- it is revision content the stages revise and "
-                              "the judges evaluate, but it is stripped from "
-                              "journal_submission/ like raw-data/ and a response letter may "
-                              "not cite it; on and off are validated and recorded, and "
-                              "neither changes that rule")
-    psc.add_argument("mode", nargs="?", default=None, choices=list(SUBMIT_CODE_MODES),
-                     metavar="MODE",
-                     help="on or off. Omit, or pass --show, to print the current policy")
-    psc.add_argument("--show", action="store_true",
-                     help="print whether `code/` is part of the submission and exit")
-    psc.set_defaults(func=cmd_set_submit_code)
 
     pac = sub.add_parser("set-author-to-complete", parents=[common],
                          help="set (or show) where the revision stages put a missing mandatory "

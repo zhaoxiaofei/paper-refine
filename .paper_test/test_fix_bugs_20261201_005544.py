@@ -71,8 +71,6 @@ def test_coverage_and_audit():
     check("F01 concerns pre-flight requires CONCERN_SEED.json",
           any("CONCERN_SEED" in e for e in errs), str(errs)[:160])
 
-    check("F02 recorded submit_code off is off", pp.submit_code_value("off") is False)
-    check("F02 recorded submit_code on is on", pp.submit_code_value("on") is True)
 
     sbf = scratch("fb_f03_")
     (sbf / "guided_review/artifacts").mkdir(parents=True)

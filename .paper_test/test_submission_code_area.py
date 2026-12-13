@@ -10,8 +10,7 @@ area. The rules follow, and this suite pins them:
   * a to-be-submitted document -- the response-to-reviewers letter -- must not
     cite a `code/` path in `changes`/`new_data` (`postcheck_response`), while
     the round's own champion corpus still carries the code;
-  * under the filename-prefix policy a root created by `setup` never submits
-    `code/`: `submit_code` is a legacy preference with no effect, and the
+  * under the filename-prefix policy a root never submits `code/`: the
     re-assembled copy neither carries the area nor accepts a code citation;
   * a shipped file that still refers into a stripped area is REPORTED (PKG-2,
     `journal_submission.json.non_submitted_references`), never rewritten and
@@ -113,75 +112,6 @@ def test_response_letter_never_cites_code():
               not ok3 and any("points into code/" in e for e in errs3), str(errs3)[:300])
 
 
-def test_submit_code_switch():
-    print()
-    print("== SC3: `code` can be submitted on request ==")
-    tmp = lib.scratch("paper_code_switch_")
-    root = lib.setup_and_run(tmp, "major", with_code=True)
-    r = lib.run_cli("set-submit-code", "--root", str(root))
-    lib.check("SC3 `set-submit-code` shows the policy", r.returncode == 0
-              and "code/ in the submission: off" in r.stdout, r.stdout[-200:])
-    r = lib.run_cli("set-submit-code", "on", "--root", str(root))
-    lib.check("SC3 `set-submit-code on` records the legacy preference with no effect",
-              r.returncode == 0 and "recorded the legacy preference submit_code=on" in r.stdout
-              and "code/ is NOT submitted" in r.stdout, (r.stdout + r.stderr)[-200:])
-    ctx = nb.Ctx(root)
-    ctx.load()
-    lib.check("SC3 the recorded config carries the policy",
-              json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
-              .get("submit_code") == "on")
-    target, label = nb.journal_final_target(ctx)
-    nb.publish_journal_submission(ctx, target, label,
-                                  response_dir=ctx.sandbox_of(ctx.run("r1_response")))
-    files = lib.submission_files(root)
-    lib.check("SC3 under the prefix rule the submission does NOT carry code/",
-              "code/analysis.py" not in files and not any(f.startswith("code/") for f in files),
-              str(files))
-    sub_manifest = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
-    lib.check("SC3 the manifest records code_included False",
-              sub_manifest.get("code_included") is False
-              and sub_manifest.get("raw_data_included") is False, str(sub_manifest)[:200])
-    rec = ctx.run("r1_response")
-    map_path = ctx.sandbox_of(rec) / nb.JOURNAL_RESPONSE_MAP_REL
-    data = json.loads(map_path.read_text(encoding="utf-8"))
-    # A code citation is citeable like any other package file, so its quoted
-    # spans are verified too (F100): quote the file's real text. The analysis
-    # stub is `print('analysis')\\n`.
-    data["rows"][0]["changes"] = [{"file": "code/analysis.py", "location": "line 1",
-                                   "before": "print('analysis')", "after": "print"}]
-    # A change citation belongs to an 'addressed' row; the stub now reports
-    # 'planned' with no changes because it has no verified preimage (F083).
-    data["rows"][0]["status"] = "addressed"
-    nb.write_json_atomic(map_path, data)
-    ok, errs, _w, _x = nb.postcheck_response(ctx, rec)
-    lib.check("SC3 under the prefix rule the code citation FAILS even with the policy on",
-              not ok and any("code/" in e for e in errs), str(errs)[:300])
-    prompt = nb.response_prompt(ctx, ctx.sandbox_of(rec), 1, "the final package",
-                                {"concerns": []})
-    lib.check("SC3 the prompt still says code/ is NOT part of the submission",
-              "`code/` is NOT part of the submission" in prompt
-              and "ships with this submission" not in prompt)
-    r = lib.run_cli("set-submit-code", "off", "--root", str(root))
-    lib.check("SC3 the policy flips back off (legacy preference recorded)",
-              r.returncode == 0
-              and "recorded the legacy preference submit_code=off" in r.stdout,
-              r.stdout[-200:])
-    ctx.load()
-    ok2, errs2, _w2, _x2 = nb.postcheck_response(ctx, rec)
-    lib.check("SC3 with the policy off the same citation still fails",
-              not ok2 and any("points into code/" in e for e in errs2), str(errs2)[:300])
-    # The same switch at setup time.
-    src2 = lib.build_source(tmp / "src2", with_code=True)
-    root2 = tmp / "root2"
-    r = lib.run_cli("setup", "--source", str(src2), "--root", str(root2),
-                    "--rounds", "1", "--revision-mode", "major", "--submit-code", "on",
-                    "--journal", "iScience")
-    lib.check("SC3 `setup --submit-code on` records the policy",
-              r.returncode == 0
-              and json.loads((root2 / "pipeline_config.json").read_text(encoding="utf-8"))
-              .get("submit_code") == "on", (r.stdout + r.stderr)[-200:])
-
-
 def test_dangling_reference_report():
     print()
     print("== SC4: a pointer at a stripped area is REMOVED from the shipped file (PKG-2) ==")
@@ -210,9 +140,8 @@ def test_dangling_reference_report():
     (pkg / "raw-data").mkdir()
     (pkg / "raw-data" / "tables.tsv").write_text("a\tb\n1\t2\n", encoding="utf-8")
     input_rows = nb.non_submitted_reference_rows(pkg, ("raw-data",))
-    lib.check("SC4 a read-only input's row says it never ships (no `set-submit-code` hint)",
-              input_rows and "never ships" in input_rows[0]["detail"]
-              and "set-submit-code" not in input_rows[0]["detail"], str(input_rows)[:300])
+    lib.check("SC4 a read-only input's row says it never ships",
+              input_rows and "never ships" in input_rows[0]["detail"], str(input_rows)[:300])
     lib.check("SC4 the scan reports nothing when the package carries every area",
               nb.non_submitted_reference_rows(pkg, ()) == [])
     # End to end: a document of the corpus that cites code/ reaches the
@@ -249,12 +178,8 @@ def test_dangling_reference_report():
               "Methods" in shipped and "described in the main text" in shipped, shipped[:200])
     lib.check("SC4 nothing dangling is left in the submission",
               refs == [], str(refs)[:300])
-    # Once the area ships, the code reference resolves (the raw-data/ one, in a
-    # read-only input, still does not).
+    # The area NEVER ships, so the code reference can never resolve.
     ctx = nb.Ctx(root)
-    ctx.load()
-    ctx.cfg["submit_code"] = "on"
-    nb.write_json_atomic(ctx.cfg_path, ctx.cfg)
     ctx.load()
     target, label = nb.journal_final_target(ctx)
     nb.publish_journal_submission(ctx, target, label,
@@ -347,16 +272,12 @@ def test_readme_files_are_never_submitted():
     # unconditional-exclusion check. Publication itself is covered elsewhere.
     data["rows"][0]["changes"] = []
     nb.write_json_atomic(map_path, data)
-    # ... and the exclusion is unconditional: submitting the code does not
-    # resurrect the README files.
-    ctx.cfg["submit_code"] = "on"
-    nb.write_json_atomic(ctx.cfg_path, ctx.cfg)
-    ctx.load()
+    # ... and the exclusion is unconditional.
     target, label = nb.journal_final_target(ctx)
     nb.publish_journal_submission(ctx, target, label,
                                   response_dir=ctx.sandbox_of(ctx.run("r1_response")))
     files = lib.submission_files(root)
-    lib.check("SC5 `submit_code: on` still ships neither code/ nor an author README",
+    lib.check("SC5 the prefix rule ships neither code/ nor an author README",
               not any(f.startswith("code/") for f in files)
               and not any(nb.is_non_submitted_readme_name(Path(f).name)
                           and Path(f).name != "README-DIRECTORY-STRUCURE.md"
@@ -367,6 +288,6 @@ def test_readme_files_are_never_submitted():
 if __name__ == "__main__":
     sys.exit(lib.run_parts(
         [test_code_rel_helper, test_submission_excludes_code,
-         test_response_letter_never_cites_code, test_submit_code_switch,
+         test_response_letter_never_cites_code,
          test_dangling_reference_report, test_readme_files_are_never_submitted],
         "SUBMISSION CODE-AREA CHECKS PASSED"))

@@ -1277,7 +1277,7 @@ def _revision_audit_stub(sb: Path) -> int:
                    if p.name.lower() not in ("changelog.md", "manual_steps.md",
                                              "manual_todo.csv", "readme-author-to-complete.md",
                                              "revision_report.md", "visual_check.md")
-                   and not p.name.lower().endswith(".placeholder.md")]
+]
         if targets:
             rel = targets[0].relative_to(sb / "revised").as_posix()
             rows = [{"id": "RP-001", "finding": "none", "file": rel,

@@ -232,18 +232,6 @@ def test_content_edit_switch_fails_closed():
     check("an explicit on is on", pp.content_edit_flag("on") is True)
 
 
-def test_submit_code_typo_is_an_error():
-    print("\n== C63: an unknown submit_code value is refused ==")
-    ctx = pp.Ctx(scratch("c63_"))
-    ctx.cfg = {"submit_code": "enabled"}
-    raised = False
-    try:
-        pp.submit_code_of(ctx)
-    except SystemExit:
-        raised = True
-    check("a typo no longer silently strips code/", raised)
-
-
 def test_decimal_mask_with_leading_zero():
     print("\n== C65: `08` is the decimal mask 8 ==")
     check("08 parses as 8", pp.parse_round_masks(["08"], 1, "--integrators") == [8])
@@ -467,7 +455,6 @@ def main() -> int:
     test_review_audit_alias()
     test_feedback_path_stays_in_root()
     test_content_edit_switch_fails_closed()
-    test_submit_code_typo_is_an_error()
     test_decimal_mask_with_leading_zero()
     test_code_text_is_scanned_by_pkg1()
     test_counting_provenance_and_default()

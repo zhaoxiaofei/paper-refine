@@ -82,8 +82,8 @@ itself, and rule 3 governs whether the venue requires it.
 
 The areas are not one kind: raw data and review feedback stay read-only inputs under rule 2, never
 revised and never submitted; the analysis code is revision content, revised and evaluated like any
-other file but never part of the assembled submission (the filename-prefix policy governs; the
-legacy `set-submit-code` preference is recorded but does not ship it); the author's README files
+other file but never part of the assembled submission (the filename-prefix policy governs); the
+author's README files
 are carried by the corpus and never submitted. (`Submitted` means the assembled journal submission, not the
 published corpus: the corpus is the judged corpus under rule 5 and may carry the analysis code and
 the read-only evidence areas the submission omits.) The rule binds one direction only — the

@@ -536,7 +536,7 @@ def test_pipeline():
     (root / "paper.md").write_text("# Paper\nthe analysis is in code/foo.py\n")
     with_code = pipe.cold_start_obligation_rows(root, area_names=["code"])
     without = pipe.cold_start_obligation_rows(root, area_names=["raw-data"])
-    check("F110 the cold-start PKG-2 rows honour submit_code: on",
+    check("F110 the cold-start PKG-2 rows follow the declared area list",
           any("code/foo.py" in str(r) for r in with_code)
           and not any("code/foo.py" in str(r) for r in without))
 

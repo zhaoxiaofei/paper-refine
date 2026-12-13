@@ -3690,7 +3690,7 @@ def _response_file_text(path: Path):
     ext = path.suffix.lower()
     if ext in (".md", ".markdown", ".txt", ".tex", ".ltx", ".rst", ".csv",
                # The analysis-code area is a legal citation source when the
-               # submission ships it (`--submit-code on`); refusing these made
+               # submission ships it; refusing these made
                # every code change's quoted span UNVERIFIED (a fail-closed false
                # positive introduced by F100's tightening).
                ".py", ".r", ".sh", ".jl", ".m", ".json", ".yaml", ".yml",
@@ -4501,9 +4501,9 @@ def response_prompt(ctx: Ctx, sb: Path, r: int, target_label: str,
     to_j = str((ctx.cfg or {}).get("journal") or "").strip()
     ids = [str(c.get("id") or "") for c in (concern_ledger.get("concerns") or [])
            if isinstance(c, dict)]
-    # The analysis code is never part of the submission (submit_code_of always
-    # returns False under the filename-prefix policy): the letter is a
-    # to-be-submitted file, so it must not refer into `code/`.
+    # The analysis code is never part of the submission (the filename-prefix
+    # policy): the letter is a to-be-submitted file, so it must not refer into
+    # `code/`.
     code_rule = (f"  * `{CODE_DIR}/` is NOT part of the submission (the analysis code is not "
                  f"submitted in this root): never cite a `{CODE_DIR}/` path in "
                  f"`changes`/`new_data` -- the letter is a to-be-submitted file and must not "
@@ -8764,7 +8764,7 @@ def postcheck_response(ctx: Ctx, rec: dict):
                 operation = "edit"
             if not f:
                 errs.append(f"response row {cid!r}: a change entry names no file")
-            elif not submit_code_of(ctx) and is_code_rel(f):
+            elif is_code_rel(f):
                 errs.append(f"response row {cid!r}: change file {f!r} points into {CODE_DIR}/, "
                             f"which is never submitted (the analysis code is not part of the "
                             f"submission): cite a submission document, or describe the code "
@@ -8808,7 +8808,7 @@ def postcheck_response(ctx: Ctx, rec: dict):
                             f"DECLARED submitted set, so the assembled submission will not "
                             f"carry the file the letter cites")
         for f in new_data:
-            if not submit_code_of(ctx) and is_code_rel(f):
+            if is_code_rel(f):
                 errs.append(f"response row {cid!r}: new-data file {f!r} points into {CODE_DIR}/, "
                             f"which is never submitted (the analysis code is not part of the "
                             f"submission): cite a submission document, or describe the code "
@@ -9218,7 +9218,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     auxiliaries) and includes the response-to-reviewers letter when the mode
     requires one. The analysis-code area `code/` is stripped with it -- it is
     revision content, but never part of the submission (the legacy recorded
-    `submit_code` policy has no effect; see `submit_code_of`), and the author's own
+    filename-prefix policy), and the author's own
     `README*.md` / `README*.txt` files are stripped unconditionally (they are
     the author's documentation, never manuscript content). The manifest records
     exactly what shipped, including what was dropped and why.
@@ -9271,7 +9271,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     if (stage / JOURNAL_SUBMISSION_DIR).exists():
         rmtree_force(stage / JOURNAL_SUBMISSION_DIR)
         dropped_by_declaration.append(f"{JOURNAL_SUBMISSION_DIR}/ (previous publication tree)")
-    include_code = submit_code_of(ctx)
+    include_code = False
     non_submitted = tuple(EVIDENCE_DIRNAMES) + (() if include_code else (CODE_DIR,))
     for name in non_submitted:
         if (stage / name).exists():
@@ -9486,8 +9486,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
         print(f"[journal] {len(dangling)} reference(s) in the to-be-submitted files point into "
               f"an area this submission does NOT carry and could NOT be removed mechanically "
               f"(PKG-2) -- the journal cannot resolve them; the author must point at shipped "
-              f"content (or submit the area, when it is one that can ship -- see "
-              f"`set-submit-code`):")
+              f"content (the analysis code and the evidence areas never ship):")
         for r in dangling[:6]:
             print(f"  - {r['file']} line {r['line']}: `{r['reference']}`")
         if len(dangling) > 6:
@@ -9639,7 +9638,7 @@ def drive_journal_finalize(ctx: Ctx, *, cmd, timeout: int, jobs: int, retries: i
     ctx.save_state()
     print(f"[run] journal submission assembled: {dst} "
           f"({len((hash_manifest(dst) or {}).get('files') or {})} file(s); raw-data/ excluded"
-          + ("" if submit_code_of(ctx) else "; code/ excluded")
+          + "; code/ excluded"
           + (f"; response letter included ({', '.join(sorted(p.name for p in dst.iterdir() if p.name.startswith('RESPONSE') or p.name == 'response_map.json'))})" if response_dir else "; no response letter (transfer mode)")
           + ")")
     return True, False

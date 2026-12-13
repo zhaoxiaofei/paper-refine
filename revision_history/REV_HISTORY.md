@@ -13,7 +13,7 @@ it are local artefacts, not committed).
 
 | path | what it is |
 |---|---|
-| `paper_refine_pipeline.py` | the orchestrator: a thin loader that executes the ordered `paper_pipeline_parts/` bundle (stdlib only; it refuses to run without the parts). CLI: `setup`, `run`, `run-decide`, `decide`, `status`, `trend`, `agents`, `conflicts`, `selfcheck`, `adopt-sweep`, `set-venue`, `set-journal`, `set-article-type`, `set-revision-mode`, `set-tiebreak-defect-floor`, `set-dedup-mode`, `set-cold-start-review`, `set-submit-code`, `set-champion-select`, `set-author-to-complete`, `set-placeholder-file`, `sync-code`, `add-venue`, `build-venue-templates`, `retry`, `prune`, `redline`, `track`, `conform`. |
+| `paper_refine_pipeline.py` | the orchestrator: a thin loader that executes the ordered `paper_pipeline_parts/` bundle (stdlib only; it refuses to run without the parts). CLI: `setup`, `run`, `run-decide`, `decide`, `status`, `trend`, `agents`, `conflicts`, `selfcheck`, `adopt-sweep`, `set-venue`, `set-journal`, `set-article-type`, `set-revision-mode`, `set-tiebreak-defect-floor`, `set-dedup-mode`, `set-cold-start-review`, `set-champion-select`, `set-author-to-complete`, `set-placeholder-file`, `sync-code`, `add-venue`, `build-venue-templates`, `retry`, `prune`, `redline`, `track`, `conform`. |
 | `paper_docx_format.py` | the optional companion: code-side OOXML style/formatting scan/fix (`scan`/`fix`/`check-pdf`) and the Zotero live-field parity check (`zotero-check FILE.docx`, FMT-Z1..Z5 / M36). |
 | `paper_redlines_adapter.py` | optional tracked-changes `.docx` bridge. |
 | `docxcompare.sh` + `mcp-docx-compare/` | Word's own comparison engine (`Word.Application.CompareDocuments` through PowerShell COM) -- the FIRST choice whenever two `.docx` files must be tracked (the `docx-compare` MCP tool wraps the script). |
@@ -1187,6 +1187,29 @@ touching this area:
     `correspondence_glue_rows` folds the break to a space for its checks while
     remembering which spaces the breaks contributed — a real glue still reports,
     and the OLD package's truly glued line still does too.
+
+## 2026-12-13 — remove the retired placeholder markers and the deprecated CLI options
+
+* **The `<area>.placeholder.md` handling is gone entirely.** The markers were
+  already stopped; the code kept recognising them (a bookkeeping-name branch, a
+  setup copy filter, an a1 exclusion and a manuscript-classification exemption).
+  All of it is removed: such a file is now ordinary package content with no
+  special meaning anywhere, and the generated `README-DIRECTORY-STRUCURE.md` is
+  the one description of the source areas.
+* **`setup --submit-code` / `set-submit-code` are removed.** It was a LEGACY
+  recorded preference with no effect (the filename-prefix policy always strips
+  `code/`). The config key is ignored when an old root still carries it;
+  `SUBMIT_CODE_MODES`, `submit_code_value`/`submit_code_of`, the setup flag, the
+  subcommand and its `FOREIGN_GUARD_COMMANDS` entry are deleted, and the journal
+  assembly, PKG-2 advice and response pre-flight use the standing rule
+  (`code/` never ships) directly.
+* **`decide --require-clean-captions` is removed.** It was kept for CLI
+  compatibility and only printed the advisory caption note; caption length is
+  reported by the normal length status.
+* Obsolete tests are removed or rewritten: the marker assertions, the
+  `set-submit-code` switch suite (SC3), the `submit_code_value` typo test and the
+  legacy-preference response case; `K1`/`SC4` now assert the standing code rule,
+  and the stale-driver guard probes `set-journal` instead.
 
 ## 2026-12-13 — auto-infer the venue, carry it in the corpus, rename final-clean to corpus
 

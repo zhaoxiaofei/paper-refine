@@ -156,17 +156,10 @@ def test_name_shape_rows():
           not any(r == "neoheterocliticAggregate.py" for _f, r, _t in refs), str(refs)[:400])
     check("K1 a URL tail is not a row",
           not any("https" in str(r) for _f, r, _t in refs), str(refs)[:400])
-    check("K1 the row's advice names the code switch",
-          any("set-submit-code" in r["detail"] for r in rows
+    check("K1 the row's advice names the standing code rule",
+          any("analysis code never ships" in r["detail"] for r in rows
               if r["reference"] == "jf_supplement_analysis.py"),
           str([r["detail"] for r in rows])[:300])
-    # the same scan with the code submitted: that pointer resolves now
-    rows_shipped = pp.non_submitted_reference_rows(
-        tmp, [a for a in AREAS if a != "code"])
-    check("K1 with `submit_code` on, the code pointer is no finding; the input's still is",
-          not any(r["reference"] == "jf_supplement_analysis.py" for r in rows_shipped)
-          and any(r["reference"] == "hpep-v07.zip" for r in rows_shipped),
-          str([r["reference"] for r in rows_shipped])[:300])
     # The AREA itself, with no file behind the separator: the report's own
     # wording ("the supplementary material refers to the `code` directory").
     write(tmp / "prose.md",
@@ -180,7 +173,7 @@ def test_name_shape_rows():
     check("K1 a bare `code/` with nothing behind the slash is a row",
           ("slash.md", "code/") in area_refs, str(sorted(area_refs))[:400])
     check("K1 the area's advice is the code-area advice",
-          all("set-submit-code" in r["detail"] for r in rows_area
+          all("analysis code never ships" in r["detail"] for r in rows_area
               if r["reference"] in ("code directory", "code/")),
           str([r["detail"] for r in rows_area])[:300])
     # A sentence that LOCATES the material elsewhere resolves for the reader,

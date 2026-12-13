@@ -159,12 +159,12 @@ def test_stale_driver_guard() -> None:
     }), encoding="utf-8")
     proc = subprocess.run(
         [sys.executable, str(WS / "paper_refine_pipeline.py"),
-         "set-submit-code", "on", "--root", str(root)],
+         "set-journal", "Journal X", "--root", str(root)],
         capture_output=True, text=True,
     )
     cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
-    check("C06 set-submit-code refuses before mutating the root",
-          proc.returncode == 2 and "submit_code" not in cfg,
+    check("C06 a mutating command refuses before touching the root",
+          proc.returncode == 2 and "journal" not in cfg,
           f"rc={proc.returncode} cfg={cfg} output={(proc.stdout + proc.stderr)[-300:]}")
 
 
@@ -512,12 +512,17 @@ def test_publication_identity() -> None:
     }
     result = pp.publish_final_clean(ctx, final, True, "")
     published = Path(str(result.get("path") or ""))
-    names = sorted(p.name for p in published.rglob("*") if p.is_file()) \
+    # The published directory also carries the pipeline's BOOKKEEPING files
+    # (the directory README, the inherited config, the author guideline): they
+    # are outside the corpus identity, so the pinned-name comparison excludes
+    # them.
+    names = sorted(p.name for p in published.rglob("*")
+                   if p.is_file() and not pp.is_bookkeeping_name(p.name)) \
         if published.is_dir() else []
     check("C22 publication serves the pinned names and digest",
           result.get("digest") == pin_digest
           and result.get("pin_digest") == pin_digest
-          and names == ["README-DIRECTORY-STRUCURE.md", "cnb-11-main-b.docx"],
+          and names == ["cnb-11-main-b.docx"],
           f"digest={result.get('digest')} pin={result.get('pin_digest')} "
           f"names={names}")
     refused = pp.publish_final_clean(

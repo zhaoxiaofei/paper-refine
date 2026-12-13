@@ -273,14 +273,10 @@ JOURNAL_SUBMISSION_DIR = "journal_submission"
 
 # The analysis-code area (`code/`) is revision CONTENT, like the documents: a
 # stage may revise it (rule C), the judges evaluate it, and a corpus, a pin and
-# a winner carry it. It is NOT part of the SUBMISSION by default -- the
-# submission copy strips it exactly like the evidence areas, and no
-# to-be-submitted file may refer into it. `submit_code` is a LEGACY recorded
-# preference with no effect: the filename-prefix policy means only a file whose
-# NAME starts with `submi` is submitted, so `code/` never ships even with
-# `setup --submit-code on`.
-SUBMIT_CODE_MODES = ("on", "off")
-DEFAULT_SUBMIT_CODE = "off"
+# a winner carry it. It is NOT part of the SUBMISSION: the submission copy
+# strips it exactly like the evidence areas, and no to-be-submitted file may
+# refer into it (the filename-prefix policy means only a file whose NAME starts
+# with `submi` ships).
 
 
 def normalize_revision_mode(value=None) -> str:
@@ -353,45 +349,6 @@ def journal_needs_response(ctx=None) -> bool:
     return bool(journal_mode_info(ctx).get("response"))
 
 
-def submit_code_value(raw, strict: bool = True) -> bool:
-    """Parse one recorded `submit_code` value (`on`/`off` or a JSON boolean).
-
-    ONE parser for every reader (setup, the ctx-free response pre-flight and
-    `submit_code_of`): `bool("off")` is True, so the recorded string spelling
-    must never be coerced with `bool()` (F02).
-    """
-    if isinstance(raw, bool):
-        # A hand-edited config that carries the JSON boolean, not the string.
-        return raw
-    text = str(raw or "").strip().lower()
-    if not text:
-        # A root without the key behaves as `off`.
-        return False
-    if text in ("on", "true", "yes", "1"):
-        return True
-    if text in ("off", "false", "no", "0"):
-        return False
-    # A typo must not silently strip (or ship) the code area.
-    if strict:
-        die(f"submit_code records {raw!r}, which is not one of on/off; fix "
-            f"pipeline_config.json or run `set-submit-code on|off`", code=2)
-    return False
-
-
-def submit_code_of(ctx=None) -> bool:
-    """Whether the analysis-code area is part of the submission (always False).
-
-    The filename-prefix submission policy is the ONE rule: only a file whose
-    NAME starts with `submi` is submitted. `code/` is not submission content,
-    so `submit_code` is a LEGACY recorded preference with no effect -- even
-    `submit_code: on` cannot make `code/analysis.py` (no prefix) ship. The value
-    is still validated, so a typo raises instead of silently stripping.
-    """
-    raw = ((getattr(ctx, "cfg", None) if ctx is not None else None) or {}).get("submit_code")
-    submit_code_value(raw)          # validate; the result no longer selects a mode
-    return False
-
-
 def submission_not_carried_areas(ctx) -> list:
     """The area names a submission built from this root does NOT carry (PKG-2).
 
@@ -399,14 +356,11 @@ def submission_not_carried_areas(ctx) -> list:
     assembly (which derives it from the copy it just stripped), the published
     package's own scan and the code-side evidence pack, so the three can never
     disagree about whether a `code/` pointer dangles: the evidence areas never
-    ship, and the analysis code never ships either (`submit_code` is a LEGACY
-    recorded preference with no effect; the filename-prefix policy is the one
-    rule).
+    ship, and the analysis code never ships either (the filename-prefix policy
+    is the one rule).
     """
-    areas = [str(n) for n in EVIDENCE_DIRNAMES]
-    if not submit_code_of(ctx):
-        areas.append(CODE_DIR)
-    return areas
+    # The evidence areas and the analysis code never ship.
+    return [str(n) for n in EVIDENCE_DIRNAMES] + [CODE_DIR]
 
 
 def journal_has_feedback(ctx=None) -> bool:

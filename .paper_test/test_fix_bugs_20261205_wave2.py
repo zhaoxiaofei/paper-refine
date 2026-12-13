@@ -60,11 +60,6 @@ def c031():
     check("C031 Rule 9 says the analysis code is never part of the assembled submission",
           "never part of the assembled submission" in policy
           and "submitted only when the operator asks" not in policy)
-    root = scratch("c031")
-    (root / "state.json").write_text("{}")
-    ctx = SimpleNamespace(cfg={"submit_code": "on"})
-    check("C031 submit_code_of still implements the filename-prefix policy",
-          pp.submit_code_of(ctx) is False)
 
 
 # ---------------------------------------------------------------------------

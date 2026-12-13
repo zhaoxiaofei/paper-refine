@@ -344,15 +344,14 @@ def test_r01_scoped_manual_pause() -> None:
 
 
 # ---------------------------------------------------------------------------
-# R02: the response pre-flight must reject a `code/` citation even when a
-# legacy root records `submit_code: on`; `submit_code_of()` always strips it.
+# R02: the response pre-flight must reject a `code/` citation.
 # ---------------------------------------------------------------------------
 def test_r02_code_citation_never_passes_preflight() -> None:
     print("\n== R02: the response pre-flight never accepts a code/ citation ==")
     d = scratch("wave2_r02_")
     try:
         root = d / "root"
-        write(root / "pipeline_config.json", json.dumps({"submit_code": "on", "rounds": 1}))
+        write(root / "pipeline_config.json", json.dumps({"rounds": 1}))
         sb = root / "runs" / "r1_response"
         write(sb / "target" / "code" / "analysis.py", "print('analysis')\n")
         write(sb / "response" / "RESPONSE_TO_REVIEWERS.md",
@@ -363,23 +362,15 @@ def test_r02_code_citation_never_passes_preflight() -> None:
             "changes": [{"file": "code/analysis.py", "operation": "edit",
                          "location": "line 1", "before": "a", "after": "b"}],
         }]}))
-        for label, kwargs in (("recorded on", {}), ("forced on", {"submit_code": True}),
-                              ("forced off", {"submit_code": False})):
-            errs = pp.response_local_problems(sb, **kwargs)
-            check(f"R02 the legacy preference ({label}) cannot make code/ citeable",
-                  any("points into code/" in e for e in errs), str(errs)[:300])
-        write(root / "pipeline_config.json", json.dumps({"submit_code": "on", "rounds": 1}))
+        errs = pp.response_local_problems(sb)
+        check("R02 a code/ change citation is never accepted",
+              any("points into code/" in e for e in errs), str(errs)[:300])
         data = json.loads((sb / "response" / "response_map.json").read_text(encoding="utf-8"))
         data["rows"][0]["changes"] = []
         data["rows"][0]["new_data"] = ["code/analysis.py"]
         write(sb / "response" / "response_map.json", json.dumps(data))
         errs = pp.response_local_problems(sb)
-        check("R02 a new_data code/ citation fails even with the recorded value on",
-              any("new-data file" in e and "points into code/" in e for e in errs),
-              str(errs)[:300])
-        write(root / "pipeline_config.json", json.dumps({"submit_code": "off", "rounds": 1}))
-        errs = pp.response_local_problems(sb)
-        check("R02 the same citation still fails with the recorded value off",
+        check("R02 a new_data code/ citation fails too",
               any("new-data file" in e and "points into code/" in e for e in errs),
               str(errs)[:300])
     finally:
