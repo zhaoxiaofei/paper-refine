@@ -3132,7 +3132,7 @@ def is_review_audit_kind(kind) -> bool:
     return str(kind) in REVIEW_AUDIT_KINDS
 
 
-# The post-revise chain has ONE shape: three separate runs (revision_audit,
+# The post-revise chain has ONE shape: three separate runs (revision_review,
 # revision_repair, repair_verify). The old in-place `nested` escape was removed:
 # it shared the revise attempt's sandbox and budget, so its audit/repair were
 # not independent runs and the repaired bytes could not form a second `a{k}r`
@@ -3156,7 +3156,7 @@ def revision_chain_enabled(ctx) -> bool:
 def revision_chain_of(ctx) -> str:
     """Where the post-revise chain runs: always the linear chain.
 
-    `linear` is the ONLY supported shape: `revision_audit`, `revision_repair`
+    `linear` is the ONLY supported shape: `revision_review`, `revision_repair`
     and `repair_verify` are RUNS of their own, each with a sandbox and its own
     retry, and the repaired package is a second candidate (`a{k}r`). The old
     `nested` mode (the chain ran inside the revise attempt and replaced
