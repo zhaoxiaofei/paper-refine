@@ -850,6 +850,7 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
             pass
         files.append(entry)
     doc = {
+        "schema": 1,
         "generated": utcnow(),
         "tool_version": VERSION,
         "package": {"dir": final_clean_dirname(ctx.root),
@@ -875,6 +876,11 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
         # The hop this root started from (pristine protects THESE bytes).
         "origin": (getattr(ctx, "state", None) or {}).get("origin"),
     }
+    doc["problems"] = manifest_record_problems(doc)
+    if doc["problems"]:
+        print(f"[decide] WARNING: {FINAL_CLEAN_MANIFEST_NAME} failed "
+              f"{len(doc['problems'])} invariant(s): " + "; ".join(doc["problems"][:4]),
+              file=sys.stderr)
     write_json_atomic(ctx.root / FINAL_CLEAN_MANIFEST_NAME, doc)
     return doc
 
@@ -1154,4 +1160,116 @@ def unprobed_closure_problems(sb: Path) -> list:
                                     f"evidence")
                     j += 1
                 i = j
+    return problems
+
+
+# ---------------------------------------------------------------- record schema
+_INTEGRITY_VALUES = ("verified", "provisional", "blocked")
+
+
+def decision_record_problems(doc) -> list:
+    """Internal invariants of a `decision.json` (schema-lite, no dependency).
+
+    The 2026-12-12 deliveries carried records whose blocks contradicted each
+    other (a ready verdict beside blockers, a `certified` flag beside a blocked
+    integrity, a digest that disagreed with its pin). These checks are cheap and
+    run at write time, so a contradiction is reported by the run that produced
+    it instead of by a reader a week later.
+    """
+    if not isinstance(doc, dict):
+        return ["the decision record is not a JSON object"]
+    problems = []
+    for key in ("version", "generated", "pipeline_root", "certification",
+                "readiness", "rounds"):
+        if key not in doc:
+            problems.append(f"missing top-level key {key!r}")
+    cert = doc.get("certification")
+    ready = doc.get("readiness")
+    cert = cert if isinstance(cert, dict) else {}
+    ready = ready if isinstance(ready, dict) else {}
+    if cert:
+        integ = str(cert.get("integrity") or "")
+        if integ and integ not in _INTEGRITY_VALUES:
+            problems.append(f"certification.integrity {integ!r} is not one of "
+                            + "/".join(_INTEGRITY_VALUES))
+        if isinstance(cert.get("certified"), bool) and integ:
+            if cert["certified"] != (integ == "verified"):
+                problems.append("certification.certified disagrees with "
+                                f"integrity={integ!r}")
+        if cert.get("exit_code") not in (None, 0, 4, 5):
+            problems.append(f"certification.exit_code {cert.get('exit_code')!r} is not "
+                            "0/4/5")
+        if cert.get("certified") and cert.get("exit_code") == 5:
+            problems.append("a verified decision carries exit_code 5 (blocked)")
+        if not isinstance(cert.get("blockers", []), list):
+            problems.append("certification.blockers is not a list")
+    if ready:
+        findings = ready.get("findings")
+        if not isinstance(findings, list):
+            problems.append("readiness.findings is not a list")
+            findings = []
+        bad_rows = [i for i, f in enumerate(findings)
+                    if not isinstance(f, dict) or not str(f.get("rule") or "").strip()]
+        if bad_rows:
+            problems.append(f"{len(bad_rows)} readiness finding(s) carry no rule "
+                            f"(first at index {bad_rows[0]})")
+        blocking = sum(1 for f in findings
+                       if isinstance(f, dict) and not f.get("advisory"))
+        advisory = sum(1 for f in findings
+                       if isinstance(f, dict) and f.get("advisory"))
+        if isinstance(ready.get("blocking_findings"), int) \
+                and ready["blocking_findings"] != blocking:
+            problems.append("readiness.blocking_findings "
+                            f"({ready['blocking_findings']}) != the non-advisory rows "
+                            f"({blocking})")
+        if isinstance(ready.get("advisory_findings"), int) \
+                and ready["advisory_findings"] != advisory:
+            problems.append("readiness.advisory_findings "
+                            f"({ready['advisory_findings']}) != the advisory rows "
+                            f"({advisory})")
+        if isinstance(ready.get("submission_ready"), bool):
+            if ready["submission_ready"] != (blocking == 0):
+                problems.append("readiness.submission_ready disagrees with the blocking "
+                                f"rows ({blocking})")
+    if isinstance(cert.get("submission_ready"), bool) \
+            and isinstance(ready.get("submission_ready"), bool) \
+            and cert["submission_ready"] != ready["submission_ready"]:
+        problems.append("certification.submission_ready disagrees with "
+                        "readiness.submission_ready")
+    final = doc.get("final")
+    if isinstance(final, dict):
+        _d, _p = final.get("digest"), final.get("pin_digest")
+        if _d and _p and str(_d) != str(_p):
+            problems.append("final.digest does not equal final.pin_digest (rule 5)")
+    return problems
+
+
+def manifest_record_problems(doc) -> list:
+    """Internal invariants of `corpus.manifest.json`."""
+    if not isinstance(doc, dict):
+        return ["the manifest is not a JSON object"]
+    problems = []
+    if doc.get("schema") != 1:
+        problems.append(f"manifest.schema is {doc.get('schema')!r}, expected 1")
+    pkg = doc.get("package") or {}
+    if isinstance(pkg, dict) and pkg.get("digest") and pkg.get("pin_digest") \
+            and str(pkg["digest"]) != str(pkg["pin_digest"]):
+        problems.append("package.digest does not equal package.pin_digest")
+    dec = doc.get("decision") or {}
+    integ = str((dec or {}).get("integrity") or "")
+    if integ and integ not in _INTEGRITY_VALUES:
+        problems.append(f"decision.integrity {integ!r} is not one of "
+                        + "/".join(_INTEGRITY_VALUES))
+    for i, row in enumerate(doc.get("sections") or []):
+        if not isinstance(row, dict):
+            problems.append(f"sections[{i}] is not an object")
+            continue
+        if row.get("status") not in ("ok", "over_base", "over_relaxed",
+                                     "no_venue_limit"):
+            problems.append(f"sections[{i}].status {row.get('status')!r} is not a "
+                            "known band")
+    for i, row in enumerate(doc.get("submitted_set") or []):
+        if isinstance(row, dict) and row.get("bytes") is not None \
+                and not row.get("sha256"):
+            problems.append(f"submitted_set[{i}] has bytes but no sha256")
     return problems

@@ -286,6 +286,56 @@ def test_unprobed_closure():
               all("SRA2" not in p and "SRA3" not in p for p in problems), problems)
 
 
+def test_record_invariants():
+    print("\n== REV-19: decision/manifest records validate themselves ==")
+    good = {
+        "version": 1, "generated": "now", "pipeline_root": "/r", "rounds": [{}],
+        "certification": {"integrity": "verified", "certified": True,
+                          "submission_ready": True, "blockers": [], "exit_code": 0},
+        "readiness": {"submission_ready": True, "blocking_findings": 0,
+                      "advisory_findings": 0, "findings": []},
+        "final": {"digest": "a", "pin_digest": "a"},
+    }
+    check("R19 a consistent decision passes", nb.decision_record_problems(good) == [],
+          nb.decision_record_problems(good))
+    bad = json.loads(json.dumps(good))
+    bad["certification"]["integrity"] = "blocked"
+    check("R19 certified vs blocked is caught",
+          any("disagrees" in p for p in nb.decision_record_problems(bad)),
+          nb.decision_record_problems(bad))
+    bad = json.loads(json.dumps(good))
+    bad["readiness"]["findings"] = [{"rule": "PKG-1", "detail": "x"}]
+    check("R19 a blocking row beside submission_ready is caught",
+          any("submission_ready" in p for p in nb.decision_record_problems(bad)),
+          nb.decision_record_problems(bad))
+    bad = json.loads(json.dumps(good))
+    bad["readiness"]["blocking_findings"] = 3
+    check("R19 a miscounted blocking total is caught",
+          any("blocking_findings" in p for p in nb.decision_record_problems(bad)),
+          nb.decision_record_problems(bad))
+    bad = json.loads(json.dumps(good))
+    bad["final"]["pin_digest"] = "b"
+    check("R19 a digest/pin mismatch is caught",
+          any("pin_digest" in p for p in nb.decision_record_problems(bad)),
+          nb.decision_record_problems(bad))
+    check("R19 a missing key is caught",
+          any("readiness" in p for p in nb.decision_record_problems({"version": 1})))
+    man = {"schema": 1, "package": {"digest": "a", "pin_digest": "a"},
+           "decision": {"integrity": "verified"},
+           "sections": [{"status": "over_base"}],
+           "submitted_set": [{"path": "submit-x.docx", "bytes": 1, "sha256": "s"}]}
+    check("R19 a consistent manifest passes", nb.manifest_record_problems(man) == [],
+          nb.manifest_record_problems(man))
+    badm = json.loads(json.dumps(man))
+    badm["sections"][0]["status"] = "weird"
+    check("R19 an unknown section band is caught",
+          any("status" in p for p in nb.manifest_record_problems(badm)))
+    badm = json.loads(json.dumps(man))
+    badm["submitted_set"][0].pop("sha256")
+    check("R19 bytes without a digest are caught",
+          any("sha256" in p for p in nb.manifest_record_problems(badm)))
+
+
 def main() -> int:
     test_labels()
     test_length_band()
@@ -297,6 +347,7 @@ def main() -> int:
     test_revision_plan_audit()
     test_blind_text()
     test_unprobed_closure()
+    test_record_invariants()
     print(f"\n{len(FAILS)} failure(s)" + (": " + ", ".join(FAILS) if FAILS else ""))
     return 1 if FAILS else 0
 

@@ -1279,6 +1279,16 @@ contract change and ships with its suite
   report any table row that closes as OK/resolves while its verification cell
   says not checked/unchecked/not verified. An empty cell is not a claim and is
   left alone; a probed row passes.
+* **The decision and manifest records validate themselves.** `decide` checks
+  the record it just wrote (`decision_record_problems`) and the published
+  manifest (`manifest_record_problems`) against internal invariants: a
+  `certified` flag that disagrees with `integrity`, a `submission_ready` that
+  disagrees with its blocking rows, a miscounted blocking/advisory total, a
+  digest that differs from its pin, an unknown section band, or bytes without a
+  digest. A contradiction is printed by the run that produced it (stderr,
+  prefixed `[decide] WARNING`) instead of surfacing a week later, and
+  `test_final_clean_version` asserts the real records are clean and that the
+  certification/readiness blocks are idempotent across two decides.
 * **Corpus text addressed to the judge is reported (`BLIND-1`).** The README
   that told the judge to count only submitted files, and asked that conflicts of
   interest not be declared, sits inside the corpus the panel reads (rule 8) and

@@ -9696,6 +9696,14 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                   "named_gaps": named_gaps(ctx),
                   "final_round_complete": final["round"] == R},
     }
+    # SCHEMA-LITE SELF-CHECK (2026-12-13): a record whose own blocks contradict
+    # each other is reported by the run that wrote it, not by a reader later.
+    _dp = decision_record_problems(decision)
+    if _dp:
+        print(f"[decide] WARNING: decision.json failed {len(_dp)} internal "
+              f"invariant(s):", file=sys.stderr)
+        for _p in _dp[:8]:
+            print(f"[decide]   - {_p}", file=sys.stderr)
     write_json_atomic(ctx.reports_dir / "decision.json", decision)
     csv_path = write_raw_scores(ctx, rounds_data)
     report = build_decision_report(ctx, rounds_data, integrity, problems, final,

@@ -149,6 +149,17 @@ def main() -> int:
           (info.get("zip") or {}).get("path") == str(zpath)
           and (info.get("zip") or {}).get("files") == len(names)
           and str(zpath) in fcv_text, json.dumps(info.get("zip"))[:200])
+    # The record validates itself (REV-19): a contradiction is reported by the
+    # run that wrote it.
+    _dec = json.loads((root / "reports" / "decision.json").read_text())
+    check("FCV decision.json passes its own invariants",
+          nb.decision_record_problems(_dec) == [], nb.decision_record_problems(_dec))
+    _man = json.loads((root / ((nb.FINAL_CLEAN_DIRNAME) + ".manifest.json")).read_text())
+    check("FCV the manifest passes its own invariants",
+          _man.get("problems") == [] and nb.manifest_record_problems(_man) == [],
+          _man.get("problems"))
+    _cert_before = _dec.get("certification")
+    _ready_before = _dec.get("readiness")
     # idempotence: a second decide leaves the tree byte-identical (no churn)
     before = sorted(nb.sha256_file(p) for p in final.rglob("*") if p.is_file())
     zip_before = nb.sha256_file(zpath)
@@ -158,6 +169,11 @@ def main() -> int:
           before == after and "unchanged" in (proc.stdout + proc.stderr), out[-120:])
     check("FCV the repeat decide leaves the zip byte-identical (no churn)",
           nb.sha256_file(zpath) == zip_before and zpath.is_file())
+    _dec2 = json.loads((root / "reports" / "decision.json").read_text())
+    check("FCV the decision record is idempotent across two decides",
+          _dec2.get("certification") == _cert_before
+          and _dec2.get("readiness") == _ready_before,
+          "certification/readiness changed on the repeat decide")
     superseded = list((root / "_superseded").glob(f"{nb.FINAL_CLEAN_DIRNAME}_{root.name}.*")) \
         if (root / "_superseded").is_dir() else []
     check("FCV no superseded copy was archived on the repeat run", not superseded,
