@@ -32,7 +32,8 @@ def check(name, cond, detail=""):
 
 def _env(venue: str = None, infer: str = None) -> dict:
     env = {k: v for k, v in os.environ.items()
-           if k not in ("PAPER_DEFAULT_VENUE", "PAPER_INFER_AGENT_CMD")}
+           if k not in ("PAPER_VENUE", "PAPER_DEFAULT_VENUE", "PAPER_JOURNAL",
+                        "PAPER_ARTICLE_TYPE", "PAPER_INFER_AGENT_CMD")}
     if venue:
         env["PAPER_DEFAULT_VENUE"] = venue
     env["PAPER_INFER_AGENT_CMD"] = infer or '["/bin/false"]'
@@ -75,7 +76,7 @@ def run_case(name, src, env, extra=(), expect=None):
 def main() -> int:
     td = Path(tempfile.mkdtemp(prefix="paper-autoinfer-"))
     try:
-        # 1. the source corpus carries the config -> it wins
+        # 1. no flag, no env -> the source corpus config wins
         src = _source(td / "a", {"venue": "generic", "journal": "Frontiers in Immunology",
                                  "article_type": "article"})
         proc, cfg, out = run_case("carried", src, _env())
@@ -86,26 +87,37 @@ def main() -> int:
         check("carried config: source recorded",
               cfg.get("venue_source") == "corpus-config", cfg.get("venue_source"))
 
-        # 2. nothing carried, no agent, no explicit env default -> generic
-        src = _source(td / "b")
-        proc, cfg, out = run_case("fallback", src, _env())
-        check("no default: setup still succeeds", proc.returncode == 0, out[-300:])
-        check("no default: generic, never Nature Biotechnology",
-              cfg.get("venue") == "generic", cfg.get("venue"))
-        check("no default: no journal is invented", not cfg.get("journal"), cfg.get("journal"))
-        check("no default: the fallback is named",
-              cfg.get("venue_source") == "generic-fallback", cfg.get("venue_source"))
-        check("no default: the warning is printed", "generic" in out and "WARNING" in out,
-              out[-200:])
+        # 2. the environment OUTRANKS the config
+        src = _source(td / "b", {"venue": "generic", "journal": "From Config",
+                                 "article_type": "article"})
+        env = _env(venue="nature-biotechnology")
+        env["PAPER_JOURNAL"] = "From Env"
+        proc, cfg, out = run_case("envwins", src, env)
+        check("env > config: venue", cfg.get("venue") == "nature-biotechnology",
+              cfg.get("venue"))
+        check("env > config: journal", cfg.get("journal") == "From Env", cfg.get("journal"))
+        check("env > config: venue source", cfg.get("venue_source") == "env",
+              cfg.get("venue_source"))
 
-        # 3. an explicit operator default (environment) is honoured as such
-        src = _source(td / "c")
-        proc, cfg, out = run_case("env", src, _env(venue="generic"))
-        check("env default: venue", cfg.get("venue") == "generic", cfg.get("venue"))
-        check("env default: source recorded",
-              cfg.get("venue_source") == "operator-env", cfg.get("venue_source"))
+        # 3. the flag OUTRANKS the environment
+        src = _source(td / "c", None)
+        proc, cfg, out = run_case("cliwins", src, _env(venue="generic"),
+                                  extra=("--venue", "nature-biotechnology"))
+        check("cli > env: venue", cfg.get("venue") == "nature-biotechnology",
+              cfg.get("venue"))
+        check("cli > env: source", cfg.get("venue_source") == "operator",
+              cfg.get("venue_source"))
 
-        # 4. --venue auto-infer ignores the carried config and asks the agent
+        # 4. `auto-infer` at a level pushes the decision to the NEXT level
+        src = _source(td / "d", {"venue": "generic", "journal": "From Config",
+                                 "article_type": "article"})
+        proc, cfg, out = run_case("cliauto", src, _env(venue="auto-infer"),
+                                  extra=("--venue", "auto-infer"))
+        check("auto-infer skips cli and env, uses the config",
+              cfg.get("journal") == "From Config" and cfg.get("venue_source") == "corpus-config",
+              (cfg.get("venue_source"), cfg.get("journal")))
+
+        # 5. nothing at any level -> the LLM decides
         stub = td / "stub.py"
         stub.write_text(
             "import json, pathlib\n"
@@ -113,11 +125,9 @@ def main() -> int:
             "'venue': 'generic', 'journal': 'Frontiers in Immunology', "
             "'article_type': 'article', 'confidence': 'high', "
             "'reason': 'immunology manuscript'}))\n")
-        src = _source(td / "d", {"venue": "generic", "journal": "WRONG JOURNAL",
-                                 "article_type": "article"})
+        src = _source(td / "e")
         proc, cfg, out = run_case(
-            "inferred", src, _env(infer=json.dumps([sys.executable, str(stub)])),
-            extra=("--venue", "auto-infer"))
+            "inferred", src, _env(infer=json.dumps([sys.executable, str(stub)])))
         check("inferred: setup succeeds", proc.returncode == 0, out[-300:])
         check("inferred: the agent's journal wins",
               cfg.get("journal") == "Frontiers in Immunology", cfg.get("journal"))
@@ -126,8 +136,18 @@ def main() -> int:
         check("inferred: the journal source is recorded",
               cfg.get("journal_source") == "auto-infer", cfg.get("journal_source"))
 
-        # 5. --strict-venue refuses instead of falling back
-        src = _source(td / "e")
+        # 6. inference falls back to `generic`, never Nature Biotechnology
+        src = _source(td / "f")
+        proc, cfg, out = run_case("fallback", src, _env())
+        check("no decision anywhere: generic, never Nature Biotechnology",
+              cfg.get("venue") == "generic", cfg.get("venue"))
+        check("no decision anywhere: no journal invented", not cfg.get("journal"),
+              cfg.get("journal"))
+        check("no decision anywhere: the fallback is named",
+              cfg.get("venue_source") == "generic-fallback", cfg.get("venue_source"))
+
+        # 7. --strict-venue refuses instead of falling back
+        src = _source(td / "g")
         proc, cfg, out = run_case("strict", src, _env(), extra=("--strict-venue",))
         check("strict: setup refuses", proc.returncode != 0, proc.returncode)
         check("strict: no root was configured", not cfg, cfg)

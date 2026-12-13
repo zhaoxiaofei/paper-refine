@@ -795,6 +795,8 @@ def create_source_area_placeholders(ctx) -> dict:
 
 
 AUTO_INFER = "auto-infer"
+# Any of these at a level means "not decided here; ask the next level".
+AUTO_TRIGGERS = ("auto-infer", "auto", "infer")
 
 
 def embedded_pipeline_config(source) -> dict:
@@ -875,24 +877,45 @@ def _inference_agent_cmd(args) -> list:
         return []
 
 
-def infer_venue_selection(source, cmd, timeout: int = 600) -> dict:
-    """Let an LLM pick the venUE/journal/article type; {} when it cannot.
+def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None) -> dict:
+    """Let an LLM pick the venue/journal/article type; {} when it cannot.
 
     The choice is validated against the installed profiles before it is used:
     an invented id, an article type the profile does not carry, or an
-    unparseable answer is a FAILED inference, never a silent default.
+    unparseable answer is a FAILED inference, never a silent default. With
+    `fixed_venue` the venue is already decided by a higher-precedence level and
+    only the journal and article type are asked for.
     """
     if not cmd:
         return {"error": "no inference agent command configured"}
+    fixed = None
+    if fixed_venue:
+        try:
+            fixed = load_venue_profile(str(fixed_venue))
+        except VenueProfileError:
+            fixed = None
+    if fixed is not None:
+        head = (
+            "# Target journal and article type\n\n"
+            f"The venue is ALREADY decided: `{fixed.id}` ({fixed.label}). Choose the\n"
+            "journal and the article type for that venue from the manuscript excerpt.\n"
+            "Do not change the venue.\n\n"
+            "## The fixed venue\n\n"
+            f"- id: {fixed.id}  label: {fixed.label}\n"
+            f"  journals: {', '.join(fixed.known_journals()[:8]) or '(none listed)'}\n"
+            f"  article types: {', '.join(fixed.article_type_ids() or ['(none)'])}\n\n")
+    else:
+        head = (
+            "# Target venue selection\n\n"
+            "Read the manuscript excerpt and choose the single best venue profile for\n"
+            "submission. Prefer the journal the manuscript itself targets or names. Use\n"
+            "the `generic` profile ONLY when no journal can be discerned. Do not guess\n"
+            "Nature Biotechnology: it is one profile among many.\n\n"
+            "## Installed profiles\n\n" + _venue_catalogue() + "\n\n")
     prompt = (
-        "# Target venue selection\n\n"
-        "Read the manuscript excerpt and choose the single best venue profile for\n"
-        "submission. Prefer the journal the manuscript itself targets or names. Use\n"
-        "the `generic` profile ONLY when no journal can be discerned. Do not guess\n"
-        "Nature Biotechnology: it is one profile among many.\n\n"
-        "## Installed profiles\n\n" + _venue_catalogue() + "\n\n"
-        "## Manuscript excerpt\n\n" + (_manuscript_excerpt(source) or "(no readable text)") +
-        "\n\n## Answer\n\n"
+        head
+        + "## Manuscript excerpt\n\n" + (_manuscript_excerpt(source) or "(no readable text)")
+        + "\n\n## Answer\n\n"
         "Write `venue.json` with exactly this shape and nothing else:\n"
         '{"venue": "<profile id from the list>", '
         '"journal": "<journal name>", '
@@ -910,12 +933,15 @@ def infer_venue_selection(source, cmd, timeout: int = 600) -> dict:
             return {"error": ("the inference agent wrote no parseable venue.json"
                               + (f": {res.get('error')}" if res.get("error") else "")),
                     "sandbox": str(sb)}
-        vid = str(data.get("venue") or "").strip().lower()
-        try:
-            prof = load_venue_profile(vid)
-        except VenueProfileError as e:
-            return {"error": f"the inferred venue {vid!r} is not installed ({e})",
-                    "sandbox": str(sb)}
+        if fixed is not None:
+            prof = fixed
+        else:
+            vid = str(data.get("venue") or "").strip().lower()
+            try:
+                prof = load_venue_profile(vid)
+            except VenueProfileError as e:
+                return {"error": f"the inferred venue {vid!r} is not installed ({e})",
+                        "sandbox": str(sb)}
         at = str(data.get("article_type") or "").strip().lower()
         if at and at not in prof.article_type_ids():
             at = ""
@@ -926,7 +952,6 @@ def infer_venue_selection(source, cmd, timeout: int = 600) -> dict:
                 "reason": str(data.get("reason") or "").strip(),
                 "ok": True}
     finally:
-        # Keep a FAILED session's sandbox for the operator; remove a clean one.
         pass
 
 
@@ -945,12 +970,13 @@ def cmd_setup(args) -> None:
     venue_profile_file = str(getattr(args, "venue_profile", None) or "").strip()
     _raw_journal = getattr(args, "journal", None)
     journal_arg = str(_raw_journal or "").strip()
+    _journal_cli_auto = journal_arg.lower() in AUTO_TRIGGERS
     if _raw_journal is not None and not journal_arg:
         # `--journal ''` was silently read as "flag absent" and recorded the
         # profile default; refuse it like `--venue ''` (F29).
         die("--journal needs a journal name; an explicitly empty value is not 'use the "
             "profile default'", code=2)
-    if journal_arg:
+    if journal_arg and not _journal_cli_auto:
         # The same one-line/160-character rule `set-journal`/`set-venue` apply:
         # setup is the ONLY route that reached the config (and every stage
         # prompt) unvalidated, so a newline or an overlong name was accepted at
@@ -958,58 +984,71 @@ def cmd_setup(args) -> None:
         journal_arg = _validate_journal_name(journal_arg)
     _raw_article = getattr(args, "article_type", None)
     article_arg = str(_raw_article or "").strip().lower()
+    _article_cli_auto = article_arg in AUTO_TRIGGERS
     if _raw_article is not None and not article_arg:
         die("--article-type needs an article-type id; an explicitly empty value is not "
             "'use the default'", code=2)
-    # VENUE RESOLUTION (2026-12-13): a flag wins; otherwise the corpus the
-    # operator pointed at carries the venue it was built for; otherwise an LLM
-    # infers it. There is NO built-in Nature Biotechnology fallback -- the
-    # NeoHeteroclitic package was retargeted to NBT by exactly that default.
-    _embedded = embedded_pipeline_config(getattr(args, "source", None))
-    _force_infer = venue_arg.lower() == AUTO_INFER
-    _inferred = {}
-    _venue_source = "operator" if (venue_arg and not _force_infer) else ""
-    if not venue_arg or _force_infer:
-        _carried = str(_embedded.get("venue") or "").strip()
-        if _carried and not _force_infer:
-            venue_arg = _carried
-            _venue_source = "corpus-config"
-            print(f"[setup] venue:                  {venue_arg} (carried by the source corpus)")
-        else:
-            _infer_cmd = _inference_agent_cmd(args)
-            _inferred = infer_venue_selection(
-                getattr(args, "source", None), _infer_cmd,
-                int(getattr(args, "infer_timeout", 600) or 600))
-            if not _inferred.get("ok"):
-                _ids = ", ".join(sorted(available_venue_profiles()))
-                _offline = str(os.environ.get("PAPER_DEFAULT_VENUE") or "").strip()
-                if _offline:
-                    # An EXPLICIT operator default (environment), never a
-                    # built-in one: the pipeline itself assumes no journal.
-                    print(f"[setup] venue:                  {_offline} "
-                          f"(PAPER_DEFAULT_VENUE; inference unavailable: "
-                          f"{_inferred.get('error')})")
-                    venue_arg = _offline
-                    _venue_source = "operator-env"
-                elif bool(getattr(args, "strict_venue", False)):
-                    die("--strict-venue: no venue selected and none could be inferred: "
-                        + str(_inferred.get("error") or "the inference agent did not answer")
-                        + ". Pass `--venue <id>` (installed: " + _ids + ").", code=2)
-                else:
-                    print("[setup] WARNING: no venue selected and none could be inferred ("
-                          + str(_inferred.get("error") or "no agent answered")
-                          + "); falling back to the `generic` profile, which declares NO "
-                            "journal and NO venue rules. Pass --venue <id> to choose one "
-                            "(installed: " + _ids + ").")
-                    venue_arg = "generic"
-                    _venue_source = "generic-fallback"
-            else:
-                venue_arg = _inferred["venue"]
-                _venue_source = "auto-infer"
-                print(f"[setup] venue:                  {venue_arg} (inferred; "
-                      f"confidence {_inferred.get('confidence') or 'n/a'}: "
-                      f"{(str(_inferred.get('reason') or '')[:160])})")
     strict_venue = bool(getattr(args, "strict_venue", False))
+
+    # DECISION PRECEDENCE (2026-12-13), identical for venue, journal and article
+    # type: command line > environment > the source corpus' config > the LLM.
+    # `auto-infer` (or `auto`/`infer`) at ANY level means "not decided here, ask
+    # the next level"; an empty value is simply unset. There is NO built-in
+    # venue default -- the NeoHeteroclitic package was retargeted to Nature
+    # Biotechnology by exactly that default.
+    def _decide(*levels):
+        for _src, _val in levels:
+            _v = str(_val or "").strip()
+            if _v and _v.lower() not in AUTO_TRIGGERS:
+                return _v, _src
+        return "", ""
+
+    _embedded = embedded_pipeline_config(getattr(args, "source", None))
+    _venue_cli = "" if venue_arg.lower() in AUTO_TRIGGERS else venue_arg
+    venue_arg, _venue_source = _decide(
+        ("operator", _venue_cli),
+        ("env", os.environ.get("PAPER_VENUE") or os.environ.get("PAPER_DEFAULT_VENUE")),
+        ("corpus-config", _embedded.get("venue")))
+    journal_arg, _journal_source = _decide(
+        ("operator", "" if _journal_cli_auto else journal_arg),
+        ("env", os.environ.get("PAPER_JOURNAL")),
+        ("corpus-config", _embedded.get("journal")))
+    article_arg, _article_source = _decide(
+        ("operator", "" if _article_cli_auto else article_arg),
+        ("env", os.environ.get("PAPER_ARTICLE_TYPE")),
+        ("corpus-config", _embedded.get("article_type")))
+    # A carried journal/article type belongs to the carried venue: when a
+    # different venue is in force, that value is not evidence about this paper.
+    _carried_venue = str(_embedded.get("venue") or "").strip()
+    if _carried_venue and venue_arg and _carried_venue.lower() != venue_arg.lower():
+        if _journal_source == "corpus-config":
+            journal_arg, _journal_source = "", ""
+        if _article_source == "corpus-config":
+            article_arg, _article_source = "", ""
+    # The LLM is the LAST level, and it runs only for the fields still undecided.
+    _inferred = {}
+    if not venue_arg or not journal_arg or not article_arg:
+        _inferred = infer_venue_selection(
+            getattr(args, "source", None), _inference_agent_cmd(args),
+            int(getattr(args, "infer_timeout", 600) or 600),
+            fixed_venue=venue_arg or None)
+        if not venue_arg and _inferred.get("ok"):
+            venue_arg, _venue_source = _inferred["venue"], "auto-infer"
+        if not journal_arg and _inferred.get("journal"):
+            journal_arg, _journal_source = _inferred["journal"], "auto-infer"
+        if not article_arg and _inferred.get("article_type"):
+            article_arg, _article_source = _inferred["article_type"], "auto-infer"
+    if not venue_arg:
+        _ids = ", ".join(sorted(available_venue_profiles()))
+        if strict_venue:
+            die("--strict-venue: no venue selected and none could be inferred: "
+                + str(_inferred.get("error") or "the inference agent did not answer")
+                + ". Pass `--venue <id>` (installed: " + _ids + ").", code=2)
+        print("[setup] WARNING: no venue selected and none could be inferred ("
+              + str(_inferred.get("error") or "no agent answered")
+              + "); falling back to the `generic` profile, which declares NO journal and "
+                "NO venue rules. Pass --venue <id> (installed: " + _ids + ").")
+        venue_arg, _venue_source = "generic", "generic-fallback"
     if venue_profile_file:
         # A brand-new venue on a FRESH root: setup had no way to accept a
         # profile file, while `set-venue --profile` needs an existing root --
@@ -1043,38 +1082,28 @@ def cmd_setup(args) -> None:
             if e.unknown:
                 die(unknown_venue_message(venue_arg), code=2)
             die(str(e), code=2)
-    _article_from = "operator" if article_arg else ""
-    if not article_arg:
-        _cand = (_inferred.get("article_type")
-                 or (str(_embedded.get("article_type") or "").strip().lower()
-                     if _venue_source == "corpus-config" else ""))
-        if _cand and str(_cand).lower() in venue_profile.article_type_ids():
-            article_arg = str(_cand).lower()
-            _article_from = ("auto-infer" if _inferred.get("article_type")
-                             else "corpus-config")
-    if article_arg:
-        try:
-            venue_profile = venue_profile.with_article_type(article_arg)
-        except VenueProfileError:
+    if article_arg and article_arg not in venue_profile.article_type_ids():
+        if _article_source == "operator":
             die(f"unknown article type {article_arg!r} for venue {venue_profile.id!r} "
                 f"(available: {', '.join(venue_profile.article_type_ids())}). "
                 f"`set-venue --list` shows the venues; `set-article-type --list` the types "
                 f"of an existing root. A profile that does not carry your venue's types can "
                 f"be extended with `set-venue <id> --profile FILE`.", code=2)
-    article_type_source = _article_from or "profile-default"
-    if not journal_arg:
-        _jcarry = (_inferred.get("journal") if _venue_source == "auto-infer"
-                   else (str(_embedded.get("journal") or "").strip()
-                         if _venue_source == "corpus-config" else ""))
-        if _jcarry:
-            journal_arg = _validate_journal_name(str(_jcarry))
+        print(f"[setup] WARNING: article type {article_arg!r} ({_article_source}) is not "
+              f"one of {venue_profile.id!r}'s types; the profile default is used")
+        article_arg, _article_source = "", ""
+    if article_arg:
+        venue_profile = venue_profile.with_article_type(article_arg)
+    if journal_arg:
+        journal_arg = _validate_journal_name(journal_arg)
+    article_type_source = _article_source or "profile-default"
     journal = journal_arg or venue_profile.default_journal
-    journal_source = ("operator" if journal_arg and _venue_source == "operator"
-                      else ("auto-infer" if _venue_source == "auto-infer" and journal_arg
-                            else ("corpus-config" if _venue_source == "corpus-config"
-                                  and journal_arg
-                                  else ("profile-default" if venue_profile.default_journal
-                                        else "unset"))))
+    journal_source = (_journal_source or
+                      ("profile-default" if venue_profile.default_journal else "unset"))
+    print(f"[setup] selection:              venue {venue_profile.id} "
+          f"({_venue_source or 'operator'}); journal {journal or '(none)'} "
+          f"({journal_source}); article type {venue_profile.article_type_id} "
+          f"({article_type_source})")
     caption_limit_source = ("operator" if getattr(args, "caption_limit", None) is not None
                             else "profile-default")
     if not journal:

@@ -240,6 +240,8 @@ def run_one(suite: str, rundir: Path, python: str, workdir: Path) -> None:
     # assert Nature Biotechnology's numbers, so the harness supplies the two
     # explicit knobs: a default venue and an inference command that never
     # answers. Both are ordinary environment overrides, not code paths.
+    for _k in ("PAPER_VENUE", "PAPER_JOURNAL", "PAPER_ARTICLE_TYPE"):
+        env.pop(_k, None)          # the host must not steer a suite's venue
     env.setdefault("PAPER_DEFAULT_VENUE", "nature-biotechnology")
     env.setdefault("PAPER_INFER_AGENT_CMD", '["/bin/false"]')
     subprocess.run(["/bin/sh", str(RUN_ONE), suite], env=env, check=False)

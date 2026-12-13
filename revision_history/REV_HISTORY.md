@@ -1190,12 +1190,16 @@ touching this area:
 
 ## 2026-12-13 — auto-infer the venue, carry it in the corpus, rename final-clean to corpus
 
-* **No built-in venue default.** `setup` with no `--venue` now runs `auto-infer`:
-  the source corpus' `paper-refine.config.json`, then an LLM selection
-  (`--infer-agent-cmd` / `PAPER_INFER_AGENT_CMD` / `PAPER_AGENT_CMD`), then
-  `generic` with a warning (or `--strict-venue` refuses). `PAPER_DEFAULT_VENUE`
-  is an explicit operator default, not a code path. The NeoHeteroclitic package
-  had been retargeted to Nature Biotechnology by the old built-in default.
+* **No built-in venue default, and one precedence chain.** Venue, journal and
+  article type resolve as command line > environment (`PAPER_VENUE` /
+  `PAPER_DEFAULT_VENUE`, `PAPER_JOURNAL`, `PAPER_ARTICLE_TYPE`) > the source
+  corpus' `paper-refine.config.json` > an LLM (`--infer-agent-cmd` /
+  `PAPER_INFER_AGENT_CMD` / `PAPER_AGENT_CMD`). `auto-infer` (or `auto`/`infer`)
+  at any level means "ask the next level", so `--venue auto-infer` with a
+  carried config uses the config, and `PAPER_VENUE=auto-infer` skips the
+  environment. Only when nothing decides does the venue fall back to `generic`
+  (with a warning; `--strict-venue` refuses). The NeoHeteroclitic package had
+  been retargeted to Nature Biotechnology by the old built-in default.
 * **The published corpus carries the config.** `publish_final_clean` writes
   `paper-refine.config.json` (schema 1: venue, journal, article type, sources,
   tool version) into the corpus; it is a bookkeeping name, so it is excluded

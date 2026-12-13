@@ -698,28 +698,34 @@ python paper_refine_pipeline.py set-revision-mode minor --root ./rounds
 
 ## Venues and journals
 
-**There is no built-in venue default.** When `--venue` is absent, `setup` runs
-`auto-infer`, in this order:
+**There is no built-in venue default.** Venue, journal and article type are
+resolved by one precedence chain:
 
-1. **the source corpus carries a config** — `paper-refine.config.json` in the
-   package root, written by `publish_final_clean` into every published
-   `corpus_<root>-0x<digest12>/` (a bookkeeping file: excluded from the corpus
-   identity, the judged bytes and the archive's manuscript view). The next
-   `setup --source <that corpus>` therefore starts from the same venue,
-   journal and article type;
-2. **an LLM selects them** — the installed profiles and a manuscript excerpt go
-   to the agent command (`--infer-agent-cmd`, else `PAPER_INFER_AGENT_CMD`, else
-   `PAPER_AGENT_CMD`, else the default preset); the answer must name an
+```
+command line  >  environment  >  config file  >  LLM
+```
+
+`auto-infer` (or `auto`/`infer`) at any level means "not decided here, ask the
+next level"; an empty value is simply unset. The levels:
+
+1. **command line** — `--venue`, `--journal`, `--article-type`.
+2. **environment** — `PAPER_VENUE` (alias `PAPER_DEFAULT_VENUE`),
+   `PAPER_JOURNAL`, `PAPER_ARTICLE_TYPE`.
+3. **config file** — `paper-refine.config.json` in the source package root,
+   written by `publish_final_clean` into every published corpus. It is
+   bookkeeping: excluded from the corpus identity, the judged bytes and the
+   archive's manuscript view.
+4. **an LLM** — the installed profiles plus a manuscript excerpt
+   (`--infer-agent-cmd`, else `PAPER_INFER_AGENT_CMD`, else
+   `PAPER_AGENT_CMD`, else the default preset). The answer must name an
    installed profile and one of its article types, or it is a failed
-   inference;
-3. **`generic` with a warning** — the profile that declares no journal and no
-   venue rules. `--strict-venue` refuses instead of falling back, and
-   `PAPER_DEFAULT_VENUE=<id>` is an *explicit* operator default (the test
-   harness uses it).
+   inference. When only the journal or the article type is still undecided,
+   the chosen venue is passed as a constraint.
 
-`--venue auto-infer` forces step 2 even when the corpus carries a config.
-Nothing ever assumes Nature Biotechnology: the NeoHeteroclitic package was
-retargeted to NBT by the old built-in default, which is why it is gone.
+If nothing decides, the venue falls back to `generic` (no journal, no venue
+rules) with a warning; `--strict-venue` refuses instead. Nothing ever assumes
+Nature Biotechnology: the NeoHeteroclitic package was retargeted to NBT by the
+old built-in default, which is why it is gone.
 
 The pipeline is not tied to Nature Biotechnology. Three values, all recorded in
 the root's `pipeline_config.json`, decide what it enforces and what it calls the
