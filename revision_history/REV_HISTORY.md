@@ -1235,6 +1235,18 @@ contract change and ships with its suite
   submitted set (path/bytes/sha256), each section's words against both caps, the
   decision's two axes and the open-item count, so the readme and the report
   cannot disagree.
+* **The revision auditor records a per-row disposition.** The session that
+  audits a revise arm proposes repair rows; `audit_revision_plan_rows` now
+  adjudicates every one against the bytes it names (id unique, file present,
+  `wrong` literal, `correct` different, no duplicate file+text pair) and writes
+  `revision_audit/audit.json` with `confirmed`/`dropped` and the reason. A
+  dropped row fails the stage with the named rows instead of one opaque error,
+  so the repair never receives a proposal the package cannot support.
+* **NOT renamed: `revision_audit` -> `revision_review`.** Renaming the stage
+  while it still proposes AND disposes would attach the reviewer label to a
+  stage that does both; the rename is therefore held until the two roles are
+  separate runs. The 577 test references to the stage id are the mechanical
+  half of that change and are not worth paying twice.
 * **Dropped:** regenerating the in-corpus `README-AUTHOR-TO-COMPLETE.md` at
   publish. The published package IS the judged bytes (rule 5), so rewriting the
   checklist at publish would change a pinned digest; the producing stage must

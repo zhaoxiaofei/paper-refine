@@ -4424,6 +4424,66 @@ def repair_plan_literal_problems(sb: Path, rows: list) -> list:
     return problems
 
 
+def audit_revision_plan_rows(sb: Path, rows: list) -> dict:
+    """The AUDITOR's per-row disposition for one revision repair plan (2026-12-13).
+
+    The reviewing session PROPOSES rows; this deterministic pass adjudicates each
+    one against the bytes it names and records `confirmed` / `dropped` with the
+    reason. It is deliberately mechanical: the observed failure mode of an
+    LLM auditor was a closure with no probe behind it, and a row is either
+    re-derivable from the package or it is not.
+
+    A dropped row is never handed to the bounded repair (the stage fails with
+    the reasons, exactly as the literal-text check already did); the record
+    exists so the operator can see WHICH row was rejected and why, instead of
+    one opaque stage error.
+    """
+    seen_ids, seen_pairs = set(), set()
+    dispo = []
+    for row in rows or ():
+        if not isinstance(row, dict):
+            dispo.append({"id": "", "verdict": "dropped", "reason": "row is not an object"})
+            continue
+        rid = str(row.get("id") or "").strip()
+        rel = strip_leading_dot_slash(str(row.get("file") or ""))
+        wrong = str(row.get("wrong") or "")
+        correct = str(row.get("correct") or "")
+        reason = ""
+        if not rid:
+            reason = "row has no id"
+        elif rid in seen_ids:
+            reason = "duplicate row id"
+        elif not rel:
+            reason = "row names no file"
+        elif not str(row.get("location") or "").strip():
+            reason = "row carries no location"
+        elif not wrong.strip():
+            reason = "row quotes no `wrong` text"
+        elif not correct.strip():
+            reason = "row proposes no `correct` text"
+        elif wrong.strip() == correct.strip():
+            reason = "`correct` is identical to `wrong`"
+        elif (rel, wrong.strip()) in seen_pairs:
+            reason = "the same file+text pair is planned twice"
+        else:
+            path = Path(sb) / REVISED_DIR / rel
+            if not path.exists():
+                reason = f"{rel} does not exist in {REVISED_DIR}/"
+            text = _repair_file_text(path) if path.exists() else None
+            if not reason and text is not None:
+                if _repair_text_norm(rel, wrong) not in _repair_text_norm(rel, text):
+                    reason = "`wrong` is not literal text of the file"
+        seen_ids.add(rid)
+        if not reason:
+            seen_pairs.add((rel, wrong.strip()))
+        dispo.append({"id": rid, "file": rel,
+                      "verdict": "dropped" if reason else "confirmed",
+                      "reason": reason})
+    return {"rows": dispo,
+            "confirmed": sum(1 for d in dispo if d["verdict"] == "confirmed"),
+            "dropped": sum(1 for d in dispo if d["verdict"] == "dropped")}
+
+
 def repair_plan_nesting_problems(sb: Path, rows: list) -> list:
     """Plan rows whose correction introduces nested parentheses (FMT-T8b).
 
@@ -5112,6 +5172,16 @@ def revision_audit_result(rec: dict, sb: Path, res: dict, readonly_before: dict,
     Used by the linear `revision_audit` run's postcheck, so the plan/literal/deletion/read-only checks.
     """
     rows = _revision_plan_rows(sb)
+    # THE AUDITOR'S DISPOSITION (2026-12-13): every proposed row is adjudicated
+    # against the bytes it names and the verdict is recorded beside the plan.
+    # The reviewing session proposes; this pass confirms or drops, with a
+    # reason a human can re-run.
+    _plan_audit = audit_revision_plan_rows(sb, rows or [])
+    try:
+        (sb / REVISION_AUDIT_DIRNAME).mkdir(parents=True, exist_ok=True)
+        write_json_atomic(sb / REVISION_AUDIT_DIRNAME / "audit.json", _plan_audit)
+    except OSError:
+        pass
     _plan_literal = repair_plan_literal_problems(sb, rows or [])
     _plan_nesting = repair_plan_nesting_problems(sb, rows or [])
     _plan_ids = [str(r.get("id") or "") for r in (rows or []) if isinstance(r, dict)]
@@ -5131,6 +5201,13 @@ def revision_audit_result(rec: dict, sb: Path, res: dict, readonly_before: dict,
     elif _plan_literal:
         audit_rec["error"] = ("the repair plan quotes text the file does not carry: "
                               + _plan_literal[0][:400])
+    elif _plan_audit.get("dropped"):
+        _drops = [d for d in _plan_audit["rows"] if d["verdict"] == "dropped"]
+        audit_rec["error"] = (
+            f"the auditor dropped {len(_drops)} of {len(_plan_audit['rows'])} plan row(s) "
+            "(see revision_audit/audit.json): "
+            + " | ".join(f"{d.get('id') or '?'}: {d.get('reason')}" for d in _drops[:4]))
+        audit_rec["audit"] = _plan_audit
     elif _plan_nesting:
         audit_rec["error"] = ("the repair plan's correction would nest parentheses: "
                               + _plan_nesting[0][:400])
@@ -5147,6 +5224,7 @@ def revision_audit_result(rec: dict, sb: Path, res: dict, readonly_before: dict,
     else:
         audit_rec["status"] = "done"
         audit_rec["rows"] = len(rows)
+        audit_rec["audit"] = _plan_audit
     readonly_after = revision_audit_readonly_snapshot(sb) if audit_rec["status"] == "done" else {}
     changed = ([name for name in REVISION_AUDIT_GUARDED_DIRS
                 if readonly_after.get(name) != readonly_before.get(name)]

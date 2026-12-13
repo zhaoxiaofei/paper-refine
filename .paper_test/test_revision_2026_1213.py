@@ -207,6 +207,36 @@ def test_token_scope():
         check("R9 the submission archive is reported", rep.get("ok") is True, rep)
 
 
+def test_revision_plan_audit():
+    print("\n== REV-11/12: the auditor disposes every proposed plan row ==")
+    with tempfile.TemporaryDirectory() as td:
+        sb = Path(td)
+        (sb / "revised").mkdir()
+        (sb / "revised" / "main.md").write_text("The quick brown fox jumps.")
+        rows = [
+            {"id": "RP-001", "file": "main.md", "location": "p1",
+             "wrong": "quick brown", "correct": "slow red"},
+            {"id": "RP-001", "file": "main.md", "location": "p1",
+             "wrong": "quick", "correct": "slow"},
+            {"id": "RP-002", "file": "main.md", "location": "p2",
+             "wrong": "text that is absent", "correct": "x"},
+            {"id": "RP-003", "file": "main.md", "location": "p3",
+             "wrong": "quick brown", "correct": "quick brown"},
+            {"id": "RP-004", "file": "missing.md", "location": "p4",
+             "wrong": "x", "correct": "y"},
+        ]
+        rep = nb.audit_revision_plan_rows(sb, rows)
+        verdict = {d["id"]: d["verdict"] for d in rep["rows"]}
+        check("R12 the literal row is confirmed", rep["rows"][0]["verdict"] == "confirmed", rep["rows"][0])
+        check("R12 a duplicate id is dropped", verdict.get("RP-001#2") == "dropped"
+              or rep["rows"][1]["verdict"] == "dropped", rep["rows"][1])
+        check("R12 absent text is dropped", verdict.get("RP-002") == "dropped")
+        check("R12 an unchanged correction is dropped", verdict.get("RP-003") == "dropped")
+        check("R12 an absent file is dropped", verdict.get("RP-004") == "dropped")
+        check("R12 the counts add up",
+              rep["confirmed"] + rep["dropped"] == len(rep["rows"]), rep)
+
+
 def main() -> int:
     test_labels()
     test_length_band()
@@ -215,6 +245,7 @@ def main() -> int:
     test_compaction()
     test_manifest()
     test_token_scope()
+    test_revision_plan_audit()
     print(f"\n{len(FAILS)} failure(s)" + (": " + ", ".join(FAILS) if FAILS else ""))
     return 1 if FAILS else 0
 
