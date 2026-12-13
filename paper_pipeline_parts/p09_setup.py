@@ -978,6 +978,30 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
 
 
 
+def _write_component_manifest(root: Path) -> None:
+    """Record the commits this root was frozen from (top-level repo-commits.json).
+
+    The frozen copy has no history of its own, so the manifest is collected from
+    the driver checkout and written beside the root's ``state.json`` -- never
+    inside ``agent-common/``, whose contents the bundle digest covers.  A root
+    re-running setup from a frozen copy has no git to collect from and keeps the
+    manifest it already carries instead of failing the setup.
+    """
+    try:
+        from agent_common import components
+        source = Path(__file__).resolve().parents[1]
+        document = components.write_manifest(
+            Path(root), components.collect_components(source),
+            extra={"pipeline_version": VERSION},
+        )
+        print(f"[setup] component manifest: {components.MANIFEST_NAME} "
+              f"(copy_id {document['copy_id'][:12]}, {len(document['repos'])} repositor(ies))")
+    except Exception as exc:  # a provenance file must not fail a usable root
+        print(f"[setup] component manifest: not written "
+              f"({type(exc).__name__}: {exc})")
+
+
+
 def _agent_common_identity() -> dict:
     """The shared runtime's own identity record, or a reason it is unknown.
 
@@ -2542,6 +2566,9 @@ def cmd_setup(args) -> None:
                             f"zotero={zotero} "
                             f"placeholders={ctx.state['original_placeholders']['count']}")
     ctx.save_state()
+    # The root is usable now: record which commits it was frozen from, beside
+    # state.json (the copy itself cannot name them -- it has no git).
+    _write_component_manifest(root)
     # state.json exists: the root is a usable pipeline now, so a later `setup`
     # must refuse to touch it (the interrupted-setup branch above keys on this).
     try:
