@@ -512,10 +512,6 @@ def frozen_driver_path(root: Path) -> Path:
 PIPELINE_MODULE_FILES = (DRIVER_BASENAME, "paper_docx_format.py",
                          "paper_redlines_adapter.py", "paper_qwen_agent.py",
                          "paper_dots_agent.py", "paper_model_agent.py", "paper_dsh_runtime.py",
-                         # The adapters import this parent-tracked compatibility
-                         # module (F024/F025, review R06); a root that copies the
-                         # adapters without it cannot import them.
-                         "paper_agent_runtime_patch.py",
                          # The render/track shims are read beside the running
                          # driver (`visual_renderer_choices`), so a root that
                          # lacks them silently loses the highest-fidelity

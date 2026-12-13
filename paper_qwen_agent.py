@@ -119,7 +119,6 @@ def _read_capped(stream, limit: int = MAX_HTTP_RESPONSE_BYTES) -> bytes:
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     import paper_dsh_runtime
-    import paper_agent_runtime_patch  # noqa: F401  (F024/F025, parent-tracked)
 finally:
     sys.path.pop(0)
 
