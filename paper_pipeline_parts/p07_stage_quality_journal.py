@@ -3689,10 +3689,10 @@ def _response_file_text(path: Path):
         return None
     ext = path.suffix.lower()
     if ext in (".md", ".markdown", ".txt", ".tex", ".ltx", ".rst", ".csv",
-               # The analysis-code area is a legal citation source when the
-               # submission ships it; refusing these made
-               # every code change's quoted span UNVERIFIED (a fail-closed false
-               # positive introduced by F100's tightening).
+               # A code citation is rejected by its own rule, but the quoted
+               # span must still be READ so that rejection is not masked by an
+               # UNVERIFIED error (a fail-closed false positive introduced by
+               # F100's tightening).
                ".py", ".r", ".sh", ".jl", ".m", ".json", ".yaml", ".yml",
                ".toml", ".sql", ".do", ".ipynb"):
         text = read_text_bounded(path)
@@ -9217,8 +9217,8 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     submission copy strips it (and the pipeline's own bookkeeping and revision
     auxiliaries) and includes the response-to-reviewers letter when the mode
     requires one. The analysis-code area `code/` is stripped with it -- it is
-    revision content, but never part of the submission (the legacy recorded
-    filename-prefix policy), and the author's own
+    revision content, but never part of the submission (the filename-prefix
+    policy), and the author's own
     `README*.md` / `README*.txt` files are stripped unconditionally (they are
     the author's documentation, never manuscript content). The manifest records
     exactly what shipped, including what was dropped and why.
@@ -9271,8 +9271,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     if (stage / JOURNAL_SUBMISSION_DIR).exists():
         rmtree_force(stage / JOURNAL_SUBMISSION_DIR)
         dropped_by_declaration.append(f"{JOURNAL_SUBMISSION_DIR}/ (previous publication tree)")
-    include_code = False
-    non_submitted = tuple(EVIDENCE_DIRNAMES) + (() if include_code else (CODE_DIR,))
+    non_submitted = tuple(EVIDENCE_DIRNAMES) + (CODE_DIR,)
     for name in non_submitted:
         if (stage / name).exists():
             rmtree_force(stage / name)
@@ -9434,7 +9433,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
               "response_files": response_files,
               "marked_changes": marked,
               "raw_data_included": False,
-              "code_included": bool(include_code),
+              "code_included": False,
               "readme_files_excluded": readme_dropped,
               "word_owner_files_excluded": word_owner_dropped,
               "non_shippable_files_excluded": non_shippable_dropped,

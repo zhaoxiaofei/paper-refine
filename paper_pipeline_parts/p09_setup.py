@@ -2207,8 +2207,8 @@ def cmd_setup(args) -> None:
                # existing root). A root with no key plans no probe run.
                "cold_start_review": str(getattr(args, "cold_start_review", COLD_START_REVIEW_DEFAULT)
                                    or COLD_START_REVIEW_DEFAULT),
-               # Whether `code/` is part of the submission (default: off -- the
-               # area is revision content, never submitted unless asked for).
+               # The analysis-code area is revision content, never part of the
+               # submission (the filename-prefix policy).
                # Where a missing mandatory item goes (default: readme -- no
                # document carries the literal "[AUTHOR TO COMPLETE: ...]" marker;
                # the item is recorded in README-AUTHOR-TO-COMPLETE.md beside the
