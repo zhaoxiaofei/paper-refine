@@ -57,11 +57,25 @@ def ctx_for(tmp: Path, manifest: dict = None):
 
 # ------------------------------------------------------------------ F01/F14
 def test_rename_and_legacy_alias() -> None:
-    print("\n== F01/F14: README-REVISION-GUIDELINE.md + read-only legacy alias ==")
-    check("the primary name is README-REVISION-GUIDELINE.md",
-          pp.README_REVISION_GUIDELINE_NAME == "README-REVISION-GUIDELINE.md")
-    check("the old spelling remains a legacy alias",
-          "PAPER-REFINE-GUIDELINE.md" in pp.PAPER_REFINE_GUIDELINE_LEGACY_NAMES)
+    print("\n== F01/F14: README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md + read-only legacy alias ==")
+    check("the primary name is README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md",
+          pp.README_REVISION_GUIDELINE_NAME == "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md")
+    check("both older spellings remain read-only legacy aliases",
+          "README-REVISION-GUIDELINE.md" in pp.PAPER_REFINE_GUIDELINE_LEGACY_NAMES
+          and "PAPER-REFINE-GUIDELINE.md" in pp.PAPER_REFINE_GUIDELINE_LEGACY_NAMES)
+    _parsed = pp.parse_paper_refine_guideline(
+        "journal: Frontiers in Immunology\nvenue: generic\n"
+        "article-type: article\nignore: F-002\n")
+    check("the guideline records the author's venue/journal/article-type settings",
+          _parsed.get("settings") == {"journal": "Frontiers in Immunology",
+                                      "venue": "generic", "article_type": "article"},
+          _parsed.get("settings"))
+    check("a setting line is not an unknown-target problem", _parsed["problems"] == [],
+          _parsed["problems"])
+    check("the template states the human-only read-only contract",
+          "HUMAN-ONLY" in pp.README_REVISION_GUIDELINE_TEMPLATE
+          and "READ-ONLY" in pp.README_REVISION_GUIDELINE_TEMPLATE
+          and "ONLY by a human operator" in pp.README_REVISION_GUIDELINE_TEMPLATE)
     tmp = scratch("fb_f01_")
     (tmp / "raw-data").mkdir()
     legacy = tmp / "raw-data" / "PAPER-REFINE-GUIDELINE.md"
@@ -115,7 +129,7 @@ def test_template_and_free_form_parser() -> None:
     check("the template does not use `#` as a comment marker",
           not any(ln.startswith("#   ignore") for ln in tmpl.splitlines()))
     check("the template parses to no directives/problems",
-          pp.parse_paper_refine_guideline(tmpl) == {"directives": [], "problems": []})
+          pp.parse_paper_refine_guideline(tmpl) == {"directives": [], "problems": [], "settings": {}})
     doc = ("# Revision guideline\n\nThis file records overrides.\n\n"
            "ignore: F-002\n\n## Notes\n\nThe author tolerates FMT-ST1.\n\n"
            "```text\nignore: F-999\n```\n\n<!-- ignore: F-998 -->\n")
@@ -137,7 +151,7 @@ def test_template_and_free_form_parser() -> None:
     check("an unseparated line whose next word is not a target stays prose",
           pp.parse_paper_refine_guideline(
               "Tolerate the formatting differences.\nignore not-a-target\n")
-          == {"directives": [], "problems": []})
+          == {"directives": [], "problems": [], "settings": {}})
 
 
 # ------------------------------------------------------------------ F05
@@ -150,7 +164,7 @@ def test_directory_readme() -> None:
     (tmp / "human_review_feedback").mkdir()
     (tmp / "llm_review_feedback").mkdir()
     text = pp.directory_structure_readme_text(tmp, "test context")
-    check("it names README-REVISION-GUIDELINE.md", "README-REVISION-GUIDELINE.md" in text)
+    check("it names README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md", "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md" in text)
     check("it names the legacy guideline alias", "PAPER-REFINE-GUIDELINE.md" in text)
     check("it names raw-data and reviewer feedback", "raw-data/" in text
           and "human-review-feedback/" in text and "llm-review-feedback/" in text)

@@ -2,7 +2,7 @@
 # Part 28/30 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals.
 #
-# Manual overrides: `PAPER-REFINE-GUIDELINE.md` at the source package root.
+# Manual overrides: `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` at the source package root.
 from __future__ import annotations
 
 import hashlib
@@ -11,10 +11,10 @@ import re
 from pathlib import Path
 
 
-# README-REVISION-GUIDELINE.md — operator/author manual overrides
+# README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md — operator/author manual overrides
 #
 # The source package root (the parent of `raw-data/`) may carry one special
-# file, `README-REVISION-GUIDELINE.md`, holding explicit manual-override
+# file, `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`, holding explicit manual-override
 # instructions (for example "tolerate FMT-ST1", "ignore conflict-of-interest").
 # It is DATA, not manuscript prose and not a revised surface. The content is
 # free-form Markdown: `ignore:` / `tolerate:` lines are directives, while
@@ -27,17 +27,23 @@ from pathlib import Path
 # reported and refused; the bytes stay untouched. `PAPER-REFINE-GUIDELINE.md`
 # is accepted as a read-only LEGACY alias at the package root or in raw-data/.
 # ---------------------------------------------------------------------
-README_REVISION_GUIDELINE_NAME = "README-REVISION-GUIDELINE.md"
-PAPER_REFINE_GUIDELINE_LEGACY_NAMES = ("PAPER-REFINE-GUIDELINE.md",)
+README_REVISION_GUIDELINE_NAME = "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md"
+PAPER_REFINE_GUIDELINE_LEGACY_NAMES = ("README-REVISION-GUIDELINE.md",
+                                       "PAPER-REFINE-GUIDELINE.md")
 PAPER_REFINE_GUIDELINE_MAX_BYTES = 256 * 1024
 # A VISIBLE, free-form Markdown document (not a wall of `#` "comments"): the
 # parser accepts prose and headings as documentation and reads directives only
 # from directive-shaped lines. The examples sit in a fenced block, which the
 # parser ignores, so the sample directives never apply by accident.
-README_REVISION_GUIDELINE_TEMPLATE = """# Manual revision overrides
+README_REVISION_GUIDELINE_TEMPLATE = """# Author-completed revision guideline — HUMAN-ONLY, READ-ONLY
 
-This file is DATA, not manuscript prose. It carries explicit `ignore:` /
-`tolerate:` overrides for reported items. Add one directive per line:
+**This file may be created, edited or deleted ONLY by a human operator. It is
+READ-ONLY to every LLM agent, stage, skill and pipeline command: no session may
+create, modify, rename or delete it, and the pipeline never rewrites an existing
+copy (it is created only when none exists, and then set read-only).**
+
+It is DATA, not manuscript prose, and it is never submitted. It carries explicit
+`ignore:` / `tolerate:` overrides for reported items. Add one directive per line:
 
 ```text
 ignore: F-002
@@ -48,9 +54,22 @@ ignore: conflict-of-interest
 A target is a finding id (F-002), a check/rule code (FMT-ST1, PKG-18, M32) or
 a class (conflict-of-interest, anonymity, word-count, formatting, statistics).
 `tolerate` keeps the item reported but advisory; `ignore` removes it from the
-gate. Headings and prose are documentation. This file is READ-ONLY: it never
-changes the ranking key, a pin, a digest or a read-only input, and no session
-may edit it.
+gate. Headings and prose are documentation.
+
+The file may also record the AUTHOR'S OWN submission decision, which takes
+precedence over an automated (LLM) inference of the same value:
+
+```text
+venue: generic
+journal: Frontiers in Immunology
+article-type: article
+```
+
+Resolution order for those three values: command line, environment, the source
+corpus' `paper-refine.config.json`, THIS FILE, then the LLM. This file never
+changes the ranking key, a pin, a digest or a read-only input. A human edit is
+expected between runs; a machine edit is a defect and fails
+`pristine_integrity`.
 """
 _GUIDELINE_TARGET_ID_RE = re.compile(r"^[FX]-\d{3,}$", re.I)
 # A single digit after the separator is a real rule code (`PKG-1`, `AUTH-1`,
@@ -179,9 +198,26 @@ def parse_paper_refine_guideline(text: str) -> dict:
     is not a target is ordinary prose.
     """
     directives, problems = [], []
+    # Author decisions the LLM must not overrule: `journal:`, `venue:` and
+    # `article-type:` are SETTINGS, not reported-item overrides. They are read
+    # before any inference and win over it (2026-12-13).
+    settings = {}
     for lineno, raw in _strip_guideline_markup(text):
         stripped = raw.strip()
         if not stripped:
+            continue
+        ms = re.match(
+            r"^(?:[-*+]\s+)?(journal|venue|article[-_ ]?type)\s*[:=]\s*(.+?)\s*$",
+            stripped, re.I)
+        if ms:
+            key = ms.group(1).lower().replace("_", "-").replace(" ", "-")
+            key = "article_type" if key == "article-type" else key
+            value = ms.group(2).strip().strip("`").strip()
+            if value:
+                settings[key] = value
+                directives.append({"action": "set", "target": key,
+                                   "target_kind": "setting", "reason": value,
+                                   "line": lineno})
             continue
         m = re.match(
             r"^(?:[-*+]\s+)?(ignore|tolerate)"
@@ -216,13 +252,55 @@ def parse_paper_refine_guideline(text: str) -> dict:
             continue
         directives.append({"action": action, "target": target, "target_kind": kind,
                            "reason": reason, "line": lineno})
-    return {"directives": directives, "problems": problems}
+    return {"directives": directives, "problems": problems, "settings": settings}
+
+
+def read_guideline_settings_from_source(source) -> dict:
+    """`journal`/`venue`/`article-type` settings from a SOURCE package root.
+
+    Setup reads them BEFORE the pristine copy exists (the venue is resolved
+    before anything is created), so this walks the same candidate spellings the
+    loader accepts: the canonical name, the read-only legacy aliases, and each
+    of them inside `raw-data/`.
+    """
+    base = Path(source)
+    for root in (base, base / RAW_DATA_DIR):
+        for name in (README_REVISION_GUIDELINE_NAME, *PAPER_REFINE_GUIDELINE_LEGACY_NAMES):
+            p = root / name
+            try:
+                if p.is_symlink() or not p.is_file():
+                    continue
+                text = read_text_bounded(p)
+            except OSError:
+                continue
+            if text is None:
+                continue
+            return (parse_paper_refine_guideline(text).get("settings") or {})
+    return {}
+
+
+def read_guideline_text_from_source(source, limit: int = 4000) -> str:
+    """The guideline's own words, for the inference prompt (bounded)."""
+    base = Path(source)
+    for root in (base, base / RAW_DATA_DIR):
+        for name in (README_REVISION_GUIDELINE_NAME, *PAPER_REFINE_GUIDELINE_LEGACY_NAMES):
+            p = root / name
+            try:
+                if p.is_symlink() or not p.is_file():
+                    continue
+                text = read_text_bounded(p)
+            except OSError:
+                continue
+            if text:
+                return text[:limit]
+    return ""
 
 
 def load_paper_refine_guideline(ctx) -> dict:
     """Read the revision guideline from the source root (never required).
 
-    `README-REVISION-GUIDELINE.md` is primary; `PAPER-REFINE-GUIDELINE.md` is a
+    `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` is primary;
+    `README-REVISION-GUIDELINE.md` and `PAPER-REFINE-GUIDELINE.md` are
     read-only legacy alias at the package root or inside `raw-data/`.
     """
     ignored = []

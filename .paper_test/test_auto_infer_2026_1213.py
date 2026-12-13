@@ -19,6 +19,11 @@ from pathlib import Path
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 PIPELINE = WS / "paper_refine_pipeline.py"
+import importlib.util as _ilu
+_spec = _ilu.spec_from_file_location("paper_autoinfer_pp", str(PIPELINE))
+nb = _ilu.module_from_spec(_spec)
+sys.modules["paper_autoinfer_pp"] = nb
+_spec.loader.exec_module(nb)
 FAILS = []
 
 
@@ -162,15 +167,49 @@ def main() -> int:
         check("no decision anywhere: the trace records the LLM failure",
               "inference failed" in out and "generic-fallback" in (out + str(cfg)), out[-500:])
 
-        # 7. --strict-venue refuses instead of falling back
+        # 7. the author guideline outranks the LLM
+        stub2 = td / "stub2.py"
+        stub2.write_text(
+            "import json, pathlib\n"
+            "pathlib.Path('venue.json').write_text(json.dumps({"
+            "'venue': 'generic', 'journal': 'From Stub', "
+            "'article_type': 'article', 'confidence': 'high', 'reason': 'stub'}))\n")
+        src = _source(td / "h")
+        (src / "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md").write_text(
+            "# Author decision\n\nvenue: generic\njournal: From Guideline\n"
+            "article-type: article\n")
+        proc, cfg, out = run_case(
+            "guideline", src,
+            _env(infer=json.dumps([sys.executable, str(stub2)])))
+        check("guideline: setup succeeds", proc.returncode == 0, out[-300:])
+        check("guideline: beats the LLM on the journal",
+              cfg.get("journal") == "From Guideline", cfg.get("journal"))
+        check("guideline: the source is recorded",
+              cfg.get("venue_source") == "guideline", cfg.get("venue_source"))
+        check("guideline: the trace names the file",
+              'README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md["journal"] = '
+              "'From Guideline' -> using it" in out, out[-700:])
+
+        # 8. --strict-venue refuses instead of falling back
         src = _source(td / "g")
         proc, cfg, out = run_case("strict", src, _env(), extra=("--strict-venue",))
         check("strict: setup refuses", proc.returncode != 0, proc.returncode)
         check("strict: no root was configured", not cfg, cfg)
     finally:
         shutil.rmtree(td, ignore_errors=True)
+    test_guideline_prompt()
     print(f"\n{len(FAILS)} failure(s)" + (": " + ", ".join(FAILS) if FAILS else ""))
     return 1 if FAILS else 0
+
+
+def test_guideline_prompt():
+    print("\n== the inference agent reads the guideline FIRST ==")
+    sec = nb.guideline_prompt_section("journal: Frontiers in Immunology\n")
+    check("the section is titled read-first", "READ THIS FIRST" in sec, sec[:120])
+    check("it carries the author's answer", "journal: Frontiers in Immunology" in sec)
+    check("it says an unanswered field is the model's to decide",
+          "decide that field" in sec and "VERBATIM" in sec)
+    check("no guideline -> no section", nb.guideline_prompt_section("") == "")
 
 
 if __name__ == "__main__":

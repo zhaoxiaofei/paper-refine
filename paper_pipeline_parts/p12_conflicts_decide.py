@@ -8253,7 +8253,7 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         L.append("")
     _gl = load_paper_refine_guideline(ctx)
     if _gl.get("found"):
-        L.append("## 4b. Manual overrides (`README-REVISION-GUIDELINE.md`)")
+        L.append("## 4b. Manual overrides (`README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`)")
         L.append("")
         L.append(f"The operator/author file `{_gl.get('path')}` was read as DATA. A "
                  f"`tolerate` target is still reported but no longer gates; an `ignore` "
@@ -9367,7 +9367,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     if isinstance(getattr(ctx, "state", None), dict):
         # One decide's applied gate overrides, not every past invocation's.
         ctx.state.pop("guideline_gate_overrides", None)
-    # `README-REVISION-GUIDELINE.md` at the source root is the operator/author's
+    # `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` at the source root is the operator/author's
     # explicit manual-override file: a matching `tolerate` downgrades a residual to
     # advisory, `ignore` removes it from the gate. The applied directive is
     # recorded, never silent.

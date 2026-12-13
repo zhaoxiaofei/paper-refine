@@ -25,7 +25,8 @@ import re
 BOOKKEEPING_NAME_RE = re.compile(
     r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
     r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
-    r"paper-refine-guideline|readme-revision-guideline|readme-directory-strucure|"
+    r"paper-refine-guideline|readme-revision-guideline|"
+    r"readme-author-completed-revision-guideline|readme-directory-strucure|"
     r"author_to_complete)"
     r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)$"
     # The pipeline's own MEASUREMENT artifacts (a scan/repair report, the

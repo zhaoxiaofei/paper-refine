@@ -128,10 +128,10 @@ concern-scoped revision keeps every change inside the admitted concerns; an unsc
 different mode, not a quiet upgrade. Adding a journal mode must not change what a root does when no
 journal mode is on.
 
-## Manual overrides (`README-REVISION-GUIDELINE.md`)
+## Manual overrides (`README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`)
 
 The top level of the source package (the parent of `raw-data/`) may carry one
-special READ-ONLY data file, `README-REVISION-GUIDELINE.md`, whose `ignore:` /
+special READ-ONLY data file, `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`, whose `ignore:` /
 `tolerate:` directives let the operator/author explicitly dispose a reported
 item (`tolerate` keeps it as an advisory; `ignore` removes it from the gate). A
 target is a finding id, a check/rule code or a named class; an unrecognised
@@ -139,7 +139,10 @@ target on a DIRECTIVE line is a recorded problem, never a silent no-op. The file
 is free-form Markdown: headings and ordinary prose are documentation, and
 examples inside a fenced code block or an HTML comment are not directives.
 
-The file is READ-ONLY evidence, exactly like `raw-data/`: `setup` may create the
+Its `venue:` / `journal:` / `article-type:` settings are the author's own submission
+decision: they are read before any inference and outrank the LLM's choice (CLI flag,
+environment and carried config still precede them). The file is READ-ONLY evidence,
+exactly like `raw-data/`: `setup` may create the
 default template ONLY when no guideline exists (new or legacy spelling, at the
 package root or in `raw-data/`), and it sets the file 0444. No command ever
 rewrites an existing file, adopts an edited digest, or replaces a symlink; a

@@ -702,7 +702,7 @@ python paper_refine_pipeline.py set-revision-mode minor --root ./rounds
 resolved by one precedence chain:
 
 ```
-command line  >  environment  >  config file  >  LLM
+command line  >  environment  >  config file  >  author guideline  >  LLM
 ```
 
 `auto-infer` (or `auto`/`infer`) at any level means "not decided here, ask the
@@ -715,7 +715,13 @@ next level"; an empty value is simply unset. The levels:
    written by `publish_final_clean` into every published corpus. It is
    bookkeeping: excluded from the corpus identity, the judged bytes and the
    archive's manuscript view.
-4. **an LLM** — the installed profiles plus a manuscript excerpt
+4. **the author-completed guideline** — `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`
+   in the source package root may state `venue:`, `journal:` and
+   `article-type:`; those are the author's own decision and outrank the model.
+   The guideline's text is also the FIRST thing an inference agent reads: a
+   field it answers is used verbatim, and only a field it does not answer is the
+   model's to derive from the profiles and the manuscript.
+5. **an LLM** — the installed profiles plus a manuscript excerpt
    (`--infer-agent-cmd`, else `PAPER_INFER_AGENT_CMD`, else
    `PAPER_AGENT_CMD`, else the default preset). The answer must name an
    installed profile and one of its article types, or it is a failed
@@ -1670,7 +1676,7 @@ python paper_refine_pipeline.py run --root ./paper_rounds --no-tolerate-fail
 A submission directory may carry **read-only evidence areas** beside its
 manuscript files:
 
-* **`README-REVISION-GUIDELINE.md`** — an optional, READ-ONLY manual-override
+* **`README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`** — an optional, READ-ONLY manual-override
   file at the TOP LEVEL of the source package (the parent of `raw-data/`, which
   `setup` materializes as `non-revised/`). It is free-form Markdown:
   `ignore: <target>` removes a target from the gated findings and

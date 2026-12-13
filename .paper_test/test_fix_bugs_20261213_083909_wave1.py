@@ -104,10 +104,10 @@ def test_guideline_parser_and_directory_readme() -> None:
     print("\n== F05/F35: headings are documentation; raw-data guideline is reported present ==")
     check("a heading-shaped directive is documentation",
           pp.parse_paper_refine_guideline("## ignore: F-002\n")
-          == {"directives": [], "problems": []})
+          == {"directives": [], "problems": [], "settings": {}})
     check("a blockquote is documentation",
           pp.parse_paper_refine_guideline("> ignore: F-002\n")
-          == {"directives": [], "problems": []})
+          == {"directives": [], "problems": [], "settings": {}})
     plain = pp.parse_paper_refine_guideline("ignore: F-002\n")
     check("a plain directive still applies",
           [d["target"] for d in plain["directives"]] == ["F-002"])
@@ -121,7 +121,7 @@ def test_guideline_parser_and_directory_readme() -> None:
         "ignore: F-001\n", encoding="utf-8")
     text = pp.directory_structure_readme_text(tmp)
     row = next(line for line in text.splitlines()
-               if "| `README-REVISION-GUIDELINE.md` |" in line)
+               if "| `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` |" in line)
     check("the raw-data guideline is reported present, not ABSENT",
           "| present |" in row and "ABSENT" not in row, row)
     check("the row states where the accepted copy may live",

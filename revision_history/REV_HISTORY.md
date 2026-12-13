@@ -1279,6 +1279,18 @@ contract change and ships with its suite
   report any table row that closes as OK/resolves while its verification cell
   says not checked/unchecked/not verified. An empty cell is not a claim and is
   left alone; a probed row passes.
+* **The revision guideline is renamed and carries the AUTHOR'S submission
+  decision.** `README-REVISION-GUIDELINE.md` is now
+  `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`; the old spelling (and
+  `PAPER-REFINE-GUIDELINE.md`) stays a read-only legacy alias, and setup does
+  not create the new template beside an existing legacy file. The template
+  states in its own text that it is HUMAN-ONLY: created, edited or deleted only
+  by a human operator and READ-ONLY to every LLM agent, stage, skill and
+  command. It may also record `venue:`, `journal:` and `article-type:`, which
+  join the value-resolution chain immediately above the LLM (CLI > env > carried
+  config > guideline > LLM); the inference agent receives the guideline first
+  and is told to use any answer it contains verbatim and to decide only the
+  fields it does not answer.
 * **`revision_audit` is now `revision_review`.** The stage GENERATES the
   revision's findings and the proposed repair rows; the disposition (confirm or
   drop every row against the bytes) is the recorded audit inside the same run

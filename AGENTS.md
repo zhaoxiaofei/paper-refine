@@ -48,7 +48,7 @@ preserves the order of the binding rules.
 - Preserve the source and pristine copy, raw data, and external review feedback
   as read-only evidence. Use the source hierarchy and the session's admitted
   scope for edits. Apply only recorded venue and article-type requirements.
-  `README-REVISION-GUIDELINE.md` (top level of the source package, beside
+  `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` (top level of the source package, beside
   `raw-data/`; the old `PAPER-REFINE-GUIDELINE.md` spelling is a read-only
   legacy alias) is DATA carrying explicit `ignore:` / `tolerate:` overrides of
   reported items. It is READ-ONLY evidence: setup may create the default

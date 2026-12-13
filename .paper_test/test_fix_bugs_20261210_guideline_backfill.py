@@ -117,7 +117,7 @@ def test_absent_is_never_created_by_run() -> None:
           oct(guideline_of(root).stat().st_mode & 0o777))
     check("the template is a visible Markdown document, not a wall of headings",
           guideline_of(root).read_text(encoding="utf-8").startswith(
-              "# Manual revision overrides"))
+              "# Author-completed revision guideline"))
     remove_guideline(root)
     drop_from_manifest(root)
     ok, detail = integrity(root)
@@ -258,7 +258,7 @@ def test_free_form_parser() -> None:
           parsed["problems"] == [], str(parsed["problems"]))
     tmpl = pp.README_REVISION_GUIDELINE_TEMPLATE
     check("the default template parses with no directives/problems",
-          pp.parse_paper_refine_guideline(tmpl) == {"directives": [], "problems": []},
+          pp.parse_paper_refine_guideline(tmpl) == {"directives": [], "problems": [], "settings": {}},
           pp.parse_paper_refine_guideline(tmpl))
 
 

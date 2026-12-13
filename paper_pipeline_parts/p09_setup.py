@@ -877,7 +877,27 @@ def _inference_agent_cmd(args) -> list:
         return []
 
 
-def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None) -> dict:
+def guideline_prompt_section(text) -> str:
+    """The guideline block handed to the inference agent, with the rule stated.
+
+    The author's guideline is the FIRST thing the model reads. A field the
+    guideline answers is used verbatim; a field it does not answer is the
+    model's to decide from the profiles and the manuscript.
+    """
+    body = str(text or "").strip()
+    if not body:
+        return ""
+    return (
+        "## Author-completed revision guideline (READ THIS FIRST)\n\n"
+        "This is the author's own decision. If it answers the venue, the journal\n"
+        "or the article type you are asked for, USE THAT ANSWER VERBATIM and do\n"
+        "not contradict it. If it does not answer a field, decide that field\n"
+        "yourself from the profiles and the manuscript.\n\n"
+        + body[:4000] + "\n\n")
+
+
+def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
+                          guideline_text: str = "") -> dict:
     """Let an LLM pick the venue/journal/article type; {} when it cannot.
 
     The choice is validated against the installed profiles before it is used:
@@ -914,6 +934,7 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None) -> 
             "## Installed profiles\n\n" + _venue_catalogue() + "\n\n")
     prompt = (
         head
+        + guideline_prompt_section(guideline_text)
         + "## Manuscript excerpt\n\n" + (_manuscript_excerpt(source) or "(no readable text)")
         + "\n\n## Answer\n\n"
         "Write `venue.json` with exactly this shape and nothing else:\n"
@@ -1020,22 +1041,30 @@ def cmd_setup(args) -> None:
 
     _embedded = embedded_pipeline_config(getattr(args, "source", None))
     _cfg_name = PAPER_REFINE_CONFIG_NAME
+    # The author-completed guideline outranks the LLM: its `venue:` /
+    # `journal:` / `article-type:` settings are read BEFORE any inference and
+    # only a CLI flag, the environment or the carried config can precede them.
+    _guide = read_guideline_settings_from_source(getattr(args, "source", None))
+    _guide_label = README_REVISION_GUIDELINE_NAME
     venue_arg, _venue_source = _decide(
         "venue",
         ("operator", "--venue", venue_arg),
         ("env", "PAPER_VENUE/PAPER_DEFAULT_VENUE",
          os.environ.get("PAPER_VENUE") or os.environ.get("PAPER_DEFAULT_VENUE")),
-        ("corpus-config", f'{_cfg_name}["venue"]', _embedded.get("venue")))
+        ("corpus-config", f'{_cfg_name}["venue"]', _embedded.get("venue")),
+        ("guideline", f'{_guide_label}["venue"]', _guide.get("venue")))
     journal_arg, _journal_source = _decide(
         "journal",
         ("operator", "--journal", journal_arg),
         ("env", "PAPER_JOURNAL", os.environ.get("PAPER_JOURNAL")),
-        ("corpus-config", f'{_cfg_name}["journal"]', _embedded.get("journal")))
+        ("corpus-config", f'{_cfg_name}["journal"]', _embedded.get("journal")),
+        ("guideline", f'{_guide_label}["journal"]', _guide.get("journal")))
     article_arg, _article_source = _decide(
         "article type",
         ("operator", "--article-type", article_arg),
         ("env", "PAPER_ARTICLE_TYPE", os.environ.get("PAPER_ARTICLE_TYPE")),
-        ("corpus-config", f'{_cfg_name}["article_type"]', _embedded.get("article_type")))
+        ("corpus-config", f'{_cfg_name}["article_type"]', _embedded.get("article_type")),
+        ("guideline", f'{_guide_label}["article-type"]', _guide.get("article_type")))
     # A carried journal/article type belongs to the carried venue: when a
     # different venue is in force, that value is not evidence about this paper.
     _carried_venue = str(_embedded.get("venue") or "").strip()
@@ -1055,7 +1084,9 @@ def cmd_setup(args) -> None:
         _inferred = infer_venue_selection(
             getattr(args, "source", None), _inference_agent_cmd(args),
             int(getattr(args, "infer_timeout", 600) or 600),
-            fixed_venue=venue_arg or None)
+            fixed_venue=venue_arg or None,
+            guideline_text=read_guideline_text_from_source(
+                getattr(args, "source", None)))
         if not _inferred.get("ok"):
             _say("llm", "inference failed ("
                  + str(_inferred.get("error") or "no answer") + ") -> next level")
