@@ -58,24 +58,40 @@ The suites are independent (each builds its own root under `tempfile.mkdtemp`,
 and the fixed `/tmp` paths are per-suite), so run them in parallel:
 
 ```bash
-python3 .paper_test/run_all.py             # GNU parallel, 32 jobs by default
+python3 .paper_test/run_all.py             # built-in pool, 32 jobs by default
                                            # (capped only by the suite count)
 python3 .paper_test/run_all.py -j 4        # cap the parallelism
 python3 .paper_test/run_all.py -j 1        # exactly the old sequential loop
 python3 .paper_test/run_all.py --only test_pipeline test_docx_format_1_scan_fix
-python3 .paper_test/run_all.py --engine python   # no GNU parallel on this box
+python3 .paper_test/run_all.py --engine parallel  # GNU parallel, if you want it
 python3 .paper_test/run_all.py --logs /tmp/paper-logs   # keep logs/status/timing
 python3 .paper_test/run_all.py --work-dir /dev/shm/work # where the TMPDIRs go
 ```
 
-The per-suite `TMPDIR` trees go to tmpfs when the box has one with room for a
-run (`--work-dir` overrides): the suites are I/O-bound, and on 2026-12-12 the
-same three suites took 291 s with those trees on the 90%-full ext4 against 68 s
-on tmpfs at the same `-j`, the full 359-suite gate 1,943 s against 310 s.
+Each suite's line is printed the moment it finishes, so the run shows progress
+instead of one header line, and the dispatch is longest-first from a per-machine
+duration cache (`$XDG_CACHE_HOME/paper-test-durations/paper-refine.json`,
+`PAPER_TEST_DURATIONS` overrides), because an alphabetical start leaves the slow
+suites to run alone at the end (346 s -> 295 s on the 359-suite gate). The first
+run on a machine has no cache and is alphabetical; it fills in at the end (the old runner collected every result and printed
+the table only after the last suite, which made a 30-minute stall look exactly
+like a normal run). GNU parallel is no longer the default: its `--load` default
+is 100% — one runnable per CPU — and every suite spawns interpreters, so load
+passes the cap by itself and parallel stops launching. On 2026-12-13 a `-j 32`
+gate on a 20-core box therefore ran about 8 suites wide and took 34 minutes for
+work that fits in five (`--engine parallel` now passes `--load` explicitly).
+
+The per-suite `TMPDIR` trees go to the tmpfs with the MOST free space
+(`--work-dir` overrides): the suites are I/O-bound, and on 2026-12-12 the same
+three suites took 291 s with those trees on the 90%-full ext4 against 68 s on
+tmpfs at the same `-j`, the full 359-suite gate 1,943 s against 310 s. Picking
+the first tmpfs by name was a trap: `/dev/shm` can already hold tens of GB, and
+a "tmpfs" run that lands there swaps back to disk. Each suite's tree is deleted
+as soon as it finishes (a 365-suite run otherwise accumulated ~39 GB of
+`/dev/shm` and lost the tmpfs advantage); `PAPER_TEST_KEEP_WORK=1` keeps it.
 `--logs` still decides where the `<suite>.log`/status evidence goes, so
-reviewable logs survive a run whose scratch space lived in RAM (an
-auto-created work directory is removed at exit; `PAPER_TEST_KEEP_WORK=1` keeps
-it). `--logs` and `--work-dir` refuse a path inside `.paper_test/`: that
+reviewable logs survive a run whose scratch space lived in RAM.
+`--logs` and `--work-dir` refuse a path inside `.paper_test/`: that
 location drops runtime-bundle copies — including the `agent-common`
 submodule's own `test_*.py` files — under the directory pytest collects,
 which is what reddened `test_fix_bugs_20261130_wave2` F34.
@@ -86,14 +102,19 @@ status and wall time under `<logs>/status/`. `--logs DIR` is reusable: an
 existing non-empty `DIR` is left untouched and a fresh `run-<random>/`
 subdirectory is created (and printed as `logs=`), so the same
 `--logs /tmp/paper-logs` works on every invocation. A suite that fails is re-run
-ALONE once: a timing-sensitive suite that only failed because the other suites were
-competing with it is reported as `flaky` (and named), while a suite that fails alone too
-is a real failure whose `[FAIL]` lines are quoted. Exit status is 0 when nothing
-really failed, 1 otherwise.
+in a QUIET pass once (`-j//4` at a time, so ~8 on this box): a timing-sensitive
+suite that only failed because the other suites were competing with it is
+reported as `flaky` (and named), while a suite that fails again is a real
+failure whose `[FAIL]` lines are quoted. The quiet pass is bounded because ten
+load-sensitive failures used to cost ten FULL serial runs, each up to the
+per-suite cap. That cap is `PAPER_TEST_TIMEOUT` (default 600 s, 1.5x the
+slowest documented suite — it was 1,800 s, so a single hung suite could add
+half an hour to a gate whose healthy wall time is minutes). Exit status is 0
+when nothing really failed, 1 otherwise.
 
-The runner is a convenience, not a wrapper: the same evidence comes from GNU
-parallel directly, and every suite still runs standalone with `python3
-.paper_test/<suite>.py`.
+The runner is a convenience, not a wrapper: every suite still runs standalone
+with `python3 .paper_test/<suite>.py`, and `--engine parallel` drives the same
+`run_one.sh` if you prefer GNU parallel.
 
 ```bash
 mkdir -p /tmp/paper-logs && export PAPER_TEST_RUNDIR=/tmp/paper-logs

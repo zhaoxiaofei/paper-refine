@@ -240,18 +240,18 @@ def test_medium_auxiliary_sidecar_does_not_overwrite_reviser() -> None:
           reviser_file.is_file() and "_Stage: revise_" in before)
     sections = before.count("\n## ")
 
-    audit = pp.revision_audit_prompt(sb, "r1_revision_audit", 1,
+    audit = pp.revision_audit_prompt(sb, "r1_revision_review", 1,
                                      execution_profile="medium")
     after = reviser_file.read_text(encoding="utf-8")
-    audit_sidecar = sb / "INSTRUCTIONS" / "PROFILE_RULES_revision_audit.md"
+    audit_sidecar = sb / "INSTRUCTIONS" / "PROFILE_RULES_revision_review.md"
     check("sidecar: the audit does not shorten the reviser's file",
           re.sub(r"\s+", " ", after) == re.sub(r"\s+", " ", before)
           and after.count("\n## ") == sections, f"{sections} -> {after.count(chr(10)+'## ')}")
     check("sidecar: the audit gets its own stage-named file",
-          audit_sidecar.is_file() and "_Stage: revision_audit_" in
+          audit_sidecar.is_file() and "`medium`" in
           audit_sidecar.read_text(encoding="utf-8"))
     check("sidecar: the audit prompt points at its own file",
-          "PROFILE_RULES_revision_audit.md" in audit
+          "PROFILE_RULES_revision_review.md" in audit
           and "INSTRUCTIONS/PROFILE_RULES.md" not in audit)
 
     pp.revision_repair_prompt(sb, "r1_revision_repair", 1, 1,

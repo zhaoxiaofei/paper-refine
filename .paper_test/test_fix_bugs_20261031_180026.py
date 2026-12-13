@@ -595,7 +595,12 @@ def test_f79() -> None:
                json.dumps([sys.executable, str(stub)]), "--retries", "0"])
     check("F79 the stub round completes", ran.returncode == 0,
           (ran.stderr or ran.stdout)[-300:])
-    (root / (pp.final_clean_dirname(root) + ".zip")).mkdir()
+    # The archive name carries the pin digest's first 12 hex digits
+    # (2026-12-13), so it cannot be guessed before the decision: read the
+    # round winner's digest and plant the collision at THAT path.
+    _win = json.loads((root / "reports" / "round1_winner.json").read_text(encoding="utf-8"))
+    _tok = str(_win.get("digest") or "")[:12]
+    (root / (pp.final_clean_dirname(root, _tok) + ".zip")).mkdir()
     dec = run(["decide", "--root", str(root)])
     decision = json.loads((root / "reports" / "decision.json").read_text(encoding="utf-8"))
     cert = decision.get("certification") or {}

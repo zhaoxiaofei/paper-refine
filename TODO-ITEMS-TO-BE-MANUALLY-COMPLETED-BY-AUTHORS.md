@@ -15,7 +15,7 @@ author-owned fact, or a deliberate policy decision left to the operator.
   pair that disagrees emits a **SEVERE WARNING (non-fatal)** in the decision trace and
   `DECISION_REPORT.md`, and is recorded on the round. The pre-registered rule-6 key is
   unchanged.
-- The delivered `final-clean-version.manual_todo.csv` is five columns in **every**
+- The delivered `corpus.manual_todo.csv` is five columns in **every**
   `author_to_complete` mode, not only `readme`.
 - **Submission is now the `submi*` filename prefix (compatibility-breaking).** In
   the `--source` package only files whose NAME starts with `submi` are

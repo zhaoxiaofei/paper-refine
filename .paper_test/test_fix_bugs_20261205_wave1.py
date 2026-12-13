@@ -172,14 +172,19 @@ def f021():
 
 
 def f022_023():
-    import importlib
-    import paper_agent_runtime_patch
-    importlib.reload(paper_agent_runtime_patch)
+    # The parent monkeypatch is gone (agent-common 0.9.0 ships these rules
+    # upstream), so there is nothing left to import or reload before the shared
+    # credential vocabulary is used.
     from agent_common import llm_retry, recovery
-    for key in ("sessiontoken", "jwt", "ticket", "code", "sas", "sastoken",
-                "idtoken"):
+    for key in ("sessiontoken", "jwt", "ticket", "authorization_code", "sas",
+                "sastoken", "idtoken"):
         truthy(recovery._credential_key(key), key)
         truthy(llm_retry._query_carries_credential(key + "=SECRET"), key)
+    # The bare spelling `code` is deliberately NOT a credential: a query
+    # parameter named `code` is far more often a non-secret routing value than
+    # a secret, and the vocabulary documents `authorization_code`/`id_token` as
+    # the spellings an OAuth exchange must use (credential_names.json).
+    falsy(recovery._credential_key("code"), "code")
     eq(recovery.redact_text("http:///user:pw@host/v1"),
        "http:///user:<redacted>@host/v1")
 
@@ -335,7 +340,6 @@ def f078():
 
 
 def f079():
-    import paper_agent_runtime_patch                                 # noqa: F401
     from agent_common import model_runtime as rt
     safe, secret = rt.split_endpoint_credentials(
         "https://gw.example/v1#api_key=SUPERSECRET")

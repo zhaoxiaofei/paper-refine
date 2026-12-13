@@ -7,11 +7,28 @@ sleeps); with the default parallelism it finishes in a few minutes. They are
 independent (each builds its own root under `tempfile.mkdtemp`, and the fixed
 paths they use are per-suite), so they can run at once:
 
-    python3 .paper_test/run_all.py                 # GNU parallel, 32 jobs by default
+    python3 .paper_test/run_all.py                 # built-in pool, 32 jobs by default
     python3 .paper_test/run_all.py -j 4            # cap the parallelism
     python3 .paper_test/run_all.py -j 1            # exactly the old sequential loop
     python3 .paper_test/run_all.py --only test_pipeline.py test_docx_format_1_scan_fix.py
-    python3 .paper_test/run_all.py --engine python # no GNU parallel on this box
+    python3 .paper_test/run_all.py --engine parallel # GNU parallel, if you want it
+
+Each suite's line is printed the moment its status files appear, so a running
+gate shows progress instead of one header line. GNU parallel is NOT the default
+(2026-12-13): its `--load` default is 100% -- one runnable per CPU -- and a
+suite spawns several interpreters, so load sits above the core count and
+parallel silently stops launching. A `-j 32` gate then ran ~8 suites wide and
+took 30+ minutes for work that fits in five. The built-in pool has no such
+governor; `--engine parallel` still works and passes `--load` explicitly.
+
+Dispatch is LONGEST-FIRST from a per-machine cache of measured suite times
+(`$XDG_CACHE_HOME/paper-test-durations/paper-refine.json`; `PAPER_TEST_DURATIONS`
+overrides the path). Starting alphabetically leaves the slow suites to start
+last and finish alone: `agent_common.testperf` records this repository's own
+measurement, 346 s alphabetically against 295 s longest-first on the 359-suite
+gate where sum(jobs)/20 was 273 s. A cold cache is the plain alphabetical order
+and fills in at the end, so the very first run on a machine is unchanged and
+nothing about a suite's result depends on the cache.
 
 Every suite runs through `run_one.sh`, which gives it a private TMPDIR
 (`<work>/<suite>`) and captures its output to `$rundir/<suite>.log` plus its
@@ -22,10 +39,13 @@ thousands of small files -- and on 2026-12-12 the same three suites took 291 s
 with those roots on the 90%-full ext4 against 68 s on tmpfs, and the full
 359-suite gate 1,943 s against 310 s. The logs/status evidence still goes
 wherever `--logs` says. The runner prints one line per suite and a
-total; a suite that fails is RE-RUN ALONE once (`--no-rerun` disables that), so a
-timing-sensitive suite that only failed because the other suites were competing
-is reported as `flaky` instead of a false alarm -- and a suite that fails alone
-too is a real failure, with its `[FAIL]`/`FAIL` lines quoted.
+total; a suite that fails is RE-RUN in a quiet pass once (`--no-rerun` disables
+that), so a timing-sensitive suite that only failed because the other suites
+were competing is reported as `flaky` instead of a false alarm -- and a suite
+that fails again too is a real failure, with its `[FAIL]`/`FAIL` lines quoted.
+The quiet pass runs `-j//4` at a time (never the full width) so it stays quiet
+without paying the old one-suite-at-a-time cost: ten load-sensitive suites used
+to add ten full serial runs to the gate.
 
 A zero EXIT is not a pass by itself: a suite that exits 0 without printing a
 single check line (`[ok ]`/`[FAIL]`, `OK ...`, or `  ok  ...`) is reported
@@ -102,8 +122,35 @@ DEFAULT_JOBS = 32
 # same -j, the full 359-suite gate 1,943 s against 310 s.  `--logs` keeps
 # deciding where the small, durable evidence goes, so reviewable logs survive a
 # run whose scratch space lived in RAM.
-TMPFS_CANDIDATES = ("/dev/shm", "/run/shm")
-TMPFS_MIN_FREE = 4 << 30        # 4 GiB; a 359-suite -j 20 run peaks well below this
+TMPFS_CANDIDATES = ("/dev/shm", "/run/shm", "/tmp")
+TMPFS_MIN_FREE = 4 << 30        # 4 GiB; a 359-suite run peaks well below this
+#: Namespace + env override for the per-machine duration cache that makes
+#: dispatch longest-first (see `dispatch_plan`).
+DURATION_NAMESPACE = "paper-refine"
+DURATION_ENV = "PAPER_TEST_DURATIONS"
+
+#: `agent-common/agent_common/testperf.py`, the speed helpers shared with the
+#: sibling harnesses (generic-debug-pipeline, paper-refine-eval). Imported
+#: LAZILY and optionally: `run_all.py` must still gate a checkout before the
+#: `agent-common` submodule is initialized, and probe harnesses (the F01/F03/
+#: F56 self-tests copy this file into a throwaway tree) have no submodule at
+#: all -- there the local fallbacks below are the whole implementation.
+_TESTPERF = "unset"
+
+
+def shared_testperf():
+    """The agent_common.testperf module, or None when it cannot be imported."""
+    global _TESTPERF
+    if _TESTPERF == "unset":
+        try:
+            root = str(WS / "agent-common")
+            if root not in sys.path:
+                sys.path.insert(0, root)
+            from agent_common import testperf
+            _TESTPERF = testperf
+        except Exception:                                          # noqa: BLE001
+            _TESTPERF = None
+    return _TESTPERF
 
 
 def is_inside(path: Path, parent: Path) -> bool:
@@ -115,7 +162,15 @@ def is_inside(path: Path, parent: Path) -> bool:
 
 
 def is_tmpfs(path: Path) -> bool:
-    """True when `path` lives on a tmpfs (Linux; same device as a /proc/mounts entry)."""
+    """True when `path` lives on a tmpfs (Linux; same device as a /proc/mounts entry).
+
+    The shared `agent_common.testperf.is_tmpfs` is the implementation when the
+    submodule is present, so a change to the mount parsing reaches all three
+    repositories; the copy below is only the before-submodule fallback.
+    """
+    tp = shared_testperf()
+    if tp is not None:
+        return bool(tp.is_tmpfs(Path(path)))
     try:
         dev = os.stat(path).st_dev
         mounts = Path("/proc/mounts").read_text(encoding="utf-8", errors="replace")
@@ -137,20 +192,37 @@ def is_tmpfs(path: Path) -> bool:
 
 
 def tmpfs_root() -> Path:
-    """The first writable tmpfs with room for a whole run, or None."""
+    """The writable tmpfs with the MOST free room, or None.
+
+    Choosing the first candidate by name was a trap: on 2026-12-13 `/dev/shm`
+    already held ~39 GB of other work, so a gate that "used tmpfs" started on a
+    nearly-full mount, the kernel swapped the pages back to the 90%-full ext4
+    and the run behaved like the slow ext4 case its own docstring warns about.
+    Free space decides, not mount order.
+
+    Deliberately NOT `testperf.scratch_root`: that helper takes the FIRST
+    candidate and knows only /dev/shm and /run/shm, so it gives up where /tmp
+    is the usable tmpfs (a 64 MB shm in a container, or the nearly-full shm
+    this repo hit on 2026-12-13). The mount PARSING below is shared
+    (`is_tmpfs`); only this free-space policy is local.
+    """
+    best = None
+    best_free = 0
     for name in TMPFS_CANDIDATES:
         cand = Path(name)
         try:
             if not cand.is_dir() or not os.access(cand, os.W_OK | os.X_OK):
                 continue
             if not is_tmpfs(cand):
-                continue        # a size-limited shm mount, or not a tmpfs at all
-            if shutil.disk_usage(cand).free < TMPFS_MIN_FREE:
+                continue        # not a tmpfs at all
+            free = shutil.disk_usage(cand).free
+            if free < TMPFS_MIN_FREE:
                 continue
         except OSError:
             continue
-        return cand
-    return None
+        if free > best_free:
+            best, best_free = cand, free
+    return best
 
 
 def work_dir_for(rundir: Path) -> tuple:
@@ -169,6 +241,51 @@ def work_dir_for(rundir: Path) -> tuple:
         except OSError:
             pass
     return rundir / "tmp", False
+
+
+def dispatch_plan(todo: list) -> tuple:
+    """(dispatch order, duration-cache path or None, whether the cache had data).
+
+    Longest-first, from a per-machine cache of measured suite times. An
+    alphabetical start leaves an idle tail -- the alphabetically-last suites
+    start last and finish alone -- and `agent_common.testperf` records this
+    repository's own measurement: the 359-suite gate took 346 s alphabetically
+    against 295 s longest-first, where sum(jobs)/20 was 273 s.
+
+    A cold cache is the plain alphabetical order, so the first run on a machine
+    behaves exactly as before and the cache fills in at the end (`save_durations`,
+    best effort: an unwritable cache is not a run failure). Only the DISPATCH
+    order changes; results, the table and every status file stay name-keyed.
+    """
+    tp = shared_testperf()
+    if tp is None:
+        return list(todo), None, False
+    try:
+        cache = tp.durations_path(DURATION_NAMESPACE, DURATION_ENV)
+        estimates = tp.load_durations(cache)
+        order = tp.dispatch_order(list(todo), estimates)
+    except Exception:                                              # noqa: BLE001
+        return list(todo), None, False
+    if sorted(order) != sorted(todo):
+        # A helper that dropped or invented a suite would silently skip work.
+        return list(todo), cache, False
+    return order, cache, bool(estimates)
+
+
+def record_durations(cache: Path, results: dict) -> None:
+    """Fold this run's times into the cache (never fatal, never blocking)."""
+    tp = shared_testperf()
+    if tp is None or cache is None:
+        return
+    measured = {}
+    for suite, (rc, secs) in results.items():
+        # 124 is the per-suite timeout: a capped suite keeps its old estimate
+        # instead of teaching the scheduler that the suite takes the cap.
+        measured[suite] = None if rc == 124 else secs
+    try:
+        tp.save_durations(cache, measured)
+    except Exception:                                              # noqa: BLE001
+        pass
 
 
 def refuse_inside_harness(raw: str, flag: str) -> Path:
@@ -265,29 +382,97 @@ def parallel_available() -> bool:
 
 
 def engine_parallel(todo: list, jobs: int, rundir: Path, python: str,
-                    workdir: Path = None) -> None:
-    """GNU parallel drives `run_one.sh`; `{}` is the suite name."""
+                    workdir: Path = None, progress: "Progress" = None) -> None:
+    """GNU parallel drives `run_one.sh`; `{}` is the suite name.
+
+    `--load` is passed EXPLICITLY and generously. GNU parallel's default is
+    100% -- one runnable process per CPU -- and every suite spawns interpreters,
+    so load passes the cap on its own and parallel stops launching jobs. On
+    2026-12-13 a `-j 32` gate on a 20-core box therefore ran ~8 suites wide and
+    took 30+ minutes for work that fits in five (measured: 8 x `sleep 2` took
+    10.5 s under a 20-core load of 35). This engine is now opt-in; the built-in
+    pool is the default.
+    """
     # `workdir` is optional so a caller that drives the engine directly (F56/F57)
     # keeps the historical <rundir>/tmp contract.
     workdir = workdir or (rundir / "tmp")
     env = dict(os.environ,
                PAPER_TEST_RUNDIR=str(rundir), PAPER_TEST_WS=str(WS),
-               PAPER_TEST_PYTHON=python, PAPER_TEST_WORKDIR=str(workdir))
+               PAPER_TEST_PYTHON=python, PAPER_TEST_WORKDIR=str(workdir),
+               # Keep parallel's state dir writable even when $HOME is not.
+               PARALLEL_HOME=str(rundir / "parallel-home"))
+    Path(env["PARALLEL_HOME"]).mkdir(parents=True, exist_ok=True)
     proc = subprocess.run(["parallel", "--jobs", str(jobs), "--no-notice",
+                           "--load", f"{max(100, jobs * 100)}%",
                            "--joblog", str(rundir / "joblog"),
                            f"{shlex.quote(str(RUN_ONE))} {{}}"],
                           input="\n".join(todo) + "\n", text=True, env=env, check=False)
+    if progress is not None:
+        progress.poll()         # this engine reports at the end; the pool is live
     if proc.returncode not in (0,) and not any(
             (rundir / "status" / f"{s}.rc").is_file() for s in todo):
         sys.exit("GNU parallel failed before running any suite (see its output above)")
 
 
 def engine_python(todo: list, jobs: int, rundir: Path, python: str,
-                  workdir: Path = None) -> None:
-    """Fallback for a box without GNU parallel: the same helper, thread-pooled."""
+                  workdir: Path = None, progress: "Progress" = None) -> None:
+    """The default engine: `run_one.sh` in a bounded thread pool.
+
+    No external `parallel`, no load governor, and `as_completed` gives live
+    feedback: each suite's line lands the moment it finishes instead of after
+    the whole batch.
+    """
     workdir = workdir or (rundir / "tmp")
     with futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-        list(ex.map(lambda s: run_one(s, rundir, python, workdir), todo))
+        pending = {ex.submit(run_one, s, rundir, python, workdir): s for s in todo}
+        for fut in futures.as_completed(pending):
+            suite = pending[fut]
+            try:
+                fut.result()
+            except Exception:                                          # noqa: BLE001
+                pass                    # run_one records the truth in status/
+            if progress is not None:
+                progress.mark(suite)
+
+
+class Progress:
+    """Print one line per suite the moment its status files land.
+
+    `run_one.sh` writes `status/<suite>.rc` and then `status/<suite>.time`; the
+    line is printed only when BOTH exist, so a half-written pair never yields a
+    bogus duration. This is what makes a 5-minute gate look alive instead of
+    printing a single header line for the whole run.
+    """
+
+    def __init__(self, todo: list, rundir: Path, width: int):
+        self.todo = list(todo)
+        self.rundir = rundir
+        self.width = width
+        self.done = set()
+
+    def _status(self, suite: str):
+        d = self.rundir / "status"
+        if not (d / f"{suite}.time").is_file():
+            return None
+        if not (d / f"{suite}.rc").is_file():
+            return None
+        return result_of(suite, self.rundir)
+
+    def mark(self, suite: str) -> None:
+        if suite in self.done:
+            return
+        res = self._status(suite)
+        if res is None:
+            return
+        self.done.add(suite)
+        rc, secs = res
+        tag = "ok" if rc == 0 else "FAIL"
+        print(summary_line(suite, rc, secs, self.width, tag=tag), flush=True)
+
+    def poll(self) -> None:
+        for suite in self.todo:
+            if suite not in self.done:
+                self.mark(suite)
 
 
 def tail_failures(suite: str, rundir: Path, limit: int = 6) -> list:
@@ -351,7 +536,8 @@ def main() -> int:
     ap.add_argument("--only", nargs="+", metavar="SUITE",
                     help="run these suites only (names with or without .py)")
     ap.add_argument("--engine", choices=("auto", "parallel", "python"), default="auto",
-                    help="GNU parallel (default when installed), or the built-in thread pool")
+                    help="built-in thread pool (default), or GNU parallel (passes an "
+                         "explicit --load; its 100%% default throttles the gate)")
     ap.add_argument("--logs", metavar="DIR",
                     help="keep logs/status/timing here (default: a fresh temp directory)")
     ap.add_argument("--work-dir", metavar="DIR",
@@ -378,9 +564,15 @@ def main() -> int:
             usage_error(f"unknown suite(s): {', '.join(unknown)} (see --list)")
         todo = [s for s in all_suites if s in wanted]
 
+    # Longest-first dispatch from the per-machine cache; a cold cache leaves
+    # the alphabetical order untouched (see `dispatch_plan`).
+    ordered, duration_cache, have_estimates = dispatch_plan(todo)
+
     engine = args.engine
     if engine == "auto":
-        engine = "parallel" if parallel_available() else "python"
+        # The built-in pool is the default: it has no load governor, no
+        # external binary and no writable-$HOME requirement (2026-12-13).
+        engine = "python"
     if engine == "parallel" and not parallel_available():
         usage_error("--engine parallel was asked for, but `parallel` is not on PATH")
     # The operator asked for 32 parallel sessions by default (`-j 32`); the
@@ -413,14 +605,23 @@ def main() -> int:
         atexit.register(shutil.rmtree, workdir, True)
     python = os.environ.get("PAPER_TEST_PYTHON") or sys.executable
 
+    # flush: a redirected stdout is block-buffered, so without this the header
+    # and every live line sat in the buffer until the process exited -- exactly
+    # the "no output for 30 minutes" symptom the live progress is meant to fix.
     print(f"[tests] {len(todo)} suite(s), jobs={jobs}, engine={engine}, "
-          f"logs={rundir} work={workdir}")
+          f"logs={rundir} work={workdir}", flush=True)
+    if duration_cache is not None and not have_estimates:
+        print(f"[tests] cold duration cache -- dispatch is alphabetical this once; "
+              f"it fills in at the end ({duration_cache})", flush=True)
     started = time.time()
+    width = max(len(s) for s in todo)
+    progress = Progress(todo, rundir, width)
     results = {}
     if engine == "parallel":
-        engine_parallel(todo, jobs, rundir, python, workdir)
+        engine_parallel(ordered, jobs, rundir, python, workdir, progress)
     else:
-        engine_python(todo, jobs, rundir, python, workdir)
+        engine_python(ordered, jobs, rundir, python, workdir, progress)
+    progress.poll()             # pick up anything the engine did not report
     for suite in todo:
         results[suite] = result_of(suite, rundir)
     # A FAIL line is evidence that the suite ran, but it is also evidence that a
@@ -440,13 +641,20 @@ def main() -> int:
     for suite in no_checks:
         results[suite] = (NO_CHECK_RC, results[suite][1])
     phase_wall = time.time() - started
+    record_durations(duration_cache, results)
 
-    width = max(len(s) for s in todo)
+    # Every suite already printed its line, live, with its own duration. Reprint
+    # only what a reader must act on: failures, NOCHK and SKIP (plus every line
+    # under --verbose, which is the old full table with the log paths).
     for suite in todo:
         rc, secs = results[suite]
-        line = summary_line(suite, rc, secs, width,
-                            tag=("NOCHK" if suite in no_checks else
-                                 "SKIP" if suite in skip_checks else None))
+        clean = rc == 0 and suite not in no_checks and suite not in skip_checks
+        if clean and not args.verbose:
+            continue
+        tag = ("NOCHK" if suite in no_checks else
+               "SKIP" if suite in skip_checks else
+               "PASS" if rc == 0 else None)
+        line = summary_line(suite, rc, secs, width, tag=tag)
         if rc == 0 and args.verbose:
             line += f"   {rundir / f'{suite}.log'}"
         print(line)
@@ -459,16 +667,22 @@ def main() -> int:
     failed = [s for s in todo if results[s][0] != 0]
     flaky = []
     if failed and not args.no_rerun:
+        # A separate `alone/` base: the quiet re-run must not inherit the
+        # parallel pass's scratch (a NOCHK suite signals "I am the quiet
+        # second run" by its TMPDIR, F03), and it stays on the fast work
+        # root instead of falling back to the run directory's filesystem.
+        quiet = rundir / "alone"
+        quiet.mkdir(exist_ok=True)
+        # Quiet, not serial: a quarter of the width (at least 2), so a
+        # load-sensitive suite is re-checked without the full 32-way contention
+        # while ten failures no longer cost ten full sequential runs.
+        rjobs = max(1, min(len(failed), max(2, jobs // 4)))
         print(f"\n[tests] {len(failed)} suite(s) did not pass in the parallel pass; "
-              f"re-running each ALONE (--no-rerun disables this)")
+              f"re-running each in a quiet pass ({rjobs} at a time; "
+              f"--no-rerun disables this)", flush=True)
+        with futures.ThreadPoolExecutor(max_workers=rjobs) as ex:
+            list(ex.map(lambda s: run_one(s, quiet, python, workdir / "alone"), failed))
         for suite in failed:
-            quiet = rundir / "alone"
-            quiet.mkdir(exist_ok=True)
-            # A separate `alone/` base: the quiet re-run must not inherit the
-            # parallel pass's scratch (a NOCHK suite signals "I am the quiet
-            # second run" by its TMPDIR, F03), and it stays on the fast work
-            # root instead of falling back to the run directory's filesystem.
-            run_one(suite, quiet, python, workdir / "alone")
             rc, secs = result_of(suite, quiet)
             if rc == 0 and tail_failures(suite, quiet):
                 # Same guard as the parallel pass: a zero exit with a printed

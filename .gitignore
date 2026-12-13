@@ -31,6 +31,9 @@ __pycache__/
 # copies under the directory pytest collects and reddens
 # test_fix_bugs_20261130_wave2 F34), but an old tree may still carry one.
 .paper_test/logs/
+# A gate run's durable evidence (`--logs .testlogs/<run>`): status files, per
+# suite logs and the console transcript. Run output, never source.
+.testlogs/
 
 # Node dependencies of mcp-docx-converter/: installed from its package-lock.json
 # (`npm ci` inside mcp-docx-converter/), never vendored into the repository.

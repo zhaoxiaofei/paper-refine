@@ -827,7 +827,14 @@ def _venue_catalogue() -> str:
 
 
 def _manuscript_excerpt(source, limit: int = 6000) -> str:
+    # Never let an empty/unresolvable source mean "the current directory": that
+    # turned one bad `--source ''` into a scan of the entire checkout while the
+    # inference prompt was being built (2026-12-13). A prompt without an excerpt
+    # is degraded; a prompt that walks 10 M files is a hang.
     try:
+        raw = str(source or "").strip()
+        if not raw or not Path(os.path.expanduser(raw)).is_dir():
+            return ""
         docs = corpus_text_documents([(Path(source), "", ())])
     except Exception:                                                 # noqa: BLE001
         return ""
@@ -1004,6 +1011,18 @@ def cmd_setup(args) -> None:
         die("--article-type needs an article-type id; an explicitly empty value is not "
             "'use the default'", code=2)
     strict_venue = bool(getattr(args, "strict_venue", False))
+    # REFUSE AN EMPTY `--source` BEFORE ANY VENUE WORK (2026-12-13). The guard
+    # used to sit after venue resolution; when a venue was already decided (env
+    # or corpus config) but the journal/article type were not, setup built the
+    # inference prompt first, and `_manuscript_excerpt("")` resolved "" to the
+    # CURRENT DIRECTORY and scanned the whole checkout (`.git`, debug_runs, ...).
+    # `setup --source ''` then hung until a caller's timeout (test_f035_empty_source
+    # hit its 180 s cap) instead of exiting 2 in ~1 s. The reason string is the
+    # same contract, just enforced at the door.
+    if not str(getattr(args, "source", "") or "").strip():
+        die("--source must name a non-empty directory: an empty value resolves to the current "
+            "working directory and would copy the whole tree (including .git) as the pristine "
+            "corpus", code=2)
 
     # DECISION PRECEDENCE (2026-12-13), identical for venue, journal and article
     # type: command line > environment > the source corpus' config > the LLM.
@@ -1597,6 +1616,9 @@ def cmd_setup(args) -> None:
                   + ", ".join(f"round {i} -> {vid} (mask 0x{mask:X})"
                               for i, vid, mask in _enabled_arms))
     if not str(getattr(args, "source", "") or "").strip():
+        # Already refused at the top of cmd_setup, before any venue work; kept as
+        # an assertion because this function is long and every caller of
+        # `source` below assumes it is set.
         die("--source must name a non-empty directory: an empty value resolves to the current "
             "working directory and would copy the whole tree (including .git) as the pristine "
             "corpus", code=2)

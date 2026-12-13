@@ -1708,13 +1708,33 @@ def _json_safe(obj):
         # Two distinct keys can stringify to the same text (`1` and `"1"`); a
         # dict comprehension would silently drop one value. Refuse the write
         # instead of losing data in state/report JSON (F179).
-        keys = [str(k) for k in obj]
+        # SNAPSHOT the mapping ONCE. The evidence-pack builder fills its report
+        # from worker threads, so a dict reached here can be mutated between the
+        # key scan and the value walk; `list(obj)` then raised
+        # `RuntimeError: dictionary changed size during iteration` and killed the
+        # whole run (2026-12-13, test_submission_code_area). `dict.copy()` on a
+        # plain dict is a single C-level copy, so it cannot observe a partial
+        # update; only a dict SUBCLASS falls back to iteration, and that is
+        # retried rather than allowed to abort the write.
+        _snap = obj.copy() if type(obj) is dict else None
+        if _snap is None:
+            for _attempt in range(5):
+                try:
+                    _snap = dict(obj.items())
+                    break
+                except RuntimeError:
+                    continue
+            if _snap is None:
+                # Never write a torn or empty mapping in place of the real one.
+                raise ValueError("cannot serialise a mapping that is being mutated while read")
+        items = _snap.items()
+        keys = [str(k) for k, _v in items]
         if len(set(keys)) != len(keys):
             dup = sorted({k for k in keys if keys.count(k) > 1})
             raise ValueError(
                 "cannot serialise a mapping whose distinct keys collapse to the same "
                 f"JSON key: {', '.join(dup[:5])}")
-        return {str(k): _json_safe(v) for k, v in obj.items()}
+        return {str(k): _json_safe(v) for k, v in items}
     if isinstance(obj, (list, tuple)):
         return [_json_safe(v) for v in obj]
     return obj

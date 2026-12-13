@@ -259,12 +259,13 @@ def test_round_and_publish(root: Path, src: Path):
                   f"unchanged", same_tree(area, src / "raw_data"))
     check("RO3 the stage sandboxes really carry raw-data copies", seen > 0, str(seen))
     dec = cli("decide", "--root", root)
-    clean = root / f"corpus_{root.name}"
+    fc = nb.final_clean_dirname(root)
+    clean = root / fc
     check("RO3 decide publishes corpus", dec.returncode == 0
           and clean.is_dir(), (dec.stdout + dec.stderr)[-400:])
     check("RO3 no PermissionError and no leftover temp tree",
           "PermissionError" not in (dec.stdout + dec.stderr)
-          and not (root / f"corpus_{root.name}.tmp").exists())
+          and not (root / (fc + ".tmp")).exists())
     if not (clean / "raw-data").is_dir():
         # The detail expression must not crash on the very failure it reports
         # (F033): a missing corpus directory made iterdir() raise

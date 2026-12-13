@@ -284,7 +284,10 @@ def test_decide_end_to_end():
                       r"decision)", "corpus disposition", t)
     check("HC6 DECISION_REPORT.md is identical (minus the generation time)",
           norm(r1) == norm(r2))
-    clean = root / f"corpus_{root.name}"
+    # 2026-12-13: the corpus digest's first 12 hex digits are part of the
+    # published directory name (a root name alone is not unique across
+    # operators/collaborators); ask the pipeline for the real name.
+    clean = root / nb.final_clean_dirname(root)
     files = sorted(p.name for p in clean.rglob("*") if p.is_file()) if clean.is_dir() else []
     check("HC6 decide publishes <root>/corpus",
           clean.is_dir() and "manuscript-b.md" in files, str(files))
@@ -332,7 +335,7 @@ def test_run_decide():
     check("HC7 the decision report was written",
           (root / "reports" / "DECISION_REPORT.md").is_file())
     check("HC7 corpus was published",
-          (root / f"corpus_{root.name}" / "manuscript-b.md").is_file())
+          (root / nb.final_clean_dirname(root) / "manuscript-b.md").is_file())
     check("HC7 the clean version is announced as a ready --source",
           "setup --source" in out and "corpus" in out)
     check("HC7 run-decide honours decide's flags",

@@ -2820,7 +2820,7 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 | integrate | 115 KB | 61 KB | 46% |
 | rewrite | 105 KB | 61 KB | 42% |
 | judge | 105 KB | 74 KB | 29% |
-| revision_audit | 42 KB | 20 KB | 52% |
+| revision_review | 42 KB | 20 KB | 52% |
 | revision_repair | 43 KB | 17 KB | 59% |
 
 The profile is recorded at `setup` and frozen into the root (rule 11): a `medium` root's
@@ -4148,17 +4148,25 @@ is the same thing. Do not run the suites with a system Python: the DOCX suites
 need `python-docx` and will report it missing.)
 
 Each suite runs in its own `TMPDIR` and writes `<logs>/<suite>.log`; a suite that
-fails is re-run alone once, so a timing-sensitive suite that merely lost a race
-with the other suites is reported as `flaky` (named, exit 0) while a real failure
-keeps its `[FAIL]` lines and exit 1. The `TMPDIR` trees go to tmpfs when the box
-has one (`--work-dir` overrides): the suites are I/O-bound, and on 2026-12-12 the
-359-suite gate took 1,943 s with them on disk against 310 s on tmpfs at `-j 20`.
-The raw one-liner, if you prefer GNU parallel
-directly (`mkdir -p /tmp/paper-logs && export PAPER_TEST_RUNDIR=/tmp/paper-logs`):
+fails is re-run in a quiet pass once, so a timing-sensitive suite that merely lost
+a race with the other suites is reported as `flaky` (named, exit 0) while a real
+failure keeps its `[FAIL]` lines and exit 1. The runner prints each suite's line
+as it finishes, so a long gate shows progress rather than one header line, and it
+dispatches longest-first from a per-machine cache of measured times
+(`$XDG_CACHE_HOME/paper-test-durations/paper-refine.json`) so the slow suites do
+not all start last and finish alone. The
+`TMPDIR` trees go to the tmpfs with the most free space (`--work-dir` overrides)
+and are deleted when each suite finishes: the suites are I/O-bound, and on
+2026-12-12 the 359-suite gate took 1,943 s with them on disk against 310 s on
+tmpfs at `-j 20`, while keeping every tree until the end accumulated ~39 GB of
+`/dev/shm` and gave the swap-backed speed of the disk case.
+The raw one-liner, if you prefer GNU parallel directly
+(`mkdir -p /tmp/paper-logs && export PAPER_TEST_RUNDIR=/tmp/paper-logs`) — pass
+`--load` yourself, because parallel's 100% default throttles the gate:
 
 ```bash
 ls .paper_test/test_*.py | sed 's|.*/||' \
-  | parallel -j 32 --joblog /tmp/paper-logs/joblog '.paper_test/run_one.sh {}'
+  | parallel -j 32 --load 3200% --joblog /tmp/paper-logs/joblog '.paper_test/run_one.sh {}'
 ```
 
 Highlights: `test_pipeline.py` (prompts, gates, ranking),

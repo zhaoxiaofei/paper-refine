@@ -337,7 +337,8 @@ def test_pr151_081_revision_audit_checklist():
     check("PR151-081 the shared decision rules are still present",
           "SHARED DECISION RULES" in prompt or "DEFECT CLASS RULE" in prompt)
     check("PR151-081 the prompt still limits the object to the revision",
-          "audit the REVISION" in prompt or "do not re-review" in prompt)
+          "You review the REVISION" in prompt
+          or "you do NOT re-review the submission" in prompt)
 
 
 # ---------------------------------------------------------------- PR151-151
