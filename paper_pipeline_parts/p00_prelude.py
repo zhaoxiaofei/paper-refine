@@ -505,7 +505,7 @@ def _style_id_is_heading(style) -> bool:
 # credential_names.json).  model_runtime imports all of them at module load, so
 # a bundle trimmed to the 0.9.3 list passed the preflight and then died with
 # ModuleNotFoundError instead of the named refusal.
-VERSION = "3.11.13"
+VERSION = "3.11.15"
 STATE_VERSION = 3
 # The driver executes these siblings; a root freezes all of them. Recording only
 # the driver let a root run new code with an old formatter (the round-2 case).
@@ -831,3 +831,28 @@ def _enclosing_run_root(path: Path):
                 and any((anc / name).is_dir() for name in PRISTINE_RESOLVE_DIRNAMES):
             return anc
     return None
+
+
+def author_tokens_at(path) -> list:
+    """The `--tolerate-author-tokens` recorded for the run root enclosing `path`.
+
+    An empty list is the default: the mode is OFF (author-only items are author
+    work and the stage refuses). Read from the root's `pipeline_config.json`,
+    never from an agent-writable sandbox. A root written by the earlier
+    single-string form (`author_placeholder`) still reads.
+    """
+    try:
+        root = _enclosing_run_root(Path(path))
+    except Exception:                                                 # noqa: BLE001
+        root = None
+    if root is None:
+        return []
+    try:
+        data = read_json(Path(root) / "pipeline_config.json", revive=False, lenient=True)
+    except Exception:                                                 # noqa: BLE001
+        return []
+    if not isinstance(data, dict):
+        return []
+    if isinstance(data.get("author_tokens"), list):
+        return normalize_author_tokens(data["author_tokens"])
+    return normalize_author_tokens(data.get("author_placeholder"))

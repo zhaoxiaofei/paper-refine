@@ -78,6 +78,73 @@ class VenueProfileError(ValueError):
         self.unknown = unknown
 
 
+#: How far a requested venue id/journal name may be from an existing profile's
+#: name and still be recognised as the SAME venue: one insertion, deletion or
+#: substitution after case/punctuation folding. `FrontiersInGenetics`,
+#: `frontiers_in_genetics` and `Frontiers-in-Genetics` all fold to
+#: `frontiersingenetics`; `Frontier_In_Genetics` (the `s` after `Frontier`
+#: missing) folds to `frontieringenetics` and is one edit away, so all four name
+#: the same venue.
+VENUE_FUZZY_MAX_EDITS = 1
+#: A folded key shorter than this must match EXACTLY. One edit on a two- or
+#: three-letter slug pairs unrelated venues (`BMC`/`BMJ`) and would silently
+#: skip a profile the operator actually asked to build.
+VENUE_FUZZY_MIN_KEY = 4
+
+
+def venue_name_key(text) -> str:
+    """A venue/journal name folded to lowercase letters and digits.
+
+    Case, whitespace, punctuation and accents are erased, so
+    `Frontiers-in-Genetics` and `FrontiersInGenetics` share one key. A name with
+    no ASCII letter or digit has an EMPTY key and never fuzzy-matches anything
+    (an identity that folds to nothing is not an identity).
+    """
+    import unicodedata
+
+    folded = unicodedata.normalize("NFKD", str(text or "").casefold())
+    folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", "", folded)
+
+
+def venue_id_from_text(text) -> str:
+    """A venue-id slug derived from a free-text journal or venue name.
+
+    `Frontiers in Genetics` -> `frontiers-in-genetics`. An empty/unusable name
+    falls back to `venue` (the caller passes the id it wants the build to
+    create; this only keeps it a valid slug).
+    """
+    import unicodedata
+
+    folded = unicodedata.normalize("NFKD", str(text or "").casefold())
+    folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    slug = re.sub(r"[^a-z0-9]+", "-", folded).strip("-")
+    return slug or "venue"
+
+
+def venue_keys_within_one_edit(a: str, b: str) -> bool:
+    """True when folded keys `a` and `b` differ by at most one edit.
+
+    One insertion/deletion/substitution is the documented tolerance; anything
+    wider is a different venue name.
+    """
+    if a == b:
+        return True
+    la, lb = len(a), len(b)
+    if abs(la - lb) > VENUE_FUZZY_MAX_EDITS:
+        return False
+    if not la or not lb:
+        return max(la, lb) <= VENUE_FUZZY_MAX_EDITS
+    if la == lb:
+        return sum(x != y for x, y in zip(a, b)) <= VENUE_FUZZY_MAX_EDITS
+    if la > lb:
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    return a[i:] == b[i + 1:]
+
+
 def _journal_key(text) -> str:
     """A journal name reduced to letters/digits, for alias comparison."""
     import unicodedata
@@ -1589,6 +1656,117 @@ def available_venue_profiles(root=None) -> dict:
                       "origin": "built-in", "path": None,
                       "default_journal": data.get("default_journal") or ""}
     return found
+
+
+def matching_venue_profiles(venue_id, journal="", root=None, extra_dirs=(),
+                            include_builtin=True) -> list:
+    """Existing venue profiles a `add-venue <venue_id>` request would duplicate.
+
+    `add-venue` downloads and builds a NEW profile with an agent. Before paying
+    for that, a request that merely spells an existing venue differently must be
+    recognised: the comparison ignores case and every non-alphanumeric character
+    and tolerates ONE edit (`VENUE_FUZZY_MAX_EDITS`). `FrontiersInGenetics`,
+    `frontiers_in_genetics`, `Frontiers-in-Genetics` and (one edit away)
+    `Frontier_In_Genetics` all name the `frontiers-in-genetics` profile.
+
+    A candidate is matched on its id, its label, or any journal name/alias it
+    claims, against both the requested id and `--journal`. Only VALID profiles
+    are candidates: a broken file is not reusable, so `add-venue` must still be
+    allowed to rewrite it.
+
+    Returns [] or a list (best first) of
+    ``{"id", "label", "path", "journals", "field", "value", "exact"}`` where
+    `field` is the matched name's kind ("id"/"label"/"journal"), `value` the
+    matched existing name and `exact` whether the folded keys are identical
+    (otherwise one edit apart). Nothing is written or downloaded.
+    """
+    wanted = []
+    for field, value in (("id", venue_id), ("journal", journal)):
+        text = str(value or "").strip()
+        key = venue_name_key(text)
+        if text and key:
+            wanted.append((field, text, key))
+    if not wanted:
+        return []
+    seen_dirs, dirs = set(), []
+    for d in list(extra_dirs or ()) + list(venue_profile_search_dirs(root)):
+        try:
+            d = Path(d)
+            if not d.is_dir():
+                continue
+            resolved = str(d.resolve())
+        except OSError:
+            continue
+        if resolved in seen_dirs:
+            continue
+        seen_dirs.add(resolved)
+        dirs.append(d)
+    candidates = {}
+    for d in dirs:
+        try:
+            paths = sorted(d.glob(f"*{VENUE_PROFILE_SUFFIX}"))
+        except OSError:
+            continue
+        for path in paths:
+            cid = path.stem.lower()
+            if cid in candidates or path.is_symlink() or not path.is_file():
+                continue
+            data = read_json(path, revive=False, lenient=True)
+            if data is None:
+                continue
+            try:
+                profile = VenueProfile(
+                    dict(data, id=cid) if isinstance(data, dict) else data,
+                    origin="existing profile", path=path)
+            except VenueProfileError:
+                continue
+            journals = list(profile.known_journals())
+            if profile.default_journal and profile.default_journal not in journals:
+                journals.append(profile.default_journal)
+            candidates[cid] = {"id": cid, "label": profile.label,
+                               "path": str(path), "journals": journals}
+    # A stripped tree may carry no `venue_profiles/` at all; the built-in copies
+    # are still profiles this pipeline can see, so `add-venue generic` must not
+    # download a second one.
+    for cid, data in (BUILTIN_VENUE_PROFILES.items() if include_builtin else ()):
+        if cid in candidates or not isinstance(data, dict):
+            continue
+        journals = [str(x) for x in (list(data.get("journals") or [])
+                                     + list(data.get("journal_aliases") or []))
+                    if str(x).strip()]
+        if data.get("default_journal") and data["default_journal"] not in journals:
+            journals.append(data["default_journal"])
+        candidates[cid] = {"id": cid, "label": str(data.get("label") or cid),
+                           "path": None, "journals": journals}
+    out = []
+    for c in candidates.values():
+        best = None
+        names = [("id", c["id"]), ("label", c["label"])]
+        names += [("journal", j) for j in c["journals"]]
+        for field, value in names:
+            key = venue_name_key(value)
+            if not key:
+                continue
+            for _wfield, _wtext, wkey in wanted:
+                exact = key == wkey
+                if not exact:
+                    if (len(key) < VENUE_FUZZY_MIN_KEY
+                            or len(wkey) < VENUE_FUZZY_MIN_KEY):
+                        continue
+                    if not venue_keys_within_one_edit(key, wkey):
+                        continue
+                rank = (0 if exact else 1,
+                        0 if field == "id" else (1 if field == "journal" else 2),
+                        -len(key))
+                if best is None or rank < best[0]:
+                    best = (rank, field, value, exact)
+        if best is not None:
+            _rank, field, value, exact = best
+            out.append({**c, "field": field, "value": value, "exact": exact})
+    out.sort(key=lambda r: (0 if r["exact"] else 1,
+                            0 if r["field"] == "id" else (1 if r["field"] == "journal" else 2),
+                            r["id"]))
+    return out
 
 
 def load_venue_profile(venue_id, root=None) -> VenueProfile:

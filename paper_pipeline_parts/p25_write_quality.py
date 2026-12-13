@@ -398,8 +398,18 @@ def _write_inputs(sb: Path, session: Path, output_rel: str) -> None:
             shutil.copy2(entry, inputs / entry.name)
 
 
+def _author_tokens_in_root(sb: Path) -> list:
+    """The root's tolerated author markers ([] = strict/refuse mode).
+
+    Read from `pipeline_config.json`, not from the agent-writable sandbox: the
+    audit must accept exactly what the operator recorded at setup/run.
+    """
+    return author_tokens_at(sb)
+
+
 def _write_audit(sb: Path, parent: dict, artifact: Path, cmd: list, timeout: int,
-                 session: Path, stage: str, *, selected=None) -> tuple:
+                 session: Path, stage: str, *, selected=None,
+                 author_tokens=None) -> tuple:
     def prepare(attempt_dir):
         _write_copy(artifact, attempt_dir / "artifact")
         _write_inputs(sb, attempt_dir, WRITE_ARTIFACTS.get(parent["kind"], REVISED_DIR))
@@ -426,10 +436,20 @@ def _write_audit(sb: Path, parent: dict, artifact: Path, cmd: list, timeout: int
         "Each nonempty row has string fields id, file (relative to artifact/), location, "
         "wrong, correct, basis, edit, evidence. Quote the localized wrong/correct text "
         "where possible; an insertion has wrong=\"\", a deletion has correct=\"\". "
+        "A row is a VISIBLE-TEXT correction: wrong must be text that actually occurs in "
+        "the artifact and correct its replacement. Quote the artifact's own visible text "
+        "exactly; NEVER quote OOXML/XML markup (a DOCX quote is the paragraph text a "
+        "reader sees). A formatting-only change (table column widths or geometry, "
+        "spacing, styling, page layout, fonts) leaves the visible text identical and "
+        "cannot be authorized by a text quote: the pipeline's deterministic format "
+        "fixer owns it after this audit. Do not plan one as a row; put it in blocked "
+        "only when it needs a human, with the action and prerequisite. "
         "Record missing evidence, author decisions or unverifiable scientific repairs in "
         "blocked with their location and prerequisite; never manufacture a correction. "
         "Do not edit the artifact, inputs, parent sandbox or any published files. "
-        "This is verification, not a writing or repair session.\n")
+        "This is verification, not a writing or repair session.\n"
+        + ("\n" + author_placeholder_rule(author_tokens) + "\n"
+           if normalize_author_tokens(author_tokens) else ""))
     (rows, blocked), metadata = _write_session(session, parent, cmd, timeout,
                                               prompt, stage, prepare, check, selected=selected)
     metadata["blocked"] = blocked
@@ -450,6 +470,18 @@ def _write_created_text(text) -> str:
     if text.endswith("\n"):
         return text[:-1]
     return text
+
+
+#: Raw OOXML/markup a repair ledger must never quote. The quotes bind to the
+#: artifact's VISIBLE text (a DOCX quote is the extracted paragraph text); an
+#: XML fragment can never match it, so accepting one only produced the opaque
+#: "changed text outside its confirmed quotes" retry (2026-12-14).
+_WRITE_QUOTE_MARKUP_RE = re.compile(
+    r"</?(?:w|a|r|m|wp|wps|wpg|pic|v|o|x|mc):[A-Za-z]")
+
+
+def _write_quote_is_markup(text) -> bool:
+    return bool(_WRITE_QUOTE_MARKUP_RE.search(str(text or "")))
 
 
 def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -> None:
@@ -499,8 +531,21 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
                 raise ValueError("a newly created file's bytes are not the confirmed "
                                  "row's full `after` content")
         quotes = [(ledger[r["id"]]["before"], ledger[r["id"]]["after"]) for r in group]
-        if _repair_spans_cover(pre, after, rel, quotes):
-            raise ValueError(f"repair changed text outside its confirmed quotes: {rel}")
+        for r in group:
+            for field in ("before", "after"):
+                if _write_quote_is_markup(ledger[r["id"]][field]):
+                    raise ValueError(
+                        f"repair ledger row {r['id']} quotes raw OOXML/markup, not the "
+                        f"artifact's visible text ({rel}); quote the exact visible paragraph "
+                        f"text the repair changed")
+        reason = _repair_spans_cover(pre, after, rel, quotes)
+        if reason:
+            # NAME the failed rule (and the side it failed on): the bare
+            # "changed text outside its confirmed quotes" sent two operators and
+            # one agent session looking for a quote error when the real cause was
+            # an unquotable formatting change (2026-12-14).
+            raise ValueError(
+                f"repair changed text outside its confirmed quotes: {rel}: {reason}")
         pairs = [(r["wrong"], r["correct"], r["location"]) for r in group
                  if r["wrong"] and r["correct"]]
         if pairs and _repair_plan_pairs_cover(pre, after, rel, pairs):
@@ -636,7 +681,8 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 raise ValueError("quality session changed the original writer sandbox")
 
         rows, metadata = _write_audit(sb, rec, original, cmd, timeout,
-                                      quality / "audit", "write-audit", selected=selected)
+                                      quality / "audit", "write-audit", selected=selected,
+                                      author_tokens=_author_tokens_in_root(sb))
         if selected == "audit":
             unchanged()
             return metadata
@@ -680,9 +726,16 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 "\"before\": \"exact applied quote\", \"after\": \"exact applied quote\"}]}. "
                 "Include adjacent unchanged context in before/after quotes for insertions "
                 "and deletions so the entire changed span, including separators, is covered. "
+                "When the artifact is a DOCX, before/after are the VISIBLE paragraph text "
+                "(what a reader sees), never OOXML/XML tags. A planned change that leaves "
+                "the visible text identical -- column widths, table geometry, spacing, "
+                "styling -- cannot be confirmed under this contract: REJECT that row with "
+                "evidence saying it is formatting-only, and do not edit the artifact for it. "
                 "Account for each id exactly once. Reject unverifiable corrections with evidence; "
                 "do not invent a replacement. Never edit inputs/, PLAN.json, parent files or "
-                "any unplanned item. Do not conduct another review or repair loop.\n")
+                "any unplanned item. Do not conduct another review or repair loop.\n"
+                + ("\n" + author_placeholder_rule(_author_tokens_in_root(sb)) + "\n"
+                   if _author_tokens_in_root(sb) else ""))
             _, repair_metadata = _write_session(
                 repair, rec, cmd, timeout, prompt, "write-repair", prepare_repair, check_repair,
                 selected=selected,
@@ -692,7 +745,8 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
             result["sessions"].append(repair_metadata)
             residual, metadata = _write_audit(sb, rec, repair / "artifact", cmd, timeout,
                                               quality / "verification", "write-verification",
-                                              selected=selected)
+                                              selected=selected,
+                                              author_tokens=_author_tokens_in_root(sb))
             unchanged()
             if selected == "verification":
                 if residual:

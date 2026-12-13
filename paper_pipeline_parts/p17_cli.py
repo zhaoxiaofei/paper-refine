@@ -683,6 +683,37 @@ def build_parser() -> argparse.ArgumentParser:
                          "PAPER_AGENT_CMD, then the default agent preset")
     ps.add_argument("--infer-timeout", type=int, default=600, metavar="SECONDS",
                     help="timeout for the venue-inference session (default 600)")
+    ps.add_argument("--profile-agent-cmd", default=None, metavar="JSON",
+                    help="argv (JSON list) for the venue-profile AUTHORING session setup runs "
+                         "when no shipped venue_profiles/*.json matches the requested venue or "
+                         "--journal. Default: --infer-agent-cmd, then PAPER_PROFILE_AGENT_CMD, "
+                         "then PAPER_AGENT_CMD, then the default agent preset. The session is "
+                         "the same audited `add-venue` authoring, limited to the JSON profile "
+                         "(--no-download)")
+    ps.add_argument("--profile-timeout", type=int, default=3600, metavar="SECONDS",
+                    help="timeout for the venue-profile authoring session (default 3600)")
+    ps.add_argument("--tolerate-author-tokens", "--author-placeholder",
+                    dest="tolerate_author_tokens", nargs="?", default=None,
+                    const=",".join(DEFAULT_AUTHOR_TOKENS), metavar="TOKENS",
+                    help="tolerate author-supplied-value markers in the package and let the "
+                         "stages PASS: the bare flag tolerates "
+                         + ", ".join(DEFAULT_AUTHOR_TOKENS)
+                         + "; pass a comma-separated list to choose. A writer fills an "
+                         "author-only item with the FIRST token. Omitting the flag (or passing "
+                         "an EMPTY value) is the default: the stage FAILS with a message and "
+                         "retries while attempts remain. Recorded in pipeline_config.json and "
+                         "reported as a named gap")
+    ps.add_argument("--no-build-profile", "--defer-profile-build",
+                    dest="no_build_profile", action="store_true",
+                    help="POSTPONE the venue-profile build when no shipped profile matches: "
+                         "record the request as `venue_pending`, keep generic placeholder rules, "
+                         "and let `run`/`run-decide` author and install the profile before the "
+                         "first stage. Without it setup builds the profile immediately")
+    ps.add_argument("--force-rebuild-profile", dest="force_rebuild_profile",
+                    action="store_true",
+                    help="always RE-AUTHOR the JSON profile, even when exactly one shipped "
+                         "venue_profiles/*.json matches the request (or the id is already "
+                         "installed). Without it a unique match is used as-is")
     ps.add_argument("--venue", default=None, metavar="ID",
                     help=f"the venue profile whose submission rules every stage enforces "
                          f"(`set-venue --list` shows the shipped and installed ids; "
@@ -1340,6 +1371,17 @@ def build_parser() -> argparse.ArgumentParser:
                     help="skip the automatic difference-tracking copies (the stage-time hook "
                          "and the round-close pass) and the persistent PDF renders (the "
                          "`track` command still works)")
+    run_opts.add_argument("--tolerate-author-tokens", "--author-placeholder",
+                          dest="tolerate_author_tokens", nargs="?", default=None,
+                          const=",".join(DEFAULT_AUTHOR_TOKENS), metavar="TOKENS",
+                          help="tolerate author-supplied-value markers in the package and let "
+                               "the stage PASS: the bare flag tolerates "
+                               + ", ".join(DEFAULT_AUTHOR_TOKENS)
+                               + "; pass a comma-separated list to choose. A writer fills an "
+                               "author-only item with the FIRST token. Omitting the flag (or "
+                               "passing an EMPTY value) is the default: the stage FAILS with a "
+                               "message and retries while attempts remain. Recorded in "
+                               "pipeline_config.json and reported as a named gap")
     run_opts.add_argument("--no-wait", action="store_true",
                     help="manual mode: print the prompts for runs whose dependencies are "
                          "satisfied and exit without waiting")
@@ -1712,6 +1754,13 @@ def build_parser() -> argparse.ArgumentParser:
     pav.add_argument("--no-download", action="store_true",
                      help="keep the prompt unchanged but skip the download section when the "
                           "agent prompt is staged for a manual operator")
+    pav.add_argument("--force-rebuild-profile", action="store_true",
+                     help="rebuild/update the profile even when an existing profile matches the "
+                          "requested id or --journal under the case/punctuation-blind, "
+                          "one-edit-tolerant match (FrontiersInGenetics, frontiers_in_genetics, "
+                          "Frontier_In_Genetics ... all mean one venue). Without this flag a "
+                          "matching profile is reused read-only: nothing is downloaded, "
+                          "rewritten or staged, and the command prints the id to select")
     pav.add_argument("--publish-only", action="store_true",
                      help="skip the agent: publish a COMPLETED sandbox's staged `store/` tree "
                           "into the shared store, then validate and derive the pack (use after "

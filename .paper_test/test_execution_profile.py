@@ -127,8 +127,10 @@ GOLDEN = {
     # the same 2026-11-30 format-clean/filename-only repair contract.
     # Regenerated 2026-12-01 for the same derived-PDF token rule.
         # Regenerated 2026-12-13 for the "reviewer" typo fix in the repair prompt
-    # (the stage's role name is part of its contract text).
-    "revision_repair": "ef8c6d8c93e2c98e",
+    # (the stage's role name is part of its contract text). Regenerated
+    # 2026-12-14: a DOCX quote is the VISIBLE paragraph text (never OOXML) and a
+    # formatting-only row must be rejected, not applied.
+    "revision_repair": "617ebdab40d92462",
     "repair_verify": "0e20aaa25550f8db",
     "feedback": "9279989db69b74c1",
     "concerns": "71f396d92914a792",

@@ -420,6 +420,12 @@ def page_stage_prompt(sandbox, text: str, blocks, stage: str,
     text = _neutralize_pointer_markers(text, ())
     blocks = [(title, _neutralize_pointer_markers(body, ()))
               for title, body in blocks]
+    # The operator's author placeholder (when set) is a stage-wide contract: a
+    # package that carries the exact string for author-only information is
+    # ACCEPTED, so every role must know it before it reads the stage text.
+    _author_tokens = author_tokens_at(sandbox)
+    if _author_tokens:
+        text = text.rstrip() + "\n\n" + author_placeholder_rule(_author_tokens)
     if profile != PROFILE_MEDIUM:
         return ensure_external_content_rule(CONTRADICTION_RULE + text)
     from pathlib import Path

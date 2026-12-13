@@ -528,6 +528,18 @@ def named_gaps(ctx: Ctx) -> list:
         # cold-start review on, that class coverage is still a NAMED gap: the
         # decision must not read as if both review sources ran.
         gaps.append(GUIDED_REVIEW_GAP)
+    _ph = normalize_author_tokens(ctx.cfg.get("author_tokens"))
+    if _ph:
+        # The operator tolerated author markers; the decision must say so
+        # instead of reading as if the authors had supplied the information.
+        gaps.append("author-only information carries tolerated placeholder marker(s) "
+                    + ", ".join(repr(t) for t in _ph)
+                    + "; the authors must supply the real values before submission")
+    if isinstance(ctx.cfg.get("venue_pending"), dict):
+        # setup postponed the venue-profile build: a root that never ran the
+        # build cannot claim the venue's rules were applied.
+        gaps.append("venue profile build postponed at setup (--no-build-profile): the "
+                    "venue's rules were not authored when the root was created")
     gaps.extend(deliverable_audit_gaps(ctx))
     return gaps
 

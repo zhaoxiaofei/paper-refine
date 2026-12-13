@@ -1029,6 +1029,243 @@ def _agent_common_identity() -> dict:
         }
 
 
+PROFILE_BUILD_PENDING_KEY = "venue_pending"
+
+
+def _profile_build_agent_cmd(args) -> list:
+    """The argv the venue-profile AUTHORING session runs (setup's build).
+
+    `--profile-agent-cmd` outranks the inference command (the same preset is
+    used when neither is given), then the environment, then the default agent.
+    A malformed explicit value is a usage error, never a silent fallback.
+    """
+    raw = (str(getattr(args, "profile_agent_cmd", None) or "").strip()
+           or str(getattr(args, "infer_agent_cmd", None) or "").strip())
+    if raw:
+        try:
+            cmd = json.loads(raw)
+        except ValueError:
+            cmd = None
+        if not isinstance(cmd, list) or not cmd:
+            die("--profile-agent-cmd (and --infer-agent-cmd, which it defaults to) needs "
+                "a non-empty JSON argv list, e.g. [\"dsh\"]", code=2)
+        return [str(x) for x in cmd]
+    for name in ("PAPER_PROFILE_AGENT_CMD", "PAPER_AGENT_CMD"):
+        env = os.environ.get(name)
+        if not env:
+            continue
+        try:
+            cmd = json.loads(env)
+        except ValueError:
+            die(f"{name} must be a JSON argv list, e.g. [\"dsh\"]", code=2)
+        if not isinstance(cmd, list) or not cmd:
+            die(f"{name} must be a non-empty JSON argv list", code=2)
+        return [str(x) for x in cmd]
+    try:
+        return [str(x) for x in resolve_agent_cmd(DEFAULTS.get("agent", "dsh"), None)]
+    except SystemExit:
+        return []
+    except Exception:                                                 # noqa: BLE001
+        return []
+
+
+def build_venue_profile(target_id: str, journal: str, args, timeout=None) -> dict:
+    """Author ONE venue-profile JSON for `target_id` with the add-venue flow.
+
+    `setup` builds the profile when no shipped `venue_profiles/*.json` matches
+    the request, and `run`/`run-decide` build it when setup POSTPONED the build.
+    The work is the SAME audited authoring `add-venue` runs (one agent session +
+    its independent write audit), invoked as a subprocess so the two commands
+    cannot drift and so a failed authoring attempt exits here instead of
+    corrupting setup's own process state. `--no-download` keeps it to the JSON
+    profile; exemplars/template packs stay `add-venue`/`build-venue-templates`.
+
+    Returns {"id", "profile", "store", "path"}; `store` is a TEMP directory the
+    caller installs from (and removes). A failed or invalid build is a hard
+    error: a root must never be created for a venue whose rules do not exist.
+    """
+    agent_cmd = _profile_build_agent_cmd(args)
+    if not agent_cmd:
+        die("cannot build the venue profile: no authoring agent command is configured. "
+            "Pass --profile-agent-cmd '[\"dsh\"]', set PAPER_PROFILE_AGENT_CMD, or "
+            "install a profile with `add-venue` and use --no-build-profile", code=2)
+    seconds = int(timeout or getattr(args, "profile_timeout", 3600) or 3600)
+    store = Path(tempfile.mkdtemp(prefix=f"paper-profile-build-{target_id}-"))
+    driver = Path(__file__).resolve()
+    cmd = [sys.executable, str(driver), "add-venue", target_id,
+           "--profiles-dir", str(store), "--no-download",
+           # The temp store is empty, but the SHIPPED store is scanned by
+           # add-venue's reuse check; a forced rebuild must not be refused there.
+           "--force-rebuild-profile",
+           "--agent-cmd", json.dumps(agent_cmd),
+           "--timeout", str(seconds)]
+    print(f"[profile-build] {target_id}: authoring the JSON profile with "
+          f"{' '.join(agent_cmd)} (no exemplar download); this can take a while")
+    try:
+        proc = subprocess.run(cmd, cwd=str(driver.parent), timeout=seconds + 120)
+    except subprocess.TimeoutExpired:
+        shutil.rmtree(store, ignore_errors=True)
+        die(f"the venue-profile build for {target_id!r} timed out after {seconds}s; nothing "
+            f"was installed. Re-run setup, or create the profile with `add-venue` and pass "
+            f"--no-build-profile", code=2)
+    except OSError as exc:
+        shutil.rmtree(store, ignore_errors=True)
+        die(f"the venue-profile build for {target_id!r} could not start: {exc}", code=2)
+    profile_path = store / f"{target_id}{VENUE_PROFILE_SUFFIX}"
+    if proc.returncode != 0 or not profile_path.is_file():
+        shutil.rmtree(store, ignore_errors=True)
+        die(f"the venue-profile build for {target_id!r} failed (add-venue rc={proc.returncode})"
+            + ("" if profile_path.is_file() else
+               f": no {profile_path.name} was published")
+            + ". Nothing was installed; the authoring output above says why. Re-run setup, "
+              "or build the profile yourself with `add-venue` and pass --no-build-profile",
+            code=2)
+    data = read_json(profile_path, revive=False)
+    if not isinstance(data, dict):
+        shutil.rmtree(store, ignore_errors=True)
+        die(f"the venue-profile build for {target_id!r} published an unreadable "
+            f"{profile_path.name}; nothing was installed", code=2)
+    try:
+        profile = VenueProfile(dict(data, id=target_id), origin="add-venue (setup build)",
+                               path=profile_path)
+    except VenueProfileError as exc:
+        shutil.rmtree(store, ignore_errors=True)
+        die(f"the venue-profile build for {target_id!r} is not a valid profile: {exc}; "
+            f"nothing was installed", code=2)
+    print(f"[profile-build] {target_id}: built (label {profile.label!r}, "
+          f"{len(profile.article_type_ids())} article type(s))")
+    return {"id": target_id, "profile": profile, "store": store, "path": profile_path}
+
+
+def _install_built_venue_profile(root: Path, build: dict) -> list:
+    """Copy a built profile (and its sibling packs) into `<root>/venue_profiles/`.
+
+    The bundle freeze ran before the build, so these bytes are NOT in the root's
+    frozen copy yet. Callers re-record the module manifest afterwards, exactly
+    as the `--venue-profile FILE` install does.
+    """
+    dest = Path(root) / VENUE_PROFILES_DIRNAME
+    dest.mkdir(parents=True, exist_ok=True)
+    vid = build["id"]
+    installed = []
+    for entry in sorted(Path(build["store"]).iterdir()):
+        name = entry.name
+        if name != f"{vid}{VENUE_PROFILE_SUFFIX}" and not name.startswith(vid + "."):
+            continue
+        target = dest / name
+        if entry.is_dir():
+            shutil.copytree(entry, target, dirs_exist_ok=True)
+        elif entry.is_file() and not entry.is_symlink():
+            shutil.copy2(entry, target)
+        else:
+            continue
+        installed.append(name)
+    return installed
+
+
+def _apply_author_placeholder_override(ctx, args) -> None:
+    """`run --tolerate-author-tokens [LIST]` on an existing root (recorded).
+
+    The value is persisted: every stage of the invocation and every later
+    command reads the same contract, and a decision can name the gap. `""`
+    turns the mode off again (the strict refusal contract).
+    """
+    raw = getattr(args, "tolerate_author_tokens", None)
+    if raw is None:
+        return
+    value = _validate_author_tokens(raw)
+    if value:
+        ctx.cfg["author_tokens"] = value
+        print(f"[run] author tokens:            tolerating {', '.join(value)} -- an author-only "
+              f"item carrying one of them is ACCEPTED")
+    else:
+        ctx.cfg.pop("author_tokens", None)
+        print("[run] author tokens:            off (author-only items are author work; the "
+              "stage refuses)")
+    write_json_atomic(ctx.cfg_path, ctx.cfg)
+    ctx.save_state()
+
+
+def _ensure_pending_venue_built(ctx, args) -> None:
+    """Build the venue profile a `setup --no-build-profile` postponed.
+
+    `run`/`run-decide` calls this BEFORE the first stage (and before
+    `venue_profile_of`): a postponed root carries the generic placeholder rules
+    and no profile file, and no stage may execute on those. The build uses the
+    same audited add-venue authoring, installs into the root's frozen
+    `venue_profiles/`, replaces the placeholder snapshot and clears the pending
+    record. It never runs once the root has run records: changing the venue
+    after a round was planned would mix rule sets, so that root must be set up
+    again.
+    """
+    pending = (ctx.cfg or {}).get(PROFILE_BUILD_PENDING_KEY)
+    if not isinstance(pending, dict):
+        return
+    target = str(pending.get("id") or "").strip()
+    if not target:
+        die(f"pipeline_config.json records {PROFILE_BUILD_PENDING_KEY} without an id; "
+            f"re-run setup", code=2)
+    if ctx.state.get("runs"):
+        die(f"the venue-profile build was postponed at setup, but this root already has "
+            f"run record(s): its rounds were planned for another venue. Re-run setup for "
+            f"a root with the built profile", code=2)
+    print(f"[run] venue profile:            the setup postponed the build; authoring "
+          f"{target!r} now")
+    build = build_venue_profile(target, str(pending.get("journal") or ""), args)
+    installed = _install_built_venue_profile(ctx.root, build)
+    profile = build["profile"]
+    wanted = str(pending.get("article_type") or "").strip().lower()
+    if wanted and wanted not in profile.article_type_ids():
+        print(f"[run] WARNING: the built profile {profile.id!r} has no article type "
+              f"{wanted!r}; using its default {profile.article_type_id!r}")
+        wanted = ""
+    if wanted:
+        profile = profile.with_article_type(wanted)
+    snapshot = profile.to_dict()
+    snapshot["origin"] = profile.describe_origin()
+    snapshot["recorded"] = utcnow()
+    journal = str(pending.get("journal") or "").strip() or profile.default_journal
+    ctx.cfg.update({"venue": profile.id, "journal": journal,
+                    "venue_source": "run-build",
+                    "venue_profile": snapshot,
+                    "article_type": profile.article_type_id,
+                    "article_type_source": ("operator" if wanted else "profile-default")})
+    if not pending.get("journal") and journal:
+        ctx.cfg["journal_source"] = "profile-default"
+    ctx.cfg.pop(PROFILE_BUILD_PENDING_KEY, None)
+    write_json_atomic(ctx.cfg_path, ctx.cfg)
+    try:
+        ctx.state.setdefault("pipeline", {}).setdefault("modules", {})[
+            VENUE_PROFILES_DIRNAME] = asset_dir_digest(ctx.root, VENUE_PROFILES_DIRNAME)
+    except Exception:                                                 # noqa: BLE001
+        pass
+    ctx.save_state()
+    print(f"[run] venue profile:            built {profile.id!r} "
+          f"({', '.join(installed) or 'profile installed'}); the root now enforces its rules")
+    shutil.rmtree(Path(build["store"]), ignore_errors=True)
+
+
+def _validate_author_tokens(value) -> list:
+    """The operator's tolerated author markers, validated ([] = off/strict)."""
+    if value is None:
+        return []
+    tokens = normalize_author_tokens(value)
+    if not tokens and str(value).strip():
+        die("--tolerate-author-tokens needs at least one printable token of at most "
+            "60 characters (comma-separated), or omit the flag", code=2)
+    return tokens
+
+
+def _ctx_author_tokens(ctx) -> list:
+    return normalize_author_tokens((getattr(ctx, "cfg", None) or {}).get("author_tokens"))
+
+
+def _author_placeholder_suffix(ctx) -> str:
+    """The author-token rule appended to a WRITER prompt ("" when off)."""
+    tokens = _ctx_author_tokens(ctx)
+    return "\n\n" + author_placeholder_rule(tokens) if tokens else ""
+
+
 def cmd_setup(args) -> None:
     rounds = int(args.rounds)
     # The venue is resolved BEFORE anything is created, so an unknown venue id
@@ -1155,6 +1392,86 @@ def cmd_setup(args) -> None:
             journal_arg, _journal_source = "", ""
         if _article_source == "corpus-config":
             article_arg, _article_source = "", ""
+    # ---- the SHIPPED venue_profiles/ store: match, build, or postpone ------
+    # (2026-12-14) `setup` resolves the request against the profiles shipped
+    # BESIDE the driver first: case and every non-alphanumeric character are
+    # ignored and ONE edit is tolerated, so `--venue FrontiersInGenetics` finds
+    # `frontiers-in-genetics.json`. Exactly one match is used and copied into
+    # the new root. NO match authors the JSON profile with the same audited
+    # `add-venue` flow, unless `--no-build-profile` POSTPONES the build to
+    # `run`/`run-decide`; `--force-rebuild-profile` rebuilds even a matched one.
+    _force_profile = bool(getattr(args, "force_rebuild_profile", False))
+    _defer_profile = bool(getattr(args, "no_build_profile", False))
+    _built_store = None
+    _prebuilt_profile = None
+    _pending_profile = None
+    _shipped_match_path = None
+    if venue_profile_file and (_force_profile or _defer_profile):
+        die("--venue-profile installs an explicit profile file: --force-rebuild-profile and "
+            "--no-build-profile do not apply to it", code=2)
+    if not venue_profile_file and (venue_arg or journal_arg):
+        if _force_profile and _defer_profile:
+            die("--force-rebuild-profile and --no-build-profile contradict each other "
+                "(rebuild now vs postpone the build)", code=2)
+        if _defer_profile and strict_venue:
+            die("--strict-venue cannot be combined with --no-build-profile: the venue's "
+                "rules do not exist yet", code=2)
+        _existing_profile = None
+        if venue_arg:
+            try:
+                _existing_profile = load_venue_profile(venue_arg)
+            except VenueProfileError:
+                _existing_profile = None
+        if _force_profile or _existing_profile is None:
+            _matches = matching_venue_profiles(
+                venue_arg, journal=journal_arg, include_builtin=False)
+            if len(_matches) > 1:
+                die("the requested venue matches MORE THAN ONE shipped profile: "
+                    + ", ".join(f"{m['id']} ({m['field']} {m['value']!r})" for m in _matches)
+                    + ". Pass the exact id (`--venue <id>`)", code=2)
+            if len(_matches) == 1 and not _force_profile:
+                _picked = _matches[0]
+                venue_arg = _picked["id"]
+                _venue_source = "shipped-profile-match"
+                _shipped_match_path = Path(_picked["path"])
+                _say("venue", f"shipped profile {_shipped_match_path.name} matches the "
+                              f"request -> using {venue_arg!r} ({_picked['field']} "
+                              f"{_picked['value']!r})")
+                print(f"[setup] shipped profile:        {_shipped_match_path} "
+                      f"({_picked['field']} {_picked['value']!r}) -> "
+                      f"{VENUE_PROFILES_DIRNAME}/{venue_arg}{VENUE_PROFILE_SUFFIX} in the "
+                      f"new root")
+            else:
+                # A forced rebuild keeps the MATCHED file's id (rebuilding that
+                # profile); only an unmatched request derives a new slug.
+                _target = (_matches[0]["id"] if len(_matches) == 1
+                           else (str(venue_arg).strip().lower()
+                                 if venue_arg and VENUE_ID_RE.match(
+                                     str(venue_arg).strip().lower())
+                                 else venue_id_from_text(venue_arg or journal_arg)))
+                if _defer_profile:
+                    _pending_profile = {"id": _target,
+                                        "venue": str(venue_arg or ""),
+                                        "journal": str(journal_arg or ""),
+                                        "article_type": str(article_arg or "")}
+                    venue_arg = _target
+                    _venue_source = "pending-build"
+                    _say("venue", f"no shipped profile matches {_target!r} -> the build is "
+                                  f"POSTPONED to run/run-decide (--no-build-profile)")
+                else:
+                    if _matches:
+                        print(f"[setup] profile build:          rebuilding the matched "
+                              f"{_target!r} (--force-rebuild-profile; this runs an agent "
+                              f"session)")
+                    else:
+                        print(f"[setup] profile build:          no shipped profile matches "
+                              f"{venue_arg or journal_arg!r}; authoring a new {_target!r} "
+                              f"profile (this runs an agent session)")
+                    _built = build_venue_profile(_target, str(journal_arg or ""), args)
+                    venue_arg = _built["id"]
+                    _venue_source = "setup-build"
+                    _built_store = _built["store"]
+                    _prebuilt_profile = _built["profile"]
     # The venue profile's own defaults are a resolution level ABOVE the LLM: when the venue
     # is already fixed, its declared journal/article type must not be replaced by an inferred
     # value (the inference agent cannot validate a journal against the profile, and the
@@ -1169,6 +1486,10 @@ def cmd_setup(args) -> None:
                                               path=_pf_early)
         except (VenueProfileError, OSError):
             _early_profile = None
+    elif _prebuilt_profile is not None:
+        _early_profile = _prebuilt_profile
+    elif _pending_profile is not None:
+        _early_profile = generic_venue_profile()
     elif venue_arg:
         try:
             _early_profile = load_venue_profile(venue_arg)
@@ -1183,7 +1504,7 @@ def cmd_setup(args) -> None:
                 _early_profile.article_type_id, "profile-default")
     # The LLM is the LAST level, and it runs only for the fields still undecided.
     _inferred = {}
-    if not venue_arg or not journal_arg or not article_arg:
+    if _pending_profile is None and (not venue_arg or not journal_arg or not article_arg):
         _need = [f for f, v in (("venue", venue_arg), ("journal", journal_arg),
                                 ("article type", article_arg)) if not v]
         _say("llm", "no higher level decided " + ", ".join(_need)
@@ -1244,6 +1565,10 @@ def cmd_setup(args) -> None:
                 f"--venue-profile {venue_profile_file!r} (drop one of the two, or fix the id)",
                 code=2)
         venue_arg = venue_profile.id
+    elif _prebuilt_profile is not None:
+        venue_profile = _prebuilt_profile
+    elif _pending_profile is not None:
+        venue_profile = generic_venue_profile()
     else:
         try:
             venue_profile = load_venue_profile(venue_arg)
@@ -1251,7 +1576,8 @@ def cmd_setup(args) -> None:
             if e.unknown:
                 die(unknown_venue_message(venue_arg), code=2)
             die(str(e), code=2)
-    if article_arg and article_arg not in venue_profile.article_type_ids():
+    if (_pending_profile is None and article_arg
+            and article_arg not in venue_profile.article_type_ids()):
         if _article_source == "operator":
             die(f"unknown article type {article_arg!r} for venue {venue_profile.id!r} "
                 f"(available: {', '.join(venue_profile.article_type_ids())}). "
@@ -1261,14 +1587,17 @@ def cmd_setup(args) -> None:
         print(f"[setup] WARNING: article type {article_arg!r} ({_article_source}) is not "
               f"one of {venue_profile.id!r}'s types; the profile default is used")
         article_arg, _article_source = "", ""
-    if article_arg:
+    if article_arg and _pending_profile is None:
         venue_profile = venue_profile.with_article_type(article_arg)
     if journal_arg:
         journal_arg = _validate_journal_name(journal_arg)
-    article_type_source = _article_source or "profile-default"
+    article_type_source = (_article_source
+                           or ("pending-build" if _pending_profile is not None
+                               else "profile-default"))
     journal = journal_arg or venue_profile.default_journal
-    journal_source = (_journal_source or
-                      ("profile-default" if venue_profile.default_journal else "unset"))
+    journal_source = (_journal_source
+                      or ("pending-build" if _pending_profile is not None else
+                          ("profile-default" if venue_profile.default_journal else "unset")))
     _say("venue", f"resolved {venue_profile.id} ({_venue_source or 'operator'})")
     _say("journal", f"resolved {journal!r} ({journal_source})")
     _say("article type", f"resolved {venue_profile.article_type_id} ({article_type_source})")
@@ -2239,6 +2568,30 @@ def cmd_setup(args) -> None:
         _pipeline_state["modules"] = _pipeline_modules
         if ctx.state.get("pipeline") is not None:
             ctx.state["pipeline"]["modules"] = _pipeline_modules
+    if _built_store is not None:
+        try:
+            _binstalled = _install_built_venue_profile(
+                root, {"id": venue_profile.id, "store": _built_store})
+        except OSError as e:
+            die(f"could not install the built venue profile {venue_profile.id!r} into "
+                f"{root}: {e}")
+        print(f"[setup] venue profile:           built {venue_profile.id!r} installed into "
+              f"{VENUE_PROFILES_DIRNAME}/ ({', '.join(_binstalled) or 'profile'})")
+        _pipeline_modules = module_manifest(root)
+        _pipeline_state["modules"] = _pipeline_modules
+        if ctx.state.get("pipeline") is not None:
+            ctx.state["pipeline"]["modules"] = _pipeline_modules
+        shutil.rmtree(Path(_built_store), ignore_errors=True)
+    elif _shipped_match_path is not None:
+        # The bundle freeze already copied the whole shipped store; verify the
+        # MATCHED file is in the root and copy it if a partial source tree left
+        # it out (the root must carry the profile it selected).
+        _dest = root / VENUE_PROFILES_DIRNAME / _shipped_match_path.name
+        if not _dest.is_file():
+            _dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(_shipped_match_path, _dest)
+        print(f"[setup] venue profile:           {VENUE_PROFILES_DIRNAME}/"
+              f"{_shipped_match_path.name} carried into the root")
     # Normalize the pristine copy BEFORE the manifests/digests are recorded, so
     # the byte-identity checks, the round-1 base (a1) and every later pin all
     # refer to the SAME repaired text. This is the formatting analogue of the
@@ -2347,6 +2700,25 @@ def cmd_setup(args) -> None:
                "rewrites": rewrites, "revises": revises, "integrators": integrators,
                "review_scope": review_scope,
                "created": utcnow(), "version": VERSION}
+    _ph_raw = getattr(args, "tolerate_author_tokens", None)
+    if _ph_raw is not None:
+        _ph = _validate_author_tokens(_ph_raw)
+        if _ph:
+            ctx.cfg["author_tokens"] = _ph
+            print(f"[setup] author tokens:           tolerating {', '.join(_ph)} -- an "
+                  f"author-only item carrying one of them is ACCEPTED (the decision records it "
+                  f"as a named gap)")
+        else:
+            print("[setup] author tokens:           off (empty/unset: author-only items are "
+                  "author work and the stage refuses)")
+    if _pending_profile is not None:
+        # The placeholder rules (generic) are recorded so no command dies on a
+        # missing profile, but the DECISION is the pending record: `run` checks
+        # it before the first stage and replaces both the profile and this key.
+        ctx.cfg[PROFILE_BUILD_PENDING_KEY] = dict(
+            _pending_profile, created=utcnow(), postponed_by="--no-build-profile")
+        print("[setup] venue profile:          build POSTPONED (--no-build-profile): "
+              "`run`/`run-decide` author it before the first stage")
     # THE OPT-IN POLICIES. Both defaults (`high`, `on`) are the pipeline exactly
     # as it has always been, so a default root writes NO new key and its
     # `pipeline_config.json` is byte-identical to the pre-profile pipeline's:
@@ -4007,8 +4379,9 @@ def _stage_template_rewrite_sandbox(ctx: Ctx, src: Path, templates: dict,
     srcdir.mkdir(exist_ok=True)
     _stage_source_package(srcdir, src)
     (sb / "out").mkdir(exist_ok=True)
-    (sb / PROMPT_FILE).write_text(apply_template_prompt(ctx, sb, srcdir, templates),
-                                  encoding="utf-8")
+    (sb / PROMPT_FILE).write_text(
+        apply_template_prompt(ctx, sb, srcdir, templates) + _author_placeholder_suffix(ctx),
+        encoding="utf-8")
     # The venue's display rules travel with the session: the agent's own
     # `paper_docx_format.py scan --policy format_policy.json` must check the
     # same rules the pipeline's postcheck enforces.
@@ -4414,7 +4787,8 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
         srcdir.mkdir(exist_ok=True)
         _stage_source_package(srcdir, src)
         (sb / "out").mkdir(exist_ok=True)
-        text = apply_template_prompt(ctx, sb, srcdir, templates)
+        text = (apply_template_prompt(ctx, sb, srcdir, templates)
+                + _author_placeholder_suffix(ctx))
         (sb / PROMPT_FILE).write_text(text, encoding="utf-8")
         try:
             # Best-effort: the rendered template pages let the agent compare
@@ -4652,6 +5026,46 @@ def _refresh_venue_module_digest(root, dest) -> bool:
     return True
 
 
+def _report_existing_venue(vid: str, matches: list) -> None:
+    """Name the existing profile a duplicate `add-venue` request reuses.
+
+    This is a READ-ONLY outcome: nothing was downloaded, no profile was
+    rewritten and no staging sandbox exists. The operator gets the exact id to
+    select and the two ways forward (reuse, or rebuild with
+    `--force-rebuild-profile`).
+    """
+    best = matches[0]
+    print(f"[add-venue] existing profile:  {best['id']} ({best['label']!r})")
+    kind = {"id": "id", "label": "label", "journal": "journal name"}.get(
+        best["field"], best["field"])
+    how = "exact match" if best["exact"] else "one edit apart (same venue spelling)"
+    print(f"[add-venue] matched by:        {kind} {best['value']!r} ({how})")
+    print(f"[add-venue] profile file:      {best['path']}"
+          if best.get("path") else
+          "[add-venue] profile file:      (built-in rules only; there is no profile "
+          "file to edit)")
+    others = matches[1:]
+    if others:
+        print("[add-venue] other matches:     "
+              + ", ".join(f"{m['id']} ({m['field']} {m['value']!r})" for m in others))
+    if best["id"] != vid:
+        print(f"[add-venue] note:              the requested id {vid!r} names the existing "
+              f"{best['id']!r}; use that id so the store keeps ONE profile per venue")
+    pack = (Path(best["path"]).parent / f"{best['id']}{VENUE_TEMPLATE_SUFFIX}"
+            if best.get("path") else None)
+    if pack is None:
+        print("[add-venue] template pack:     (built-in rules only; no pack is installed)")
+    elif pack.is_dir():
+        print(f"[add-venue] template pack:     {pack}")
+    else:
+        print(f"[add-venue] template pack:     not built yet -- run "
+              f"`build-venue-templates --venue {best['id']}` (no download)")
+    print(f"[add-venue] reuse it:          `set-venue {best['id']}` on a root, or "
+          f"`setup --venue {best['id']} ...` for a new one")
+    print("[add-venue] nothing was downloaded or rebuilt; pass "
+          "--force-rebuild-profile to rebuild/update the profile")
+
+
 def cmd_add_venue(args) -> None:
     """Create/update a venue profile and download its exemplars, with an agent."""
     vid = str(getattr(args, "venue", None) or "").strip().lower()
@@ -4678,11 +5092,35 @@ def cmd_add_venue(args) -> None:
     except OSError as e:
         die(f"add-venue: {e}", code=1)
     dest = dest_arg.resolve()
-    dest.mkdir(parents=True, exist_ok=True)
     print(f"[add-venue] venue: {vid}")
     print(f"[add-venue] store: {dest}")
+    # `setup`, `set-journal` and `set-venue --journal` all validate the journal
+    # as ONE clean line because the prompt interpolates it verbatim. add-venue
+    # interpolated the raw string, so a newline injected arbitrary instructions
+    # into PROMPT.md.
+    _journal_arg = str(getattr(args, "journal", None) or "")
+    _journal = _validate_journal_name(_journal_arg) if _journal_arg else ""
     publish_only = bool(getattr(args, "publish_only", False)) or \
         bool(str(getattr(args, "from_sandbox", "") or "").strip())
+    # AN EXISTING PROFILE IS REUSED, NOT REBUILT (2026-12-14). `add-venue`
+    # downloads authoritative pages and OA exemplars with an agent and rewrites
+    # the profile; doing that for a venue the store already carries under a
+    # differently spelled id (`FrontiersInGenetics` vs
+    # `frontiers-in-genetics`) duplicated a profile and overwrote the selected
+    # one. The check is read-only and runs BEFORE the staging sandbox exists, so
+    # a refused duplicate leaves the store untouched. `--force-rebuild-profile`
+    # is the explicit override for a real update.
+    if not publish_only and not bool(getattr(args, "force_rebuild_profile", False)):
+        _existing = matching_venue_profiles(
+            vid, journal=_journal,
+            root=(getattr(args, "root", None) if _root_given else None),
+            extra_dirs=(dest,))
+        if _existing:
+            _report_existing_venue(vid, _existing)
+            return
+    # The store is created only when this invocation will actually stage or
+    # publish something: a reused profile leaves the filesystem untouched.
+    dest.mkdir(parents=True, exist_ok=True)
     if publish_only:
         from_sb = str(getattr(args, "from_sandbox", "") or "").strip()
         sb = Path(from_sb).resolve() if from_sb else latest_add_venue_sandbox(dest, vid)
@@ -4698,12 +5136,6 @@ def cmd_add_venue(args) -> None:
                  + "-" + os.urandom(3).hex())
         sb = dest / ".add-venue" / f"{vid}-{stamp}"
         sb.mkdir(parents=True, exist_ok=True)
-        # `setup`, `set-journal` and `set-venue --journal` all validate the
-        # journal as ONE clean line because the prompt interpolates it verbatim.
-        # add-venue interpolated the raw string, so a newline injected arbitrary
-        # instructions into PROMPT.md.
-        _journal_arg = str(getattr(args, "journal", None) or "")
-        _journal = _validate_journal_name(_journal_arg) if _journal_arg else ""
         prompt = add_venue_prompt(vid, dest, journal=_journal,
                                   article_type=str(getattr(args, "article_type", None) or ""),
                                   want_download=not bool(getattr(args, "no_download", False)))
@@ -5871,9 +6303,6 @@ def cmd_run(args) -> bool:
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load(allow_legacy_pristine=True)
     refuse_foreign_pipeline(ctx, "run")
-    # The stages render prompts from the venue profile: refuse to start on a
-    # venue that does not resolve, whatever --strict-venue says.
-    venue_profile_of(ctx)
     # WHICH CODE THIS RUN WILL EXECUTE, before it executes it: a root that froze
     # an older bundle (or one whose frozen file no longer matches its recorded
     # sha256) drives that older code for every stage below, so the note belongs
@@ -5882,6 +6311,12 @@ def cmd_run(args) -> bool:
     if _snap:
         print(f"[run] {_snap}")
     with ctx.lock("run"):
+        # A setup that POSTPONED the venue-profile build must author it before
+        # anything reads the rules; then the stages refuse to start on a venue
+        # that still does not resolve, whatever --strict-venue says.
+        _ensure_pending_venue_built(ctx, args)
+        _apply_author_placeholder_override(ctx, args)
+        venue_profile_of(ctx)
         # Before the pristine check and before ANY sandbox is materialized: a
         # root created before the 2026-12-10 layout rename moves its legacy
         # feedback areas once, and a root created before the guideline block

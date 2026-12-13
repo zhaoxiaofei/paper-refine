@@ -5029,7 +5029,10 @@ check named. Never accept a plan row merely because the auditor wrote it.
 from `revised/` as it stood before the edit and as it stands after it (for a pure insertion leave
 `before` empty and quote the added text as `after`; for a pure deletion leave `after` empty). The
 orchestrator proves the actual text change sits inside those quotes, so a paraphrase is reported as
-an unplanned edit and fails the repair.
+an unplanned edit and fails the repair. For a `.docx` the quotes are the VISIBLE paragraph text
+(what a reader sees), never OOXML/XML tags. A change that leaves the visible text identical --
+column widths, table geometry, spacing, styling -- is formatting, not a repair: no text quote can
+authorize it, so reject that row with that evidence and let the deterministic format fixer own it.
 
 Then: update `revised/CHANGELOG.md`, `revised/REVISION_REPORT.md`, the stage's hand-off report
 (`revised/MANUAL_STEPS.md`, or `revised/README-AUTHOR-TO-COMPLETE.md` under the readme policy) and

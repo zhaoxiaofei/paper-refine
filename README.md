@@ -362,7 +362,7 @@ ship.
 | `status --root ROOT` | the root's config, integrity, ranking floor and dedup mode |
 | `trend --roots A B C` | cross-run chain: per-round medians, margins, censuses and certification |
 | `set-venue` / `set-journal` / `set-article-type` | change the rule set / target journal / content type |
-| `add-venue ID` | an agent writes/updates the venue profile + README row and downloads OA exemplars; the code then derives the pinned structure-only template pack |
+| `add-venue ID` | an agent writes/updates the venue profile + README row and downloads OA exemplars; the code then derives the pinned structure-only template pack. An existing profile that matches the requested id or `--journal` (case/punctuation-blind, one edit tolerated) is reused read-only unless `--force-rebuild-profile` is given |
 | `build-venue-templates --venue ID` | re-derive that pack from the exemplars (`<venue-id>.manuscripts/`) without an agent |
 | `set-revision-mode continue\|init\|transfer\|resubmit\|major\|minor\|llm` | switch the revision mode (`llm` is option 5) |
 | `set-champion-select judge\|revise\|integrate` | how a future round's champion is chosen: the panel (default), or the no-judge auto-promotion of the revised / integrated revised submission (PROVISIONAL; see the champion-selection section) |
@@ -929,6 +929,18 @@ manuscript stays the root's read-only evidence (`non-revised/`). `--no-template-
 fallback, so non-Word sources are conformed in their own format; the stage is skipped only by
 `--no-template-stage` (or when the mode does not stage it).
 
+**The bounded write repair corrects visible text only.** Every producing stage (conform,
+add-venue, response) runs an independent write audit; a non-empty plan opens ONE repair session,
+then an independent verification. A plan row must be a visible-text correction: its `wrong`
+quote has to occur in the artifact, and the repair ledger quotes the **visible paragraph text**
+(a DOCX quote is what a reader sees, never OOXML/XML markup). A formatting-only change — table
+column widths or geometry, spacing, styling, page layout — leaves the visible text identical and
+cannot be authorized by a text quote, so the auditor must not plan it as a row: the
+deterministic format fixer owns table geometry (FMT-TB4/TB5) and runs after the audit. When a
+row is unquotable anyway, the refusal names the failed side ("removed text is outside the
+confirmed rows' quoted `before`") and a ledger that quotes markup is refused as such, instead of
+the old single message that hid the cause.
+
 **Style precedence: template → venue guidelines → academic convention.** Anything the official
 template does not pin (table font size, spacing inside a table, caption size, list indentation,
 …) follows the journal's own official author guidelines; where those are silent, established
@@ -1012,6 +1024,34 @@ python paper_refine_pipeline.py add-venue frontiers-in-immunology --publish-only
 python paper_refine_pipeline.py build-venue-templates --venue frontiers-in-immunology
 #   re-derive the pack from whatever exemplars are present, no agent needed
 ```
+
+**The shipped store resolves first at `setup`.** `setup` matches the requested
+`--venue` and/or `--journal` against the JSON files in the `venue_profiles/`
+directory beside the driver (case and every non-alphanumeric character ignored,
+one edit tolerated). Exactly one match is used as-is and carried into the new
+root's `venue_profiles/`. No match AUTHORS the JSON profile with the same audited
+`add-venue` authoring (one agent session, `--no-download`: the JSON profile only;
+the template pack stays `build-venue-templates`). The build runs at setup by
+default; `--no-build-profile` postpones it and records `venue_pending`, so
+`run`/`run-decide` author and install the profile before the first stage.
+`--force-rebuild-profile` re-authors even a profile that already matches (the
+matched id is rebuilt, so no duplicate appears). A request that matches MORE
+than one file is refused with the candidates rather than guessed.
+
+**An existing profile is reused, not rebuilt.** Before staging a download,
+`add-venue` matches the requested id and `--journal` against every profile this
+pipeline can see: case and every non-alphanumeric character are ignored, and one
+edit is tolerated. `FrontiersInGenetics`, `frontiers_in_genetics`,
+`Frontiers-in-Genetics` and `Frontier_In_Genetics` (one `s` missing) all name the
+same venue, so a second spelling cannot create a duplicate profile or overwrite
+the selected one. A match stops the command read-only — nothing is downloaded,
+staged or rewritten; it prints the existing id, the profile file and the
+`set-venue`/`setup --venue` line to use, plus `build-venue-templates --venue
+<id>` when the template pack is still missing. `--force-rebuild-profile` runs
+the authoring/download path anyway, for a deliberate update; `--publish-only`
+is unaffected (it publishes a sandbox the operator already produced). Keys
+shorter than four characters must match exactly (one edit on `BMC`/`BMJ` would
+pair unrelated venues).
 
 `setup --article-type <id>` selects the type at creation time, and
 `set-venue --article-type <id>` does it atomically with a venue change. The
@@ -1843,6 +1883,33 @@ view, and no submitted document may depend on it; `AUTH-2` names it (and its
 item count) as a blocking readiness finding until the author disposes it. It is
 also excluded from the package's content-hash version token, so generating or
 updating the checklist never makes the stage's document names stale.
+
+### Tolerating author markers: `--tolerate-author-tokens [TOKENS]`
+
+By default (flag absent, or an empty value) author-only information is author
+work: a stage whose package still carries an author marker FAILS with a
+`[FAIL]` message and is retried while attempts remain. A run that must get past
+that hand-off for a draft/submission rehearsal can TOLERATE the markers:
+
+```bash
+# bare flag: tolerate AUTHOR_TO_COMPLETE, AUTHOR-TO-COMPLETE,
+# "[AUTHOR TO COMPLETE", not-yet-filled and still_missing
+python paper_refine_pipeline.py setup --source ./submission --root ./paper_rounds \
+    --tolerate-author-tokens
+
+# a custom list (writers fill an author-only item with the FIRST token)
+python paper_refine_pipeline.py setup --source ./submission --root ./paper_rounds \
+    --tolerate-author-tokens "TODO_AUTHOR,not-yet-filled"
+```
+
+Matching ignores case and punctuation, so `AUTHOR_TO_COMPLETE`,
+`AUTHOR-TO-COMPLETE` and `AUTHOR TO COMPLETE` are one marker. The list is
+recorded in `pipeline_config.json` (`author_tokens`), reaches every stage prompt
+and the independent write audit/repair (the markers are accepted, never a
+defect, a repair row or a `blocked` item), and is reported as a NAMED GAP in the
+decision: the authors must still supply the real values. `run
+--tolerate-author-tokens ...` sets or overrides it on an existing root; an empty
+value turns it off again.
 
 The underlying gap counts exactly as before (AGENTS.md rule 5): the marker never
 made a package better or worse; only who carries the note -- the package README,
@@ -2825,7 +2892,7 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 | rewrite | 105 KB | 61 KB | 42% |
 | judge | 105 KB | 74 KB | 29% |
 | revision_review | 42 KB | 20 KB | 52% |
-| revision_repair | 43 KB | 17 KB | 59% |
+| revision_repair | 44 KB | 18 KB | 59% |
 
 The profile is recorded at `setup` and frozen into the root (rule 11): a `medium` root's
 `pipeline_config.json` carries `execution_profile: medium`, and the parts directory that rendered
@@ -4134,7 +4201,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 369 suites (a few
+any failure. They are independent, so run them in parallel — 370 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

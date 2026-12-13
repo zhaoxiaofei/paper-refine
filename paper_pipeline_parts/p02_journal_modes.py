@@ -5098,6 +5098,69 @@ PLACEHOLDER_RULE = """PIPELINE HAND-OFF PLACEHOLDERS — the literal token "[AUT
 # no submitted document carries the marker (a README*.md file is never submitted,
 # rule 9). `document` keeps the old in-document marker convention; `off` moves
 # the items out of the package into MANUAL_STEPS.md.
+#: The tokens a manuscript may carry where only the authors can supply the
+#: value. `--tolerate-author-tokens` (off by default) makes these ACCEPTED
+#: author markers instead of reasons to refuse the stage.
+AUTHOR_PLACEHOLDER_DEFAULT = "AUTHOR_TO_COMPLETE"
+DEFAULT_AUTHOR_TOKENS = (
+    AUTHOR_PLACEHOLDER_DEFAULT,
+    "AUTHOR-TO-COMPLETE",
+    "[AUTHOR TO COMPLETE",
+    "not-yet-filled",
+    "still_missing",
+)
+
+
+def author_token_key(text) -> str:
+    """Case/punctuation-blind identity of an author marker."""
+    return re.sub(r"[^a-z0-9]+", "", str(text or "").casefold())
+
+
+def normalize_author_tokens(value) -> list:
+    """The configured author-token list, or [] (mode OFF).
+
+    Accepts a comma-separated string (the CLI form) or a list. An EMPTY value
+    is the default: OFF -- author-only items are author work and the stage
+    refuses (with a FAIL message and the normal retry budget).
+    """
+    if value is None:
+        return []
+    raw = value if isinstance(value, (list, tuple)) else str(value).split(",")
+    out = []
+    for item in raw:
+        text = str(item or "").strip()
+        if not text or len(text) > 60 or any(ord(ch) < 32 for ch in text):
+            continue
+        if text not in out:
+            out.append(text)
+    return out
+
+
+def author_placeholder_rule(value) -> str:
+    """The author-token tolerance as a prompt rule ("" when OFF).
+
+    When ON, the FIRST configured token is the dummy writers may use for
+    author-only information; EVERY configured token is an accepted marker that
+    must not be reported as a defect or a blocker. When OFF, the strict
+    contract stands and the stage refuses.
+    """
+    tokens = normalize_author_tokens(value)
+    if not tokens:
+        return ""
+    dummy = tokens[0]
+    listed = ", ".join(f'\"{t}\"' for t in tokens)
+    return (
+        "OPERATOR-CONFIGURED AUTHOR MARKERS — tolerated: " + listed + "\n"
+        f"  * The operator tolerates these author-supplied-value markers. To fill information ONLY "
+        f"THE AUTHORS can supply, write exactly \"{dummy}\" (verbatim, no brackets or "
+        "re-wording) and put nothing else in its place; never invent the real value.\n"
+        "  * A package carrying one of the tolerated markers for an author-only item is ACCEPTED. "
+        "Never report it as a defect, never put it in a repair plan or `blocked` list, and never "
+        "fail a stage for it. It is not a typo, an identifier or a scientific claim.\n"
+        "  * Any OTHER author-only gap (a fact the author must decide, or a marker not in this "
+        "list) keeps the normal blocked/manual treatment, so the stage still refuses for it.\n")
+
+
 AUTHOR_TO_COMPLETE_MODES = ("readme", "document", "off")
 DEFAULT_AUTHOR_TO_COMPLETE = "readme"
 # The hand-off README's name: it matches `README*.md`, which the submission copy

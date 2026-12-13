@@ -235,10 +235,17 @@ requirement/concern coverage, preservation, scope and introduced regressions wit
 object and never silently turns a scoped revision into a general review. A non-empty repairable plan in a repair-enabled audit triggers a separate bounded-repair
 session. That session re-verifies EVERY row, records
 confirmed/rejected with evidence, edits only confirmed rows and only the writer's owned artifact,
-and may not generate and fix new findings. Response repair changes only the response letter/map,
+and may not generate and fix new findings. A plan row and the ledger's quotes name the artifact's
+VISIBLE text (for a DOCX, its paragraph text, never OOXML/XML markup). A change that leaves the
+visible text identical — table geometry or column widths, spacing, styling, page layout — cannot be
+authorized by a text quote: it is not a repairable row (the deterministic format fixer owns it) and
+is recorded as blocked/manual work. Response repair changes only the response letter/map,
 never the manuscript; conform repair changes only the conformed output, never the source, template
 or venue rules; profile repair changes only the staged store, never the published store. Missing
 scientific evidence or an unverifiable repair is recorded as blocked/manual work, never fabricated.
+An operator-recorded author marker (`--tolerate-author-tokens`) is ACCEPTED for an author-only
+item: the audit may not file it as a defect, a repair row or a blocked item, and the decision
+records the tolerated markers as a named gap. Without that record the strict refusal stands.
 
 There is at most ONE bounded-repair PASS per accepted writer attempt: one bounded plan, re-executed
 against the same confirmed rows at most a fixed number of times, never re-planned by the repairer.

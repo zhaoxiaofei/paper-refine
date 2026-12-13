@@ -59,7 +59,7 @@ def main() -> int:
               == subprocess.run(["git", "-C", str(WS / "agent-common"), "rev-parse", "HEAD"],
                                 capture_output=True, text=True).stdout.strip())
         check("the pipeline version is recorded",
-              document.get("pipeline_version") == "3.11.13",
+              document.get("pipeline_version") == "3.11.15",
               str(document.get("pipeline_version")))
         # A second setup must not run; the manifest is a record of the first.
         second = subprocess.run(
