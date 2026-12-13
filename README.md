@@ -1696,7 +1696,11 @@ manuscript files:
   as a read-only legacy alias. `README-DIRECTORY-STRUCURE.md` in the published
   package generates the file's description: that it is HUMAN-ONLY and read-only
   for automated agents, its legacy spellings, the directive syntax and the
-  precedence of the values it carries (and says when it is absent).
+  precedence of the values it carries (and says when it is absent). The
+  published corpus CARRIES the author's guideline (bookkeeping: excluded from
+  the corpus digest, the judged bytes and the submission), so a run seeded from
+  that corpus reads the same overrides and the same venue/journal/article-type
+  decision.
 * **`raw-data/`** — factual evidence (measurements, tables, figures' source
   data, protocols, notes). The stages READ it to check facts; it is never
   treated as the manuscript, a cover letter or supplementary information. It is

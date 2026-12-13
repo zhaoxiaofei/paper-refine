@@ -785,6 +785,11 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         # The JOURNAL-FACING archive: only the `submi*` files, at the archive
         # root. The corpus archive exists for handing the whole judged tree over
         # and must never be what a portal upload points at (2026-12-13).
+        _gl = (fc.get("hygiene") or {}).get("published_guideline")
+        if _gl:
+            L.append(f"- the author's guideline travels at `{_gl}` (bookkeeping: not judged "
+                     f"and not submitted, but the next run reads its overrides and its "
+                     f"venue/journal/article-type decision).")
         _sz = fc.get("submission_zip")
         _sz = _sz if isinstance(_sz, dict) else {}
         if _sz.get("ok") and _sz.get("path"):

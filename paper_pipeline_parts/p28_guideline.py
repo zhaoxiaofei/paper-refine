@@ -250,6 +250,39 @@ def parse_paper_refine_guideline(text: str) -> dict:
     return {"directives": directives, "problems": problems, "settings": settings}
 
 
+def publish_author_guideline(ctx, package_dir) -> str:
+    """Copy the pristine guideline into a published corpus so it TRAVELS.
+
+    The guideline is bookkeeping for identity purposes (excluded from the
+    corpus digest, the judged bytes and the submission), but the author's
+    overrides and their venue/journal/article-type decision must reach the next
+    run seeded from this corpus. The FIRST accepted spelling found in the
+    pristine copy is copied at the same relative path and made read-only; the
+    return value is that path ("" when the root carries no guideline).
+    """
+    pkg = Path(package_dir)
+    pristine = Path(str(getattr(ctx, "pristine", "") or ""))
+    if not str(pristine) or not pristine.is_dir() or not pkg.is_dir():
+        return ""
+    for src in _guideline_candidate_paths(ctx):
+        try:
+            if src.is_symlink() or not src.is_file():
+                continue
+            rel = src.relative_to(pristine)
+            data = src.read_bytes()
+        except (OSError, ValueError):
+            continue
+        try:
+            dst = pkg / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            write_bytes_atomic(dst, data)
+            os.chmod(dst, 0o444)
+        except OSError:
+            return ""
+        return rel.as_posix()
+    return ""
+
+
 def read_guideline_settings_from_source(source) -> dict:
     """`journal`/`venue`/`article-type` settings from a SOURCE package root.
 

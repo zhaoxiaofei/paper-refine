@@ -1279,6 +1279,14 @@ contract change and ships with its suite
   report any table row that closes as OK/resolves while its verification cell
   says not checked/unchecked/not verified. An empty cell is not a claim and is
   left alone; a probed row passes.
+* **The author's guideline travels with the published corpus.** The guideline
+  stays bookkeeping (outside the corpus digest, the judged bytes and the
+  submission), but `publish_final_clean` now copies the pristine guideline into
+  `corpus_<root>-0x<digest12>/` at the same relative path and sets it 0444. A
+  run seeded from that corpus therefore reads the author's overrides and the
+  `venue:`/`journal:`/`article-type:` decision it recorded; the directory
+  README reports it as present, the manifest records the path, and the status
+  readme says so.
 * **The `<area>.placeholder.md` marker files are retired.** `setup` still
   creates the documented source areas (`raw-data/`, the two feedback areas,
   `code/`, `figures/`) as EMPTY directories, but no marker file: the generated

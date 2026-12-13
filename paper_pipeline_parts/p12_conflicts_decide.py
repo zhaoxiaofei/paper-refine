@@ -6186,6 +6186,17 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         hygiene["directory_readme"] = DIRECTORY_README_NAME
     except OSError as exc:
         hygiene["directory_readme_error"] = str(exc)
+    # THE AUTHOR'S GUIDELINE TRAVELS (2026-12-13). It is bookkeeping for the
+    # corpus identity, so adding it does not change the pin digest, but the next
+    # run seeded from this corpus must read the same overrides and the same
+    # venue/journal/article-type decision. Copied before the manifests so the
+    # "unchanged" comparison sees it too.
+    try:
+        _gl_rel = publish_author_guideline(ctx, tmp)
+        if _gl_rel:
+            hygiene["published_guideline"] = _gl_rel
+    except OSError as exc:
+        hygiene["published_guideline_error"] = str(exc)
     # THE CONFIG THE NEXT RUN INHERITS (2026-12-13). A published corpus carries
     # the venue/journal/article type it was built for, as a BOOKKEEPING file
     # (`is_bookkeeping_name`): excluded from the corpus identity and the judged
