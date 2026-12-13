@@ -211,6 +211,29 @@ def main() -> int:
         check("flag/file mismatch: the reason names both",
               "does not match" in out, out[-400:])
 
+        # 10b. a FIXED venue keeps its profile's own journal/article type: the
+        # profile default is a level above the LLM, which cannot validate a
+        # journal against the profile.
+        stub3 = td / "stub3.py"
+        stub3.write_text(
+            "import json, pathlib\n"
+            "pathlib.Path('venue.json').write_text(json.dumps({"
+            "'venue': 'nature-biotechnology', 'journal': 'LLM CHOSE THIS JOURNAL', "
+            "'article_type': 'article', 'confidence': 'high', 'reason': 'stub'}))\n")
+        src = _source(td / "k")
+        proc, cfg, out = run_case(
+            "fixedvenue", src,
+            _env(infer=json.dumps([sys.executable, str(stub3)])),
+            extra=("--venue", "nature-biotechnology"))
+        check("fixed venue: setup succeeds", proc.returncode == 0, out[-300:])
+        check("fixed venue: the profile default journal wins",
+              cfg.get("journal") == "Nature Biotechnology", cfg.get("journal"))
+        check("fixed venue: the journal source is the profile",
+              cfg.get("journal_source") == "profile-default",
+              cfg.get("journal_source"))
+        check("fixed venue: the LLM journal is not used",
+              "LLM CHOSE THIS JOURNAL" not in json.dumps(cfg), cfg.get("journal"))
+
         # 10. --strict-venue refuses instead of falling back
         src = _source(td / "g")
         proc, cfg, out = run_case("strict", src, _env(), extra=("--strict-venue",))

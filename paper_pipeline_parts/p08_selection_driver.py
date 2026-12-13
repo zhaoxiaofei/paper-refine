@@ -3409,15 +3409,23 @@ def _revision_plan_rows(sb: Path, package_dir: str = REVISED_DIR):
     return out
 
 
-def _retarget_repair_plan(sb: Path, token: str) -> str:
-    """Point the audit's repair rows at the post-repair tokenized names.
+def _retarget_repair_plan(sb: Path, renames: dict) -> str:
+    """Point the audit's repair rows at the names the token pass actually wrote.
 
     The plan was written against `revised/` before the repair and its filenames
     carry the PRE-repair token. The verifier consumes the plan against
     `revised_postrepair/`, so the orchestrator (not the read-only repairer)
-    repoints every row's `file` after the token has been applied. A row whose
-    document was not renamed keeps its name. Returns an error string or "".
+    repoints every row's `file`.  The rename map comes from
+    `apply_revision_token_to_dir`, which scopes naming to the submitted payload
+    when the package carries one; recomputing the tokenized name here renamed
+    rows the pass deliberately left alone (`appendix.md` in a package whose only
+    submitted file is `submission/submit-main.md`), pointing the mandatory
+    verifier at a file that does not exist.  A row whose document was not
+    renamed keeps its name. Returns an error string or "".
     """
+    renames = {
+        str(key): str(value) for key, value in (renames or {}).items() if value
+    }
     path = revision_review_dir(sb) / "REPAIR_PLAN.json"
     text = read_text_bounded(path)
     if text is None:
@@ -3438,20 +3446,11 @@ def _retarget_repair_plan(sb: Path, token: str) -> str:
             continue
         if any(part == "work" for part in Path(rel).parts[:-1]):
             continue
-        _p = Path(rel)
-        if (TRACKING_AUX_NAME_RE.search(_p.name)
-                and _p.name.lower() not in _TOKEN_PACKAGE_READMES
-                and not is_bookkeeping_name(_p.name)
-                and not is_author_to_complete_readme_name(_p.name)):
-            _new_name = _tokenized_aux_name(_p.name, token)
-        elif is_tokenizable_package_doc(rel):
-            _new_name = _tokenized_doc_name(_p.name, token)
-        else:
+        new_rel = renames.get(rel)
+        if not new_rel or new_rel == rel:
             continue
-        if _new_name != _p.name:
-            row["file"] = ((_p.parent / _new_name).as_posix()
-                           if _p.parent.as_posix() not in ("", ".") else _new_name)
-            changed += 1
+        row["file"] = new_rel
+        changed += 1
     if changed:
         try:
             with contextlib.suppress(OSError):

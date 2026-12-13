@@ -3208,7 +3208,7 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
         errs.append(repair_rec["error"])
         return False, errs, warns, None
     rec["revision_token"] = _final
-    _plan_error = _retarget_repair_plan(sb, str(_final.get("token") or ""))
+    _plan_error = _retarget_repair_plan(sb, dict(_tok.get("renames") or {}))
     if _plan_error:
         repair_rec["status"] = "failed"
         repair_rec["error"] = _plan_error

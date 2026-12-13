@@ -341,7 +341,9 @@ def test_token_reapplication_and_postdir() -> None:
         "location": "p1", "wrong": "alpha", "correct": "gamma",
         "basis": "fixture", "edit": "replace", "evidence": "fixture",
     }]}), encoding="utf-8")
-    err = nb._retarget_repair_plan(pkg, new_token)
+    # The retarget consumes the renames the token pass actually made (its scope can be the
+    # submitted payload only), not a recomputed token.
+    err = nb._retarget_repair_plan(pkg, dict(res.get("renames") or {}))
     plan = json.loads((pkg / "revision_review" / "REPAIR_PLAN.json").read_text())
     check("the repair plan is retargeted to the post-repair name",
           not err and plan["rows"][0]["file"] == f"main-{new_token}.md",

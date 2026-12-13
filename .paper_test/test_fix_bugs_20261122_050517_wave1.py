@@ -467,8 +467,11 @@ def test_remaining_gates() -> None:
     # F059's guard now lives in the shared runtime (the parent patch that
     # carried it was deleted when agent-common 0.9.0 shipped the same guard
     # upstream), so the assertion reads the shared prep proxy.
+    # agent-common 0.9.8 split the proxy into its own module (model_runtime re-exports
+    # the entry points); the guard lives in `proxy.py` now.
     check("F059 the short-read guard covers GET too",
-          src("agent-common/agent_common/model_runtime.py").count("def do_GET") >= 1)
+          src("agent-common/agent_common/proxy.py").count("def do_GET") >= 1
+          or src("agent-common/agent_common/model_runtime.py").count("def do_GET") >= 1)
     check("F065 the session id is read from a bounded transcript tail",
           "_open_regular_no_follow(log)" in
           src("paper_pipeline_parts/p22_resume_continuation.py"))

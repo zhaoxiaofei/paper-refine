@@ -1359,9 +1359,10 @@ def build_parser() -> argparse.ArgumentParser:
                           "else hardlink; prune-only deletes failed-attempt sandboxes; off "
                           "disables. The exact command is printed and logged to "
                           "reports/compaction.json")
-    prd.add_argument("--compact-keep-latest", type=int, default=0, metavar="N",
-                     help="keep the N newest `runs/*_try*_failed` sandboxes during "
-                          "compaction (default 0: prune them all)")
+    prd.add_argument("--compact-keep-latest", type=int, default=None, metavar="N",
+                     help="prune the failed-attempt sandboxes, keeping only the N newest "
+                          "(0 prunes them all). Not given: nothing is pruned unless "
+                          "--compact prune-only is selected")
     prd.set_defaults(func=cmd_run_decide)
 
     prl = sub.add_parser("redline", parents=[common],

@@ -715,7 +715,8 @@ python paper_refine_pipeline.py set-revision-mode minor --root ./rounds
 resolved by one precedence chain:
 
 ```
-command line  >  environment  >  config file  >  author guideline  >  LLM
+command line  >  environment  >  config file  >  author guideline
+              >  the venue profile's default_journal / default article type  >  LLM
 ```
 
 `auto-infer` (or `auto`/`infer`) at any level means "not decided here, ask the
@@ -1037,9 +1038,12 @@ highest first:
    `paper_pipeline_parts/p01_venues.py` — for a root that
    has not recorded a snapshot yet;
 4. the profile's `default_journal` when no journal is recorded, and the
-   profile's `default_article_type` when no article type is recorded;
-5. the built-in default venue `nature-biotechnology` when no venue is recorded
-   at all (the pre-venue behaviour, so an old root keeps working unchanged).
+   profile's `default_article_type` when no article type is recorded — this is
+   a level ABOVE the LLM, so a fixed venue keeps its declared journal;
+5. no built-in venue default: when no venue is decided at any level, the
+   `generic` profile is used (it declares no journal and no venue rules) and a
+   warning lists the installed venue ids. A root that already records a venue
+   keeps it; nothing is silently switched to another venue.
 
 The **snapshot wins over the files**: editing a profile never silently changes
 the rules of an existing root — re-run `set-venue <id>` to re-record it. The
@@ -1085,7 +1089,7 @@ with a note, when it does not).
 
 | situation | what happens |
 |---|---|
-| no `venue` recorded (a root from before this feature) | the default venue `nature-biotechnology` is used and a note says so; `set-venue <id>` makes it explicit. |
+| no `venue` recorded (a root from before this feature) | the `generic` profile is used (no journal, no venue rules) and a warning lists the installed venue ids; `set-venue <id>` makes it explicit. No built-in venue is substituted. |
 | no `journal` recorded | the venue profile's `default_journal` is used (`nature-biotechnology` → "Nature Biotechnology"); with `generic` there is none, so the prompts say "the target journal" and `setup`/`status`/the decision report print a note suggesting `set-journal`. |
 | unknown venue id | `setup`/`set-venue` fail with the list of available ids; a root already recording one reports it (`status` still runs) and every command that must render a prompt refuses to start. |
 | journal that does not match the venue profile's `journals`/`journal_aliases`/`journal_patterns` | warned by `set-venue`, `set-journal`, `setup` and `status`; the venue's rules still apply. `--strict-venue` turns it into an error. |
@@ -2336,7 +2340,7 @@ sentence-local rule missed. These rules now enumerate them; the tests are in
 * **`sync-code --root <root>`** copies the maintained module bundle
   (`paper_refine_pipeline.py`, `paper_docx_format.py`, `paper_redlines_adapter.py`,
   `paper_qwen_agent.py`, `paper_dots_agent.py`, `paper_model_agent.py`,
-  `paper_dsh_runtime.py`, `paper_agent_runtime_patch.py`, `docx2pdf.sh`,
+  `paper_dsh_runtime.py`, `docx2pdf.sh`,
   `docxcompare.sh`, plus the ordered `paper_pipeline_parts/` and
   `paper_docx_format_parts/` trees and the `agent-common/` runtime assets) into
   a root and records their digests. A
@@ -4130,7 +4134,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 367 suites (a few
+any failure. They are independent, so run them in parallel — 369 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

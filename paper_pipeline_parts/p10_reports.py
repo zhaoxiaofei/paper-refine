@@ -877,7 +877,14 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
                   "journal_source": ctx.cfg.get("journal_source")},
         "sections": rows,
         "submitted_set": files,
-        "open_items": {"count": len(((fc.get("open_items") or {}).get("list") or []))},
+        # `collect_open_review_items` returns `items`/`discarded` (there is no `list` key;
+        # that shape belongs to `package_readiness`), so the old expression always published
+        # count 0 -- claiming no author work for exactly the packages the readme marks
+        # NOT READY.
+        "open_items": {
+            "count": len((fc.get("open_items") or {}).get("items") or [])
+            + len((fc.get("open_items") or {}).get("discarded") or [])
+        },
         # The hop this root started from (pristine protects THESE bytes).
         "origin": (getattr(ctx, "state", None) or {}).get("origin"),
     }
@@ -908,7 +915,11 @@ def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
     wanted = [str(f) for f in (files or [])
               if str(f).strip() and submission_rel_selected(str(f))]
     if not wanted:
+        # Nothing is submitted, so there is no journal archive to write.  That is not a
+        # publication failure (the corpus archive still ships the whole judged tree); the
+        # `applicable: false` marker keeps the publication check from reading it as one.
         return {"path": str(zip_path), "files": 0, "bytes": 0, "ok": False,
+                "applicable": False,
                 "error": "the package carries no `submi*` path, so there is no "
                          "submission archive to write"}
     ztmp = None

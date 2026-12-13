@@ -1088,7 +1088,7 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         # revision left ledger items open: the delivered CNB package fixed 4 of
         # the 25 confirmed findings and handed the rest to the author because
         # they live in read-only evidence, a filled form or artwork.
-        _open = ((fc.get("open_items") or {}).get("list") or [])
+        _open = ((fc.get("open_items") or {}).get("items") or [])
         _fixed = [i for i in _open if str(i.get("status")) == "fixed-with-caveat"]
         _author = [i for i in _open if str(i.get("status")) == "manual-required"]
         _tally = (f"This revision changed {len(_fixed)} ledger item(s) in-package; "

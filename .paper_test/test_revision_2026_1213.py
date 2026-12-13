@@ -163,7 +163,7 @@ def test_manifest():
               "lengths": {"rows": [{"section": "main text", "words": 3595,
                                     "base": 3000, "cap": 3750, "over_limit": False}]},
               "hygiene": {"submission_declaration": {"files": ["submit-main.docx"]}},
-              "open_items": {"list": [{"id": "F-001"}]}}
+              "open_items": {"items": [{"id": "F-001"}], "discarded": []}}
         cert = {"integrity": "verified", "certified": True, "exit_code": 0,
                 "blockers": [], "package_findings": []}
         doc = nb.final_clean_manifest(_Ctx(root), {}, fc, cert)
@@ -176,6 +176,8 @@ def test_manifest():
         check("R3 the submitted set carries a digest",
               on_disk["submitted_set"][0].get("sha256"), on_disk["submitted_set"])
         check("R3 the decision records its integrity", on_disk["decision"]["integrity"] == "verified")
+        check("R3 the manifest counts the open items",
+              on_disk["open_items"]["count"] == 1, on_disk.get("open_items"))
 
 
 def test_token_scope():

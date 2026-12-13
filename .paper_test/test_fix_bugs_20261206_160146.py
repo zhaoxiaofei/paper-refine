@@ -811,10 +811,9 @@ def test_doc_contracts() -> None:
           "evidence_names" in texts["skills_readme"]
           and "manuscript_words" in texts["skills_readme"]
           and "tests/" in texts["skills_readme"])
-    check("F54 lists the four extra runtime files",
+    check("F54 lists the extra runtime files",
           all(name in texts["readme"] for name in
-              ("paper_dsh_runtime.py", "paper_agent_runtime_patch.py",
-               "docx2pdf.sh", "docxcompare.sh")))
+              ("paper_dsh_runtime.py", "docx2pdf.sh", "docxcompare.sh")))
 
 
 def main() -> int:

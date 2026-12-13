@@ -3,8 +3,8 @@
 """
 paper_refine_pipeline.py -- ROUND-BASED iterative revision pipeline for a manuscript
 submitted to ANY venue or journal (the submission rules come from a configurable
-VENUE PROFILE, the target journal from `set-journal`; Nature Biotechnology is the
-default profile and the pipeline's pre-venue behaviour): R fixed rounds (R is
+VENUE PROFILE and the target journal from `set-journal`; no venue is built in, and
+a root with no decided venue falls back to the `generic` profile): R fixed rounds (R is
 configurable at setup and
 defaults to 3), a relative-judgment panel that produces 2*judges*(|field|-1)
 directed scores per version (at the default judges=2 that is 4*(|field|-1); the
@@ -243,8 +243,8 @@ RULES CARRIED INTO EVERY PROMPT (AND WHERE THEY COME FROM)
       OOXML paragraphs, LaTeX \\caption, and Markdown/plain-text caption lines)
       and reports the final winner's caption state and any caption-looking line
       the pattern did NOT recognise ("suspected").
-      `decide --require-clean-captions` is kept for CLI compatibility and prints
-      that report; it deliberately does not exit non-zero.
+      `decide` prints that report; a caption-looking line it did not recognise is
+      reported as "suspected", never silently ignored.
     * ABSTRACT / MAIN-TEXT LENGTH -- THE JOURNAL'S LIMITS, RELAXED BY THE
       PIPELINE (check id M19): the master prompt's blanket exemption ("never
       flag abstract or main-text word limits") is REPLACED here, because an
@@ -315,16 +315,18 @@ RULES CARRIED INTO EVERY PROMPT (AND WHERE THEY COME FROM)
       <root>/round<R>_winner/ (documents at the top level) in addition to its
       content-addressed pin, and both copies are digest-verified against each
       other on every `run`/`decide`. `decide` additionally publishes the FINAL
-      champion as <root>/final-clean-version_<root name>/ (zipped beside it):
+      champion as <root>/corpus_<root name>-0x<token>/ (zipped beside it):
       the same corpus byte-for-byte
       without process scratch, auxiliaries or self-written reports, ready to
       seed a new pipeline run (`setup --source
-      <root>/final-clean-version_<root name>`).
+      <root>/corpus_<root name>-0x<token>`). A root decided before the
+      2026-12-13 rename may still carry the legacy
+      `final-clean-version_<root name>` directory, which is read as a fallback.
       It is attempted on EVERY decide, certified or not, and is idempotent; it
       is written whenever a publishable champion corpus exists, and otherwise
       only the sibling readme records the skip reason. The certification verdict
       (and why a package is not signed) is stated in the
-      sibling <root>/final-clean-version.readme.md.
+      sibling <root>/corpus.readme.md.
     * ONE CONTENT-HASH VERSION TOKEN PER PACKAGE (replaces the old letter/digit
       increments): every producing stage names all of its editable documents
       with the SAME 14-character token -- `0x` followed by the first 12
@@ -616,7 +618,7 @@ USAGE
     python paper_refine_pipeline.py status --root ./paper_rounds
     python paper_refine_pipeline.py redline --root ./paper_rounds [--round R] [--tool auto]
     python paper_refine_pipeline.py track   --root ./paper_rounds [--round R] [--no-pdf]
-    python paper_refine_pipeline.py decide --root ./paper_rounds   # also writes final-clean-version_<root name>/
+    python paper_refine_pipeline.py decide --root ./paper_rounds   # also writes corpus_<root>-0x<token>/
     python paper_refine_pipeline.py retry  --root ./paper_rounds --run r2_guided_review
     python paper_refine_pipeline.py retry  --root ./paper_rounds --runs 1:judge,2:feedback,2:review
     python paper_refine_pipeline.py prune  --root ./paper_rounds --keep-latest 1 [--yes]
@@ -791,14 +793,15 @@ DIRECTORY LAYOUT CREATED UNDER --root
     pinned/<r>_<champion_id>/       documents/, meta.json
     round<R>_winner/                the round's winner, documents at top level
                                     (digest-verified copy of the pin)
-    final-clean-version_<root name>/  `decide`'s clean copy of the final champion:
+    corpus_<root name>-0x<token>/    `decide`'s clean copy of the final champion
+                                    (legacy roots: final-clean-version_<root name>):
                                     submission documents + code/, no scratch,
                                     auxiliaries or self-written reports -- a
                                     `setup --source` for the next run (attempted
                                     on every decide, but written only when a
                                     publishable champion corpus exists; its
                                     certification status is in the sibling
-                                    final-clean-version.readme.md)
+                                    corpus.readme.md)
     redlines/r<R>_<version>/        tracked-changes .docx per candidate:
                                     from-base/, from-original/,
                                     from-setup-source/, plus manifest.json and

@@ -55,7 +55,12 @@ def attempt(name, fn):
 
 
 pipe = load("paper_fixbugs_pipe", WS / "paper_refine_pipeline.py")
-rt = load("paper_fixbugs_runtime", WS / "agent-common" / "agent_common" / "model_runtime.py")
+# The shared runtime is imported as a package in production (`paper_model_agent.py`:
+# `from agent_common import model_runtime`).  A bare-file load stopped working when
+# agent-common 0.9.4 split the sibling modules (they use relative imports); the adapters
+# never load it that way, so the suite uses the production path.
+sys.path.insert(0, str(WS / "agent-common"))
+from agent_common import model_runtime as rt  # noqa: E402
 dots = load("paper_fixbugs_dots", WS / "paper_dots_agent.py")
 qwen = load("paper_fixbugs_qwen", WS / "paper_qwen_agent.py")
 router = load("paper_fixbugs_model", WS / "paper_model_agent.py")

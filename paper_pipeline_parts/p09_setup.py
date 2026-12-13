@@ -989,12 +989,13 @@ def _write_component_manifest(root: Path) -> None:
     """
     try:
         from agent_common import components
-        # The driver's directory is the checkout to collect from; a part module
-        # is loaded with its own __file__ pointing at the bundle, so argv[0] is
-        # the reliable anchor (and the frozen_driver_path check confirms it).
+        # The driver's directory is the checkout to collect from.  Parts are exec'd in the
+        # loader's globals, so ``__file__`` IS the driver (paper_refine_pipeline.py), not the
+        # part: its parent is the checkout.  ``parents[1]`` was the directory CONTAINING the
+        # checkout, and a git repo there would have had its commit recorded instead.
         source = Path(sys.argv[0]).resolve().parent
         if not (source / DRIVER_BASENAME).is_file():
-            source = Path(__file__).resolve().parents[1]
+            source = Path(__file__).resolve().parent
         document = components.write_manifest(
             Path(root), components.collect_components(source),
             extra={"pipeline_version": VERSION},
@@ -1154,6 +1155,32 @@ def cmd_setup(args) -> None:
             journal_arg, _journal_source = "", ""
         if _article_source == "corpus-config":
             article_arg, _article_source = "", ""
+    # The venue profile's own defaults are a resolution level ABOVE the LLM: when the venue
+    # is already fixed, its declared journal/article type must not be replaced by an inferred
+    # value (the inference agent cannot validate a journal against the profile, and the
+    # resolved journal then contradicts the explicitly chosen venue).
+    _early_profile = None
+    if venue_profile_file:
+        try:
+            _pf_early = Path(venue_profile_file).expanduser()
+            _pf_data = read_json(_pf_early, revive=False)
+            if isinstance(_pf_data, (dict, list)):
+                _early_profile = VenueProfile(_pf_data, origin="profile file",
+                                              path=_pf_early)
+        except (VenueProfileError, OSError):
+            _early_profile = None
+    elif venue_arg:
+        try:
+            _early_profile = load_venue_profile(venue_arg)
+        except VenueProfileError:
+            _early_profile = None
+    if _early_profile is not None:
+        if not journal_arg and _early_profile.default_journal:
+            journal_arg, _journal_source = (
+                _early_profile.default_journal, "profile-default")
+        if not article_arg and _early_profile.article_type_id:
+            article_arg, _article_source = (
+                _early_profile.article_type_id, "profile-default")
     # The LLM is the LAST level, and it runs only for the fields still undecided.
     _inferred = {}
     if not venue_arg or not journal_arg or not article_arg:
@@ -2483,8 +2510,10 @@ def cmd_setup(args) -> None:
         "source": str(source),
         "digest": ctx.state.get("original_digest"),
         "captured_at": utcnow(),
+        # Classify by the marker the pipeline writes, not by the directory name: an
+        # operator directory that happens to start with "corpus" is not a pipeline output.
         "kind": ("pipeline-output"
-                 if Path(str(source)).name.startswith("corpus")
+                 if str((_embedded or {}).get("tool") or "") == "paper-refine"
                  else "operator-source"),
     }
     _prev_origin = None
@@ -2494,6 +2523,12 @@ def cmd_setup(args) -> None:
             _prev_origin = json.loads(read_text_bounded(_prev_state) or "{}").get("origin")
     except (OSError, ValueError):
         _prev_origin = None
+    if not isinstance(_prev_origin, dict):
+        # A published corpus carries `paper-refine.config.json` but no `state.json`; the
+        # origin hop travels there, so the promised parent link is populated.
+        _carried_origin = (_embedded or {}).get("origin")
+        if isinstance(_carried_origin, dict):
+            _prev_origin = _carried_origin
     if isinstance(_prev_origin, dict):
         ctx.state["origin"]["parent"] = _prev_origin
     ctx.state["original_captions"] = scan_captions_in_sources([(ctx.pristine, "", ())],
@@ -6920,7 +6955,7 @@ def _write_compaction_record(root: Path, result: dict) -> None:
         result.setdefault("errors", []).append(f"could not write the compaction record: {exc}")
 
 
-def compact_runs(root: Path, mode: str = "auto", keep_latest: int = 0) -> dict:
+def compact_runs(root: Path, mode: str = "auto", keep_latest: int | None = None) -> dict:
     """Reclaim `runs/` space AFTER a successful run-decide (2026-12-13).
 
     Linking during a run is unsafe -- a shared inode turns one chmod or one
@@ -6933,6 +6968,8 @@ def compact_runs(root: Path, mode: str = "auto", keep_latest: int = 0) -> dict:
     * `hardlink` shares the inode; it is only used when reflink is unavailable,
       and `retry` re-materializes the sandbox before writing;
     * `prune-only` deletes the failed-attempt sandboxes beyond `keep_latest`.
+      A plain `auto`/`reflink`/`hardlink` compact does NOT delete them: an
+      explicit `--compact-keep-latest N` is the operator's request to prune.
 
     Every command is printed and logged verbatim, because the operator must be
     able to reproduce (or undo) exactly what happened.
@@ -6960,13 +6997,24 @@ def compact_runs(root: Path, mode: str = "auto", keep_latest: int = 0) -> dict:
                 except OSError:
                     pass
         result["mode"] = mode
-    # 1. prune the failed attempts first (they are never read again)
-    if keep_latest is not None:
-        failed = sorted(runs_dir.glob("*_try*_failed"),
+    # 1. prune the failed attempts first (they are never read again).  Only an explicit
+    # request deletes them: `prune-only`, or a supplied `--compact-keep-latest N`.  Running
+    # `auto` used to prune ALL of them (the flag defaulted to 0), silently discarding the
+    # attempt archives `prune-only` documents and the retry code keeps as history.
+    limit: int | None = None
+    if mode == "prune-only":
+        limit = 0 if keep_latest is None else int(keep_latest)
+    elif keep_latest is not None:
+        limit = int(keep_latest)
+    if limit is not None:
+        if limit < 0:
+            raise ValueError("--compact-keep-latest must be >= 0")
+        # A collision-suffixed archive (`..._try3_failed-2`) is the same history: the glob
+        # must include it or a prune silently leaves that copy behind.
+        failed = sorted(runs_dir.glob("*_try*_failed*"),
                         key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True)
-        for p in failed[keep_latest:]:
-            if not p.is_dir():
-                continue
+        failed = [p for p in failed if p.is_dir()]
+        for p in failed[limit:]:
             rmtree_force(p, ignore_errors=True)
             result["pruned"].append(p.name)
             print(f"[compact] pruned {p.relative_to(root)}")
@@ -7074,8 +7122,11 @@ def cmd_run_decide(args) -> bool:
     # reproduce or undo it.
     if getattr(args, "compact", "off") not in (None, "off"):
         try:
-            rep = compact_runs(Path(args.root), mode=args.compact,
-                               keep_latest=int(getattr(args, "compact_keep_latest", 0) or 0))
+            _keep = getattr(args, "compact_keep_latest", None)
+            rep = compact_runs(
+                Path(args.root), mode=args.compact,
+                keep_latest=None if _keep is None else int(_keep),
+            )
             print(f"[compact] mode={rep.get('mode')} relinked={rep.get('relinked')} "
                   f"pruned={len(rep.get('pruned') or [])} "
                   f"errors={len(rep.get('errors') or [])} "

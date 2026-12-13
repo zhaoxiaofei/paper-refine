@@ -5673,8 +5673,18 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     dst = ctx.root / fc_name
     tmp = ctx.root / (fc_name + ".tmp")
     zip_path = ctx.root / (fc_name + ".zip")
-    _sub_zip_path = ctx.root / (fc_name.replace(FINAL_CLEAN_DIRNAME + "_", "submission_")
-                                + ".zip")
+    # Build the submission archive name from the same base/token instead of string-replacing
+    # the corpus prefix: a root name containing ``corpus_`` was mangled, and a legacy
+    # ``final-clean-version_<root>`` name was left unchanged so the submission archive
+    # overwrote the corpus archive.
+    _sub_zip_name = fc_name
+    for _prefix in (FINAL_CLEAN_DIRNAME + "_", "final-clean-version_"):
+        if _sub_zip_name.startswith(_prefix):
+            _sub_zip_name = "submission_" + _sub_zip_name[len(_prefix):]
+            break
+    _sub_zip_path = ctx.root / (_sub_zip_name + ".zip")
+    if _sub_zip_path == zip_path:
+        _sub_zip_path = ctx.root / (_sub_zip_name + ".submission.zip")
 
     def _skip(msg: str) -> dict:
         """The skipped record, naming any PREVIOUS package still on disk.
@@ -6033,6 +6043,10 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
             "venue_source": ctx.cfg.get("venue_source"),
             "journal_source": ctx.cfg.get("journal_source"),
             "submission_prefix": ctx.cfg.get("submission_prefix"),
+            # The provenance hop travels WITH the package: a published corpus carries no
+            # `state.json`, so the next setup could not chain `origin.parent` from the
+            # package itself (it only ever read an operator root's state).
+            "origin": (getattr(ctx, "state", None) or {}).get("origin"),
         })
         # The directory README describes this file as READ-ONLY (it is an
         # inherited decision record, not author content); make that true on
@@ -6103,6 +6117,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
             and corpus_dir_manifest(dst) == manifest
             and _dst_same):
         rmtree_force(tmp, ignore_errors=True)
+        _archive_superseded_corpora(ctx, fc_name)
         return dict(_meta, path=str(dst), digest=final_digest, pin_digest=pin_digest,
                     files=manifest["count"], renamed=0,
                     raw_data_untouched=hygiene["raw_data_untouched"],
@@ -6129,6 +6144,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         aside.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(dst), str(aside))
     os.replace(tmp, dst)
+    _archive_superseded_corpora(ctx, fc_name)
     return dict(_meta, path=str(dst), digest=final_digest, pin_digest=pin_digest,
                 files=manifest["count"], renamed=0,
                 raw_data_untouched=hygiene["raw_data_untouched"],
@@ -6140,6 +6156,42 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
                     dst, _sub_zip_path,
                     ((hygiene.get("submission_declaration") or {}).get("files") or [])),
                 action="created")
+
+
+def _archive_superseded_corpora(ctx: Ctx, keep_name: str) -> None:
+    """Archive every other `corpus_<root>-0x<token>/` left by an earlier decision.
+
+    The token is content-derived, so a re-decide after new bytes publishes a NEW name and the
+    previous directory survived beside it.  Readers resolve the directory by name
+    (`final_clean_dirname(root)`) and take the lexicographically greatest token, which is not
+    the newest one, so the report and `conform` could name stale bytes while `decision.json`
+    named the real package.  Superseded copies (and their sibling archives) are moved under
+    `_superseded/`, as the publication contract says, never deleted.
+    """
+    root = Path(ctx.root)
+    base = f"{FINAL_CLEAN_DIRNAME}_{root.resolve().name}"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    for candidate in sorted(root.glob(base + "-0x*")):
+        token = candidate.name[len(base):]
+        # The staging directory (`<name>.tmp`) and the archives also match the glob; only a
+        # published `-0x<12 hex>` directory is a candidate (moving the staging tree here made
+        # `os.replace(tmp, dst)` fail with FileNotFoundError).
+        if not re.fullmatch(r"-0x[0-9a-f]{12}", token):
+            continue
+        if candidate.name == keep_name or candidate.is_symlink() or not candidate.is_dir():
+            continue
+        for stale in (
+            candidate,
+            root / (candidate.name + ".zip"),
+            root / ("submission_" + root.resolve().name + token + ".zip"),
+        ):
+            if not stale.exists() and not stale.is_symlink():
+                continue
+            aside = unique_path(superseded_dir_of(ctx) / (stale.name + "." + stamp))
+            aside.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(stale), str(aside))
+            print(f"[decide] superseded {stale.name} archived under "
+                  f"{superseded_dir_of(ctx).name}/")
 
 
 def write_final_clean_readme(ctx: Ctx, certification: dict, final: dict,
@@ -6182,6 +6234,17 @@ def final_clean_publication_problems(final_clean: dict) -> list:
     if isinstance(archive, dict) and archive.get("ok") is False:
         problems.append("the corpus archive was not written: "
                         + str(archive.get("error") or "unknown archive error"))
+    submission = fc.get("submission_zip") or {}
+    if isinstance(submission, dict):
+        if submission.get("ok") is False and submission.get("applicable") is not False:
+            problems.append("the submission archive was not written: "
+                            + str(submission.get("error") or "unknown archive error"))
+        elif submission.get("missing"):
+            missing = [str(x) for x in (submission.get("missing") or [])]
+            problems.append(
+                f"the submission archive OMITS {len(missing)} declared submitted "
+                f"file(s) ({', '.join(missing[:5])}{' ...' if len(missing) > 5 else ''}), "
+                f"so the journal-facing package is incomplete")
     if isinstance(archive, dict) and archive.get("ok") is not False \
             and (archive.get("skipped_links") or []):
         # `ok: True` only says the zip file exists: a skipped entry means the
