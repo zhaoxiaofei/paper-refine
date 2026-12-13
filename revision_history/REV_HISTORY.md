@@ -1198,7 +1198,10 @@ touching this area:
   at any level means "ask the next level", so `--venue auto-infer` with a
   carried config uses the config, and `PAPER_VENUE=auto-infer` skips the
   environment. Only when nothing decides does the venue fall back to `generic`
-  (with a warning; `--strict-venue` refuses). The NeoHeteroclitic package had
+  (with a warning; `--strict-venue` refuses). Every level is TRACED:
+  `[resolve] <field>: <level> ... -> next level|using it`, one line per source,
+  printed to stdout and written to `reports/resolution.log` in the new root.
+  The NeoHeteroclitic package had
   been retargeted to Nature Biotechnology by the old built-in default.
 * **The published corpus carries the config.** `publish_final_clean` writes
   `paper-refine.config.json` (schema 1: venue, journal, article type, sources,

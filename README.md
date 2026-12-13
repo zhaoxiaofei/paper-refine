@@ -722,6 +722,19 @@ next level"; an empty value is simply unset. The levels:
    inference. When only the journal or the article type is still undecided,
    the chosen venue is passed as a constraint.
 
+Every level is traced to stdout and to `reports/resolution.log` in the new
+root, so the decision is auditable line by line:
+
+```
+[resolve] venue: --venue is unset -> next level
+[resolve] venue: PAPER_VENUE/PAPER_DEFAULT_VENUE is unset -> next level
+[resolve] venue: paper-refine.config.json["venue"] = 'generic' -> using it
+[resolve] journal: --journal = 'auto-infer' (defer) -> next level
+[resolve] journal: PAPER_JOURNAL is unset -> next level
+[resolve] journal: paper-refine.config.json["journal"] = 'Frontiers in Immunology' -> using it
+[resolve] journal: resolved 'Frontiers in Immunology' (corpus-config)
+```
+
 If nothing decides, the venue falls back to `generic` (no journal, no venue
 rules) with a warning; `--strict-venue` refuses instead. Nothing ever assumes
 Nature Biotechnology: the NeoHeteroclitic package was retargeted to NBT by the

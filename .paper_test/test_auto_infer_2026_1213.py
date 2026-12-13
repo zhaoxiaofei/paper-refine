@@ -67,6 +67,9 @@ def run_case(name, src, env, extra=(), expect=None):
     except (OSError, ValueError):
         pass
     out = proc.stdout + proc.stderr
+    trace = root / "reports" / "resolution.log"
+    if trace.is_file():
+        out += "\n" + trace.read_text()
     if expect:
         for key, value in expect.items():
             check(f"{name}: {key} == {value!r}", cfg.get(key) == value, cfg.get(key))
@@ -86,6 +89,13 @@ def main() -> int:
               cfg.get("journal") == "Frontiers in Immunology", cfg.get("journal"))
         check("carried config: source recorded",
               cfg.get("venue_source") == "corpus-config", cfg.get("venue_source"))
+        check("carried config: the trace names every level",
+              "[resolve] journal: --journal is unset" in out
+              and "PAPER_JOURNAL is unset" in out
+              and 'paper-refine.config.json["journal"] = \'Frontiers in Immunology\' -> '
+                  'using it' in out, out[-600:])
+        check("carried config: the trace file exists",
+              (src.parent / "root_carried" / "reports" / "resolution.log").is_file())
 
         # 2. the environment OUTRANKS the config
         src = _source(td / "b", {"venue": "generic", "journal": "From Config",
@@ -100,6 +110,8 @@ def main() -> int:
         check("env > config: journal", cfg.get("journal") == "From Env", cfg.get("journal"))
         check("env > config: venue source", cfg.get("venue_source") == "env",
               cfg.get("venue_source"))
+        check("env > config: the trace shows the env winning",
+              "PAPER_JOURNAL = 'From Env' -> using it" in out, out[-500:])
 
         # 3. the flag OUTRANKS the environment
         src = _source(td / "c", None)
@@ -147,6 +159,8 @@ def main() -> int:
               cfg.get("journal"))
         check("no decision anywhere: the fallback is named",
               cfg.get("venue_source") == "generic-fallback", cfg.get("venue_source"))
+        check("no decision anywhere: the trace records the LLM failure",
+              "inference failed" in out and "generic-fallback" in (out + str(cfg)), out[-500:])
 
         # 7. --strict-venue refuses instead of falling back
         src = _source(td / "g")

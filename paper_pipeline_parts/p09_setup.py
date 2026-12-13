@@ -996,27 +996,46 @@ def cmd_setup(args) -> None:
     # the next level"; an empty value is simply unset. There is NO built-in
     # venue default -- the NeoHeteroclitic package was retargeted to Nature
     # Biotechnology by exactly that default.
-    def _decide(*levels):
-        for _src, _val in levels:
+    # Every level is TRACED: the console (and the run log that mirrors it) says
+    # which source was tried, why it was skipped and which one decided. The same
+    # lines are written to reports/resolution.log once the root exists.
+    _trace = []
+
+    def _say(field, text):
+        line = f"[resolve] {field}: {text}"
+        print(line)
+        _trace.append(line)
+
+    def _decide(field, *levels):
+        for _src, _label, _val in levels:
             _v = str(_val or "").strip()
-            if _v and _v.lower() not in AUTO_TRIGGERS:
+            if not _v:
+                _say(field, f"{_label} is unset -> next level")
+            elif _v.lower() in AUTO_TRIGGERS:
+                _say(field, f"{_label} = {_v!r} (defer) -> next level")
+            else:
+                _say(field, f"{_label} = {_v!r} -> using it")
                 return _v, _src
         return "", ""
 
     _embedded = embedded_pipeline_config(getattr(args, "source", None))
-    _venue_cli = "" if venue_arg.lower() in AUTO_TRIGGERS else venue_arg
+    _cfg_name = PAPER_REFINE_CONFIG_NAME
     venue_arg, _venue_source = _decide(
-        ("operator", _venue_cli),
-        ("env", os.environ.get("PAPER_VENUE") or os.environ.get("PAPER_DEFAULT_VENUE")),
-        ("corpus-config", _embedded.get("venue")))
+        "venue",
+        ("operator", "--venue", venue_arg),
+        ("env", "PAPER_VENUE/PAPER_DEFAULT_VENUE",
+         os.environ.get("PAPER_VENUE") or os.environ.get("PAPER_DEFAULT_VENUE")),
+        ("corpus-config", f'{_cfg_name}["venue"]', _embedded.get("venue")))
     journal_arg, _journal_source = _decide(
-        ("operator", "" if _journal_cli_auto else journal_arg),
-        ("env", os.environ.get("PAPER_JOURNAL")),
-        ("corpus-config", _embedded.get("journal")))
+        "journal",
+        ("operator", "--journal", journal_arg),
+        ("env", "PAPER_JOURNAL", os.environ.get("PAPER_JOURNAL")),
+        ("corpus-config", f'{_cfg_name}["journal"]', _embedded.get("journal")))
     article_arg, _article_source = _decide(
-        ("operator", "" if _article_cli_auto else article_arg),
-        ("env", os.environ.get("PAPER_ARTICLE_TYPE")),
-        ("corpus-config", _embedded.get("article_type")))
+        "article type",
+        ("operator", "--article-type", article_arg),
+        ("env", "PAPER_ARTICLE_TYPE", os.environ.get("PAPER_ARTICLE_TYPE")),
+        ("corpus-config", f'{_cfg_name}["article_type"]', _embedded.get("article_type")))
     # A carried journal/article type belongs to the carried venue: when a
     # different venue is in force, that value is not evidence about this paper.
     _carried_venue = str(_embedded.get("venue") or "").strip()
@@ -1028,16 +1047,27 @@ def cmd_setup(args) -> None:
     # The LLM is the LAST level, and it runs only for the fields still undecided.
     _inferred = {}
     if not venue_arg or not journal_arg or not article_arg:
+        _need = [f for f, v in (("venue", venue_arg), ("journal", journal_arg),
+                                ("article type", article_arg)) if not v]
+        _say("llm", "no higher level decided " + ", ".join(_need)
+             + " -> asking the inference agent"
+             + (f" (venue fixed to {venue_arg!r})" if venue_arg else ""))
         _inferred = infer_venue_selection(
             getattr(args, "source", None), _inference_agent_cmd(args),
             int(getattr(args, "infer_timeout", 600) or 600),
             fixed_venue=venue_arg or None)
+        if not _inferred.get("ok"):
+            _say("llm", "inference failed ("
+                 + str(_inferred.get("error") or "no answer") + ") -> next level")
         if not venue_arg and _inferred.get("ok"):
             venue_arg, _venue_source = _inferred["venue"], "auto-infer"
+            _say("venue", f"LLM chose {venue_arg!r} -> using it")
         if not journal_arg and _inferred.get("journal"):
             journal_arg, _journal_source = _inferred["journal"], "auto-infer"
+            _say("journal", f"LLM chose {journal_arg!r} -> using it")
         if not article_arg and _inferred.get("article_type"):
             article_arg, _article_source = _inferred["article_type"], "auto-infer"
+            _say("article type", f"LLM chose {article_arg!r} -> using it")
     if not venue_arg:
         _ids = ", ".join(sorted(available_venue_profiles()))
         if strict_venue:
@@ -1100,6 +1130,9 @@ def cmd_setup(args) -> None:
     journal = journal_arg or venue_profile.default_journal
     journal_source = (_journal_source or
                       ("profile-default" if venue_profile.default_journal else "unset"))
+    _say("venue", f"resolved {venue_profile.id} ({_venue_source or 'operator'})")
+    _say("journal", f"resolved {journal!r} ({journal_source})")
+    _say("article type", f"resolved {venue_profile.article_type_id} ({article_type_source})")
     print(f"[setup] selection:              venue {venue_profile.id} "
           f"({_venue_source or 'operator'}); journal {journal or '(none)'} "
           f"({journal_source}); article type {venue_profile.article_type_id} "
@@ -2657,6 +2690,18 @@ def cmd_setup(args) -> None:
               "and is never reported clean.")
     print(f"[setup] next: python {shlex.quote(str(root / script.name))} run --root "
           f"{shlex.quote(str(root))}")
+    # The resolution trace is written HERE: `reports/` does not exist while the
+    # venue is being resolved (the root is created only after it), so the lines
+    # are buffered and flushed once the root is there.
+    try:
+        _rep = Path(root) / "reports"
+        _rep.mkdir(parents=True, exist_ok=True)
+        _trace_path = _rep / "resolution.log"
+        write_text_atomic(_trace_path, "\n".join(_trace) + "\n")
+        print(f"[setup] resolution trace:        {_trace_path}")
+    except OSError as _exc:
+        print(f"[setup] WARNING: could not write the resolution trace: {_exc}",
+              file=sys.stderr)
     print(f"[setup] manual mode: add --manual (staging is respected; each round's revise "
           f"prompt appears only after its review marker)")
 
