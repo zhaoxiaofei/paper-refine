@@ -92,6 +92,10 @@ def main() -> int:
     final = root / nb.final_clean_dirname(root)
     names = sorted(p.name for p in final.rglob("*") if p.is_file()) if final.is_dir() else []
     check("FCV corpus exists and carries files", bool(names), str(names))
+    _dread = final / "README-DIRECTORY-STRUCURE.md"
+    check("FCV the corpus documents the human-only guideline in the directory README",
+          _dread.is_file() and "HUMAN-ONLY" in _dread.read_text(encoding="utf-8")
+          and "The author-completed revision guideline" in _dread.read_text(encoding="utf-8"))
     _cfg = final / "paper-refine.config.json"
     check("FCV the corpus carries the config the next run inherits", _cfg.is_file(),
           str(names)[:300])

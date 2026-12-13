@@ -1283,10 +1283,14 @@ contract change and ships with its suite
   decision.** `README-REVISION-GUIDELINE.md` is now
   `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`; the old spelling (and
   `PAPER-REFINE-GUIDELINE.md`) stays a read-only legacy alias, and setup does
-  not create the new template beside an existing legacy file. The template
-  states in its own text that it is HUMAN-ONLY: created, edited or deleted only
-  by a human operator and READ-ONLY to every LLM agent, stage, skill and
-  command. It may also record `venue:`, `journal:` and `article-type:`, which
+  not create the new template beside an existing legacy file. The
+  description is NOT carried by the guideline itself (it is read-only for LLM
+  agents): the generated `README-DIRECTORY-STRUCURE.md` states that the file is
+  HUMAN-ONLY -- created, edited or deleted only by a human operator -- and
+  READ-ONLY to every LLM agent, stage, skill and command, together with its
+  legacy spellings and the precedence of the values it carries. The guideline
+  template points there. It may also record `venue:`, `journal:` and
+  `article-type:`, which
   join the value-resolution chain immediately above the LLM (CLI > env > carried
   config > guideline > LLM); the inference agent receives the guideline first
   and is told to use any answer it contains verbatim and to decide only the

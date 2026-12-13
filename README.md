@@ -1694,7 +1694,9 @@ manuscript files:
   changes the ranking key, a pin, a digest or a read-only input. The old
   spelling `PAPER-REFINE-GUIDELINE.md` (package root or `raw-data/`) is accepted
   as a read-only legacy alias. `README-DIRECTORY-STRUCURE.md` in the published
-  package documents this file and states when it is absent.
+  package generates the file's description: that it is HUMAN-ONLY and read-only
+  for automated agents, its legacy spellings, the directive syntax and the
+  precedence of the values it carries (and says when it is absent).
 * **`raw-data/`** — factual evidence (measurements, tables, figures' source
   data, protocols, notes). The stages READ it to check facts; it is never
   treated as the manuscript, a cover letter or supplementary information. It is

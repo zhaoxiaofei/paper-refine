@@ -401,17 +401,10 @@ _DIRECTORY_SPECIAL_ENTRIES = (
       "raw-data/README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md",
       "raw-data/README-REVISION-GUIDELINE.md"),
      "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md",
-     "HUMAN-ONLY manual overrides, READ-ONLY to every LLM agent, stage, skill "
-     "and pipeline command. Accepted at the package root or in `raw-data/`; the "
-     "older `README-REVISION-GUIDELINE.md` spelling is a read-only legacy alias. "
-     "Use free-form Markdown; one "
-     "`ignore: <target>` or `tolerate: <target>` directive per line (headings, "
-     "prose, fenced examples and HTML comments are documentation). Targets are "
-     "finding ids (F-002), check/rule codes (FMT-ST1, PKG-18, M32) or classes "
-     "(conflict-of-interest, anonymity, word-count, formatting, statistics). "
-     "`tolerate` keeps an item reported but advisory; `ignore` removes it from "
-     "the gate. Never edit it: a changed copy is refused and fails the run's "
-     "pristine-integrity check"),
+     "HUMAN-ONLY manual overrides and the author's venue/journal/article-type "
+     "decision; READ-ONLY to every LLM agent. Accepted at the package root or in "
+     "`raw-data/` (the older `README-REVISION-GUIDELINE.md` spelling is a "
+     "read-only alias). See the guideline section below"),
     (("PAPER-REFINE-GUIDELINE.md", "raw-data/PAPER-REFINE-GUIDELINE.md"),
      "PAPER-REFINE-GUIDELINE.md",
      "READ-ONLY legacy alias of "
@@ -443,6 +436,35 @@ def _directory_entry_present(root: Path, names) -> bool:
         except OSError:
             continue
     return False
+
+
+GUIDELINE_README_SECTION = """## The author-completed revision guideline
+
+`README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` (package root, or `raw-data/`)
+is **HUMAN-ONLY**: it may be created, edited or deleted ONLY by a human operator,
+and it is **READ-ONLY to every LLM agent, stage, skill and pipeline command**. No session may create, modify, rename or delete it; the pipeline
+never rewrites an existing copy (setup creates the default template only when
+none exists, and sets it 0444). A machine edit is a defect and fails
+`pristine_integrity`.
+
+The older spellings `README-REVISION-GUIDELINE.md` (package root or
+`raw-data/`) and `PAPER-REFINE-GUIDELINE.md` remain READ-ONLY legacy aliases,
+accepted only when the newer spelling is absent.
+
+The file is free-form Markdown: one `ignore: <target>` or
+`tolerate: <target>` directive per line (headings, prose, fenced examples and
+HTML comments are documentation). `ignore` removes a reported item from the
+gate; `tolerate` keeps it reported but advisory. A target is a finding id
+(`F-002`), a check/rule code (`FMT-ST1`, `PKG-18`, `M32`) or a class
+(`conflict-of-interest`, `anonymity`, `word-count`, `formatting`, `statistics`).
+
+It may also record the author's own `venue:`, `journal:` and `article-type:`
+decision. Resolution order for those values: command line, environment, the
+carried `paper-refine.config.json`, THIS FILE, then an LLM. A value the file
+answers is used verbatim; only a value it does not answer is inferred.
+
+The file never changes the ranking key, a pin, a digest or a read-only input.
+"""
 
 
 def directory_structure_readme_text(root: Path, context: str = "") -> str:
@@ -485,6 +507,8 @@ def directory_structure_readme_text(root: Path, context: str = "") -> str:
                   else "ABSENT")
         lines.append(f"| `{display}` | {status} | {why} |")
     lines += [
+        "",
+        GUIDELINE_README_SECTION.rstrip(),
         "",
         "The absence of an entry above is not an error: these are optional",
         "inputs/areas. When an area is present, treat it as READ-ONLY evidence.",

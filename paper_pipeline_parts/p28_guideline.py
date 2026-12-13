@@ -35,15 +35,11 @@ PAPER_REFINE_GUIDELINE_MAX_BYTES = 256 * 1024
 # parser accepts prose and headings as documentation and reads directives only
 # from directive-shaped lines. The examples sit in a fenced block, which the
 # parser ignores, so the sample directives never apply by accident.
-README_REVISION_GUIDELINE_TEMPLATE = """# Author-completed revision guideline — HUMAN-ONLY, READ-ONLY
+README_REVISION_GUIDELINE_TEMPLATE = """# Author-completed revision guideline
 
-**This file may be created, edited or deleted ONLY by a human operator. It is
-READ-ONLY to every LLM agent, stage, skill and pipeline command: no session may
-create, modify, rename or delete it, and the pipeline never rewrites an existing
-copy (it is created only when none exists, and then set read-only).**
-
-It is DATA, not manuscript prose, and it is never submitted. It carries explicit
-`ignore:` / `tolerate:` overrides for reported items. Add one directive per line:
+This file is DATA, not manuscript prose, and it is never submitted. It carries
+explicit `ignore:` / `tolerate:` overrides for reported items. Add one directive
+per line:
 
 ```text
 ignore: F-002
@@ -56,7 +52,7 @@ a class (conflict-of-interest, anonymity, word-count, formatting, statistics).
 `tolerate` keeps the item reported but advisory; `ignore` removes it from the
 gate. Headings and prose are documentation.
 
-The file may also record the AUTHOR'S OWN submission decision, which takes
+The file may also record the AUTHOR'S own submission decision, which takes
 precedence over an automated (LLM) inference of the same value:
 
 ```text
@@ -65,11 +61,10 @@ journal: <the target journal's name>
 article-type: <one of that profile's article types>
 ```
 
-Resolution order for those three values: command line, environment, the source
-corpus' `paper-refine.config.json`, THIS FILE, then the LLM. This file never
-changes the ranking key, a pin, a digest or a read-only input. A human edit is
-expected between runs; a machine edit is a defect and fails
-`pristine_integrity`.
+This file may be created, edited or deleted only by a human operator. It is
+READ-ONLY for automated agents; the pipeline never rewrites an existing copy.
+`README-DIRECTORY-STRUCURE.md` in this folder describes how the file is used,
+its older spelling and the precedence of the values it carries.
 """
 _GUIDELINE_TARGET_ID_RE = re.compile(r"^[FX]-\d{3,}$", re.I)
 # A single digit after the separator is a real rule code (`PKG-1`, `AUTH-1`,

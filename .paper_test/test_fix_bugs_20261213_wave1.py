@@ -72,10 +72,16 @@ def test_rename_and_legacy_alias() -> None:
           _parsed.get("settings"))
     check("a setting line is not an unknown-target problem", _parsed["problems"] == [],
           _parsed["problems"])
-    check("the template states the human-only read-only contract",
-          "HUMAN-ONLY" in pp.README_REVISION_GUIDELINE_TEMPLATE
-          and "READ-ONLY" in pp.README_REVISION_GUIDELINE_TEMPLATE
-          and "ONLY by a human operator" in pp.README_REVISION_GUIDELINE_TEMPLATE)
+    # The description lives in the GENERATED directory README (the guideline is
+    # read-only for LLM agents, so a description inside it is not the place).
+    _dread = pp.directory_structure_readme_text(tmp := scratch("fb_f00_"), "ctx")
+    check("the directory README states the human-only read-only contract",
+          "HUMAN-ONLY" in _dread and "READ-ONLY" in _dread
+          and "ONLY by a human operator" in _dread)
+    check("the directory README names the precedence of the guideline values",
+          "command line, environment" in _dread and "THIS FILE, then an LLM" in _dread)
+    check("the template points at the directory README",
+          "README-DIRECTORY-STRUCURE.md" in pp.README_REVISION_GUIDELINE_TEMPLATE)
     tmp = scratch("fb_f01_")
     (tmp / "raw-data").mkdir()
     legacy = tmp / "raw-data" / "PAPER-REFINE-GUIDELINE.md"
