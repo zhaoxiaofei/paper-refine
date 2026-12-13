@@ -57,7 +57,8 @@ preserves the order of the binding rules.
   is applied only to residuals, readiness and gate blockers, is recorded on the
   decision, and never changes a ranking key, digest, pin or read-only input.
   `README-DIRECTORY-STRUCURE.md` documents it (and the other special
-  files/directories) in every published submission folder.
+  files/directories); `setup` generates it into `non-revised/`, it travels into
+  every run, and every published submission folder carries it.
 - Keep judges blind to provenance and other sessions' findings. Derive the
   champion from the recorded decision inputs and pin and publish the exact
   eligible bytes. Apply the explicit provisional rules when an operator requests

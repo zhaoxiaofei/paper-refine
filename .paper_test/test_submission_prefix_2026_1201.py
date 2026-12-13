@@ -188,6 +188,20 @@ def test_setup_creates_the_template() -> None:
         check("setup creates the guideline template in non-revised/",
               template.is_file() and "ignore:" in template.read_text(encoding="utf-8"),
               str(template))
+        dreadme = root / "non-revised" / pp.DIRECTORY_README_NAME
+        _dt = dreadme.read_text(encoding="utf-8") if dreadme.is_file() else ""
+        check("setup generates README-DIRECTORY-STRUCURE.md in non-revised/",
+              dreadme.is_file()
+              and (dreadme.stat().st_mode & 0o222) == 0
+              and "submi" in _dt, str(dreadme))
+        check("the generated README warns that it is auto-generated and read-only",
+              "DO NOT MODIFY" in _dt and "AUTO-GENERATED" in _dt
+              and "ANY human edit is OVERRIDDEN" in _dt, _dt[:160])
+        st = json.loads((root / "state.json").read_text(encoding="utf-8"))
+        check("the generated README is part of the pristine manifest",
+              pp.DIRECTORY_README_NAME in (st.get("source_manifest") or {}).get("files", {})
+              and pp.DIRECTORY_README_NAME not in
+              (st.get("source_manifest_raw") or {}).get("files", {}))
         ctx = pp.Ctx(root)
         gl = pp.load_paper_refine_guideline(ctx)
         check("the created template is read from non-revised/",

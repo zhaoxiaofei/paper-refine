@@ -157,7 +157,12 @@ report so the suppression is auditable.
 `setup`
 also guarantees the documented source-package areas: an absent `raw-data/`,
 `human-review-feedback/`, `llm-review-feedback/`, `code/` or `figures/` is
-created EMPTY. No marker file is written beside them: the generated
-`README-DIRECTORY-STRUCURE.md` describes each entry, including the ones that are
-ABSENT. The directories propagate with the package but never become
+created EMPTY. No marker file is written beside them: `setup` generates
+`README-DIRECTORY-STRUCURE.md` into the pristine root, and it describes each
+entry, including the ones that are ABSENT. The file opens with a DO NOT MODIFY
+warning: it is auto-generated, so a human edit is overridden (change the source
+or the author guideline instead). The README is bookkeeping (outside
+every corpus identity and never submitted) but travels with the pristine copy
+into every run's `non-revised/`; each published corpus and submission folder
+regenerates it. The directories propagate with the package but never become
 submission or judged content.

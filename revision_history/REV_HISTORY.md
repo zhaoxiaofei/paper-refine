@@ -1188,6 +1188,24 @@ touching this area:
     remembering which spaces the breaks contributed — a real glue still reports,
     and the OLD package's truly glued line still does too.
 
+## 2026-12-13 — setup generates the directory README in non-revised/
+
+`setup` now writes `README-DIRECTORY-STRUCURE.md` into `non-revised/` (0444)
+after the source areas and the guideline exist, so its special-entry table
+reports them correctly. The file opens with a DO NOT MODIFY / AUTO-GENERATED
+warning: it is pipeline-owned metadata, so any human edit is overridden (the
+author edits the guideline or the source instead). It is excluded from the
+JUDGED version `base/` (like the guideline), so the judges never score
+pipeline metadata; the sandbox `non-revised/` copy carries it into every run. It is written after `source_manifest_raw` (the
+operator-source comparison keeps describing the operator's bytes) and before
+`source_manifest`, so `pristine_integrity` covers it. It is bookkeeping --
+excluded from every corpus identity, never submitted -- but
+`ensure_pristine_input` copies the non-evidence part of `non-revised/` into every
+sandbox, so every later run sees it; each published corpus and
+`journal_submission/` regenerates it with its own context paragraph. Existing
+roots without one are not backfilled (that would rewrite pristine bytes after
+their setup manifest); their next publication still carries a fresh README.
+
 ## 2026-12-13 — the submission rule is the PATH prefix, not the file name alone
 
 The submitted set changed from "a file whose name starts with `submi`" to "a

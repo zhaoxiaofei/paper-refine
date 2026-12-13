@@ -111,6 +111,9 @@ def main() -> int:
     check("FCV the corpus documents the human-only guideline in the directory README",
           _dread.is_file() and "HUMAN-ONLY" in _dread.read_text(encoding="utf-8")
           and "The author-completed revision guideline" in _dread.read_text(encoding="utf-8"))
+    check("FCV the published directory README warns that it is auto-generated",
+          _dread.is_file() and "DO NOT MODIFY" in _dread.read_text(encoding="utf-8")
+          and "AUTO-GENERATED" in _dread.read_text(encoding="utf-8"))
     _dt = _dread.read_text(encoding="utf-8") if _dread.is_file() else ""
     check("FCV the directory README reports the travelled guideline and config as present",
           "| `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` | present |" in _dt

@@ -293,6 +293,8 @@ def test_source_layout_placeholders() -> None:
     sb = ctx.runs_dir / "r1_a1"
     check("the area directory reached the sandbox",
           (sb / "non-revised" / "figures").is_dir())
+    check("the setup-time directory README travels into the sandbox",
+          (sb / "non-revised" / pp.DIRECTORY_README_NAME).is_file())
 
 
 def test_legacy_feedback_rename() -> None:

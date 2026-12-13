@@ -2346,6 +2346,23 @@ def cmd_setup(args) -> None:
               f"{Path(_gl_backfill['path']).relative_to(root).as_posix()}")
     elif _gl_backfill.get("problem"):
         print(f"[setup] WARNING: {_gl_backfill['problem']}")
+    # THE DIRECTORY README (2026-12-13): the operator-mandated description of
+    # every special file/directory is generated into the pristine root, so the
+    # package carries it from setup onward. It is bookkeeping -- outside every
+    # corpus identity and never submitted -- but `ensure_pristine_input` copies
+    # the non-evidence part of non-revised/ into every sandbox, so every later
+    # run sees it. Written AFTER `source_manifest_raw` (like the guideline) and
+    # BEFORE `source_manifest`, so pristine integrity covers it.
+    try:
+        _dreadme = write_directory_structure_readme(
+            ctx.pristine,
+            "This folder is the setup-time pristine copy of the source package; "
+            "every stage reads it READ-ONLY.")
+        print(f"[setup] directory README:        generated "
+              f"{_dreadme.relative_to(root).as_posix()}")
+    except OSError as exc:
+        die(f"could not write the required {DIRECTORY_README_NAME} into "
+            f"{PRISTINE_DIR}/: {exc}", code=2)
     # The original's VERSION digest uses the same corpus rule as every other
     # version digest (`manifest_for_sources`: the tracking auxiliaries and the
     # bookkeeping-named files are not corpus content). Recording the whole-tree
