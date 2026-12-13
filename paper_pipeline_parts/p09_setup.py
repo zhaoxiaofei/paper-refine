@@ -2698,6 +2698,15 @@ def cmd_setup(args) -> None:
         _rep.mkdir(parents=True, exist_ok=True)
         _trace_path = _rep / "resolution.log"
         write_text_atomic(_trace_path, "\n".join(_trace) + "\n")
+        # The console mirror (`reports/<cmd>-<stamp>.log`) opens only once the
+        # root exists, so the early resolve lines are NOT in it; append them so
+        # one log carries the whole invocation.
+        for _log in sorted(_rep.glob("setup-*.log"))[-1:]:
+            try:
+                with open(_log, "a", encoding="utf-8") as _fh:
+                    _fh.write("\n".join(_trace) + "\n")
+            except OSError:
+                pass
         print(f"[setup] resolution trace:        {_trace_path}")
     except OSError as _exc:
         print(f"[setup] WARNING: could not write the resolution trace: {_exc}",

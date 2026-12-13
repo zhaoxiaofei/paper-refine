@@ -1200,7 +1200,8 @@ touching this area:
   environment. Only when nothing decides does the venue fall back to `generic`
   (with a warning; `--strict-venue` refuses). Every level is TRACED:
   `[resolve] <field>: <level> ... -> next level|using it`, one line per source,
-  printed to stdout and written to `reports/resolution.log` in the new root.
+  printed to stdout, written to `reports/resolution.log`, and appended to the
+  `reports/setup-<stamp>.log` console mirror.
   The NeoHeteroclitic package had
   been retargeted to Nature Biotechnology by the old built-in default.
 * **The published corpus carries the config.** `publish_final_clean` writes

@@ -722,8 +722,9 @@ next level"; an empty value is simply unset. The levels:
    inference. When only the journal or the article type is still undecided,
    the chosen venue is passed as a constraint.
 
-Every level is traced to stdout and to `reports/resolution.log` in the new
-root, so the decision is auditable line by line:
+Every level is traced to stdout, to `reports/resolution.log`, and appended to
+the `reports/setup-<stamp>.log` console mirror, so the decision is auditable
+line by line:
 
 ```
 [resolve] venue: --venue is unset -> next level
