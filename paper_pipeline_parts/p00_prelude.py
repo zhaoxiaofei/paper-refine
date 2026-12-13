@@ -496,7 +496,12 @@ def _style_id_is_heading(style) -> bool:
 # commit but not the runtime that picked its model route, retried its calls and
 # wrote its recovery journal -- so two roots could claim the same pipeline
 # version while executing different retry policies.
-VERSION = "3.11.11"
+# 3.11.12 -- the frozen-bundle preflight lists the runtime files the
+# agent-common split added (errors, endpoint, catalog, redaction,
+# credential_names.json).  model_runtime imports all of them at module load, so
+# a bundle trimmed to the 0.9.3 list passed the preflight and then died with
+# ModuleNotFoundError instead of the named refusal.
+VERSION = "3.11.12"
 STATE_VERSION = 3
 # The driver executes these siblings; a root freezes all of them. Recording only
 # the driver let a root run new code with an old formatter (the round-2 case).
@@ -612,6 +617,15 @@ PIPELINE_REQUIRED_ASSET_FILES = (
     "agent-common/agent_common/model_catalog.json",
     "agent-common/agent_common/dsh_events.py",
     "agent-common/agent_common/recovery.py",
+    # 0.9.4-0.9.6 split these out of model_runtime; model_runtime imports all
+    # five at module load, so a bundle trimmed to the older list passed this
+    # preflight and then died with ModuleNotFoundError -- the failure this list
+    # exists to prevent (F02, R03).
+    "agent-common/agent_common/errors.py",
+    "agent-common/agent_common/endpoint.py",
+    "agent-common/agent_common/catalog.py",
+    "agent-common/agent_common/redaction.py",
+    "agent-common/agent_common/credential_names.json",
     # The agent-session and bounded-tool waits import this from p08/p18.
     "agent-common/agent_common/pausetime.py",
     "paper_pipeline_parts/ranking.py",
