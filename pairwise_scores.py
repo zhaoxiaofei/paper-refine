@@ -60,8 +60,14 @@ def version_sort_key(label: str) -> tuple:
     chunks = re.findall(r"\d+|[A-Za-z]+", lowered)
     key: list[tuple] = []
     for chunk in chunks:
+        # A forged member label can carry a digit run longer than CPython's
+        # 4300-digit int() limit; a real version number is short, so treat an
+        # over-long run as TEXT instead of aborting workbook generation (F33).
         if chunk.isdigit():
-            key.append((0, int(chunk)))
+            if len(chunk) <= 18:
+                key.append((0, int(chunk)))
+            else:
+                key.append((1, chunk))
         else:
             key.append((1, chunk))
     return (1, tuple(key), lowered)

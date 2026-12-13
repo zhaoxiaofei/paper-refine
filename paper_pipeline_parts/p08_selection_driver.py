@@ -5093,8 +5093,14 @@ REVISION_AUDIT_GUARDED_DIRS = ("base", GUIDED_REVIEW_DIR, "audit", *RAW_DATA_DIR
 
 
 def revision_audit_readonly_snapshot(sb: Path) -> dict:
-    """Digest every area the revision audit is documented to leave untouched."""
-    return {name: (manifest_digest(hash_manifest(sb / name, follow_dir_links=True))
+    """Digest every area the revision audit is documented to leave untouched.
+
+    An unreadable file is a sentinel digest, not a PermissionError out of the
+    postcheck/publication path: the before/after comparison then still detects
+    a file that became unreadable during the session (F16).
+    """
+    return {name: (manifest_digest(hash_manifest(sb / name, follow_dir_links=True,
+                                                 on_error="<unreadable>"))
                    if (sb / name).exists() else None)
             for name in REVISION_AUDIT_GUARDED_DIRS}
 

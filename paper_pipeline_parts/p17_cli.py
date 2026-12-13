@@ -1199,8 +1199,11 @@ def build_parser() -> argparse.ArgumentParser:
                          f"the orchestrator counts the harness's own turn-end events and "
                          f"kills the session at the cap")
     run_opts.add_argument("--retries", type=int, default=DEFAULTS["retries"],
-                    help=f"automatic retries for a failed run (default: "
-                         f"{DEFAULTS['retries']} -> three attempts); each retry waits "
+                    help=f"automatic retries after a CONTENT failure (default: "
+                         f"{DEFAULTS['retries']} -> three attempts); a harness/LLM-transport "
+                         f"failure defaults to {DEFAULTS['harness_retries']} retries "
+                         f"(seven attempts). An explicit non-default value overrides BOTH "
+                         f"budgets; each retry waits "
                          f"base*2^(n-1) seconds so a transient LLM/CLI failure does not shrink "
                          f"the judge panel")
     run_opts.add_argument("--retry-backoff", type=int, default=DEFAULTS["retry_backoff"],
@@ -1570,7 +1573,8 @@ def build_parser() -> argparse.ArgumentParser:
     psc = sub.add_parser("set-submit-code", parents=[common],
                          help="show or record the LEGACY `submit_code` preference: the "
                               "filename-prefix policy submits only file names starting with "
-                              "`submit`, so the analysis-code area (`code/`) is NEVER part of "
+                              "`submi` (case-insensitively), so the analysis-code area "
+                              "(`code/`) is NEVER part of "
                               "the submission -- it is revision content the stages revise and "
                               "the judges evaluate, but it is stripped from "
                               "journal_submission/ like raw-data/ and a response letter may "

@@ -778,6 +778,23 @@ def _xlsx_unescape(text: str) -> str:
     return out
 
 
+def _bounded_xlsx_int(token, max_digits=18):
+    """`int(token)` for a short digit run, else None.
+
+    A corrupt shared-string index or row number can carry >4300 digits; int()
+    raises ValueError and `xlsx_to_text`'s blanket handler then dropped the
+    WHOLE workbook as "xlsx-unreadable" (F32). A run that long is not a real
+    index, so the caller records the raw cell / falls back instead.
+    """
+    text = str(token if token is not None else "").strip()
+    if not text or len(text) > max_digits or not text.isdecimal():
+        return None
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return None
+
+
 def _xlsx_cell_value(attrs, body, shared):
     if body is None:
         return ""
@@ -816,7 +833,11 @@ def _xlsx_cell_value(attrs, body, shared):
                 else "[uncached formula]"
         return "[uncached formula]"
     if re.search(r't="s"', attrs or "") and v.strip().isdigit():
-        idx = int(v)
+        idx = _bounded_xlsx_int(v)
+        if idx is None:
+            # Keep the malformed cell visible (truncated) instead of letting a
+            # 5000-digit token abort the whole workbook (F32).
+            return "[dangling shared-string index: %s]" % v.strip()[:80]
         if 0 <= idx < len(shared):
             return shared[idx]
         # A dangling index is corruption, not a blank cell: keep it visible so
@@ -948,8 +969,11 @@ def xlsx_to_text(path: str) -> tuple:
                     # fallback index equal to a later row's), and `sorted` then
                     # compared the two cell dicts -> TypeError -> the blanket
                     # handler dropped the WHOLE workbook as "xlsx-unreadable".
-                    row_idx = int(rn.group(1)) if rn else (max(r[0] for r in rows) + 1
-                                                           if rows else 1)
+                    # A corrupt >4300-digit `r=` is not a real row: fall back to
+                    # the sequence instead of aborting the workbook (F32).
+                    _row_no = _bounded_xlsx_int(rn.group(1)) if rn else None
+                    row_idx = (_row_no if _row_no is not None else
+                               (max(r[0] for r in rows) + 1 if rows else 1))
                     rows.append((row_idx, cells))
                     max_col = max(max_col, max(cells))
                 # pad every row to the widest column so a sparse row (data only in

@@ -97,6 +97,32 @@ def _guideline_candidate_paths(ctx) -> list:
     return out
 
 
+def guideline_oversized_problem(ctx) -> str:
+    """Named failure for an accepted guideline over the read budget, else "".
+
+    The policy says a changed, added, deleted or OVERSIZED guideline is refused
+    and fails pristine_integrity. Setup records the oversized file in the
+    manifest (it is still a pristine byte), so the manifest comparison alone
+    passed while every command silently read no overrides (F01).
+    """
+    for p in _guideline_candidate_paths(ctx):
+        try:
+            if p.is_symlink() or not p.is_file():
+                continue
+            size = p.stat().st_size
+        except OSError:
+            continue
+        if size > PAPER_REFINE_GUIDELINE_MAX_BYTES:
+            try:
+                rel = p.relative_to(ctx.pristine).as_posix()
+            except (AttributeError, TypeError, ValueError):
+                rel = p.name
+            return (f"read-only guideline is oversized: {rel} is {size} bytes "
+                    f"(limit {PAPER_REFINE_GUIDELINE_MAX_BYTES}); it was refused "
+                    f"and not read")
+    return ""
+
+
 def _strip_guideline_markup(text: str) -> list:
     """(lineno, line) pairs with HTML comments and fenced blocks removed.
 
@@ -144,12 +170,13 @@ def parse_paper_refine_guideline(text: str) -> dict:
     """Parse the guideline's directive lines; prose/headings are documentation.
 
     The file is FREE-FORM Markdown (the operator contract): a directive is a
-    line whose first meaningful token (after an optional bullet, heading marker
-    or blockquote) is `ignore`/`tolerate` followed by `:` or `=` (or, for the
-    previously accepted legacy form, by whitespace when the next token is a
-    target). Every other line is prose and is ignored. An unknown target on a
-    separated DIRECTIVE line is a recorded problem, never a silent no-op; an
-    unseparated line whose next word is not a target is ordinary prose.
+    line whose first meaningful token (after an optional bullet) is
+    `ignore`/`tolerate` followed by `:` or `=` (or, for the previously accepted
+    legacy form, by whitespace when the next token is a target). Headings,
+    blockquotes and every other line are prose and are ignored, exactly as the
+    binding policy states. An unknown target on a separated DIRECTIVE line is a
+    recorded problem, never a silent no-op; an unseparated line whose next word
+    is not a target is ordinary prose.
     """
     directives, problems = [], []
     for lineno, raw in _strip_guideline_markup(text):
@@ -157,7 +184,7 @@ def parse_paper_refine_guideline(text: str) -> dict:
         if not stripped:
             continue
         m = re.match(
-            r"^(?:[-*+]\s+)?(?:#{1,6}\s+)?(?:>\s*)?(ignore|tolerate)"
+            r"^(?:[-*+]\s+)?(ignore|tolerate)"
             r"(?:\s*([:=])\s*|\s+)(.+)$",
             stripped, re.I)
         if not m:
@@ -217,6 +244,36 @@ def load_paper_refine_guideline(ctx) -> dict:
         except OSError as exc:
             return {"found": True, "path": str(p), "text": "", "directives": [],
                     "problems": ignored + [f"{p}: the guideline could not be read ({exc})"]}
+        # A command that reported "NOT adopted" must not then apply the edited
+        # bytes. `ensure_paper_refine_guideline` already refuses a changed or
+        # added file; this loader is the other reader of the same evidence, so
+        # it enforces the SAME setup-time digest before returning directives
+        # (F02). Refusing here also keeps the applied-override record free of a
+        # directive the command said it did not adopt.
+        _state = getattr(ctx, "state", None)
+        _man = _state.get("source_manifest") if isinstance(_state, dict) else None
+        _man_files = _man.get("files") if isinstance(_man, dict) else None
+        if isinstance(_man_files, dict):
+            _rel = _guideline_rel(ctx, p)
+            _recorded = _man_files.get(_rel) or _man_files.get(p.name)
+            if _recorded is None:
+                return {"found": True, "path": str(p), "text": "", "directives": [],
+                        "problems": ignored + [
+                            f"{_rel}: the guideline is not in the setup-time manifest; a "
+                            f"read-only guideline may not be added after setup"]}
+            try:
+                _current = hashlib.sha256(read_regular_file(p)).hexdigest()
+            except OSError:
+                return {"found": True, "path": str(p), "text": "", "directives": [],
+                        "problems": ignored + [
+                            f"{p}: the guideline could not be read, so its integrity "
+                            f"cannot be verified"]}
+            if _current != _recorded:
+                return {"found": True, "path": str(p), "text": "", "directives": [],
+                        "problems": ignored + [
+                            f"{_rel}: the guideline changed after setup; it is READ-ONLY "
+                            f"evidence and the change was NOT adopted. Restore its "
+                            f"original bytes (or start a fresh pipeline root)."]}
         text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES)
         if text is None:
             return {"found": True, "path": str(p), "text": "", "directives": [],
@@ -286,6 +343,13 @@ def ensure_paper_refine_guideline(ctx, *, create: bool = False) -> dict:
             write_text_atomic(path, README_REVISION_GUIDELINE_TEMPLATE)
             os.chmod(path, 0o444)
         except OSError as exc:
+            # A refused creation must not leave the template behind: the caller
+            # reports "refused", so a later command would otherwise see the
+            # very override file the helper said it did not adopt (F34).
+            try:
+                path.unlink()
+            except OSError:
+                pass
             return {"action": "refused", "path": str(path),
                     "problem": f"{path}: the guideline template could not be created ({exc})"}
         _note_guideline_action(ctx, "created", path)

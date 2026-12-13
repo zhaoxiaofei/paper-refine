@@ -1581,13 +1581,13 @@ def pristine_integrity(ctx: Ctx) -> tuple:
         return False, "no setup-time manifest recorded in state.json"
     if not ctx.pristine.is_dir():
         return False, f"pristine copy missing: {ctx.pristine}"
-    # An unreadable pristine file is a changed/corrupt pristine, not a
-    # PermissionError traceback out of status/run/decide.
+    _gl_oversized = guideline_oversized_problem(ctx)
+    if _gl_oversized:
+        return False, _gl_oversized
+    # Unreadable pristine files are reported, never a PermissionError traceback.
     cur = hash_manifest(ctx.pristine, on_error="<unreadable>")
-    # The revision guideline is READ-ONLY evidence. It is recorded in the
-    # setup-time manifest like every other pristine file, so a changed/deleted/
-    # added copy fails this integrity check (F02: the old code excluded it and
-    # silently adopted an edit; that let any writer suppress gated findings).
+    # The guideline is recorded in the manifest, so a changed/deleted/added copy
+    # fails this check (F02: it used to be excluded and an edit was adopted).
     if manifests_equal(cur, stored):
         return True, f"{cur['count']} file(s) match the setup-time manifest"
     a, b = cur.get("files", {}), stored.get("files", {})

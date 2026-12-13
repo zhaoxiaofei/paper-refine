@@ -6282,14 +6282,41 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # delivered a package the archive silently differed from (F098).
     _dst_links = ([q for q in dst.rglob("*") if q.is_symlink()]
                   if dst.is_dir() else [])
-    _full_manifest = hash_manifest(tmp)
+    _full_manifest = hash_manifest(tmp, on_error="<unreadable>")
+    _unreadable_published = sorted(
+        rel for rel, dig in (_full_manifest.get("files") or {}).items()
+        if dig == "<unreadable>")
+    if _unreadable_published:
+        # A file the publisher cannot read is not shippable. Name it and abort
+        # instead of raising PermissionError out of decide or publishing bytes
+        # that could not be verified (F16).
+        rmtree_force(tmp, ignore_errors=True)
+        die("final-clean publication blocked: "
+            + f"{len(_unreadable_published)} file(s) in the assembled package are "
+            f"unreadable ({', '.join(_unreadable_published[:4])}); fix permissions and "
+            f"re-run decide", code=3)
+    # Compare the FULL manifest on both sides. `corpus_dir_manifest` filters
+    # bookkeeping/aux files, so a CHANGELOG/revision_report left in the
+    # published directory was invisible and the archive shipped it. A published
+    # file the reader cannot open is likewise not reusable: hash_manifest raises
+    # PermissionError, which used to escape decide (F16). Keep the ordinary
+    # identity call here and turn only the unreadable case into a named
+    # publication failure.
+    _dst_same = False
+    _dst_error = ""
+    if dst.is_dir():
+        try:
+            _dst_same = hash_manifest(dst) == _full_manifest
+        except PermissionError as exc:
+            _dst_error = f"{type(exc).__name__}: {exc}"
+    if _dst_error:
+        rmtree_force(tmp, ignore_errors=True)
+        die("final-clean publication blocked: a file in the existing published "
+            f"package is unreadable ({_dst_error}); fix permissions and re-run "
+            f"decide", code=3)
     if (dst.is_dir() and not _dst_links
             and corpus_dir_manifest(dst) == manifest
-            # `corpus_dir_manifest` filters bookkeeping/aux files, so a
-            # CHANGELOG/revision_report left in the published directory was
-            # invisible and the archive shipped it. The full manifest makes an
-            # extra file force a republish.
-            and hash_manifest(dst) == _full_manifest):
+            and _dst_same):
         rmtree_force(tmp, ignore_errors=True)
         return dict(_meta, path=str(dst), digest=final_digest, pin_digest=pin_digest,
                     files=manifest["count"], renamed=0,
@@ -6853,6 +6880,16 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                                "the submission is EMPTY. Rename the intended documents (for "
                                "example `submit-main.docx`, `submit-supp.pdf`) and re-run; the "
                                "pipeline never renames a source file.")})
+    # The operator-mandated directory README is a REQUIRED output (AGENTS.md).
+    # `publish_final_clean` used to record the write error and publish anyway,
+    # with no gate reading it (F09). It is now a non-advisory package finding:
+    # decision.json records it and `decide --require-ready` blocks on it.
+    _readme_error = str(hyg.get("directory_readme_error") or "")
+    if _readme_error and not _skip_reason:
+        findings.append({
+            "rule": "PUB-2", "document": "",
+            "detail": (f"the published package is missing its required "
+                       f"{DIRECTORY_README_NAME}: {_readme_error}")})
     _atc = _atc_mode(author_to_complete)
     for it in ((residuals or {}).get("items") or []):
         it = str(it)
@@ -7404,7 +7441,13 @@ def revision_repair_record(ctx, rd) -> dict:
     m = re.fullmatch(r"r(\d+)_a(\d+)_revise", str(rid or ""))
     if not m:
         return {}
-    r, j = int(m.group(1)), int(m.group(2)) - 1
+    # A damaged/agent-written run id can carry a >4300-digit group, which int()
+    # refuses. A run number is a short id, so an unbounded group is a malformed
+    # record, not a decide/report crash (F31).
+    _r, _j = bounded_int(m.group(1)), bounded_int(m.group(2))
+    if _r is None or _j is None:
+        return {}
+    r, j = _r, _j - 1
     arec = ctx.run(rid_revision_audit(r, j))
     rrec = ctx.run(rid_revision_repair(r, j))
     vrec = ctx.run(rid_repair_verify(r, j))

@@ -38,10 +38,12 @@ def _bounded_int(token, max_digits: int = 18):
     marker, a figure label, a Zotero entry). CPython 3.11+ raises ValueError for
     `int()` on a run longer than 4300 digits, which aborted the whole scan on
     one forged marker. A run longer than `max_digits` is not a real display or
-    citation number, so the caller skips it instead.
+    citation number, so the caller skips it instead. `isdecimal()` (not
+    `isdigit()`) is the check that agrees with `int()`: superscript/circled
+    characters are `isdigit()` but raise ValueError (F22).
     """
     text = str(token if token is not None else "").strip()
-    if not text or len(text) > max_digits or not text.isdigit():
+    if not text or len(text) > max_digits or not text.isdecimal():
         return None
     return int(text)
 

@@ -266,6 +266,30 @@ def _quality_input_digest(session: Path) -> dict:
     return {rel: _write_digest(session / rel) for rel in ("artifact", "inputs")}
 
 
+def write_retry_policy(retries, retry_backoff=None, retry_backoff_max=None) -> dict:
+    """One write-session retry policy carrying BOTH per-kind budgets.
+
+    `_write_session` reads `harness_retries` with a DEFAULTS fallback. Every
+    builder used to store only `retries`, so an explicit `--retries 1` still
+    granted seven harness attempts (F10). Retry limits are centralized here so
+    no builder can omit the harness budget again.
+    """
+    content_retries, harness_retries = retry_limits(retries)
+    return {"retries": content_retries, "harness_retries": harness_retries,
+            "retry_backoff": (DEFAULTS["retry_backoff"]
+                              if retry_backoff is None else retry_backoff),
+            "retry_backoff_max": (DEFAULTS["retry_backoff_max"]
+                                  if retry_backoff_max is None else retry_backoff_max)}
+
+
+def write_retry_policy_from(args) -> dict:
+    """The policy for a command whose options carry the retry flags."""
+    return write_retry_policy(
+        getattr(args, "retries", DEFAULTS["retries"]),
+        getattr(args, "retry_backoff", DEFAULTS["retry_backoff"]),
+        getattr(args, "retry_backoff_max", DEFAULTS["retry_backoff_max"]))
+
+
 def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
                    prompt: str, stage: str, prepare, check, *, selected=None):
     """Run one role, or verify and reuse its recorded output for a later role."""
@@ -910,8 +934,7 @@ def _run_selected_quality(ctx: Ctx, args, selection) -> None:
         harness, model = _agent_pair_from_options(args.agent_harness, args.agent_model)
         cmd = resolve_agent_model_cmd(harness, model, None)
     parent = {"id": chain["id"], "kind": chain["kind"], "round": chain["round"],
-              "write_retry_policy": {key: getattr(args, key, DEFAULTS[key])
-                                     for key in ("retries", "retry_backoff", "retry_backoff_max")}}
+              "write_retry_policy": write_retry_policy_from(args)}
     try:
         audit_write_output(sb, parent, cmd, _timeout_seconds(args, DEFAULTS["timeout"]),
                            output_rel=chain["output"], verify_only=chain["verify_only"],
@@ -944,10 +967,7 @@ def ensure_conform_quality(sb: Path, args, verify_only: bool = False, command=No
         die("conform adoption blocked: " + problem +
             "; rerun conform with --agent/--agent-cmd for independent verification")
     rec = {"id": TEMPLATE_REWRITE_DIRNAME, "kind": "template-rewrite", "round": 0}
-    rec["write_retry_policy"] = {
-        key: getattr(args, key, DEFAULTS[key])
-        for key in ("retries", "retry_backoff", "retry_backoff_max")
-    }
+    rec["write_retry_policy"] = write_retry_policy_from(args)
     try:
         audit_write_output(sb, rec, command or resolve_agent_cmd(agent, getattr(args, "agent_cmd", None)),
                            _timeout_seconds(args, DEFAULTS.get("timeout", 14400)),

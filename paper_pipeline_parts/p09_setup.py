@@ -1242,9 +1242,12 @@ def cmd_setup(args) -> None:
     # The integrator mask addresses the pool with one bit per member; a pool that
     # outgrew the 32-bit mask cannot be expressed, and silently dropping the
     # higher members' integrations would change the field without saying so.
+    # Compute the member count ARITHMETICALLY: building the list to measure it
+    # allocated one string per requested member before the bound was known (F18).
     for i, (m, n) in enumerate(zip(rewrites, revises), 1):
-        if len(round_pool_ids(m, n)) > INTEGRATOR_BITS:
-            die(f"round {i} has {len(round_pool_ids(m, n))} pool member(s) (a1 + M={m} rewrites "
+        _members = 1 + int(m) + int(n)
+        if _members > INTEGRATOR_BITS:
+            die(f"round {i} has {_members} pool member(s) (a1 + M={m} rewrites "
                 f"+ N={n} revisions), more than the {INTEGRATOR_BITS} bits of --integrators; "
                 f"lower --rewrites/--revises for that round", code=2)
     for i, (m, n) in enumerate(zip(rewrites, revises), 1):
@@ -4522,9 +4525,9 @@ def cmd_set_submit_code(args) -> None:
     """Show or record the LEGACY `submit_code` preference.
 
     The filename-prefix submission policy submits only file names starting with
-    `submit`; `code/` is not submission content, so `submit_code` is recorded but
-    has no effect on the assembly or a response letter's citations. The command
-    remains for old roots and for a visible record of the retired preference.
+    `submi` (case-insensitively); `code/` is not submission content, so `submit_code` is
+    recorded but has no effect on the assembly or a response letter's citations. The
+    command remains for old roots and for a visible record of the retired preference.
     """
     ctx = Ctx(_venue_command_root(args, "set-submit-code"),
               strict_venue=bool(getattr(args, "strict_venue", False)))
@@ -4937,6 +4940,30 @@ def _freeze_journal_feedback(root: Path, src: Path) -> str:
     return dest.relative_to(root).as_posix()
 
 
+def _restored_round_indices(value) -> list:
+    """Validate the saved `scoped_mode_restore.round_indices` and normalize it.
+
+    A JSON STRING such as "12" is iterable, so the old comprehension turned it
+    into [1, 2] -- one index per character -- instead of reporting the damaged
+    key (F24). Only a list/tuple (or a single integer) is accepted.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, list, tuple)):
+        die("pipeline_config.json: scoped_mode_restore.round_indices is "
+            "damaged (expected a list of integers); repair that key and "
+            "retry", code=2)
+    items = [value] if isinstance(value, int) else list(value)
+    try:
+        ints = [int(x) for x in items]
+    except (TypeError, ValueError, OverflowError):
+        # A hand-edited pipeline_config.json can carry a >4300-digit string,
+        # which int() refuses; report the damaged key instead of aborting the
+        # set-* command (F40).
+        die("pipeline_config.json: scoped_mode_restore.round_indices is "
+            "damaged (expected a list of integers); repair that key and "
+            "retry", code=2)
+    return normalize_round_indices(ints)
+
+
 def cmd_set_revision_mode(args) -> None:
     """Set (or show) the journal revision mode of an existing root.
 
@@ -5162,15 +5189,7 @@ def cmd_set_revision_mode(args) -> None:
                 ctx.cfg[_key] = list(_value) if isinstance(_value, list) else _value
                 forced.append(f"{_key}={ctx.cfg[_key]} (restored)")
             if saved.get("round_indices"):
-                try:
-                    ctx.cfg["round_indices"] = [int(x) for x in saved["round_indices"]]
-                except (TypeError, ValueError, OverflowError):
-                    # A hand-edited pipeline_config.json can carry a >4300-digit
-                    # string, which int() refuses; report the damaged key
-                    # instead of aborting the set-* command (F40).
-                    die("pipeline_config.json: scoped_mode_restore.round_indices is "
-                        "damaged (expected a list of integers); repair that key and "
-                        "retry", code=2)
+                ctx.cfg["round_indices"] = _restored_round_indices(saved["round_indices"])
                 forced.append(f"round_indices={ctx.cfg['round_indices']} (restored)")
             else:
                 ctx.cfg.pop("round_indices", None)

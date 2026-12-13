@@ -9412,17 +9412,10 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
         print(f"[journal] WARNING: the PKG-2 dangling-reference scan could NOT run "
               f"({reference_strip_error}); the proposed submission will be blocked "
               f"(see reports/journal_submission_blocked.json)")
-    add_submission_directory_readme(stage)
-    manifest = hash_manifest(stage)
-    if not (manifest.get("files") or {}):
-        # An "assembled" submission with no file is not a submission: the
-        # unchanged tree is left in place and the operator is told why (F188).
-        die(f"the assembled {final_dst.name}/ would be EMPTY: every carried file was "
-            f"excluded as non-submitted (README/owner/non-shippable sweep, the "
-            f"declaration filter, or the stripped evidence/code areas)"
-            + (f"; the submission pattern is {decl.get('patterns')!r}" if decl.get("declared")
-               else "")
-            + f". Nothing was published; the previous {final_dst.name}/ is unchanged.")
+    # The submission must carry at least one PUBLICLY SUBMITTED file, tested
+    # BEFORE the generated README is added (F37); a README write failure is a
+    # named publication failure (F09).
+    manifest = publish_submission_directory_readme(stage, final_dst, decl)
     # Build the record now, but do NOT publish it yet: a failed swap would
     # otherwise leave a record describing a package that was never installed
     # (R03). The write happens after os.replace(stage, final_dst) succeeds.
@@ -9618,9 +9611,8 @@ def drive_journal_finalize(ctx: Ctx, *, cmd, timeout: int, jobs: int, retries: i
             if _changed:
                 _final_rec = {"id": f"{rid_response_repair(r)}_final",
                               "kind": "response", "round": int(r), "status": "running",
-                              "write_retry_policy": {"retries": retries,
-                                  "retry_backoff": retry_backoff,
-                                  "retry_backoff_max": retry_backoff_max}}
+                              "write_retry_policy": write_retry_policy(
+                                  retries, retry_backoff, retry_backoff_max)}
                 try:
                     # p24 already owns the response's ONE bounded repair; this
                     # is the independent verification of those final bytes, not

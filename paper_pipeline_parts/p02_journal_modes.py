@@ -1612,6 +1612,13 @@ def arm_of_vid(vid) -> str:
 # validated anything (F242). No real plan approaches this bound; a larger value
 # is a usage error, not a resource decision.
 MAX_ROUNDS = 1000
+# A per-round M/N count is a small plan parameter. The SEMANTIC bound is the
+# 32-bit integrator mask (INTEGRATOR_BITS), enforced at setup BEFORE any pool
+# list is materialized; the parser only refuses a count so large that the plan
+# is obviously hostile/mistyped. Using the 32-bit value here would reject the
+# documented `1_000` literal spelling that the CLI accepts, so reuse the same
+# 1000 usage bound as MAX_ROUNDS (F18/F119).
+MAX_POOL_INPUT = MAX_ROUNDS
 
 
 def _check_rounds_bound(rounds: int) -> int:
@@ -1681,6 +1688,15 @@ def parse_round_counts(values, rounds: int, flag: str) -> list:
         die(f"{flag} needs at least one integer", code=2)
     if any(c < 0 for c in counts):
         die(f"{flag} values must be >= 0, got {counts}", code=2)
+    # `round_pool_ids` builds one string per requested member, so a huge count
+    # (`--rewrites 10000000`) used to allocate millions of entries (or die with
+    # MemoryError) before setup's 32-bit mask check. Refuse an absurd count here
+    # and let setup enforce the semantic INTEGRATOR_BITS bound arithmetically,
+    # before any pool list is built (F18).
+    if flag in ("--rewrites", "--revises") and any(c > MAX_POOL_INPUT for c in counts):
+        die(f"{flag} values must be <= {MAX_POOL_INPUT}: a round's pool is "
+            f"a1 + M rewrites + N revises, so a larger count is not a runnable "
+            f"plan (got {max(counts)})", code=2)
     rounds = _check_rounds_bound(rounds)
     if len(counts) < rounds:
         counts = counts + [counts[-1]] * (rounds - len(counts))

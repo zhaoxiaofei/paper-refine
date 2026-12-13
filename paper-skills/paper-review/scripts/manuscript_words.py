@@ -28,6 +28,10 @@ TEX_INLINE_VERB = re.compile(
     r"\\(?:verb|lstinline)\*?(?:\[[^\[\]]*\]\s*)?"
     r"(?:\{[^{}]*\}|(?P<vd>[^\sA-Za-z0-9])"
     r"(?:\\.|(?!(?P=vd))[\s\S])*?(?P=vd))")
+# `\code{...}` is inline verbatim like \verb/\lstinline. The command-name
+# stripper removed only `\code`, leaving the body as prose and producing false
+# spelling findings on code identifiers (F19).
+TEX_INLINE_CODE = re.compile(r"\\code\*?(?:\[[^\[\]]*\]\s*)?\{[^{}]*\}")
 
 
 def strip_latex(text: str) -> str:
@@ -49,6 +53,7 @@ def strip_latex(text: str) -> str:
                   r"(?:\[[^\[\]]*\]\s*)*\{[^{}]*\}", " ", text, flags=re.I)
     text = TEX_INLINE_VERBATIM.sub(" ", text)
     text = TEX_INLINE_VERB.sub(" ", text)
+    text = TEX_INLINE_CODE.sub(" ", text)
     # A colour, font or graphics-file argument is an identifier, not prose.
     text = re.sub(r"\\(?:includegraphics|includesvg|includepdf)\*?\s*"
                   r"(?:\[[^\[\]]*\]\s*)*\{[^{}]*\}", " ", text, flags=re.I)

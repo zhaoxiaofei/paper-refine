@@ -643,14 +643,19 @@ def materialize_concern_audit(ctx: Ctx, r: int) -> dict:
                               + note + shared_blocks()))
     rec = ctx.register(rid, "concern_audit", r, f"runs/{rid}",
                        upstream_run_id=rid_concerns(r))
-    rec["inputs_manifest"] = {"base": hash_manifest(sb / "base"),
+    rec["inputs_manifest"] = {"base": hash_manifest(sb / "base",
+                                                    on_error="<unreadable>"),
                               PRISTINE_DIR: hash_manifest(sb / PRISTINE_DIR,
-                                                          follow_dir_links=True),
-                              "concerns": hash_manifest(sb / "concerns"),
-                              "guided_review": hash_manifest(sb / GUIDED_REVIEW_DIR)}
+                                                          follow_dir_links=True,
+                                                          on_error="<unreadable>"),
+                              "concerns": hash_manifest(sb / "concerns",
+                                                        on_error="<unreadable>"),
+                              "guided_review": hash_manifest(sb / GUIDED_REVIEW_DIR,
+                                                             on_error="<unreadable>")}
     if (sb / "feedback").is_dir():
         rec["inputs_manifest"]["feedback"] = hash_manifest(sb / "feedback",
-                                                          follow_dir_links=True)
+                                                          follow_dir_links=True,
+                                                          on_error="<unreadable>")
     return rec
 
 
