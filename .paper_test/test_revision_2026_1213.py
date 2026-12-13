@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""2026-12-13 revision wave: verdict vocabulary, venue band, checklist dedupe,
+single-judge conflict honesty, end-of-run compaction and the metadata manifest.
+
+Run:  python3 .paper_test/test_revision_2026_1213.py
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
+spec = importlib.util.spec_from_file_location("paper_rev1213", str(WS / "paper_refine_pipeline.py"))
+nb = importlib.util.module_from_spec(spec)
+sys.modules["paper_rev1213"] = nb
+spec.loader.exec_module(nb)
+
+FAILS = []
+
+
+def check(name, cond, detail=""):
+    if cond:
+        print(f"[ok ] {name}")
+    else:
+        FAILS.append(name)
+        print(f"[FAIL] {name}  {detail}")
+
+
+def test_labels():
+    print("\n== REV-01: DECISION / SUBMISSION axes ==")
+    cert = {"certified": True, "submission_ready": False, "blockers": ["x"], "notes": []}
+    check("R1 verified decision", nb.decision_label(cert) == "VERIFIED", nb.decision_label(cert))
+    check("R1 not-ready submission", nb.submission_label(cert) == "NOT READY")
+    check("R1 one-line compat", nb.certification_label(cert) == "VERIFIED — SUBMISSION NOT READY",
+          nb.certification_label(cert))
+    check("R1 provisional", nb.decision_label({"provisional": True}) == "PROVISIONAL")
+    check("R1 blocked", nb.decision_label({}) == "BLOCKED")
+    check("R1 auto-promoted label is the mandated one",
+          nb.decision_label({"auto_promoted": [1]}) == "AUTO-PROMOTED — PROVISIONAL (NOT JUDGED)")
+    check("R1 integrity alias", nb.decide_certification(
+        [], [], True, {}, None, False, False, 1, 1, {}, "")["integrity"] == "verified")
+
+
+def test_length_band():
+    print("\n== REV-02: the venue's own number is printed beside the relaxed cap ==")
+    info = {"rows": [{"section": "main text", "words": 3595, "base": 3000, "cap": 3750,
+                      "over_limit": False},
+                     {"section": "abstract", "words": 164, "base": 150, "cap": 165,
+                      "over_limit": False}],
+            "limits": {"abstract": {"base": 150, "relaxation": 1.1, "cap": 165},
+                       "main text": {"base": 3000, "relaxation": 1.25, "cap": 3750},
+                       "cover letter": {"min": None, "max": None, "total_max": None}}}
+    note = nb.length_note(info)
+    check("R2 names the venue limit 3000", "venue limit 3000" in note, note)
+    check("R2 names the relaxed cap 3750", "relaxed cap 3750" in note, note)
+    check("R2 names the overage", "595 over the venue limit" in note, note)
+    check("R2 does not call it a clean cap", "no measured section is over the cap" not in note, note)
+    clean = {"rows": [{"section": "main text", "words": 2500, "base": 3000, "cap": 3750,
+                       "over_limit": False}],
+             "limits": info["limits"]}
+    check("R2 a within-limit section says so", "within the venue limit" in nb.length_note(clean))
+
+
+def test_checklist_dedupe():
+    print("\n== REV-15: one row per finding id ==")
+    text = ("| TODO item ID | importance | author action | description |\n"
+            "|---|---|---|---|\n"
+            "| T-004 | major | MANUALLY DO/DO_NOT | F-004 and F-010 -- first |\n")
+    rows = [{"TODO item ID": "T-032", "importance": "major", "author action": "X",
+             "description": "F-010 [manual-required] same finding"},
+            {"TODO item ID": "T-033", "importance": "minor", "author action": "X",
+             "description": "F-011 another finding"}]
+    merged = nb._merge_manual_todo_rows(text, rows)
+    check("R15 the duplicate F-010 row is not appended", "T-032" not in merged, merged)
+    check("R15 the new F-011 row IS appended", "T-033" in merged, merged)
+    check("R15 the original row survives once", merged.count("T-004") == 1, merged)
+    check("R15 ids extracted from a multi-id description",
+          nb.row_finding_ids("F-004 and F-010 -- x") == ["F-004", "F-010"])
+    csv_rows = nb.manual_todo_csv_rows(
+        [{"TODO item ID": "T-004", "description": "F-004 and F-010 -- first"},
+         {"TODO item ID": "T-032", "description": "F-010 -- duplicate"}])
+    check("R15 the CSV drops the duplicate", len(csv_rows) == 1, json.dumps(csv_rows))
+
+
+def test_conflicts_single_judge():
+    print("\n== REV-05: a one-judge panel cannot assert '0 conflicts' ==")
+    data = {"round": 1, "generated": "now", "conflicts": [], "judges_per_version": 1,
+            "counts": {"total": 0, "blocker": 0, "major": 0, "minor": 0}}
+    md = nb.judge_conflicts_markdown(data)
+    check("R5 says not applicable", "NOT APPLICABLE" in md, md[:200])
+    check("R5 does not claim a clean panel", "No cross-judge conflicts were detected" not in md, md)
+    data2 = dict(data, judges_per_version=2)
+    md2 = nb.judge_conflicts_markdown(data2)
+    check("R5 a real two-judge panel keeps the ordinary wording",
+          "conflict(s) flagged" in md2, md2[:160])
+
+
+def _tree(root: Path, name: str, payload: bytes):
+    d = root / name
+    (d / "base").mkdir(parents=True)
+    (d / "base" / "main.docx").write_bytes(payload)
+    (d / "base" / "sub").mkdir()
+    (d / "base" / "sub" / "data.tsv").write_bytes(b"a\tb\n")
+    return d
+
+
+def test_compaction():
+    print("\n== REV-21: end-of-run compaction logs the exact command ==")
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        runs = root / "runs"
+        runs.mkdir()
+        _tree(runs, "r1_a2_revise", b"same bytes")
+        _tree(runs, "r1_a2r_repair", b"same bytes")
+        (runs / "r1_a2_audit_try1_failed").mkdir()
+        rep = nb.compact_runs(root, mode="hardlink", keep_latest=0)
+        check("R21 one duplicate group", rep["groups"] == 1, rep["groups"])
+        check("R21 one tree relinked", rep["relinked"] == 1, rep["relinked"])
+        check("R21 the failed sandbox was pruned",
+              "r1_a2_audit_try1_failed" in rep["pruned"], rep["pruned"])
+        check("R21 the command names cp -al", rep["commands"][0]["command"].startswith("cp -al"),
+              rep["commands"][0]["command"])
+        a = (runs / "r1_a2_revise" / "base" / "main.docx").stat().st_ino
+        b = (runs / "r1_a2r_repair" / "base" / "main.docx").stat().st_ino
+        check("R21 the trees now share an inode", a == b, (a, b))
+        check("R21 the bytes survive",
+              (runs / "r1_a2r_repair" / "base" / "main.docx").read_bytes() == b"same bytes")
+        log = root / "reports" / "compaction.json"
+        check("R21 the record is written", log.is_file() and "cp -al" in log.read_text())
+
+
+class _Ctx:
+    def __init__(self, root):
+        self.root = root
+        self.cfg = {"venue": "nature-biotechnology", "journal": "Nature Biotechnology",
+                    "article_type": "article"}
+
+
+def test_manifest():
+    print("\n== REV-03: the metadata manifest ==")
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        pkg = root / ("final-clean-version_" + root.name)
+        pkg.mkdir()
+        (pkg / "submit-main.docx").write_bytes(b"docx")
+        fc = {"path": str(pkg), "files": 1, "digest": "abc", "pin_digest": "abc",
+              "zip": str(root / "pkg.zip"),
+              "lengths": {"rows": [{"section": "main text", "words": 3595,
+                                    "base": 3000, "cap": 3750, "over_limit": False}]},
+              "hygiene": {"submission_declaration": {"files": ["submit-main.docx"]}},
+              "open_items": {"list": [{"id": "F-001"}]}}
+        cert = {"integrity": "verified", "certified": True, "exit_code": 0,
+                "blockers": [], "package_findings": []}
+        doc = nb.final_clean_manifest(_Ctx(root), {}, fc, cert)
+        path = root / "final-clean-version.manifest.json"
+        check("R3 the manifest is written", path.is_file())
+        on_disk = json.loads(path.read_text())
+        check("R3 section band is recorded",
+              on_disk["sections"][0]["limit_base"] == 3000
+              and on_disk["sections"][0]["status"] == "over_base", on_disk["sections"])
+        check("R3 the submitted set carries a digest",
+              on_disk["submitted_set"][0].get("sha256"), on_disk["submitted_set"])
+        check("R3 the decision records its integrity", on_disk["decision"]["integrity"] == "verified")
+
+
+def main() -> int:
+    test_labels()
+    test_length_band()
+    test_checklist_dedupe()
+    test_conflicts_single_judge()
+    test_compaction()
+    test_manifest()
+    print(f"\n{len(FAILS)} failure(s)" + (": " + ", ".join(FAILS) if FAILS else ""))
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

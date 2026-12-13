@@ -333,7 +333,7 @@ def test_readiness_is_a_blocker_before_the_reason():
     readme = root / "final-clean-version.readme.md"
     text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
     check("D6 the sibling readme says NOT CERTIFIED",
-          "Certification: NOT CERTIFIED" in text, text[:200])
+          "Decision: BLOCKED" in text, text[:200])
 
 
 def main() -> int:

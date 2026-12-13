@@ -377,13 +377,13 @@ def test_decision_report():
     lines = dr.header_lines(certification={"certified": False, "provisional": True,
                                            "blockers": [], "notes": []},
                             verdict="PROVISIONAL", **common)
-    line = next(ln for ln in lines if "Certification" in ln)
+    line = next(ln for ln in lines if "Decision:" in ln)
     check("F187 a PROVISIONAL verdict never says 'every gate passed'",
           "every gate passed" not in line and "provisional" in line.lower(), line)
     lines = dr.header_lines(certification={"certified": True, "blockers": [],
                                            "notes": "only round 2 of 3 is complete"},
                             verdict="CERTIFIED", **common)
-    line = next(ln for ln in lines if "Certification" in ln)
+    line = next(ln for ln in lines if "Decision:" in ln)
     check("F188 a string notes value is joined as one note, not character by character",
           "only round 2 of 3 is complete" in line and "o; n" not in line, line)
 

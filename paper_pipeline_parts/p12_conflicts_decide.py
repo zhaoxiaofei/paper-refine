@@ -6354,6 +6354,12 @@ def write_final_clean_readme(ctx: Ctx, certification: dict, final: dict,
     """Write `<root>/final-clean-version.readme.md`; always called by `decide`."""
     p = ctx.root / FINAL_CLEAN_README_NAME
     write_text_atomic(p, final_clean_readme_text(ctx, certification, final, final_clean))
+    try:
+        final_clean_manifest(ctx, final, final_clean, certification)
+    except Exception as e:                                            # noqa: BLE001
+        # The manifest is a report, never a gate: a failure is printed, and the
+        # readme/decision.json still carry every number.
+        print(f"[decide] metadata manifest not written: {type(e).__name__}: {e}")
     return p
 
 
@@ -7535,6 +7541,8 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         generated=utcnow(), root=ctx.root, version=VERSION, config_line=config_line,
         venue_lines=venue_status_lines(ctx), certification=certification,
         verdict=certification_label(certification) if certification else "",
+        decision=decision_label(certification) if certification else "",
+        submission=submission_label(certification) if certification else "",
         clean_readme_name=FINAL_CLEAN_README_NAME,
         clean_dirname=final_clean_dirname(ctx.root), integrity=integrity,
         pin_count=len(ctx.state.get("pinned") or []), problems=problems)
@@ -9156,7 +9164,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                 f"integrators/round={integrators_config_note(ctx)} "
                 f"| source: `{ctx.cfg.get('source')}`",
                 "",
-                "**Certification: NOT CERTIFIED.** No round has completed, so there is "
+                "**Decision: BLOCKED.** No round has completed, so there is "
                 "no champion, no judge panel and no published package to assess.",
                 "",
                 "## 0. Integrity", "",
@@ -9840,7 +9848,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
 
     print()
     _verdict = certification_label(certification)
-    print(f"[decide] certification: {_verdict}"
+    print(f"[decide] decision: {_verdict}"
           + (f" -- {'; '.join(cert_blockers)}" if cert_blockers else "")
           + (f" ({'; '.join(cert_notes)})" if cert_notes else ""))
     for rd in rounds_data:
@@ -9945,7 +9953,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         print(f"[decide] PKG-2 (author action required): {r.get('file')} line "
               f"{r.get('line')} -- `{r.get('reference')}` could not be removed "
               f"mechanically: {str(r.get('detail'))[:160]}")
-    print(f"[decide] certification status: {readme_path} "
+    print(f"[decide] decision status: {readme_path} "
           f"({certification_label(certification)})")
     if win_token and win_token.get("token"):
         print(f"[decide] revision token (final winner): {win_token['token']} over "

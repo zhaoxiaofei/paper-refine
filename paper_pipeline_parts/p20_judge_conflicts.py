@@ -863,12 +863,16 @@ def judge_conflicts_markdown(data: dict) -> str:
         # A partially written report can carry a list/string here; rendering
         # must recompute from the rows it did parse instead of crashing.
         counts = _judge_conflict_counts(conflicts)
+    _jpv = data.get("judges_per_version")
     lines = [
         F"# Judge-conflict manual checks — round {r}",
         "",
-        F"Generated {data.get('generated')}; {counts.get('total', 0)} conflict(s) flagged: "
-        F"{counts.get('blocker', 0)} blocker, {counts.get('major', 0)} major, "
-        F"{counts.get('minor', 0)} minor.",
+        (F"Generated {data.get('generated')}; conflict check NOT APPLICABLE — "
+         F"one judge per version, so no pair of independent sheets can disagree."
+         if _jpv == 1 else
+         F"Generated {data.get('generated')}; {counts.get('total', 0)} conflict(s) flagged: "
+         F"{counts.get('blocker', 0)} blocker, {counts.get('major', 0)} major, "
+         F"{counts.get('minor', 0)} minor."),
         "",
         "The judge panel is independent on purpose: its sessions are allowed to disagree, "
         "and the aggregation keeps both judgments. These items are therefore REQUIRED "
@@ -896,7 +900,12 @@ def judge_conflicts_markdown(data: dict) -> str:
                      "the machine-readable report is the source of truth.")
         lines.append("")
     if not conflicts:
-        lines.append("No cross-judge conflicts were detected for this round.")
+        lines.append(
+            "No cross-judge conflict check is possible: one judge per version, so the "
+            "detector has no second sheet to compare (this is not a clean bill; the "
+            "panel's precision is unmeasured)."
+            if _jpv == 1 else
+            "No cross-judge conflicts were detected for this round.")
         return "\n".join(lines) + "\n"
     group = None
     for c in conflicts:
@@ -972,7 +981,9 @@ def write_judge_conflicts_todo(ctx: Ctx) -> Path:
             lines.append(F"Warning: {dropped} malformed conflict row(s) were ignored.")
             lines.append("")
         if not conflicts:
-            lines.append("None detected.")
+            lines.append("Not applicable — one judge per version, so no cross-judge check "
+                         "exists for this round (not a clean bill)."
+                         if data.get("judges_per_version") == 1 else "None detected.")
             lines.append("")
             continue
         major = [c for c in conflicts if c.get("severity") != "minor"]
@@ -1125,6 +1136,10 @@ def write_round_judge_conflicts(ctx: Ctx, r: int, agg: dict = None, agent_cmd: l
         "detector": VERSION,
         "rules_fingerprint": rules_fingerprint,
         "coverage": coverage,
+        # Judges per VERSION, not judge runs in total: a per-comparison conflict
+        # needs at least two independent sheets for the same pair, so a
+        # single-judge panel cannot assert "0 conflicts" (2026-12-13).
+        "judges_per_version": ctx.judges_count(r),
         "judges": sorted({o.get("judge_run") for o in opinions if o.get("judge_run")}),
         "opinions": len(opinions),
         "counts": counts, "conflicts": conflicts,
@@ -2048,6 +2063,12 @@ def decide_certification(gate_problems, rounds_data, chain_ok, panel_gaps, final
         notes.append("named gap(s) recorded with this decision: " + "; ".join(gaps))
     status = ("certified" if (not blockers and not provisional)
               else ("provisional" if (provisional and not blockers) else "not_certified"))
+    # `integrity` is the 2026-12-13 name for what `certified` used to mean: a
+    # verdict on the DECISION, never on the manuscript. `certified` stays as a
+    # deprecated alias for one release because the test suites and older
+    # consumers read it.
+    integrity = ("verified" if status == "certified"
+                 else ("provisional" if status == "provisional" else "blocked"))
     _fc = final_clean or {}
     _clean_action = str(_fc.get("action") or "") or None
     # `published` describes THIS invocation. A decide run that finds the copy
@@ -2056,6 +2077,7 @@ def decide_certification(gate_problems, rounds_data, chain_ok, panel_gaps, final
     # only `{"files": N}` keeps the historical "published" meaning.
     _clean_published = bool(_fc.get("files")) and _clean_action != "unchanged"
     return {"certified": bool(not blockers and not provisional),
+            "integrity": integrity,
             "provisional": bool(provisional),
             "auto_promoted": auto_promoted,
             "blockers": blockers,
@@ -2073,32 +2095,54 @@ def decide_certification(gate_problems, rounds_data, chain_ok, panel_gaps, final
                               "skipped_reason": clean_reason or None}}
 
 
-def certification_label(certification) -> str:
-    """`CERTIFIED` / `PROVISIONAL` / `NOT CERTIFIED` for one certification dict.
+def decision_label(certification) -> str:
+    """`VERIFIED` / `PROVISIONAL` / `BLOCKED` for the DECISION axis.
 
-    A panel-certified answer whose published package still carries readiness
-    findings is NOT labelled a bare `CERTIFIED`: the round-2 readmes said
-    `Certification: CERTIFIED` at the top and `Submission readiness: NOT READY`
-    thirty lines later, and a reader could not tell which was the verdict.
+    The verdict says the panel was complete and the champion re-derives from
+    the recorded ledger; it is NOT a claim about the manuscript. The word
+    `CERTIFIED` was retired (2026-12-13) because it borrows the authority of an
+    external attestation for a statement about the decision's integrity.
+
+    `AUTO-PROMOTED — PROVISIONAL (NOT JUDGED)` stays verbatim: rule 5 mandates
+    that label for an unjudged winner, whether or not a blocker is recorded.
     """
     cert = certification or {}
-    # AGENTS.md rule 5: an auto-promoted winner's label is always the mandated
-    # one, whether or not a blocker also makes the decision NOT CERTIFIED. The
-    # old `and not blockers` guard dropped the label exactly when the readme
-    # most needed to say the bytes were never judged.
     if cert.get("auto_promoted"):
         return "AUTO-PROMOTED — PROVISIONAL (NOT JUDGED)"
     if cert.get("certified"):
-        label = ("CERTIFIED (panel) — NOT SUBMISSION-READY"
-                 if cert.get("submission_ready") is False else "CERTIFIED")
-        if cert.get("guided_review_gap"):
-            label += " (guided review off — named gap)"
-        return label
-    if cert.get("auto_promoted") and not cert.get("blockers"):
-        return "AUTO-PROMOTED — PROVISIONAL (NOT JUDGED)"
-    if cert.get("provisional") and not cert.get("blockers"):
-        return "PROVISIONAL"
-    return "NOT CERTIFIED"
+        label = "VERIFIED"
+    elif cert.get("provisional"):
+        label = "PROVISIONAL"
+    else:
+        label = "BLOCKED"
+    if cert.get("guided_review_gap"):
+        label += " (guided review off — named gap)"
+    return label
+
+
+def submission_label(certification) -> str:
+    """`READY` / `NOT READY` / `NOT ASSESSED` for the SUBMISSION axis."""
+    cert = certification or {}
+    ready = cert.get("submission_ready")
+    if ready is True:
+        return "READY"
+    if ready is False:
+        return "NOT READY"
+    return "NOT ASSESSED"
+
+
+def certification_label(certification) -> str:
+    """One-line compatibility rendering for the console, `status` and legacy callers.
+
+    The readme and the decision report print the two axes on their own lines
+    (`decision_label` / `submission_label`), so neither word has to carry both
+    meanings at once.
+    """
+    cert = certification or {}
+    decision = decision_label(cert)
+    if decision.startswith("AUTO-PROMOTED"):
+        return decision
+    return f"{decision} — SUBMISSION {submission_label(cert)}"
 
 
 def final_clean_reason(final: dict, rounds_data: list, rounds_total: int, final_regression,

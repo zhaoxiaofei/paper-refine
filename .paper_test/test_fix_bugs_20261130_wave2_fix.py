@@ -81,14 +81,14 @@ def test_decision_report_keeps_notes() -> None:
                        "notes": ["named gap(s) recorded: guided review off"],
                        "clean_version": {}},
         verdict="NOT CERTIFIED", **common)
-    line = next(ln for ln in lines if "Certification" in ln)
+    line = next(ln for ln in lines if "Decision:" in ln)
     check("F030 the blocker and the named gap are both rendered",
           "gate: x" in line and "named gap" in line, line)
     lines = dr.header_lines(
         certification={"certified": True, "blockers": [],
                        "notes": "only round 2 of 3 is complete"},
         verdict="CERTIFIED", **common)
-    line = next(ln for ln in lines if "Certification" in ln)
+    line = next(ln for ln in lines if "Decision:" in ln)
     check("F030 a legacy string note is still joined as one note",
           "only round 2 of 3 is complete" in line and "o; n" not in line, line)
 

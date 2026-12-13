@@ -2,7 +2,8 @@
 
 
 def header_lines(*, generated, root, version, config_line, venue_lines, certification,
-                 verdict, clean_readme_name, clean_dirname, integrity, pin_count, problems):
+                 verdict, clean_readme_name, clean_dirname, integrity, pin_count, problems,
+                 decision=None, submission=None):
     """Render the report heading and integrity section from prepared data."""
     L = []
     L.append("# Round Pipeline — Decision Report")
@@ -37,7 +38,13 @@ def header_lines(*, generated, root, version, config_line, venue_lines, certific
             else:
                 _why = ["no blockers were recorded, but the decision is not certified"]
         L.append("")
-        L.append(f"**Certification: {_verdict}.** " + "; ".join(str(x) for x in _why))
+        # Two axes, two lines (2026-12-13): `Decision` is the verdict on the
+        # process (panel complete, champion re-derived, evidence unchanged);
+        # `Submission` is the verdict on the package. `CERTIFIED` is retired.
+        _decision = decision if decision is not None else _verdict
+        L.append(f"**Decision: {_decision}.** " + "; ".join(str(x) for x in _why))
+        if submission:
+            L.append(f"**Submission: {submission}.**")
         _cv_raw = _cert.get("clean_version")
         _cv = _cv_raw if isinstance(_cv_raw, dict) else {}
         if _cv.get("published"):

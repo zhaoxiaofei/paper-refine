@@ -120,7 +120,7 @@ def main() -> int:
     fcv_text = fcv_readme.read_text(encoding="utf-8") if fcv_readme.is_file() else ""
     check("FCV the sibling readme states CERTIFIED and how to reuse the package",
           fcv_readme.is_file() and fcv_text.startswith("# final-clean-version")
-          and "Certification: CERTIFIED" in fcv_text
+          and "Decision: VERIFIED" in fcv_text
           and "setup --source" in fcv_text,
           fcv_text[:200])
     # the same tree is also zipped beside the directory, which is KEPT in place

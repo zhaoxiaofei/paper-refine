@@ -197,13 +197,13 @@ def test_decide_refuses_to_certify_a_regression():
           and fc_dir.is_dir(),
           f"clean={cert.get('clean_version')} dir={fc_dir.exists()}")
     check("the sibling readme carries the NOT-CERTIFIED status and the blocker",
-          readme.is_file() and "NOT CERTIFIED" in readme.read_text(encoding="utf-8")
+          readme.is_file() and "Decision: BLOCKED" in readme.read_text(encoding="utf-8")
           and "WORSE than the pristine original" in readme.read_text(encoding="utf-8"),
           str(readme))
     st = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "status",
                          "--root", str(root)], capture_output=True, text=True, timeout=300)
     check("status surfaces the NOT-CERTIFIED verdict",
-          st.returncode == 0 and "decision:" in st.stdout and "NOT CERTIFIED" in st.stdout,
+          st.returncode == 0 and "decision:" in st.stdout and "BLOCKED" in st.stdout,
           (st.stdout or st.stderr)[-200:])
 
 

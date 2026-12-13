@@ -5225,7 +5225,6 @@ def _merge_manual_todo_rows(text: str, rows: list) -> str:
     THE classified inventory, so new rows are inserted after the existing
     table's last data row. When the text carries no table yet, one is written.
     """
-    rendered = manual_todo_markdown_table(rows).splitlines()[2:]
     lines = str(text or "").splitlines()
     header_at = None
     for i in range(max(0, len(lines) - 1)):
@@ -5238,6 +5237,26 @@ def _merge_manual_todo_rows(text: str, rows: list) -> str:
     j = header_at + 2
     while j < len(lines) and lines[j].strip().startswith("|"):
         j += 1
+    # DE-DUPLICATE BY FINDING ID (2026-12-13). The table already covers rows
+    # the stage wrote; appending the publisher's ledger row for the SAME finding
+    # produced two items for one defect (F-010 as T-004 and T-032, N-001 as
+    # T-017 and T-033). The rule the manual list states is one row per item,
+    # de-duplicated by finding id, so a row whose ids are all covered is
+    # dropped rather than re-appended.
+    covered = set()
+    for line in lines[header_at + 2:j]:
+        cells = _manual_md_cells(line)
+        covered.update(row_finding_ids(cells[3] if len(cells) > 3 else line))
+    kept = []
+    for r in rows:
+        ids = row_finding_ids(str(r.get("description") or r.get(MANUAL_TODO_COLUMNS[3]) or ""))
+        if ids and set(ids) <= covered:
+            continue
+        kept.append(r)
+        covered.update(ids)
+    if not kept:
+        return "\n".join(lines).rstrip("\n") + "\n"
+    rendered = manual_todo_markdown_table(kept).splitlines()[2:]
     lines[j:j] = rendered
     return "\n".join(lines).rstrip("\n") + "\n"
 
@@ -5452,6 +5471,25 @@ def row_finding_id(text) -> str:
     return m.group(1).upper() if m else ""
 
 
+_ANY_FINDING_ID_RE = re.compile(r"\b(?:RR|[FRXN])-\d{3}\b")
+
+
+def row_finding_ids(text) -> list:
+    """EVERY finding id a classified row's description names (canonical order).
+
+    `row_finding_id` reads the single leading/trailing id the CSV needs; the
+    de-duplication rule needs all of them, because one row can cover several
+    findings ("F-004 and F-010 -- ...") and a later generated row for either
+    one is a duplicate, not a second item (2026-12-13).
+    """
+    out = []
+    for m in _ANY_FINDING_ID_RE.finditer(str(text or "")):
+        fid = m.group(0).upper()
+        if fid not in out:
+            out.append(fid)
+    return out
+
+
 def manual_scope_of(finding: dict = None, action: str = "") -> str:
     """Which surface/kind of author work one item is (the CSV's `scope`).
 
@@ -5501,10 +5539,18 @@ def manual_todo_csv_rows(rows: list, findings: dict = None) -> list:
     carried in the description exactly as the README prints it.
     """
     out = []
+    covered = set()
     for r in rows or []:
         if not isinstance(r, dict):
             continue
         desc = str(r.get(MANUAL_TODO_COLUMNS[3]) or r.get("description") or "").strip()
+        ids = row_finding_ids(desc)
+        if ids and set(ids) <= covered:
+            # The markdown merge already drops these; the CSV is derived from
+            # the same rows, so it must apply the same one-row-per-finding rule
+            # or the two delivered files disagree (2026-12-13).
+            continue
+        covered.update(ids)
         fid = row_finding_id(desc)
         finding = (findings or {}).get(fid) if fid else None
         importance = str(r.get(MANUAL_TODO_COLUMNS[1]) or r.get("importance") or "").strip()

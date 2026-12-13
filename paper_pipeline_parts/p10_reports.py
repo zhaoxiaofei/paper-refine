@@ -800,3 +800,77 @@ def open_items_text(open_items: dict, limit: int = None) -> str:
         if it.get("evidence"):
             L.append(f"  *Evidence*: {it['evidence']}")
     return "\n".join(L) + ("\n" if L else "")
+
+
+FINAL_CLEAN_MANIFEST_NAME = "final-clean-version.manifest.json"
+
+
+def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
+                         certification: dict) -> dict:
+    """The machine-readable metadata record beside the published package (REV-03).
+
+    Every count the delivery states has ONE source here: the submitted set with
+    its per-file bytes/digest, each section's words against the venue's own
+    limit AND the relaxed cap, and the decision's two axes. The readme and the
+    decision report render from the same numbers instead of recomputing them,
+    which is what let a 3,595-word main text be called "within the cap".
+    """
+    cert = certification or {}
+    fc = final_clean or {}
+    rows = []
+    for r in ((fc.get("lengths") or {}).get("rows") or []):
+        if not isinstance(r, dict):
+            continue
+        words = r.get("total_words", r.get("words"))
+        base, cap = r.get("base"), r.get("cap")
+        if not isinstance(words, int):
+            continue
+        if base is None:
+            status = "no_venue_limit"
+        elif words <= base:
+            status = "ok"
+        elif cap is None or words <= cap:
+            status = "over_base"
+        else:
+            status = "over_relaxed"
+        rows.append({"section": r.get("section"), "words": words,
+                     "limit_base": base, "limit_relaxed": cap,
+                     "delta_base": (words - base) if base is not None else None,
+                     "status": status})
+    sub = ((fc.get("hygiene") or {}).get("submission_declaration") or {})
+    pkg_dir = Path(fc.get("path") or "")
+    files = []
+    for rel in (sub.get("files") or []):
+        entry = {"path": str(rel)}
+        try:
+            p = pkg_dir / rel
+            entry["bytes"] = p.stat().st_size
+            entry["sha256"] = sha256_file(p)
+        except OSError:
+            pass
+        files.append(entry)
+    doc = {
+        "generated": utcnow(),
+        "tool_version": VERSION,
+        "package": {"dir": final_clean_dirname(ctx.root),
+                    "path": str(pkg_dir) if pkg_dir else None,
+                    "files": fc.get("files"),
+                    "digest": fc.get("digest"),
+                    "pin_digest": fc.get("pin_digest"),
+                    "archive": fc.get("zip")},
+        "decision": {"integrity": cert.get("integrity"),
+                     "certified": cert.get("certified"),
+                     "exit_code": cert.get("exit_code"),
+                     "blockers": len(cert.get("blockers") or []),
+                     "advisory": len([f for f in (cert.get("package_findings") or [])
+                                      if f.get("advisory")])},
+        "venue": {"id": ctx.cfg.get("venue"), "journal": ctx.cfg.get("journal"),
+                  "article_type": ctx.cfg.get("article_type")},
+        "sections": rows,
+        "submitted_set": files,
+        "open_items": {"count": len(((fc.get("open_items") or {}).get("list") or []))},
+        # The hop this root started from (pristine protects THESE bytes).
+        "origin": (getattr(ctx, "state", None) or {}).get("origin"),
+    }
+    write_json_atomic(ctx.root / FINAL_CLEAN_MANIFEST_NAME, doc)
+    return doc

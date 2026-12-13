@@ -111,7 +111,11 @@ anti-regression rule, digests and incumbent identity under rule 6, the
 evidence is unchanged, and the enabled gates are clean. Certification is a verdict on the integrity
 of that decision, not a claim that the package is clean: a certified round whose guided review was
 replaced by a named gap is reported with that gap in the verdict and the report, and no output calls
-such a round clean. A post-repair verification record that leaves an unrepaired defect is reported
+such a round clean. The delivered label says so on two lines: `Decision: VERIFIED` (or
+`PROVISIONAL` / `BLOCKED`) beside `Submission: READY` / `NOT READY` / `NOT ASSESSED`, so neither
+word has to carry both meanings. The JSON key `certification` and its `certified` field keep their
+historical names for one release; `certification.integrity` carries the same verdict under its
+2026-12-13 name. A post-repair verification record that leaves an unrepaired defect is reported
 with the round's decision, as an author warning in the linear chain. A separate failed acceptance or certification
 gate retains its own effect. A skipped integrity check is reported as skipped. Provisional and blocked results stay
 labelled and are never presented as a signed answer.

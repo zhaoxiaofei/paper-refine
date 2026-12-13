@@ -363,7 +363,7 @@ def test_f23() -> None:
     check("F23 the sibling readme exists", readme.is_file())
     text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
     check("F23 the readme says NOT CERTIFIED and names the no-round state",
-          "NOT CERTIFIED" in text and "no completed round" in text, text[:240])
+          "Decision: BLOCKED" in text and "no completed round" in text, text[:240])
 
 
 # ---------------------------------------------------------------------------

@@ -97,10 +97,14 @@ def test_m19_relaxed_caps():
     check("M19 counts the abstract", abstract.get("words") == 164, str(abstract.get("words")))
     check("a 164-word abstract is inside the relaxed 165-word cap",
           abstract.get("cap") == 165 and abstract.get("over_limit") is False)
-    check("the base number is not emitted as a second limit",
-          "base" not in abstract and "over_base" not in abstract
-          and "base_margin" not in abstract,
-          json.dumps({k: abstract.get(k) for k in ("words", "cap", "over_limit")}))
+    # 2026-12-13 (REV-02): the venue's OWN number is reported beside the
+    # relaxed cap, because the journal enforces its own number. `over_limit`
+    # still compares against the relaxed cap -- the basis of the ranking is
+    # unchanged.
+    check("the venue base is reported beside the relaxed cap, which still decides over_limit",
+          abstract.get("base") == 150 and abstract.get("cap") == 165
+          and abstract.get("over_limit") is False,
+          json.dumps({k: abstract.get(k) for k in ("words", "base", "cap", "over_limit")}))
     check("a 3,100-word main text is inside the relaxed 3,750-word cap",
           main.get("words") == 3100 and main.get("cap") == 3750
           and main.get("over_limit") is False)
@@ -108,8 +112,9 @@ def test_m19_relaxed_caps():
           "over_base" not in info and not (info.get("over_limit") or []),
           str(sorted(info.keys())))
     note = pp.length_note(info)
-    check("the M19 note reports all sections within the relaxed caps",
-          "within the relaxed caps" in note and "OWN number" not in note, note[:180])
+    check("the M19 note prints the venue's own number beside the relaxed cap",
+          "venue limit 150" in note and "venue limit 3000" in note
+          and "over the venue limit" in note, note[:220])
     for where in ("review", "revise", "integrate", "rewrite", "judge"):
         block = pp.m19_blocks(prof)[where]
         check(f"the M19 {where} mandate uses the relaxed cap only",

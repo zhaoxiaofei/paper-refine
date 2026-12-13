@@ -2060,6 +2060,28 @@ def cmd_setup(args) -> None:
                  # for another root's frozen copy to be used on purpose.
                  "pipeline": _pipeline_state,
                  "source": str(source)}
+    # ORIGIN PROVENANCE (2026-12-13): both delivered 2026-12-12 roots were
+    # seeded from a PREVIOUS pipeline output, so "pristine" protects derived
+    # bytes and the author's own original is several hops back. The digest
+    # below is additive -- pristine semantics are unchanged -- and names the
+    # hop so a reader can tell an operator source from a pipeline output.
+    ctx.state["origin"] = {
+        "source": str(source),
+        "digest": ctx.state.get("original_digest"),
+        "captured_at": utcnow(),
+        "kind": ("pipeline-output"
+                 if Path(str(source)).name.startswith("final-clean-version")
+                 else "operator-source"),
+    }
+    _prev_origin = None
+    try:
+        _prev_state = Path(str(source)) / "state.json"
+        if _prev_state.is_file():
+            _prev_origin = json.loads(read_text_bounded(_prev_state) or "{}").get("origin")
+    except (OSError, ValueError):
+        _prev_origin = None
+    if isinstance(_prev_origin, dict):
+        ctx.state["origin"]["parent"] = _prev_origin
     ctx.state["original_captions"] = scan_captions_in_sources([(ctx.pristine, "", ())],
                                                               limit=caption_limit)
     ctx.state["original_lengths"] = scan_lengths_in_sources([(ctx.pristine, "", ())],
@@ -6425,6 +6447,166 @@ def summarize(ctx: Ctx) -> None:
         print("[summary] " + " | ".join(rlines))
 
 
+COMPACT_MODES = ("auto", "reflink", "hardlink", "prune-only", "off")
+COMPACT_SUBTREES = ("base", "non-revised")
+
+
+def _compact_cp(src: Path, dst: Path, mode: str) -> list:
+    """The exact argv list that materializes `dst` from `src` (logged verbatim)."""
+    if mode == "hardlink":
+        return ["cp", "-al", str(src) + "/.", str(dst) + "/"]
+    return ["cp", "-a", "--reflink=always", str(src) + "/.", str(dst) + "/"]
+
+
+def _compact_sha256(p: Path) -> str:
+    """SHA-256 of a regular file, ALLOWING nlink>1 (compaction creates links).
+
+    `sha256_file` refuses a multiply-linked file on purpose (staging
+    evidence); a post-run compaction tree is the one place where a hardlink is
+    the expected state, so the digest is recomputed here with the same
+    O_NOFOLLOW read and no link-count gate.
+    """
+    fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                 | getattr(os, "O_NONBLOCK", 0))
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"not a regular file: {p}")
+        h = hashlib.sha256()
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    finally:
+        os.close(fd)
+
+
+def _compact_tree_digest(dirp: Path) -> str:
+    """Content digest that does NOT refuse multiply-linked files.
+
+    `hash_manifest` deliberately rejects a tree with hardlinks (staging
+    evidence), but compaction CREATES exactly that tree, so verification needs
+    the same walk without the link-count guard.
+    """
+    files = {}
+    for p in sorted(Path(dirp).rglob("*")):
+        if p.is_file() and not p.is_symlink():
+            files[p.relative_to(dirp).as_posix()] = _compact_sha256(p)
+    return manifest_digest({"files": files, "count": len(files)})
+
+
+def compact_runs(root: Path, mode: str = "auto", keep_latest: int = 0) -> dict:
+    """Reclaim `runs/` space AFTER a successful run-decide (2026-12-13).
+
+    Linking during a run is unsafe -- a shared inode turns one chmod or one
+    in-place write into corruption of the canonical copy and every sibling
+    sandbox -- but at the very end no stage will write again, so the identical
+    `base/`/`non-revised/` trees can share storage:
+
+    * `reflink` (default when the filesystem supports it) keeps INDEPENDENT
+      inodes with copy-on-write, so a later `retry` cannot corrupt the source;
+    * `hardlink` shares the inode; it is only used when reflink is unavailable,
+      and `retry` re-materializes the sandbox before writing;
+    * `prune-only` deletes the failed-attempt sandboxes beyond `keep_latest`.
+
+    Every command is printed and logged verbatim, because the operator must be
+    able to reproduce (or undo) exactly what happened.
+    """
+    root = Path(root)
+    runs_dir = root / "runs"
+    result = {"mode": mode, "commands": [], "groups": 0, "relinked": 0,
+              "pruned": [], "errors": [], "bytes_before": 0, "bytes_after": 0}
+    if mode == "off" or not runs_dir.is_dir():
+        return result
+    if mode == "auto":
+        probe = runs_dir / ".compact-probe"
+        try:
+            write_text_atomic(probe, "probe")
+            tmp = runs_dir / ".compact-probe-copy"
+            rc = subprocess.run(["cp", "-a", "--reflink=always", str(probe), str(tmp)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            mode = "reflink" if rc.returncode == 0 else "hardlink"
+        except OSError:
+            mode = "hardlink"
+        finally:
+            for q in (runs_dir / ".compact-probe", runs_dir / ".compact-probe-copy"):
+                try:
+                    q.unlink()
+                except OSError:
+                    pass
+        result["mode"] = mode
+    # 1. prune the failed attempts first (they are never read again)
+    if keep_latest is not None:
+        failed = sorted(runs_dir.glob("*_try*_failed"),
+                        key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True)
+        for p in failed[keep_latest:]:
+            if not p.is_dir():
+                continue
+            rmtree_force(p, ignore_errors=True)
+            result["pruned"].append(p.name)
+            print(f"[compact] pruned {p.relative_to(root)}")
+    if mode == "prune-only":
+        return result
+    # 2. group the identical subtrees by their content digest
+    groups = {}
+    for run in sorted(runs_dir.iterdir()):
+        if not run.is_dir():
+            continue
+        for sub in COMPACT_SUBTREES:
+            d = run / sub
+            if not d.is_dir():
+                continue
+            try:
+                digest = _compact_tree_digest(d)
+            except OSError as exc:
+                result["errors"].append(f"{d}: {exc}")
+                continue
+            groups.setdefault(digest, []).append(d)
+    result["groups"] = len(groups)
+    for digest, paths in groups.items():
+        if len(paths) < 2:
+            continue
+        src = paths[0]
+        for dst in paths[1:]:
+            tmp = dst.with_name(dst.name + ".compact-tmp")
+            argv = _compact_cp(src, tmp, mode)
+            cmd = " ".join(shlex.quote(a) for a in argv)
+            result["commands"].append({"source": str(src.relative_to(root)),
+                                       "target": str(dst.relative_to(root)),
+                                       "command": cmd})
+            print(f"[compact] {dst.relative_to(root)}: {cmd}")
+            try:
+                rmtree_force(tmp, ignore_errors=True)
+                tmp.mkdir(parents=True, exist_ok=True)
+                rc = subprocess.run(argv, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.PIPE)
+                if rc.returncode != 0:
+                    result["errors"].append(
+                        f"{dst}: {cmd} -> rc={rc.returncode} {rc.stderr[:160]!r}")
+                    rmtree_force(tmp, ignore_errors=True)
+                    continue
+                real = _compact_tree_digest(tmp)
+                if real != digest:
+                    result["errors"].append(f"{dst}: digest changed after copy")
+                    rmtree_force(tmp, ignore_errors=True)
+                    continue
+                rmtree_force(dst, ignore_errors=True)
+                os.replace(tmp, dst)
+                result["relinked"] += 1
+            except OSError as exc:
+                result["errors"].append(f"{dst}: {exc}")
+                rmtree_force(tmp, ignore_errors=True)
+    reports = root / "reports"
+    try:
+        reports.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(reports / "compaction.json", result)
+        write_text_atomic(reports / "compaction.log",
+                          "\n".join(c["command"] for c in result["commands"]) + "\n")
+    except OSError as exc:
+        result["errors"].append(f"could not write the compaction record: {exc}")
+    return result
+
+
 def cmd_run_decide(args) -> bool:
     """`run`, then `decide`, in series, honouring decide's flags.
 
@@ -6465,4 +6647,18 @@ def cmd_run_decide(args) -> bool:
     if note:
         print(f"[run-decide] note: {note}")
     cmd_decide(args)
+    # COMPACTION IS THE LAST STEP (2026-12-13). During the run a shared inode is
+    # a corruption vector; after it, the identical sandbox trees can share
+    # storage. The exact command is printed and logged so the operator can
+    # reproduce or undo it.
+    if getattr(args, "compact", "off") not in (None, "off"):
+        try:
+            rep = compact_runs(Path(args.root), mode=args.compact,
+                               keep_latest=int(getattr(args, "compact_keep_latest", 0) or 0))
+            print(f"[compact] mode={rep.get('mode')} relinked={rep.get('relinked')} "
+                  f"pruned={len(rep.get('pruned') or [])} "
+                  f"errors={len(rep.get('errors') or [])} "
+                  f"(reports/compaction.json)")
+        except Exception as exc:                                      # noqa: BLE001
+            print(f"[compact] skipped: {type(exc).__name__}: {exc}")
     return True

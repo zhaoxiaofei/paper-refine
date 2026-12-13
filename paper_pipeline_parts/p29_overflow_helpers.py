@@ -560,6 +560,125 @@ def write_directory_structure_readme(root: Path, context: str = "") -> Path:
     return path
 
 
+def length_note(info) -> str:
+    """One line describing an M19 scan and the package-level consequence.
+
+    A venue profile with no caps prints the counts and says so instead of
+    naming a cap: the comparison is then the target journal's own guidelines'
+    job, exactly as the M19 mandates say. Length is advisory for ranking and
+    candidate eligibility; an over-cap final package is not submission-ready.
+    """
+    if not info:
+        return "not verified (no scan recorded)"
+    if info.get("error"):
+        return f"not verified -- the length scan failed ({info['error']})"
+    rows = info.get("rows") or []
+    limits = info.get("limits") or length_limits()
+    # Every source the scan could NOT measure: a legacy .doc/.rtf or unreadable
+    # file (`unparsed`), a rendering/supplementary document (`skipped`, which
+    # includes `rendered`), and a directory the walk could not list. Naming them
+    # is the difference between "this is the count" and "this is part of the
+    # count" -- the M19 note used to print "all within the relaxed caps" while a
+    # document was never measured (F055).
+    unmeasured = sorted(set((info.get("unparsed") or []) + (info.get("skipped") or [])
+                            + (info.get("unreadable_dirs") or [])))
+    if not rows:
+        if info.get("needs_manual"):
+            return ("not verified -- no editable manuscript or cover letter was found; the text "
+                    "lives in non-editable file(s): " + ", ".join(info["needs_manual"][:4])
+                    + " (the author must convert/count it; the agents' M19 sweep is authoritative)")
+        if unmeasured:
+            return ("not verified -- no measurable manuscript-shaped document was found, and "
+                    f"{len(unmeasured)} file(s) could not be measured: "
+                    + ", ".join(unmeasured[:4]) + ("..." if len(unmeasured) > 4 else "")
+                    + " (the author must provide/count them; the agents' M19 sweep is "
+                      "authoritative)")
+        return ("no manuscript-shaped document found to count "
+                "(the agents' M19 sweep is authoritative)")
+    parts = []
+    over_base_n = 0
+    for r in rows:
+        if r["section"] == "cover letter":
+            parts.append(f"cover letter {r.get('total_words', r['words'])} words total"
+                         + (" OVER-TOTAL-CAP" if r.get("over_total_cap") else "")
+                         + ("" if r.get("within_preference") else " OUTSIDE-PREFERENCE"))
+            continue
+        # THE VENUE BAND (2026-12-13): the journal enforces its own number, the
+        # relaxed cap is the pipeline's margin -- print both.
+        words, base, cap = r["words"], r.get("base"), r.get("cap")
+        band = ""
+        if base is not None:
+            over_base_n += 1 if words > base else 0
+            if words <= base:
+                band = f" (venue limit {base}; relaxed cap {cap}; within the venue limit)"
+            elif cap is None:
+                band = f" (venue limit {base}; {words - base} over it)"
+            elif words <= cap:
+                band = (f" (venue limit {base}; relaxed cap {cap}; {words - base} over the "
+                        f"venue limit, inside the pipeline margin)")
+            else:
+                band = (f" (venue limit {base}; relaxed cap {cap}; {words - base} over the "
+                        f"venue limit, {words - cap} over the relaxed cap)")
+        parts.append(f"{r['section'].replace('main text', 'main-text')} {words} words"
+                     + band
+                     + (" OVER" if r.get("over_limit") else ""))
+    over_n = len([r for r in rows if r.get("over_limit")])
+    pref_n = len([r for r in rows if r["section"] == "cover letter"
+                  and not r.get("within_preference")])
+    abs_cap, main_cap = limits["abstract"].get("cap"), limits["main text"].get("cap")
+    cover_cap = limits["cover letter"].get("total_max")
+    caps_text = (f"caps: abstract {abs_cap if abs_cap is not None else 'none'}, "
+                 f"main text {main_cap if main_cap is not None else 'none'}"
+                 + (f", cover letter TOTAL {cover_cap}" if cover_cap is not None else ""))
+    _no_caps = abs_cap is None and main_cap is None and cover_cap is None
+    if _no_caps:
+        caps_text = ("no venue cap configured: the counts are recorded for the author to compare "
+                     "with the target journal's own guidelines")
+    if _no_caps:
+        tail = "; counts only (no venue cap configured, so nothing was 'within' a cap)"
+    elif over_n:
+        tail = (f"; {over_n} over the cap (advisory for ranking -- never a word-count gate; "
+                f"an over-cap FINAL package is NOT submission-ready; compress by removing "
+                f"redundancy only)")
+    elif over_base_n:
+        tail = (f"; {over_base_n} measured section(s) over the VENUE's own limit (inside the "
+                f"pipeline's relaxed cap -- the journal enforces its own number)")
+    elif unmeasured:
+        # Do NOT print a clean line over a count that skipped sources.
+        tail = "; no measured section is over the cap (not all sources were counted -- see below)"
+    else:
+        tail = "; all within the relaxed caps"
+    cover_min = limits["cover letter"].get("min")
+    cover_max = limits["cover letter"].get("max")
+    if pref_n:
+        # Name the venue the preference is NOT: "not an NBT limit" for the
+        # default profile, the generic noun when the profile has no brand. A
+        # one-sided profile is printed as that side ("at most 200 words"), never
+        # as "None-200" or "no preference".
+        preference_owner = "a venue limit"
+        venue_id = str(info.get("venue") or "").strip()
+        if venue_id:
+            try:
+                preference_owner = f"{_indefinite(load_venue_profile(venue_id).short)} limit"
+            except VenueProfileError:
+                pass
+        if cover_min is not None and cover_max is not None:
+            pref_label = f"the user's {cover_min}-{cover_max}-word preference"
+        else:
+            pref_label = (f"the user's cover-letter preference "
+                          f"({_cover_bound_text(cover_min, cover_max)})")
+        tail += (f"; {pref_n} cover letter(s) outside {pref_label} (the user's preference, "
+                 f"not {preference_owner}, never a gate)")
+    if unmeasured:
+        tail += (f"; NOT counted in these figures: {len(unmeasured)} source(s) that could not be "
+                 "measured: " + ", ".join(unmeasured[:4])
+                 + ("..." if len(unmeasured) > 4 else "")
+                 + " (the count covers the measured sections only; the agents' M19 sweep is "
+                   "authoritative)")
+    return (f"{len(rows)} section(s) "
+            f"[{', '.join(parts[:6])}] ({caps_text}{tail})")
+
+
 def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
                             final_clean: dict) -> str:
     """The SIBLING status document that always accompanies final-clean-version_<root>/.
@@ -570,7 +689,13 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
     """
     cert = certification or {}
     fc = final_clean or {}
-    verdict = certification_label(cert)
+    # Two axes, two lines (2026-12-13). The single word `CERTIFIED` claimed an
+    # external attestation about the manuscript; `VERIFIED` says only what the
+    # verdict can support -- the panel was complete and the champion re-derives
+    # from the recorded ledger -- while the second line answers the question the
+    # author actually has.
+    _decision = decision_label(cert)
+    _submission = submission_label(cert)
     pin = final.get("pin") or {}
     stored = final.get("stored") or {}
     _pub = final_clean_dirname(ctx.root)
@@ -578,7 +703,8 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
     L.append(f"Generated: {utcnow()}  |  pipeline root: `{ctx.root}`  |  "
              f"orchestrator v{VERSION}")
     L.append("")
-    L.append(f"**Certification: {verdict}.**")
+    L.append(f"**Decision: {_decision}.**")
+    L.append(f"**Submission: {_submission}.**")
     L.append("")
     L.append(f"- champion: `{stored.get('champion')}` (round {stored.get('round')}); "
              f"pin `{pin.get('id') or stored.get('pin_id')}`, digest "
@@ -605,7 +731,7 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
     if isinstance(_notes, str):
         _notes = [_notes]
     if _blockers:
-        L.append("- blockers (why the decision is not certified):")
+        L.append("- blockers (why the decision is BLOCKED):")
         L.extend(f"  - {b}" for b in _blockers)
     if _notes:
         L.append("- notes:")
@@ -878,15 +1004,25 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
     _blocking = [f for f in package_findings if not f.get("advisory")]
     _advisory = [f for f in package_findings if f.get("advisory")]
     if cert.get("certified") and _blocking:
+        # Counts, not a blanket claim (2026-12-13). "The pipeline fixed
+        # everything it can fix offline" was false whenever the champion's own
+        # revision left ledger items open: the delivered CNB package fixed 4 of
+        # the 25 confirmed findings and handed the rest to the author because
+        # they live in read-only evidence, a filled form or artwork.
+        _open = ((fc.get("open_items") or {}).get("list") or [])
+        _fixed = [i for i in _open if str(i.get("status")) == "fixed-with-caveat"]
+        _author = [i for i in _open if str(i.get("status")) == "manual-required"]
+        _tally = (f"This revision changed {len(_fixed)} ledger item(s) in-package; "
+                  f"{len(_author)} remain author work the pipeline may not invent."
+                  if _open else
+                  "The remaining items are listed here and in `reports/decision.json` "
+                  "(`readiness.findings`).")
         L.append("")
         L.append(f"**Submission readiness: NOT READY -- {len(_blocking)} package-level "
                  f"finding(s) above (including every open review item the champion's own "
                  f"revision handed to the author) must be resolved (or explicitly waived) "
                  f"before this package "
-                 f"is uploaded.** The pipeline fixed everything it can fix offline (Zotero "
-                 f"numbering/bibliography, reference-entry facts, formatting); the remaining "
-                 f"items are listed here and in `reports/decision.json` "
-                 f"(`readiness.findings`). `decide --require-ready` turns them into blockers.")
+                 f"is uploaded.** {_tally} `decide --require-ready` turns them into blockers.")
     if _blocking:
         # The NOT READY sentence above says the items are "listed here"; print
         # them in EVERY certification state, not only when certified (F241).

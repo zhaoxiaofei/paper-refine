@@ -1347,6 +1347,18 @@ def build_parser() -> argparse.ArgumentParser:
     prd = sub.add_parser("run-decide",
                          parents=[common, run_opts, decide_opts, conflict_opts, defect_audit_opts],
                          help="run the pending rounds, then decide in series")
+    # The only storage-compaction trigger: the END of a run-decide. Linking
+    # while stages are still writing would make one chmod/write corrupt every
+    # copy, so there is no --compact on `run` or `decide` (2026-12-13).
+    prd.add_argument("--compact", choices=list(COMPACT_MODES), default="auto",
+                     help="reclaim `runs/` space after the run-decide finishes: auto "
+                          "(default) = reflink when the filesystem supports copy-on-write, "
+                          "else hardlink; prune-only deletes failed-attempt sandboxes; off "
+                          "disables. The exact command is printed and logged to "
+                          "reports/compaction.json")
+    prd.add_argument("--compact-keep-latest", type=int, default=0, metavar="N",
+                     help="keep the N newest `runs/*_try*_failed` sandboxes during "
+                          "compaction (default 0: prune them all)")
     prd.set_defaults(func=cmd_run_decide)
 
     prl = sub.add_parser("redline", parents=[common],

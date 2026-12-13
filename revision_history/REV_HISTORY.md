@@ -1188,6 +1188,49 @@ touching this area:
     remembering which spaces the breaks contributed — a real glue still reports,
     and the OLD package's truly glued line still does too.
 
+## 2026-12-13 — verdict vocabulary, venue band, checklist dedupe, run compaction
+
+The 2113f55 CNB and NeoHeteroclitic packages were read against the contracts;
+the changes below close the defects those two deliveries exposed. Each is a
+contract change and ships with its suite
+(`.paper_test/test_revision_2026_1213.py`).
+
+* **`CERTIFIED` retired in the delivered text.** The word borrows an external
+  attestation for a statement about the DECISION. The readme and the decision
+  report now print `Decision: VERIFIED` (or `PROVISIONAL` / `BLOCKED`) and
+  `Submission: READY` / `NOT READY` on separate lines; `certification.certified`
+  stays as a deprecated alias, `certification.integrity` carries the new name.
+  The auto-promoted label stays verbatim (rule 5).
+* **The venue's own number is printed beside the relaxed cap.** A 3,595-word
+  main text was reported as "no measured section is over the cap" against
+  Nature Biotechnology's 3,000-word limit, although the 2026-10-16 entry
+  promised both numbers. `length_note` now prints `words (venue limit N;
+  relaxed cap M; delta …)` per section and names how many sections are over the
+  venue's own limit, and the length scan rows carry `base`.
+* **One checklist row per finding id.** The publisher appended the ledger rows
+  to the stage's table without checking coverage, so F-010 became T-004 and
+  T-032 and N-001 became T-017 and T-033. `_merge_manual_todo_rows` and
+  `manual_todo_csv_rows` now drop a row whose finding ids are all covered.
+* **A one-judge panel cannot assert "0 conflicts".** The conflict report and
+  the TODO list say NOT APPLICABLE when `judges_per_version == 1` instead of
+  presenting an unmeasurable panel as clean.
+* **The readme states counts, not a blanket claim.** "The pipeline fixed
+  everything it can fix offline" became `fixed-with-caveat` / `manual-required`
+  counts from the ledger.
+* **Compaction is the last step of `run-decide`.** Reflink (default when
+  supported), hardlink as fallback, and failed-attempt pruning group the
+  identical `base/`/`non-revised/` trees; every command is printed and logged to
+  `reports/compaction.json`. Linking during a run stays forbidden (rule 14).
+* **`final-clean-version.manifest.json`.** One machine-readable record of the
+  submitted set (path/bytes/sha256), each section's words against both caps, the
+  decision's two axes and the open-item count, so the readme and the report
+  cannot disagree.
+* **Dropped:** regenerating the in-corpus `README-AUTHOR-TO-COMPLETE.md` at
+  publish. The published package IS the judged bytes (rule 5), so rewriting the
+  checklist at publish would change a pinned digest; the producing stage must
+  write it from its own ledger. The publish step reports the sibling instead and
+  the row-count drift stays a stage defect.
+
 ## Known, deliberate limits
 
 * The **skill packages** (`paper-skills/`) are standalone: their own prose still

@@ -127,6 +127,20 @@ still has its own sandbox, attempts and postcheck.
   round's pin; the `deps_settled` edge into integration lets integration use available repaired donors once the chain settles. There is
   no in-place (nested) chain: `revision_chain` accepts only `linear`, and any other value is
   refused at startup.
+* **Compaction is the last step of `run-decide`, never a stage setting.**
+  Linking during a run is unsafe: a shared inode turns one `chmod` or one
+  in-place write into corruption of the canonical copy and every sibling
+  sandbox, which rule 14 forbids and cannot detect. After the decide phase has
+  finished, `run-decide` may therefore reclaim `runs/` by reflink (default when
+  the filesystem supports copy-on-write), by hardlink only as its fallback, or
+  by pruning failed-attempt sandboxes; the identical `base/`/`non-revised/`
+  subtrees are grouped by content digest and re-materialized from the first
+  copy. Every command is printed and written to `reports/compaction.json` and
+  `reports/compaction.log`, the canonical trees keep their bytes, and `retry`
+  re-materializes a compacted sandbox before writing to it. `--compact off`
+  disables the step; `--compact-keep-latest N` keeps the N newest failed
+  attempts.
+
 * **One blinded stage.** The judge is the exception to the previous-failure block: rule 4 blinds it,
   so its retry is told nothing about a previous attempt, an arm or the round — the messages it would
   be handed can name the round, and the archive they point at records it. The other stages' retries

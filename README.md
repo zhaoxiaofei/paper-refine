@@ -244,7 +244,12 @@ the row's package (the original's count comes from the review of the original,
 the base's from this round's review) or to the arm's own marker. A `-` now means
 "this root holds no record for that cell", not "this member was not ranked".
 
-**Is my decision certified?** `decision.json` carries a `certification` block
+**Is my decision verified?** (The delivered label is `Decision: VERIFIED` /
+`Submission: NOT READY`; the JSON key `certification` and its `certified` field
+keep their historical names for one release, with `certification.integrity`
+carrying `verified` / `provisional` / `blocked`.)
+
+`decision.json` carries a `certification` block
 (and `DECISION_REPORT.md` prints the same verdict):
 
 * `certified: true` — every gate passed (complete panel, the champion
@@ -347,6 +352,7 @@ can ship.
 | `set-tiebreak-defect-floor N` / `set-dedup-mode off\|location` | calibration of the selection key |
 | `set-submit-code off\|on` | records the LEGACY preference; it does not change the filename-prefix submission. `code/` is revision content the stages revise and the judges evaluate, but it never ships (`journal_submission/` strips it like `raw-data/`) and the response letter may not cite it |
 | `retry --run ID` / `retry --runs SELECTION` / `prune --keep-latest N --yes` | reset one session, or the same subset `run --only` would drive / reclaim disk from old sandboxes (`prune` is a dry run without `--yes`) |
+| `run-decide --compact {auto,reflink,hardlink,prune-only,off}` `--compact-keep-latest N` | reclaim `runs/` space AFTER a successful run-decide only: `auto` (default) reflinks when the filesystem supports copy-on-write, else hardlinks; the identical `base/`/`non-revised/` trees are grouped by content digest and re-materialized; `prune-only` deletes failed-attempt sandboxes. Every command is printed and written to `reports/compaction.json`; linking during a run stays forbidden |
 | `redline --root ROOT` / `track --root ROOT` | (re)write the tracked-changes `.docx` tree / the difference-tracking copies (`*.tracking-*`) plus the persistent PDF renders |
 | `--zotero off\|read\|edit\|apply` (`setup`; default `edit`) | the Zotero policy every stage prompt repeats: the stage tries the `zot` CLI first, then the Zotero MCP service, and the Zotero skill only as the fallback when both are unavailable; `off` = the run policy forbids all Zotero tooling and every stage prompt says so; the pipeline does NOT uninstall the operator's MCP registration or skill, so a machine that must be incapable of Zotero access should install with `install_dependencies.sh --no-zotero-mcp --no-external`, `read` = resolve citations read-only, `edit` = the revised copy may add/edit/delete citation fields (the library stays read-only), `apply` = as `edit` plus the one allowed library write through the `zot` CLI. Whichever mode is set, the code-side field-continuity gate fails a stage that drops, unlinks or malforms a live field |
 | `--vs-original-rule {median,sign}` (`setup`) | the anti-regression gate's rule: `median` (default) compares a pair's median directed score; `sign` instead requires the exact one-sided sign test over the pair's directed scores to be significant. The pair carries `2*judges` scores, so the sign rule needs at least 3 judges: at 2 judges the smallest attainable one-sided p (4/4 losses) is 0.0625, and `setup` refuses that combination rather than shipping a gate that can never reject |
@@ -4061,7 +4067,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 363 suites (a few
+any failure. They are independent, so run them in parallel — 364 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

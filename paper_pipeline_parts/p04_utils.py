@@ -3354,6 +3354,7 @@ def _length_rows_for_lines(lines: list, doc: str, caption_spans=None,
                 lines, 0, [True] * len(lines), spans, count_caption_words)
             main_cap = limits["main text"].get("cap")
             return [{"document": doc, "section": "main text", "words": words,
+                     "base": limits["main text"].get("base"),
                      "relaxation": limits["main text"].get("relaxation"),
                      "cap": main_cap,
                      "over_limit": main_cap is not None and words > main_cap,
@@ -3372,6 +3373,7 @@ def _length_rows_for_lines(lines: list, doc: str, caption_spans=None,
         words = count_words(" ".join(lines[abs_start:abs_end]))
         abs_cap = limits["abstract"].get("cap")
         rows.append({"document": doc, "section": "abstract", "words": words,
+                     "base": limits["abstract"].get("base"),
                      "relaxation": limits["abstract"].get("relaxation"),
                      "cap": abs_cap,
                      "over_limit": abs_cap is not None and words > abs_cap, "note": ""})
@@ -3408,6 +3410,7 @@ def _length_rows_for_lines(lines: list, doc: str, caption_spans=None,
                      + " in the main text")
     main_cap = limits["main text"].get("cap")
     rows.append({"document": doc, "section": "main text", "words": words,
+                 "base": limits["main text"].get("base"),
                  "relaxation": limits["main text"].get("relaxation"),
                  "cap": main_cap,
                  "over_limit": main_cap is not None and words > main_cap,
@@ -3498,104 +3501,6 @@ def _cover_letter_row(lines: list, doc: str, limits: dict = None, profile=None) 
                      + pref_clause
                      + (f"; TOTAL content {total_words} words against the operator's "
                         f"{total_max}-word cap" if total_max is not None else ""))}
-
-
-def length_note(info) -> str:
-    """One line describing an M19 scan and the package-level consequence.
-
-    A venue profile with no caps prints the counts and says so instead of
-    naming a cap: the comparison is then the target journal's own guidelines'
-    job, exactly as the M19 mandates say. Length is advisory for ranking and
-    candidate eligibility; an over-cap final package is not submission-ready.
-    """
-    if not info:
-        return "not verified (no scan recorded)"
-    if info.get("error"):
-        return f"not verified -- the length scan failed ({info['error']})"
-    rows = info.get("rows") or []
-    limits = info.get("limits") or length_limits()
-    # Every source the scan could NOT measure: a legacy .doc/.rtf or unreadable
-    # file (`unparsed`), a rendering/supplementary document (`skipped`, which
-    # includes `rendered`), and a directory the walk could not list. Naming them
-    # is the difference between "this is the count" and "this is part of the
-    # count" -- the M19 note used to print "all within the relaxed caps" while a
-    # document was never measured (F055).
-    unmeasured = sorted(set((info.get("unparsed") or []) + (info.get("skipped") or [])
-                            + (info.get("unreadable_dirs") or [])))
-    if not rows:
-        if info.get("needs_manual"):
-            return ("not verified -- no editable manuscript or cover letter was found; the text "
-                    "lives in non-editable file(s): " + ", ".join(info["needs_manual"][:4])
-                    + " (the author must convert/count it; the agents' M19 sweep is authoritative)")
-        if unmeasured:
-            return ("not verified -- no measurable manuscript-shaped document was found, and "
-                    f"{len(unmeasured)} file(s) could not be measured: "
-                    + ", ".join(unmeasured[:4]) + ("..." if len(unmeasured) > 4 else "")
-                    + " (the author must provide/count them; the agents' M19 sweep is "
-                      "authoritative)")
-        return ("no manuscript-shaped document found to count "
-                "(the agents' M19 sweep is authoritative)")
-    parts = []
-    for r in rows:
-        if r["section"] == "cover letter":
-            parts.append(f"cover letter {r.get('total_words', r['words'])} words total"
-                         + (" OVER-TOTAL-CAP" if r.get("over_total_cap") else "")
-                         + ("" if r.get("within_preference") else " OUTSIDE-PREFERENCE"))
-        else:
-            parts.append(f"{r['section'].replace('main text', 'main-text')} {r['words']} words"
-                         + (" OVER" if r.get("over_limit") else ""))
-    over_n = len([r for r in rows if r.get("over_limit")])
-    pref_n = len([r for r in rows if r["section"] == "cover letter"
-                  and not r.get("within_preference")])
-    abs_cap, main_cap = limits["abstract"].get("cap"), limits["main text"].get("cap")
-    cover_cap = limits["cover letter"].get("total_max")
-    caps_text = (f"caps: abstract {abs_cap if abs_cap is not None else 'none'}, "
-                 f"main text {main_cap if main_cap is not None else 'none'}"
-                 + (f", cover letter TOTAL {cover_cap}" if cover_cap is not None else ""))
-    _no_caps = abs_cap is None and main_cap is None and cover_cap is None
-    if _no_caps:
-        caps_text = ("no venue cap configured: the counts are recorded for the author to compare "
-                     "with the target journal's own guidelines")
-    if _no_caps:
-        tail = "; counts only (no venue cap configured, so nothing was 'within' a cap)"
-    elif over_n:
-        tail = (f"; {over_n} over the cap (advisory for ranking -- never a word-count gate; "
-                f"an over-cap FINAL package is NOT submission-ready; compress by removing "
-                f"redundancy only)")
-    elif unmeasured:
-        # Do NOT print a clean line over a count that skipped sources.
-        tail = "; no measured section is over the cap (not all sources were counted -- see below)"
-    else:
-        tail = "; all within the relaxed caps"
-    cover_min = limits["cover letter"].get("min")
-    cover_max = limits["cover letter"].get("max")
-    if pref_n:
-        # Name the venue the preference is NOT: "not an NBT limit" for the
-        # default profile, the generic noun when the profile has no brand. A
-        # one-sided profile is printed as that side ("at most 200 words"), never
-        # as "None-200" or "no preference".
-        preference_owner = "a venue limit"
-        venue_id = str(info.get("venue") or "").strip()
-        if venue_id:
-            try:
-                preference_owner = f"{_indefinite(load_venue_profile(venue_id).short)} limit"
-            except VenueProfileError:
-                pass
-        if cover_min is not None and cover_max is not None:
-            pref_label = f"the user's {cover_min}-{cover_max}-word preference"
-        else:
-            pref_label = (f"the user's cover-letter preference "
-                          f"({_cover_bound_text(cover_min, cover_max)})")
-        tail += (f"; {pref_n} cover letter(s) outside {pref_label} (the user's preference, "
-                 f"not {preference_owner}, never a gate)")
-    if unmeasured:
-        tail += (f"; NOT counted in these figures: {len(unmeasured)} source(s) that could not be "
-                 "measured: " + ", ".join(unmeasured[:4])
-                 + ("..." if len(unmeasured) > 4 else "")
-                 + " (the count covers the measured sections only; the agents' M19 sweep is "
-                   "authoritative)")
-    return (f"{len(rows)} section(s) "
-            f"[{', '.join(parts[:6])}] ({caps_text}{tail})")
 
 
 # ---------------------------------------------------------------------
