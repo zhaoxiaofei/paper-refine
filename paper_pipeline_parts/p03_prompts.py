@@ -4283,7 +4283,7 @@ Layout (paths relative to the sandbox root):
   cold_start_review/PRODUCERS.md — seeded CANDIDATE list (the corpus's data tables with their columns
                            and row counts, and its code files). A starting point, NOT the scope.
   cold_start_review/OBLIGATIONS.md — seeded CANDIDATE list (what THIS submission promises: the
-                           filename-prefix submitted set (`submi*` files), the display items the documents
+                           path-prefix submitted set (a `submi*` file or any file under a `submi*` directory), the display items the documents
                            cite, the file names they write, and where each one resolves). A
                            starting point, NOT the scope.
 
@@ -4322,7 +4322,7 @@ Layout (paths relative to the sandbox root):
    asks whether it holds. That is HALF the work: a submission can be wrong by carrying LESS than
    it promises, and no page looks broken when it does. Before you finish, run the other
    direction on the submission's own declarations (`OBLIGATIONS.md` is the CANDIDATE list):
-     * the filename-prefix submitted set (`submi*` files) vs the files the documents
+     * the path-prefix submitted set (a `submi*` file or any file under a `submi*` directory) vs the files the documents
        actually depend on — does a submitted document cite, quote or cross-reference something the
        submission will not carry (a supplementary file, a table, a figure, an analysis script, a
        data deposit)? Is every item the text CITES present, and does every item present MATCH

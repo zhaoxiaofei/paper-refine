@@ -87,7 +87,10 @@ GOLDEN = {
     "review": "f7d755580bd1b584",
     "review_split_a": "75ccabbc93f7a725",
     "review_scoped": "5131ca3cb90b2295",
-    "cold_start_review": "a0eef7fbbf42442a",
+    # Regenerated 2026-12-13 for the path-prefix submission rule: the
+    # cold-start obligation seed now names a `submi*` file or any file under
+    # a `submi*` directory, not only `submi*` files.
+    "cold_start_review": "37d3106402f5d522",
     "audit": "90984749ef07d7e2",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
     # no longer names revised/DIFF_LEDGER.md.

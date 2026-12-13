@@ -6974,7 +6974,8 @@ def cold_start_obligation_rows(root: Path, limit: int = 200, area_names=None) ->
 
     Three families, each derived from the corpus's own declarations -- nothing
     here reads a checklist or a rule the venue did not state:
-      * `submitted set` -- the filename-prefix rule (`submi*` files), or a
+      * `submitted set` -- the path-prefix rule (a `submi*` file, or every file
+        under a `submi*` directory), or a
         legacy package's README glob (when it
         does); every other carried file is named as NOT submitted, so a
         document that cites one is a completeness defect rather than a nuance;
@@ -7221,7 +7222,8 @@ def seed_cold_start_surfaces(ctx: Ctx, sb: Path, r: int) -> dict:
         "# OBLIGATIONS — seeded CANDIDATE list (what THIS submission promises)\n\n"
         "Completeness runs in TWO directions. The other two lists point at what the corpus SAYS "
         "(claims, producers); this one points at what the corpus OWES its own reader — the "
-        "submitted set (`submi*` files), the display items the documents cite, and the file "
+        "submitted set (every path selected by a `submi*` component), the display items the "
+        "documents cite, and the file "
         "names they write. A row whose `resolves` column is 'no' is not automatically a finding "
         "(the author may have decided deliberately), but it MUST be disposed in `coverage.md`: "
         "either a finding, or a one-line statement of why the omission is intended. A submission "
@@ -9950,8 +9952,9 @@ def mark_evidence_only_advisory(findings: list) -> int:
     """Downgrade scan findings that name a READ-ONLY EVIDENCE-area file.
 
     The evidence areas (`raw-data/`, the review-feedback dirs) are not in the
-    submitted set: the filename-prefix rule submits only `submi*` files (a legacy
-    package may still declare its globs in its README).
+    submitted set: the path-prefix rule selects only a `submi*` file or a path
+    under a `submi*` directory (a legacy package may still declare its globs in
+    its README).
     A defect there can still matter, so the row is KEPT and reported among the
     advisory items; it is not a package-level blocker, because nothing in that
     tree is uploaded. On the cnb-to36 2026-11-30 run 41 of 80 blockers pointed

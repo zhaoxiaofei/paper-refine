@@ -356,8 +356,8 @@ def submission_not_carried_areas(ctx) -> list:
     assembly (which derives it from the copy it just stripped), the published
     package's own scan and the code-side evidence pack, so the three can never
     disagree about whether a `code/` pointer dangles: the evidence areas never
-    ship, and the analysis code never ships either (the filename-prefix policy
-    is the one rule).
+    ship, and the TOP-LEVEL analysis code never ships either (the path-prefix
+    policy is the one rule).
     """
     # The evidence areas and the analysis code never ship.
     return [str(n) for n in EVIDENCE_DIRNAMES] + [CODE_DIR]

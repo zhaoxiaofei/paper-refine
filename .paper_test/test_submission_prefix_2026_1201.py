@@ -248,6 +248,9 @@ def test_directory_component_prefix() -> None:
         "submission/README.md", "submission/MANUAL_STEPS.md",
         "raw-data/submission/x.tsv", "work/submission/x.md",
         "journal_submission/submission/x.docx",
+        # Any-depth stage scratch and a renamed (inert) evidence area are never
+        # content, even under a `submi*` directory.
+        "submission/work/notes.md", "raw-data.disabled/submission/x.tsv",
     )
     for rel in selected + not_selected:
         write(pkg, rel)
@@ -271,6 +274,10 @@ def test_directory_component_prefix() -> None:
           "raw-data/submission/x.tsv" not in files
           and "work/submission/x.md" not in files
           and "journal_submission/submission/x.docx" not in files)
+    check("nested `work/` scratch and a disabled area are NOT submitted",
+          "submission/work/notes.md" not in files
+          and "raw-data.disabled/submission/x.tsv" not in files,
+          str(sorted(files))[:400])
     _decl, is_sub = pp.declared_submission_filter(pkg)
     check("the scans' filter follows the directory rule",
           is_sub("submission/main-text.docx") is True

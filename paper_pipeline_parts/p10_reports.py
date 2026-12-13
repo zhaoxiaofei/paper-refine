@@ -894,9 +894,10 @@ def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
     """The JOURNAL-FACING archive: only the submitted set, at the archive root.
 
     The corpus archive (`<final dir>.zip`) exists for handing the whole judged
-    tree over; a journal portal wants only the files whose NAME starts with
-    `submi`. Keeping the two separate means the 73 MB corpus never has to be
-    uploaded to reach the 26 MB submission (2026-12-13).
+    tree over; a journal portal wants only the paths the path-prefix rule
+    selects (a `submi*` file, or any file under a `submi*` directory), each at
+    its package-relative path. Keeping the two separate means the 73 MB corpus
+    never has to be uploaded to reach the 26 MB submission (2026-12-13).
     """
     # Defense in depth: the archive is journal-facing, so a caller that passes a
     # stray path must not put a non-submitted file into it.

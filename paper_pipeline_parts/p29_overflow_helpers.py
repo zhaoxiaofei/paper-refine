@@ -427,8 +427,9 @@ _DIRECTORY_SPECIAL_ENTRIES = (
      "READ-ONLY LLM reviewer feedback; never submitted. The legacy "
      "`llm_review_feedback` spelling is accepted as an alias"),
     (("figures",), "figures/",
-     "figure assets; a file is submitted only when its own name matches the "
-     "submitted-file regex"),
+     "figure assets; a file is submitted when its own name or a directory on "
+     "its path matches the submitted-file regex (a `submission/` child selects "
+     "its whole subtree)"),
 )
 
 
@@ -506,9 +507,11 @@ def directory_structure_readme_text(root: Path, context: str = "") -> str:
         "`submission-paper-main.docx` and `Submitting-videos.zip` are submitted",
         "themselves. A directory like `to-submit/` or `should-submit/` does NOT",
         "start with the prefix, so it is ordinary package content. Files inside",
-        "the TOP-LEVEL `raw-data/`, `code/`, the reviewer-feedback areas, `work/`",
-        "or a previous `journal_submission/` are never submitted, and neither is",
-        "pipeline bookkeeping or the author's own `README*.md`/`.txt`. Every other",
+        "the TOP-LEVEL `raw-data/`, `code/`, the reviewer-feedback areas (including a",
+        "renamed `.disabled`/`.off` area), or a",
+        "previous `journal_submission/` are never submitted, and neither is a",
+        "`work/` directory at ANY depth (stage scratch), pipeline bookkeeping, or",
+        "the author's own `README*.md`/`.txt`. Every other",
         "carried file is NOT submitted. The prefix is evaluated on the paths",
         "RELATIVE TO THE DIRECTORY THAT CONTAINS THIS FILE (the folder's own",
         "name never counts: a folder called `submission-data/` does not submit",
@@ -803,9 +806,10 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         elif _zip.get("path") and not _zip.get("ok"):
             L.append(f"- NO package archive was written ({_zip.get('error') or 'unknown error'})"
                      f"; the directory is kept in place.")
-        # The JOURNAL-FACING archive: only the `submi*` files, at the archive
-        # root. The corpus archive exists for handing the whole judged tree over
-        # and must never be what a portal upload points at (2026-12-13).
+        # The JOURNAL-FACING archive: only the selected paths, each at its
+        # package-relative path. The corpus archive exists for handing the whole
+        # judged tree over and must never be what a portal upload points at
+        # (2026-12-13).
         _gl = (fc.get("hygiene") or {}).get("published_guideline")
         if _gl:
             L.append(f"- the author's guideline travels at `{_gl}` (bookkeeping: not judged "
@@ -895,8 +899,8 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
                      f"{str(_row.get('evidence'))[:160]}")
     decl = hygiene.get("submission_declaration") or {}
     if decl.get("policy") == "filename-prefix":
-        L.append(f"- the SUBMITTED SET is the filename-prefix set: file names starting "
-                 f"with `{decl.get('prefix') or SUBMISSION_FILE_PREFIX}` "
+        L.append(f"- the SUBMITTED SET is the path-prefix set: every path whose file or "
+                 f"directory name starts with `{decl.get('prefix') or SUBMISSION_FILE_PREFIX}` "
                  f"({decl.get('submitted_count', len(decl.get('files') or []))} file(s); every "
                  f"submission-surface check above was made against that set -- the other "
                  f"{len(decl.get('carried_not_submitted') or [])} carried file(s) are not part "
@@ -2246,20 +2250,29 @@ def _submission_component_match(rel: str) -> bool:
 
 
 def _submission_not_content_area(rel: str) -> bool:
-    """Is this path INSIDE a top-level evidence/code/scratch/publication AREA?
+    """Is this path INSIDE a machine-owned AREA or a scratch `work/` DIRECTORY?
 
-    The area rule is about the TOP-LEVEL machine-owned areas only: the assembly
-    strips those whole (`raw-data/`, the feedback areas, `code/`, `work/`, a
+    The evidence/code/publication rule is about the TOP-LEVEL areas only: the
+    assembly strips those whole (`raw-data/`, the feedback areas, `code/`, a
     previous `journal_submission/` tree), so a selected file inside one could
     never actually ship. A nested `supp/code/...` or `submission/raw-data/...`
     is ordinary package content and is governed by the component rule instead.
+
+    `work/` is SCRATCH at ANY depth, not a top-level area: `copy_into` (and
+    `CORPUS_EXCLUDE_TOP`) remove a directory named `work` at every level from
+    every version corpus and from the submission, so a selected
+    `submission/work/...` could never ship either. Treating it as content here
+    put it in the declared set while the assembly silently dropped it. A
+    DISABLED evidence area (`raw-data.disabled/`, `.off`) is inert and is
+    skipped whole by `copy_into`, so nothing under it is content either.
     """
     dirs = Path(str(rel or "")).parts[:-1]
     if not dirs:
         return False
     top = dirs[0]
-    return (top in EVIDENCE_DIRNAMES or top == CODE_DIR or top == "work"
-            or top == JOURNAL_SUBMISSION_DIR)
+    return (top in EVIDENCE_DIRNAMES or is_disabled_evidence_name(top)
+            or top == CODE_DIR or top == JOURNAL_SUBMISSION_DIR
+            or any(part == "work" for part in dirs))
 
 
 def submission_rel_selected(rel: str) -> bool:
@@ -2267,8 +2280,9 @@ def submission_rel_selected(rel: str) -> bool:
 
     Machinery never ships whatever it is called: the pipeline's bookkeeping and
     auxiliary files, Word owner files, and the author's own `README*.md`/`.txt`
-    documentation. A top-level evidence/code/scratch area is never submitted
-    either (the assembly removes it wholesale).
+    documentation. A top-level evidence/code/publication area is never submitted
+    either (the assembly removes it wholesale), and neither is a `work/`
+    directory at any depth (stage scratch, removed by `copy_into`).
     """
     parts = Path(str(rel or "")).parts
     if not parts:
@@ -2312,7 +2326,7 @@ def prefix_submission_set(root: Path) -> dict:
         # A gap-aware walk: `Path.rglob` silently swallows a PermissionError
         # while listing a directory, so a `submi*` file under it vanished from
         # BOTH the submitted set and `carried_not_submitted` and the
-        # "no file name starts with submit" diagnostic was false (F001).
+        # "no `submi*` path" diagnostic was false (F001).
         entries = sorted(_iter_tree_files(root, gaps=walk_gaps, symlinks=walk_symlinks))
     except OSError as exc:
         out["declared"] = False

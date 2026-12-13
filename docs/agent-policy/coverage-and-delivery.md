@@ -127,7 +127,8 @@ whose OWN file name or ANY directory on its path, RELATIVE TO THE FOLDER THAT HO
 `README-DIRECTORY-STRUCURE.md`, starts with `submi` (the path-prefix policy: a
 `submission/` directory ships its whole subtree; a README declaration cannot widen or narrow it,
 and a package with no such path has an empty submission that the assembly refuses). Top-level
-`raw-data/`, the feedback areas, `code/`, `work/`, a previous `journal_submission/` tree, the
+`raw-data/`, the feedback areas (including a renamed `.disabled`/`.off` area), `code/` and a
+previous `journal_submission/` tree, a `work/` directory at ANY depth (stage scratch), the
 pipeline's bookkeeping and every `README*.md`/`.txt` are machinery and never ship.
 For a pre-migration package with no `submi*` path the internal scans keep the legacy
 README-declaration fallback (or every carried file when no README declares a set), but the

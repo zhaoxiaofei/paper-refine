@@ -2420,10 +2420,11 @@ def cmd_setup(args) -> None:
     # setup saw it (path, digest, parsed directives and any refused line) so every
     # later command reads the SAME instructions the root was created with, and
     # an unreviewed edit of the guideline is visible.
-    # The submission policy: only file names starting with `submi` (case-insensitively) are
-    # submitted. Recorded in the config so every later command (and a reader of
-    # the root) sees the rule the corpus was set up under; the package itself
-    # is scanned for the prefix so setup can warn before a run.
+    # The submission policy: every path whose file or directory name starts with
+    # `submi` (case-insensitively) is submitted. Recorded in the config so every
+    # later command (and a reader of the root) sees the rule the corpus was set
+    # up under; the package itself is scanned for the prefix so setup can warn
+    # before a run.
     ctx.cfg["submission_policy"] = "filename-prefix"
     ctx.cfg["submission_prefix"] = SUBMISSION_FILE_PREFIX
     _ss = prefix_submission_set(ctx.pristine)

@@ -1218,10 +1218,13 @@ subtree, and a `submi*` FILE name selects itself. So `submission/`, `submit/`,
 package content.
 
 The machinery exclusions did not change: the TOP-LEVEL `raw-data/`/feedback
-areas, `code/`, `work/`, a previous `journal_submission/` tree, the pipeline's
-bookkeeping/auxiliaries and every `README*.md`/`.txt` are never submitted. The
-top-level scope is deliberate: the assembly strips those whole, and a nested
-`submission/raw-data/` is self-declared content, not the evidence area.
+areas, `code/`, a previous `journal_submission/` tree, a `work/` directory at
+ANY depth (stage scratch), the pipeline's bookkeeping/auxiliaries and every
+`README*.md`/`.txt` are never submitted. The
+top-level scope is deliberate for the areas: the assembly strips those whole,
+and a nested `submission/raw-data/` is self-declared content, not the evidence
+area. `work/` stays an any-depth exclusion because every version-corpus copy
+removes it at any depth.
 Everything that reads the submitted set (assembly, submission archive, PKG-2
 scans, readiness `SUB-0`, version-token naming) now uses the shared
 `submission_rel_selected` predicate. The config value `submission_policy:

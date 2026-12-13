@@ -274,7 +274,12 @@ def publish_author_guideline(ctx, package_dir) -> str:
             continue
         dst = pkg / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        write_bytes_atomic(dst, data)
+        # The guideline is also accepted inside `raw-data/`, and the published
+        # corpus keeps its evidence areas READ-ONLY. Creating the atomic temp
+        # file there needs the parent's write bit; the context manager adds it
+        # for the write and restores it afterwards.
+        with writable_parent_for_replace(dst):
+            write_bytes_atomic(dst, data)
         os.chmod(dst, 0o444)
         return rel.as_posix()
     return ""
@@ -858,7 +863,7 @@ def _declared_manuscript_documents(files) -> list:
 def legacy_declared_submission_set(root: Path) -> dict:
     """LEGACY scan fallback: the submitted-file set the package README declares.
 
-    Used ONLY for a pre-migration package that carries no `submi*` file. The
+    Used ONLY for a pre-migration package that carries no `submi*` path. The
     submission ASSEMBLY never calls this reader: `prefix_submission_set` is the
     submission rule, and it refuses an empty set. This fallback keeps the old
     README-declaration scan behavior so a legacy root stays readable.

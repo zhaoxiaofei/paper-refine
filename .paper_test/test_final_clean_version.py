@@ -122,6 +122,9 @@ def main() -> int:
     _cfg = final / "paper-refine.config.json"
     check("FCV the corpus carries the config the next run inherits", _cfg.is_file(),
           str(names)[:300])
+    check("FCV the inherited config is READ-ONLY (the README table says so)",
+          _cfg.is_file() and (_cfg.stat().st_mode & 0o777) == 0o444,
+          oct(_cfg.stat().st_mode & 0o777) if _cfg.is_file() else "missing")
     if _cfg.is_file():
         _cj = json.loads(_cfg.read_text())
         check("FCV the carried config names the resolved venue",

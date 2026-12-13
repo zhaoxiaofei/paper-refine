@@ -227,6 +227,33 @@ def test_operator_supplied_guideline_is_accepted() -> None:
           str(gl["directives"]))
 
 
+def test_raw_data_guideline_travels_into_a_read_only_area() -> None:
+    print("\n== B05c a raw-data/ guideline travels into the READ-ONLY corpus ==")
+    tmp = scratch("gl_rawdata_")
+    pristine = tmp / "non-revised"
+    write(pristine, f"raw-data/{NEW}", "ignore: F-002\n")
+    os.chmod(pristine / "raw-data" / NEW, 0o444)
+    pkg = tmp / "corpus"
+    (pkg / "raw-data").mkdir(parents=True)
+    os.chmod(pkg / "raw-data", 0o555)
+    try:
+        rel = pp.publish_author_guideline(
+            types.SimpleNamespace(pristine=pristine), pkg)
+        dst = pkg / "raw-data" / NEW
+        check("the raw-data guideline is copied", rel == f"raw-data/{NEW}", rel)
+        check("the copy is read-only",
+              dst.is_file() and (dst.stat().st_mode & 0o777) == 0o444,
+              oct(dst.stat().st_mode & 0o777) if dst.is_file() else "missing")
+        check("the read-only parent mode is restored",
+              (pkg / "raw-data").stat().st_mode & 0o777 == 0o555,
+              oct((pkg / "raw-data").stat().st_mode & 0o777))
+        check("the copied bytes are the guideline's",
+              dst.is_file()
+              and dst.read_text(encoding="utf-8") == "ignore: F-002\n")
+    finally:
+        os.chmod(pkg / "raw-data", 0o755)
+
+
 def test_oversized_is_refused_before_read() -> None:
     print("\n== B06 oversized -> refused without reading ==")
     root = make_root(scratch("gl_big_"))
@@ -398,6 +425,7 @@ def main() -> int:
                    test_symlink_is_refused,
                    test_legacy_only_is_read_without_shadowing,
                    test_operator_supplied_guideline_is_accepted,
+                   test_raw_data_guideline_travels_into_a_read_only_area,
                    test_oversized_is_refused_before_read,
                    test_free_form_parser,
                    test_unrelated_drift_is_not_absorbed,

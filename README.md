@@ -336,9 +336,11 @@ package's own name never counts, so a `--source` folder called
 inside the top-level `code/` or `raw-data/` is not submitted. Every other carried file
 is NOT submitted, and `journal_submission/` copies only the selected paths at
 their relative paths. The exclusions that
-survive are machinery: the TOP-LEVEL `raw-data/` and feedback areas, `code/`,
-`work/`, a previous `journal_submission/` tree, the pipeline's bookkeeping and
-auxiliaries, and every `README*.md`/`README*.txt` file. The old README glob
+survive are machinery: the TOP-LEVEL `raw-data/` and feedback areas
+(including a renamed `.disabled`/`.off` area), `code/`, a `work/` directory at
+ANY depth (stage scratch), a previous `journal_submission/` tree, the
+pipeline's bookkeeping and auxiliaries, and every `README*.md`/`README*.txt`
+file. The old README glob
 declaration is IGNORED: it can neither widen nor narrow the set. A package with
 no `submi*` path has an EMPTY submission, and the assembly refuses with a
 message naming the rename (or the `submission/` directory) the operator must

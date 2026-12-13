@@ -5893,8 +5893,8 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # declaration the scoped scans above already used (or the reason it was
     # ignored). Recorded so the status document states the set the judgements were
     # made against instead of leaving the operator to infer it.
-    # Report the ACTUAL submission set (the prefix rule), not the scan-facing
-    # fallback: the assembly can only ever ship `submi*` files.
+    # Report the ACTUAL submission set (the path-prefix rule), not the
+    # scan-facing fallback: the assembly can only ever ship selected paths.
     hygiene["submission_declaration"] = prefix_submission_set(tmp)
     # Title-page facts the recorded rule set cannot check (a rule the venue did
     # not state is COUNTED AND NAMED, never invented): the content type this run
@@ -6022,7 +6022,8 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # starts from the same venue instead of guessing one. Deterministic content
     # (no timestamp) keeps a repeat `decide` byte-identical.
     try:
-        write_json_atomic(tmp / PAPER_REFINE_CONFIG_NAME, {
+        _cfg_path = tmp / PAPER_REFINE_CONFIG_NAME
+        write_json_atomic(_cfg_path, {
             "schema": 1,
             "tool": "paper-refine",
             "tool_version": VERSION,
@@ -6033,6 +6034,10 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
             "journal_source": ctx.cfg.get("journal_source"),
             "submission_prefix": ctx.cfg.get("submission_prefix"),
         })
+        # The directory README describes this file as READ-ONLY (it is an
+        # inherited decision record, not author content); make that true on
+        # disk, exactly like the travelled guideline.
+        os.chmod(_cfg_path, 0o444)
     except OSError as exc:
         hygiene["embedded_config_error"] = str(exc)
     # The operator-mandated directory README travels INSIDE the submission
@@ -9285,8 +9290,9 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         author_to_complete=author_to_complete_mode_of(ctx),
         lengths=published_lengths,
         # A pre-migration root has no recorded `submission_policy` key, but the
-        # PUBLISHER always applies the filename-prefix rule. Reading the absent
-        # key as "no policy" reported an empty submission as ready.
+        # PUBLISHER always applies the path-prefix rule (the historical label is
+        # kept). Reading the absent key as "no policy" reported an empty
+        # submission as ready.
         submission_policy=(str(ctx.cfg.get("submission_policy"))
                           if ctx.cfg.get("submission_policy") else "filename-prefix"))
     readiness = apply_guideline_to_readiness(ctx, readiness)
