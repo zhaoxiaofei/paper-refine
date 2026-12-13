@@ -174,7 +174,10 @@ def main() -> int:
           _dec2.get("certification") == _cert_before
           and _dec2.get("readiness") == _ready_before,
           "certification/readiness changed on the repeat decide")
-    superseded = list((root / "_superseded").glob(f"{nb.FINAL_CLEAN_DIRNAME}_{root.name}.*")) \
+    # The published name carries the digest token, so a `.<stamp>` glob would
+    # never match it (the test passed vacuously before this fix).
+    superseded = list((root / "_superseded").glob(
+        f"{nb.FINAL_CLEAN_DIRNAME}_{root.name}*")) \
         if (root / "_superseded").is_dir() else []
     check("FCV no superseded copy was archived on the repeat run", not superseded,
           str(superseded))

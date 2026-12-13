@@ -123,7 +123,9 @@ GOLDEN = {
     # documented as bookkeeping, not an unplanned edit. Regenerated again for
     # the same 2026-11-30 format-clean/filename-only repair contract.
     # Regenerated 2026-12-01 for the same derived-PDF token rule.
-    "revision_repair": "84b12ec33c2b6bb3",
+        # Regenerated 2026-12-13 for the "reviewer" typo fix in the repair prompt
+    # (the stage's role name is part of its contract text).
+    "revision_repair": "ef8c6d8c93e2c98e",
     "repair_verify": "0e20aaa25550f8db",
     "feedback": "9279989db69b74c1",
     "concerns": "71f396d92914a792",

@@ -1109,6 +1109,7 @@ class Ctx:
             st.setdefault("pinned", [])
             st.setdefault("log", [])
             st["version"] = STATE_VERSION
+            migrate_legacy_revision_records(st)
             self.state = st
             try:
                 size = self.state_path.stat().st_size
@@ -9081,7 +9082,8 @@ def reset_run_record(rec: dict) -> None:
               # that package (a rebuilt sandbox, a revalidation reset), so the
               # chain must run again on the new one -- inheriting these keys
               # made a retried revise run look audited when it was not.
-              "write_quality", "revision_review", "revision_repair", "revision_chain",
+              "write_quality", "revision_review", "revision_audit", "revision_repair",
+              "revision_chain",
               # The CLI session id names the attempt whose transcript is in THIS
               # sandbox (see capture_agent_session_id) -- and every caller of this
               # reset replaces that sandbox: `rebuild_sandbox` moves the old one

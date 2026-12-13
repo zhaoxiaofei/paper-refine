@@ -60,9 +60,9 @@ The file may also record the AUTHOR'S OWN submission decision, which takes
 precedence over an automated (LLM) inference of the same value:
 
 ```text
-venue: generic
-journal: Frontiers in Immunology
-article-type: article
+venue: <a profile id from venue_profiles/>
+journal: <the target journal's name>
+article-type: <one of that profile's article types>
 ```
 
 Resolution order for those three values: command line, environment, the source

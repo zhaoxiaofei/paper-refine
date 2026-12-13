@@ -838,9 +838,10 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
                      "delta_base": (words - base) if base is not None else None,
                      "status": status})
     sub = ((fc.get("hygiene") or {}).get("submission_declaration") or {})
-    pkg_dir = Path(fc.get("path") or "")
+    _pkg_raw = str(fc.get("path") or "").strip()
+    pkg_dir = Path(_pkg_raw) if _pkg_raw else None
     files = []
-    for rel in (sub.get("files") or []):
+    for rel in ((sub.get("files") or []) if pkg_dir is not None else []):
         entry = {"path": str(rel)}
         try:
             p = pkg_dir / rel
@@ -903,6 +904,8 @@ def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
                 "error": "the package carries no submi* file, so there is no submission "
                          "archive to write"}
     ztmp = None
+    written = 0
+    missing = []
     try:
         ztmp = tmp_path_for(zip_path)
         with _open_reserved_tmp(ztmp, "wb") as zf_raw:
@@ -910,12 +913,20 @@ def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
                 for rel in sorted(wanted):
                     q = dirp / rel
                     if not q.is_file() or q.is_symlink():
+                        missing.append(rel)
                         continue
                     info = zipfile.ZipInfo(rel, date_time=(1980, 1, 1, 0, 0, 0))
                     info.compress_type = zipfile.ZIP_DEFLATED
                     info.external_attr = 0o644 << 16
                     with _open_regular_no_follow(q) as fsrc, zf.open(info, "w") as fdst:
                         shutil.copyfileobj(fsrc, fdst, 1 << 20)
+                    written += 1
+        if not written:
+            ztmp.unlink()
+            return {"path": str(zip_path), "files": 0, "bytes": 0, "ok": False,
+                    "missing": missing,
+                    "error": "none of the declared submitted files could be read, so no "
+                             "submission archive was written"}
         if zip_path.is_file() and sha256_file(zip_path) == sha256_file(ztmp):
             ztmp.unlink()
         else:
@@ -928,8 +939,8 @@ def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
                 pass
         return {"path": str(zip_path), "files": 0, "bytes": 0, "ok": False,
                 "error": f"could not write the submission archive: {type(e).__name__}: {e}"}
-    return {"path": str(zip_path), "files": len(wanted), "ok": True,
-            "bytes": zip_path.stat().st_size}
+    return {"path": str(zip_path), "files": written, "ok": True,
+            "missing": missing, "bytes": zip_path.stat().st_size}
 
 
 def write_final_clean_zip(dirp: Path, zip_path: Path) -> dict:
@@ -1129,9 +1140,13 @@ def unprobed_closure_problems(sb: Path) -> list:
             continue
         for p in sorted(root.glob("*.md")):
             try:
-                lines = read_text_bounded(p).splitlines()
+                _text = read_text_bounded(p)
             except OSError:
                 continue
+            if not _text:
+                # Unreadable or over the read budget: not a table we can judge.
+                continue
+            lines = _text.splitlines()
             i = 0
             while i < len(lines):
                 if "|" not in lines[i] or i + 1 >= len(lines) \
@@ -1273,3 +1288,26 @@ def manifest_record_problems(doc) -> list:
                 and not row.get("sha256"):
             problems.append(f"submitted_set[{i}] has bytes but no sha256")
     return problems
+
+
+def migrate_legacy_revision_records(state) -> int:
+    """Accept the 2026-12-12 `revision_audit` spelling in memory.
+
+    The stage is `revision_review` now; a root created before the rename keeps
+    `kind: revision_audit` and the sub-record key of the same name. Normalising
+    on load means every later tuple/dict lookup (postcheck handlers, stage
+    deliverables, structured output, upstream deps) sees the current kind,
+    without rewriting a read-only command's state.json.
+    """
+    n = 0
+    for rec in (state.get("runs") or {}).values():
+        if not isinstance(rec, dict):
+            continue
+        if rec.get("kind") == "revision_audit":
+            rec["kind"] = "revision_review"
+            n += 1
+        legacy = rec.pop("revision_audit", None)
+        if legacy is not None:
+            rec.setdefault("revision_review", legacy)
+            n += 1
+    return n

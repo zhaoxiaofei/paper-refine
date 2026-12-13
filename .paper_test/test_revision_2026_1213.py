@@ -131,6 +131,17 @@ def test_compaction():
               (runs / "r1_a2r_repair" / "base" / "main.docx").read_bytes() == b"same bytes")
         log = root / "reports" / "compaction.json"
         check("R21 the record is written", log.is_file() and "cp -al" in log.read_text())
+        # prune-only must still leave the audit record of what it deleted
+        d2 = root / "runs" / "r9_dead_try1_failed"
+        d2.mkdir(parents=True)
+        (d2 / "x.txt").write_text("x")
+        (root / "runs" / "r9_dead").mkdir()
+        (root / "runs" / "r9_dead" / "base").mkdir()
+        (root / "runs" / "r9_dead" / "base" / "a").write_text("a")
+        nb.compact_runs(root, mode="prune-only", keep_latest=0)
+        check("R21 prune-only writes its record",
+              log.is_file() and not d2.exists()
+              and "r9_dead_try1_failed" in log.read_text())
 
 
 class _Ctx:
@@ -336,6 +347,37 @@ def test_record_invariants():
           any("sha256" in p for p in nb.manifest_record_problems(badm)))
 
 
+def test_regressions_round():
+    print("\n== review fixes: verdict label, legacy kind, oversized table, zip count ==")
+    check("a provisional WITH a blocker is BLOCKED, not PROVISIONAL",
+          nb.decision_label({"provisional": True, "blockers": ["x"]}) == "BLOCKED",
+          nb.decision_label({"provisional": True, "blockers": ["x"]}))
+    check("a clean provisional stays PROVISIONAL",
+          nb.decision_label({"provisional": True, "blockers": []}) == "PROVISIONAL")
+    state = {"runs": {"r1_a2_audit": {"kind": "revision_audit"},
+                      "r1_a2_revise": {"kind": "revise",
+                                       "revision_audit": {"status": "done"}}}}
+    nb.migrate_legacy_revision_records(state)
+    check("the legacy kind is normalised on load",
+          state["runs"]["r1_a2_audit"]["kind"] == "revision_review")
+    check("the legacy sub-record key is moved",
+          state["runs"]["r1_a2_revise"].get("revision_review") == {"status": "done"}
+          and "revision_audit" not in state["runs"]["r1_a2_revise"])
+    with tempfile.TemporaryDirectory() as td:
+        sb = Path(td)
+        art = sb / "guided_review" / "artifacts"
+        art.mkdir(parents=True)
+        big = art / "HUGE.md"
+        big.write_text("| id | verification | disposition |\n|---|---|---|\n"
+                       "| SRA1 | not checked | OK |\n" + ("x" * (3 * 1024 * 1024)))
+        check("an oversized artifact does not crash the closure scan",
+              isinstance(nb.unprobed_closure_problems(sb), list))
+        zpath = Path(td) / "submission.zip"
+        rep = nb.write_submission_zip(sb, zpath, ["submit-missing.docx"])
+        check("a submission archive with no readable entry is not reported ok",
+              rep.get("ok") is False and not zpath.exists(), rep)
+
+
 def main() -> int:
     test_labels()
     test_length_band()
@@ -348,6 +390,7 @@ def main() -> int:
     test_blind_text()
     test_unprobed_closure()
     test_record_invariants()
+    test_regressions_round()
     print(f"\n{len(FAILS)} failure(s)" + (": " + ", ".join(FAILS) if FAILS else ""))
     return 1 if FAILS else 0
 

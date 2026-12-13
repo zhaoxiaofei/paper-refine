@@ -190,7 +190,28 @@ def main() -> int:
               'README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md["journal"] = '
               "'From Guideline' -> using it" in out, out[-700:])
 
-        # 8. --strict-venue refuses instead of falling back
+        # 8. --venue-profile alone decides: no inference, no generic fallback
+        src = _source(td / "i")
+        proc, cfg, out = run_case(
+            "profile", src, _env(),
+            extra=("--venue-profile", str(WS / "venue_profiles" / "generic.json")))
+        check("profile file: setup succeeds", proc.returncode == 0, out[-300:])
+        check("profile file: the venue is the file's",
+              cfg.get("venue") == "generic", cfg.get("venue"))
+        check("profile file: the trace names it",
+              "--venue-profile = 'generic' -> using it" in out, out[-500:])
+
+        # 9. an explicit --venue that disagrees with --venue-profile is refused
+        src = _source(td / "j")
+        proc, cfg, out = run_case(
+            "mismatch", src, _env(),
+            extra=("--venue", "nature-biotechnology",
+                   "--venue-profile", str(WS / "venue_profiles" / "generic.json")))
+        check("flag/file mismatch: setup refuses", proc.returncode != 0, proc.returncode)
+        check("flag/file mismatch: the reason names both",
+              "does not match" in out, out[-400:])
+
+        # 10. --strict-venue refuses instead of falling back
         src = _source(td / "g")
         proc, cfg, out = run_case("strict", src, _env(), extra=("--strict-venue",))
         check("strict: setup refuses", proc.returncode != 0, proc.returncode)

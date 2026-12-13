@@ -5006,7 +5006,7 @@ an orchestrated manuscript-revision pipeline. Your sandbox is:
 Write inside this sandbox: `revised/` and your own `revised/REPAIR_LEDGER.*`; never touch `base/`,
 `guided_review/`, `audit/`, `revision_review/`, `raw-data/` or `code/`.
 
-WHAT THIS STAGE IS. The revision reviewor wrote `revision_review/REPAIR_PLAN.json` with @@ROWS@@
+WHAT THIS STAGE IS. The revision reviewer wrote `revision_review/REPAIR_PLAN.json` with @@ROWS@@
 confirmed row(s). You apply that plan to `revised/` and produce the arm's revised version, final
 for the arm before integration. You do not re-review the submission, do not run a discovery hunt,
 and do not re-audit.

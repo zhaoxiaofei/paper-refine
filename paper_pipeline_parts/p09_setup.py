@@ -929,8 +929,8 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
             "# Target venue selection\n\n"
             "Read the manuscript excerpt and choose the single best venue profile for\n"
             "submission. Prefer the journal the manuscript itself targets or names. Use\n"
-            "the `generic` profile ONLY when no journal can be discerned. Do not guess\n"
-            "Nature Biotechnology: it is one profile among many.\n\n"
+            "the `generic` profile ONLY when no journal can be discerned. Choose on the\n"
+            "manuscript's evidence alone; do not favour any one installed profile.\n\n"
             "## Installed profiles\n\n" + _venue_catalogue() + "\n\n")
     prompt = (
         head
@@ -966,12 +966,16 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
         at = str(data.get("article_type") or "").strip().lower()
         if at and at not in prof.article_type_ids():
             at = ""
-        return {"venue": prof.id,
-                "journal": str(data.get("journal") or "").strip() or prof.default_journal,
-                "article_type": at,
-                "confidence": str(data.get("confidence") or "").strip(),
-                "reason": str(data.get("reason") or "").strip(),
-                "ok": True}
+        result = {"venue": prof.id,
+                  "journal": str(data.get("journal") or "").strip() or prof.default_journal,
+                  "article_type": at,
+                  "confidence": str(data.get("confidence") or "").strip(),
+                  "reason": str(data.get("reason") or "").strip(),
+                  "ok": True}
+        # A successful inference leaves no sandbox behind; a FAILED one keeps
+        # its transcript and reports the path for the operator.
+        shutil.rmtree(sb, ignore_errors=True)
+        return result
     finally:
         pass
 
@@ -1046,9 +1050,26 @@ def cmd_setup(args) -> None:
     # only a CLI flag, the environment or the carried config can precede them.
     _guide = read_guideline_settings_from_source(getattr(args, "source", None))
     _guide_label = README_REVISION_GUIDELINE_NAME
+    # `--venue-profile FILE` IS a command-line decision: read its id before the
+    # chain so the run neither invokes the inference agent nor refuses under
+    # --strict-venue while the operator supplied the profile (the full
+    # validation below still runs, and a broken file still dies).
+    _file_venue_id = ""
+    if venue_profile_file:
+        try:
+            _pf_probe = Path(venue_profile_file).expanduser()
+            _pf_data = read_json(_pf_probe, revive=False)
+            if isinstance(_pf_data, (dict, list)):
+                _file_venue_id = VenueProfile(_pf_data, origin="profile file",
+                                              path=_pf_probe).id
+        except (VenueProfileError, OSError):
+            _file_venue_id = ""
     venue_arg, _venue_source = _decide(
         "venue",
+        # An explicit `--venue` outranks the file: if the two disagree, the
+        # later validation dies instead of silently ignoring the flag.
         ("operator", "--venue", venue_arg),
+        ("operator", "--venue-profile", _file_venue_id),
         ("env", "PAPER_VENUE/PAPER_DEFAULT_VENUE",
          os.environ.get("PAPER_VENUE") or os.environ.get("PAPER_DEFAULT_VENUE")),
         ("corpus-config", f'{_cfg_name}["venue"]', _embedded.get("venue")),
@@ -2734,8 +2755,14 @@ def cmd_setup(args) -> None:
         # one log carries the whole invocation.
         for _log in sorted(_rep.glob("setup-*.log"))[-1:]:
             try:
-                with open(_log, "a", encoding="utf-8") as _fh:
-                    _fh.write("\n".join(_trace) + "\n")
+                _existing = _log.read_text(encoding="utf-8", errors="replace")
+                # The console mirror usually opens AFTER this point, so the
+                # resolve lines are missing from it. If a future ordering opens
+                # it earlier they are already there -- never write them twice.
+                _missing = [ln for ln in _trace if ln not in _existing]
+                if _missing:
+                    with open(_log, "a", encoding="utf-8") as _fh:
+                        _fh.write("\n".join(_missing) + "\n")
             except OSError:
                 pass
         print(f"[setup] resolution trace:        {_trace_path}")
@@ -6817,6 +6844,18 @@ def _compact_tree_digest(dirp: Path) -> str:
     return manifest_digest({"files": files, "count": len(files)})
 
 
+def _write_compaction_record(root: Path, result: dict) -> None:
+    reports = Path(root) / "reports"
+    try:
+        reports.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(reports / "compaction.json", result)
+        write_text_atomic(reports / "compaction.log",
+                          "\n".join(c["command"] for c in result.get("commands") or [])
+                          + "\n")
+    except OSError as exc:
+        result.setdefault("errors", []).append(f"could not write the compaction record: {exc}")
+
+
 def compact_runs(root: Path, mode: str = "auto", keep_latest: int = 0) -> dict:
     """Reclaim `runs/` space AFTER a successful run-decide (2026-12-13).
 
@@ -6868,6 +6907,9 @@ def compact_runs(root: Path, mode: str = "auto", keep_latest: int = 0) -> dict:
             result["pruned"].append(p.name)
             print(f"[compact] pruned {p.relative_to(root)}")
     if mode == "prune-only":
+        # The record is the audit trail of WHAT was pruned: write it even when
+        # no tree was relinked, or the operator has no evidence of the deletion.
+        _write_compaction_record(root, result)
         return result
     # 2. group the identical subtrees by their content digest
     groups = {}
@@ -6918,14 +6960,7 @@ def compact_runs(root: Path, mode: str = "auto", keep_latest: int = 0) -> dict:
             except OSError as exc:
                 result["errors"].append(f"{dst}: {exc}")
                 rmtree_force(tmp, ignore_errors=True)
-    reports = root / "reports"
-    try:
-        reports.mkdir(parents=True, exist_ok=True)
-        write_json_atomic(reports / "compaction.json", result)
-        write_text_atomic(reports / "compaction.log",
-                          "\n".join(c["command"] for c in result["commands"]) + "\n")
-    except OSError as exc:
-        result["errors"].append(f"could not write the compaction record: {exc}")
+    _write_compaction_record(root, result)
     return result
 
 

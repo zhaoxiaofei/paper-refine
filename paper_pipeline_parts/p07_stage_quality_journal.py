@@ -5956,7 +5956,7 @@ def _deletion_audit_ref(index: int, row) -> str:
 
 
 def deletion_audit_markdown(rows: list) -> str:
-    """The seeded table the revision reviewor must dispose."""
+    """The seeded table the revision reviewer must dispose."""
     lines = [
         "# DELETED PARAGRAPHS — revision review (base -> revised)",
         "",

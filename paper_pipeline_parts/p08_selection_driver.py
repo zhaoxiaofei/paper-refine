@@ -1320,7 +1320,8 @@ def invalidate_from_round(ctx: Ctx, r: int, reason: str) -> list:
                 # The accepted package may be rebuilt; its post-revise chain
                 # record describes the old bytes and must not suppress the
                 # chain on the next acceptance.
-                run_rec.pop("revision_review", None); rec.pop("revision_audit", None)
+                run_rec.pop("revision_review", None)
+                run_rec.pop("revision_audit", None)
                 run_rec.pop("revision_repair", None)
                 run_rec.pop("revision_chain", None)
     # A stop record describes the OLD chain: after this round is re-run with a
@@ -3417,7 +3418,7 @@ def _retarget_repair_plan(sb: Path, token: str) -> str:
     repoints every row's `file` after the token has been applied. A row whose
     document was not renamed keeps its name. Returns an error string or "".
     """
-    path = Path(sb) / "revision_review" / "REPAIR_PLAN.json"
+    path = revision_review_dir(sb) / "REPAIR_PLAN.json"
     text = read_text_bounded(path)
     if text is None:
         return "the repair plan is missing or unreadable"

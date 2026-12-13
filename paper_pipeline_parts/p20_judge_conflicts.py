@@ -2109,9 +2109,15 @@ def decision_label(certification) -> str:
     cert = certification or {}
     if cert.get("auto_promoted"):
         return "AUTO-PROMOTED — PROVISIONAL (NOT JUDGED)"
+    _blockers = cert.get("blockers")
+    _has_blockers = (bool(_blockers.strip()) if isinstance(_blockers, str)
+                     else bool(_blockers))
     if cert.get("certified"):
         label = "VERIFIED"
-    elif cert.get("provisional"):
+    elif cert.get("provisional") and not _has_blockers:
+        # A provisional answer WITH a blocker is blocked: `decide_certification`
+        # records integrity "blocked" for exactly that state, so the label must
+        # agree with it (a report must not say PROVISIONAL and BLOCKED at once).
         label = "PROVISIONAL"
     else:
         label = "BLOCKED"

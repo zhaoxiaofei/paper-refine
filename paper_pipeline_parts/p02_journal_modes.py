@@ -1022,17 +1022,20 @@ def final_clean_dirname(root: Path, token: str = "") -> str:
     # A root decided before the 2026-12-13 rename still holds
     # `final-clean-version_<root>`; it must stay resolvable.
     legacy = f"final-clean-version_{Path(root).resolve().name}"
-    hits = []
+    # Prefer the CURRENT spelling: a root can carry a legacy directory from
+    # before the rename beside the new one, and the tokenized copy is always
+    # the one this decision published.
     for stem in (base, legacy):
         try:
-            hits += sorted(p.name for p in Path(root).glob(stem + "-0x[0-9a-f]*")
-                           if p.is_dir())
+            hits = sorted(p.name for p in Path(root).glob(stem + "-0x[0-9a-f]*")
+                          if p.is_dir())
         except OSError:
-            continue
-    for stem in (base, legacy):
+            hits = []
+        if hits:
+            return hits[-1]
         if (Path(root) / stem).is_dir():
-            hits.append(stem)
-    return hits[-1] if hits else base
+            return stem
+    return base
 
 
 # Companion module for the code-side OOXML style/formatting scan (see
@@ -5289,10 +5292,13 @@ def _merge_manual_todo_rows(text: str, rows: list) -> str:
     # T-017 and T-033). The rule the manual list states is one row per item,
     # de-duplicated by finding id, so a row whose ids are all covered is
     # dropped rather than re-appended.
+    _idx = _manual_header_columns(_manual_md_cells(lines[header_at]))
+    _desc_i = _idx.get("description")
     covered = set()
     for line in lines[header_at + 2:j]:
         cells = _manual_md_cells(line)
-        covered.update(row_finding_ids(cells[3] if len(cells) > 3 else line))
+        covered.update(row_finding_ids(
+            cells[_desc_i] if _desc_i is not None and len(cells) > _desc_i else line))
     kept = []
     for r in rows:
         ids = row_finding_ids(str(r.get("description") or r.get(MANUAL_TODO_COLUMNS[3]) or ""))

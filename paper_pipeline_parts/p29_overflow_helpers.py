@@ -749,7 +749,8 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         L.append(f"- `{_pub}/`: {fc.get('action', 'published')}; "
                  f"{fc.get('files', '?')} file(s), digest `{str(fc.get('digest'))[:12]}`"
                  + f", {fc.get('raw_data_untouched', 0)} raw-data file(s) untouched")
-        _zip = fc.get("zip") or {}
+        _zip = fc.get("zip")
+        _zip = _zip if isinstance(_zip, dict) else {}
         if _zip.get("ok") and _zip.get("path"):
             L.append(f"- the same package is compressed at `{_zip['path']}` "
                      f"({_zip.get('files', '?')} file(s), {_zip.get('bytes', '?')} bytes); "
@@ -760,7 +761,8 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         # The JOURNAL-FACING archive: only the `submi*` files, at the archive
         # root. The corpus archive exists for handing the whole judged tree over
         # and must never be what a portal upload points at (2026-12-13).
-        _sz = fc.get("submission_zip") or {}
+        _sz = fc.get("submission_zip")
+        _sz = _sz if isinstance(_sz, dict) else {}
         if _sz.get("ok") and _sz.get("path"):
             L.append(f"- the uploadable submission is `{_sz['path']}` "
                      f"({_sz.get('files', '?')} `submi*` file(s), {_sz.get('bytes', '?')} bytes); "
