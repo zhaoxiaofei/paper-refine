@@ -99,5 +99,19 @@ class SharedSuiteWiringTests(unittest.TestCase):
         sentinel.assert_not_called()
 
 
+    def test_a_red_shared_suite_stops_the_gate_before_dispatch(self):
+        argv = sys.argv
+        sys.argv = ["run_all.py"]
+        try:
+            with mock.patch.object(self.runner, "suites", return_value=["a.py"]):
+                with mock.patch.object(
+                    self.runner, "run_shared_suite", return_value=False
+                ):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        code = self.runner.main()
+        finally:
+            sys.argv = argv
+        self.assertEqual(code, 1)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
