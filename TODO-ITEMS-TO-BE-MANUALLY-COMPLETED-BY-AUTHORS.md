@@ -17,11 +17,12 @@ author-owned fact, or a deliberate policy decision left to the operator.
   unchanged.
 - The delivered `final-clean-version.manual_todo.csv` is five columns in **every**
   `author_to_complete` mode, not only `readme`.
-- **Submission is now the `submit*` filename prefix (compatibility-breaking).** In
-  the `--source` package only files whose NAME starts with `submit` are
-  submitted; every other carried file is not. The old README glob declaration
+- **Submission is now the `submi*` filename prefix (compatibility-breaking).** In
+  the `--source` package only files whose NAME starts with `submi` are
+  submitted (case-insensitively: `submit*`, `SUBMIT*` and `submission*` all
+  qualify); every other carried file is not. The old README glob declaration
   is ignored, and the assembly refuses an empty submission. A pre-migration
-  package with no `submit*` file keeps the internal scan fallback, but nothing
+  package with no `submi*` file keeps the internal scan fallback, but nothing
   ships until the intended files are renamed (the pipeline never renames a
   source file).
 - The non-linear (`nested`) revision chain was removed; `revision_chain` accepts only
@@ -32,7 +33,7 @@ author-owned fact, or a deliberate policy decision left to the operator.
 - The round-2+ redline path for a repaired candidate is now covered end to end
   (`from-prerepair` + `from-base` + `from-original`); the descriptive baseline text had
   been landing in the failure-note slot and silently skipped `from-prerepair`.
-- `PAPER-REFINE-GUIDELINE.md` (top level of the source package, beside `raw_data/`; setup creates a commented template in `non-revised/` when absent) is parsed at setup/decide. `ignore:`/`tolerate:`
+- `README-REVISION-GUIDELINE.md` (top level of the source package, beside `raw_data/`; setup creates the default template in `non-revised/` only when no guideline exists, and the file is READ-ONLY afterwards; the old `PAPER-REFINE-GUIDELINE.md` spelling is accepted as a read-only legacy alias) is parsed at setup/decide. `ignore:`/`tolerate:`
   directives suppress or downgrade gated findings; malformed lines are recorded, never
   silently dropped.
 
@@ -74,7 +75,7 @@ as printed (0.027)** and need no author action:
 | T-016 | major | author-confirmation | MANUALLY DO/DO_NOT correct without any LLMs-recommended corrections | Existing nested-chain roots cannot be resumed: the nested mode was removed and a config recording it is refused. Re-create those roots with setup (linear chain) or migrate the config explicitly; no in-place nested execution remains. |
 | T-017 | major | author-confirmation | MANUALLY DO/DO_NOT correct without any LLMs-recommended corrections | Verification: the eval harness (paper-refine-eval) still resolves its own checkout/release tag (observed 3.11.7 / 4dbbbb2) and was not run here. Refresh it to this fixed tree and re-measure; its unit source-resolution tests pass against this checkout, and it carries no FMT-ST1/PKG-18 arithmetic to change. |
 | T-018 | minor | author-confirmation | MANUALLY DO/DO_NOT correct without any LLMs-recommended corrections | External checkers that encode the OLD FMT-ST1 (family x 2/2^n floor) or the old PKG-18 dataset-grid arithmetic must be updated to the per-row floor and unit-level producer rules; the pipeline intentionally contradicts the old expectations. |
-| T-019 | critical | author-confirmation | MANUALLY DO/DO_NOT correct without any LLMs-recommended corrections | Rename the intended submission files in the `--source` package so their names start with `submit` (e.g. `submit-main.docx`, `submit-supp.pdf`). Under the new filename-prefix policy only `submit*` files are submitted; every other file is carried but not submitted, and `journal_submission/` refuses an empty set. The pipeline never renames a source file. |
+| T-019 | critical | author-confirmation | MANUALLY DO/DO_NOT correct without any LLMs-recommended corrections | Rename the intended submission files in the `--source` package so their names start with `submi` (e.g. `submit-main.docx`, `submit-supp.pdf`). Under the new filename-prefix policy only `submi*` files are submitted; every other file is carried but not submitted, and `journal_submission/` refuses an empty set. The pipeline never renames a source file. |
 
 ## Stale run root status (reported, not modified)
 

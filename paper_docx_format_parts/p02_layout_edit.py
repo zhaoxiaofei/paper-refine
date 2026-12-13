@@ -395,17 +395,6 @@ def sentence_windows(text: str, spans: list, eat_whitespace: bool = True) -> lis
     return clamped
 
 
-def _wt_fragments(frag: str) -> list:
-    """[(xml_start, xml_end, unescaped_text)] for every `<w:t>` in a paragraph.
-
-    The same enumeration `rewrite_text_spans` works on (`_text_fragments`), kept
-    local so the caller's text offsets and the XML offsets a field lookup needs
-    can never drift apart.
-    """
-    return [(m.start(), m.end(), unesc(m.group(1)))
-            for m in re.finditer(r"<w:t(?:\s[^>]*)?(?<!/)>(.*?)</w:t>", frag, re.S)]
-
-
 def _xml_span_for_text_range(frag: str, a: int, b: int):
     """The XML range of a paragraph whose TEXT range [a, b) lives, or None.
 
@@ -1516,16 +1505,6 @@ def _effective_run_flag(styles: dict, para_style: str, run: str, key: str):
         if val is not None:
             return bool(val)
     return _style_flag(styles, para_style, key)
-
-
-def _find_elem(frag: str | None, tag: str):
-    """The `<w:tag>` ELEMENT of `frag` (ElementTree view), or None."""
-    if not frag:
-        return None
-    try:
-        return ET.fromstring(f'<r xmlns:w="{W[1:-1]}">{frag}</r>').find(W + tag)
-    except ET.ParseError:
-        return None
 
 
 def _rpr_splice(rpr: str, element: str, tag: str) -> str:
@@ -4207,7 +4186,10 @@ def _display_item_key(kind: str, token: str):
     supp = bool(SUPPLEMENTARY_ITEM_RE.match(token))
     digits = re.match(r"^S?(\d+)", token, re.I)
     if digits:
-        return (kind, "supp" if supp else "main", int(digits.group(1)), token.upper())
+        number = _bounded_int(digits.group(1))
+        if number is None:
+            return None
+        return (kind, "supp" if supp else "main", number, token.upper())
     if ROMAN_NUMERAL_RE.match(token):
         return (kind, "supp" if supp else "main", _roman_value(token), token.upper())
     return None
@@ -4773,7 +4755,9 @@ def _marker_numbers(marker: str, text: str = None) -> list:
                 continue
             m = re.fullmatch(r"(\d+)\s*[\u2013\u2014-]\s*(\d+)", part)
             if m:
-                out.extend(_marker_range_numbers(int(m.group(1)), int(m.group(2))))
+                _a, _b = _bounded_int(m.group(1)), _bounded_int(m.group(2))
+                if _a is not None and _b is not None:
+                    out.extend(_marker_range_numbers(_a, _b))
                 continue
             # "12-14p.5" -- `_zotero_marker_text` deletes every space, so the
             # page locator of a range written "12-14 p. 5" arrives GLUED to the
@@ -4785,7 +4769,9 @@ def _marker_numbers(marker: str, text: str = None) -> list:
             m = re.fullmatch(r"(\d+)\s*[\u2013\u2014-]\s*(\d+)([A-Za-z][A-Za-z.\s]*?)"
                              r"(\d{1,4})", part)
             if m and m.group(3).strip().rstrip(".").lower() in MARKER_LOCATOR_WORDS:
-                out.extend(_marker_range_numbers(int(m.group(1)), int(m.group(2))))
+                _a, _b = _bounded_int(m.group(1)), _bounded_int(m.group(2))
+                if _a is not None and _b is not None:
+                    out.extend(_marker_range_numbers(_a, _b))
                 continue
             m = re.fullmatch(r"\d+", part)
             if m:
@@ -4794,8 +4780,9 @@ def _marker_numbers(marker: str, text: str = None) -> list:
                 # suppress-author "2019") used to cross the numeric threshold
                 # and report "item shows 2019 (its rank is 2)" for a healthy
                 # manuscript. No real bibliography ranks an item 2019.
-                if not _is_pub_year(int(part)):
-                    out.append(int(part))
+                _n = _bounded_int(part)
+                if _n is not None and not _is_pub_year(_n):
+                    out.append(_n)
                 continue
             # A citing field may carry PREFIX text inside its own marker
             # ("(hg19)37" -- the residue the 2026-10-09 Zotero forensics
@@ -4811,8 +4798,9 @@ def _marker_numbers(marker: str, text: str = None) -> list:
             # part, so a 3-number cluster read as 2 and fired a false FMT-Z3).
             m = re.match(r"(\d+)(?!\d)", part)
             if m:
-                if not _is_pub_year(int(m.group(1))):
-                    out.append(int(m.group(1)))
+                _n = _bounded_int(m.group(1))
+                if _n is not None and not _is_pub_year(_n):
+                    out.append(_n)
                 continue
             # "see 39" -- a CSL prefix word in front of the number. A locator
             # word ("p. 5", "fig. 3") names a place, not a reference, and the
@@ -4824,8 +4812,8 @@ def _marker_numbers(marker: str, text: str = None) -> list:
             if m:
                 words = m.group(1).strip().split()
                 if words and words[-1].rstrip(".").lower() not in MARKER_LOCATOR_WORDS:
-                    n = int(m.group(2))
-                    if not _is_pub_year(n):
+                    n = _bounded_int(m.group(2))
+                    if n is not None and not _is_pub_year(n):
                         out.append(n)
                 continue
     return out
@@ -5463,7 +5451,10 @@ def _zotero_entry_span_of_run(content: str):
         nm = re.match(r"\s*(\d+)\s*[\.\)](?=\s|$)", text) or \
             re.match(r"\s*(\d+)\s+(?=\S)", text)
         if nm:
-            return start, end, int(nm.group(1))
+            number = _bounded_int(nm.group(1))
+            if number is None:
+                return None
+            return start, end, number
         # A digits-only prefix is the WHOLE number only when the next run does
         # not begin with another digit (otherwise it is "1" + "0. ...").
         nm = re.fullmatch(r"\s*(\d+)\s*", text)
@@ -5471,7 +5462,8 @@ def _zotero_entry_span_of_run(content: str):
         gap = len(rest) - len(rest.lstrip())
         nxt = RUN_RE.match(content, end + gap) if end + gap < len(content) else None
         if nm and (nxt is None or not re.match(r"\s*\d", text_of(nxt.group(0)))):
-            return start, end, int(nm.group(1))
+            number = _bounded_int(nm.group(1))
+            return None if number is None else (start, end, number)
         if nxt is None:
             return None
         pos = end + gap

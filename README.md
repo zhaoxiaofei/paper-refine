@@ -315,18 +315,19 @@ five columns total. A prose-only manual item is not classified.
 
 **What the submission actually carries is the filename prefix (2026-12-01,
 compatibility-breaking).** A file is submitted only when its NAME starts with
-`submit` (`submit-main.docx`, `submit-supp.pdf`, …). Every other carried file —
+`submi` case-insensitively (`submit-main.docx`, `SUBMIT-supp.pdf`,
+`submission-notes.md`, …). Every other carried file —
 a `.tex`/`.bib` source, a `supplementary_source_files/…` asset, a plain
 `main.docx`, a README — is NOT submitted, and `journal_submission/` copies only
-the `submit*` set. The old README glob declaration is IGNORED: it can neither
-widen nor narrow the set. A package with no `submit*` file has an EMPTY
+the `submi*` set. The old README glob declaration is IGNORED: it can neither
+widen nor narrow the set. A package with no `submi*` file has an EMPTY
 submission, and the assembly refuses with a message naming the rename the
 operator must do; the pipeline never renames a source file. Setup records the
-policy (`submission_policy: filename-prefix`, `submission_prefix: submit`) and
-warns when the source carries no `submit*` file. For a pre-migration package
+policy (`submission_policy: filename-prefix`, `submission_prefix: submi`) and
+warns when the source carries no `submi*` file. For a pre-migration package
 that carries none, the internal scans keep the legacy README-declaration
 fallback (and, when no README declares a set, every carried file), so a legacy
-root stays readable; but the ASSEMBLY never falls back: only `submit*` bytes
+root stays readable; but the ASSEMBLY never falls back: only `submi*` bytes
 can ship.
 
 ## Everyday commands
@@ -648,7 +649,7 @@ How each mode runs:
   REPAIR` applies only confirmed defects to `response/` (never to the
   manuscript) before `journal_submission/` is assembled.
 * **The four journal modes** finish by assembling `<root>/journal_submission/`:
-  the carried files whose NAME starts with `submit` (the filename-prefix policy),
+  the carried files whose NAME starts with `submi` (the filename-prefix policy),
   minus `raw-data/` and the analysis-code area (`code/`; the legacy
   `--submit-code on`/`set-submit-code on` value is recorded but the
   filename-prefix policy still strips it), minus
@@ -1619,23 +1620,25 @@ python paper_refine_pipeline.py run --root ./paper_rounds --no-tolerate-fail
 A submission directory may carry **read-only evidence areas** beside its
 manuscript files:
 
-* **`PAPER-REFINE-GUIDELINE.md`** — an optional manual-override file at the
-  TOP LEVEL of the source package (the parent of `raw-data/`, which `setup`
-  materializes as `non-revised/`). It holds one directive per line:
+* **`README-REVISION-GUIDELINE.md`** — an optional, READ-ONLY manual-override
+  file at the TOP LEVEL of the source package (the parent of `raw-data/`, which
+  `setup` materializes as `non-revised/`). It is free-form Markdown:
   `ignore: <target>` removes a target from the gated findings and
   `tolerate: <target>` keeps it reported but advisory, where a target is a
   finding id (`F-002`), a check/rule code (`FMT-ST1`, `PKG-18`, `M32`) or a
   class (`conflict-of-interest`, `anonymity`, `word-count`, `formatting`,
-  `statistics`). When the source carries none, `setup` creates a commented
-  template in `non-revised/` (the pipeline never renames or edits a source
-  file). Setup records the file's digest, directives and any refused line in
-  `pipeline_config.json`; `decide` applies them to residuals/readiness/gate
-  blockers and records every applied override in `decision.json` and the
-  decision report. It is DATA: it never changes the ranking key, a pin, a digest
-  or a read-only input, and an unknown directive is a recorded problem rather
-  than a silent no-op. Editing it between invocations is therefore normal: it is
-  excluded from `pristine_integrity` (an edit is not corrupt manuscript), and
-  `run`/`decide`/`retry` refresh its recorded digest and print the change.
+  `statistics`). Headings and prose are documentation; examples in a fenced
+  code block or an HTML comment are ignored. When NO guideline exists, `setup`
+  creates the default template in `non-revised/` and sets it 0444; no command
+  ever rewrites or adopts an edited copy. Setup records its digest, directives
+  and any refused line in `pipeline_config.json`; `decide` applies them to
+  residuals/readiness/gate blockers and records every applied override in
+  `decision.json` and the decision report. It is READ-ONLY evidence: a changed,
+  added or deleted copy is refused and fails `pristine_integrity`, and it never
+  changes the ranking key, a pin, a digest or a read-only input. The old
+  spelling `PAPER-REFINE-GUIDELINE.md` (package root or `raw-data/`) is accepted
+  as a read-only legacy alias. `README-DIRECTORY-STRUCURE.md` in the published
+  package documents this file and states when it is absent.
 * **`raw-data/`** — factual evidence (measurements, tables, figures' source
   data, protocols, notes). The stages READ it to check facts; it is never
   treated as the manuscript, a cover letter or supplementary information. It is
@@ -1891,7 +1894,7 @@ because they need a judgment the code cannot make.
   stage's postcheck; an old seven-character hex ending is ordinary filename
   text, not a token. At publication the author checklist is rebuilt from current open
   items in a marked block, so resolved rows cannot linger; markers outside the
-  `submit*` submission set do not become author work.
+  `submi*` submission set do not become author work.
 
 A published package over the venue's relaxed M19 cap (or the configured
 cover-letter total cap) is also a blocking readiness finding (`FMT-M19`) even
@@ -2586,7 +2589,7 @@ runs for that round. A specific run ID selects just that session.
 * it is given the corpus and NOTHING else — no `guided_review/`, no finding list, no sweeps; its sandbox
   carries only `base/`, `non-revised/` and three seeded CANDIDATE inventories
   (`cold_start_review/CLAIM_SURFACES.md`, `cold_start_review/PRODUCERS.md` and — since 2026-10-16 —
-  `cold_start_review/OBLIGATIONS.md`, what THIS submission promises: the `submit*` filename
+  `cold_start_review/OBLIGATIONS.md`, what THIS submission promises: the `submi*` filename
   submission set, the display items the documents cite, the file names they write, and where each one
   resolves), which it is told are starting points, not a scope;
 * it surveys the submission documents, the evidence areas (`raw-data/`, `code/`), the relations
@@ -2613,7 +2616,7 @@ runs for that round. A specific run ID selects just that session.
 * its report carries a `checked` inventory (every area examined, with candidate/finding counts)
   and `cold_start_review/coverage.md`, so a zero-finding pass is an examined corpus and not an unrun
   one. **The completeness direction is mandatory and its rows must be disposed** (2026-10-16):
-  the `submit*` submitted set against what the documents depend on, the venue's recorded structure
+  the `submi*` submitted set against what the documents depend on, the venue's recorded structure
   against the sections the manuscript carries, and the submission's own promises (sections it
   announces, denominators its statistics name, hashes and dates its front matter pins). A short
   report has to be JUSTIFIED with positive evidence, area by area — "the surfaces look
@@ -3693,8 +3696,11 @@ remains readable and says that the kept sandbox is gone.
 
 **Retries and auxiliary sessions are counted separately.** `[attempt N/M]` on the
 console is the retry-budget ordinal of the CURRENT invocation (a fresh `run`
-re-grants the budget, so a resumed run starts at attempt 1 again), so it can
-never exceed `--retries`+1; a scoped repair, a continuation or a re-verify that
+re-grants the budget, so a resumed run starts at attempt 1 again), so it never
+exceeds the budget of the failure kind it is spending: `--retries`+1 for a
+content failure, or the harness budget+1 (six retries = seven attempts by
+default) for a harness/LLM-transport failure; a scoped repair, a continuation
+or a re-verify that
 ran in the same sandbox is named after the semicolon (`[attempt 3/3; 2
 re-verifications]`), and the end-of-invocation FAILED line reads
 `2 of 3 attempt(s) spent; …`. A failed scoped repair or continuation spends the
@@ -4055,7 +4061,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 361 suites (a few
+any failure. They are independent, so run them in parallel — 362 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

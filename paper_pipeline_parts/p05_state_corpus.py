@@ -1584,19 +1584,10 @@ def pristine_integrity(ctx: Ctx) -> tuple:
     # An unreadable pristine file is a changed/corrupt pristine, not a
     # PermissionError traceback out of status/run/decide.
     cur = hash_manifest(ctx.pristine, on_error="<unreadable>")
-    # `PAPER-REFINE-GUIDELINE.md` is operator DATA: editing it between
-    # invocations is its documented purpose, so it must never read as a changed
-    # pristine (which made `run` refuse with "start a fresh pipeline root" and
-    # `status` report CHANGED). Its digest is still recorded at setup and
-    # refreshed by the run/decide backfill, and every applied directive is named
-    # in decision.json, so the edit stays auditable.
-    cur["files"] = {k: v for k, v in (cur.get("files") or {}).items()
-                    if k != PAPER_REFINE_GUIDELINE_NAME}
-    cur["count"] = len(cur["files"])
-    if isinstance(stored.get("files"), dict):
-        stored = dict(stored)
-        stored["files"] = {k: v for k, v in stored["files"].items()
-                           if k != PAPER_REFINE_GUIDELINE_NAME}
+    # The revision guideline is READ-ONLY evidence. It is recorded in the
+    # setup-time manifest like every other pristine file, so a changed/deleted/
+    # added copy fails this integrity check (F02: the old code excluded it and
+    # silently adopted an edit; that let any writer suppress gated findings).
     if manifests_equal(cur, stored):
         return True, f"{cur['count']} file(s) match the setup-time manifest"
     a, b = cur.get("files", {}), stored.get("files", {})
@@ -2898,18 +2889,6 @@ def judge_view_digest(judge_view: Path) -> list:
     return sorted(out)
 
 
-def _view_digest(ctx: Ctx, r: int, vid: str) -> list:
-    """The RAW source-content multiset of `vid` (no anonymization applied).
-
-    Kept for diagnostics/tests; the identity of a materialized VIEW is
-    expected_view_digest(), because a view rewrites references and sanitizes
-    metadata and therefore is not byte-identical to its source corpus.
-    """
-    if vid == ORIGINAL_ID:
-        return content_multiset([working_original_dir(ctx)])
-    return sorted(sha256_files([p for _rel, p in corpus_files_for_view(ctx, r, vid)]))
-
-
 # ---- judge views: anonymous names, REWRITTEN references, SANITIZED metadata --
 #
 # Two things the raw rename pass got wrong, both fixed here:
@@ -2939,7 +2918,10 @@ VIEW_TEXT_EXTS = (".tex", ".ltx", ".bib", ".md", ".txt", ".rst", ".sh", ".py",
                   # derived build text: they reference the same filenames, and a
                   # stale .bcf/.aux would break the next LaTeX build
                   ".aux", ".bcf", ".blg", ".out", ".log", ".bbl", ".toc",
-                  ".lof", ".lot", ".nav", ".snm", ".vrb", ".xml")
+                  ".lof", ".lot", ".nav", ".snm", ".vrb", ".xml",
+                  # Plain-text evidence the neohet run lost from every judge
+                  # view (F11): HTML reports and captured stdout/stderr.
+                  ".html", ".htm", ".stdout", ".stderr", ".text")
 VIEW_TEXT_NAMES = ("makefile", "gnumakefile", "cmakelists.txt", "latexmkrc")
 VIEW_OOXML_EXTS = (".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm")
 VIEW_PDF_EXTS = (".pdf",)
@@ -5086,11 +5068,32 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
         # copied as-is and the gap is named (F164).
         return None, ["EPS vector metadata (creator/date/document data) is not "
                       "sanitized; metadata left as is in the judge view"]
+    if ext == ".gz":
+        raw, _bad = _read()
+        if raw is None:
+            return None, _bad
+        inner_rel = str(old_rel)[:-3]
+        if not _view_is_text(inner_rel):
+            return None, [f".gz payload wraps a non-text member "
+                          f"({Path(inner_rel).suffix or 'no extension'}); it has no "
+                          f"anonymizing transform and is omitted from the judge view"]
+        data, note = _gunzip_text_bounded(raw, _VIEW_SANITIZE_MAX_FILE)
+        if data is None:
+            return None, [f"{note}; the file is omitted from the judge view"]
+        text = data.decode("utf-8", "surrogateescape")
+        if Path(inner_rel).suffix.lower() in (".html", ".htm"):
+            text = _sanitize_html_text(text)
+        text = _rewrite_view_references(text, old_rel, file_map[old_rel], file_map,
+                                        omitted)
+        text = text.replace(PLACEHOLDER_TOKEN, "[TO BE COMPLETED")
+        return _gzip_bytes(text.encode("utf-8", "surrogateescape")), []
     if _view_is_text(old_rel):
         raw, _bad = _read()
         if raw is None:
             return None, _bad
         text = raw.decode("utf-8", "surrogateescape")
+        if ext in (".html", ".htm"):
+            text = _sanitize_html_text(text)
         text = _rewrite_view_references(text, old_rel, file_map[old_rel], file_map,
                                         omitted)
         # The pipeline's hand-off marker prefix must not identify a package as
@@ -6012,10 +6015,6 @@ def _trial_signal_paths(sandbox: Path, kind: str, rec: dict = None) -> set:
     return found
 
 
-def _trial_signal_present(sandbox: Path, kind: str) -> bool:
-    return bool(_trial_signal_paths(sandbox, kind))
-
-
 def _trial_output_count(sandbox: Path, kind: str, rec: dict = None) -> int:
     """How many required output files this trial produced, 0 when unusable.
 
@@ -6492,7 +6491,9 @@ def materialize_a1(ctx: Ctx, r: int) -> dict:
         # exactly like the area directories they mark; their bookkeeping name
         # keeps them out of the corpus identity, the judge views and the
         # submission.
-        copy_into(src_dir, base, exclude_top=(PAPER_REFINE_GUIDELINE_NAME,),
+        copy_into(src_dir, base,
+                  exclude_top=(README_REVISION_GUIDELINE_NAME,
+                               *PAPER_REFINE_GUIDELINE_LEGACY_NAMES),
                   root=ctx.root)
     # The pristine input is materialized with the read-only evidence areas
     # SYMLINKED to the root's canonical copy (see ensure_pristine_input); the
@@ -6982,7 +6983,7 @@ def cold_start_obligation_rows(root: Path, limit: int = 200, area_names=None) ->
 
     Three families, each derived from the corpus's own declarations -- nothing
     here reads a checklist or a rule the venue did not state:
-      * `submitted set` -- the filename-prefix rule (`submit*` files), or a
+      * `submitted set` -- the filename-prefix rule (`submi*` files), or a
         legacy package's README glob (when it
         does); every other carried file is named as NOT submitted, so a
         document that cites one is a completeness defect rather than a nuance;
@@ -7229,7 +7230,7 @@ def seed_cold_start_surfaces(ctx: Ctx, sb: Path, r: int) -> dict:
         "# OBLIGATIONS — seeded CANDIDATE list (what THIS submission promises)\n\n"
         "Completeness runs in TWO directions. The other two lists point at what the corpus SAYS "
         "(claims, producers); this one points at what the corpus OWES its own reader — the "
-        "submitted set (`submit*` files), the display items the documents cite, and the file "
+        "submitted set (`submi*` files), the display items the documents cite, and the file "
         "names they write. A row whose `resolves` column is 'no' is not automatically a finding "
         "(the author may have decided deliberately), but it MUST be disposed in `coverage.md`: "
         "either a finding, or a one-line statement of why the omission is intended. A submission "
@@ -9955,7 +9956,7 @@ def mark_evidence_only_advisory(findings: list) -> int:
     """Downgrade scan findings that name a READ-ONLY EVIDENCE-area file.
 
     The evidence areas (`raw-data/`, the review-feedback dirs) are not in the
-    submitted set: the filename-prefix rule submits only `submit*` files (a legacy
+    submitted set: the filename-prefix rule submits only `submi*` files (a legacy
     package may still declare its globs in its README).
     A defect there can still matter, so the row is KEPT and reported among the
     advisory items; it is not a package-level blocker, because nothing in that

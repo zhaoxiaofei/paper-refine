@@ -517,7 +517,7 @@ def test_publication_identity() -> None:
     check("C22 publication serves the pinned names and digest",
           result.get("digest") == pin_digest
           and result.get("pin_digest") == pin_digest
-          and names == ["cnb-11-main-b.docx"],
+          and names == ["README-DIRECTORY-STRUCURE.md", "cnb-11-main-b.docx"],
           f"digest={result.get('digest')} pin={result.get('pin_digest')} "
           f"names={names}")
     refused = pp.publish_final_clean(

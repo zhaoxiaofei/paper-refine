@@ -4187,7 +4187,11 @@ def _basis_token_problem(token, start, end, sandbox, base_dir=None) -> str:
         if text is None:
             return f"{raw!r} names an unreadable/oversize file"
         line_count = len(text.splitlines())
-        first, last = int(start), int(end or start)
+        first = bounded_int(start)
+        last = bounded_int(end or start)
+        if first is None or last is None:
+            return (f"{raw!r} carries an implausible line number (more than 18 "
+                    f"digits)")
         if first < 1 or last < first or last > line_count:
             return f"{raw!r} is outside {target.name} ({line_count} line(s))"
     return ""

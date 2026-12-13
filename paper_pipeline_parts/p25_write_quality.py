@@ -289,13 +289,20 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
         raise ValueError("an agent command is required for independent write verification")
     policy = parent.get("write_retry_policy") or {}
     max_attempts = int(policy.get("retries", DEFAULTS["retries"])) + 1
+    harness_attempts = int(
+        policy.get("harness_retries", DEFAULTS["harness_retries"])) + 1
     base = policy.get("retry_backoff", DEFAULTS["retry_backoff"])
     cap = policy.get("retry_backoff_max", DEFAULTS["retry_backoff_max"])
     attempts = list(previous.get("attempts") or [])
     auxiliary["last_error"] = previous.get("last_error")
     if session.exists() or session.is_symlink():
         session.rename(unique_path(session.with_name(f"{session.name}_previous")))
-    for attempt in range(1, max_attempts + 1):
+    attempt = 0
+    kind_counts = {"content": 0, "harness": 0}
+    while True:
+        attempt += 1
+        _kind, used, limit = retry_attempt_budget(
+            kind_counts, auxiliary.get("last_error"), max_attempts, harness_attempts)
         number = len(attempts) + 1
         session.mkdir(parents=True)
         metadata = {"attempt": number}
@@ -329,19 +336,19 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
                       "last_error": auxiliary["last_error"]}
             failed[_WRITE_RECEIPT_MAC] = _write_receipt_mac(failed, session)
             write_json_atomic(receipt, failed)
-            exhausted = attempt == max_attempts
+            exhausted = used >= limit
             recover_stage_incident(
                 "RETRY_EXHAUSTED" if exhausted else "RETRY_ATTEMPT", auxiliary["id"],
                 auxiliary["last_error"],
                 action=("preserve the attempt for an independent retry" if exhausted else
                         "retry this role on fresh copies of the same inputs"),
                 effect="the parent artifact stays frozen until the independent check passes",
-                attempt=attempt, max_attempts=max_attempts,
+                attempt=used, max_attempts=limit,
                 outcome="exhausted" if exhausted else "retried",
             )
             if exhausted:
                 role = "read-only auditor" if stage != "write-repair" else stage
-                raise ValueError(f"{role} ({stage}) exhausted {attempt} attempt(s): {exc}") from exc
+                raise ValueError(f"{role} ({stage}) exhausted {used} attempt(s): {exc}") from exc
             wait_backoff(backoff_delay(base, attempt, cap), cap, stage, [auxiliary["id"]])
             continue
         attempts.append({**metadata, "sandbox": session.name})

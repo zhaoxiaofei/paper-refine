@@ -11,33 +11,46 @@ import re
 from pathlib import Path
 
 
-# ---------------------------------------------------------------------
-# PAPER-REFINE-GUIDELINE.md — operator/author manual overrides
+# README-REVISION-GUIDELINE.md — operator/author manual overrides
 #
 # The source package root (the parent of `raw-data/`) may carry one special
-# file, `PAPER-REFINE-GUIDELINE.md`, holding explicit manual-override instructions
-# (for example "tolerate FMT-ST1", "ignore conflict-of-interest"). It is DATA,
-# not manuscript prose and not a revised surface. The parser is deliberately
-# small and strict: an unknown directive is a recorded problem, never a silent
-# no-op, and a directive only DOWNGRADES a reported item -- it never changes the
-# ranking key, a digest, a pin, or a read-only input.
+# file, `README-REVISION-GUIDELINE.md`, holding explicit manual-override
+# instructions (for example "tolerate FMT-ST1", "ignore conflict-of-interest").
+# It is DATA, not manuscript prose and not a revised surface. The content is
+# free-form Markdown: `ignore:` / `tolerate:` lines are directives, while
+# headings and prose are ignored. A directive only DOWNGRADES a reported item --
+# it never changes the ranking key, a digest, a pin, or a read-only input.
+#
+# The file is READ-ONLY, like the raw-data evidence area: setup may create a
+# default template when NO revision guideline exists at all, but nothing ever
+# rewrites an existing file. A changed/unrecorded/symlinked/oversized file is
+# reported and refused; the bytes stay untouched. `PAPER-REFINE-GUIDELINE.md`
+# is accepted as a read-only LEGACY alias at the package root or in raw-data/.
 # ---------------------------------------------------------------------
-PAPER_REFINE_GUIDELINE_NAME = "PAPER-REFINE-GUIDELINE.md"
+README_REVISION_GUIDELINE_NAME = "README-REVISION-GUIDELINE.md"
+PAPER_REFINE_GUIDELINE_LEGACY_NAMES = ("PAPER-REFINE-GUIDELINE.md",)
 PAPER_REFINE_GUIDELINE_MAX_BYTES = 256 * 1024
-PAPER_REFINE_GUIDELINE_TEMPLATE = """# PAPER-REFINE-GUIDELINE.md
-#
-# Manual overrides for this run. One directive per line; `#` starts a comment.
-#
-#   ignore: F-002
-#   tolerate: FMT-ST1
-#   ignore: conflict-of-interest
-#
-# A target is a finding id (F-002), a check/rule code (FMT-ST1, PKG-18, M32) or
-# a class (conflict-of-interest, anonymity, word-count, formatting, statistics).
-# `tolerate` keeps the item reported but advisory; `ignore` removes it from the
-# gate. This file is DATA: it never changes the ranking key, a pin, a digest or a
-# read-only input. The pipeline creates this commented template at setup when no
-# guideline exists and never renames or edits a source file.
+# A VISIBLE, free-form Markdown document (not a wall of `#` "comments"): the
+# parser accepts prose and headings as documentation and reads directives only
+# from directive-shaped lines. The examples sit in a fenced block, which the
+# parser ignores, so the sample directives never apply by accident.
+README_REVISION_GUIDELINE_TEMPLATE = """# Manual revision overrides
+
+This file is DATA, not manuscript prose. It carries explicit `ignore:` /
+`tolerate:` overrides for reported items. Add one directive per line:
+
+```text
+ignore: F-002
+tolerate: FMT-ST1
+ignore: conflict-of-interest
+```
+
+A target is a finding id (F-002), a check/rule code (FMT-ST1, PKG-18, M32) or
+a class (conflict-of-interest, anonymity, word-count, formatting, statistics).
+`tolerate` keeps the item reported but advisory; `ignore` removes it from the
+gate. Headings and prose are documentation. This file is READ-ONLY: it never
+changes the ranking key, a pin, a digest or a read-only input, and no session
+may edit it.
 """
 _GUIDELINE_TARGET_ID_RE = re.compile(r"^[FX]-\d{3,}$", re.I)
 # A single digit after the separator is a real rule code (`PKG-1`, `AUTH-1`,
@@ -60,64 +73,102 @@ GUIDELINE_CLASS_ALIASES = {
 }
 
 
-def _guideline_dirs(ctx) -> list:
-    """Where the guideline lives: the source package root (parent of raw-data/).
+def _guideline_candidate_paths(ctx) -> list:
+    """Every accepted guideline path, newest spelling first.
 
-    `setup` copies the source to `<root>/non-revised/`, so the primary location
-    is `non-revised/PAPER-REFINE-GUIDELINE.md`. The legacy location inside the
-    raw-data area is accepted after it; a copy at the operator root is NOT (the
-    binding policy names only the source package root).
+    The source package root is the primary location; `PAPER-REFINE-GUIDELINE.md`
+    is the read-only legacy alias at the same root, and the pre-2026-12-01
+    location inside `raw-data/` is accepted after it. A copy at the OPERATOR
+    root is deliberately not read: the binding policy names only the source
+    package root (the parent of `raw-data/`).
     """
-    seen, out = set(), []
-
-    def add(path):
-        try:
-            p = Path(path)
-        except TypeError:
-            return
-        key = str(p)
-        if key not in seen:
-            seen.add(key)
-            out.append(p)
-
     pristine = getattr(ctx, "pristine", None)
-    if pristine:
-        add(Path(pristine))                    # the source package root
-    # Legacy: the pre-2026-12-01 location inside the read-only raw-data area.
-    if pristine:
-        add(Path(pristine) / RAW_DATA_DIR)
+    if not pristine:
+        return []
+    base = Path(pristine)
+    out = [base / README_REVISION_GUIDELINE_NAME]
+    out += [base / name for name in PAPER_REFINE_GUIDELINE_LEGACY_NAMES]
+    raw = base / RAW_DATA_DIR
+    out.append(raw / README_REVISION_GUIDELINE_NAME)
+    out += [raw / name for name in PAPER_REFINE_GUIDELINE_LEGACY_NAMES]
     # A copy at the OPERATOR root is deliberately not read: the binding policy
     # names only the source package root (the parent of `raw-data/`), so a file
     # beside `pipeline_config.json` must not suppress a reported item.
     return out
 
 
+def _strip_guideline_markup(text: str) -> list:
+    """(lineno, line) pairs with HTML comments and fenced blocks removed.
+
+    A free-form Markdown document may document the syntax inside a fenced code
+    block or an HTML comment. Those are EXAMPLES, never directives.
+    """
+    out = []
+    fence = None
+    in_comment = False
+    for lineno, raw in enumerate(str(text or "").splitlines(), 1):
+        line = raw
+        # Multi-line HTML comment state, plus inline `<!-- ... -->` spans.
+        while True:
+            if in_comment:
+                end = line.find("-->")
+                if end < 0:
+                    line = ""
+                    break
+                line = line[end + 3:]
+                in_comment = False
+                continue
+            start = line.find("<!--")
+            if start < 0:
+                break
+            end = line.find("-->", start + 4)
+            if end < 0:
+                line = line[:start]
+                in_comment = True
+                break
+            line = line[:start] + line[end + 3:]
+        stripped = line.strip()
+        if fence is not None:
+            if stripped.startswith(fence):
+                fence = None
+            continue
+        m = re.match(r"^(```+|~~~+)", stripped)
+        if m:
+            fence = m.group(1)[:3]
+            continue
+        out.append((lineno, line))
+    return out
+
+
 def parse_paper_refine_guideline(text: str) -> dict:
-    """Parse the guideline's directive lines; unknown forms are problems.
+    """Parse the guideline's directive lines; prose/headings are documentation.
 
-    Grammar (one directive per line, `#` starts a comment, a leading `-`/`*`
-    bullet is optional)::
-
-        - ignore: F-002
-        - tolerate: FMT-ST1
-        - ignore: conflict-of-interest
-        # a `tolerate` item is still reported, only never gated
+    The file is FREE-FORM Markdown (the operator contract): a directive is a
+    line whose first meaningful token (after an optional bullet, heading marker
+    or blockquote) is `ignore`/`tolerate` followed by `:` or `=` (or, for the
+    previously accepted legacy form, by whitespace when the next token is a
+    target). Every other line is prose and is ignored. An unknown target on a
+    separated DIRECTIVE line is a recorded problem, never a silent no-op; an
+    unseparated line whose next word is not a target is ordinary prose.
     """
     directives, problems = [], []
-    for lineno, raw in enumerate(str(text or "").splitlines(), 1):
-        line = raw.split("#", 1)[0].strip()
-        if not line:
+    for lineno, raw in _strip_guideline_markup(text):
+        stripped = raw.strip()
+        if not stripped:
             continue
-        m = re.match(r"^[-*]?\s*(ignore|tolerate)\s*[:=]?\s+(.+)$", line, re.I)
+        m = re.match(
+            r"^(?:[-*+]\s+)?(?:#{1,6}\s+)?(?:>\s*)?(ignore|tolerate)"
+            r"(?:\s*([:=])\s*|\s+)(.+)$",
+            stripped, re.I)
         if not m:
-            problems.append(f"line {lineno}: not an `ignore:`/`tolerate:` directive: "
-                            f"{raw.strip()[:160]}")
+            # A title, a paragraph, a Notes section, a table: documentation.
             continue
         action = m.group(1).lower()
-        body = m.group(2).strip()
+        separator = m.group(2)
+        body = m.group(3).strip()
         # The target is the first token; the rest is the human reason.
         parts = body.split(None, 1)
-        target = parts[0].strip().strip(",;")
+        target = parts[0].strip().strip(",;`")
         reason = parts[1].strip() if len(parts) > 1 else ""
         kind = ""
         if _GUIDELINE_TARGET_ID_RE.match(target):
@@ -127,6 +178,11 @@ def parse_paper_refine_guideline(text: str) -> dict:
         elif _GUIDELINE_TARGET_CHECK_RE.match(target):
             kind, target = "check", target.upper()
         else:
+            if separator is None:
+                # The legacy no-separator form is accepted only for a
+                # target-shaped token. "ignore this paragraph" is prose, not a
+                # malformed directive, so it must not become a problem.
+                continue
             problems.append(f"line {lineno}: unknown target {target!r}; use a finding id "
                             f"(F-002), a check/rule code (FMT-ST1, PKG-18, M32) or a "
                             f"class ({', '.join(sorted(GUIDELINE_CLASS_ALIASES))})")
@@ -137,10 +193,13 @@ def parse_paper_refine_guideline(text: str) -> dict:
 
 
 def load_paper_refine_guideline(ctx) -> dict:
-    """Read `PAPER-REFINE-GUIDELINE.md` from the source root (never required)."""
+    """Read the revision guideline from the source root (never required).
+
+    `README-REVISION-GUIDELINE.md` is primary; `PAPER-REFINE-GUIDELINE.md` is a
+    read-only legacy alias at the package root or inside `raw-data/`.
+    """
     ignored = []
-    for base in _guideline_dirs(ctx):
-        p = base / PAPER_REFINE_GUIDELINE_NAME
+    for p in _guideline_candidate_paths(ctx):
         try:
             if p.is_symlink():
                 # A symlinked directive file is a recorded problem, not a silent
@@ -160,11 +219,6 @@ def load_paper_refine_guideline(ctx) -> dict:
                     "problems": ignored + [f"{p}: the guideline could not be read ({exc})"]}
         text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES)
         if text is None:
-            # The file exists and is a regular file of acceptable size, so a
-            # None here is an unreadable source (permission, a bind mount, a
-            # race). Falling back to "" silently read it as "no overrides" --
-            # exactly the failure the symlink/oversized branches already
-            # refuse (F61).
             return {"found": True, "path": str(p), "text": "", "directives": [],
                     "problems": ignored + [f"{p}: the guideline could not be read "
                                            f"(permission, size or symlink refusal); it "
@@ -179,128 +233,125 @@ def load_paper_refine_guideline(ctx) -> dict:
     return {"found": False, "path": None, "text": "", "directives": [], "problems": []}
 
 
-def _record_guideline_file(ctx, path: Path) -> str:
-    """Add/refresh the guideline's digest in the recorded `source_manifest`.
-
-    Returns "updated", "none" (no manifest yet -- `setup` builds it later) or
-    "failed" (the file could not be read).
-
-    ONLY this one entry is added. A wholesale re-hash of the pristine tree
-    would also absorb unrelated drift (an edited manuscript) and silently turn
-    a failed `pristine_integrity` green, so every other file entry is left for
-    that check to judge.
-    """
-    state = getattr(ctx, "state", None)
-    man = state.get("source_manifest") if isinstance(state, dict) else None
-    files = man.get("files") if isinstance(man, dict) else None
-    if not isinstance(files, dict):
-        # `setup` builds the manifest AFTER this file (the operator-source
-        # comparison must describe the operator's bytes), so there is nothing to
-        # update yet -- not a failure.
-        return "none"
+def _guideline_rel(ctx, path: Path) -> str:
     try:
-        data = read_regular_file(path)
-    except OSError:
-        return "failed"
-    files[PAPER_REFINE_GUIDELINE_NAME] = hashlib.sha256(data).hexdigest()
-    man["count"] = len(files)
-    return "updated"
+        return path.relative_to(ctx.pristine).as_posix()
+    except (AttributeError, TypeError, ValueError):
+        return path.name
 
 
-def ensure_paper_refine_guideline(ctx) -> dict:
-    """Backfill the manual-override file at the pristine root when absent.
+def _enforce_guideline_readonly(path: Path) -> str:
+    """Clear every write bit on an existing guideline; "" on success."""
+    try:
+        mode = stat.S_IMODE(path.stat().st_mode)
+        if mode & 0o222:
+            os.chmod(path, mode & ~0o222)
+        return ""
+    except OSError as exc:
+        return f"{path}: its read-only mode could not be set ({exc})"
 
-    `setup` writes the commented template; a root created before that block
-    existed (or one whose setup-time write failed) had no way to gain the file
-    later. A WRITING command (`run`, `decide`, `run-decide`) calls this before
-    `pristine_integrity`, so the directive file is present for the stages that
-    copy the pristine tree into their sandboxes.
 
-    The returned `action` is one of:
+def ensure_paper_refine_guideline(ctx, *, create: bool = False) -> dict:
+    """Verify (and, at setup only, create once) the read-only guideline.
 
-    * `created` -- no file: write the commented template and make it read-only.
-    * `adopted` -- the operator placed the file but the recorded manifest does
-      not list it: record its digest, leaving the operator's bytes intact.
-    * `updated` -- the operator EDITED the file (its purpose): refresh the
-      recorded digest so the edit is auditable and is the new baseline, instead
-      of reading as corrupt pristine. The edit is ADOPTED, not rejected.
-    * `present` -- unchanged and already recorded; nothing is written.
-    * `refused` -- a symlink or an unreadable/non-regular file; `problem` says
-      why.
+    The file is READ-ONLY evidence, like `raw-data/`. This helper therefore
 
-    A changed guideline is intentionally adopted (the file is the operator's
-    override surface); the old docstring claimed it was not, which hid that any
-    edit is auto-accepted (F33). A special file (FIFO/device) is refused BEFORE
-    any read, so `run` cannot hang on one (F39).
+    * never rewrites an existing file -- a changed byte string is a read-only
+      boundary violation, refused with its old bytes intact;
+    * at run/decide time never adopts a file that setup did not record (an
+      added file is an integrity violation, not an override); `setup` itself is
+      building the baseline, so it accepts the operator's existing bytes and the
+      manifest hash that follows records them;
+    * never replaces a symlink or a non-regular entry;
+    * refuses a file over `PAPER_REFINE_GUIDELINE_MAX_BYTES` BEFORE reading it;
+    * clears write bits on every accepted branch, so the promised 0444 cannot
+      silently stay 0666.
+
+    `create=True` is used by `setup` ONLY, and only when no guideline (new or
+    legacy, root or raw-data) exists. `run`/`decide` pass the default: they
+    verify, they never create or edit. Returned `action` is one of `created`,
+    `present`, `absent` or `refused`.
     """
     pristine = getattr(ctx, "pristine", None)
     if not pristine:
         return {"action": "refused", "path": None,
                 "problem": "no pristine root on the context"}
-    path = Path(pristine) / PAPER_REFINE_GUIDELINE_NAME
+    candidates = _guideline_candidate_paths(ctx)
+    existing = next((p for p in candidates if p.is_symlink() or p.exists()), None)
+    if existing is None:
+        if not create:
+            return {"action": "absent", "path": None, "problem": None}
+        path = Path(pristine) / README_REVISION_GUIDELINE_NAME
+        try:
+            write_text_atomic(path, README_REVISION_GUIDELINE_TEMPLATE)
+            os.chmod(path, 0o444)
+        except OSError as exc:
+            return {"action": "refused", "path": str(path),
+                    "problem": f"{path}: the guideline template could not be created ({exc})"}
+        _note_guideline_action(ctx, "created", path)
+        return {"action": "created", "path": str(path), "problem": None}
+    if existing.is_symlink():
+        return {"action": "refused", "path": str(existing),
+                "problem": (f"{existing}: the guideline is a symlink; it was not read "
+                            f"and was not replaced")}
+    if not existing.is_file():
+        return {"action": "refused", "path": str(existing),
+                "problem": (f"{existing}: the guideline is not a regular file; it was "
+                            f"not read and was not replaced")}
+    try:
+        size = existing.stat().st_size
+    except OSError as exc:
+        return {"action": "refused", "path": str(existing),
+                "problem": f"{existing}: the guideline could not be read ({exc})"}
+    if size > PAPER_REFINE_GUIDELINE_MAX_BYTES:
+        return {"action": "refused", "path": str(existing),
+                "problem": (f"{existing}: the guideline is larger than "
+                            f"{PAPER_REFINE_GUIDELINE_MAX_BYTES} bytes; it was not read")}
+    rel = _guideline_rel(ctx, existing)
     state = getattr(ctx, "state", None)
     man = state.get("source_manifest") if isinstance(state, dict) else None
     man_files = man.get("files") if isinstance(man, dict) else None
-    recorded = (man_files.get(PAPER_REFINE_GUIDELINE_NAME)
-                if isinstance(man_files, dict) else None)
-    if path.is_symlink():
-        return {"action": "refused", "path": str(path),
-                "problem": (f"{path}: the guideline is a symlink; it was not read and "
-                            f"was not replaced")}
-    if path.exists():
-        if not path.is_file():
-            # A FIFO/device here used to reach `read_bytes()` and block `run`
-            # forever (F39). The file is DATA; a non-regular entry is refused
-            # before any open.
-            return {"action": "refused", "path": str(path),
-                    "problem": (f"{path}: the guideline is not a regular file; it was "
-                                f"not read and was not replaced")}
-        if recorded:
-            try:
-                current = hashlib.sha256(read_regular_file(path)).hexdigest()
-            except OSError:
-                return {"action": "refused", "path": str(path),
-                        "problem": (f"{path}: the guideline could not be read, so a change "
-                                    f"to it cannot be recorded")}
-            if current == recorded:
-                return {"action": "present", "path": str(path), "problem": None}
-            # Operator DATA edited between invocations: refresh its recorded
-            # digest instead of failing pristine integrity (see
-            # `pristine_integrity`), and say so on the console.
-            if _record_guideline_file(ctx, path) == "failed":
-                return {"action": "refused", "path": str(path),
-                        "problem": f"{path}: the changed guideline could not be recorded"}
-            _note_guideline_action(ctx, "updated", path)
-            return {"action": "updated", "path": str(path), "problem": None}
-        if _record_guideline_file(ctx, path) == "failed":
-            return {"action": "refused", "path": str(path),
-                    "problem": (f"{path}: the existing guideline could not be read, so it "
-                                f"could not be recorded in source_manifest")}
-        _note_guideline_action(ctx, "adopted", path)
-        return {"action": "adopted", "path": str(path), "problem": None}
+    recorded = None
+    if isinstance(man_files, dict):
+        recorded = man_files.get(rel) or man_files.get(existing.name)
+    if recorded is None:
+        if not create:
+            # An unrecorded file is not an operator override: it was added after
+            # the read-only baseline. Adopting it at run/decide time would let
+            # any writer create a findings-suppression channel, so it is refused.
+            return {"action": "refused", "path": str(existing),
+                    "problem": (f"{rel}: the guideline is not in the setup-time "
+                                f"manifest; a read-only guideline may not be added "
+                                f"after setup")}
+        # setup is BUILDING the baseline: accept the operator's bytes unchanged
+        # and let the manifest hash that follows record them.
+        mode_problem = _enforce_guideline_readonly(existing)
+        if mode_problem:
+            return {"action": "refused", "path": str(existing), "problem": mode_problem}
+        return {"action": "present", "path": str(existing), "problem": None}
     try:
-        write_text_atomic(path, PAPER_REFINE_GUIDELINE_TEMPLATE)
-        try:
-            os.chmod(path, 0o444)
-        except OSError:
-            pass
-    except OSError as exc:
-        return {"action": "refused", "path": str(path),
-                "problem": f"{path}: the guideline template could not be created ({exc})"}
-    if _record_guideline_file(ctx, path) == "failed":
-        return {"action": "created", "path": str(path),
-                "problem": (f"{path}: created, but it could not be read back, so it "
-                            f"could not be recorded in source_manifest")}
-    _note_guideline_action(ctx, "created", path)
-    return {"action": "created", "path": str(path), "problem": None}
+        current = hashlib.sha256(read_regular_file(existing)).hexdigest()
+    except OSError:
+        return {"action": "refused", "path": str(existing),
+                "problem": (f"{existing}: the guideline could not be read, so its "
+                            f"integrity cannot be verified")}
+    if current != recorded:
+        return {"action": "refused", "path": str(existing),
+                "problem": (f"{rel}: the guideline changed after setup; it is READ-ONLY "
+                            f"evidence and the change was NOT adopted. Restore its "
+                            f"original bytes (or start a fresh pipeline root).")}
+    mode_problem = _enforce_guideline_readonly(existing)
+    if mode_problem:
+        return {"action": "refused", "path": str(existing), "problem": mode_problem}
+    return {"action": "present", "path": str(existing), "problem": None}
 
 
 def _note_guideline_action(ctx, action: str, path: Path) -> None:
-    """Record the backfill in the root's own log (never in a version corpus)."""
+    """Record a setup-time creation in the root's own log (never a corpus)."""
     state = getattr(ctx, "state", None)
     if not isinstance(state, dict):
         return
-    detail = f"{action} {PAPER_REFINE_GUIDELINE_NAME} at the pristine root"
+    detail = f"{action} {README_REVISION_GUIDELINE_NAME} at the pristine root"
     # `Ctx.log` trims the log to a bounded history; a direct append would grow it
     # without limit. Unit callers pass a plain namespace, so fall back to it.
     log_method = getattr(ctx, "log", None)
@@ -314,32 +365,14 @@ def _note_guideline_action(ctx, action: str, path: Path) -> None:
 
 
 def ensure_guideline_for_command(ctx, command: str) -> dict:
-    """`ensure_paper_refine_guideline` + the persistence and console note.
-
-    Called by the writing commands before their integrity check. `state.json` is
-    saved only when the file was created, adopted or its digest refreshed, so an
-    ordinary invocation writes nothing.
-    """
-    info = ensure_paper_refine_guideline(ctx)
-    action, problem = info.get("action"), info.get("problem")
-    if action in ("created", "adopted", "updated") and not problem:
-        try:
-            ctx.save_state()
-        except (OSError, RuntimeError) as exc:
-            info["problem"] = (f"{info.get('path')}: the guideline was {action} but "
-                              f"state.json could not be saved ({exc})")
-            problem = info["problem"]
+    """Verify the read-only guideline before a writing command; never edit it."""
+    info = ensure_paper_refine_guideline(ctx, create=False)
+    problem = info.get("problem")
     if problem:
         print(f"[{command}] WARNING: {problem}")
-    elif action in ("created", "adopted", "updated"):
-        try:
-            rel = Path(info["path"]).relative_to(ctx.root).as_posix()
-        except (AttributeError, TypeError, ValueError):
-            rel = str(info.get("path"))
-        note = {"created": "created a commented template at",
-                "adopted": "recorded the existing file at",
-                "updated": "recorded the changed file at"}[action]
-        print(f"[{command}] manual overrides:        {note} {rel}")
+    elif info.get("action") == "absent":
+        print(f"[{command}] manual overrides:        "
+              f"{README_REVISION_GUIDELINE_NAME} is absent (no overrides)")
     return info
 
 
@@ -658,7 +691,7 @@ def _declared_manuscript_documents(files) -> list:
 def legacy_declared_submission_set(root: Path) -> dict:
     """LEGACY scan fallback: the submitted-file set the package README declares.
 
-    Used ONLY for a pre-migration package that carries no `submit*` file. The
+    Used ONLY for a pre-migration package that carries no `submi*` file. The
     submission ASSEMBLY never calls this reader: `prefix_submission_set` is the
     submission rule, and it refuses an empty set. This fallback keeps the old
     README-declaration scan behavior so a legacy root stays readable.

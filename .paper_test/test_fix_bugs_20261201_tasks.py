@@ -78,24 +78,25 @@ def test_t01_nested_removed():
 # ---------------------------------------------------------------------------
 def test_t02_guideline_overrides():
     root = scratch("t02_")
-    (root / pp.PAPER_REFINE_GUIDELINE_NAME).write_text(
+    (root / pp.README_REVISION_GUIDELINE_NAME).write_text(
         "# manual overrides\n"
         "- ignore: F-002\n"
         "- tolerate: FMT-ST1 the style gate is advisory for this venue\n"
         "- ignore: conflict-of-interest\n"
         "- ignore: F-003\n"
-        "this line is not a directive\n", encoding="utf-8")
+        "this line is ordinary Markdown prose and is documentation, not an error\n"
+        "- ignore: not-a-real-target\n", encoding="utf-8")
     ctx = _Ctx(root)
     gl = pp.load_paper_refine_guideline(ctx)
     check("T02 the guideline at the source root is found and parsed",
-          gl["found"] and gl["path"].endswith(pp.PAPER_REFINE_GUIDELINE_NAME),
+          gl["found"] and gl["path"].endswith(pp.README_REVISION_GUIDELINE_NAME),
           str(gl.get("path")))
-    check("T02 every valid directive is kept (and only the bad line is refused)",
+    check("T02 every valid directive is kept and prose is ignored",
           [d["target"] for d in gl["directives"]]
           == ["F-002", "FMT-ST1", "conflict-of-interest", "F-003"],
           str(gl["directives"]))
-    check("T02 a malformed line is a RECORDED problem, never a silent no-op",
-          len(gl["problems"]) == 1 and "not a directive" in gl["problems"][0],
+    check("T02 an unknown target on a DIRECTIVE line is a RECORDED problem",
+          len(gl["problems"]) == 1 and "unknown target" in gl["problems"][0],
           str(gl["problems"]))
 
     residuals = {

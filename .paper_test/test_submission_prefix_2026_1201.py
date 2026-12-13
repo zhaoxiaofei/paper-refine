@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The filename-prefix submission policy (2026-12-01, compatibility-breaking).
 
-Only a file whose NAME starts with `submit` is submitted. A file without the
+Only a file whose NAME starts with `submi` (case-insensitively) is submitted. A file without the
 prefix (a plain `main.docx`, a `.tex` source, a figure asset, a README) is
 carried but NOT submitted. The assembly refuses an empty submission; the
 internal scans keep their documented all-files fallback only for a legacy
@@ -67,7 +67,7 @@ def test_prefix_set() -> None:
           not any(f.startswith(("raw-data/", "code/", "work/")) for f in decl["files"]),
           str(decl["files"]))
     check("the old README glob is ignored",
-          decl.get("readme") is None and decl.get("patterns") == ["submit*"], str(decl.get("patterns")))
+          decl.get("readme") is None and decl.get("patterns") == ["submi*"], str(decl.get("patterns")))
     check("every other carried file is listed as not submitted",
           set(decl["carried_not_submitted"]) >=
           {"README.md", "main.docx", "cover.md", "raw-data/submit-data.tsv",
@@ -77,6 +77,25 @@ def test_prefix_set() -> None:
     check("the filter admits only the prefix files",
           is_sub("submit-main.docx") is True and is_sub("main.docx") is False
           and is_sub("raw-data/submit-data.tsv") is False)
+
+
+def test_prefix_is_case_insensitive_submi() -> None:
+    print()
+    print("== the prefix is the case-insensitive `submi` ==")
+    pkg = scratch("prefix_submi_")
+    for rel in ("submit-main.docx", "SUBMIT-supp.pdf", "Submi-cover.md",
+                "submission-notes.md", "main.docx"):
+        write(pkg, rel)
+    decl = pp.prefix_submission_set(pkg)
+    check("`submi` is the configured prefix", decl.get("prefix") == "submi", str(decl))
+    check("the recorded glob is `submi*`", decl.get("patterns") == ["submi*"], str(decl))
+    check("submit/SUBMIT/Submi/submission all match, case-insensitively",
+          set(decl.get("files") or []) ==
+          {"submit-main.docx", "SUBMIT-supp.pdf", "Submi-cover.md",
+           "submission-notes.md"}, str(decl.get("files")))
+    check("a plain main.docx is still not submitted",
+          "main.docx" in (decl.get("carried_not_submitted") or []),
+          str(decl.get("carried_not_submitted")))
 
 
 def test_empty_submission_is_not_a_fallback() -> None:
@@ -120,10 +139,16 @@ def test_assembly_ships_only_prefix() -> None:
     out = pp.publish_journal_submission(ctx, candidate, "prefix-test")
     shipped = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
     rec = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
-    check("the assembled submission carries only the `submit*` file",
-          shipped == ["submit-main.md"], str(shipped))
+    check("the assembled submission carries the `submi*` file plus the directory README",
+          shipped == ["README-DIRECTORY-STRUCURE.md", "submit-main.md"], str(shipped))
+    dir_readme = out / "README-DIRECTORY-STRUCURE.md"
+    check("the directory README is read-only and documents the submi regex",
+          dir_readme.is_file()
+          and (dir_readme.stat().st_mode & 0o222) == 0
+          and "submi" in dir_readme.read_text(encoding="utf-8")
+          and "raw-data/" in dir_readme.read_text(encoding="utf-8"), str(dir_readme))
     check("the manifest records the prefix rule and the dropped file",
-          rec.get("declared_submission_patterns") == ["submit*"]
+          rec.get("declared_submission_patterns") == ["submi*"]
           and set(rec.get("not_submitted_by_declaration") or []) ==
           {"README.md", "main.docx"}, json.dumps(rec)[:300])
 
@@ -158,7 +183,7 @@ def test_setup_creates_the_template() -> None:
     check("setup succeeds on a source with a submit* document",
           r.returncode == 0, (r.stdout + r.stderr)[-300:])
     if r.returncode == 0:
-        template = root / "non-revised" / pp.PAPER_REFINE_GUIDELINE_NAME
+        template = root / "non-revised" / pp.README_REVISION_GUIDELINE_NAME
         check("setup creates the guideline template in non-revised/",
               template.is_file() and "ignore:" in template.read_text(encoding="utf-8"),
               str(template))
@@ -166,12 +191,12 @@ def test_setup_creates_the_template() -> None:
         gl = pp.load_paper_refine_guideline(ctx)
         check("the created template is read from non-revised/",
               gl.get("found") and str(gl.get("path", "")).endswith(
-                  "non-revised/" + pp.PAPER_REFINE_GUIDELINE_NAME),
+                  "non-revised/" + pp.README_REVISION_GUIDELINE_NAME),
               str(gl.get("path")))
         cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
         check("setup records the filename-prefix submission policy",
               cfg.get("submission_policy") == "filename-prefix"
-              and cfg.get("submission_prefix") == "submit", json.dumps(cfg)[:300])
+              and cfg.get("submission_prefix") == "submi", json.dumps(cfg)[:300])
 
 
 def cleanup() -> None:
@@ -192,6 +217,7 @@ def cleanup() -> None:
 def main() -> int:
     try:
         test_prefix_set()
+        test_prefix_is_case_insensitive_submi()
         test_empty_submission_is_not_a_fallback()
         test_assembly_ships_only_prefix()
         test_empty_assembly_refuses()

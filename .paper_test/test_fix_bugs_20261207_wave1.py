@@ -528,7 +528,7 @@ def test_f31_guideline_symlink():
     pristine.mkdir()
     target = root / "target.md"
     target.write_text("x")
-    (pristine / pipe.PAPER_REFINE_GUIDELINE_NAME).symlink_to(target)
+    (pristine / pipe.README_REVISION_GUIDELINE_NAME).symlink_to(target)
     ctx = types.SimpleNamespace(root=root, pristine=pristine, cfg={}, state={})
     gl = pipe.load_paper_refine_guideline(ctx)
     check("F31 a symlinked guideline is found-but-unread with a problem",

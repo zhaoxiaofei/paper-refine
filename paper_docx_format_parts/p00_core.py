@@ -30,6 +30,21 @@ W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 W = "{" + W_NS + "}"
 
+
+def _bounded_int(token, max_digits: int = 18):
+    """`int(token)` for a short digit run, else None.
+
+    Every number this formatter reads comes from agent-authored text (a citation
+    marker, a figure label, a Zotero entry). CPython 3.11+ raises ValueError for
+    `int()` on a run longer than 4300 digits, which aborted the whole scan on
+    one forged marker. A run longer than `max_digits` is not a real display or
+    citation number, so the caller skips it instead.
+    """
+    text = str(token if token is not None else "").strip()
+    if not text or len(text) > max_digits or not text.isdigit():
+        return None
+    return int(text)
+
 # A corpus's read-only EVIDENCE areas (`raw-data/`, and the human/LLM
 # editors'-reviewers' feedback -- keep in step with
 # `paper_refine_pipeline.EVIDENCE_DIRNAMES`): never submission content, never a
@@ -2736,11 +2751,6 @@ EMPHASIS_CONNECTORS = {"and", "or", "of", "the", "in", "for", "to", "with", "as"
 
 def _words(text: str) -> list:
     return [w for w in re.findall(r"[A-Za-z][A-Za-z'’\-]*", text)]
-
-
-def _has_word(text: str) -> bool:
-    """True when the fragment carries a real word (>= 3 letters), not punctuation."""
-    return any(len(w) >= 3 for w in _words(text))
 
 
 def _has_lowercase_word(text: str) -> bool:

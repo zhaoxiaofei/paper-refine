@@ -86,7 +86,8 @@ def test_publication_is_the_pin() -> None:
     check("F11 publication returns the pin digest and the pinned names",
           result.get("digest") == pin_digest
           and result.get("pin_digest") == pin_digest
-          and names == ["Fig-1.png", "cnb-11-main-b.md", "data-2024-05.tsv"],
+          and names == ["Fig-1.png", "README-DIRECTORY-STRUCURE.md",
+                        "cnb-11-main-b.md", "data-2024-05.tsv"],
           f"digest={result.get('digest')} pin={result.get('pin_digest')} names={names}")
     check("F10/J11 no ordinary figure/table/date name is renamed",
           result.get("renamed", -1) == 0

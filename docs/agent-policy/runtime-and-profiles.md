@@ -96,6 +96,15 @@ still has its own sandbox, attempts and postcheck.
   round incomplete (exit 3) unless an automatic run with `--tolerate-fail` can adopt a usable
   trial. Adoption yields a provisional result. A completed linear verification can report author
   warnings without spending a retry.
+* **Harness/transport failures have their own default retry budget.** A failure that never
+  reached a model turn -- the `dsh` harness `TRANSPORT` line, an LLM endpoint connection
+  reset/refusal, a socket hang-up, `econnreset`/`etimedout` -- is classified as a HARNESS FAIL.
+  Harness FAILs default to `--retries 6` (six retries = seven attempts); every other (content)
+  failure keeps `--retries 2` (two retries = three attempts). The retry prompt, the exponential
+  backoff, its starting value and cap, and the per-invocation scope are IDENTICAL for both kinds;
+  only the maximum count differs. Each kind spends its own budget, so a harness retry does not
+  consume a content retry. An explicit non-default `--retries N` deliberately overrides BOTH
+  defaults for that invocation.
 * **A deterministic credential refusal is not a retry.** An attempt that failed because the
   agent could not authenticate (a missing/expired/rejected key, `MISSING_CREDENTIAL`, a failed
   token refresh) is reported as a non-retryable credential/auth error and is NOT retried: every retry reproduces

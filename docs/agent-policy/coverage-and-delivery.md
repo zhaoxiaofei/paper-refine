@@ -118,9 +118,9 @@ labelled and are never presented as a signed answer.
 
 **Readiness is judged on what is submitted.** `final-clean-version.readme.md` lists the
 package-level findings the submission still owes, and the submitted set is every carried file
-whose NAME starts with `submit` (the filename-prefix policy; a README declaration cannot widen
+whose NAME starts with `submi` (the filename-prefix policy; a README declaration cannot widen
 or narrow it, and a package with no such file has an empty submission that the assembly refuses).
-For a pre-migration package with no `submit*` file the internal scans keep the legacy
+For a pre-migration package with no `submi*` file the internal scans keep the legacy
 README-declaration fallback (or every carried file when no README declares a set), but the
 assembly never does. A package self-consistency finding that names a file in a READ-ONLY EVIDENCE area (the pristine
 `raw-data/` or a review-feedback directory) is real and stays in the report, but it is ADVISORY:

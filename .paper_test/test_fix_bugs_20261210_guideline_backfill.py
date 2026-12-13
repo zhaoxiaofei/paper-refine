@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
-"""The manual-override file is backfilled by every WRITING command (2026-12-10).
+"""The revision guideline is READ-ONLY evidence (contract 2026-12-13).
 
-`setup` already wrote `non-revised/PAPER-REFINE-GUIDELINE.md`; a root created
-before that block existed (or one whose setup-time write failed) had no way to
-gain it later, and a hand-placed copy made `pristine_integrity` report
-"1 added" and refuse the run. `run`, `decide` and `run-decide` now call
-`ensure_guideline_for_command` before their integrity check:
+`setup` may create the default template ONCE when no guideline exists. No
+command ever rewrites, adopts or replaces an existing file:
 
-  B01 absent            -> the commented template is created, chmod 0444 and
-                           recorded in source_manifest; integrity then passes
-  B02 present+unrecorded-> the operator's bytes are ADOPTED, never rewritten
-  B03 present+recorded  -> no write, no re-hash, action "present"
-  B04 symlink           -> refused with a problem, the link is not replaced
-  B05 unrelated drift   -> still reported: only the guideline entry is added
-  B06 CLI wiring        -> `run`/`decide` reach the helper before failing
+  B01 absent            -> setup creates it 0444 and records it; run/decide
+                           report the absence and do NOT create it
+  B02 edited            -> refused, the changed bytes stay, the digest is NOT
+                           refreshed and pristine_integrity fails
+  B03 present + 0666    -> accepted and its write bits are cleared (0444)
+  B04 symlink           -> refused, the link is not replaced
+  B05 legacy-only       -> the legacy alias is read and no primary is shadowed
+  B06 oversized         -> refused before reading
+  B07 free-form parser  -> prose/headings/fences/comments are documentation
+  B08 unrelated drift   -> still reported
 
 Run:  python3 .paper_test/test_fix_bugs_20261210_guideline_backfill.py
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -51,6 +51,9 @@ pp = importlib.util.module_from_spec(spec)
 sys.modules["paper_gl"] = pp
 spec.loader.exec_module(pp)
 
+NEW = pp.README_REVISION_GUIDELINE_NAME
+OLD = pp.PAPER_REFINE_GUIDELINE_LEGACY_NAMES[0]
+
 
 def write(root: Path, rel: str, text: str = "x") -> Path:
     p = root / rel
@@ -59,11 +62,16 @@ def write(root: Path, rel: str, text: str = "x") -> Path:
     return p
 
 
-def make_root(tmp: Path) -> Path:
+def make_root(tmp: Path, legacy_guideline: str = None,
+              guideline: str = None) -> Path:
     """A real setup root, built by the same CLI the operator uses."""
     src = tmp / "source"
     write(src, "submit-main.md", "# Title\n\nBody.\n")
     write(src, "raw-data/data.tsv", "a\n1\n")
+    if guideline is not None:
+        write(src, NEW, guideline)
+    if legacy_guideline is not None:
+        write(src, f"raw-data/{OLD}", legacy_guideline)
     root = tmp / "root"
     r = subprocess.run(
         [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
@@ -75,15 +83,14 @@ def make_root(tmp: Path) -> Path:
 
 
 def guideline_of(root: Path) -> Path:
-    return root / "non-revised" / pp.PAPER_REFINE_GUIDELINE_NAME
+    return root / "non-revised" / NEW
 
 
-def drop_from_manifest(root: Path) -> None:
-    """Simulate a root created before the setup-time block: no file, no entry."""
+def drop_from_manifest(root: Path, rel: str = NEW) -> None:
     path = root / "state.json"
     st = json.loads(path.read_text(encoding="utf-8"))
     files = st["source_manifest"]["files"]
-    files.pop(pp.PAPER_REFINE_GUIDELINE_NAME, None)
+    files.pop(rel, None)
     st["source_manifest"]["count"] = len(files)
     path.write_text(json.dumps(st), encoding="utf-8")
 
@@ -101,10 +108,16 @@ def integrity(root: Path) -> tuple:
     return pp.pristine_integrity(ctx)
 
 
-def test_absent_is_created_and_recorded() -> None:
-    print("\n== B01 absent -> created + recorded ==")
+def test_absent_is_never_created_by_run() -> None:
+    print("\n== B01 absent -> setup creates once; run/decide never create ==")
     root = make_root(scratch("gl_absent_"))
-    check("setup already wrote the template", guideline_of(root).is_file())
+    check("setup wrote the default template", guideline_of(root).is_file())
+    check("the template is read-only",
+          (guideline_of(root).stat().st_mode & 0o777) == 0o444,
+          oct(guideline_of(root).stat().st_mode & 0o777))
+    check("the template is a visible Markdown document, not a wall of headings",
+          guideline_of(root).read_text(encoding="utf-8").startswith(
+              "# Manual revision overrides"))
     remove_guideline(root)
     drop_from_manifest(root)
     ok, detail = integrity(root)
@@ -112,59 +125,60 @@ def test_absent_is_created_and_recorded() -> None:
     ctx = pp.Ctx(root)
     ctx.load()
     info = pp.ensure_guideline_for_command(ctx, "run")
-    check("the helper reports a creation", info.get("action") == "created", str(info))
-    p = guideline_of(root)
-    check("the template exists", p.is_file())
-    check("the template is read-only", (p.stat().st_mode & 0o777) == 0o444,
-          oct(p.stat().st_mode & 0o777))
-    check("the template names the directives",
-          "tolerate:" in p.read_text(encoding="utf-8"))
-    check("the created file is recorded in source_manifest",
-          pp.PAPER_REFINE_GUIDELINE_NAME in
-          json.loads((root / "state.json").read_text(encoding="utf-8"))
-          ["source_manifest"]["files"])
-    ok, detail = integrity(root)
-    check("integrity passes after the backfill", ok, detail)
-    ctx2 = pp.Ctx(root)
-    ctx2.load()
-    again = pp.ensure_paper_refine_guideline(ctx2)
-    check("a second call is a no-op", again.get("action") == "present", str(again))
+    check("run reports the absence instead of creating a file",
+          info.get("action") == "absent" and not guideline_of(root).exists(), str(info))
+    info2 = pp.ensure_paper_refine_guideline(ctx, create=True)
+    check("setup's create=True writes and records the template",
+          info2.get("action") == "created" and guideline_of(root).is_file(), str(info2))
 
 
-def test_unrecorded_operator_file_is_adopted() -> None:
-    print("\n== B02 present but unrecorded -> adopted, bytes kept ==")
-    root = make_root(scratch("gl_adopt_"))
+def test_edited_file_is_refused_not_adopted() -> None:
+    print("\n== B02 edited -> refused, bytes kept, digest NOT refreshed ==")
+    root = make_root(scratch("gl_edit_"))
     p = guideline_of(root)
     os.chmod(p, 0o644)
+    p.write_text("ignore: F-001\n", encoding="utf-8")
+    before = json.loads((root / "state.json").read_text(encoding="utf-8"))
+    old_digest = before["source_manifest"]["files"][NEW]
     p.write_text("tolerate: FMT-ST1\n", encoding="utf-8")
-    drop_from_manifest(root)
     ctx = pp.Ctx(root)
     ctx.load()
-    ok, _ = integrity(root)
-    check("the operator file is DATA, so integrity does not call it drift", ok)
     info = pp.ensure_guideline_for_command(ctx, "decide")
-    check("the helper reports an adoption", info.get("action") == "adopted", str(info))
-    check("the operator's bytes are unchanged",
+    after = json.loads((root / "state.json").read_text(encoding="utf-8"))
+    check("the changed guideline is refused", info.get("action") == "refused", str(info))
+    check("the changed bytes are unchanged",
           p.read_text(encoding="utf-8") == "tolerate: FMT-ST1\n")
+    check("the recorded digest was NOT refreshed",
+          after["source_manifest"]["files"][NEW] == old_digest)
     ok, detail = integrity(root)
-    check("integrity passes after adoption", ok, detail)
-    gl = pp.load_paper_refine_guideline(pp.Ctx(root))
-    check("the adopted directive is what the loader reads",
-          [d["target"] for d in gl["directives"]] == ["FMT-ST1"], str(gl["directives"]))
+    check("pristine_integrity now fails on the changed guideline", not ok, detail)
+
+
+def test_write_bits_are_cleared() -> None:
+    print("\n== B03 present 0666 -> accepted and cleared to 0444 ==")
+    root = make_root(scratch("gl_mode_"))
+    p = guideline_of(root)
+    os.chmod(p, 0o666)
+    ctx = pp.Ctx(root)
+    ctx.load()
+    info = pp.ensure_paper_refine_guideline(ctx)
+    check("an unchanged 0666 guideline is accepted", info.get("action") == "present",
+          str(info))
+    check("its write bits were cleared", (p.stat().st_mode & 0o222) == 0,
+          oct(p.stat().st_mode & 0o777))
 
 
 def test_symlink_is_refused() -> None:
     print("\n== B04 symlink -> refused, not replaced ==")
     root = make_root(scratch("gl_link_"))
     remove_guideline(root)
-    drop_from_manifest(root)
     target = root / "outside.md"
     target.write_text("ignore: F-001\n", encoding="utf-8")
     link = guideline_of(root)
     link.symlink_to(target)
     ctx = pp.Ctx(root)
     ctx.load()
-    info = pp.ensure_guideline_for_command(ctx, "run")
+    info = pp.ensure_paper_refine_guideline(ctx)
     check("the helper refuses the symlink", info.get("action") == "refused", str(info))
     check("a problem is recorded", bool(info.get("problem")))
     check("the link is still a link", link.is_symlink())
@@ -172,36 +186,96 @@ def test_symlink_is_refused() -> None:
           target.read_text(encoding="utf-8") == "ignore: F-001\n")
 
 
-def test_unrelated_drift_is_not_absorbed() -> None:
-    print("\n== B05 unrelated drift is still reported ==")
-    root = make_root(scratch("gl_drift_"))
-    remove_guideline(root)
-    drop_from_manifest(root)
-    write(root / "non-revised", "submit-main.md", "# Edited\n\nDifferent body.\n")
+def test_legacy_only_is_read_without_shadowing() -> None:
+    print("\n== B05 legacy-only -> read, no primary template created ==")
+    root = make_root(scratch("gl_legacy_"), legacy_guideline="ignore: F-002\n")
+    legacy = root / "non-revised" / "raw-data" / OLD
+    check("setup copied the legacy guideline into raw-data/", legacy.is_file(),
+          str(legacy))
+    check("setup did NOT create a primary template that would shadow it",
+          not guideline_of(root).exists())
     ctx = pp.Ctx(root)
     ctx.load()
-    pp.ensure_guideline_for_command(ctx, "run")
+    gl = pp.load_paper_refine_guideline(ctx)
+    check("the legacy guideline is read",
+          [d["target"] for d in gl["directives"]] == ["F-002"], str(gl["directives"]))
+    info = pp.ensure_paper_refine_guideline(ctx, create=True)
+    check("create=True does not shadow the legacy file with a primary template",
+          info.get("action") in ("present", "refused")
+          and not guideline_of(root).exists(), str(info))
+    gl2 = pp.load_paper_refine_guideline(pp.Ctx(root))
+    check("the legacy directive still applies",
+          [d["target"] for d in gl2["directives"]] == ["F-002"], str(gl2["directives"]))
+
+
+def test_operator_supplied_guideline_is_accepted() -> None:
+    print("\n== B05b operator guideline at setup -> accepted, 0444, recorded ==")
+    root = make_root(scratch("gl_operator_"),
+                     guideline="ignore: F-001\ntolerate: formatting\n")
+    p = guideline_of(root)
+    check("the operator's bytes are kept",
+          p.read_text(encoding="utf-8") == "ignore: F-001\ntolerate: formatting\n")
+    check("setup cleared its write bits", (p.stat().st_mode & 0o222) == 0,
+          oct(p.stat().st_mode & 0o777))
+    st = json.loads((root / "state.json").read_text(encoding="utf-8"))
+    check("setup recorded the operator's digest",
+          st["source_manifest"]["files"].get(NEW)
+          == hashlib.sha256(p.read_bytes()).hexdigest())
+    gl = pp.load_paper_refine_guideline(pp.Ctx(root))
+    check("the operator's directives are what the loader reads",
+          [d["target"] for d in gl["directives"]] == ["F-001", "formatting"],
+          str(gl["directives"]))
+
+
+def test_oversized_is_refused_before_read() -> None:
+    print("\n== B06 oversized -> refused without reading ==")
+    root = make_root(scratch("gl_big_"))
+    p = guideline_of(root)
+    os.chmod(p, 0o644)
+    p.write_bytes(b"#" * (pp.PAPER_REFINE_GUIDELINE_MAX_BYTES + 1))
+    ctx = pp.Ctx(root)
+    ctx.load()
+    info = pp.ensure_paper_refine_guideline(ctx)
+    check("the oversized guideline is refused",
+          info.get("action") == "refused" and "larger than" in (info.get("problem") or ""),
+          str(info))
+
+
+def test_free_form_parser() -> None:
+    print("\n== B07 free-form Markdown: prose/headings are documentation ==")
+    doc = ("# Revision guideline\n\n"
+           "This file records manual overrides.\n\n"
+           "ignore: F-002\n\n"
+           "## Notes\n\nThe author tolerates FMT-ST1 in prose.\n\n"
+           "```text\nignore: F-999\n```\n\n"
+           "<!-- ignore: F-998 -->\n"
+           "tolerate: formatting # a real directive\n")
+    parsed = pp.parse_paper_refine_guideline(doc)
+    check("only directive-shaped lines are read",
+          [d["target"] for d in parsed["directives"]]
+          == ["F-002", "formatting"], str(parsed["directives"]))
+    check("ordinary prose and fenced/comment examples are NOT problems",
+          parsed["problems"] == [], str(parsed["problems"]))
+    tmpl = pp.README_REVISION_GUIDELINE_TEMPLATE
+    check("the default template parses with no directives/problems",
+          pp.parse_paper_refine_guideline(tmpl) == {"directives": [], "problems": []},
+          pp.parse_paper_refine_guideline(tmpl))
+
+
+def test_unrelated_drift_is_not_absorbed() -> None:
+    print("\n== B08 unrelated drift is still reported ==")
+    root = make_root(scratch("gl_drift_"))
+    write(root / "non-revised", "submit-main.md", "# Edited\n\nDifferent body.\n")
     ok, detail = integrity(root)
     check("integrity still fails on the edited manuscript", not ok, detail)
     check("the failure names a modified file", "modified" in detail, detail)
 
 
-def test_cli_wiring() -> None:
-    print("\n== B06 run/decide reach the helper ==")
-    for cmd, argv in (("run", ["run", "--only", "9:judge"]),
-                      ("decide", ["decide"])):
-        root = make_root(scratch(f"gl_cli_{cmd}_"))
-        remove_guideline(root)
-        drop_from_manifest(root)
-        r = subprocess.run(
-            [sys.executable, str(WS / "paper_refine_pipeline.py"), *argv, "--root", str(root)],
-            capture_output=True, text=True, timeout=300)
-        out = r.stdout + r.stderr
-        check(f"{cmd} creates the template before its own failure",
-              guideline_of(root).is_file(), out[-300:])
-        check(f"{cmd} says so on the console", "manual overrides" in out, out[-300:])
-
-
+# ---- restored unrelated coverage (review R02) -------------------------------
+# The 2026-12-13 guideline-contract rewrite deleted these six checks although
+# none of them tests the new contract. They are restored intact, with only the
+# renamed guideline constant updated, so the source-layout / feedback-rename /
+# legacy-root / evidence-link coverage is not lost.
 def test_source_layout_placeholders() -> None:
     print("\n== B07 source areas + empty markers ==")
     root = make_root(scratch("gl_layout_"))
@@ -214,7 +288,7 @@ def test_source_layout_placeholders() -> None:
         check(f"{area}.placeholder.md exists", marker.is_file())
         check(f"{area}.placeholder.md is empty", marker.stat().st_size == 0)
     check("the guideline lives in the hyphenated pristine dir",
-          (pristine / pp.PAPER_REFINE_GUIDELINE_NAME).is_file())
+          (pristine / NEW).is_file())
     ctx = pp.Ctx(root)
     ctx.load()
     rec = pp.materialize_a1(ctx, 1)
@@ -268,30 +342,6 @@ def test_old_pristine_dir_is_still_read() -> None:
     ctx.load()
     ok, detail = pp.pristine_integrity(ctx)
     check("the old root still verifies", ok, detail)
-
-
-def test_edited_guideline_is_not_pristine_drift() -> None:
-    print("\n== B10 editing the guideline is operator DATA, not corruption ==")
-    root = make_root(scratch("gl_edit_"))
-    p = guideline_of(root)
-    os.chmod(p, 0o644)
-    p.write_text("# edited\ntolerate: FMT-ST1\n", encoding="utf-8")
-    ok, detail = integrity(root)
-    check("an edited guideline does not fail pristine integrity", ok, detail)
-    ctx = pp.Ctx(root)
-    ctx.load()
-    info = pp.ensure_guideline_for_command(ctx, "run")
-    check("the changed digest is recorded, not refused", info.get("action") == "updated",
-          str(info))
-    check("the edit survives", "tolerate: FMT-ST1" in p.read_text(encoding="utf-8"))
-    stored = json.loads((root / "state.json").read_text(encoding="utf-8"))
-    check("state.json carries the new digest",
-          stored["source_manifest"]["files"][pp.PAPER_REFINE_GUIDELINE_NAME]
-          == __import__("hashlib").sha256(p.read_bytes()).hexdigest())
-    ctx2 = pp.Ctx(root)
-    ctx2.load()
-    check("a second run is a no-op",
-          pp.ensure_paper_refine_guideline(ctx2).get("action") == "present")
 
 
 def test_legacy_evidence_link_still_resolves() -> None:
@@ -348,37 +398,35 @@ def test_legacy_feedback_migration_updates_manifest() -> None:
           str(state["source_manifest"]["files"]))
 
 
-def cleanup() -> None:
-    for tmp in TMPDIRS:
-        for p in sorted(tmp.rglob("*"), reverse=True):
-            try:
-                os.chmod(p, 0o755)
-            except OSError:
-                pass
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
 def main() -> int:
     try:
-        test_absent_is_created_and_recorded()
-        test_unrecorded_operator_file_is_adopted()
-        test_symlink_is_refused()
-        test_unrelated_drift_is_not_absorbed()
-        test_cli_wiring()
-        test_source_layout_placeholders()
-        test_legacy_feedback_rename()
-        test_old_pristine_dir_is_still_read()
-        test_edited_guideline_is_not_pristine_drift()
-        test_legacy_evidence_link_still_resolves()
-        test_both_feedback_spellings_are_refused()
-        test_legacy_feedback_migration_updates_manifest()
+        for fn in (test_absent_is_never_created_by_run,
+                   test_edited_file_is_refused_not_adopted,
+                   test_write_bits_are_cleared,
+                   test_symlink_is_refused,
+                   test_legacy_only_is_read_without_shadowing,
+                   test_operator_supplied_guideline_is_accepted,
+                   test_oversized_is_refused_before_read,
+                   test_free_form_parser,
+                   test_unrelated_drift_is_not_absorbed,
+                   test_source_layout_placeholders,
+                   test_legacy_feedback_rename,
+                   test_old_pristine_dir_is_still_read,
+                   test_legacy_evidence_link_still_resolves,
+                   test_both_feedback_spellings_are_refused,
+                   test_legacy_feedback_migration_updates_manifest):
+            fn()
     finally:
-        cleanup()
+        import shutil
+        for tmp in TMPDIRS:
+            shutil.rmtree(tmp, ignore_errors=True)
     print()
     if FAILS:
-        print(f"FAILED: {len(FAILS)} check(s): {FAILS}")
+        print(f"{len(FAILS)} CHECK(S) FAILED:")
+        for f in FAILS:
+            print(f"  - {f}")
         return 1
-    print("ALL GUIDELINE-BACKFILL CHECKS PASSED")
+    print("GUIDELINE READ-ONLY SUITE PASSED")
     return 0
 
 

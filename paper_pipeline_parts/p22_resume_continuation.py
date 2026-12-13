@@ -561,9 +561,13 @@ def _audit_disposition_ok(value) -> bool:
         # (and the bare-none exemption); both gates now read a count tail the
         # same way.
         _count = re.match(r"(?i)^\s*(\d+)\s+finding(?:s)?\b", text)
-        if _count is not None and _count_tail_is_filler(
-                text[_count.end():], int(_count.group(1))):
-            return False
+        if _count is not None:
+            _n = bounded_int(_count.group(1))
+            if _n is None:
+                # An implausibly long count is not a counting disposition.
+                return False
+            if _count_tail_is_filler(text[_count.end():], _n):
+                return False
         # A count is a complete verdict, so the WHOLE-CELL negation veto is
         # wrong in both directions (F01/F68). A tail that negates the check
         # itself (`0 findings; the sweep could not run`, `3 findings; the pass
@@ -640,7 +644,11 @@ def _audit_drop_locator_problem(fid: str, evid: str, base_dir) -> str:
         target.relative_to(base_real)
     except (OSError, RuntimeError, ValueError):
         return f"{fid}: the locator {evid!r} resolves outside base/"
-    start, end = int(_m.group(2)), int(_m.group(3) or _m.group(2))
+    start = bounded_int(_m.group(2))
+    end = bounded_int(_m.group(3) or _m.group(2))
+    if start is None or end is None:
+        return (f"{fid}: the locator {evid!r} carries an implausible line "
+                f"number (more than 18 digits)")
     if not target.is_file():
         return f"{fid}: the locator {evid!r} names no file in base/"
     text = read_text_bounded(target)

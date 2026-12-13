@@ -126,7 +126,7 @@ def test_setup_preflights() -> None:
     check("F04 the documented areas/markers/guideline exist",
           (pristine4 / "figures").is_dir()
           and (pristine4 / "figures.placeholder.md").is_file()
-          and (pristine4 / "PAPER-REFINE-GUIDELINE.md").is_file())
+          and (pristine4 / pp.README_REVISION_GUIDELINE_NAME).is_file())
     # F09: an old root's non_revised/raw_data link is a valid evidence store.
     old = tmp / "oldroot"
     (old / "non_revised" / "raw_data").mkdir(parents=True)
@@ -337,12 +337,13 @@ def test_duplicate_gate() -> None:
 def test_guideline() -> None:
     print("\n== F33/F39: guideline adoption docs and special files ==")
     doc = pp.ensure_paper_refine_guideline.__doc__ or ""
-    check("F33 the docstring says a changed guideline is adopted/updated",
-          "not adopted" not in doc and "ADOPTED" in doc, doc[:200])
+    check("F33 the docstring says a changed guideline is READ-ONLY (never adopted)",
+          "READ-ONLY" in doc and "never rewrites" in doc
+          and "ADOPTED" not in doc, doc[:240])
     tmp = scratch("fb_guideline_")
     pristine = tmp / "pristine"
     pristine.mkdir()
-    os.mkfifo(pristine / "PAPER-REFINE-GUIDELINE.md")
+    os.mkfifo(pristine / pp.README_REVISION_GUIDELINE_NAME)
 
     class C:
         state = {"source_manifest": {"files": {}, "count": 0}}

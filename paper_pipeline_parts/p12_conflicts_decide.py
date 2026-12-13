@@ -450,22 +450,24 @@ _DECLARED_FIGURE_NAME_RE = re.compile(
 # ---- the submission policy: filename prefix (2026-12-01) -------------------
 # BREAKING, by operator request: in the `--source` package (and therefore in
 # every corpus/pin/winner derived from it) ONLY files whose NAME starts with
-# `submit` are submitted. Every other carried file is corpus/evidence content
-# and is stripped from `journal_submission/`. The rule replaces the package
-# README's glob declaration: a README can no longer widen or narrow the
-# submitted set. The operator renames the intended files (for example
-# `submit-main.docx`, `submit-supp.pdf`) before the run; the pipeline never
-# renames a source file.
-SUBMISSION_FILE_PREFIX = "submit"
+# `submi` (case-INSENSITIVE) are submitted. The shorter prefix deliberately
+# matches `submit-*`, `SUBMIT-*` and `submission-*`; words that a `submit`
+# prefix missed are now submission content. Every other carried file is
+# corpus/evidence content and is stripped from `journal_submission/`. The rule
+# replaces the package README's glob declaration: a README can no longer widen
+# or narrow the submitted set. The operator renames the intended files (for
+# example `submit-main.docx`, `SUBMIT-supp.pdf`) before the run; the pipeline
+# never renames a source file.
+SUBMISSION_FILE_PREFIX = "submi"
 
 
 def _submission_prefix_name(name: str) -> bool:
-    """Is this FILE NAME in the submitted family? (literal prefix, case-exact)."""
-    return str(name or "").startswith(SUBMISSION_FILE_PREFIX)
+    """Is this FILE NAME in the submitted family? (case-insensitive prefix)."""
+    return str(name or "").lower().startswith(SUBMISSION_FILE_PREFIX)
 
 
 def _submission_not_content_area(rel: str) -> bool:
-    """A `submit*` file inside an evidence/code/scratch AREA is not submitted."""
+    """A `submi*` file inside an evidence/code/scratch AREA is not submitted."""
     parts = Path(str(rel or "")).parts[:-1]
     if any(part in EVIDENCE_DIRNAMES for part in parts):
         return True
@@ -483,14 +485,14 @@ def _submission_not_content_area(rel: str) -> bool:
 
 
 def prefix_submission_set(root: Path) -> dict:
-    """The submitted-file set: every file whose name starts with `submit`.
+    """The submitted-file set: every file whose name starts with `submi` (any case).
 
-    Returns {"declared": bool, "patterns": ["submit*"], "files": [...],
+    Returns {"declared": bool, "patterns": ["submi*"], "files": [...],
     "carried_not_submitted": [...], "ignored_reason": str|None, "readme": None,
-    "policy": "filename-prefix", "prefix": "submit"}.
+    "policy": "filename-prefix", "prefix": "submi"}.
 
     `declared` is True for a readable package even when `files` is empty: the
-    ABSENCE of a `submit*` file means the submission is EMPTY, never that every
+    ABSENCE of a `submi*` file means the submission is EMPTY, never that every
     carried file becomes submitted. Callers that must refuse an empty
     submission do so explicitly (`publish_journal_submission`).
     """
@@ -506,7 +508,7 @@ def prefix_submission_set(root: Path) -> dict:
     walk_gaps, walk_symlinks = [], []
     try:
         # A gap-aware walk: `Path.rglob` silently swallows a PermissionError
-        # while listing a directory, so a `submit*` file under it vanished from
+        # while listing a directory, so a `submi*` file under it vanished from
         # BOTH the submitted set and `carried_not_submitted` and the
         # "no file name starts with submit" diagnostic was false (F001).
         entries = sorted(_iter_tree_files(root, gaps=walk_gaps, symlinks=walk_symlinks))
@@ -529,7 +531,7 @@ def prefix_submission_set(root: Path) -> dict:
         if not _submission_prefix_name(name):
             continue
         prefix_present = True
-        # A prefix alone is not enough: a `submit*` file inside an evidence,
+        # A prefix alone is not enough: a `submi*` file inside an evidence,
         # code or scratch AREA is still not submission content.
         if _submission_not_content_area(rel):
             continue
@@ -576,11 +578,11 @@ def declared_submission_set(root: Path) -> dict:
 
     The submission ASSEMBLY always uses `prefix_submission_set` (it must refuse
     an empty submission). This scan-facing reader activates the prefix rule as
-    soon as the package carries a VALID `submit*` submission file; a package
+    soon as the package carries a VALID `submi*` submission file; a package
     with none is a pre-migration corpus, so the scans keep the documented legacy
     fallback (the old README declaration, else every carried file). That keeps a
     legacy root readable while the submission itself can never silently include
-    a non-`submit*` file.
+    a non-`submi*` file.
     """
     prefix = prefix_submission_set(root)
     if prefix.get("files"):
@@ -6144,7 +6146,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # ignored). Recorded so the status document states the set the judgements were
     # made against instead of leaving the operator to infer it.
     # Report the ACTUAL submission set (the prefix rule), not the scan-facing
-    # fallback: the assembly can only ever ship `submit*` files.
+    # fallback: the assembly can only ever ship `submi*` files.
     hygiene["submission_declaration"] = prefix_submission_set(tmp)
     # Title-page facts the recorded rule set cannot check (a rule the venue did
     # not state is COUNTED AND NAMED, never invented): the content type this run
@@ -6253,6 +6255,16 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         published_lengths = {"error": f"{type(e).__name__}: {e}",
                              "over_limit": [], "rows": [], "checked": False}
     hygiene["lengths"] = published_lengths
+    # The operator-mandated directory README travels INSIDE the submission
+    # folder. It is bookkeeping (excluded from the corpus identity), so it does
+    # not change the pin digest or the judged bytes; it is written 0444.
+    try:
+        write_directory_structure_readme(
+            tmp, f"This folder is the next run's source package: "
+                 f"`setup --source {fc_name}`.")
+        hygiene["directory_readme"] = DIRECTORY_README_NAME
+    except OSError as exc:
+        hygiene["directory_readme_error"] = str(exc)
     manifest = corpus_dir_manifest(tmp)
     final_digest = manifest_digest(manifest)
     # "Unchanged" must mean the delivered tree carries the SAME FILES **and**
@@ -6837,7 +6849,7 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                 findings.append({
                     "rule": "SUB-0", "document": "",
                     "detail": ("the filename-prefix submission policy submits only file names "
-                               "starting with `submit`, and the published package carries none: "
+                               "starting with `submi` (case-insensitively), and the published package carries none: "
                                "the submission is EMPTY. Rename the intended documents (for "
                                "example `submit-main.docx`, `submit-supp.pdf`) and re-run; the "
                                "pipeline never renames a source file.")})
@@ -8225,7 +8237,7 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         L.append("")
     _gl = load_paper_refine_guideline(ctx)
     if _gl.get("found"):
-        L.append("## 4b. Manual overrides (`PAPER-REFINE-GUIDELINE.md`)")
+        L.append("## 4b. Manual overrides (`README-REVISION-GUIDELINE.md`)")
         L.append("")
         L.append(f"The operator/author file `{_gl.get('path')}` was read as DATA. A "
                  f"`tolerate` target is still reported but no longer gates; an `ignore` "
@@ -9339,7 +9351,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     if isinstance(getattr(ctx, "state", None), dict):
         # One decide's applied gate overrides, not every past invocation's.
         ctx.state.pop("guideline_gate_overrides", None)
-    # `PAPER-REFINE-GUIDELINE.md` at the source root is the operator/author's
+    # `README-REVISION-GUIDELINE.md` at the source root is the operator/author's
     # explicit manual-override file: a matching `tolerate` downgrades a residual to
     # advisory, `ignore` removes it from the gate. The applied directive is
     # recorded, never silent.

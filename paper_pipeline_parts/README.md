@@ -37,7 +37,7 @@ it executes is a real Python file (each carries
 | `p25_write_quality.py` | mandatory independent audits, bounded repairs and exact-byte acceptance for response, conformity and venue-profile authors; final revision verification |
 | `p26_recovery.py` | shared five-tier diagnostic severity, recovery records and `--fail-tier`; writes `<resolved --root>/RECOVERY.md` and the incremental `.recovery/` journal (engine: `agent-common/agent_common/recovery.py`) |
 | `p27_late_checks.py` | sandbox self-check implementation and PKG-1 internal-artifact checks |
-| `p28_guideline.py` | `PAPER-REFINE-GUIDELINE.md` (source root) manual overrides (`ignore:`/`tolerate:`), the readiness gate and the final-clean open-item helpers (split out to keep `p04`/`p12` under 10,000 lines) |
+| `p28_guideline.py` | `README-REVISION-GUIDELINE.md` (source root; legacy `PAPER-REFINE-GUIDELINE.md` alias) manual overrides (`ignore:`/`tolerate:`), the readiness gate and the final-clean open-item helpers (split out to keep `p04`/`p12` under 10,000 lines) |
 | `p29_overflow_helpers.py` | overflow helpers split out of `p04`/`p06`/`p12` to keep every part under 10,000 lines: template-placeholder detection, the run-audit note cells, the repair/regression and duplicate-document role gates and the other small shared renderers |
 
 `ranking.py` and `decision_report.py` are **not** executed parts: the loader

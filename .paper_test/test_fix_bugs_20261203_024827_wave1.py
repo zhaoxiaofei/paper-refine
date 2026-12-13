@@ -147,7 +147,7 @@ def test_docs() -> None:
           and "for\nfive columns total" in readme,
           f"cols={cols}")
     check("F104 the assembly paragraph states the filename-prefix policy",
-          "the carried files whose NAME starts with `submit`" in readme)
+          "the carried files whose NAME starts with `submi`" in readme)
     wf = (WS / "figures/workflows/README.md").read_text(encoding="utf-8")
     check("F105 the caption says the final check needs a NON-empty plan",
           "NON-empty repair plan" in wf

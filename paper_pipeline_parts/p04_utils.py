@@ -1016,7 +1016,13 @@ def refuse_foreign_pipeline(ctx: Ctx, command: str) -> None:
 
 
 def nat_key(s: str):
-    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", str(s))]
+    """Type-tagged sort key: totally ordered for every digit-run length (R01).
+
+    Short runs stay ints, long runs stay strings (no int() on a 5000-digit
+    run), and the tag keeps every pair of elements comparable.
+    """
+    return [((1, int(t)) if len(t) <= 18 else (2, t)) if t.isdigit()
+            else (0, t) for t in re.split(r"(\d+)", str(s))]
 
 
 # ---- hashing: the same digests, without reading the same bytes twice ---------
@@ -3293,11 +3299,6 @@ def _tex_length_scan(text: str):
         if stripped:
             out.append(stripped)
     return out, captions, abstract_end
-
-
-def _tex_length_lines(text: str) -> list:
-    """LaTeX source as heading/paragraph lines for the length scan."""
-    return _tex_length_scan(text)[0]
 
 
 def _length_rows_for_lines(lines: list, doc: str, caption_spans=None,
@@ -7591,7 +7592,7 @@ def evidence_pack_summary(ev: dict) -> str:
               f"{_n(ev.get('display_provenance'))}"
             + f"; PKG-6/7/8/9 self-contradiction(s) "
               f"{_n(ev.get('contradictions'))}"
-            + (f"; submitted set from the filename prefix `submit*` "
+            + (f"; submitted set from the filename prefix `submi*` "
                f"{(ev.get('submission_declaration') or {}).get('submitted_count')}"
                if (ev.get("submission_declaration") or {}).get("policy") == "filename-prefix"
                else
@@ -8851,7 +8852,7 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
     if decl_ev.get("declared"):
         if decl_ev.get("policy") == "filename-prefix":
             _how = ("The filename-prefix submission rule submits only file names starting "
-                    "with `submit`: ")
+                    "with `submi`: ")
         else:
             _how = (f"The package's own `{decl_ev.get('readme')}` declares the submitted "
                     "set: ")
@@ -9503,10 +9504,6 @@ def contained_under(root, rel) -> Path:
     return resolved
 
 
-def _aux_ignore(_dir, names):
-    return [n for n in names if _is_aux_doc(n)]
-
-
 # ---- permissions: the raw-data directory is READ-ONLY by contract -----------
 # The corpus's raw-data directory (`raw-data/`) is an
 # INPUT: the pipeline never edits its content, and an operator may well have
@@ -9971,9 +9968,11 @@ def is_non_manuscript_rel(rel: str) -> bool:
     if is_evidence_rel(rel):
         return True
     base = str(rel or "").replace("\\", "/").rsplit("/", 1)[-1]
-    if base == "PAPER-REFINE-GUIDELINE.md":
+    if base in (README_REVISION_GUIDELINE_NAME,
+                *PAPER_REFINE_GUIDELINE_LEGACY_NAMES):
         # The manual-override file is DATA, not manuscript prose: it is never a
-        # caption, a length, a placeholder or a submission document.
+        # caption, a length, a placeholder or a submission document. Both the
+        # primary name and its read-only legacy alias are recognised.
         return True
     if base.endswith(SOURCE_PLACEHOLDER_SUFFIX):
         # The empty marker beside a documented source area is pipeline-authored

@@ -14,7 +14,9 @@ explicitly selects a supported non-default value deliberately overrides the
 corresponding default behavior for that run. For example, `--retries 10`
 allows up to eleven attempts per stage per invocation, including the initial
 attempt. The default of `--retries 2` in
-[Rule 13](docs/agent-policy/runtime-and-profiles.md#rule-13) allows up to three.
+[Rule 13](docs/agent-policy/runtime-and-profiles.md#rule-13) allows up to three
+for a content failure; a harness/LLM-transport failure defaults to six retries
+(seven attempts) under the same prompt and backoff.
 
 These rules also govern the code and tests that implement the defaults. All rules
 unaffected by an override still apply, including the reporting, verification and
@@ -46,10 +48,16 @@ preserves the order of the binding rules.
 - Preserve the source and pristine copy, raw data, and external review feedback
   as read-only evidence. Use the source hierarchy and the session's admitted
   scope for edits. Apply only recorded venue and article-type requirements.
-  `PAPER-REFINE-GUIDELINE.md` (top level of the source package, beside `raw-data/`) is DATA carrying explicit `ignore:` /
-  `tolerate:` overrides of reported items; it is applied only to residuals,
-  readiness and gate blockers, is recorded on the decision, and never changes a
-  ranking key, digest, pin or read-only input.
+  `README-REVISION-GUIDELINE.md` (top level of the source package, beside
+  `raw-data/`; the old `PAPER-REFINE-GUIDELINE.md` spelling is a read-only
+  legacy alias) is DATA carrying explicit `ignore:` / `tolerate:` overrides of
+  reported items. It is READ-ONLY evidence: setup may create the default
+  template only when no guideline exists, no command rewrites or adopts an
+  edited copy, and a changed/added/deleted copy fails `pristine_integrity`. It
+  is applied only to residuals, readiness and gate blockers, is recorded on the
+  decision, and never changes a ranking key, digest, pin or read-only input.
+  `README-DIRECTORY-STRUCURE.md` documents it (and the other special
+  files/directories) in every published submission folder.
 - Keep judges blind to provenance and other sessions' findings. Derive the
   champion from the recorded decision inputs and pin and publish the exact
   eligible bytes. Apply the explicit provisional rules when an operator requests

@@ -131,15 +131,16 @@ def test_add_venue_help_default() -> None:
 
 
 # ------------------------------------------------------------------ F04
-def test_retry_refreshes_guideline() -> None:
-    print("\n== F04: retry refreshes the guideline digest and prints the change ==")
+def test_retry_refuses_a_changed_guideline() -> None:
+    print("\n== F04: retry refuses a changed guideline and never refreshes it ==")
     rid = "r1_w1"
     root = state_root("fb_f04_", {rid: {"id": rid, "kind": "rewrite", "round": 1,
                                         "status": "done", "sandbox": f"runs/{rid}"}})
     (root / "runs" / rid).mkdir()
-    g = root / "non-revised" / pp.PAPER_REFINE_GUIDELINE_NAME
+    g = root / "non-revised" / pp.README_REVISION_GUIDELINE_NAME
     g.write_text("ignore: F-001\n", encoding="utf-8")
     st = json.loads((root / "state.json").read_text(encoding="utf-8"))
+    # A recorded digest that does NOT match the file: an operator/session edit.
     st["source_manifest"] = {"files": {g.name: "0" * 64}, "count": 1}
     (root / "state.json").write_text(json.dumps(st), encoding="utf-8")
     ctx = pp.Ctx(root)
@@ -152,13 +153,12 @@ def test_retry_refreshes_guideline() -> None:
             pp._cmd_retry_locked(ctx, args)
     except SystemExit:
         pass
-    import hashlib
     saved = json.loads((root / "state.json").read_text(encoding="utf-8"))
     recorded = ((saved.get("source_manifest") or {}).get("files") or {}).get(g.name)
-    check("F04 retry prints the recorded guideline change",
-          "manual overrides:" in buf.getvalue(), buf.getvalue()[-300:])
-    check("F04 retry refreshed the recorded digest",
-          recorded == hashlib.sha256(g.read_bytes()).hexdigest(), str(recorded))
+    check("F04 retry reports the changed guideline as READ-ONLY evidence",
+          "READ-ONLY" in buf.getvalue(), buf.getvalue()[-300:])
+    check("F04 retry did NOT refresh the recorded digest",
+          recorded == "0" * 64, str(recorded))
 
 
 # ------------------------------------------------------------------ F07/F08
@@ -588,7 +588,7 @@ def test_corrupt_media_member() -> None:
 
 def main() -> int:
     test_add_venue_help_default()
-    test_retry_refreshes_guideline()
+    test_retry_refuses_a_changed_guideline()
     test_corrupt_deflate_is_unreadable()
     test_pipeline_text_readers_degrade()
     test_bounded_part_read()

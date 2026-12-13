@@ -3034,10 +3034,6 @@ def structure_norm(records: list) -> dict:
             "exemplars": records}
 
 
-def _norm_section_titles(norm: dict) -> list:
-    return [s["title"] for s in (norm.get("sections") or [])]
-
-
 def _section_is_statement(title) -> bool:
     """True when a section TITLE names one of the template's statement blocks."""
     low = str(title or "").strip().lower()

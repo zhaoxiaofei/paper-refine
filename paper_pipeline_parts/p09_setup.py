@@ -2007,7 +2007,8 @@ def cmd_setup(args) -> None:
         # the evidence used for source integrity and reviewer comparisons.
         working = root / "working_original"
         copy_into(ctx.pristine, working,
-                  exclude_top=(PAPER_REFINE_GUIDELINE_NAME,), root=root)
+                  exclude_top=(README_REVISION_GUIDELINE_NAME,
+                               *PAPER_REFINE_GUIDELINE_LEGACY_NAMES), root=root)
         setup_warns = []
         format_fix_report = normalize_formatting_in_dir(
             working, pre_judge_format_policy(ctx), "original", warns=setup_warns,
@@ -2021,14 +2022,15 @@ def cmd_setup(args) -> None:
             rmtree_force(working)
     # The manual-override file lives at the SOURCE PACKAGE ROOT (the parent of
     # raw-data/), and setup materializes that tree as non-revised/. When the
-    # operator did not supply one, create a commented template there so the
-    # directives are discoverable. It is created AFTER `source_manifest_raw`, so
+    # operator did not supply one, create the default template there so the
+    # directives are discoverable. The file is READ-ONLY afterwards: run/decide
+    # verify it and never rewrite or adopt an edited copy. It is created AFTER `source_manifest_raw`, so
     # the operator-source comparison still describes the operator's own bytes;
     # `source_manifest` (below) includes it, so pristine integrity covers it.
     # `run`/`decide` call the same helper for roots that predate this block.
-    _gl_backfill = ensure_paper_refine_guideline(ctx)
+    _gl_backfill = ensure_paper_refine_guideline(ctx, create=True)
     if _gl_backfill.get("action") == "created" and not _gl_backfill.get("problem"):
-        print(f"[setup] manual overrides:        created a commented template at "
+        print(f"[setup] manual overrides:        created the default template at "
               f"{Path(_gl_backfill['path']).relative_to(root).as_posix()}")
     elif _gl_backfill.get("problem"):
         print(f"[setup] WARNING: {_gl_backfill['problem']}")
@@ -2067,7 +2069,7 @@ def cmd_setup(args) -> None:
     # setup saw it (path, digest, parsed directives and any refused line) so every
     # later command reads the SAME instructions the root was created with, and
     # an unreviewed edit of the guideline is visible.
-    # The submission policy: only file names starting with `submit` are
+    # The submission policy: only file names starting with `submi` (case-insensitively) are
     # submitted. Recorded in the config so every later command (and a reader of
     # the root) sees the rule the corpus was set up under; the package itself
     # is scanned for the prefix so setup can warn before a run.
@@ -2099,7 +2101,11 @@ def cmd_setup(args) -> None:
         _gl_digest = ""
         if _gl_path:
             try:
-                _gl_digest = sha256_files([Path(_gl_path)])[0]
+                # The same budget `load_paper_refine_guideline` enforces: an
+                # oversized file is refused there, so hashing it here would
+                # read an unbounded operator/agent-written file for nothing (F16).
+                if Path(_gl_path).stat().st_size <= PAPER_REFINE_GUIDELINE_MAX_BYTES:
+                    _gl_digest = sha256_files([Path(_gl_path)])[0]
             except OSError:
                 _gl_digest = ""
         ctx.cfg["paper_refine_guideline"] = {
@@ -2107,7 +2113,7 @@ def cmd_setup(args) -> None:
             "directives": _gl.get("directives") or [],
             "problems": _gl.get("problems") or []}
         for _p in _gl.get("problems") or ():
-            print(f"[setup] WARNING: {PAPER_REFINE_GUIDELINE_NAME}: {_p}")
+            print(f"[setup] WARNING: {README_REVISION_GUIDELINE_NAME}: {_p}")
         print(f"[setup] manual overrides:        {len(_gl.get('directives') or [])} "
               f"directive(s) from {_gl_path or '(the guideline was not read)'}")
     # The config lives in pipeline_config.json (and is mirrored into state.json so
@@ -3553,14 +3559,23 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
     """
     rid = TEMPLATE_REWRITE_DIRNAME
     rec = ctx.register(rid, "template-rewrite", 0, rid, stage="template-rewrite")
-    max_attempts = max(1, int(getattr(args, "retries", DEFAULTS["retries"])) + 1)
+    _content_retries, _harness_retries = retry_limits(
+        getattr(args, "retries", DEFAULTS["retries"]))
+    max_attempts = max(1, _content_retries + 1)
+    harness_attempts = max(1, _harness_retries + 1)
     timeout = _timeout_seconds(args, DEFAULTS.get("timeout", 14400))
     base = getattr(args, "retry_backoff", DEFAULTS["retry_backoff"])
     cap = getattr(args, "retry_backoff_max", DEFAULTS["retry_backoff_max"])
     rec["write_retry_policy"] = {
-        "retries": max_attempts - 1, "retry_backoff": base, "retry_backoff_max": cap,
+        "retries": max_attempts - 1, "harness_retries": harness_attempts - 1,
+        "retry_backoff": base, "retry_backoff_max": cap,
     }
-    for n in range(1, max_attempts + 1):
+    attempt = 0
+    kind_counts = {"content": 0, "harness": 0}
+    while True:
+        attempt += 1
+        _kind, used, limit = retry_attempt_budget(
+            kind_counts, rec.get("last_error"), max_attempts, harness_attempts)
         rec["status"] = "running"
         # The SAME identity counters every other stage uses: `attempts` numbers the
         # recorded session since the last reset, `attempts_done` never goes back
@@ -3572,15 +3587,15 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
             rec["started"] = utcnow()
         ctx.save_state()
         sb = build()
-        if n > 1 or rec.get("last_error"):
+        if attempt > 1 or rec.get("last_error"):
             prior = prior_failure_block(rec, sb)
             prompt = sb / PROMPT_FILE
             write_text_atomic(prompt, prior + "\n\n" + prompt.read_text(encoding="utf-8"))
-        print(f"[{stage}] template-first stage: attempt {n}/{max_attempts}")
+        print(f"[{stage}] template-first stage: attempt {used}/{limit}")
         # `bump_attempt` ran BEFORE this session, so `next_attempt_number(rec)`
         # would label the FIRST attempt "attempt 2" while the console says 1/N
         # (F38). Pass the number this loop is actually running.
-        res = _execute_attempt_in(sb, rec, cmd, timeout, attempt=n)
+        res = _execute_attempt_in(sb, rec, cmd, timeout, attempt=attempt)
         ok, errs = accept(sb, res, rec)
         if ok:
             rec["status"] = "done"
@@ -3594,8 +3609,8 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
             or f"agent rc={res.get('rc')}"
         record_attempt(ctx, rec, False, errors=errs, source="template postcheck")
         ctx.save_state()
-        print(f"[{stage}] attempt {n}/{max_attempts} FAILED: {rec['last_error'][:240]}")
-        if n < max_attempts:
+        print(f"[{stage}] attempt {used}/{limit} FAILED: {rec['last_error'][:240]}")
+        if used < limit:
             try:
                 kept = move_failed_sandbox(ctx, rec)
             except Exception as exc:                                  # noqa: BLE001
@@ -3610,17 +3625,18 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
                 shown = Path(kept).relative_to(ctx.root.resolve()).as_posix()
             except ValueError:                                        # pragma: no cover
                 shown = str(kept)
-            print(f"[{stage}] attempt {n} kept in {shown} "
+            print(f"[{stage}] attempt {attempt} kept in {shown} "
                   f"(record session(s) in record.json; its transcript is under "
                   f"{LOGS_DIRNAME}/)")
             recover_stage_incident(
                 "RETRY_ATTEMPT", stage, rec["last_error"],
                 action="retry the template stage against its recorded inputs",
                 effect="the previous attempt is archived and the new output must pass its checks",
-                attempt=n, max_attempts=max_attempts, outcome="retried",
+                attempt=used, max_attempts=limit, outcome="retried",
             )
-            wait_backoff(backoff_delay(base, n, cap), cap, stage, [rid], ctx)
-    die(f"{stage}: the template-first stage failed after {max_attempts} attempt(s) -- "
+            wait_backoff(backoff_delay(base, attempt, cap), cap, stage, [rid], ctx)
+            continue
+        die(f"{stage}: the template-first stage failed after {attempt} attempt(s) -- "
         + (str(rec.get("last_error") or "no error recorded"))[:400]
         + f"; earlier attempts are archived under runs/{rid}_try<N>_failed/, and the "
         f"last one is left intact at {ctx.root / rid}", code=3)
@@ -4201,13 +4217,22 @@ def cmd_add_venue(args) -> None:
         cmd = resolve_agent_cmd(agent, getattr(args, "agent_cmd", None))
         rec = {"id": f"add-venue_{vid}", "kind": "add-venue", "status": "running",
                "sandbox": str(sb), "round": 0}
-        max_attempts = max(1, int(getattr(args, "retries", DEFAULTS["retries"])) + 1)
+        _content_retries, _harness_retries = retry_limits(
+            getattr(args, "retries", DEFAULTS["retries"]))
+        max_attempts = max(1, _content_retries + 1)
+        harness_attempts = max(1, _harness_retries + 1)
         base = getattr(args, "retry_backoff", DEFAULTS["retry_backoff"])
         cap = getattr(args, "retry_backoff_max", DEFAULTS["retry_backoff_max"])
         rec["write_retry_policy"] = {
-            "retries": max_attempts - 1, "retry_backoff": base, "retry_backoff_max": cap,
+            "retries": max_attempts - 1, "harness_retries": harness_attempts - 1,
+            "retry_backoff": base, "retry_backoff_max": cap,
         }
-        for attempt in range(1, max_attempts + 1):
+        attempt = 0
+        kind_counts = {"content": 0, "harness": 0}
+        while True:
+            attempt += 1
+            _kind, used, limit = retry_attempt_budget(
+                kind_counts, rec.get("last_error"), max_attempts, harness_attempts)
             if attempt > 1:
                 sb = sb.parent / f"{vid}-{stamp}_try{attempt}"
                 sb.mkdir()
@@ -4215,19 +4240,19 @@ def cmd_add_venue(args) -> None:
                 rec["sandbox"] = str(sb)
                 write_text_atomic(sb / PROMPT_FILE, failure_note + "\n\n" + prompt)
             res = _execute_attempt_in(sb, rec, cmd, _timeout_seconds(args, 3600))
-            print(f"[add-venue] attempt {attempt}/{max_attempts}: agent rc={res.get('rc')} "
+            print(f"[add-venue] attempt {used}/{limit}: agent rc={res.get('rc')} "
                   f"in {res.get('dur', 0):.0f}s (log: {res.get('log')})")
             failure = res.get("error")
             if res.get("rc") == 0 and not failure:
                 break
             rec["last_error"] = str(failure or f"agent rc={res.get('rc')}")
-            if attempt == max_attempts:
+            if used >= limit:
                 die("add-venue writer/audit failed: " + rec["last_error"])
             recover_stage_incident(
                 "RETRY_ATTEMPT", f"{vid} venue author", rec["last_error"],
                 action="preserve the failed staging directory and launch a fresh author",
                 effect="no venue profile has been published from this attempt",
-                attempt=attempt, max_attempts=max_attempts, outcome="retried",
+                attempt=used, max_attempts=limit, outcome="retried",
             )
             wait_backoff(backoff_delay(base, attempt, cap), cap, "add-venue", [rec["id"]])
 
@@ -4512,7 +4537,7 @@ def cmd_set_submit_code(args) -> None:
     if show:
         print(f"[set-submit-code] code/ in the submission: off "
               f"(LEGACY preference {ctx.cfg.get('submit_code') or 'unset'}; the "
-              f"filename-prefix policy submits only file names starting with `submit`, "
+              f"filename-prefix policy submits only file names starting with `submi` (case-insensitively), "
               f"so code/ is not submitted)")
         return
     if mode_arg not in SUBMIT_CODE_MODES:
@@ -4523,7 +4548,7 @@ def cmd_set_submit_code(args) -> None:
         ctx.cfg["submit_code"] = mode_arg
         _save_root_config(ctx, "set-submit-code", detail=mode_arg)
     print(f"[set-submit-code] recorded the legacy preference submit_code={mode_arg}; "
-          f"the filename-prefix policy submits only file names starting with `submit`, "
+          f"the filename-prefix policy submits only file names starting with `submi` (case-insensitively), "
           f"so code/ is NOT submitted and a response letter may not cite it")
 
 
@@ -5137,7 +5162,15 @@ def cmd_set_revision_mode(args) -> None:
                 ctx.cfg[_key] = list(_value) if isinstance(_value, list) else _value
                 forced.append(f"{_key}={ctx.cfg[_key]} (restored)")
             if saved.get("round_indices"):
-                ctx.cfg["round_indices"] = [int(x) for x in saved["round_indices"]]
+                try:
+                    ctx.cfg["round_indices"] = [int(x) for x in saved["round_indices"]]
+                except (TypeError, ValueError, OverflowError):
+                    # A hand-edited pipeline_config.json can carry a >4300-digit
+                    # string, which int() refuses; report the damaged key
+                    # instead of aborting the set-* command (F40).
+                    die("pipeline_config.json: scoped_mode_restore.round_indices is "
+                        "damaged (expected a list of integers); repair that key and "
+                        "retry", code=2)
                 forced.append(f"round_indices={ctx.cfg['round_indices']} (restored)")
             else:
                 ctx.cfg.pop("round_indices", None)

@@ -512,7 +512,7 @@ def test_declared_submission_set():
     check("a submitted document pointing at a carried-but-not-submitted file is a PKG-2 row",
           "supplementary_source_files/table.tsv" in refs, json.dumps(refs))
     check("the row's advice names the submission prefix",
-          any("starting with `submit`" in str(r.get("detail"))
+          any("starting with `submi`" in str(r.get("detail"))
               for r in rows if "supplementary_source_files" in str(r.get("reference"))),
           json.dumps([r.get("detail") for r in rows])[:240])
     check("a NON-submitted source file's own pointers are not rows (the 2026-10-15 MS1 case)",
@@ -543,12 +543,13 @@ def test_declared_submission_set():
     out = pp.publish_journal_submission(ctx, winner, "test-label")
     shipped = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
     man = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
-    check("the journal submission carries only the `submit*` files",
-          shipped == ["submit-2-mainText-abcdef0.docx"], str(shipped))
+    check("the journal submission carries only the `submi*` files plus its README",
+          shipped == ["README-DIRECTORY-STRUCURE.md",
+                      "submit-2-mainText-abcdef0.docx"], str(shipped))
     check("the manifest names what the prefix kept out",
           set(man.get("not_submitted_by_declaration") or []) ==
           {"README.md", "neo-9-suppSource-abcdef0.tex"}
-          and man.get("declared_submission_patterns") == ["submit*"], json.dumps(
+          and man.get("declared_submission_patterns") == ["submi*"], json.dumps(
               man.get("not_submitted_by_declaration")))
 
 

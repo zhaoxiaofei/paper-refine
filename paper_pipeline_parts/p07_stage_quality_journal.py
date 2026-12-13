@@ -127,7 +127,6 @@ def language_pass_report(pkg: Path) -> dict:
     return {"file": str(path), "present": True, "rows": len(rows), "steps_seen": seen,
             "missing": [s for s in want if s not in steps]}
 
-
 def check_language_pass(ctx: Ctx, rec: dict, pkg: Path, label: str,
                         errs: list, warns: list) -> dict:
     """Record (and, under --strict-artifacts, fail) the language-pass coverage."""
@@ -9247,7 +9246,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     # pipeline-ADDED submission documents (the response letter, the marked-up
     # copies) are placed AFTER this filter and are never dropped by it.
     decl = prefix_submission_set(target)
-    # The prefix policy is ABSOLUTE: a package with no `submit*` file has an
+    # The prefix policy is ABSOLUTE: a package with no `submi*` file has an
     # EMPTY submission, not a legacy "submit everything" package. Refuse before
     # copying anything and name the rename the operator must do (the pipeline
     # never renames a source file).
@@ -9413,6 +9412,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
         print(f"[journal] WARNING: the PKG-2 dangling-reference scan could NOT run "
               f"({reference_strip_error}); the proposed submission will be blocked "
               f"(see reports/journal_submission_blocked.json)")
+    add_submission_directory_readme(stage)
     manifest = hash_manifest(stage)
     if not (manifest.get("files") or {}):
         # An "assembled" submission with no file is not a submission: the

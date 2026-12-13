@@ -589,10 +589,6 @@ def tiebreak_defect_floor_of(ctx) -> int:
     return max(0, floor)
 
 
-def _census_for(vid, agg) -> dict:
-    return ((agg or {}).get("issue_census") or {}).get(str(vid)) or {}
-
-
 def census_prefix_total(agg: dict, sel: dict, vid: str):
     """The `defects@K` number for ONE member, over the ranking's adaptive prefix.
 
@@ -1618,9 +1614,13 @@ def _probe_dsh_headless(exe: str) -> str:
     # names its own version, so it is read and reported -- otherwise every
     # session would fail with the same stack trace inside its own log.
     node = re.search(r"Node\.js v(\d+)\.", text)
-    if node and int(node.group(1)) < 22:
+    # Bound the digit run before int(): CPython refuses a >4300-digit string,
+    # and a version that long is not a version. An implausible run is ignored
+    # (the probe reports no refusal) instead of aborting the run probe (F41).
+    _node_major = bounded_int(node.group(1), max_digits=3) if node else None
+    if node and _node_major is not None and _node_major < 22:
         return ("the DeepSeek Harness cannot start under the `node` on PATH: `dsh` ran on "
-                f"Node.js v{node.group(1)}, and the harness needs node >= 22 (its first "
+                f"Node.js v{_node_major}, and the harness needs node >= 22 (its first "
                 "import uses `node:util` parseEnv).\n"
                 "       Install AND run it under the same newer node (`nvm use 22` && "
                 "`npm i -g @deepseek-ai/dsh@alpha`, then run the pipeline with node 22 first "
@@ -1706,14 +1706,6 @@ def agent_install_hint(cmd) -> str:
                 "holds the model, the MCP servers and the DeepSeek credential "
                 "(DEEPSEEK_API_KEY)")
     return ""
-
-
-def _coerce_text(s) -> str:
-    if s is None:
-        return ""
-    if isinstance(s, bytes):
-        return s.decode("utf-8", "replace")
-    return str(s)
 
 
 # One source of truth: the CLI/documented default. The attempt runner reads the
@@ -2653,6 +2645,70 @@ def agent_error_is_non_retryable(text) -> bool:
     return False
 
 
+# Harness/LLM-endpoint failures are not content failures: the model never
+# produced output, so a retry costs no tokens of author work. They get a
+# separate, larger default budget while the prompt, the backoff base/cap and
+# the per-invocation scope stay identical (operator requirement; F08).
+HARNESS_RETRY_DEFAULT = DEFAULTS["harness_retries"]
+_HARNESS_ERROR_TOKENS = (
+    "transport failed",
+    "dsh: transport",
+    "deepseek messages transport",
+    "connection reset",
+    "connection refused",
+    "connection aborted",
+    "econnreset",
+    "econnrefused",
+    "etimedout",
+    "socket hang up",
+    "network error",
+    "temporary failure in name resolution",
+    "name or service not known",
+    "llm endpoint",
+)
+
+
+def agent_error_is_harness(text) -> bool:
+    """True when the attempt failed in the harness/LLM transport, not content.
+
+    Deliberately narrow and evidence-based: the observed `dsh` TRANSPORT line
+    and the endpoint connection errors that make every retry fail before a
+    model turn. A credential refusal is classified separately (no retry at all);
+    a postcheck/content failure never matches these tokens.
+    """
+    low = " ".join(str(text or "").split()).lower()
+    return bool(low) and any(tok in low for tok in _HARNESS_ERROR_TOKENS)
+
+
+def retry_limits(retries):
+    """(content_retries, harness_retries) for the one `--retries` flag.
+
+    The default (2) leaves content at two retries and grants harness failures
+    six. An explicit non-default `--retries N` deliberately overrides BOTH
+    budgets for that invocation (AGENTS.md: an explicit supported value
+    overrides the corresponding default).
+    """
+    content = max(0, int(retries))
+    harness = HARNESS_RETRY_DEFAULT if content == DEFAULTS["retries"] else content
+    return content, harness
+
+
+def retry_attempt_budget(counts: dict, last_error, content_limit: int,
+                         harness_limit: int) -> tuple:
+    """(kind, ordinal, limit) for the NEXT attempt, counted PER failure kind.
+
+    A cumulative attempt counter compared with a limit chosen from the LAST
+    failure kind let a mixed sequence stop early: one content failure followed
+    by harness failures spent only six of the seven harness attempts (R03).
+    Each kind now has its own counter, so a content failure cannot consume a
+    harness retry and vice versa. `counts` is mutated in place and is scoped to
+    one invocation, exactly like the existing budgets.
+    """
+    kind = "harness" if agent_error_is_harness(last_error) else "content"
+    counts[kind] = int(counts.get(kind, 0)) + 1
+    return kind, counts[kind], (harness_limit if kind == "harness" else content_limit)
+
+
 def manual_run_one(ctx: Ctx, rec: dict, poll: int, timeout: int) -> None:
     sb = ctx.sandbox_of(rec)
     print()
@@ -2763,17 +2819,35 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
     ids = [i for i in ids if ctx.run(i) is not None]
     if not ids:
         return True, False
-    max_rounds = max(1, int(retries) + 1)
-    # Failures observed in THIS invocation, per run. The lifetime
+    content_retries, harness_retries = retry_limits(retries)
+    max_rounds = max(1, content_retries + 1)
+    harness_rounds = max(1, harness_retries + 1)
+    # Failures observed in THIS invocation, per run and PER KIND. The lifetime
     # rec["attempts"] counter also covers earlier invocations (and a freshly
     # rebuilt sandbox inherits it), so using it for the backoff would make a
-    # rebuilt run wait before its FIRST attempt.
+    # rebuilt run wait before its FIRST attempt. A harness failure spends only
+    # the harness budget; a content failure spends only the content budget.
     failures_in_phase = {}
+    harness_failures_in_phase = {}
+
+    def _failure_kind(rec):
+        return "harness" if agent_error_is_harness(rec.get("last_error")) else "content"
+
+    def _retry_used(rid, kind):
+        bucket = harness_failures_in_phase if kind == "harness" else failures_in_phase
+        return bucket.get(rid, 0)
+
+    def _retry_limit(kind):
+        return harness_retries if kind == "harness" else content_retries
+
     # Runs whose last failure was a deterministic credential/auth refusal:
     # they are reported as failed WITHOUT spending the retry budget, so the
     # summary must not claim the budget was consumed.
     non_retryable = set()
-    for round_no in range(1, max_rounds + 1):
+    # Each run may spend up to its content budget AND its harness budget, so
+    # the phase needs at most the SUM of the two attempt counts. The old
+    # max() bound cut a mixed sequence short (R03).
+    for round_no in range(1, max_rounds + harness_rounds + 1):
         eligible = []
         for rid in ids:
             rec = ctx.run(rid)
@@ -2796,6 +2870,9 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                 rec["status"] = "done" if rec["kind"] == "a1" else "pending"
             elif rec["status"] == "failed":
                 pc_failed = bool((rec.get("postcheck") or {}).get("errors"))
+                _kind = _failure_kind(rec)
+                _used = _retry_used(rid, _kind)
+                _limit = _retry_limit(_kind)
                 if not pc_failed and likely_complete_artifacts(ctx, rec):
                     print(f"  [info] {rid}: process-level failure but artifacts exist -> "
                           f"re-verifying")
@@ -2804,7 +2881,7 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                     postcheck(ctx, rec, source="re-verify (process failed, artifacts complete)")
                     ctx.save_state()
                     if rec.get("status") != "done" and not manual \
-                            and failures_in_phase.get(rid, 0) <= retries:
+                            and _used <= _limit:
                         # The re-verification FAILED and the budget is unspent:
                         # rebuild and launch a fresh attempt instead of leaving
                         # the failed record ineligible and breaking the phase
@@ -2835,7 +2912,7 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                           f"postcheck, or abandon the attempt.")
                     ctx.save_state()
                     continue
-                elif failures_in_phase.get(rid, 0) > retries:
+                elif _used > _limit:
                     # Every retry is spent. The collection policy uses the best
                     # failed trial instead of terminating; without a usable
                     # trial (or with the policy off) the run stays failed.
@@ -2876,7 +2953,7 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                     rec["last_error"] = "malformed structured output: " + "; ".join(bad)[:400]
                     rec["postcheck"] = {"ok": False, "errors": bad, "warnings": [],
                                         "checked_at": utcnow()}
-                    if failures_in_phase.get(rid, 0) > retries:
+                    if failures_in_phase.get(rid, 0) > content_retries:
                         rec["status"] = "failed"
                         if use_best_failed_trial(ctx, rec):
                             ctx.save_state()
@@ -2926,13 +3003,17 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
         else:
             if round_no > 1:
                 print(f"  [{label}] retry round {round_no} for: {to_execute}")
-            failures = max(failures_in_phase.get(rid, 0) for rid in to_execute)
+            failures = max(failures_in_phase.get(rid, 0)
+                           + harness_failures_in_phase.get(rid, 0)
+                           for rid in to_execute)
             delay = backoff_delay(retry_backoff, failures, retry_backoff_max)
             if delay:
                 wait_backoff(delay, retry_backoff_max, label, to_execute, ctx)
             try:
                 results = execute_wave(ctx, to_execute, cmd, timeout, jobs, {
-                    "retries": retries, "retry_backoff": retry_backoff,
+                    "retries": content_retries,
+                    "harness_retries": harness_retries,
+                    "retry_backoff": retry_backoff,
                     "retry_backoff_max": retry_backoff_max,
                 })
             except KeyboardInterrupt:
@@ -2977,20 +3058,27 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                 if problems and run_repair_session_now(ctx, rec, problems, cmd, timeout):
                     if ctx.run(rid)["status"] == "done":
                         continue
-                failures_in_phase[rid] = failures_in_phase.get(rid, 0) + 1
-                spent = failures_in_phase[rid]
-                if spent < max_rounds:
+                _kind = _failure_kind(rec)
+                _bucket = (harness_failures_in_phase if _kind == "harness"
+                           else failures_in_phase)
+                _bucket[rid] = _bucket.get(rid, 0) + 1
+                spent = _bucket[rid]
+                _budget = harness_rounds if _kind == "harness" else max_rounds
+                if spent < _budget:
                     recover_stage_incident(
                         "RETRY_ATTEMPT", rid, rec.get("last_error") or "stage attempt failed",
                         action="archive this attempt and retry the phase",
                         effect="the stage must pass a fresh attempt before it is complete",
-                        attempt=spent, max_attempts=max_rounds, outcome="retried",
+                        attempt=spent, max_attempts=_budget, outcome="retried",
                     )
     if not manual:
         for rid in ids:
             _rec = ctx.run(rid)
+            _kind = _failure_kind(_rec)
+            _spent_now = _retry_used(rid, _kind)
+            _limit_now = _retry_limit(_kind)
             if (_rec["status"] == "failed"
-                    and (failures_in_phase.get(rid, 0) >= max_rounds
+                    and (_spent_now >= _limit_now + 1
                          or rid in non_retryable)):
                 # Only after the whole retry budget is spent -- or when the
                 # attempt failed on a credential that no retry can fix: a
@@ -3013,8 +3101,11 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
             # attempt it serves (never an extra one) and its count is named
             # beside the budget, not folded into it.
             print(f"  [{label}] FAIL: " + ", ".join(
-                failed_run_cell(rid, ctx.run(rid), max_rounds,
-                                failures_in_phase.get(rid, 0)) for rid in hard))
+                failed_run_cell(
+                    rid, ctx.run(rid),
+                    harness_rounds if _failure_kind(ctx.run(rid)) == "harness"
+                    else max_rounds,
+                    _retry_used(rid, _failure_kind(ctx.run(rid)))) for rid in hard))
             for rid in hard[:6]:
                 err = clip_error_line(ctx.run(rid).get("last_error") or "")
                 if err:
@@ -5359,9 +5450,17 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
         return True, False
 
     # ---- automated mode: rolling dependency-driven scheduler ---------------
-    max_attempts = max(1, int(retries) + 1)
+    content_retries, harness_retries = retry_limits(retries)
+    max_attempts = max(1, content_retries + 1)
+    harness_attempts = max(1, harness_retries + 1)
     attempts_left = {e["id"]: max_attempts for e in plan}
+    harness_left = {e["id"]: harness_attempts for e in plan}
     failures = {e["id"]: 0 for e in plan}
+    harness_failures = {e["id"]: 0 for e in plan}
+    # Kind of the LAST failure of this invocation. `rebuild_sandbox` may clear
+    # the run's last_error before the next launch, so the launch label cannot
+    # re-derive the kind from the record (R05).
+    last_retry_kind = {e["id"]: "" for e in plan}
     not_before = {e["id"]: 0.0 for e in plan}
     running = {}                      # future -> run id
     repair_flight = {}                # future -> the repair session it belongs to
@@ -5391,10 +5490,21 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                   f"budget was not spent; fix the agent's credentials, then "
                   f"`retry --run {rid}`)")
             return
-        failures[rid] += 1
-        attempts_left[rid] -= 1
-        spent = max_attempts - attempts_left[rid]
-        if attempts_left[rid] <= 0 and rid in {e["id"] for e in plan if e.get("optional")}:
+        is_harness = agent_error_is_harness(rec.get("last_error"))
+        last_retry_kind[rid] = "harness" if is_harness else "content"
+        if is_harness:
+            harness_failures[rid] += 1
+            harness_left[rid] -= 1
+            spent = harness_attempts - harness_left[rid]
+            left = harness_left[rid]
+            limit = harness_attempts
+        else:
+            failures[rid] += 1
+            attempts_left[rid] -= 1
+            spent = max_attempts - attempts_left[rid]
+            left = attempts_left[rid]
+            limit = max_attempts
+        if left <= 0 and rid in {e["id"] for e in plan if e.get("optional")}:
             # An optional chain step is not a candidate: exhausting its budget
             # records the failure and settles the step as skipped, so the round
             # can still decide on the un-repaired arm.
@@ -5405,12 +5515,12 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 "RETRY_EXHAUSTED", rid, rec.get("last_error") or "optional chain step failed",
                 action="settle the optional step and continue on eligible candidates",
                 effect="the original revision remains eligible and its repaired candidate is unavailable",
-                attempt=spent, max_attempts=max_attempts, outcome="exhausted",
+                attempt=spent, max_attempts=limit, outcome="exhausted",
             )
             print(f"  [skip] {rid}: optional revision-chain step failed; the repaired "
                   f"candidate was not produced (the revised arm remains a candidate)")
             return
-        if attempts_left[rid] <= 0:
+        if left <= 0:
             # All retries are spent. With --tolerate-fail the best failed
             # trial (most required output files, then fewest FAIL messages)
             # becomes this stage's result and the pipeline continues on it;
@@ -5420,12 +5530,13 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 return
             failed_hard.append(rid)
             return
-        delay = backoff_delay(retry_backoff, failures[rid], retry_backoff_max)
+        delay = backoff_delay(retry_backoff, failures[rid] + harness_failures[rid],
+                              retry_backoff_max)
         recover_stage_incident(
             "RETRY_ATTEMPT", rid, rec.get("last_error") or "stage attempt failed",
             action="archive the failed attempt and retry after the recorded backoff",
             effect="the stage remains pending until a fresh attempt passes",
-            attempt=spent, max_attempts=max_attempts, outcome="retried",
+            attempt=spent, max_attempts=limit, outcome="retried",
         )
         print(f"  [retry] {rid}: attempt failed; "
               + (f"waiting {delay:.0f}s before the next one" if delay else
@@ -5442,7 +5553,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
             rebuild_sandbox(ctx, rec)
             rec["status"] = "pending"
             if kept.is_dir():
-                print(f"  [retry] {rid}: attempt {spent}/{max_attempts} kept in "
+                print(f"  [retry] {rid}: attempt {spent}/{limit} kept in "
                       f"{kept.relative_to(ctx.root)} (record session(s) "
                       f"{', '.join(str(a) for a in inside)}; its transcript is under "
                       f"{Path(LOGS_DIRNAME)}/)")
@@ -5540,12 +5651,20 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 if state != "ready":
                     continue
                 rec = ctx.run(rid)
+                # The tag names the budget of the failure kind this launch is
+                # retrying, never the larger of the two (R05). A content-only
+                # retry used to print "[attempt 2/7]" although its budget is 3.
+                _launch_harness = last_retry_kind.get(rid) == "harness"
                 print(f"  [{label}] starting {rid} ({e['stage']})"
-                      + attempt_start_suffix(rec, max_attempts,
-                                             max_attempts - attempts_left[rid]))
+                      + attempt_start_suffix(
+                          rec,
+                          harness_attempts if _launch_harness else max_attempts,
+                          harness_failures[rid] if _launch_harness else failures[rid]))
                 if rec.get("kind") in WRITE_ARTIFACTS:
                     rec["write_retry_policy"] = {
-                        "retries": retries, "retry_backoff": retry_backoff,
+                        "retries": content_retries,
+                        "harness_retries": harness_retries,
+                        "retry_backoff": retry_backoff,
                         "retry_backoff_max": retry_backoff_max,
                     }
                 fut = ex.submit(_execute_attempt_in, ctx.sandbox_of(rec), rec, cmd, timeout)

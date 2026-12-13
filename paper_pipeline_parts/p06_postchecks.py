@@ -2421,7 +2421,13 @@ def _coverage_disposition_ok(value) -> bool:
     _count = re.match(r"(?i)^(\d+)\s+findings?\b", text)
     if _count:
         _tail = text[_count.end():]
-        if int(_count.group(1)) > 0:
+        _n = bounded_int(_count.group(1))
+        if _n is None:
+            # A 5000-digit count passed the shape regex and then aborted the
+            # postcheck on int(); an implausible count is a malformed
+            # disposition, not a covered check (F18).
+            return False
+        if _n > 0:
             # A positive count followed by an unqualified none/no/zero contradicts
             # itself. The old rule required but/however/yet, so `2 findings; none`,
             # `2 findings, none` and `2 findings -- none` all passed as real
@@ -2441,7 +2447,7 @@ def _coverage_disposition_ok(value) -> bool:
             # -- not checked` (and `0 findings; the sweep did not run`) certified a
             # sweep that never ran (F112). The tail must not negate the check.
             return False
-        if _count_tail_is_filler(_tail, int(_count.group(1))):
+        if _count_tail_is_filler(_tail, _n):
             return False
     m = _COVERAGE_NAMED_BASIS_RE.search(text)
     if m is None:
@@ -8732,29 +8738,7 @@ def _repair_path_creatable(rel: Path, kind: str) -> bool:
         pkg = output_dir_for_kind(kind)
         return len(parts) > 1 and parts[0] == pkg and parts[1] == "work"
     return False
-def _repair_scope_of(rel: Path, kind: str) -> str:
-    """`scratch` (write freely) | `cells` (a decision table: fill cells only) |
-    `protected` (byte-identical).
 
-    The three-way split is the whole contract of the repair mode: the seated
-    decision tables are cell-editable (their ROW identity is checked separately),
-    every other writable file is the session's own scratch or a bookkeeping file
-    it may rewrite, and everything else -- findings, the manuscript documents,
-    the corpus inputs, the other stages' artifacts -- may not change at all.
-    """
-    if not _repair_path_writable(rel, kind):
-        return "protected"
-    parts = tuple(p for p in rel.parts if p)
-    if parts and parts[-1].lower() == MARKER_FILE.lower():
-        return "file"                        # rewritten from evidence, not cell-edited
-    if kind == "guided_review" and rel.as_posix() in {f"{GUIDED_REVIEW_DIR}/{r}"
-                                               for r in REVIEW_REPAIR_TABLES}:
-        return "cells"
-    if len(parts) > 1 and parts[1] == "work":
-        return "scratch"
-    if parts and parts[0] == GUIDED_REVIEW_DIR and len(parts) > 1 and parts[1] == "work":
-        return "scratch"
-    return "file"
 def decision_artifact_rel_paths(sb: Path) -> list:
     """The decision artifacts this sandbox actually has (as guided_review/-relative paths)."""
     return [rel for rel in DECISION_ARTIFACTS if (sb / GUIDED_REVIEW_DIR / rel).is_file()]
@@ -9857,8 +9841,10 @@ def audit_coverage_problems(audit, frozen_findings=None, sb=None) -> list:
 
     def _normalise(check: str) -> str:
         # `M01`/`J05` are the padded spellings the census documents also use;
-        # an id-spelling difference must not read as a missing check.
-        m = re.fullmatch(r"([MJ])0*(\d+)", check, re.I)
+        # an id-spelling difference must not read as a missing check. The
+        # bounded `_CHECK_ID_RE` also refuses a 5000-digit id, which `int()`
+        # used to abort on (F19).
+        m = _CHECK_ID_RE.fullmatch(check)
         return f"{m.group(1).upper()}{int(m.group(2))}" if m else check.upper()
 
     seen = set()
@@ -9914,7 +9900,12 @@ def audit_coverage_problems(audit, frozen_findings=None, sb=None) -> list:
             if check not in known or count is None:
                 continue
             backed = [fid for fid, chk in frozen_checks.items() if chk == check]
-            n = int(count.group(1))
+            n = bounded_int(count.group(1))
+            if n is None:
+                problems.append(
+                    f"coverage {check} claims an implausible finding count "
+                    f"({count.group(1)[:24]}...); the count must be a real number")
+                continue
             if n and len(backed) < n:
                 problems.append(
                     f"coverage {check} claims {n} finding(s), but the frozen review "

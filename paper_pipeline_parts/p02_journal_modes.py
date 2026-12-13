@@ -277,7 +277,7 @@ JOURNAL_SUBMISSION_DIR = "journal_submission"
 # submission copy strips it exactly like the evidence areas, and no
 # to-be-submitted file may refer into it. `submit_code` is a LEGACY recorded
 # preference with no effect: the filename-prefix policy means only a file whose
-# NAME starts with `submit` is submitted, so `code/` never ships even with
+# NAME starts with `submi` is submitted, so `code/` never ships even with
 # `setup --submit-code on`.
 SUBMIT_CODE_MODES = ("on", "off")
 DEFAULT_SUBMIT_CODE = "off"
@@ -382,7 +382,7 @@ def submit_code_of(ctx=None) -> bool:
     """Whether the analysis-code area is part of the submission (always False).
 
     The filename-prefix submission policy is the ONE rule: only a file whose
-    NAME starts with `submit` is submitted. `code/` is not submission content,
+    NAME starts with `submi` is submitted. `code/` is not submission content,
     so `submit_code` is a LEGACY recorded preference with no effect -- even
     `submit_code: on` cannot make `code/analysis.py` (no prefix) ship. The value
     is still validated, so a typo raises instead of silently stripping.

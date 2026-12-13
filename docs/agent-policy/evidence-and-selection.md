@@ -120,24 +120,30 @@ concern-scoped revision keeps every change inside the admitted concerns; an unsc
 different mode, not a quiet upgrade. Adding a journal mode must not change what a root does when no
 journal mode is on.
 
-## Manual overrides (`PAPER-REFINE-GUIDELINE.md`)
+## Manual overrides (`README-REVISION-GUIDELINE.md`)
 
 The top level of the source package (the parent of `raw-data/`) may carry one
-special data file, `PAPER-REFINE-GUIDELINE.md`, whose `ignore:` / `tolerate:`
-directives let the
-operator/author explicitly dispose a reported item (`tolerate` keeps it as an
-advisory; `ignore` removes it from the gate). A target is a finding id, a
-check/rule code or a named class; an unrecognised target or line is a recorded
-problem, never a silent no-op. The file is read as DATA and applied only to the
+special READ-ONLY data file, `README-REVISION-GUIDELINE.md`, whose `ignore:` /
+`tolerate:` directives let the operator/author explicitly dispose a reported
+item (`tolerate` keeps it as an advisory; `ignore` removes it from the gate). A
+target is a finding id, a check/rule code or a named class; an unrecognised
+target on a DIRECTIVE line is a recorded problem, never a silent no-op. The file
+is free-form Markdown: headings and ordinary prose are documentation, and
+examples inside a fenced code block or an HTML comment are not directives.
+
+The file is READ-ONLY evidence, exactly like `raw-data/`: `setup` may create the
+default template ONLY when no guideline exists (new or legacy spelling, at the
+package root or in `raw-data/`), and it sets the file 0444. No command ever
+rewrites an existing file, adopts an edited digest, or replaces a symlink; a
+changed, added, deleted or oversized copy is refused with its bytes intact and
+fails `pristine_integrity`. The legacy spelling `PAPER-REFINE-GUIDELINE.md` is
+accepted as a read-only alias. The file is read as DATA and applied only to the
 residual, readiness and gate-blocker lists (and to the resulting decision
 report/record). It never edits the source, raw data, a judge view or a recorded
 finding; it never changes the ranking key, a corpus digest, a pin or a past
 round. Every applied override is named in `decision.json` and the decision
 report so the suppression is auditable.
-
-Because it is operator DATA, an edit between invocations is not pristine drift:
-`pristine_integrity` excludes the file (a corrupt manuscript is still refused),
-and the writing commands refresh its recorded digest and name the change. `setup`
+`setup`
 also guarantees the documented source-package areas: an absent `raw-data/`,
 `human-review-feedback/`, `llm-review-feedback/`, `code/` or `figures/` is
 created EMPTY, with an empty `<area>.placeholder.md` beside it; the directories

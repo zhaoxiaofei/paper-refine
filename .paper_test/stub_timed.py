@@ -82,6 +82,35 @@ def intentionally_fail(name: str) -> bool:
     return False
 
 
+def transport_fail(name: str) -> bool:
+    """Simulate a harness/LLM-transport failure N times for one run id.
+
+    `PAPER_TIMING_TRANSPORT_FAIL=<run id>` with `PAPER_TIMING_TRANSPORT_TIMES=N`
+    makes the first N attempts of that id exit rc=1 after printing the real
+    `dsh` TRANSPORT line. The retry budget must treat these as harness FAILs
+    (six retries by default), not content FAILs (two).
+    """
+    target = os.environ.get("PAPER_TIMING_TRANSPORT_FAIL") or ""
+    if not target or target not in name:
+        return False
+    times = int(os.environ.get("PAPER_TIMING_TRANSPORT_TIMES") or "0")
+    log_path = os.environ.get("PAPER_TIMING_LOG") or "/tmp/paper_timing_transport"
+    counter = Path(log_path).with_name(f"transport_failed_{name}")
+    try:
+        done = int(counter.read_text(encoding="utf-8").strip() or "0")
+    except (OSError, ValueError):
+        done = 0
+    if done >= times:
+        return False
+    try:
+        counter.write_text(str(done + 1), encoding="utf-8")
+    except OSError:
+        pass
+    append_log("fail", name)
+    print("dsh: TRANSPORT: DeepSeek Messages transport failed", file=sys.stderr)
+    return True
+
+
 def write_bad_marker(name: str) -> bool:
     """Write a marker whose stage/payload is wrong (PAPER_TIMING_BAD_MARKER).
 
@@ -121,6 +150,8 @@ def main() -> int:
     if intentionally_fail(name):
         print(f"stub_timed: intentional failure for {name}", file=sys.stderr)
         return 2
+    if transport_fail(name):
+        return 1
     if write_bad_marker(name):
         print(f"stub_timed: wrote a wrong-stage marker for {name}", file=sys.stderr)
         return 0

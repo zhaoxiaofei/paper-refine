@@ -735,7 +735,8 @@ def test_r03_failed_swap_keeps_old_record() -> None:
     record = json.loads((root / "journal_submission.json").read_text(encoding="utf-8"))
     record_files = (record.get("manifest") or {}).get("files") or {}
     check("R03 a successful swap publishes the matching new record",
-          sorted(record_files) == ["submit-manuscript.txt"],
+          sorted(record_files) == ["README-DIRECTORY-STRUCURE.md",
+                                   "submit-manuscript.txt"],
           json.dumps(record.get("manifest"))[:300])
 
 

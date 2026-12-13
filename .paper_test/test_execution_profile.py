@@ -64,8 +64,11 @@ FAILS = []
 # from the editable source that remains in the view. The derived-outputs block
 # is shared by the review, audit, rewrite and judge prompts, so those hashes
 # moved with it. Regenerated again when the cold-start prompt's obligations
-# candidate list stopped naming a README declaration and named the `submit*`
+# candidate list stopped naming a README declaration and named the `submi*`
 # submission set instead.
+# Regenerated 2026-12-13 for the deliberate submission-prefix rename: the
+# case-insensitive `submi` prefix (and the README-REVISION-GUIDELINE name) moved
+# the cold-start prompt's text.
 # Regenerated 2026-12-02 for the raw-data area rename: the shared evidence /
 # source-hierarchy block in the stage prompts now names `raw-data/`.
 # Regenerated 2026-12-10 for the fix-bugs wave: the shared decision-artifact
@@ -84,7 +87,7 @@ GOLDEN = {
     "review": "f7d755580bd1b584",
     "review_split_a": "75ccabbc93f7a725",
     "review_scoped": "5131ca3cb90b2295",
-    "cold_start_review": "33392ce1a9d87100",
+    "cold_start_review": "a0eef7fbbf42442a",
     "audit": "90984749ef07d7e2",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
     # no longer names revised/DIFF_LEDGER.md.

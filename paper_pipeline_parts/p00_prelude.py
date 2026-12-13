@@ -10,6 +10,7 @@ import csv
 import difflib
 import errno
 import fnmatch
+import gzip
 import hashlib
 import hmac
 import io
@@ -35,6 +36,7 @@ import time
 import xml.etree.ElementTree as ET
 from urllib.parse import quote as url_quote, unquote as url_unquote
 import zipfile
+import zlib
 from collections import Counter, deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from datetime import datetime, timedelta, timezone
@@ -719,7 +721,10 @@ DEFAULTS = {
     # whole pool; round 3 stages no integration run at all.
     "integrators": [INTEGRATOR_ALL, INTEGRATOR_ALL, 0],
     "timeout": 4 * 3600,    # per-run timeout (manual mode: none)
-    "retries": 2,           # automatic retries per failed run (2 = three attempts)
+    "retries": 2,           # automatic retries per CONTENT-failed run (2 = three attempts)
+    # Harness/LLM-endpoint failures never reached a model turn, so they get a
+    # larger default budget; an explicit non-default --retries overrides both.
+    "harness_retries": 6,   # automatic retries per harness/transport failure
     "retry_backoff": 30,    # base seconds for the exponential retry backoff (0 = no wait)
     "retry_backoff_max": 600,   # cap on a single backoff wait
     # Legacy --agent default for the non-run commands that still expose the old
