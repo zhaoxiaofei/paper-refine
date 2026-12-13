@@ -6913,6 +6913,21 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                            + ". Rename a rebuilt derived PDF to the package token; a "
                              "read-only file you did not regenerate keeps its source token "
                              "and must be identified as such")})
+    # BLIND-1 (2026-12-13): corpus text addressed to the reviewer/judge. The
+    # README that told the judge to count only submitted files, and asked that
+    # conflicts of interest not be declared, sits inside the corpus the panel
+    # reads (rule 8) and is never edited (rule 9) -- so it is reported.
+    _blind_dir = str((final_clean or {}).get("path") or "").strip()
+    if _blind_dir and Path(_blind_dir).is_dir():
+        for _row in scan_reviewer_directed_text(Path(_blind_dir))[:12]:
+            findings.append({
+                "rule": "BLIND-1", "advisory": True, "document": _row["file"],
+                "detail": (f"line {_row['line']}: {_row['why']} -- "
+                           f"`{_row['phrase']}` in \"{_row['excerpt']}\". The panel reads "
+                           f"the whole corpus (rule 8), so text that instructs the scorer "
+                           f"contaminates the ledger the champion is derived from (rule 6); "
+                           f"the file is carried evidence and is never edited (rule 9), so "
+                           f"remove or reword it in the source package")})
     handoff = hyg.get("handoff_readme") or {}
     if handoff.get("error"):
         findings.append({

@@ -1242,6 +1242,12 @@ contract change and ships with its suite
   `revision_audit/audit.json` with `confirmed`/`dropped` and the reason. A
   dropped row fails the stage with the named rows instead of one opaque error,
   so the repair never receives a proposal the package cannot support.
+* **Corpus text addressed to the judge is reported (`BLIND-1`).** The README
+  that told the judge to count only submitted files, and asked that conflicts of
+  interest not be declared, sits inside the corpus the panel reads (rule 8) and
+  is never edited (rule 9). `scan_reviewer_directed_text` files an ADVISORY row
+  per directive (file, line, phrase, excerpt); it is an integrity check on the
+  judged corpus, not a venue rule.
 * **NOT renamed: `revision_audit` -> `revision_review`.** Renaming the stage
   while it still proposes AND disposes would attach the reviewer label to a
   stage that does both; the rename is therefore held until the two roles are

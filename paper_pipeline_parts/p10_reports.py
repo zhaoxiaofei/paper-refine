@@ -1046,3 +1046,56 @@ def is_tokenizable_package_doc(rel: str) -> bool:
         # if a code document happens to carry a token-looking suffix.
         return False
     return True
+
+
+# Text addressed to the REVIEWER/JUDGE rather than to a reader. The 2026-12-12
+# deliveries carried a README that told the judge which files count and asked
+# that conflicts of interest not be declared; rule 4 blinds the panel and rule 6
+# makes the ledger a pure function of the scores, so a corpus file that
+# instructs the scorer contaminates the very input the champion is derived from.
+_REVIEWER_DIRECTIVE_RES = (
+    (re.compile(r"\bLLM[\s-]?judge", re.I), "addresses the LLM judge"),
+    (re.compile(r"\bjudge[\s-]scoring\b", re.I), "describes how the judge should score"),
+    (re.compile(r"\bdo not (declare|disclose)\b", re.I), "instructs a disclosure to be omitted"),
+    (re.compile(r"\bjust assume (that )?the editors\b", re.I),
+     "asks the reader to assume an editorial position"),
+    (re.compile(r"\bscore only\b|\bonly (the )?submitted files\b", re.I),
+     "restricts what the judge may count"),
+)
+
+
+def scan_reviewer_directed_text(dirp: Path, limit: int = 200) -> list:
+    """Corpus text that instructs a reviewer/judge instead of a reader.
+
+    ADVISORY by construction: the file is carried evidence (rule 9) and must
+    never be edited, so the pipeline reports it and the author decides. The
+    finding is not a venue rule (rule 3) either -- it is an integrity check on
+    the corpus the panel reads.
+    """
+    rows = []
+    dirp = Path(dirp)
+    if not dirp.is_dir():
+        return rows
+    for p in sorted(dirp.rglob("*")):
+        if not p.is_file() or p.is_symlink():
+            continue
+        if p.suffix.lower() not in (".md", ".txt", ".tex", ".rst"):
+            continue
+        try:
+            if p.stat().st_size > 2 * 1024 * 1024:
+                continue
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
+            for rx, why in _REVIEWER_DIRECTIVE_RES:
+                m = rx.search(line)
+                if not m:
+                    continue
+                rows.append({"file": p.relative_to(dirp).as_posix(), "line": i,
+                             "phrase": m.group(0), "why": why,
+                             "excerpt": line.strip()[:180]})
+                break
+            if len(rows) >= limit:
+                return rows
+    return rows
