@@ -267,6 +267,25 @@ def test_blind_text():
         check("R18 a clean README yields no rows", nb.scan_reviewer_directed_text(d) == [])
 
 
+def test_unprobed_closure():
+    print("\n== REV-16: a closure over 'not checked' is not evidence ==")
+    with tempfile.TemporaryDirectory() as td:
+        sb = Path(td)
+        (sb / "guided_review" / "artifacts").mkdir(parents=True)
+        (sb / "guided_review" / "artifacts" / "IDENTIFIERS.md").write_text(
+            "| id | verification | disposition |\n"
+            "|---|---|---|\n"
+            "| SRA1 | not checked | OK — resolves (SRA) |\n"
+            "| SRA2 | probe P2-010, HTTP 200 | OK — resolves |\n"
+            "| SRA3 |  | OK — resolves |\n")
+        problems = nb.unprobed_closure_problems(sb)
+        check("R16 the unprobed closure is reported", len(problems) == 1, problems)
+        check("R16 the message quotes the contradiction",
+              "not checked" in problems[0] and "OK" in problems[0], problems)
+        check("R16 a probed row and an empty cell are not flagged",
+              all("SRA2" not in p and "SRA3" not in p for p in problems), problems)
+
+
 def main() -> int:
     test_labels()
     test_length_band()
@@ -277,6 +296,7 @@ def main() -> int:
     test_token_scope()
     test_revision_plan_audit()
     test_blind_text()
+    test_unprobed_closure()
     print(f"\n{len(FAILS)} failure(s)" + (": " + ", ".join(FAILS) if FAILS else ""))
     return 1 if FAILS else 0
 

@@ -709,6 +709,8 @@ def postcheck_audit(ctx: Ctx, rec: dict):
     # The discovery round's probe rows are dispositions too: the auditor attacks
     # each of them (or says why it could not), one row per probe.
     errs.extend(probe_audit_problems(sb))
+    # A disposition that closes an item over "not checked" is not evidence.
+    errs.extend(unprobed_closure_problems(sb)[:8])
     errs.extend(input_mismatches(ctx, rec))
     return (not errs), errs, warns, None
 
@@ -758,6 +760,8 @@ def postcheck_review(ctx: Ctx, rec: dict):
     # it FAILS the attempt only under `setup --strict-artifacts on`, and
     # `decide --residual-gate` refuses to certify a run that carries it.
     check_artifact_quality(ctx, rec, sb, errs, warns)
+    # Rule 8: a closure needs evidence, and "not checked" is not evidence.
+    errs.extend(unprobed_closure_problems(sb)[:8])
     rec["residual"] = placeholder_residual_report(ctx, sb, [(sb / "base", "", ())],
                                                   "review", enforce=False, errs=errs, warns=warns)
     if word_docs_present([sb / "base"]):

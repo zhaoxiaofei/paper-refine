@@ -1242,6 +1242,12 @@ contract change and ships with its suite
   `revision_audit/audit.json` with `confirmed`/`dropped` and the reason. A
   dropped row fails the stage with the named rows instead of one opaque error,
   so the repair never receives a proposal the package cannot support.
+* **A closure over "not checked" is not evidence.** The 2026-12-12 review
+  closed 29 identifier rows `OK — resolves` while their own verification cell
+  read `not checked` (OBS-04). Both the review and the audit postcheck now
+  report any table row that closes as OK/resolves while its verification cell
+  says not checked/unchecked/not verified. An empty cell is not a claim and is
+  left alone; a probed row passes.
 * **Corpus text addressed to the judge is reported (`BLIND-1`).** The README
   that told the judge to count only submitted files, and asked that conflicts of
   interest not be declared, sits inside the corpus the panel reads (rule 8) and

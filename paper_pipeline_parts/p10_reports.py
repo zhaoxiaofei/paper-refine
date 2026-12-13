@@ -1099,3 +1099,57 @@ def scan_reviewer_directed_text(dirp: Path, limit: int = 200) -> list:
             if len(rows) >= limit:
                 return rows
     return rows
+
+
+_NOT_CHECKED_CELLS = {"not checked", "not verified", "unchecked", "not tested",
+                      "not run", "not looked up"}
+
+
+def unprobed_closure_problems(sb: Path) -> list:
+    """Rows that CLOSE an item while their own verification cell says "not checked".
+
+    The 2026-12-12 review closed 29 identifier rows `OK — resolves` over a
+    verification column reading `not checked` (OBS-04). A disposition that
+    asserts a lookup the session never performed is not evidence (rule 8), and
+    the repair/decision chain then treats an unverified accession as proven.
+    Only the same-row contradiction is reported: an empty cell is not a claim.
+    """
+    problems = []
+    roots = [Path(sb) / GUIDED_REVIEW_DIR / "artifacts", Path(sb) / "audit"]
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for p in sorted(root.glob("*.md")):
+            try:
+                lines = read_text_bounded(p).splitlines()
+            except OSError:
+                continue
+            i = 0
+            while i < len(lines):
+                if "|" not in lines[i] or i + 1 >= len(lines) \
+                        or not _manual_md_separator(lines[i + 1]):
+                    i += 1
+                    continue
+                cols = [c.strip().lower() for c in _manual_md_cells(lines[i])]
+                ver = next((k for k, c in enumerate(cols)
+                            if "verif" in c or "checked" in c), None)
+                dis = next((k for k, c in enumerate(cols)
+                            if "disposition" in c or "verdict" in c or "status" in c), None)
+                j = i + 2
+                while j < len(lines) and lines[j].strip().startswith("|"):
+                    if ver is not None and dis is not None:
+                        cells = _manual_md_cells(lines[j])
+                        if len(cells) > max(ver, dis):
+                            v = cells[ver].strip().lower().strip(".。")
+                            d = cells[dis].strip().lower()
+                            if v in _NOT_CHECKED_CELLS and d.startswith(
+                                    ("ok", "resolves", "resolved", "valid", "verified")):
+                                problems.append(
+                                    f"{p.relative_to(sb).as_posix()} line {j + 1}: the row "
+                                    f"closes as {cells[dis].strip()[:40]!r} while its own "
+                                    f"verification cell says {cells[ver].strip()!r}; a "
+                                    f"disposition without the lookup behind it is not "
+                                    f"evidence")
+                    j += 1
+                i = j
+    return problems
