@@ -857,7 +857,8 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
                     "files": fc.get("files"),
                     "digest": fc.get("digest"),
                     "pin_digest": fc.get("pin_digest"),
-                    "archive": fc.get("zip")},
+                    "archive": fc.get("zip"),
+                    "submission_archive": fc.get("submission_zip")},
         "decision": {"integrity": cert.get("integrity"),
                      "certified": cert.get("certified"),
                      "exit_code": cert.get("exit_code"),
@@ -874,3 +875,174 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
     }
     write_json_atomic(ctx.root / FINAL_CLEAN_MANIFEST_NAME, doc)
     return doc
+
+
+def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
+    """The JOURNAL-FACING archive: only the submitted set, at the archive root.
+
+    The corpus archive (`<final dir>.zip`) exists for handing the whole judged
+    tree over; a journal portal wants only the files whose NAME starts with
+    `submi`. Keeping the two separate means the 73 MB corpus never has to be
+    uploaded to reach the 26 MB submission (2026-12-13).
+    """
+    # Defense in depth: the archive is journal-facing, so a caller that passes a
+    # stray path must not put a non-submitted file into it.
+    wanted = [str(f) for f in (files or [])
+              if str(f).strip()
+              and Path(str(f)).name.lower().startswith(SUBMISSION_FILE_PREFIX)]
+    if not wanted:
+        return {"path": str(zip_path), "files": 0, "bytes": 0, "ok": False,
+                "error": "the package carries no submi* file, so there is no submission "
+                         "archive to write"}
+    ztmp = None
+    try:
+        ztmp = tmp_path_for(zip_path)
+        with _open_reserved_tmp(ztmp, "wb") as zf_raw:
+            with zipfile.ZipFile(zf_raw, "w", zipfile.ZIP_DEFLATED) as zf:
+                for rel in sorted(wanted):
+                    q = dirp / rel
+                    if not q.is_file() or q.is_symlink():
+                        continue
+                    info = zipfile.ZipInfo(rel, date_time=(1980, 1, 1, 0, 0, 0))
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    info.external_attr = 0o644 << 16
+                    with _open_regular_no_follow(q) as fsrc, zf.open(info, "w") as fdst:
+                        shutil.copyfileobj(fsrc, fdst, 1 << 20)
+        if zip_path.is_file() and sha256_file(zip_path) == sha256_file(ztmp):
+            ztmp.unlink()
+        else:
+            os.replace(ztmp, zip_path)
+    except (OSError, RuntimeError) as e:
+        if ztmp is not None:
+            try:
+                ztmp.unlink()
+            except OSError:
+                pass
+        return {"path": str(zip_path), "files": 0, "bytes": 0, "ok": False,
+                "error": f"could not write the submission archive: {type(e).__name__}: {e}"}
+    return {"path": str(zip_path), "files": len(wanted), "ok": True,
+            "bytes": zip_path.stat().st_size}
+
+
+def write_final_clean_zip(dirp: Path, zip_path: Path) -> dict:
+    """Compress the published package into `zip_path`, KEEPING `dirp` in place.
+
+    The archive holds the directory itself (`<dir name>/...`), so unzipping it
+    beside the directory restores the published tree. A file symlink is never
+    package content, so it is SKIPPED and named in `skipped_links` -- and
+    `final_clean_publication_problems` turns that into a publication problem:
+    returning `ok: True` alone let the delivered archive silently differ from
+    the published directory (F098). The bytes are deterministic (sorted entries,
+    fixed entry timestamps), so a repeat `decide` over an unchanged package
+    keeps the existing archive instead of rewriting it (no churn). The
+    directory is never removed or modified by this function.
+    """
+    ztmp = None
+    n_files = 0
+    skipped_links = []
+    walk_gaps = []
+    try:
+        # `rglob` silently swallows a PermissionError while listing a
+        # subdirectory, so the delivered archive could omit content while the
+        # status readme said the package was archived (F051). Detect the gaps
+        # with the same gap-aware walk every other manifest uses.
+        with contextlib.suppress(OSError):
+            _iter_tree_files(dirp, gaps=walk_gaps)
+        # Detect the gaps BEFORE writing: an incomplete archive must never be
+        # left at (or displace a previous complete archive at) the published
+        # path. The old flow replaced zip_path first and only then returned
+        # ok=False, so "NOT written" contradicted the bytes on disk (F051).
+        if walk_gaps:
+            return {"path": str(zip_path), "files": 0, "bytes": 0,
+                    "skipped_links": skipped_links, "coverage_gaps": list(walk_gaps),
+                    "error": ("the package archive is INCOMPLETE: unreadable director"
+                              f"{'y' if len(walk_gaps) == 1 else 'ies'} "
+                              f"{', '.join(str(g) for g in walk_gaps[:4])} could not be "
+                              f"listed; no archive was written"),
+                    "ok": False}
+        # Reserve INSIDE the try: tmp_path_for() can raise OSError (ENOSPC,
+        # EDQUOT, EACCES, a non-directory parent), and a reservation failure
+        # must become the documented {ok: False} record rather than aborting
+        # `decide` with a traceback before decision.json is written (F41).
+        ztmp = tmp_path_for(zip_path)
+        with _open_reserved_tmp(ztmp, "wb") as zf_raw:
+            with zipfile.ZipFile(zf_raw, "w", zipfile.ZIP_DEFLATED) as zf:
+                for q in sorted(dirp.rglob("*")):
+                    rel = f"{dirp.name}/{q.relative_to(dirp).as_posix()}"
+                    if q.is_symlink():
+                        # A link is never package content (copy_into and
+                        # tracking_force_writable refuse one). `rglob` follows a
+                        # link and `open(q)` archived the OUTSIDE file's bytes
+                        # into the delivered zip, silently (F173).
+                        skipped_links.append(rel)
+                        continue
+                    info = zipfile.ZipInfo(rel + "/" if q.is_dir() else rel,
+                                           date_time=(1980, 1, 1, 0, 0, 0))
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    info.external_attr = (0o755 if q.is_dir() else 0o644) << 16
+                    if q.is_dir():
+                        zf.writestr(info, b"")
+                        continue
+                    n_files += 1
+                    # O_NOFOLLOW closes the walk/open race the symlink test
+                    # above cannot: the final component is opened by descriptor.
+                    with _open_regular_no_follow(q) as fsrc, \
+                            zf.open(info, "w") as fdst:
+                        shutil.copyfileobj(fsrc, fdst, 1 << 20)
+        if zip_path.is_file() and sha256_file(zip_path) == sha256_file(ztmp):
+            ztmp.unlink()
+        else:
+            os.replace(ztmp, zip_path)
+    except (OSError, RuntimeError) as e:
+        # Never leave a partial archive beside the package, and record the
+        # failure in the publication dict instead of aborting `decide`.
+        if ztmp is not None:
+            try:
+                ztmp.unlink()
+            except OSError:
+                pass
+        return {"path": str(zip_path), "files": 0, "bytes": 0,
+                "error": f"could not write the package archive: {type(e).__name__}: {e}",
+                "skipped_links": skipped_links, "ok": False}
+    return {"path": str(zip_path), "files": n_files, "bytes": zip_path.stat().st_size,
+            "skipped_links": skipped_links, "ok": True}
+
+
+def _package_carries_submitted_docs(dirp: Path) -> bool:
+    """True when the package has at least one `submi*` payload file.
+
+    The token is a COLLABORATOR-FACING name (2026-12-13): it disambiguates two
+    generations of the same document that a person hands to another person, so
+    it belongs on the submitted set. A package with no `submi*` file is a
+    pre-migration root, and there the legacy rule (every editable document)
+    still applies -- otherwise its stages would get no token at all.
+    """
+    try:
+        return any(p.name.lower().startswith(SUBMISSION_FILE_PREFIX)
+                   for p in _payload_files_of_dir(dirp))
+    except OSError:
+        return False
+
+
+def is_tokenizable_package_doc(rel: str) -> bool:
+    """Would the naming pass rename this package-relative path?
+
+    The same predicate is used by the token application and by the repair
+    plan's retargeting, so a plan row for a code file or a README is never
+    renamed on paper while the file keeps its old name on disk.
+    """
+    p = Path(str(rel or ""))
+    if p.suffix.lower() not in TOKENABLE_DOC_EXTS:
+        return False
+    if (p.name.lower() in _TOKEN_PACKAGE_READMES
+            or TRACKING_AUX_NAME_RE.search(p.name)
+            or is_bookkeeping_name(p.name)
+            or is_author_to_complete_readme_name(p.name)
+            or _is_aux_doc(p.name)):
+        return False
+    if any(part in ("code", "figures") for part in p.parts[:-1]):
+        # Analysis code and artwork are package content, not editable
+        # manuscript documents: their names are never version-tokenized, even
+        # if a code document happens to carry a token-looking suffix.
+        return False
+    return True

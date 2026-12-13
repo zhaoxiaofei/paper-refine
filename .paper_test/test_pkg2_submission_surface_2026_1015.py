@@ -500,7 +500,7 @@ def test_end_to_end_publish():
                 "--retries", "0"])
     out = proc.stdout + proc.stderr
     check("K7 run-decide succeeds", proc.returncode == 0, out[-500:])
-    final = root / f"final-clean-version_{root.name}"
+    final = root / pp.final_clean_dirname(root)
     docs = {p.relative_to(final).as_posix(): p for p in final.rglob("*") if p.is_file()} \
         if final.is_dir() else {}
     check("K7 the published package exists", bool(docs), str(sorted(docs))[:300])

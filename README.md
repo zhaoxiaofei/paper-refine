@@ -26,7 +26,7 @@ profile. Running it needs Python 3.9+ and no third-party packages.
 * **You get** `reports/DECISION_REPORT.md` (the ranked decision, the issue
   census, every reported-only signal) and `decision.json` (the same, machine
   readable, with an explicit certification verdict), each round's winner, and
-  `final-clean-version_<root name>/` with its sibling `final-clean-version.readme.md` (the
+  `final-clean-version_<root name>-0x<digest12>/` with its sibling `final-clean-version.readme.md` (the
   status document) — generated whenever a champion/pin exists, so the champion corpus can
   seed the next run's `--source`; when there is no champion the sibling readme records why
   the directory was not built.
@@ -118,7 +118,8 @@ python paper_refine_pipeline.py run-decide --root ./paper_rounds
 #   ./paper_rounds/reports/decision.json
 #   ./paper_rounds/round<r>_winner/          the champion of each round
 #   ./paper_rounds/final-clean-version_paper_rounds/   the champion, judged names preserved
-#   ./paper_rounds/final-clean-version_paper_rounds.zip  the same package, zipped beside it
+#   ./paper_rounds/final-clean-version_paper_rounds-0x<digest12>.zip  the corpus, zipped beside it
+#   ./paper_rounds/submission_paper_rounds-0x<digest12>.zip  only the submi* files (journal upload)
 #   ./paper_rounds/final-clean-version.readme.md   its certification status
 ```
 
@@ -219,7 +220,7 @@ Everything lives under the root you passed to `setup`:
 | `reports/round<r>_judge_conflicts.md` (+ `.json`) | the round's cross-judge conflicts (opposite scores, a claim one judge files as `resolved` and another as `introduced`, different numbers for the same fact, clean-vs-findings check dispositions), each a REQUIRED MANUAL CHECK; the cumulative `reports/JUDGE_CONFLICTS_TODO.md` collects every round's open items |
 | `reports/round<r>_review_findings.csv` | the round's review findings (id, check, category, severity, location, evidence, explanation), one row each |
 | `round<r>_winner/` | the champion of each round (content-addressed: identical content is never re-run) |
-| `final-clean-version_<root name>/` | the champion corpus, byte-identical to the judged tree (names preserved) and ready as the next run's `--source`; built whenever a publishable champion corpus exists (a champion or pin on disk, a non-empty corpus, and — when the pin records a digest — a matching corpus digest), certified or not. Its bytes are the candidate digest's corpus (including `code/` and the evidence areas it carries); `journal_submission/` is a derived, narrower view and is not the pin. When there is no such corpus — no winner/pin, an empty corpus, or a digest that does not match the pin — nothing is published and `final-clean-version.readme.md` records the skip reason |
+| `final-clean-version_<root name>-0x<digest12>/` | the champion corpus, byte-identical to the judged tree (names preserved) and ready as the next run's `--source`; built whenever a publishable champion corpus exists (a champion or pin on disk, a non-empty corpus, and — when the pin records a digest — a matching corpus digest), certified or not. Its bytes are the candidate digest's corpus (including `code/` and the evidence areas it carries); `journal_submission/` is a derived, narrower view and is not the pin. When there is no such corpus — no winner/pin, an empty corpus, or a digest that does not match the pin — nothing is published and `final-clean-version.readme.md` records the skip reason |
 | `final-clean-version.readme.md` | the package's status document (sibling of the directory): certification verdict, blockers/notes, champion + digests, the M19 LENGTH status against the relaxed caps (with the numbers), and the reuse hint |
 | `redlines/` | the pipeline's tracked-changes `.docx` per candidate and source pair (`from-base/`, `from-original/`, `from-setup-source/`) |
 | `tracking/` | one difference-tracking copy per baseline (`*.tracking-original.*`, `*.tracking-a1.*`, `*.tracking-w<k>.*`, `*.tracking-winner<r>.*`, or the matching `*.logging-*` fallback when a tool failed), mirrored from the version packages and published winners |
@@ -261,7 +262,7 @@ carrying `verified` / `provisional` / `blocked`.)
 * `provisional: true` — only some rounds are complete; the champion is the last
   completed round's. `decide --require-complete` makes that an exit 4;
 * a `blockers` entry — the champion is **NOT certified**; `decide` exits 5.
-  `final-clean-version_<root name>/` is still generated (with the champion corpus), and its
+  `final-clean-version_<root name>-0x<digest12>/` is still generated (with the champion corpus), and its
   sibling `final-clean-version.readme.md` says so in plain words — never treat
   that package as a signed answer, and check the readme before reusing it.
 
@@ -341,7 +342,7 @@ can ship.
 | --- | --- |
 | `setup --source DIR --root ROOT` | copy the pristine corpus read-only, record its hashes, write `pipeline_config.json` + `state.json` |
 | `run --root ROOT` / `run-decide` | run every stage (staged in dependency order) / run and then decide |
-| `decide --root ROOT` | re-derive every round, verify the pin chain, write the report + `decision.json`, build `final-clean-version_<root name>/` + its status readme |
+| `decide --root ROOT` | re-derive every round, verify the pin chain, write the report + `decision.json`, build `final-clean-version_<root name>-0x<digest12>/` + its status readme |
 | `status --root ROOT` | the root's config, integrity, ranking floor and dedup mode |
 | `trend --roots A B C` | cross-run chain: per-round medians, margins, censuses and certification |
 | `set-venue` / `set-journal` / `set-article-type` | change the rule set / target journal / content type |
@@ -499,7 +500,7 @@ report-writing failures have their own recovery and follow the same failure poli
 * That read-only contract is taken literally: `raw-data/`,
   `human-review-feedback/` and `llm-review-feedback/` (and everything inside them) may be
   `chmod -R a-w`, so the pipeline never needs write permission there — `setup`,
-  publication of `final-clean-version_<root name>/`, pruning, retries and the
+  publication of `final-clean-version_<root name>-0x<digest12>/`, pruning, retries and the
   restore-from-pristine step all work on a read-only tree, and the modes the
   author set are preserved in every copy. The restore step is the only thing
   that writes there, and it puts the modes back exactly as it found them;
@@ -809,7 +810,7 @@ python paper_refine_pipeline.py conform --root ./paper_rounds --source ./paper_r
 python paper_refine_pipeline.py conform --root ./paper_rounds --source ./paper_rounds/runs/r1_w1/rewritten --force
 ```
 
-With no `--source` it rebuilds `<root>/final-clean-version_<root name>/`, else the last complete round's
+With no `--source` it rebuilds `<root>/final-clean-version_<root name>-0x<digest12>/`, else the last complete round's
 `round<r>_winner/`.
 
 **`conform --agent` — the LLM fills the journal's own templates.** With `--agent`
@@ -1569,7 +1570,7 @@ scores, no defect census and no anti-regression comparison; the decision reads
 `provisional: true`, `certified: false`, carries the auto-promoted round in
 `certification.auto_promoted`, and its label is `AUTO-PROMOTED — PROVISIONAL
 (NOT JUDGED)`. The pin/winner chain still works (both are content-addressed and
-digest-verified), and `final-clean-version_<root name>/` is still published — but
+digest-verified), and `final-clean-version_<root name>-0x<digest12>/` is still published — but
 the package is a provisional hand-off, never a signed panel verdict.
 `--package-winner` still works once every configured round is complete; it says
 plainly that it is packaging an unjudged champion.
@@ -1649,7 +1650,7 @@ manuscript files:
   data, protocols, notes). The stages READ it to check facts; it is never
   treated as the manuscript, a cover letter or supplementary information. It is
   stripped from the derived `journal_submission/`, but the published package
-  `final-clean-version_<root name>/` is the judged corpus and DOES carry it.
+  `final-clean-version_<root name>-0x<digest12>/` is the judged corpus and DOES carry it.
 * **`human-review-feedback/`** — the REAL editors'/reviewers' comments (the
   decision letter, the reviewer reports, a previous response to reviewers). The
   four journal-feedback revision modes read it, and the blind judges may read the
@@ -2111,7 +2112,7 @@ formatting used to be invisible to every stage. The pipeline now handles it:
   review contract requires an `M20` coverage row, like M18/M19.
 * `decide` re-scans the winner, reports it in `decision.json` /
   `DECISION_REPORT.md`, and `publish_final_clean` publishes the pin-identical
-  `final-clean-version_<root name>/` copy. Formatting and reference repairs run
+  `final-clean-version_<root name>-0x<digest12>/` copy. Formatting and reference repairs run
   in the producing stages, before the candidate is scored.
 * `decide --format-gate` promotes HIGH-severity findings (break-only
   paragraph/blank page, tracked changes, unreadable package) to decision
@@ -3209,7 +3210,7 @@ an offline environment where the pipeline's own identifier lookups all come
 back `skipped`: the package must still not ship the marker, so the alternative
 is to have the stage write the verified fact (or the verified negative with its
 search date) into the document. A gated residual blocks certification; the
-champion corpus is still built into `final-clean-version_<root name>/`, and
+champion corpus is still built into `final-clean-version_<root name>-0x<digest12>/`, and
 `final-clean-version.readme.md` records the refusal — see the `certification`
 block above.
 

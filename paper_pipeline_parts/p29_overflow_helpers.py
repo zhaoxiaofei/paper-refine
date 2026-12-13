@@ -751,6 +751,16 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         elif _zip.get("path") and not _zip.get("ok"):
             L.append(f"- NO package archive was written ({_zip.get('error') or 'unknown error'})"
                      f"; the directory is kept in place.")
+        # The JOURNAL-FACING archive: only the `submi*` files, at the archive
+        # root. The corpus archive exists for handing the whole judged tree over
+        # and must never be what a portal upload points at (2026-12-13).
+        _sz = fc.get("submission_zip") or {}
+        if _sz.get("ok") and _sz.get("path"):
+            L.append(f"- the uploadable submission is `{_sz['path']}` "
+                     f"({_sz.get('files', '?')} `submi*` file(s), {_sz.get('bytes', '?')} bytes); "
+                     f"the corpus archive above is for hand-over, not for the journal.")
+        elif _sz.get("path") and not _sz.get("ok"):
+            L.append(f"- NO submission archive was written ({_sz.get('error') or 'unknown error'}).")
     hygiene = fc.get("hygiene") or {}
     stripped = hygiene.get("stripped_bookkeeping") or []
     if stripped:

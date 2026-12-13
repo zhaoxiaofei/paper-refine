@@ -92,12 +92,12 @@ extended so that a dangling reference appears to resolve.
 
 ## Rule 10.
 
-**Output is not certification.** `final-clean-version_<root name>/` is written whenever a
+**Output is not certification.** `final-clean-version_<root name>-0x<digest12>/` is written whenever a
 publishable champion corpus exists — a champion or pin on disk, a non-empty corpus, and, when the
 pin records a digest, a corpus digest that matches it — and its sibling
 `final-clean-version.readme.md` records, when publication reporting completes, the certification verdict or the reason
 no package was published. Neither means the decision passed. `decide` refuses
-`--unlink-zotero-fields`: `final-clean-version_<root name>/` must be the champion pin's bytes, and a
+`--unlink-zotero-fields`: `final-clean-version_<root name>-0x<digest12>/` must be the champion pin's bytes, and a
 post-pin flatten would publish a different artifact (that refusal names the reason and the
 pre-run route). Request field flattening before `run` with
 `format_policy.unlink_zotero_fields` (or its compatibility key

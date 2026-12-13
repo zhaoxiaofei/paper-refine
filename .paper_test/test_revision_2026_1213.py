@@ -167,6 +167,46 @@ def test_manifest():
         check("R3 the decision records its integrity", on_disk["decision"]["integrity"] == "verified")
 
 
+def test_token_scope():
+    print("\n== REV-06/07/09: token on the submitted set, tokenized final dir, two archives ==")
+    with tempfile.TemporaryDirectory() as td:
+        pkg = Path(td) / "pkg"
+        pkg.mkdir()
+        (pkg / "submit-main.docx").write_bytes(b"main")
+        (pkg / "submit-supp.tex").write_bytes(b"\\input{submit-main.docx}")
+        (pkg / "main.docx").write_bytes(b"unsubmitted")
+        (pkg / "README.md").write_text("# readme")
+        (pkg / "fig1.png").write_bytes(b"png")
+        rep = nb.apply_revision_token_to_dir(pkg)
+        names = sorted(p.name for p in pkg.iterdir())
+        check("R6 the token pass succeeds", rep.get("ok") is True, rep)
+        check("R6 a submitted document is tokenized",
+              any(n.startswith("submit-main-0x") for n in names), names)
+        check("R6 an unsubmitted document keeps its name", "main.docx" in names, names)
+        check("R6 the README is never tokenized",
+              any(n.startswith("README") and "0x" not in n for n in names), names)
+        check("R6 the TeX reference was repointed",
+              "submit-main-0x" in (pkg / [n for n in names if n.startswith("submit-supp")][0]
+                                   ).read_text(), "reference not rewritten")
+        check("R7 a tokenized final dir name is deterministic",
+              nb.final_clean_dirname(Path(td) / "root", "abcdef123456789") ==
+              "final-clean-version_root-0xabcdef123456")
+        tok = Path(td) / "root" / "final-clean-version_root-0xabcdef123456"
+        tok.mkdir(parents=True)
+        check("R7 the resolver finds the tokenized copy",
+              nb.final_clean_dirname(Path(td) / "root") == tok.name)
+        zdir = pkg
+        zpath = Path(td) / "submission.zip"
+        sub_name = [n for n in names if n.startswith("submit-main")][0]
+        rep = nb.write_submission_zip(zdir, zpath, [sub_name, "main.docx", "fig1.png"])
+        import zipfile
+        with zipfile.ZipFile(zpath) as zf:
+            entries = sorted(zf.namelist())
+        check("R9 the submission archive holds only the submi* entry",
+              entries == [sub_name], entries)
+        check("R9 the submission archive is reported", rep.get("ok") is True, rep)
+
+
 def main() -> int:
     test_labels()
     test_length_band()
@@ -174,6 +214,7 @@ def main() -> int:
     test_conflicts_single_judge()
     test_compaction()
     test_manifest()
+    test_token_scope()
     print(f"\n{len(FAILS)} failure(s)" + (": " + ", ".join(FAILS) if FAILS else ""))
     return 1 if FAILS else 0
 

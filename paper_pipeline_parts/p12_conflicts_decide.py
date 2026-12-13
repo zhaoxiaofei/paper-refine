@@ -5758,90 +5758,6 @@ def package_pdf_rows(root: Path, limit: int = 40, areas=None) -> list:
     return rows[:limit]
 
 
-def write_final_clean_zip(dirp: Path, zip_path: Path) -> dict:
-    """Compress the published package into `zip_path`, KEEPING `dirp` in place.
-
-    The archive holds the directory itself (`<dir name>/...`), so unzipping it
-    beside the directory restores the published tree. A file symlink is never
-    package content, so it is SKIPPED and named in `skipped_links` -- and
-    `final_clean_publication_problems` turns that into a publication problem:
-    returning `ok: True` alone let the delivered archive silently differ from
-    the published directory (F098). The bytes are deterministic (sorted entries,
-    fixed entry timestamps), so a repeat `decide` over an unchanged package
-    keeps the existing archive instead of rewriting it (no churn). The
-    directory is never removed or modified by this function.
-    """
-    ztmp = None
-    n_files = 0
-    skipped_links = []
-    walk_gaps = []
-    try:
-        # `rglob` silently swallows a PermissionError while listing a
-        # subdirectory, so the delivered archive could omit content while the
-        # status readme said the package was archived (F051). Detect the gaps
-        # with the same gap-aware walk every other manifest uses.
-        with contextlib.suppress(OSError):
-            _iter_tree_files(dirp, gaps=walk_gaps)
-        # Detect the gaps BEFORE writing: an incomplete archive must never be
-        # left at (or displace a previous complete archive at) the published
-        # path. The old flow replaced zip_path first and only then returned
-        # ok=False, so "NOT written" contradicted the bytes on disk (F051).
-        if walk_gaps:
-            return {"path": str(zip_path), "files": 0, "bytes": 0,
-                    "skipped_links": skipped_links, "coverage_gaps": list(walk_gaps),
-                    "error": ("the package archive is INCOMPLETE: unreadable director"
-                              f"{'y' if len(walk_gaps) == 1 else 'ies'} "
-                              f"{', '.join(str(g) for g in walk_gaps[:4])} could not be "
-                              f"listed; no archive was written"),
-                    "ok": False}
-        # Reserve INSIDE the try: tmp_path_for() can raise OSError (ENOSPC,
-        # EDQUOT, EACCES, a non-directory parent), and a reservation failure
-        # must become the documented {ok: False} record rather than aborting
-        # `decide` with a traceback before decision.json is written (F41).
-        ztmp = tmp_path_for(zip_path)
-        with _open_reserved_tmp(ztmp, "wb") as zf_raw:
-            with zipfile.ZipFile(zf_raw, "w", zipfile.ZIP_DEFLATED) as zf:
-                for q in sorted(dirp.rglob("*")):
-                    rel = f"{dirp.name}/{q.relative_to(dirp).as_posix()}"
-                    if q.is_symlink():
-                        # A link is never package content (copy_into and
-                        # tracking_force_writable refuse one). `rglob` follows a
-                        # link and `open(q)` archived the OUTSIDE file's bytes
-                        # into the delivered zip, silently (F173).
-                        skipped_links.append(rel)
-                        continue
-                    info = zipfile.ZipInfo(rel + "/" if q.is_dir() else rel,
-                                           date_time=(1980, 1, 1, 0, 0, 0))
-                    info.compress_type = zipfile.ZIP_DEFLATED
-                    info.external_attr = (0o755 if q.is_dir() else 0o644) << 16
-                    if q.is_dir():
-                        zf.writestr(info, b"")
-                        continue
-                    n_files += 1
-                    # O_NOFOLLOW closes the walk/open race the symlink test
-                    # above cannot: the final component is opened by descriptor.
-                    with _open_regular_no_follow(q) as fsrc, \
-                            zf.open(info, "w") as fdst:
-                        shutil.copyfileobj(fsrc, fdst, 1 << 20)
-        if zip_path.is_file() and sha256_file(zip_path) == sha256_file(ztmp):
-            ztmp.unlink()
-        else:
-            os.replace(ztmp, zip_path)
-    except (OSError, RuntimeError) as e:
-        # Never leave a partial archive beside the package, and record the
-        # failure in the publication dict instead of aborting `decide`.
-        if ztmp is not None:
-            try:
-                ztmp.unlink()
-            except OSError:
-                pass
-        return {"path": str(zip_path), "files": 0, "bytes": 0,
-                "error": f"could not write the package archive: {type(e).__name__}: {e}",
-                "skipped_links": skipped_links, "ok": False}
-    return {"path": str(zip_path), "files": n_files, "bytes": zip_path.stat().st_size,
-            "skipped_links": skipped_links, "ok": True}
-
-
 def _stage_dangling_report(ctx: Ctx, final: dict):
     """The PKG-2 record the STAGE that wrote the champion left behind, or None.
 
@@ -5923,10 +5839,15 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         if d.is_dir():
             src = d
     _meta = {"certified": bool(certified), "certification_note": reason or None}
-    fc_name = final_clean_dirname(ctx.root)
+    # The corpus digest is part of the directory's identity: a run-root name
+    # alone is not unique across operators or collaborators.
+    _pin_token = str((pin.get("digest") or ""))[:12]
+    fc_name = final_clean_dirname(ctx.root, _pin_token)
     dst = ctx.root / fc_name
     tmp = ctx.root / (fc_name + ".tmp")
     zip_path = ctx.root / (fc_name + ".zip")
+    _sub_zip_path = ctx.root / (fc_name.replace(FINAL_CLEAN_DIRNAME + "_", "submission_")
+                                + ".zip")
 
     def _skip(msg: str) -> dict:
         """The skipped record, naming any PREVIOUS package still on disk.
@@ -6324,7 +6245,11 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
                     modes_cleared=len(chmod_plan),
                     format_fix=format_fix, hygiene=hygiene, open_items=open_items,
                     lengths=published_lengths,
-                    zip=write_final_clean_zip(dst, zip_path), action="unchanged")
+                    zip=write_final_clean_zip(dst, zip_path),
+                    submission_zip=write_submission_zip(
+                        dst, _sub_zip_path,
+                        ((hygiene.get("submission_declaration") or {}).get("files") or [])),
+                    action="unchanged")
     if dst.is_dir():
         # The delivered copy differs from what this decision produced -- a
         # hygiene rule now holds a file back, one appeared beside the
@@ -6346,7 +6271,11 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
                 modes_cleared=len(chmod_plan),
                 format_fix=format_fix, hygiene=hygiene, open_items=open_items,
                 lengths=published_lengths,
-                zip=write_final_clean_zip(dst, zip_path), action="created")
+                zip=write_final_clean_zip(dst, zip_path),
+                submission_zip=write_submission_zip(
+                    dst, _sub_zip_path,
+                    ((hygiene.get("submission_declaration") or {}).get("files") or [])),
+                action="created")
 
 
 def write_final_clean_readme(ctx: Ctx, certification: dict, final: dict,

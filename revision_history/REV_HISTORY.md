@@ -1221,6 +1221,16 @@ contract change and ships with its suite
   supported), hardlink as fallback, and failed-attempt pruning group the
   identical `base/`/`non-revised/` trees; every command is printed and logged to
   `reports/compaction.json`. Linking during a run stays forbidden (rule 14).
+* **The version token is scoped to what a person hands over.** `submi*` files
+  (and their tracking auxiliaries) carry the token; unsubmitted documents, the
+  README checklist and the corpus evidence keep stable names. `final-*`
+  directories carry it too (`final-clean-version_<root>-0x<digest12>`), because
+  a run-root name is not unique across operators or collaborators. The
+  cross-active check still fails a second token on an editable document.
+* **Two archives.** The corpus archive for hand-over and
+  `submission_<root>-0x<digest12>.zip` for the journal, holding only the
+  `submi*` files at the archive root. The submission writer re-applies the
+  prefix rule, so a stray path can never enter the upload archive.
 * **`final-clean-version.manifest.json`.** One machine-readable record of the
   submitted set (path/bytes/sha256), each section's words against both caps, the
   decision's two axes and the open-item count, so the readme and the report

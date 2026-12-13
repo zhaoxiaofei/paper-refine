@@ -1002,9 +1002,25 @@ FINAL_CLEAN_README_NAME = FINAL_CLEAN_DIRNAME + ".readme.md"
 FINAL_CLEAN_AUTHOR_README_NAME = FINAL_CLEAN_DIRNAME + ".author_to_complete.md"
 
 
-def final_clean_dirname(root: Path) -> str:
-    """The published package's directory name: `final-clean-version_<root name>`."""
-    return f"{FINAL_CLEAN_DIRNAME}_{Path(root).resolve().name}"
+def final_clean_dirname(root: Path, token: str = "") -> str:
+    """The published package's directory name: `final-clean-version_<root>-0x<token>`.
+
+    The run-root name alone is NOT unique across operators or across a package
+    passed between collaborators, so the corpus digest's first 12 hex digits
+    are part of the directory name (2026-12-13). An explicit `token` is used
+    when publishing; without one, an already-published tokenized copy is
+    returned (a legacy untokenized directory is the fallback), so every reader
+    resolves the same path without rebuilding the name.
+    """
+    base = f"{FINAL_CLEAN_DIRNAME}_{Path(root).resolve().name}"
+    if token:
+        return f"{base}-0x{str(token)[:12]}"
+    try:
+        hits = sorted(p.name for p in Path(root).glob(base + "-0x[0-9a-f]*")
+                      if p.is_dir())
+    except OSError:
+        hits = []
+    return hits[-1] if hits else base
 
 
 # Companion module for the code-side OOXML style/formatting scan (see

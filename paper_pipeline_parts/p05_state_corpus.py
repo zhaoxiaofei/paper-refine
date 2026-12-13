@@ -2454,30 +2454,6 @@ def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
             write_bytes_atomic(p, new_raw)
 
 
-def is_tokenizable_package_doc(rel: str) -> bool:
-    """Would the naming pass rename this package-relative path?
-
-    The same predicate is used by the token application and by the repair
-    plan's retargeting, so a plan row for a code file or a README is never
-    renamed on paper while the file keeps its old name on disk.
-    """
-    p = Path(str(rel or ""))
-    if p.suffix.lower() not in TOKENABLE_DOC_EXTS:
-        return False
-    if (p.name.lower() in _TOKEN_PACKAGE_READMES
-            or TRACKING_AUX_NAME_RE.search(p.name)
-            or is_bookkeeping_name(p.name)
-            or is_author_to_complete_readme_name(p.name)
-            or _is_aux_doc(p.name)):
-        return False
-    if any(part in ("code", "figures") for part in p.parts[:-1]):
-        # Analysis code and artwork are package content, not editable
-        # manuscript documents: their names are never version-tokenized, even
-        # if a code document happens to carry a token-looking suffix.
-        return False
-    return True
-
-
 def apply_revision_token_to_dir(dirp: Path) -> dict:
     """Re-apply the content-derived 0x+12-hex token to an accepted package.
 
@@ -2510,9 +2486,21 @@ def apply_revision_token_to_dir(dirp: Path) -> dict:
                 "error": "the package has no content-derived revision token"}
     renames = {}
     blocked = []
+    # Scope the naming to what a person actually hands over: the `submi*` files
+    # (and their tracking auxiliaries). Non-submitted content keeps its stable
+    # name -- the corpus digest already identifies the bytes, and a token on it
+    # only churns the evidence areas a reviewer reads.
+    _submitted_only = _package_carries_submitted_docs(dirp)
+
+    def _in_scope(name: str) -> bool:
+        return (not _submitted_only
+                or name.lower().startswith(SUBMISSION_FILE_PREFIX))
+
     for p in _payload_files_of_dir(dirp):
         rel = p.relative_to(dirp).as_posix()
         if is_evidence_rel(rel) or not is_tokenizable_package_doc(rel):
+            continue
+        if not _in_scope(p.name):
             continue
         new_name = _tokenized_doc_name(p.name, token)
         if new_name == p.name:
@@ -2533,7 +2521,8 @@ def apply_revision_token_to_dir(dirp: Path) -> dict:
             # under code/ or figures/ is package content, not a manuscript
             # auxiliary, and must keep its name (F07).
             continue
-        if (not TRACKING_AUX_NAME_RE.search(p.name)
+        if (not _in_scope(p.name)
+                or not TRACKING_AUX_NAME_RE.search(p.name)
                 or p.name.lower() in _TOKEN_PACKAGE_READMES
                 or is_bookkeeping_name(p.name)
                 or is_author_to_complete_readme_name(p.name)):
