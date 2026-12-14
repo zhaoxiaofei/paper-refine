@@ -6570,7 +6570,7 @@ def _content_unit_example(unit: dict) -> str:
 
 
 _CONTENT_HANDOFF_MARKER_RE = re.compile(
-    r"(?is)^\s*\[AUTHOR TO COMPLETE:[^\]]*\]\s*$")
+    r"(?is)^\s*\[AUTHOR_TO_COMPLETE:[^\]]*\]\s*$")
 _CITATION_RE = re.compile(
     r"\\[a-zA-Z]*cite[a-zA-Z]*\s*(?:\[[^\]]*\]\s*)*\{([^{}]*)\}")
 _BIB_ENTRY_RE = re.compile(r"@\w+\s*\{\s*([^,\s]+)\s*,")
@@ -6619,7 +6619,11 @@ def _prose_citation_keys(text) -> set:
 
 def _is_handoff_marker(text) -> bool:
     """True when a content unit is exactly an author hand-off marker."""
-    return bool(_CONTENT_HANDOFF_MARKER_RE.match(str(text or "")))
+    # The legacy spelling is migrated on read (see normalize_handoff_markers),
+    # so a package carrying it is still recognized as a marker rather than as
+    # content that silently survives into the submission.
+    return bool(_CONTENT_HANDOFF_MARKER_RE.match(
+        normalize_handoff_markers(str(text or ""))))
 
 
 def _citation_keys(package: Path, include_bibliography: bool = True) -> set:

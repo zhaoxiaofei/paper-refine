@@ -184,3 +184,13 @@ def declared_document_role(rel) -> tuple:
         return ()
     entry = _DOCUMENT_ROLE_MAP.get(key)
     return (entry[0], entry[1]) if entry else ()
+
+
+_LEGACY_MARKER_BYTES_RE = re.compile(rb"\[\s*AUTHOR\s+TO\s+COMPLETE", re.I)
+
+
+def normalize_handoff_marker_bytes(data) -> bytes:
+    """`normalize_handoff_markers` for a byte payload (one publish path)."""
+    if not isinstance(data, (bytes, bytearray)):
+        return data
+    return _LEGACY_MARKER_BYTES_RE.sub(b"[AUTHOR_TO_COMPLETE", bytes(data))

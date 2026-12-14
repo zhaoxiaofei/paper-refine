@@ -1,5 +1,10 @@
 # Review coverage and delivery
 
+The pipeline's hand-off marker has ONE spelling, `[AUTHOR_TO_COMPLETE: ...]`. The
+legacy space-separated spelling is rewritten to it on read, so a package that carries
+it is migrated rather than losing every marker; the pipeline writes only the
+canonical form.
+
 ## Rule 8.
 
 **Give each defect-seeking role access to every inspectable defect class within its mandate.

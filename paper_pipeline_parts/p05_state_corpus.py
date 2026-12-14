@@ -4005,7 +4005,7 @@ def _sanitize_ooxml_bytes(data: bytes, file_map: dict = None, old_rel: str = "")
                     payload = new_c
                 # the pipeline's own hand-off marker prefix must not identify a
                 # package as "revised by the pipeline"; the payload stays.
-                payload = payload.replace(PLACEHOLDER_TOKEN.encode(), b"[TO BE COMPLETED")
+                payload = normalize_handoff_marker_bytes(payload).replace(PLACEHOLDER_TOKEN.encode(), b"[TO BE COMPLETED")
             elif low.endswith((".xml", ".rels")):
                 payload = _ooxml_xml_utf8(payload)
                 payload = _normalize_word_prefix(payload)
@@ -5076,7 +5076,7 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
             text = _sanitize_html_text(text)
         text = _rewrite_view_references(text, old_rel, file_map[old_rel], file_map,
                                         omitted)
-        text = text.replace(PLACEHOLDER_TOKEN, "[TO BE COMPLETED")
+        text = normalize_handoff_markers(text).replace(PLACEHOLDER_TOKEN, "[TO BE COMPLETED")
         return _gzip_bytes(text.encode("utf-8", "surrogateescape")), []
     if _view_is_text(old_rel):
         raw, _bad = _read()
@@ -5089,7 +5089,7 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
                                         omitted)
         # The pipeline's hand-off marker prefix must not identify a package as
         # "revised by the pipeline"; the payload the author fills in stays.
-        text = text.replace(PLACEHOLDER_TOKEN, "[TO BE COMPLETED")
+        text = normalize_handoff_markers(text).replace(PLACEHOLDER_TOKEN, "[TO BE COMPLETED")
         return text.encode("utf-8", "surrogateescape"), []
     if ext in VIEW_RTF_EXTS:
         raw, _bad = _read()

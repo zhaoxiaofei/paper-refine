@@ -4899,7 +4899,7 @@ def apply_evidence_integrity(text: str, where: str) -> str:
 # as a duplicate sibling, and which the pipeline itself writes next to every
 # tracked document).
 # ---------------------------------------------------------------------
-PLACEHOLDER_TOKEN = "[AUTHOR TO COMPLETE"
+PLACEHOLDER_TOKEN = "[AUTHOR_TO_COMPLETE"
 PLACEHOLDER_RE = re.compile(r"\[\s*AUTHOR\s+TO\s+COMPLETE\b", re.IGNORECASE)
 
 # The ONE policy for an author contact address. It is a FACT, not an inferable
@@ -5239,8 +5239,31 @@ def handoff_target(mode=None) -> str:
             else "MANUAL_STEPS.md")
 
 
+# The CANONICAL hand-off marker. The pipeline writes and recognizes ONE
+# spelling, `AUTHOR_TO_COMPLETE`; the older space-separated `AUTHOR TO COMPLETE`
+# is a legacy spelling that `normalize_handoff_markers` rewrites on read, so a
+# package authored under the old convention is migrated instead of silently
+# losing every marker it carries.
+AUTHOR_TO_COMPLETE_TOKEN = "AUTHOR_TO_COMPLETE"
 _HANDOFF_MARKER_RE = re.compile(
+    r"\[\s*AUTHOR_TO_COMPLETE\s*:?\s*(.*?)\s*\]", re.I | re.S)
+_LEGACY_HANDOFF_MARKER_RE = re.compile(
     r"\[\s*AUTHOR\s+TO\s+COMPLETE\s*:?\s*(.*?)\s*\]", re.I | re.S)
+
+
+def normalize_handoff_markers(text) -> str:
+    """Rewrite every legacy spelling of the marker to the canonical one.
+
+    The legacy form carries the same payload in the same brackets, so the
+    rewrite is lossless: `[AUTHOR TO COMPLETE: supply ethics]` becomes
+    `[AUTHOR_TO_COMPLETE: supply ethics]` and a bare `[AUTHOR TO COMPLETE]`
+    becomes `[AUTHOR_TO_COMPLETE]`.
+    """
+    def _canon(m):
+        payload = re.sub(r"\s+", " ", m.group(1) or "").strip()
+        return (f"[{AUTHOR_TO_COMPLETE_TOKEN}: {payload}]" if payload
+                else f"[{AUTHOR_TO_COMPLETE_TOKEN}]")
+    return _LEGACY_HANDOFF_MARKER_RE.sub(_canon, str(text or ""))
 # A line that MENTIONS the token describes the convention; it is not an author
 # action. The marker is a mention when it is quoted, introduced by a
 # determiner/name for the token ("the [AUTHOR TO COMPLETE: ...]"), or followed
@@ -5264,7 +5287,7 @@ def _handoff_items_from_manual_steps(text: str) -> list:
     is the documented MOVE-not-invent behaviour.
     """
     out, seen = [], set()
-    whole = str(text or "")
+    whole = normalize_handoff_markers(text)
     for m in _HANDOFF_MARKER_RE.finditer(whole):
         line_start = whole.rfind("\n", 0, m.start()) + 1
         line_end = whole.find("\n", m.end())
@@ -6057,9 +6080,8 @@ def manual_todo_markdown_table(rows: list) -> str:
 
 def _clean_handoff_row(value) -> str:
     """One checklist row with marker syntax removed and whitespace collapsed."""
-    row = _HANDOFF_MARKER_RE.sub(lambda m: m.group(1).strip(), str(value or ""))
-    row = re.sub(r"\[\s*AUTHOR\s+TO\s+COMPLETE", "AUTHOR TO COMPLETE", row,
-                 flags=re.I)
+    row = normalize_handoff_markers(value)
+    row = _HANDOFF_MARKER_RE.sub(lambda m: m.group(1).strip(), row)
     return re.sub(r"\s+", " ", row).strip(" .;:")
 
 
@@ -6278,7 +6300,7 @@ def _handoff_marker_occurrences(root: Path, problems: list = None) -> list:
                                  "problem": f"{type(e).__name__}: {e}"})
             continue
         for block in blocks:
-            for m in _HANDOFF_MARKER_RE.finditer(str(block)):
+            for m in _HANDOFF_MARKER_RE.finditer(normalize_handoff_markers(block)):
                 marker = re.sub(r"\s+", " ", m.group(0)).strip()
                 key = (rel, marker.lower())
                 if key in seen:
