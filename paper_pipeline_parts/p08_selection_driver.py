@@ -3758,6 +3758,92 @@ def _repair_norm_position(raw: str, pos: int) -> int:
     return len(norm) + (1 if prefix and prefix[-1].isspace() else 0)
 
 
+_REPAIR_TOKEN_RE = re.compile(r"\S+\s*")
+
+
+def _repair_tokens(text):
+    """Whitespace-delimited tokens with trailing whitespace attached.
+
+    A character-level SequenceMatcher may align the period of an inserted
+    sentence with the period before it, then report the original period as
+    part of the insertion.  Aligning on tokens keeps punctuation with its word
+    so the boundary cannot move across a word.  Each token owns the whitespace
+    after it (the separator before the next token); a leading whitespace run
+    belongs to the first token so the spans still cover the whole text.
+    """
+    text = str(text or "")
+    if not text:
+        return []
+    tokens = [[m.start(), m.end(), m.group()]
+              for m in _REPAIR_TOKEN_RE.finditer(text)]
+    if not tokens:
+        return [(0, len(text), text)]
+    if tokens[0][0] > 0:
+        tokens[0][0] = 0
+        tokens[0][2] = text[:tokens[0][1]]
+    return [tuple(t) for t in tokens]
+
+
+def _repair_collapses_whitespace(rel: str) -> bool:
+    """True when `_repair_text_norm` collapses whitespace for this file."""
+    return not str(rel or "").lower().endswith(".py")
+
+
+def _repair_diff_opcodes(pre_n: str, cur_n: str,
+                         trim_separators: bool = False):
+    """Character opcodes aligned on whitespace-delimited tokens.
+
+    The token alignment prevents SequenceMatcher from stealing a shared
+    boundary character into a change (the 2026-12-14 A01 word-count insertion).
+    A changed token block is refined at character level so a quote inside one
+    token still binds to its exact fragment.  For prose the
+    trailing separator of an inserted/deleted token is not part of the quoted
+    text and is omitted; whitespace-only content changes inside a replacement
+    block remain visible and must still be authorized.
+    """
+    pre_tokens = _repair_tokens(pre_n)
+    cur_tokens = _repair_tokens(cur_n)
+    if not pre_tokens and not cur_tokens:
+        return []
+    pre_words = [t[2] for t in pre_tokens]
+    cur_words = [t[2] for t in cur_tokens]
+    out = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
+            None, pre_words, cur_words, autojunk=False).get_opcodes():
+        ps = pre_tokens[i1][0] if i1 < len(pre_tokens) else len(pre_n)
+        pe = pre_tokens[i2 - 1][1] if i2 > i1 else ps
+        cs = cur_tokens[j1][0] if j1 < len(cur_tokens) else len(cur_n)
+        ce = cur_tokens[j2 - 1][1] if j2 > j1 else cs
+        if tag == "equal":
+            out.append((tag, ps, pe, cs, ce))
+            continue
+        if tag in ("insert", "delete"):
+            if trim_separators:
+                if tag == "insert":
+                    while ce > cs and cur_n[ce - 1].isspace():
+                        ce -= 1
+                else:
+                    while pe > ps and pre_n[pe - 1].isspace():
+                        pe -= 1
+                if (tag == "insert" and cs == ce) or (tag == "delete" and ps == pe):
+                    continue
+            out.append((tag, ps, pe, cs, ce))
+            continue
+        a, b = pre_n[ps:pe], cur_n[cs:ce]
+        for op, a1, a2, b1, b2 in difflib.SequenceMatcher(
+                None, a, b, autojunk=False).get_opcodes():
+            out.append((op, ps + a1, ps + a2, cs + b1, cs + b2))
+    merged = []
+    for op in out:
+        if (merged and op[0] == "equal" and merged[-1][0] == "equal"
+                and merged[-1][2] == op[1] and merged[-1][4] == op[3]):
+            prev = merged[-1]
+            merged[-1] = ("equal", prev[1], op[2], prev[3], op[4])
+        else:
+            merged.append(op)
+    return merged
+
+
 def _repair_occurrences(hay: str, needle: str) -> list:
     """Every `(start, end)` occurrence of `needle` in `hay`."""
     if not needle:
@@ -3982,8 +4068,9 @@ def _repair_spans_cover(pre: Path, cur: Path, rel: str, quotes: list,
         row_pairs.append(pairs)
 
     assigned = {}   # row index -> the ONE occurrence index it authorizes
-    matcher = difflib.SequenceMatcher(None, pre_n, cur_n, autojunk=False)
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+    for tag, i1, i2, j1, j2 in _repair_diff_opcodes(
+            pre_n, cur_n,
+            trim_separators=_repair_collapses_whitespace(rel)):
         if tag == "equal":
             continue
         candidates = []
@@ -4282,7 +4369,7 @@ def _repair_plan_pairs_cover(pre: Path, cur: Path, rel: str, rows: list,
     cur_n = _repair_text_norm(rel, cur_text)
     if pre_n == cur_n:
         return None
-    opcodes = difflib.SequenceMatcher(None, pre_n, cur_n, autojunk=False).get_opcodes()
+    opcodes = _repair_diff_opcodes(pre_n, cur_n)
     for wrong, correct, location in rows:
         if not wrong or wrong == correct:
             # A formatting-only row (italic/bold) has no text pair to bind.
@@ -4322,7 +4409,7 @@ def _repair_pure_rows_cover(pre: Path, cur: Path, rel: str, rows: list,
     cur_n = _repair_text_norm(rel, cur_text)
     if pre_n == cur_n:
         return None
-    opcodes = difflib.SequenceMatcher(None, pre_n, cur_n, autojunk=False).get_opcodes()
+    opcodes = _repair_diff_opcodes(pre_n, cur_n)
 
     def covered(pos: int, texts: list, hay: str) -> bool:
         return any(a <= pos < b for text in texts if text
@@ -4448,6 +4535,25 @@ def repair_plan_literal_problems(sb: Path, rows: list) -> list:
     return problems
 
 
+def _repair_addition_at_location(rel: str, text, correct: str, location) -> bool:
+    """Whether a pure addition is already present where the row says to add it.
+
+    A global `correct in text` check dropped a legitimate new copy when the
+    same sentence or statement already appeared elsewhere in the file. The plan
+    names a location; only that region proves a no-op. When the location carries
+    no usable locator, keep the old global check so an unresolvable no-op row
+    still fails closed.
+    """
+    norm_text = _repair_text_norm(rel, text)
+    norm_correct = _repair_text_norm(rel, correct)
+    if norm_correct not in norm_text:
+        return False
+    regions = _repair_location_regions(text, location, norm_text=norm_text)
+    if regions is None or not regions:
+        return True
+    return any(norm_correct in norm_text[r0:r1] for r0, r1 in regions)
+
+
 def audit_revision_plan_rows(sb: Path, rows: list) -> dict:
     """The AUDITOR's per-row disposition for one revision repair plan (2026-12-13).
 
@@ -4501,7 +4607,8 @@ def audit_revision_plan_rows(sb: Path, rows: list) -> dict:
                 if wrong:
                     if _repair_text_norm(rel, wrong) not in _repair_text_norm(rel, text):
                         reason = "`wrong` is not literal text of the file"
-                elif _repair_text_norm(rel, correct) in _repair_text_norm(rel, text):
+                elif _repair_addition_at_location(
+                        rel, text, correct, row.get("location")):
                     reason = "the proposed addition is already present"
         seen_ids.add(rid)
         if not reason:
