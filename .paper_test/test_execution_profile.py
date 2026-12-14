@@ -84,14 +84,14 @@ GOLDEN = {
     # physical line; added rows are expected, merged or dropped ones are not):
     # the guided-review/cold-start review prompts carry the evidence-pack block,
     # so their three hashes moved with it.
-    "review": "f7d755580bd1b584",
-    "review_split_a": "75ccabbc93f7a725",
-    "review_scoped": "5131ca3cb90b2295",
+    "review": "0fb481207a29080d",
+    "review_split_a": "cbc992b2aa84b0e8",
+    "review_scoped": "350904c1f7e46a79",
     # Regenerated 2026-12-13 for the path-prefix submission rule: the
     # cold-start obligation seed now names a `submi*` file or any file under
     # a `submi*` directory, not only `submi*` files.
-    "cold_start_review": "37d3106402f5d522",
-    "audit": "90984749ef07d7e2",
+    "cold_start_review": "aea93b7c4bd28efb",
+    "audit": "feb05b83798157cf",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
     # no longer names revised/DIFF_LEDGER.md.
     # Regenerated 2026-12-01: a rebuilt derived PDF must carry the package
@@ -100,9 +100,9 @@ GOLDEN = {
     # 7-character a-f window rule instead of the stale "first 7 hex" claim.
     # Regenerated 2026-12-07 for the operator-mandated 0x+12-hex token: the
     # revise/rewrite/integrate prompts now name the 14-character format.
-    "revise": "d64a11aaff2fded2",
-    "integrate": "2bb9b813257c9eeb",
-    "rewrite": "955b8e3eae8984d9",
+    "revise": "fbeb3bfb2f9ee5bc",
+    "integrate": "50495a0e611c616c",
+    "rewrite": "36f4b137f3622e91",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses
@@ -120,7 +120,7 @@ GOLDEN = {
         # Regenerated 2026-12-13 for the deliberate renames: the stage is the
     # REVISION REVIEWER (it generates the proposed repair rows; the deterministic
     # disposition audits them), and its sandbox directory is `revision_review/`.
-    "revision_review": "b331d28460143cae",
+    "revision_review": "64ba058be8e94e67",
     # Regenerated for the bounded-repair marker/token contract (2026-11-29):
     # the marker names the repair run explicitly and a token rename is
     # documented as bookkeeping, not an unplanned edit. Regenerated again for
@@ -130,7 +130,7 @@ GOLDEN = {
     # (the stage's role name is part of its contract text). Regenerated
     # 2026-12-14: a DOCX quote is the VISIBLE paragraph text (never OOXML) and a
     # formatting-only row must be rejected, not applied.
-    "revision_repair": "617ebdab40d92462",
+    "revision_repair": "e57f196c356f656a",
     "repair_verify": "0e20aaa25550f8db",
     "feedback": "9279989db69b74c1",
     "concerns": "71f396d92914a792",

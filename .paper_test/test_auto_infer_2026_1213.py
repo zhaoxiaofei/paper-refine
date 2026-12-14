@@ -140,7 +140,13 @@ def main() -> int:
         stub = td / "stub.py"
         stub.write_text(
             "import json, pathlib\n"
-            "pathlib.Path('venue.json').write_text(json.dumps({"
+            "sb = pathlib.Path.cwd()\n"
+            "prompt = (sb / 'PROMPT.md').read_text() if (sb / 'PROMPT.md').is_file() else ''\n"
+            "if 'AUDITOR' in prompt:\n"
+            "    (sb / 'AUDIT.json').write_text(json.dumps({'rows': [], 'blocked': []}))\n"
+            "    raise SystemExit(0)\n"
+            "(sb / 'config').mkdir(exist_ok=True)\n"
+            "(sb / 'config' / 'venue.json').write_text(json.dumps({"
             "'venue': 'generic', 'journal': 'Frontiers in Immunology', "
             "'article_type': 'article', 'confidence': 'high', "
             "'reason': 'immunology manuscript'}))\n")
@@ -171,7 +177,13 @@ def main() -> int:
         stub2 = td / "stub2.py"
         stub2.write_text(
             "import json, pathlib\n"
-            "pathlib.Path('venue.json').write_text(json.dumps({"
+            "sb = pathlib.Path.cwd()\n"
+            "prompt = (sb / 'PROMPT.md').read_text() if (sb / 'PROMPT.md').is_file() else ''\n"
+            "if 'AUDITOR' in prompt:\n"
+            "    (sb / 'AUDIT.json').write_text(json.dumps({'rows': [], 'blocked': []}))\n"
+            "    raise SystemExit(0)\n"
+            "(sb / 'config').mkdir(exist_ok=True)\n"
+            "(sb / 'config' / 'venue.json').write_text(json.dumps({"
             "'venue': 'generic', 'journal': 'From Stub', "
             "'article_type': 'article', 'confidence': 'high', 'reason': 'stub'}))\n")
         src = _source(td / "h")
@@ -217,7 +229,13 @@ def main() -> int:
         stub3 = td / "stub3.py"
         stub3.write_text(
             "import json, pathlib\n"
-            "pathlib.Path('venue.json').write_text(json.dumps({"
+            "sb = pathlib.Path.cwd()\n"
+            "prompt = (sb / 'PROMPT.md').read_text() if (sb / 'PROMPT.md').is_file() else ''\n"
+            "if 'AUDITOR' in prompt:\n"
+            "    (sb / 'AUDIT.json').write_text(json.dumps({'rows': [], 'blocked': []}))\n"
+            "    raise SystemExit(0)\n"
+            "(sb / 'config').mkdir(exist_ok=True)\n"
+            "(sb / 'config' / 'venue.json').write_text(json.dumps({"
             "'venue': 'nature-biotechnology', 'journal': 'LLM CHOSE THIS JOURNAL', "
             "'article_type': 'article', 'confidence': 'high', 'reason': 'stub'}))\n")
         src = _source(td / "k")
