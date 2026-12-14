@@ -56,6 +56,11 @@ RECOVERY_CATEGORIES = {
         "keep the verified subset, mark the affected manuscript outputs PARTIAL, and "
         "list the omitted or unverified work for human review.",
     ),
+    "MANUAL_PAUSE": (
+        _shared.TIER_INFO,
+        "stop at the operator's manual pause, keep the round resumable, and continue "
+        "when the operator re-runs the command.",
+    ),
     "RETRY_EXHAUSTED": (
         _shared.TIER_ERROR,
         "preserve all attempt artifacts, mark the affected stage and its outputs "
@@ -634,6 +639,32 @@ def record_incomplete_round(ctx, rounds, *, tolerated=False, detail=""):
         output_effects="the run is incomplete from this round onward; completed outputs are "
         "preserved, but the manuscript is not the final answer for this configuration",
         failure=detail or "the round did not finish after its bounded retries",
+    )
+
+
+def record_manual_pause(ctx, rounds, *, detail=""):
+    """Record a deliberate `run --manual --no-wait` pause as an INFO event.
+
+    The round is resumable and no session failed, so this is not retry
+    exhaustion: an ERROR here made a stricter `--fail-tier` abort a pause the
+    operator requested.
+    """
+    numbers = ", ".join(str(item) for item in rounds) if rounds else "unknown"
+    return record_recovery(
+        "MANUAL_PAUSE",
+        "round %s" % numbers,
+        detail or "manual mode paused before any session ran",
+        recovery_action="keep the round pending and resumable; re-run `run` after the "
+        "operator's agents finish",
+        outcome="paused",
+        omissions=["round(s) %s did not run in this invocation" % numbers],
+        affected_outputs=[str(ctx.root)],
+        validation="the round's own attempt records are authoritative; a pause is not a "
+        "failed stage",
+        remaining_uncertainty="what the operator's manual session will produce",
+        human_review=False,
+        output_effects="the round is incomplete and resumable; exit status 3 is the "
+        "documented manual-pause/incomplete-round verdict",
     )
 
 

@@ -720,8 +720,9 @@ def build_parser() -> argparse.ArgumentParser:
                          f"{', '.join(sorted(BUILTIN_VENUE_PROFILES))} are always available). "
                          f"Default: auto-infer -- the venue, journal and article type carried by "
                          f"the source corpus' `paper-refine.config.json`, else chosen by an LLM "
-                         f"(`--infer-agent-cmd`), else `generic` with a warning. There is NO "
-                         f"built-in Nature Biotechnology default. Pass `--venue auto-infer` to "
+                         f"(`--infer-agent-cmd`), else `generic` with a warning. A legacy root "
+                         f"with no RECORDED venue keeps the `nature-biotechnology` fallback. "
+                         f"Pass `--venue auto-infer` to "
                          f"force the inference. A venue is a RULE SET, not a journal: "
                          f"`--journal` names the publication the manuscript goes to")
     ps.add_argument("--venue-profile", default=None, metavar="FILE",
@@ -2066,6 +2067,13 @@ def main() -> None:
                 raise
             verdict = globals().get("LAST_VERDICT") or {}
             if verdict and int(verdict.get("code", code)) == code:
+                # A deliberate `run --manual --no-wait` pause already recorded
+                # its own INFO event and stays resumable: do not recast it as a
+                # non-certified WARNING verdict (which a stricter --fail-tier
+                # would turn into exit 6).
+                if verdict.get("manual_pause"):
+                    recovery_status = "degraded"
+                    raise
                 # The command FINISHED and wrote its outputs; this is a
                 # non-certified verdict (for example `decide` with no completed
                 # round), not a refusal (F67).

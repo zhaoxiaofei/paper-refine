@@ -61,23 +61,36 @@ def _strip_tex_if_false(text: str) -> str:
     A `\\documentclass` inside a disabled branch is not a compile root: treating
     it as one produced a spurious failed PDF row (F41).
     """
-    out, pos, depth = [], 0, 0
-    for m in re.finditer(r"\\(iffalse|if[a-zA-Z@]*|fi)(?![A-Za-z@])", text):
+    out, pos, depth, live_from = [], 0, 0, None
+    for m in re.finditer(r"\\(iffalse|if[a-zA-Z@]*|fi|else)(?![A-Za-z@])", text):
         tok = m.group(1)
         if depth == 0:
             if tok == "iffalse":
                 out.append(text[pos:m.start()])
                 pos = m.start()
                 depth = 1
+                live_from = None
             continue
         if tok == "fi":
             depth -= 1
             if depth == 0:
+                if live_from is not None:
+                    # \iffalse ... \else THIS ... \fi: the else branch is
+                    # LIVE and was previously deleted with the dead prefix.
+                    out.append(text[live_from:m.start()])
                 pos = m.end()
+                live_from = None
+        elif depth == 1 and tok == "else":
+            # Drop the dead pre-else branch, keep everything after \else.
+            if live_from is None:
+                live_from = m.end()
         elif tok.startswith("if"):
             depth += 1
     if depth:
-        # An unterminated false branch runs to EOF: nothing after it compiles.
+        # An unterminated false branch runs to EOF. If its live \else branch
+        # was reached, keep that branch; only the dead prefix is dropped.
+        if live_from is not None:
+            out.append(text[live_from:])
         return "".join(out)
     out.append(text[pos:])
     return "".join(out)

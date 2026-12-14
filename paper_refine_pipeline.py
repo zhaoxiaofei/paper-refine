@@ -4,7 +4,8 @@
 paper_refine_pipeline.py -- ROUND-BASED iterative revision pipeline for a manuscript
 submitted to ANY venue or journal (the submission rules come from a configurable
 VENUE PROFILE and the target journal from `set-journal`; no venue is built in, and
-a root with no decided venue falls back to the `generic` profile): R fixed rounds (R is
+`setup` with no selection falls back to the `generic` profile, while a legacy root
+with no RECORDED venue keeps the `nature-biotechnology` requirement set): R fixed rounds (R is
 configurable at setup and
 defaults to 3), a relative-judgment panel that produces 2*judges*(|field|-1)
 directed scores per version (at the default judges=2 that is 4*(|field|-1); the

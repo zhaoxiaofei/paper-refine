@@ -5,6 +5,7 @@
 # the single-file source.
 from __future__ import annotations
 
+import glob
 import io
 
 
@@ -981,7 +982,10 @@ def final_clean_dirname(root: Path, token: str = "") -> str:
     # the one this decision published.
     for stem in (base, legacy):
         try:
-            hits = sorted(p.name for p in Path(root).glob(stem + "-0x[0-9a-f]*")
+            # The root NAME is data: `r[1]` was parsed as a glob character
+            # class, so the tokenized directory was invisible and the reader
+            # returned the non-existent untokenized base.
+            hits = sorted(p.name for p in Path(root).glob(glob.escape(stem) + "-0x[0-9a-f]*")
                           if p.is_dir())
         except OSError:
             hits = []
@@ -5149,8 +5153,24 @@ def author_placeholder_rule(value) -> str:
         return ""
     dummy = tokens[0]
     listed = ", ".join(f'\"{t}\"' for t in tokens)
+    # The README's promise is a MATCHING rule for the stage agents, the only
+    # component that reads a package's markers. `author_token_key` is the one
+    # folding helper; show the equivalent spellings so an agent does not demand
+    # the exact configured punctuation.
+    _groups = {}
+    for _t in tokens:
+        _k = author_token_key(_t)
+        if _k:
+            _groups.setdefault(_k, []).append(_t)
+    _colliding = [g for g in _groups.values() if len(g) > 1]
+    _same = (" (" + "; ".join(
+        ", ".join(f'\"{t}\"' for t in group) + " are the SAME marker"
+        for group in _colliding) + ")" if _colliding else "")
     return (
         "OPERATOR-CONFIGURED AUTHOR MARKERS — tolerated: " + listed + "\n"
+        "  * Matching ignores case, spaces and punctuation: a marker written in "
+        "another case or with a different separator matches its configured token"
+        + _same + ".\n"
         f"  * The operator tolerates these author-supplied-value markers. To fill information ONLY "
         f"THE AUTHORS can supply, write exactly \"{dummy}\" (verbatim, no brackets or "
         "re-wording) and put nothing else in its place; never invent the real value.\n"

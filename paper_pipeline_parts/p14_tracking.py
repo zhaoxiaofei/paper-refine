@@ -1146,8 +1146,8 @@ def tracking_entry_is_fresh(ctx: Ctx, entry: dict, baselines: list, srcs: list) 
                     _distill = c.get("pdf_distill")
                     if not (isinstance(_distill, dict) and _distill.get("ok")):
                         return False
-            elif c.get("ext") == ".tex" and c.get("in_package") \
-                    and not c.get("fallback") \
+            elif c.get("ext") == ".tex" and (c.get("in_package") or c.get("out")) \
+                    and c.get("tool") and not c.get("fallback") \
                     and not str(c.get("pdf_skipped") or "").startswith("not a LaTeX root"):
                 # A .tex row with NO recorded PDF outcome -- or one whose
                 # compile FAILED (a transient latexmk/package/disk problem) --
@@ -1412,28 +1412,36 @@ def compile_tracking_pdfs(ctx: Ctx, entry: dict, *, quiet: bool = False) -> None
     rows = list((entry or {}).get("comparisons") or [])
     tracked = {}
     for c in rows:
-        if c.get("ok") and c.get("tool") and not c.get("fallback") and c.get("in_package"):
+        _copy = c.get("in_package") or c.get("out")
+        if c.get("ok") and c.get("tool") and not c.get("fallback") and _copy:
             rel = str(c.get("revised_rel") or "")
             if rel:
                 # Keyed by (baseline token, rel path): the tracked include/
                 # bibliography for a token is only valid for that token's copy.
                 # A row records the INTENDED in-package path even when writing
-                # the copy failed, so only an existing file may be rewired.
-                _p = ctx.root / str(c["in_package"])
+                # the copy failed, so only an existing file may be rewired. a1
+                # has no in-package copy; its tracked copy under tracking/ is
+                # still a valid include/bibliography target for that token.
+                _p = ctx.root / str(_copy)
                 if _p.is_file():
                     tracked[(str(c.get("baseline") or ""), rel)] = _p
                 else:
-                    c["pdf_error"] = (f"the in-package tracking copy {c['in_package']} "
-                                      f"is missing; the include pointer was left untouched")
+                    c["pdf_error"] = (f"the tracking copy {_copy} is missing; the "
+                                      f"include pointer was left untouched")
     memo = {}
     for c in rows:
         if not c.get("ok") or c.get("ext") != ".tex" or not c.get("tool"):
             continue
-        if c.get("fallback") or not c.get("in_package"):
-            # a1's raw base has no in-package copy to build beside; a logging
-            # fallback is a commented-out diff, not a compilable document.
+        if c.get("fallback"):
+            # A logging fallback is a commented-out diff, not a compilable
+            # document.
             continue
-        src = ctx.root / str(c["in_package"])
+        _copy = c.get("in_package") or c.get("out")
+        if not _copy:
+            continue
+        # a1's raw base has no in-package copy; its tracking `.tex` under
+        # tracking/ is still a real root and was silently never compiled.
+        src = ctx.root / str(_copy)
         token = str(c.get("baseline") or "")
         # The package root is the ancestor the row's own rel path descends to
         # (the file name is the tracked spelling, so the depth is unchanged).
@@ -1563,18 +1571,23 @@ def compile_tracking_pdfs(ctx: Ctx, entry: dict, *, quiet: bool = False) -> None
             c["pdf_sha256"] = ""
         if c.get("out"):
             mirror_pdf = (ctx.root / str(c["out"])).with_suffix(TRACKING_PDF_EXT)
-            try:
-                mirror_pdf.parent.mkdir(parents=True, exist_ok=True)
-                tracking_force_writable(mirror_pdf)
-                shutil.copy2(out_pdf, mirror_pdf)
+            if mirror_pdf.resolve() == out_pdf.resolve():
+                # a1: the compiled PDF IS the mirror destination.
                 c["pdf"] = mirror_pdf.relative_to(ctx.root).as_posix()
-            except OSError as e:
-                # A mirror is a convenience; the in-package PDF exists. Record
-                # the failure instead of aborting the whole manifest (F257).
-                c["pdf_mirror_error"] = str(e)
-                if not quiet:
-                    print(f"  [track] PDF WARNING: could not mirror "
-                          f"{c.get('revised_rel')}: {e}")
+            else:
+                try:
+                    mirror_pdf.parent.mkdir(parents=True, exist_ok=True)
+                    tracking_force_writable(mirror_pdf)
+                    shutil.copy2(out_pdf, mirror_pdf)
+                    c["pdf"] = mirror_pdf.relative_to(ctx.root).as_posix()
+                except OSError as e:
+                    # A mirror is a convenience; the in-package PDF exists.
+                    # Record the failure instead of aborting the whole manifest
+                    # (F257).
+                    c["pdf_mirror_error"] = str(e)
+                    if not quiet:
+                        print(f"  [track] PDF WARNING: could not mirror "
+                              f"{c.get('revised_rel')}: {e}")
         memo.setdefault(_memo_key, out_pdf)
 
 

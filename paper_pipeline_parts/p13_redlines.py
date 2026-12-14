@@ -249,15 +249,20 @@ def _redlines_inproc(base: Path, revised: Path, out: Path) -> dict:
                 continue
             data, _stdout, _stderr = payload
             if data:
+                # The documented payload shape permits a TEXT document; the
+                # adapter encodes a str before its binary write. Writing the
+                # str directly raised TypeError, which escaped this function
+                # (documented never to raise) and skipped the fallback chain.
+                _data = data.encode("utf-8") if isinstance(data, str) else data
                 try:
                     out.parent.mkdir(parents=True, exist_ok=True)
                     # Write through the reserved descriptor and rename: the
                     # cleared OUT pathname could have been re-linked before this
                     # write, landing the bytes outside the root (F38).
                     _atomic_write_bytes(tmp_path_for(out), out,
-                                        lambda f, _data=data: f.write(_data),
+                                        lambda f, _data=_data: f.write(_data),
                                         binary=True)
-                except OSError as e:
+                except (OSError, TypeError) as e:
                     attempts.append(f"{eng_name}: cannot write {out}: {e}")
                     continue
                 if tmp_cache:
@@ -1129,11 +1134,18 @@ def _rel_entries(raw: bytes) -> list:
             if el.tag.rsplit("}", 1)[-1] == "Relationship"]
 
 
-def _relationship_remap(base_ids, rev_ids) -> dict:
-    """Fresh ids for every REVISED relationship id (never collide with base)."""
+def _relationship_remap(base_ids, rev_ids, unchanged=()) -> dict:
+    """Fresh ids for REVISED relationships that are not the base's own bytes.
+
+    An unchanged hyperlink/image keeps its base id: remapping it made a
+    byte-identical paragraph compare unequal and the writer emitted a whole
+    paragraph delete+insert.
+    """
     taken = set(base_ids) | set(rev_ids)
     out, n = {}, 1
     for old in rev_ids:
+        if old in unchanged:
+            continue
         while True:
             new = f"rIdP{n}"
             n += 1
@@ -1312,9 +1324,21 @@ def builtin_tracked_changes(base_docx: Path, revised_docx: Path, out_docx: Path)
     # + revised runs) can carry BOTH graphs without an id collision (F50).
     _base_rels_raw = _document_rels_raw(base_docx)
     _rev_rels_raw = _document_rels_raw(revised_docx)
-    _base_rel_ids = [e.get("Id") for e in _rel_entries(_base_rels_raw) if e.get("Id")]
-    _rev_rel_ids = [e.get("Id") for e in _rel_entries(_rev_rels_raw) if e.get("Id")]
-    _rev_rel_remap = _relationship_remap(_base_rel_ids, _rev_rel_ids)
+    _base_rel_entries = _rel_entries(_base_rels_raw)
+    _rev_rel_entries = _rel_entries(_rev_rels_raw)
+    _base_rel_ids = [e.get("Id") for e in _base_rel_entries if e.get("Id")]
+    _rev_rel_ids = [e.get("Id") for e in _rev_rel_entries if e.get("Id")]
+    _base_rel_by_id = {e.get("Id"): e for e in _base_rel_entries if e.get("Id")}
+
+    def _rel_same(a, b) -> bool:
+        return all(str(a.get(k) or "") == str(b.get(k) or "")
+                   for k in ("Type", "Target", "TargetMode"))
+
+    _unchanged_rel_ids = {e.get("Id") for e in _rev_rel_entries
+                          if e.get("Id") in _base_rel_by_id
+                          and _rel_same(_base_rel_by_id[e["Id"]], e)}
+    _rev_rel_remap = _relationship_remap(_base_rel_ids, _rev_rel_ids,
+                                         unchanged=_unchanged_rel_ids)
     _, rev_root = _docx_root(revised_docx)
     if _rev_rel_remap:
         for _el in rev_root.iter():

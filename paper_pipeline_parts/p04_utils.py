@@ -316,6 +316,14 @@ def redact_argv(argv) -> list:
             # elements, so the single-element regex in redact_secrets cannot
             # see the pair. Mask the next element.
             expect_secret = True
+        elif re.match(
+                r"(?i)^--?(?:[a-z0-9]+[-_])*(?:api[-_]?key|apikey|token|"
+                r"access[-_]?token|auth|authorization|password|passwd|secret)$",
+                text):
+            # ANY credential-named split option, not only the model-key
+            # spellings: a custom agent argv (`--api-key VALUE`) is printed by
+            # the run/profile-build console lines and used to survive verbatim.
+            expect_secret = True
         elif text in ("--agent-cmd", "--judge-agent-cmd"):
             redact_cmd = True
         elif text.startswith(("--agent-cmd=", "--judge-agent-cmd=")):
@@ -530,6 +538,24 @@ def copy_asset_dirs(src_dir, dst_dir, names=None) -> list:
                     return sorted(set(_base(dirpath, names))
                                   | {n for n in names if n in _dev})
             shutil.copytree(src, tmp, ignore=_ignore)
+            # venue_profiles/ is root-local BY CONTRACT: `set-venue --profile`
+            # and a hand-added file are documented custom routes, and a profile
+            # setup AUTHORED exists only in the root. Replacing the directory
+            # deleted it even while pipeline_config.json still named it. Merge
+            # the maintained tree INTO the root's existing store, preserving
+            # every root-only entry.
+            if (name in PIPELINE_VENUE_ASSET_DIRS and dst.is_dir()
+                    and not dst.is_symlink()):
+                for entry in sorted(dst.iterdir()):
+                    target = tmp / entry.name
+                    if target.exists() or target.is_symlink():
+                        continue
+                    if entry.is_symlink():
+                        os.symlink(os.readlink(entry), target)
+                    elif entry.is_dir():
+                        shutil.copytree(entry, target)
+                    elif entry.is_file():
+                        shutil.copy2(entry, target)
             if dst.exists() or dst.is_symlink():
                 # Move the live bundle aside instead of deleting it: a failed
                 # replace can then put the old tree back, so an interrupted

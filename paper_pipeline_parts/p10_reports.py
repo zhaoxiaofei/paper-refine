@@ -5,6 +5,8 @@
 # the single-file source.
 from __future__ import annotations
 
+from pathlib import PurePosixPath
+
 # =====================================================================
 # REPORTS / STATUS
 # =====================================================================
@@ -53,7 +55,11 @@ def write_raw_scores(ctx: Ctx, rounds_data: list) -> Path:
             # A judge record's `scores` is schema-accepted as any JSON value;
             # `.get` on a list/string aborted the whole audit writer (F013).
             sj = sj if isinstance(sj, dict) else {}
+            # A judge record's `label_map` is schema-accepted as any JSON
+            # value; a truthy list/string aborted the whole audit writer with
+            # AttributeError at `lm.get(...)`.
             lm = rec.get("label_map") or {}
+            lm = lm if isinstance(lm, dict) else {}
             # `comparisons` is agent-written and only the object wrapper is
             # guarded: a scalar here used to abort the raw-score audit write.
             _comparisons = sj.get("comparisons")
@@ -924,8 +930,27 @@ def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
     # starting with `submi` (so `submission/main.docx` is submitted too), with
     # the machinery exclusions applied. `files` comes from the declaration, so
     # this is defense in depth, not a second policy.
-    wanted = [str(f) for f in (files or [])
-              if str(f).strip() and submission_rel_selected(str(f))]
+    def _package_rel(value):
+        """The package-relative spelling, or None for an escaping path.
+
+        `submission_rel_selected` accepts any `submi*` component, including one
+        reached through `..`; opening `dirp / rel` then read OUTSIDE the package
+        and wrote a zip-slip entry. Defense in depth refuses absolute paths and
+        every `..` component before the file is opened.
+        """
+        text = str(value or "").strip().replace("\\", "/")
+        if not text:
+            return None
+        raw = PurePosixPath(text)
+        if raw.is_absolute() or any(part in ("..", "") for part in raw.parts):
+            return None
+        return raw.as_posix()
+
+    wanted = []
+    for f in (files or []):
+        rel = _package_rel(f)
+        if rel and submission_rel_selected(rel):
+            wanted.append(rel)
     if not wanted:
         # Nothing is submitted, so there is no journal archive to write.  That is not a
         # publication failure (the corpus archive still ships the whole judged tree); the

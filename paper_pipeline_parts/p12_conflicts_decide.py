@@ -5,6 +5,7 @@
 # the single-file source.
 from __future__ import annotations
 
+import glob
 import zlib
 # ---------------------------------------------------------------------
 # PACKAGE HYGIENE (rule family PKG-*).
@@ -6171,7 +6172,7 @@ def _archive_superseded_corpora(ctx: Ctx, keep_name: str) -> None:
     root = Path(ctx.root)
     base = f"{FINAL_CLEAN_DIRNAME}_{root.resolve().name}"
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    for candidate in sorted(root.glob(base + "-0x*")):
+    for candidate in sorted(root.glob(glob.escape(base) + "-0x*")):
         token = candidate.name[len(base):]
         # The staging directory (`<name>.tmp`) and the archives also match the glob; only a
         # published `-0x<12 hex>` directory is a candidate (moving the staging tree here made
@@ -8600,7 +8601,12 @@ def cmd_status(args) -> None:
     else:
         print(f"[status] next: python {Path(sys.argv[0]).name} decide --root "
               f"{shlex.quote(str(ctx.root))}")
-    print(f"[status] runnable report: {ctx.reports_dir / 'DECISION_REPORT.md'}")
+    _report = ctx.reports_dir / "DECISION_REPORT.md"
+    if _report.is_file():
+        print(f"[status] runnable report: {_report}")
+    else:
+        print("[status] no decision report yet: run `decide` to write "
+              f"{_report}")
 
 
 # ---------------------------------------------------------------------------
@@ -8996,11 +9002,20 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         # below, leaving that pointer dangling.
         _no_round = {"submission_ready": False, "blocking_findings": 1,
                      "advisory_findings": 0,
-                     "findings": [{"detail": "no round has completed, so there is no "
-                                              "published package to assess"}]}
+                     "findings": [{"rule": "DECIDE-NO-ROUND",
+                                   "detail": "no round has completed, so there is no "
+                                             "published package to assess"}]}
         try:
-            _no_certification = {"certified": False, "submission_ready": False,
-                                 "exit_code": 2,
+            # The no-round record must satisfy the SAME `decision_record_problems`
+            # the normal path runs: exit 2 is the COMMAND's "nothing to decide"
+            # status, not a certification code (the schema allows 0/4/5), and a
+            # readiness row without a rule is invalid. Record the decision axis
+            # as BLOCKED/5 while main() still exits 2.
+            _no_certification = {"certified": False, "integrity": "blocked",
+                                 "submission_ready": False,
+                                 "exit_code": 5,
+                                 "blockers": (list(problems)
+                                              or ["no round has completed"]),
                                  "hash_checks": ("skipped" if hash_checks_skipped()
                                                  else "verified")}
             if hash_checks_skipped():

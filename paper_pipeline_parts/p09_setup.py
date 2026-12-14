@@ -1099,18 +1099,32 @@ def build_venue_profile(target_id: str, journal: str, args, timeout=None) -> dic
            "--force-rebuild-profile",
            "--agent-cmd", json.dumps(agent_cmd),
            "--timeout", str(seconds)]
+    # The authoring prompt is what ties the authored profile to the operator's
+    # journal: add-venue's own --journal feeds `add_venue_prompt(...)`, so
+    # omitting it here left the profile's journals/default_journal to a guess.
+    if journal:
+        cmd += ["--journal", str(journal)]
     print(f"[profile-build] {target_id}: authoring the JSON profile with "
-          f"{' '.join(agent_cmd)} (no exemplar download); this can take a while")
+          f"{' '.join(redact_argv(agent_cmd))} (no exemplar download); this can take a while")
     try:
-        proc = subprocess.run(cmd, cwd=str(driver.parent), timeout=seconds + 120)
+        # Give the authoring driver its OWN process group: on timeout the
+        # add-venue session may already have spawned the agent/Node tree, and
+        # killing only the direct child left those descendants writing into the
+        # temp store after it was removed.
+        proc = subprocess.Popen(cmd, cwd=str(driver.parent), **_tool_popen_kwargs())
+    except OSError as exc:
+        shutil.rmtree(store, ignore_errors=True)
+        die(f"the venue-profile build for {target_id!r} could not start: {exc}", code=2)
+    try:
+        proc.communicate(timeout=seconds + 120)
     except subprocess.TimeoutExpired:
+        _kill_process_group(proc)
+        with contextlib.suppress(Exception):
+            proc.communicate(timeout=5)
         shutil.rmtree(store, ignore_errors=True)
         die(f"the venue-profile build for {target_id!r} timed out after {seconds}s; nothing "
             f"was installed. Re-run setup, or create the profile with `add-venue` and pass "
             f"--no-build-profile", code=2)
-    except OSError as exc:
-        shutil.rmtree(store, ignore_errors=True)
-        die(f"the venue-profile build for {target_id!r} could not start: {exc}", code=2)
     profile_path = store / f"{target_id}{VENUE_PROFILE_SUFFIX}"
     if proc.returncode != 0 or not profile_path.is_file():
         shutil.rmtree(store, ignore_errors=True)
@@ -1160,6 +1174,18 @@ def _install_built_venue_profile(root: Path, build: dict) -> list:
         else:
             continue
         installed.append(name)
+    # `add-venue` publishes the authored row in the temp store's README; the
+    # installer used to copy only `<id>.*`, so the installed store index kept
+    # listing the shipped profiles and omitted the one this root selected.
+    _staged_readme = Path(build["store"]) / "README.md"
+    if _staged_readme.is_file():
+        try:
+            _pdata = read_json(dest / f"{vid}{VENUE_PROFILE_SUFFIX}", revive=False)
+            _merge_readme_row(_staged_readme, dest / "README.md", vid,
+                              _pdata if isinstance(_pdata, dict) else None)
+        except OSError as exc:
+            print(f"[setup] WARNING: could not merge the authored venue_profiles/README.md "
+                  f"row for {vid!r}: {exc}")
     return installed
 
 
@@ -1591,9 +1617,12 @@ def cmd_setup(args) -> None:
         venue_profile = venue_profile.with_article_type(article_arg)
     if journal_arg:
         journal_arg = _validate_journal_name(journal_arg)
-    article_type_source = (_article_source
-                           or ("pending-build" if _pending_profile is not None
-                               else "profile-default"))
+    # A postponed build keeps the GENERIC placeholder rules (the documented
+    # --no-build-profile behaviour), so the generic `article` is not the
+    # operator's explicit choice: the requested type lives in venue_pending and
+    # the provenance must say so instead of stamping "operator".
+    article_type_source = ("pending-build" if _pending_profile is not None
+                           else (_article_source or "profile-default"))
     journal = journal_arg or venue_profile.default_journal
     journal_source = (_journal_source
                       or ("pending-build" if _pending_profile is not None else
@@ -2577,6 +2606,11 @@ def cmd_setup(args) -> None:
                 f"{root}: {e}")
         print(f"[setup] venue profile:           built {venue_profile.id!r} installed into "
               f"{VENUE_PROFILES_DIRNAME}/ ({', '.join(_binstalled) or 'profile'})")
+        # The snapshot's provenance is the only audit trail for the authored
+        # rules: point it at the INSTALLED file, not the temp store removed
+        # immediately below.
+        venue_profile.path = (root / VENUE_PROFILES_DIRNAME
+                              / f"{venue_profile.id}{VENUE_PROFILE_SUFFIX}")
         _pipeline_modules = module_manifest(root)
         _pipeline_state["modules"] = _pipeline_modules
         if ctx.state.get("pipeline") is not None:
@@ -7042,9 +7076,15 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
                     # No round completed: exit 3 (the documented "round
                     # incomplete" status), not 0. A manual pause is a resumable
                     # interruption; the general branch below does the same.
-                    record_incomplete_round(
-                        ctx, [1], detail="manual mode paused before any session ran; the "
-                                         "round is incomplete and resumable")
+                    _pause_detail = ("manual mode paused before any session ran; the "
+                                     "round is incomplete and resumable")
+                    record_manual_pause(ctx, [1], detail=_pause_detail)
+                    # A deliberate pause is not a non-certified verdict: keep the
+                    # exit status 3 but do not let the boundary record it as a
+                    # retry exhaustion / warning-threshold failure.
+                    globals()["LAST_VERDICT"] = {
+                        "command": "run", "code": 3, "manual_pause": True,
+                        "message": _pause_detail, "outputs": [str(ctx.root)]}
                     sys.exit(3)
                 ctx.round_rec(1)["status"] = "pending"
                 ctx.save_state()
@@ -7077,13 +7117,23 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
             if not journal_needs_response(ctx):
                 die(f"--only names a response stage, but the {journal_mode_of(ctx)} revision "
                     f"mode has no response-to-reviewers deliverable", code=2)
-        ok, _ = drive_journal_finalize(ctx, cmd=cmd, timeout=timeout, jobs=args.jobs,
-                                       retries=retries, manual=manual, nowait=args.no_wait,
-                                       poll=args.poll, retry_backoff=retry_backoff,
-                                       retry_backoff_max=retry_backoff_max)
+        ok, paused = drive_journal_finalize(ctx, cmd=cmd, timeout=timeout, jobs=args.jobs,
+                                            retries=retries, manual=manual, nowait=args.no_wait,
+                                            poll=args.poll, retry_backoff=retry_backoff,
+                                            retry_backoff_max=retry_backoff_max)
         ctx.save_state()
         if not ok:
             summarize(ctx)
+            if paused:
+                print("[run] manual mode: prompts printed above; nothing was executed by the "
+                      "orchestrator. Re-run `run --manual` after your agents finish.")
+                _pause_detail = ("manual mode paused in journal finalization; the "
+                                 "response/submission stage is incomplete and resumable")
+                record_manual_pause(ctx, [], detail=_pause_detail)
+                globals()["LAST_VERDICT"] = {
+                    "command": "run", "code": 3, "manual_pause": True,
+                    "message": _pause_detail, "outputs": [str(ctx.root)]}
+                sys.exit(3)
             print(f"[run] the {journal_mode_of(ctx)} revision itself is complete, but the "
                   f"response/submission stage did not finish; re-run `run` (or "
                   f"`retry --run {rid_response(1)}`) to finish it.")
@@ -7138,9 +7188,12 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
                       "orchestrator. Re-run `run --manual` after your agents finish.")
                 # No round completed: exit 3 (the documented "round incomplete"
                 # status), not 0. A manual pause is a resumable interruption.
-                record_incomplete_round(
-                    ctx, [r], detail="manual mode paused before any session ran; the round "
-                                     "is incomplete and resumable")
+                _pause_detail = ("manual mode paused before any session ran; the round "
+                                 "is incomplete and resumable")
+                record_manual_pause(ctx, [r], detail=_pause_detail)
+                globals()["LAST_VERDICT"] = {
+                    "command": "run", "code": 3, "manual_pause": True,
+                    "message": _pause_detail, "outputs": [str(ctx.root)]}
                 sys.exit(3)
             # Honest state: the round is waiting again, not "active".
             ctx.round_rec(r)["status"] = "pending"
@@ -7226,13 +7279,23 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
     if journal_mode_of(ctx) in (JOURNAL_MODE_TRANSFER, JOURNAL_MODE_RESUBMIT) and _only_final:
         R = journal_finalization_round(ctx)
         if all(ctx.round_rec(r).get("status") == "done" for r in range(1, R + 1)):
-            ok, _ = drive_journal_finalize(ctx, cmd=cmd, timeout=timeout, jobs=args.jobs,
-                                           retries=retries, manual=manual, nowait=args.no_wait,
-                                           poll=args.poll, retry_backoff=retry_backoff,
-                                           retry_backoff_max=retry_backoff_max)
+            ok, paused = drive_journal_finalize(ctx, cmd=cmd, timeout=timeout, jobs=args.jobs,
+                                                retries=retries, manual=manual, nowait=args.no_wait,
+                                                poll=args.poll, retry_backoff=retry_backoff,
+                                                retry_backoff_max=retry_backoff_max)
             ctx.save_state()
             if not ok:
                 summarize(ctx)
+                if paused:
+                    print("[run] manual mode: prompts printed above; nothing was executed by the "
+                          "orchestrator. Re-run `run --manual` after your agents finish.")
+                    _pause_detail = ("manual mode paused in journal finalization; the "
+                                     "response/submission stage is incomplete and resumable")
+                    record_manual_pause(ctx, [], detail=_pause_detail)
+                    globals()["LAST_VERDICT"] = {
+                        "command": "run", "code": 3, "manual_pause": True,
+                        "message": _pause_detail, "outputs": [str(ctx.root)]}
+                    sys.exit(3)
                 print(f"[run] the rounds are complete, but the journal finalization did not "
                       f"finish; re-run `run` (or `retry --run {rid_response(R)}`) to finish it.")
                 if _invocation_may_exit_zero(ctx):
@@ -7378,6 +7441,33 @@ def _compact_tree_digest(dirp: Path) -> str:
     return manifest_digest({"files": files, "count": len(files)})
 
 
+def _compact_bytes(path: Path) -> int:
+    """Apparent bytes under `path`, counting a hardlinked inode ONCE.
+
+    The compaction record claimed 0/0 forever; a plain `st_size` sum would also
+    count the SAME inode twice after a hardlink pass and report no saving.
+    """
+    total, seen = 0, set()
+    try:
+        for p in Path(path).rglob("*"):
+            if p.is_symlink():
+                continue
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            key = (st.st_dev, st.st_ino)
+            if key in seen:
+                continue
+            seen.add(key)
+            total += int(st.st_size)
+    except OSError:
+        return total
+    return total
+
+
 def _write_compaction_record(root: Path, result: dict) -> None:
     reports = Path(root) / "reports"
     try:
@@ -7415,6 +7505,7 @@ def compact_runs(root: Path, mode: str = "auto", keep_latest: int | None = None)
               "pruned": [], "errors": [], "bytes_before": 0, "bytes_after": 0}
     if mode == "off" or not runs_dir.is_dir():
         return result
+    result["bytes_before"] = _compact_bytes(runs_dir)
     if mode == "auto":
         probe = runs_dir / ".compact-probe"
         try:
@@ -7456,6 +7547,7 @@ def compact_runs(root: Path, mode: str = "auto", keep_latest: int | None = None)
     if mode == "prune-only":
         # The record is the audit trail of WHAT was pruned: write it even when
         # no tree was relinked, or the operator has no evidence of the deletion.
+        result["bytes_after"] = _compact_bytes(runs_dir)
         _write_compaction_record(root, result)
         return result
     # 2. group the identical subtrees by their content digest
@@ -7507,6 +7599,7 @@ def compact_runs(root: Path, mode: str = "auto", keep_latest: int | None = None)
             except OSError as exc:
                 result["errors"].append(f"{dst}: {exc}")
                 rmtree_force(tmp, ignore_errors=True)
+    result["bytes_after"] = _compact_bytes(runs_dir)
     _write_compaction_record(root, result)
     return result
 

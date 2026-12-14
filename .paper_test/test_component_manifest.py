@@ -24,7 +24,7 @@ def check(label: str, ok: bool, detail: str = "") -> None:
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+    with tempfile.TemporaryDirectory() as directory:
         base = Path(directory)
         source = base / "src"
         source.mkdir()
@@ -34,8 +34,9 @@ def main() -> int:
             encoding="utf-8",
         )
         root = base / "root"
-        env = dict(os.environ, TMPDIR="/tmp",
-                   PAPER_INFER_AGENT_CMD='["/bin/false"]')
+        # Inherit the harness TMPDIR (run_one.sh gives each suite a private
+        # one); forcing /tmp failed on a host where /tmp is read-only.
+        env = dict(os.environ, PAPER_INFER_AGENT_CMD='["/bin/false"]')
         completed = subprocess.run(
             [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
              "--source", str(source), "--root", str(root),

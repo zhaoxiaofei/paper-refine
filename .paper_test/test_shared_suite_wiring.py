@@ -35,11 +35,17 @@ class SharedSuiteWiringTests(unittest.TestCase):
     def setUp(self):
         self.runner = load_runner()
 
-    def run_shared(self, agent_common):
+    def run_shared(self, agent_common, *, keep_skip=False):
         out = io.StringIO()
         with mock.patch.object(self.runner, "AGENT_COMMON", Path(agent_common)):
             with contextlib.redirect_stdout(out):
-                ok = self.runner.run_shared_suite()
+                # The operator's documented escape hatch must not turn the
+                # WIRING tests red: clear it for every case except the one that
+                # explicitly exercises the hatch.
+                with mock.patch.dict(os.environ, {}, clear=False):
+                    if not keep_skip:
+                        os.environ.pop("PAPER_SKIP_SHARED_TESTS", None)
+                    ok = self.runner.run_shared_suite()
         return ok, out.getvalue()
 
     def test_a_missing_submodule_is_skipped_not_failed(self):
@@ -53,7 +59,7 @@ class SharedSuiteWiringTests(unittest.TestCase):
             (Path(directory) / "agent_common").mkdir()
             (Path(directory) / "agent_common" / "__init__.py").write_text("")
             with mock.patch.dict(os.environ, {"PAPER_SKIP_SHARED_TESTS": "1"}):
-                ok, output = self.run_shared(directory)
+                ok, output = self.run_shared(directory, keep_skip=True)
         self.assertTrue(ok)
         self.assertIn("PAPER_SKIP_SHARED_TESTS", output)
 

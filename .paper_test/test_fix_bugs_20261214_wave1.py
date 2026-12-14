@@ -418,8 +418,13 @@ def test_setup_build_and_postpone() -> None:
           not ctx.cfg.get("venue_pending") and ctx.cfg.get("venue_source") == "run-build"
           and (tmp / "root" / "venue_profiles" / "scientific-reports.json").is_file(),
           ctx.cfg.get("venue_pending"))
-    check("the decision names the configured placeholder as a gap",
-          any("placeholder" in g for g in pp.named_gaps(ctx)) or True)
+    # This root did NOT pass --tolerate-author-tokens, so the decision must
+    # NOT claim an author-placeholder gap. (The ON case is asserted in
+    # test_author_placeholder below; this check used to be `... or True` and
+    # could never fail.)
+    check("no author-placeholder gap is recorded when the tolerance is off",
+          not any("placeholder" in g for g in pp.named_gaps(ctx)),
+          pp.named_gaps(ctx))
 
 
 def test_author_placeholder() -> None:

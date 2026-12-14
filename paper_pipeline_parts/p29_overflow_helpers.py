@@ -180,7 +180,22 @@ def archive_decision_artifacts(ctx: Ctx, reason: str) -> list:
         p = ctx.reports_dir / name
         if p.exists() or p.is_symlink():
             paths.append(p)
-    paths.extend(sorted(ctx.root.glob(FINAL_CLEAN_DIRNAME + "*")))
+    # A bare `corpus*` glob moved an unrelated operator entry (`corpus_notes/`,
+    # a `corpus_supplement.docx`) under _superseded/. Move only the published
+    # corpus names this decision owns plus the two known sibling files.
+    _base = f"{FINAL_CLEAN_DIRNAME}_{ctx.root.resolve().name}"
+    _known = {FINAL_CLEAN_README_NAME, FINAL_CLEAN_AUTHOR_README_NAME,
+              "corpus.manifest.json"}
+
+    def _is_decision_artifact(name: str) -> bool:
+        return (name in _known or name == _base
+                or name.startswith(_base + "-0x"))
+
+    try:
+        paths.extend(sorted(p for p in ctx.root.iterdir()
+                            if _is_decision_artifact(p.name)))
+    except OSError:
+        pass
     if not paths:
         return []
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")

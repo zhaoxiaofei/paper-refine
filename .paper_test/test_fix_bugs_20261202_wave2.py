@@ -300,7 +300,8 @@ def test_f101_pending_chain() -> None:
 # ---------------------------------------------------------------------------
 # R01: a journal-scoped `run --manual` pause is a resumable interruption, not
 # a successful invocation. The general branch exited 3 already; the scoped
-# branch returned 0 with round 1 still pending.
+# branch returned 0 with round 1 still pending. The pause is now recorded as
+# MANUAL_PAUSE/INFO (F33), never as RETRY_EXHAUSTED/ERROR.
 # ---------------------------------------------------------------------------
 def test_r01_scoped_manual_pause() -> None:
     print("\n== R01: a scoped manual pause exits 3 and records the round ==")
@@ -337,8 +338,9 @@ def test_r01_scoped_manual_pause() -> None:
                     recorded += p.read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     pass
-        check("R01 the incomplete round is recorded",
-              "RETRY_EXHAUSTED" in recorded and "manual mode paused" in recorded)
+        check("R01 the incomplete round is recorded as a manual pause",
+              "MANUAL_PAUSE" in recorded and "manual mode paused" in recorded
+              and "RETRY_EXHAUSTED" not in recorded)
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

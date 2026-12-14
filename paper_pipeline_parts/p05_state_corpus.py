@@ -3687,18 +3687,19 @@ def _prune_dropped_part_references(payload: bytes, name: str, dropped: set,
     if not dropped:
         return payload
     if low == "[content_types].xml":
+        # UTF-16 content types need decoding before the ASCII byte regex scan.
+        text, codec, had_bom = _decode_ooxml_xml(payload)
+        override_re = re.compile(_CONTENT_TYPE_OVERRIDE_RE.pattern.decode("utf-8"), re.S)
         def _override(m):
-            pm = re.search(rb'PartName\s*=\s*(?:"([^"]*)"|\'([^\']*)\')', m.group(0))
-            raw = (pm.group(1) if pm.group(1) is not None else pm.group(2)) if pm else b""
-            # A PartName is percent-encoded in XML; the dropped set carries the
-            # decoded part name, so an encoded spelling kept a dangling
-            # Override for the removed part (F024).
-            part = url_unquote(raw.decode("utf-8", "replace")).lstrip("/")
+            pm = re.search(r'PartName\s*=\s*(?:"([^"]*)"|\'([^\']*)\')', m.group(0))
+            raw = (pm.group(1) if pm.group(1) is not None else pm.group(2)) if pm else ""
+            # A PartName is percent-encoded; compare the decoded spelling.
+            part = url_unquote(raw).lstrip("/")
             if part and part.lower() in dropped:
                 notes.append(f"dropped the [Content_Types].xml Override for {part}")
-                return b""
+                return ""
             return m.group(0)
-        return _CONTENT_TYPE_OVERRIDE_RE.sub(_override, payload)
+        return _encode_ooxml_xml(override_re.sub(_override, text), codec, had_bom)
     if not low.endswith(".rels"):
         return payload
     base_dir = _rels_part_base_dir(low)
