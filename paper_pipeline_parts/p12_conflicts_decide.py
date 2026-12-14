@@ -1743,7 +1743,7 @@ def _pooled_units_by_method(path: Path, gaps: list = None) -> dict:
 # The CopyNumBench Reporting Summary has a "Software and code" section that
 # lists ~30 tools, but it omits four the main text names -- bedtools, Seurat,
 # cellsnp-lite and UCSC liftOver -- which are exactly the four whose versions the
-# main text still marks "[AUTHOR TO COMPLETE]". The form therefore contradicts
+# main text still marks "[AUTHOR_TO_COMPLETE]". The form therefore contradicts
 # the manuscript's own inventory: the summary reads as a complete software
 # list while the paper says four tools were used. The check compares the tool
 # tokens of the main text's "Software." paragraph against the form's text (whole
@@ -6782,7 +6782,7 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                 "rule": "AUTH-1",
                 "detail": (f"this root runs with `author_to_complete: {_atc}`, so no document "
                            f"may carry the "
-                           f"\"[AUTHOR TO COMPLETE: ...]\" marker: the item is supplied (or "
+                           f"\"[AUTHOR_TO_COMPLETE: ...]\" marker: the item is supplied (or "
                            f"its verified negative written) in the document, or left out of "
                            f"the document and recorded in the package's "
                            f"{handoff_target(_atc)}. "
@@ -7202,7 +7202,7 @@ def collect_residuals(ctx: Ctx) -> dict:
                     f"stage before shipping", gate=True)
             if res.get("handoff_markers") and _atc != "document":
                 # `readme` / `off`: the operator's policy is that no document
-                # carries the "[AUTHOR TO COMPLETE: ...]" token, so every marker
+                # carries the "[AUTHOR_TO_COMPLETE: ...]" token, so every marker
                 # still in the delivered package is a defect of that package
                 # (not the neutral hand-off it is under `document`).
                 add(f"{rid}: {res['handoff_markers']} hand-off marker(s) are still in the "

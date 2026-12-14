@@ -6342,7 +6342,7 @@ def _content_unit_sentences(package: Path, skipped: list = None) -> list:
     for rel, line, paragraph, meta in _content_unit_paragraphs_meta(package, skipped=skipped):
         if _is_handoff_marker(paragraph):
             # A hand-off marker can contain an internal sentence boundary
-            # ("[AUTHOR TO COMPLETE: Add the grant number. It is printed on the
+            # ("[AUTHOR_TO_COMPLETE: Add the grant number. It is printed on the
             # cover sheet.]"). Detect it on the WHOLE paragraph before sentence
             # splitting, or its required removal reads as two deletions (F009).
             sentences = [paragraph]

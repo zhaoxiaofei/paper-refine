@@ -32,7 +32,7 @@ The review's **rewrite-parity findings (M25–M29)**, **source-hierarchy finding
 ## Hard rules
 
 1. **Originals read-only.** Record sha256 of EVERY original file BEFORE any edit (`WORK/checksums_before.txt`); never modify anything outside `REVISED/` and `code/`; re-verify byte-identity at the end (V4) and confirm it in the final report.
-2. **Never invent, and never repair by deletion.** No fabricated content, citations, data, results, or accession numbers. Missing mandatory items are scaffolded only with clearly marked `[AUTHOR TO COMPLETE: ...]` placeholders, every one listed in the final report -- UNLESS the run's hand-off policy (`author_to_complete`) says otherwise: under `readme` the marker must NOT appear in a document and the item goes to `README-AUTHOR-TO-COMPLETE.md` instead, and under `off` it goes to `MANUAL_STEPS.md`. The run's policy outranks this default. Scientific claims, interpretations, and the strength of conclusions are never altered on your own initiative (rule E6). An error is corrected, not removed: a wrong value, number, unit, definition, p-value or significance word gets the correct fact; a sentence called orphaned, misplaced, unused, redundant or structurally awkward is relocated, merged or connected. A structural/packaging/style/length finding never authorizes deleting the fact it quotes, and a true duplicate may go only when the finding names it and one copy survives. If no non-destructive repair exists, use `manual-required` and leave the fact in the package.
+2. **Never invent, and never repair by deletion.** No fabricated content, citations, data, results, or accession numbers. Missing mandatory items are scaffolded only with clearly marked `[AUTHOR_TO_COMPLETE: ...]` placeholders, every one listed in the final report -- UNLESS the run's hand-off policy (`author_to_complete`) says otherwise: under `readme` the marker must NOT appear in a document and the item goes to `README-AUTHOR-TO-COMPLETE.md` instead, and under `off` it goes to `MANUAL_STEPS.md`. The run's policy outranks this default. Scientific claims, interpretations, and the strength of conclusions are never altered on your own initiative (rule E6). An error is corrected, not removed: a wrong value, number, unit, definition, p-value or significance word gets the correct fact; a sentence called orphaned, misplaced, unused, redundant or structurally awkward is relocated, merged or connected. A structural/packaging/style/length finding never authorizes deleting the fact it quotes, and a true duplicate may go only when the finding names it and one copy survives. If no non-destructive repair exists, use `manual-required` and leave the fact in the package.
 3. **No silent skip.** EVERY finding ID — `F-*` from findings.json and `X-*` from findings_extra.json (kept as separate ID namespaces) — appears exactly once in the REVISION LEDGER with a final status. "Not addressed" is not an allowed status. Every mechanical step must produce its artifact in `WORK/`; a step without its artifact is not done.
 4. **One edit per finding instance.** Never aggregate edits. Every edit maps to a finding ID, or to a rescan ID `R-xxx` for issues introduced or discovered during revision.
 5. **ENUMERATE → ARTIFACT → APPLY → VERIFY for every mechanical step.** Script-enumerate all affected occurrences (the review skill's `extract_occurrences.py` is bundled for this — copy it into `WORK/`), record every occurrence as a row (including rows later judged OK), act row by row, then verify row by row. Propagation by attention alone is forbidden.
@@ -59,7 +59,7 @@ Artifacts A1–A9 column specifications and status vocabularies: `references/led
 ## Final outputs (write incrementally throughout)
 
 - `REVISED/CHANGELOG.md` — for every finding ID: document, exact before → after text, status. Generated from A1 + A7.
-- The mode's manual list — `REVISED/MANUAL_STEPS.md`, or `REVISED/README-AUTHOR-TO-COMPLETE.md` under the readme hand-off mode (the policy in E3b selects the file) — for every manual-required finding: which file, which section/paragraph/field, what to check, exact tool steps (e.g., verifying a citation field in Word via the Zotero plugin; applying a proposed Zotero library correction with item key, field, current value and proposed value), and follow-ups (e.g., regenerate a figure from code/ and update every dependent number). Low-priority items are corrections already applied in `REVISED/` that the authors must re-verify: list them under `## Low-priority re-verification (corrected in text)` with one row per correction (`priority=low | file/location | before -> after | basis | what to re-verify`). High priority is a `[AUTHOR TO COMPLETE: ...]` placeholder. Grammar, punctuation and style edits are not manual items and are never listed.
+- The mode's manual list — `REVISED/MANUAL_STEPS.md`, or `REVISED/README-AUTHOR-TO-COMPLETE.md` under the readme hand-off mode (the policy in E3b selects the file) — for every manual-required finding: which file, which section/paragraph/field, what to check, exact tool steps (e.g., verifying a citation field in Word via the Zotero plugin; applying a proposed Zotero library correction with item key, field, current value and proposed value), and follow-ups (e.g., regenerate a figure from code/ and update every dependent number). Low-priority items are corrections already applied in `REVISED/` that the authors must re-verify: list them under `## Low-priority re-verification (corrected in text)` with one row per correction (`priority=low | file/location | before -> after | basis | what to re-verify`). High priority is a `[AUTHOR_TO_COMPLETE: ...]` placeholder. Grammar, punctuation and style edits are not manual items and are never listed.
 - `REVISED/REVISION_REPORT.md` + `REVISED/revision_report.json` — the ledger, the coverage table (one row per finding ID — F-* and X-* — plus each R-xxx: id | final status | edit IDs | evidence of completion (diff hunk / artifact row); a finding ID without a coverage row, or a row without evidence, means the task is not finished), counts by status, the placeholder list, pending scientific-judgement decisions with proposed alternative wordings, the checksum confirmation, and guideline-version uncertainties to re-check against the current author guide.
 
 ## Execution discipline
@@ -74,7 +74,7 @@ Artifacts A1–A9 column specifications and status vocabularies: `references/led
 2. `revised/work/` contains the A1–A9 artifacts (A9 only when analysis code is in scope).
 3. The diff log shows no unmapped hunks.
 4. The checksum statement appears in REVISION_REPORT.md.
-5. Every `[AUTHOR TO COMPLETE: ...]` in the revised files appears in the placeholder list.
+5. Every `[AUTHOR_TO_COMPLETE: ...]` in the revised files appears in the placeholder list.
 6. Every citation-field edit is recorded in CHANGELOG.md with the item key and validated against the pre-edit snapshot (`validate_zotero_docx.py`); every over-cap abstract/main text (M19) is either within the relaxed caps or listed in MANUAL_STEPS.md with the reason, and the legend/cover-letter rows (M18/M19) are recorded (compressed only where a cap or the user's preference allows it without losing content).
 7. Every M25–M29 finding has either a corpus-wide aligned edit (with the M26 re-run proving no deviating occurrence survives) or a recorded `unable —`/manual reason; every M30 finding has the written side aligned to the authoritative producer (or a code fix under rule C with its rerun note, or a recorded manual reason with the exact file/value); every J5 finding has a `WORK/RESTRUCTURE_<id>.md` artifact or a written manual reordering step. A parity/convention finding carried as `manual-required` while an editable occurrence still exists is a failed resolution.
 
@@ -366,7 +366,7 @@ ledger. Any doubt → do not write: downgrade to a proposal plus a manual step.
 Never fabricate content. Where a skeleton can legitimately be scaffolded
 (cover letter structure, data availability statement frame, author
 contributions list), create the file in REVISED/ with clearly marked
-`[AUTHOR TO COMPLETE: ...]` placeholders and list every placeholder in the
+`[AUTHOR_TO_COMPLETE: ...]` placeholders and list every placeholder in the
 final report. The run's hand-off policy outranks this default: under
 `author_to_complete: readme` the marker must NOT appear in a document and the
 item is recorded in `README-AUTHOR-TO-COMPLETE.md` instead; under `off` it
@@ -539,7 +539,7 @@ verification steps.
 
 ## E3a — Searchable placeholders: a VERIFIED NEGATIVE is not invention
 
-`[AUTHOR TO COMPLETE: ...]` markers that ask for a findable fact (preprint
+`[AUTHOR_TO_COMPLETE: ...]` markers that ask for a findable fact (preprint
 status/DOI, archived-copy DOI, accession, database id, repository commit,
 ORCID) are classified `searchable`, and the orchestrator answers them BEFORE the
 session with its own public-API lookups:
@@ -576,7 +576,7 @@ Dispose every row:
     row in the classified TODO table (importance minor or the defect's rung; author
     action `CONFIRM/REJECT correction made by LLMs`); the `priority=low` line is
     detail only. High priority is a
-    `[AUTHOR TO COMPLETE: ...]` placeholder. Grammar, punctuation and style errors are
+    `[AUTHOR_TO_COMPLETE: ...]` placeholder. Grammar, punctuation and style errors are
     corrected in text and are NEVER listed in MANUAL_STEPS.md. If no basis exists,
     keep the `author-only` treatment.
   - E-MAIL ADDRESSES ARE NOT INFERABLE TYPOS: an address is a contact FACT, not

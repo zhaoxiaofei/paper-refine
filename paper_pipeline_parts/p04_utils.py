@@ -8999,7 +8999,7 @@ def evidence_pack_block(where: str) -> str:
 # Code-side hand-off-placeholder count (M18's sibling, id M6-adjacent).
 #
 # The revision stages are forbidden from inventing content and mark everything
-# they must hand to the author with the literal token "[AUTHOR TO COMPLETE: ...]".
+# they must hand to the author with the literal token "[AUTHOR_TO_COMPLETE: ...]".
 # The review skill's M6 hygiene sweep would otherwise read that token as leftover
 # template text and file a finding against the very version that obeyed the
 # pipeline, and a judge comparing it with an unmarked package would count it as a
@@ -9010,7 +9010,7 @@ def evidence_pack_block(where: str) -> str:
 # ---------------------------------------------------------------------
 
 def scan_placeholders_in_sources(sources: list) -> dict:
-    """Count "[AUTHOR TO COMPLETE: ...]" markers per corpus document."""
+    """Count "[AUTHOR_TO_COMPLETE: ...]" markers per corpus document."""
     overrides = corpus_source_overrides(sources)
     hits, unparsed = [], []
     for i, (src, prefix, excluded) in enumerate(sources):

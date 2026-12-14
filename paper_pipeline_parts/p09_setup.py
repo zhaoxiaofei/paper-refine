@@ -2963,7 +2963,7 @@ def cmd_setup(args) -> None:
                # The analysis-code area is revision content, never part of the
                # submission (the path-prefix policy).
                # Where a missing mandatory item goes (default: readme -- no
-               # document carries the literal "[AUTHOR TO COMPLETE: ...]" marker;
+               # document carries the literal "[AUTHOR_TO_COMPLETE: ...]" marker;
                # the item is recorded in README-AUTHOR-TO-COMPLETE.md beside the
                # cover letter and main text, and the README is never submitted).
                # `document` (`--author-to-complete document`) keeps the
@@ -3438,7 +3438,7 @@ def cmd_setup(args) -> None:
                    f"{AUTHOR_TO_COMPLETE_README} beside the cover letter and main text; the "
                    f"README is never submitted, and a shipped marker is a defect)"),
         "document": ("(the stages scaffold a missing mandatory item with the literal "
-                     "\"[AUTHOR TO COMPLETE: ...]\" token and list it for the author; the "
+                     "\"[AUTHOR_TO_COMPLETE: ...]\" token and list it for the author; the "
                      "marker is a legitimate hand-off)"),
         "off": ("(--author-to-complete off: no file may carry the marker -- a missing item "
                 "is left out of the document and recorded in the package's MANUAL_STEPS.md, "
@@ -5744,7 +5744,7 @@ def cmd_set_cold_start_review(args) -> None:
 
 
 def cmd_set_author_to_complete(args) -> None:
-    """Set (or show) where the stages put "[AUTHOR TO COMPLETE ...]" hand-off items.
+    """Set (or show) where the stages put "[AUTHOR_TO_COMPLETE ...]" hand-off items.
 
     "readme" (the default) forbids the literal token in every document and records
     each missing item in ONE `README-AUTHOR-TO-COMPLETE.md` in the package root,
@@ -5800,7 +5800,7 @@ def cmd_set_author_to_complete(args) -> None:
         _save_root_config(ctx, "set-author-to-complete", detail=mode_arg)
     detail = {
         "document": ("the stages mark a missing mandatory item with the literal "
-                     "\"[AUTHOR TO COMPLETE: ...]\" token and list it for the author (the "
+                     "\"[AUTHOR_TO_COMPLETE: ...]\" token and list it for the author (the "
                      "marker is a hand-off, never a defect)"),
         "readme": ("no document carries the marker; each missing item goes to "
                    f"{AUTHOR_TO_COMPLETE_README} beside the cover letter and main text "

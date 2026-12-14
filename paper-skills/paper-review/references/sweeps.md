@@ -578,7 +578,7 @@ inventory notes, and for anything the corpus cannot show record
 
 **Artifact:** `M6_hygiene.md`: pattern | file | line | excerpt | disposition.
 
-Pipeline convention: the literal token `[AUTHOR TO COMPLETE: ...]` is the
+Pipeline convention: the literal token `[AUTHOR_TO_COMPLETE: ...]` is the
 revision skill's hand-off marker for content it is forbidden to invent. A row
 that matches it is disposed as "pipeline hand-off placeholder — manual item,
 carried forward" and goes to the manual-verification list; the MARKER is never a

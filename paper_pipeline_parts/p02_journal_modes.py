@@ -1078,7 +1078,7 @@ DEFAULT_AUDIT = "on"
 CHAMPION_SELECT_MODES = ("judge", "revise", "integrate")
 DEFAULT_CHAMPION_SELECT = "judge"
 # `setup --placeholder-lookup`: resolve a `searchable` hand-off marker
-# ([AUTHOR TO COMPLETE: state whether this work has been posted to a preprint
+# ([AUTHOR_TO_COMPLETE: state whether this work has been posted to a preprint
 # server ...]) with the orchestrator's own public-API lookups BEFORE the session
 # starts. The sessions may not search the network (their sandbox is closed), so
 # without this the pipeline can only carry the question forward -- which is how
@@ -5006,11 +5006,11 @@ MANUAL_TODO_RULE = """
         table, no reused id.
 """
 
-PLACEHOLDER_RULE = """PIPELINE HAND-OFF PLACEHOLDERS — the literal token "[AUTHOR TO COMPLETE: ...]":
+PLACEHOLDER_RULE = """PIPELINE HAND-OFF PLACEHOLDERS — the literal token "[AUTHOR_TO_COMPLETE: ...]":
   * The revision stages of this pipeline are forbidden to invent content, so an item that is missing
     from the submission and cannot be reconstructed (a whole mandatory file such as the cover letter
     or Reporting Summary, a statement, an accession number, an unreadable field) is scaffolded with
-    the literal, clearly marked placeholder "[AUTHOR TO COMPLETE: <what is missing>]", and every one
+    the literal, clearly marked placeholder "[AUTHOR_TO_COMPLETE: <what is missing>]", and every one
     is listed in the package's own final report (CHANGELOG.md / MANUAL_STEPS.md / REVISION_REPORT.md).
     The token is a PIPELINE convention; it is not manuscript content and it is not a defect.
   * The MARKER ITSELF is never a defect and never a difference between versions: do not report,
@@ -5052,7 +5052,7 @@ PLACEHOLDER_RULE = """PIPELINE HAND-OFF PLACEHOLDERS — the literal token "[AUT
         ALSO gets one row in the classified TODO table (importance minor or the defect's
         rung; author action `CONFIRM/REJECT correction made by LLMs`); the
         `priority=low` line is detail only. High priority
-        is a `[AUTHOR TO COMPLETE: ...]` placeholder.
+        is a `[AUTHOR_TO_COMPLETE: ...]` placeholder.
         Grammar, punctuation and style errors are corrected in text in a revision stage and
         are NEVER listed in MANUAL_STEPS.md; a guided review, audit or cold-start review stage reports them and
         does not edit. If no basis exists, keep the
@@ -5074,11 +5074,11 @@ PLACEHOLDER_RULE = """PIPELINE HAND-OFF PLACEHOLDERS — the literal token "[AUT
 # `--author-to-complete off` / `--author-to-complete document` (2026-10-17).
 #
 # The placeholder above is a PIPELINE convention: a stage that must not invent
-# content writes "[AUTHOR TO COMPLETE: ...]" into the document and lists the item
+# content writes "[AUTHOR_TO_COMPLETE: ...]" into the document and lists the item
 # for the author. That is the right default for an internal round -- the marker is
 # the author's checklist -- but it is the WRONG behaviour for a package that is
 # about to be uploaded: the 2026-10-17 audit of the two clean packages found
-# `[AUTHOR TO COMPLETE: versions of bedtools, Seurat, cellsnp-lite and UCSC
+# `[AUTHOR_TO_COMPLETE: versions of bedtools, Seurat, cellsnp-lite and UCSC
 # liftOver]` inside the SUBMITTED main text and a Reporting Summary that was
 # nothing but a scaffold of five markers. The operator therefore chooses:
 #
@@ -5240,10 +5240,12 @@ def handoff_target(mode=None) -> str:
 
 
 # The CANONICAL hand-off marker. The pipeline writes and recognizes ONE
-# spelling, `AUTHOR_TO_COMPLETE`; the older space-separated `AUTHOR TO COMPLETE`
-# is a legacy spelling that `normalize_handoff_markers` rewrites on read, so a
-# package authored under the old convention is migrated instead of silently
-# losing every marker it carries.
+# spelling, with underscores. The legacy spelling used three separate words
+# ("AUTHOR", space, "TO", space, "COMPLETE"); `normalize_handoff_markers`
+# rewrites it on read, so a package authored under the old convention is
+# migrated instead of silently losing every marker it carries. The legacy words
+# are deliberately NOT written contiguously here: a future sweep that rewrites
+# the literal must not turn this comment into a self-contradiction.
 AUTHOR_TO_COMPLETE_TOKEN = "AUTHOR_TO_COMPLETE"
 _HANDOFF_MARKER_RE = re.compile(
     r"\[\s*AUTHOR_TO_COMPLETE\s*:?\s*(.*?)\s*\]", re.I | re.S)
@@ -5255,9 +5257,9 @@ def normalize_handoff_markers(text) -> str:
     """Rewrite every legacy spelling of the marker to the canonical one.
 
     The legacy form carries the same payload in the same brackets, so the
-    rewrite is lossless: `[AUTHOR TO COMPLETE: supply ethics]` becomes
-    `[AUTHOR_TO_COMPLETE: supply ethics]` and a bare `[AUTHOR TO COMPLETE]`
-    becomes `[AUTHOR_TO_COMPLETE]`.
+    rewrite is lossless: the three-word spelling with a payload becomes the
+    canonical marker plus that payload, and the bare three-word spelling becomes
+    the bare canonical marker.
     """
     def _canon(m):
         payload = re.sub(r"\s+", " ", m.group(1) or "").strip()
@@ -5266,7 +5268,7 @@ def normalize_handoff_markers(text) -> str:
     return _LEGACY_HANDOFF_MARKER_RE.sub(_canon, str(text or ""))
 # A line that MENTIONS the token describes the convention; it is not an author
 # action. The marker is a mention when it is quoted, introduced by a
-# determiner/name for the token ("the [AUTHOR TO COMPLETE: ...]"), or followed
+# determiner/name for the token ("the [AUTHOR_TO_COMPLETE: ...]"), or followed
 # by a copula ("... ] is forbidden"). F191's rule sentences were turned into
 # mangled checklist rows by the old keyword-only guard.
 _HANDOFF_MENTION_BEFORE_RE = re.compile(
@@ -6629,7 +6631,7 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
 
 
 PLACEHOLDER_RULE_OFF = """PIPELINE HAND-OFF ITEMS — the operator turned the marker convention OFF
-(`--author-to-complete off`), so the literal token "[AUTHOR TO COMPLETE..." MUST NOT APPEAR
+(`--author-to-complete off`), so the literal token "[AUTHOR_TO_COMPLETE..." MUST NOT APPEAR
 anywhere in a file you write:
   * An item that is missing from the submission and cannot be reconstructed (a whole mandatory file
     such as the cover letter or Reporting Summary, a statement, an accession number, a version, an
@@ -6671,7 +6673,7 @@ anywhere in a file you write:
         ALSO gets one row in the classified TODO table (importance minor or the defect's
         rung; author action `CONFIRM/REJECT correction made by LLMs`); the
         `priority=low` line is detail only. High priority is a
-        MANUAL_STEPS.md item, never a `[AUTHOR TO COMPLETE: ...]` placeholder (this mode
+        MANUAL_STEPS.md item, never a `[AUTHOR_TO_COMPLETE: ...]` placeholder (this mode
         forbids the token). Grammar, punctuation and style errors are corrected in text in
         a revision stage and are NEVER listed in MANUAL_STEPS.md; a guided review, audit or cold-start review
         stage reports them and does not edit. If no basis exists, keep the
@@ -6694,7 +6696,7 @@ anywhere in a file you write:
 # in every file (a submitted document in particular); the README is the author's
 # checklist and is never part of the submission (README*.md is dropped, rule 9).
 PLACEHOLDER_RULE_README = """PIPELINE HAND-OFF ITEMS — the operator chose the README hand-off
-(`--author-to-complete readme`, the default), so the literal token "[AUTHOR TO COMPLETE..."
+(`--author-to-complete readme`, the default), so the literal token "[AUTHOR_TO_COMPLETE..."
 MUST NOT APPEAR in any document or in the hand-off README:
   * An item that is missing from the submission and cannot be reconstructed (a whole mandatory file
     such as the cover letter or Reporting Summary, a statement, an accession number, a version, an
@@ -6750,7 +6752,7 @@ MUST NOT APPEAR in any document or in the hand-off README:
         the defect's rung; author action `CONFIRM/REJECT correction made by LLMs`); the
         `priority=low` line is detail only. High
         priority is a row in `README-AUTHOR-TO-COMPLETE.md`; the
-        `[AUTHOR TO COMPLETE: ...]` token may not appear in a document or in that
+        `[AUTHOR_TO_COMPLETE: ...]` token may not appear in a document or in that
         README. Grammar, punctuation and style errors are corrected in text in a revision
         stage and are NEVER listed as a hand-off item; a guided review, audit or cold-start review stage
         reports them and does not edit. If no basis exists, keep the
@@ -6805,7 +6807,7 @@ def author_to_complete_mode_of(ctx=None) -> str:
 
 
 def author_to_complete_of(ctx=None) -> bool:
-    """Whether the pipeline may write "[AUTHOR TO COMPLETE: ...]" hand-off markers.
+    """Whether the pipeline may write "[AUTHOR_TO_COMPLETE: ...]" hand-off markers.
 
     True only for the `document` mode (`--author-to-complete document`, or
     `set-author-to-complete document`). The default `readme` mode and `off` both
@@ -6847,7 +6849,7 @@ def placeholder_rule_judge_text(mode=None) -> str:
 # the same sentence under `readme`, the same sentence under `off`).
 HANDOFF_PROMPT_REWRITES = (
     ('Missing mandatory items\n     are scaffolded only with clearly marked '
-     '"[AUTHOR TO COMPLETE: ...]" placeholders, every one\n     listed in the final report.',
+     '"[AUTHOR_TO_COMPLETE: ...]" placeholders, every one\n     listed in the final report.',
      'Missing mandatory items are NOT marked inside a document (`author_to_complete: '
      'readme`):\n     leave the item out of the document and record it in the package\'s '
      '`README-AUTHOR-TO-COMPLETE.md`\n     (beside the cover letter and main text), with the '
@@ -6855,7 +6857,7 @@ HANDOFF_PROMPT_REWRITES = (
      'Missing mandatory items are NOT marked inside a document (`author_to_complete: off`,\n'
      '     `--author-to-complete off`): leave the item out of the document and list it in\n'
      '     the final report.'),
-    ('A\nmissing mandatory item is scaffolded ONLY with the literal "[AUTHOR TO COMPLETE: ...]" '
+    ('A\nmissing mandatory item is scaffolded ONLY with the literal "[AUTHOR_TO_COMPLETE: ...]" '
      'marker and\nlisted for the author: that marker is a hand-off item, never content to invent '
      'and never something\nto "clean up" by guessing.',
      'A missing mandatory item is NOT marked inside the document (`author_to_complete: readme`): '
@@ -6864,19 +6866,19 @@ HANDOFF_PROMPT_REWRITES = (
      'A missing mandatory item is NOT marked inside the document (`author_to_complete: off`, '
      '`--author-to-complete off`): leave it out of the file and list it in MANUAL_STEPS.md -- '
      'the item is never content to invent and never something to "clean up" by guessing.'),
-    ('Hand-off markers ("[AUTHOR TO COMPLETE: ...]") are manual items for\nthe author: preserve '
+    ('Hand-off markers ("[AUTHOR_TO_COMPLETE: ...]") are manual items for\nthe author: preserve '
      "the base's markers, never invent the missing content, and never treat a marker\nas a defect "
      'or as a difference worth scoring.',
-     'Hand-off markers ("[AUTHOR TO COMPLETE: ...]") are not part of this package '
+     'Hand-off markers ("[AUTHOR_TO_COMPLETE: ...]") are not part of this package '
      '(`author_to_complete: readme`): if the base carries one, remove the marker text (keeping '
      'the real content around it) and record the item in `README-AUTHOR-TO-COMPLETE.md`; never '
      'invent the missing content, and never score the marker itself.',
-     'Hand-off markers ("[AUTHOR TO COMPLETE: ...]") may not exist in this package '
+     'Hand-off markers ("[AUTHOR_TO_COMPLETE: ...]") may not exist in this package '
      '(`author_to_complete: off`, `--author-to-complete off`): if the base carries one, remove '
      'the marker text (keeping the real content around it) and move the item to '
      'MANUAL_STEPS.md; never invent the missing content, and never score the marker itself.'),
     ('Anything missing from the submission (a whole mandatory\n     file, a statement, an '
-     'accession number) is scaffolded ONLY with the literal\n     "[AUTHOR TO COMPLETE: ...]" '
+     'accession number) is scaffolded ONLY with the literal\n     "[AUTHOR_TO_COMPLETE: ...]" '
      'marker and listed for the author.',
      'Anything missing from the submission (a whole mandatory file, a statement, an accession '
      'number) is NOT marked inside the document (`author_to_complete: readme`): leave it out and '
@@ -6889,7 +6891,7 @@ HANDOFF_PROMPT_REWRITES = (
     # README-mode audit found it still saying "required whenever the [AUTHOR TO
     # COMPLETE ...] marker ... exists" under every mode.
     ('  rewritten/MANUAL_STEPS.md    — every hand-off item for the author (required whenever the\n'
-     '        "[AUTHOR TO COMPLETE: ...]" marker, an unreadable live field, or an unfixable '
+     '        "[AUTHOR_TO_COMPLETE: ...]" marker, an unreadable live field, or an unfixable '
      'formatting\n        problem exists), with precise step-by-step instructions.',
      '  rewritten/MANUAL_STEPS.md    — every manual step the author must take (an unreadable\n'
      '        live field or an unfixable formatting problem), with precise step-by-step '
@@ -7157,7 +7159,7 @@ DECISION-ARTIFACT MANDATE — one disposition per seeded row, about THAT ROW's o
     `F-…` id (or a `finding id` reference) in the cell.
   * OUTLINE.md is the same kind of artifact: a `summary` copied back from `first sentence`, an empty
     summary cell, or one verdict on every row is unfilled, not audited.
-  * A `searchable` hand-off placeholder (`[AUTHOR TO COMPLETE: ... ]`) that
+  * A `searchable` hand-off placeholder (`[AUTHOR_TO_COMPLETE: ... ]`) that
     `guided_review/work/PLACEHOLDER_LOOKUP.md` answers is NOT a manual item any more: its lookup verdict is
     evidence (`found` -> the fact; `absent` -> the verified negative), so it becomes a finding the
     revision stage must resolve. Only an `author-only` marker (or a lookup that could not run) stays

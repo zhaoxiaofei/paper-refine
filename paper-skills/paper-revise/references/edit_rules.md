@@ -144,7 +144,7 @@ ledger. Any doubt → do not write: downgrade to a proposal plus a manual step.
 Never fabricate content. Where a skeleton can legitimately be scaffolded
 (cover letter structure, data availability statement frame, author
 contributions list), create the file in REVISED/ with clearly marked
-`[AUTHOR TO COMPLETE: ...]` placeholders and list every placeholder in the
+`[AUTHOR_TO_COMPLETE: ...]` placeholders and list every placeholder in the
 final report. The run's hand-off policy outranks this default: under
 `author_to_complete: readme` the marker must NOT appear in a document and the
 item is recorded in `README-AUTHOR-TO-COMPLETE.md` instead; under `off` it
@@ -317,7 +317,7 @@ verification steps.
 
 ## E3a — Searchable placeholders: a VERIFIED NEGATIVE is not invention
 
-`[AUTHOR TO COMPLETE: ...]` markers that ask for a findable fact (preprint
+`[AUTHOR_TO_COMPLETE: ...]` markers that ask for a findable fact (preprint
 status/DOI, archived-copy DOI, accession, database id, repository commit,
 ORCID) are classified `searchable`, and the orchestrator answers them BEFORE the
 session with its own public-API lookups:
@@ -354,7 +354,7 @@ Dispose every row:
     row in the classified TODO table (importance minor or the defect's rung; author
     action `CONFIRM/REJECT correction made by LLMs`); the `priority=low` line is
     detail only. High priority is a
-    `[AUTHOR TO COMPLETE: ...]` placeholder. Grammar, punctuation and style errors are
+    `[AUTHOR_TO_COMPLETE: ...]` placeholder. Grammar, punctuation and style errors are
     corrected in text and are NEVER listed in MANUAL_STEPS.md. If no basis exists,
     keep the `author-only` treatment.
   - E-MAIL ADDRESSES ARE NOT INFERABLE TYPOS: an address is a contact FACT, not

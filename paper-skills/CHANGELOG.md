@@ -967,7 +967,7 @@ Aligns the skills with the current `paper_refine_pipeline.py` policy surface.
   them, ONE field of ONE existing item, propose-then-verify, with
   `zot items update <KEY> --field <FIELD> "<VALUE>" --last-modified auto` and no
   create/delete/bulk edits. paper-review still never writes to the library.
-- **Pipeline conventions.** The `[AUTHOR TO COMPLETE: ...]` marker is disposed
+- **Pipeline conventions.** The `[AUTHOR_TO_COMPLETE: ...]` marker is disposed
   as a hand-off item, never a hygiene finding (M6); the tracked-changes
   auxiliaries stay excluded from the corpus; the word-count definition is now
   shared with the pipeline.

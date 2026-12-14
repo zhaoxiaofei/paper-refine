@@ -432,10 +432,10 @@ def test_f175_skill_marker_sentence_is_qualified():
     text = (WS / "paper-skills" / "paper-revise" / "SKILL.md").read_text(encoding="utf-8")
     flat = " ".join(text.split())
     check("F175 the unqualified claim is gone",
-          "High priority is a `[AUTHOR TO COMPLETE: ...]` placeholder." not in flat)
+          "High priority is a `[AUTHOR_TO_COMPLETE: ...]` placeholder." not in flat)
     check("F175 the qualified sentence names the document policy and readme/off",
           "Under the `document` hand-off policy a high-priority item is a "
-          "`[AUTHOR TO COMPLETE: ...]` placeholder" in flat
+          "`[AUTHOR_TO_COMPLETE: ...]` placeholder" in flat
           and "under `readme`/`off` it is a high-importance TODO row" in flat)
     check("F175 hard rule 2 still forbids the marker under readme",
           "under `readme` the marker must NOT appear in a document" in flat)

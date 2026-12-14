@@ -871,7 +871,7 @@ def build_parser() -> argparse.ArgumentParser:
                     choices=list(AUTHOR_TO_COMPLETE_MODES),
                     default=DEFAULT_AUTHOR_TO_COMPLETE,
                     help="where the revision stages put a missing mandatory item (default: "
-                         "readme). `readme` forbids the literal \"[AUTHOR TO COMPLETE: ...]\" "
+                         "readme). `readme` forbids the literal \"[AUTHOR_TO_COMPLETE: ...]\" "
                          "marker in every document and records each item in ONE "
                          "`README-AUTHOR-TO-COMPLETE.md` in the package root, beside the cover "
                          "letter and main text (the README is never submitted; README*.md is "
@@ -1097,7 +1097,7 @@ def build_parser() -> argparse.ArgumentParser:
     ps.add_argument("--placeholder-lookup", choices=list(PLACEHOLDER_LOOKUP_MODES),
                     default=DEFAULT_PLACEHOLDER_LOOKUP,
                     help="online (default) = the orchestrator resolves searchable hand-off "
-                         "markers itself (`[AUTHOR TO COMPLETE: state whether this work has been "
+                         "markers itself (`[AUTHOR_TO_COMPLETE: state whether this work has been "
                          "posted to a preprint server ...]`) through public APIs (Europe PMC / "
                          "OpenAlex / Crossref, NCBI E-utilities, GitHub, Zenodo, ORCID), writes "
                          "the verdicts (`found` / `absent` = a verified negative / `error`) into "
@@ -1651,7 +1651,7 @@ def build_parser() -> argparse.ArgumentParser:
                               "item: readme (default -- no document carries the marker; each "
                               "item goes to README-AUTHOR-TO-COMPLETE.md beside the cover letter "
                               "and main text, never submitted), document (the literal "
-                              "\"[AUTHOR TO COMPLETE: ...]\" marker inside the document), or "
+                              "\"[AUTHOR_TO_COMPLETE: ...]\" marker inside the document), or "
                               "off (no marker anywhere: the item goes to the package's "
                               "MANUAL_STEPS.md, and a shipped marker is a defect)")
     pac.add_argument("mode", nargs="?", default=None,

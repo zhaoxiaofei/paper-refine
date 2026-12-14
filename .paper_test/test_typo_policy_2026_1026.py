@@ -14,7 +14,7 @@ web-search result verifies:
 * the revision corrects it and records the basis in CHANGELOG.md;
 * MANUAL_STEPS.md carries ONE `priority=low` re-verification item naming the
   corrected value and the basis;
-* high priority stays the `[AUTHOR TO COMPLETE: ...]` placeholder;
+* high priority stays the `[AUTHOR_TO_COMPLETE: ...]` placeholder;
 * grammar, punctuation and style edits are corrected in text and are NEVER
   listed in MANUAL_STEPS.md; a typo with no inferable basis keeps the
   `author-only` treatment.
@@ -101,7 +101,7 @@ def test_static():
     check("the edit rules carry the rule", MARKER in rules)
     for name, text in (("revise prompt", prompt), ("revise skill", skill)):
         check(f"{name}: low priority is defined", "priority=low" in text)
-        check(f"{name}: high priority is the placeholder", "[AUTHOR TO COMPLETE: ...]" in text)
+        check(f"{name}: high priority is the placeholder", "[AUTHOR_TO_COMPLETE: ...]" in text)
         check(f"{name}: low items ask for re-verification", "re-verify" in text)
     check("the revise prompt drops the standard-domain inference",
           "standard email domain" not in prompt)
@@ -136,7 +136,7 @@ def test_generated_prompts():
     check("generated revise prompt carries the rule", MARKER in revise)
     check("generated revise prompt scopes the edit", "In a revision stage" in revise)
     check("generated revise prompt defines the priority split",
-          "priority=low" in revise and "[AUTHOR TO COMPLETE: ...]" in revise)
+          "priority=low" in revise and "[AUTHOR_TO_COMPLETE: ...]" in revise)
     check("generated revise prompt carries the e-mail-contact rule and its record",
           EMAIL_RULE in revise and "work/EMAIL_VERIFICATION.json" in revise)
     check("generated revise prompt forbids the inferred domain",
@@ -173,10 +173,10 @@ def test_mode_destinations():
     readme = pp.placeholder_rule_text("readme")
     off = pp.placeholder_rule_text("off")
     check("document mode keeps the marker as the high-priority hand-off",
-          "High priority is a `[AUTHOR TO COMPLETE: ...]` placeholder"
+          "High priority is a `[AUTHOR_TO_COMPLETE: ...]` placeholder"
           in " ".join(doc.split()))
     check("off mode never offers the forbidden marker as the high-priority hand-off",
-          "never a `[AUTHOR TO COMPLETE: ...]` placeholder" in off)
+          "never a `[AUTHOR_TO_COMPLETE: ...]` placeholder" in off)
     # The mode may NAME MANUAL_STEPS.md to forbid a second classified table there
     # (the two files share one TODO id space); what it must never do is SEND the
     # item to that file as the manual list.

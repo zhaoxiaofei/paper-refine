@@ -1853,7 +1853,7 @@ python paper_refine_pipeline.py setup --source ./submission --root ./paper_round
     --author-to-complete readme
 
 # document: the marker convention -- a missing item is
-# scaffolded with the literal "[AUTHOR TO COMPLETE: ...]" token and listed for
+# scaffolded with the literal "[AUTHOR_TO_COMPLETE: ...]" token and listed for
 # the author; the marker itself is a legitimate hand-off
 python paper_refine_pipeline.py setup --source ./submission --root ./paper_rounds \
     --author-to-complete document
@@ -1914,7 +1914,7 @@ value turns it off again.
 The underlying gap counts exactly as before (AGENTS.md rule 5): the marker never
 made a package better or worse; only who carries the note -- the package README,
 the manuscript (document), or the manual-steps list (off) -- changes. The
-delivered CopyNumBench main text still carried `[AUTHOR TO COMPLETE: versions of
+delivered CopyNumBench main text still carried `[AUTHOR_TO_COMPLETE: versions of
 bedtools, Seurat, cellsnp-lite and UCSC liftOver]`, and the NeoHeteroclitic
 Reporting Summary was six markers and no filled form; `readme` is the default
 setting for a package that is about to be uploaded, and `off` remains available

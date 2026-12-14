@@ -1148,7 +1148,7 @@ def _legacy_content_edit_policy_block(insertions_allowed: bool = True,
             "the base does not carry. Do not add transitional or explanatory prose,",
             "a new citation, a new table/figure row, or a new document. Correct the",
             "existing unit in place. EXCEPTION: an author hand-off marker",
-            "(`[AUTHOR TO COMPLETE: ...]`) that the pipeline's own placeholder rule",
+            "(`[AUTHOR_TO_COMPLETE: ...]`) that the pipeline's own placeholder rule",
             "requires is a scaffold, not manuscript content; add it only where that",
             "rule says and record it in the hand-off list.",
             "",
@@ -1250,7 +1250,7 @@ def _prefer_rewrite_policy_block(insertions_allowed: bool = True,
             "the base does not carry. Do not add transitional or explanatory prose,",
             "a new citation, a new table/figure row, or a new document. Correct the",
             "existing unit in place. EXCEPTION: an author hand-off marker",
-            "(`[AUTHOR TO COMPLETE: ...]`) that the pipeline's own placeholder rule",
+            "(`[AUTHOR_TO_COMPLETE: ...]`) that the pipeline's own placeholder rule",
             "requires is a scaffold, not manuscript content; add it only where that",
             "rule says and record it in the hand-off list.",
             "",
@@ -1724,7 +1724,7 @@ Explicit requirements that override skill defaults where they conflict:
   3. Nothing may worsen relative to the pristine original in non-revised/: do not delete claims,
      soften limitations, or break cross-references/numbering. Confirm this in the final report.
   4. Never invent content, citations, data, results, or accession numbers. Missing mandatory items
-     are scaffolded only with clearly marked "[AUTHOR TO COMPLETE: ...]" placeholders, every one
+     are scaffolded only with clearly marked "[AUTHOR_TO_COMPLETE: ...]" placeholders, every one
      listed in the final report. Scientific claims, interpretations, and conclusion strength are
      never altered on your own initiative.
   5. Unfixable issues (unreadable Zotero live fields, numbers visible only inside figures,
@@ -1868,7 +1868,7 @@ _pipeline_done.json with stage="revise" as the very last step. The master excerp
 treat "non-revised/" as the directory to revise is overridden: your BASE is base/, and every file
 that needs no change is copied into revised/ from base/ (never from non-revised/, which is only the
 read-only regression reference -- copying it would silently revert an earlier round's fixes). A
-missing mandatory item is scaffolded ONLY with the literal "[AUTHOR TO COMPLETE: ...]" marker and
+missing mandatory item is scaffolded ONLY with the literal "[AUTHOR_TO_COMPLETE: ...]" marker and
 listed for the author: that marker is a hand-off item, never content to invent and never something
 to "clean up" by guessing.
 """
@@ -2338,7 +2338,7 @@ independently re-verified under Rule 1B are imported, shared defects are left un
 recorded in integrated/DIFF_LEDGER.md (with the donor it came from), every file you do not port is
 copied into integrated/ from self/ unchanged (never from a donor, never from non-revised/), the
 result is re-validated (P1 propagation + V1-V5), and _pipeline_done.json with stage="integrate" is
-written as the very last step. Hand-off markers ("[AUTHOR TO COMPLETE: ...]") are manual items for
+written as the very last step. Hand-off markers ("[AUTHOR_TO_COMPLETE: ...]") are manual items for
 the author: preserve the base's markers, never invent the missing content, and never treat a marker
 as a defect or as a difference worth scoring.
 """
@@ -2421,7 +2421,7 @@ the original.
      limitations; no weakened limitations; no deleted methodological detail a reader needs. You
      rewrite the FORM, not the science. Anything missing from the submission (a whole mandatory
      file, a statement, an accession number) is scaffolded ONLY with the literal
-     "[AUTHOR TO COMPLETE: ...]" marker and listed for the author.
+     "[AUTHOR_TO_COMPLETE: ...]" marker and listed for the author.
   3. STYLE AND FORMAT ARE UNCHANGED WHERE THE VENUE TEMPLATE FIXES THEM: left-aligned main text,
      the venue template's own spacing (single-spaced figure captions where the venue says so),
      the manuscript's fonts/sizes, figure placement, numbering and cross-references. If your reorganization moves a reference, UPDATE
@@ -2523,7 +2523,7 @@ both unavailable.
   rewritten/CHANGELOG.md       — the rename map (old name -> new name) and a short summary of the
         reorganization (optional but recommended; it is pipeline bookkeeping, not manuscript text).
   rewritten/MANUAL_STEPS.md    — every hand-off item for the author (required whenever the
-        "[AUTHOR TO COMPLETE: ...]" marker, an unreadable live field, or an unfixable formatting
+        "[AUTHOR_TO_COMPLETE: ...]" marker, an unreadable live field, or an unfixable formatting
         problem exists), with precise step-by-step instructions.
   rewritten/VISUAL_CHECK.md    — the render-then-look record (see the visual rule above).
   code/                        — the base's analysis code, carried through unchanged, when in scope.

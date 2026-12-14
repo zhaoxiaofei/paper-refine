@@ -4918,7 +4918,7 @@ def _after_evidence_gate_for_format_fix(ctx, rec, sb, inp, pkg_dir, errs, warns)
                         f"({delta['placeholders']['before']} -> "
                         f"{delta['placeholders']['after']}) although this root runs with "
                         f"`author_to_complete: {_atc}`: no document may carry the "
-                        f"[AUTHOR TO COMPLETE: ...] token. Remove the marker(s) from the "
+                        f"[AUTHOR_TO_COMPLETE: ...] token. Remove the marker(s) from the "
                         f"files (keeping whatever content around them is real) and record "
                         f"the hand-off item(s) in the package's own {handoff_target(_atc)}"
                         f"{' / CHANGELOG.md' if _atc == 'off' else ''} "
