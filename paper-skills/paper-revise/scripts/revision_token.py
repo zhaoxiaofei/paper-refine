@@ -29,14 +29,15 @@ carries its evidence areas as relative symlinks to the root's canonical copy,
 so the payload -- and therefore the token -- must be identical whether an
 evidence area is a real directory or a link.
 
-File NAMES do not enter the hash, and a version marker inside file contents is
-REMOVED (with its separator) before hashing. That makes the token
-STABLE: it does not change when you apply it (rename "...-a.docx" to
-"...-<token>.docx", "..._v2.tex" to "..._<token>.tex", and repoint the
-references) IN BOTH APPLY PATHS -- the replaced token AND the token-less append
-(rename "refs.bib" to "refs-<token>.bib" and repoint "\bibliography{refs}") --
-so it is a package ID derived from the revision content, not a hash of its own
-naming pass.
+File NAMES do not enter the hash, and every exact `-0x[0-9a-f]{12}` token in
+file contents is REMOVED (with its separator) before hashing, wherever it
+appears except in an external URL. That makes the token STABLE: it does not
+change when you apply it (rename "...-a.docx" to "...-<token>.docx",
+"..._v2.tex" to "...-<token>.tex", and repoint the references) IN BOTH APPLY
+PATHS -- the replaced token AND the token-less append (rename "refs.bib" to
+"refs-<token>.bib" and repoint "\bibliography{refs}") -- so it is a package ID
+derived from the revision content, not a hash of its own naming pass. Legacy
+`-a`/`_v2` markers are normalized only in reference positions.
 
 Applying the token (the naming rule of paper-revise, step R2): for every editable
 manuscript document replace a trailing version token ("-a", "_v2", an existing
@@ -116,10 +117,14 @@ def _bookkeeping_name_re():
     return re.compile(
         r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
         r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
-        r"paper-refine-guideline|author_to_complete)"
+        r"paper-refine-guideline|readme-revision-guideline|"
+        r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
+        r"readme-directory-structure|readme-directory-strucure|"
+        r"author_to_complete)"
         r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)$"
         r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
         r"\.(?:md|txt|json)$"
+        r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)$"
         r"|^(?:_pipeline_done|scores)\.json$", re.I)
 
 
@@ -366,36 +371,23 @@ def is_evidence_rel(rel: str) -> bool:
 
 
 def content_token_free(data: bytes, tokens) -> bytes:
-    """Bytes with version-token REFERENCES removed (so the hash is stable).
+    """Bytes with version-token markings removed (so the hash is stable).
 
-    Only reference-like occurrences are touched -- never a bare "-x" in prose:
-      1. a trailing `-0x[0-9a-f]{12}` (or an actual applied/legacy token)
-         immediately followed by a file extension;
-      2. an actual applied/legacy token, or the new `-0x...` spelling, inside a
-         LaTeX reference command's argument -- EVERY brace group, so the second
-         argument of \\import/\\subimport and \\inputminted is covered too.
-         Only the exact `-0x...` spelling is a token reference: an `_0x...`
-         reference is ordinary text.
-
-    Removing the marker (with its separator) is what makes the hash stable
-    under the token-less APPEND path too: "refs.bib" and "refs-<T>.bib" both
-    normalize to "refs.bib", where the old "<VERSION>" substitution left the
-    un-tokened and the tokened spelling with DIFFERENT bytes. A raw
-    seven-character hex ending is ordinary filename text now and stays in the
-    hashed bytes (keep in step with the pipeline twin's
-    `_normalize_version_refs`).
+    The NEW token (`-0x` + exactly 12 lowercase hex digits) is removed
+    EVERYWHERE, with its separator: the apply pass can insert it into any text
+    file (LaTeX command, custom macro, JSON ledger, build file), and names are
+    not hashed, so this makes `normalize(apply(P)) == normalize(P)` independent
+    of the reference syntax. A boundary keeps a longer hex run/identifier
+    intact, and a remote URL is preserved (external identifier, F77).
+    LEGACY `-a`/`_v2` tokens are too generic to strip from prose: they are
+    removed only before a file extension or inside a LaTeX reference command's
+    brace-group arguments (keep in step with the pipeline twin's
+    `_normalize_version_refs`). A seven-character hex ending stays ordinary
+    text.
     """
-    # The exact `-0x` + 12-hex spelling is always covered by the hard-coded
-    # piece below, so a caller-supplied token that already has that shape needs
-    # NO separator alternative: an `_0x...` reference is ordinary filename
-    # text. `[-_]` remains only for the legacy letter/digit values so
-    # "..._v2"/"...-a" references stay stable.
     alts = [re.escape(t.encode()) for t in sorted(set(tokens), key=len, reverse=True)
             if t and not TOKEN_VALUE_RE.fullmatch(t)]
-    pieces = [rb"-0x[0-9a-f]{12}"]
-    if alts:
-        pieces.append(rb"[-_](?:" + b"|".join(alts) + rb")")
-    tok = rb"(?:" + b"|".join(pieces) + rb")"
+    legacy = (rb"[-_](?:" + b"|".join(alts) + rb")") if alts else None
     # A remote URL is not a version-tokenized package file: its path segment
     # may happen to look like a token, and erasing it changed a distinct
     # external identifier (the pipeline twin stashes URLs the same way).
@@ -406,17 +398,21 @@ def content_token_free(data: bytes, tokens) -> bytes:
         return b"\x00VIEWURL%d\x00" % (len(_urls) - 1)
 
     data = re.sub(rb"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>)]+", _stash_url, data)
-    data = re.sub(tok + rb"(?=\.[A-Za-z][A-Za-z0-9]{0,9}\b)", rb"", data)
-    cmd = re.compile(
-        rb"(\\(?:input|include|subfile|bibliography|bibliographystyle|addbibresource|"
-        rb"includegraphics|lstinputlisting|inputminted|externaldocument|subimport|import)\b"
-        rb"[^{}]*?)((?:\s*\{[^{}]*\})+)")
+    # The exact `-0x`+12-lowerhex spelling is unambiguous; an underscore,
+    # upper-case X, 11/13-digit run or a longer hex run is not a token.
+    data = re.sub(rb"-0x[0-9a-f]{12}(?![0-9A-Za-z_])", rb"", data)
+    if legacy:
+        data = re.sub(legacy + rb"(?=\.[A-Za-z][A-Za-z0-9]{0,9}\b)", rb"", data)
+        cmd = re.compile(  # grammar = the pipeline's _TOKEN_REF_CMD_RE
+            rb"(\\(?:input|include|subfile|bibliography|bibliographystyle|addbibresource|"
+            rb"includegraphics|lstinputlisting|inputminted|externaldocument|subimport|import)\b"
+            rb"(?:[^{}\[\]]|\[(?:[^\[\]]|\[[^\[\]]*\])*\])*?)((?:\s*\{[^{}]*\})+)")
 
-    def _args(m):
-        inner = re.sub(tok + rb"(?![0-9A-Za-z_])", rb"", m.group(2))
-        return m.group(1) + inner
+        def _args(m):
+            inner = re.sub(legacy + rb"(?![0-9A-Za-z_])", rb"", m.group(2))
+            return m.group(1) + inner
 
-    data = cmd.sub(_args, data)
+        data = cmd.sub(_args, data)
     for _i, _url in enumerate(_urls):
         data = data.replace(b"\x00VIEWURL%d\x00" % _i, _url)
     return data

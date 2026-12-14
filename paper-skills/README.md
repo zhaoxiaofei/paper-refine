@@ -339,8 +339,9 @@ paper-skills/
   lowercase hex digits of SHA-256 over the sorted payload content digests;
   leading zeros are preserved and an all-digit prefix is a valid token, never a
   document identity; reports, auxiliaries and `work/` excluded, names ignored,
-  existing version-token references normalized before hashing so applying the
-  token does not change it). Every editable document carries it, replacing a
+  every exact `-0x`+12-lowercase-hex token in contents removed before hashing
+  anywhere except an external URL, so applying the token does not change it;
+  legacy `-a`/`_v2` markers are normalized only in reference positions). Every editable document carries it, replacing a
   trailing `-0x[0-9a-f]{12}` (or legacy `-a`/`_v2`) token or appended when the
   basename has none. Only a trailing `-0x[0-9a-f]{12}` is the token; an old
   seven-character hex ending is ordinary filename text. Letter/digit increments are withdrawn; the only other rename is the

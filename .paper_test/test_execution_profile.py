@@ -100,9 +100,13 @@ GOLDEN = {
     # 7-character a-f window rule instead of the stale "first 7 hex" claim.
     # Regenerated 2026-12-07 for the operator-mandated 0x+12-hex token: the
     # revise/rewrite/integrate prompts now name the 14-character format.
-    "revise": "fbeb3bfb2f9ee5bc",
-    "integrate": "50495a0e611c616c",
-    "rewrite": "36f4b137f3622e91",
+    # Regenerated 2026-12-14 for the global-new-token normalization: the
+    # rewrite/integrate prompts now say the tool removes every exact version
+    # token from hashed content (not only reference-like occurrences); the
+    # legacy-token examples now use the hyphen new-token spelling (`manuscript-<token>.tex`).
+    "revise": "2ca3a48a5c498fa1",
+    "integrate": "cebeb91832cb8a0d",
+    "rewrite": "4f18fdd0c86813c7",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses

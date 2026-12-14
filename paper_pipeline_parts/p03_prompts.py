@@ -131,7 +131,7 @@ Explicit requirements that override skill defaults where they conflict:
       content of all payload files. Run the tool FIRST, then apply the token to every editable
       document by REPLACING a trailing `-0x[0-9a-f]{12}` token ("main-0x0123456789ab.docx" →
       "main-0x<new>.docx") or a legacy trailing version token ("-a.docx" → "-<token>.docx",
-      "manuscript_v2.tex" → "manuscript_<token>.tex"), or APPENDING the token when the basename has
+      "manuscript_v2.tex" → "manuscript-<token>.tex"), or APPENDING the token when the basename has
       none ("refs.bib" → "refs-<token>.bib"), repoint the references, and re-run the tool with
       `--verify <token>`. Only a trailing `-0x[0-9a-f]{12}` on a filename stem is the token; an
       old seven-character hex ending is ordinary filename text. Do NOT increment letters or
@@ -139,7 +139,8 @@ Explicit requirements that override skill defaults where they conflict:
       withdrawn). A trailing NUMBER that is part of a document's identity (SI-Table-1.csv,
       Figure-3.xlsx) is never a version token. The only other rename allowed is the collision
       fallback — when a same-named file already exists in revised/ (a re-run, or two source
-      versions), give the NEW copy "_rev2", "_rev3", … before the extension.
+      versions), give the NEW copy "_rev2", "_rev3", … in the base part, keeping the new version
+      token trailing (e.g. "main_rev2-<token>.tex").
       This overrides any different rename default in the skill.
 3. Targeted revisions: each edit must be precise and localized to the exact paragraph, sentence,
    or field containing the issue; preserve styles, numbering, equations, and layouts; never
@@ -1677,13 +1678,14 @@ Explicit requirements that override skill defaults where they conflict:
      a valid token, never a document identity (your own reports, the difference-tracking
      auxiliaries -- current *.tracking-<token>.<ext> / *.logging-<token>.<ext> auxiliaries -- and
      the work/ scratch are excluded; file NAMES do not enter the hash, and existing version-token
-     references inside file contents are REMOVED first (the marker and its separator), so
+     every exact `-0x`+12-hex token in file contents is REMOVED first (the marker and its
+     separator; external URLs excepted), so
      APPLYING the token does not change it). An old seven-character hex ending is ordinary
      filename text now. Run the tool BEFORE renaming; then call it again with
      `--verify <token>` after the rename/repoint pass and require the OK line.
      Apply the token to EVERY editable manuscript document (doc/docx/tex/bib/md/txt/xlsx):
        * an existing trailing version token is REPLACED: "...-a.docx" -> "...-<token>.docx",
-         "manuscript_v2.tex" -> "manuscript_<token>.tex", "refs02-o.bib" -> "refs02-<token>.bib";
+         "manuscript_v2.tex" -> "manuscript-<token>.tex", "refs02-o.bib" -> "refs02-<token>.bib";
        * a basename with no version token gets the token APPENDED: "refs.bib" -> "refs-<token>.bib".
      A trailing NUMBER that is part of a document's identity (SI-Table-1.csv, Figure-3.xlsx,
      Table-S2.csv, suppNote-2.tex) is NOT a version token: it stays part of the name, and you never
@@ -1699,7 +1701,8 @@ Explicit requirements that override skill defaults where they conflict:
      exactly ONE copy of each document (no duplicate pre/post-rename siblings).
      The only other rename allowed is the collision fallback: when the destination already holds a
      same-named file (a re-run, or two source versions), give the NEW copy "_rev2", "_rev3", …
-     before the extension and leave the existing copy's name as it is.
+     in the base part, keeping the new version token trailing (e.g. "main_rev2-<token>.tex"),
+     and leave the existing copy's name as it is.
      DERIVED BUILD OUTPUTS: ".aux", ".blg", ".bcf", ".log", ".out",
      ".synctex.gz", ".run.xml", ".fls", ".fdb_latexmk" and friends are build by-products, NOT
      submission content: leave them OUT of revised/ -- copied unchanged after the source files were
@@ -2207,12 +2210,12 @@ token (`0x` + the first 12 lowercase hex digits of the package SHA-256 digest) p
 seven-character hex ending is ordinary filename text, not a token. Repoint every LaTeX
 \\input/\\include/\\includegraphics/\\addbibresource/\\bibliography reference and build script, and
 record the rename in integrated/DIFF_LEDGER.md; verify with `revision_token.py <integrated>
---verify <token>` (it must print OK -- the tool REMOVES version-token references, so applying
-the token does not change it). A trailing NUMBER that is part of a document's identity
+--verify <token>` (it must print OK -- the tool REMOVES every exact version token from
+hashed content, so applying the token does not change it). A trailing NUMBER that is part of a document's identity
 (SI-Table-1.csv, Figure-3.xlsx) is not a version token and never shifts; never renumber siblings.
 The only other rename allowed is the collision fallback -- when the destination already holds a
 same-named file (a re-run, or two source versions) -- in which case the NEW copy gets "_rev2",
-"_rev3", … before the extension.
+"_rev3", … in the base part, keeping the new version token trailing (e.g. "main_rev2-<token>.tex").
 DERIVED BUILD OUTPUTS (".aux", ".blg", ".bcf", ".log", ".out",
 ".synctex.gz", ".run.xml", ".fls", ".fdb_latexmk" and friends) are build by-products, not
 submission content: leave them OUT of integrated/ (any compile regenerates them, and a copied one
@@ -2433,17 +2436,17 @@ the original.
      payload content.
      Apply it to every editable document by REPLACING a trailing `-0x[0-9a-f]{12}` (or legacy)
      version token ("...-b.docx" -> "...-<token>.docx", "manuscript_v2.tex" ->
-     "manuscript_<token>.tex") or APPENDING it when the basename has none; the legacy letter/digit
+     "manuscript-<token>.tex") or APPENDING it when the basename has none; the legacy letter/digit
      INCREMENT rule is withdrawn (never ...-b.docx -> ...-c.docx). An old seven-character hex
      ending is ordinary filename text, not a token. A trailing NUMBER that is part
      of a document's identity (SI-Table-1.csv, Figure-3.xlsx) is not a version token and never
      shifts. Repoint every LaTeX \\input/\\include/\\includegraphics/\\addbibresource/\\bibliography
      reference and every build script, list the rename in rewritten/CHANGELOG.md, and verify with
-     `revision_token.py <rewritten/> --verify <token>` (the tool removes version-token
-     references, so applying the token does not change it; it must print OK). The only other rename
+     `revision_token.py <rewritten/> --verify <token>` (the tool removes every exact version
+     token from hashed content, so applying the token does not change it; it must print OK). The only other rename
      allowed is the collision fallback -- rewritten/ already holds a same-named file (a re-run, or
-     two source versions) -- in which case the NEW copy gets "_rev2", "_rev3", … before the
-     extension.
+     two source versions) -- in which case the NEW copy gets "_rev2", "_rev3", … in the base
+     part, keeping the new version token trailing (e.g. "main_rev2-<token>.tex").
   5. DERIVED BUILD OUTPUTS are never the authoritative content: leave ".aux", ".blg", ".bcf",
      ".log", ".out", ".synctex.gz", ".run.xml", ".fls", ".fdb_latexmk" and friends OUT of
      rewritten/; a compiled PDF of a source you rewrote is copied only when it still matches the

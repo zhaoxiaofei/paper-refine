@@ -7527,8 +7527,8 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                  f"`{revision_token['token']}` over {revision_token['files']} payload file(s) "
                  f"(tokens seen in filenames: {', '.join(revision_token['tokens_seen']) or 'none'}"
                  f"; {'consistent' if revision_token.get('consistent') else 'legacy/not applied'})"
-                 f". Applying the token never changes it: the computation normalizes existing "
-                 f"version-token references before hashing.")
+                 f". Applying the token never changes it: the computation removes every "
+                 f"exact -0x+12-hex token everywhere before hashing (external URLs excepted).")
         L.append("")
     cap_note = (final["pin"] or {}).get("captions")
     cap_ok, cap_text = caption_gate(cap_note)

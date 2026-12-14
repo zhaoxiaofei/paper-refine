@@ -12,9 +12,10 @@ The old seven-character content-hash grammar is removed rather than kept as a
 compatibility fallback: `scripts/revision_token.py`, the pipeline's document
 matchers, the rename pass, the reference repointing and `--verify` all use the
 new format, and an old seven-character hex ending is ordinary filename text.
-Applying the token remains stable because version-token references are removed
-before hashing, including the second argument of `\import`/`\subimport` and
-`\inputminted`.
+Applying the token remains stable because every exact `-0x[0-9a-f]{12}` token in
+file contents is removed before hashing, anywhere it appears except in an
+external URL; legacy `-a`/`_v2` markers are removed only in reference positions
+(including the second argument of `\import`/`\subimport` and `\inputminted`).
 
 # Changelog
 

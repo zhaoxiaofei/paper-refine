@@ -1919,14 +1919,13 @@ def corpus_content_fingerprint(ctx: Ctx, r: int, vid: str) -> str:
 # an all-digit prefix is a valid token (it is not a document identity), with the
 # payload defined exactly like a version corpus (no
 # work/ scratch, no difference-tracking auxiliaries -- see TRACKING_AUX_NAME_RE
-# -- and no self-written reports) and with NAMES ignored. A version marker
-# inside file CONTENTS (a repointed LaTeX \bibliography{refs-0x0123456789ab.bib}
-# or \addbibresource{refs-0x0123456789ab.bib}, say) is REMOVED before hashing,
-# so applying the token does not change it -- in BOTH apply paths: the replaced
-# trailing token ("ms-a.tex" -> "ms-<T>.tex") and the token-less APPEND
-# ("refs.bib" -> "refs-<T>.bib"). The same algorithm is
-# shipped to the agents as paper-revise/scripts/revision_token.py, and the test
-# suite asserts the two implementations agree.
+# -- and no self-written reports) and with NAMES ignored. Every exact
+# `-0x[0-9a-f]{12}` token inside file CONTENTS is REMOVED before hashing (any
+# position except an external URL), so applying it does not change the token in
+# BOTH apply paths: the replaced trailing token and the token-less APPEND;
+# legacy `-a`/`_v2` markers are stripped only in reference positions. The same
+# algorithm is shipped to the agents as paper-revise/scripts/revision_token.py,
+# and the test suite asserts the two implementations agree.
 #
 # Only a trailing `-0x[0-9a-f]{12}` on a filename stem is the token. An old
 # seven-character hex ending is ordinary filename text now: it is neither
@@ -1969,35 +1968,21 @@ def _payload_files_of_dir(dirp: Path) -> list:
 
 
 def _normalize_version_refs(data: bytes, tokens) -> bytes:
-    """Version-token REFERENCES in file bytes, with the marker REMOVED.
+    """Version-token markings in file bytes, removed so hashing is a fixed point.
 
-    Only reference-like occurrences are touched -- never a bare "-x" in prose:
-      1. a trailing `-0x[0-9a-f]{12}` (or an actual applied/legacy token)
-         immediately followed by a file extension;
-      2. an actual applied/legacy token, or the new `-0x...` spelling, inside a
-         LaTeX reference command's argument -- EVERY brace group, so the second
-         argument of \\import/\\subimport and \\inputminted is covered too.
-         Only the exact `-0x...` spelling is a token reference: an `_0x...`
-         reference is ordinary text.
-    Removing the marker (with its separator) keeps the hash stable when the
-    token is applied: "fig1.png" and "fig1-0x0123456789ab.png" both normalize
-    to "fig1.png", and "refs.bib" and "refs-0x0123456789ab.bib" alike -- the
-    sibling `<VERSION>` substitution could not make the token-less append path
-    stable. A prose "-a" ("panel-a") is still untouched. A raw seven-character
-    hex ending is ordinary filename text now and stays in the hashed bytes.
+    The NEW token (`-0x` + exactly 12 lowercase hex digits) is removed
+    EVERYWHERE, with its separator: the apply pass can insert it into any text
+    file (LaTeX command, custom macro, JSON ledger, build file), and names are
+    not hashed, so this makes `normalize(apply(P)) == normalize(P)` independent
+    of the reference syntax. A boundary keeps a longer hex run/identifier
+    intact. A remote URL is preserved (external identifier, F77).
+    LEGACY `-a`/`_v2` tokens are too generic to strip from prose: they are
+    removed only before a file extension or inside a LaTeX reference command's
+    brace-group arguments. A seven-character hex ending stays ordinary text.
     """
-    # The new token is always recognised as `-0x` + exactly 12 lowercase hex
-    # digits (the hard-coded piece below); an underscore, upper-case X or an
-    # 11/13-digit run is not a token. A caller-supplied token that already has
-    # that shape therefore needs NO `[-_]` alternative: an `_0x...` reference is
-    # ordinary text. `[-_]` remains only for the legacy letter/digit values, so
-    # the shipped skill's content_token_free stays byte-for-byte in step.
     alts = [re.escape(str(t).encode()) for t in sorted(set(tokens), key=len, reverse=True)
             if t and not DOCHASH_TOKEN_RE.match(str(t))]
-    pieces = [rb"-0x[0-9a-f]{12}"]
-    if alts:
-        pieces.append(rb"[-_](?:" + b"|".join(alts) + rb")")
-    tok = rb"(?:" + b"|".join(pieces) + rb")"
+    legacy = (rb"[-_](?:" + b"|".join(alts) + rb")") if alts else None
     # A remote URL is not a version-tokenized package file: its path segment
     # may happen to look like a token, and erasing it changed a distinct
     # external identifier (F77). Stash URLs, normalize local references, then
@@ -2009,17 +1994,21 @@ def _normalize_version_refs(data: bytes, tokens) -> bytes:
         return b"\x00VIEWURL%d\x00" % (len(_urls) - 1)
 
     data = re.sub(rb"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>)]+", _stash_url, data)
-    data = re.sub(tok + rb"(?=\.[A-Za-z][A-Za-z0-9]{0,9}\b)", rb"", data)
-    cmd = re.compile(
-        rb"(\\(?:input|include|subfile|bibliography|bibliographystyle|addbibresource|"
-        rb"includegraphics|lstinputlisting|inputminted|externaldocument|subimport|import)\b"
-        rb"[^{}]*?)((?:\s*\{[^{}]*\})+)")
+    # The exact `-0x`+12-lowerhex spelling is unambiguous; an underscore,
+    # upper-case X, 11/13-digit run or a longer hex run is not a token.
+    data = re.sub(rb"-0x[0-9a-f]{12}(?![0-9A-Za-z_])", rb"", data)
+    if legacy:
+        data = re.sub(legacy + rb"(?=\.[A-Za-z][A-Za-z0-9]{0,9}\b)", rb"", data)
+        cmd = re.compile(  # grammar = _TOKEN_REF_CMD_RE; optional args may brace
+            rb"(\\(?:input|include|subfile|bibliography|bibliographystyle|addbibresource|"
+            rb"includegraphics|lstinputlisting|inputminted|externaldocument|subimport|import)\b"
+            rb"(?:[^{}\[\]]|\[(?:[^\[\]]|\[[^\[\]]*\])*\])*?)((?:\s*\{[^{}]*\})+)")
 
-    def _args(m):
-        inner = re.sub(tok + rb"(?![0-9A-Za-z_])", rb"", m.group(2))
-        return m.group(1) + inner
+        def _args(m):
+            inner = re.sub(legacy + rb"(?![0-9A-Za-z_])", rb"", m.group(2))
+            return m.group(1) + inner
 
-    data = cmd.sub(_args, data)
+        data = cmd.sub(_args, data)
     for _i, _url in enumerate(_urls):
         data = data.replace(b"\x00VIEWURL%d\x00" % _i, _url)
     return data

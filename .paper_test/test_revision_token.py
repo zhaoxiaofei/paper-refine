@@ -11,6 +11,9 @@ Asserts:
   * the token is STABLE across applying it (rename "...-a.md", an existing
     "-0x..." token, ".bib" names and repoint LaTeX references) and
     `--verify <token>` exits 0;
+  * every exact `-0x`+12-lowerhex token is removed from hashed content
+    EVERYWHERE (external URLs excepted), so reference syntax cannot make the
+    content hash depend on the token; longer/non-token hex spellings are kept;
   * a content change makes the token change and `--verify` fail;
   * an old seven-character hex ending is ordinary filename text: it is neither
     a naming token nor stripped from document matching or content references;
@@ -203,6 +206,33 @@ def test_reference_rewrite_stability():
           nb.revision_token_for_dir(tmp))
 
 
+def test_optional_argument_reference_stability():
+    print()
+    print("== RT2c: reference commands with a braced optional argument stay stable ==")
+    tmp = scratch("paper_rtok_optarg_")
+    (tmp / "main.tex").write_text(
+        "\\documentclass{article}\n\\begin{document}\n"
+        "\\addbibresource[location={local}]{refs}\n"
+        "\\includegraphics[width={0.5\\linewidth}]{fig.jpg}\n"
+        "\\end{document}\n", encoding="utf-8")
+    (tmp / "refs.bib").write_text("@article{x}\n", encoding="utf-8")
+    (tmp / "fig.jpg").write_bytes(b"\xff\xd8\xff")
+    tok = script_token(tmp)
+    res = nb.apply_revision_token_to_dir(tmp)
+    check("RT2c apply succeeds with braced optional arguments",
+          res.get("ok") is True, str(res))
+    main = next((p for p in tmp.iterdir()
+                 if p.name.startswith("main-") and p.suffix == ".tex"), None)
+    text = main.read_text(encoding="utf-8") if main else ""
+    check("RT2c the optional-arg bibliography reference is repointed",
+          bool(main) and f"\\addbibresource[location={{local}}]{{refs-{tok}}}" in text,
+          text)
+    check("RT2c both implementations keep the same stable token after apply",
+          nb.revision_token_for_dir(tmp)["token"] == tok and script_token(tmp) == tok,
+          f"{tok} vs pipeline={nb.revision_token_for_dir(tmp)['token']} "
+          f"script={script_token(tmp)}")
+
+
 def test_payload_exclusions():
     print()
     print("== RT3: reports/auxiliaries/scratch never enter the token ==")
@@ -347,6 +377,36 @@ def test_token_boundaries_and_reference_spelling():
           nb._normalize_version_refs(exact, [tok]) == b"\\input{refs.bib}",
           repr(nb._normalize_version_refs(exact, [tok])))
 
+    # The new token is removed EVERYWHERE, not just in recognized reference
+    # positions; only an external URL is preserved. Legacy tokens stay
+    # reference-only.
+    removed = [
+        (b"see supp-0x0123456789ab here", b"see supp here"),
+        (b"\\myinput{supp-0x0123456789ab}", b"\\myinput{supp}"),
+        (b'{"file": "supp-0x0123456789ab"}', b'{"file": "supp"}'),
+        (b"supp-0x0123456789ab.tex", b"supp.tex"),
+        (b"\\addbibresource[location={local}]{refs-0x0123456789ab}",
+         b"\\addbibresource[location={local}]{refs}"),
+    ]
+    for raw, want in removed:
+        p = nb._normalize_version_refs(raw, [tok])
+        s = rt.content_token_free(raw, [tok])
+        check(f"RT9 the new token is removed everywhere: {raw[:36]!r}",
+              p == s == want, f"{p!r} vs {s!r}")
+    kept = [
+        b"https://example.org/x-0x0123456789ab.tex",
+        b"foo-0x0123456789abc",
+        b"foo-0x0123456789abz",
+        b"foo_0x0123456789ab",
+        b"foo-0X0123456789ab",
+        b"0x0123456789ab",
+    ]
+    for raw in kept:
+        p = nb._normalize_version_refs(raw, [tok])
+        s = rt.content_token_free(raw, [tok])
+        check(f"RT9 a non-token/longer hex/URL spelling is kept: {raw[:36]!r}",
+              p == s == raw, f"{p!r} vs {s!r}")
+
 
 def test_reference_rewrite_paths():
     print()
@@ -468,6 +528,28 @@ def info_token_not_in(info, token):
         and token not in (info.get("hex_tokens") or [])
 
 
+def test_standalone_bookkeeping_parity():
+    print()
+    print("== RT10: the standalone skill fallback matches the shared bookkeeping rule ==")
+    root = scratch("paper_rtok_standalone_")
+    script = root / "paper-skills" / "paper-revise" / "scripts" / "revision_token.py"
+    script.parent.mkdir(parents=True)
+    shutil.copyfile(SCRIPT, script)
+    spec = importlib.util.spec_from_file_location("rtok_standalone", str(script))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["rtok_standalone"] = mod
+    spec.loader.exec_module(mod)
+    names = ["main.md", "README-AUTHOR-PROVIDED-INSTRUCTION.md",
+             "README-DIRECTORY-STRUCTURE.md", "README-DIRECTORY-STRUCURE.md",
+             "README-REVISION-GUIDELINE.md", "paper-refine.config.json",
+             "CHANGELOG.md", "scores.json"]
+    bad = [n for n in names
+           if bool(mod.BOOKKEEPING_NAME_RE.match(n))
+           != bool(nb.BOOKKEEPING_NAME_RE.match(n))]
+    check("RT10 standalone fallback bookkeeping matches the shared rule",
+          not bad, str(bad))
+
+
 def test_prompts():
     print()
     print("== RT5: the prompts state the 0x+12 content-hash rule ==")
@@ -489,17 +571,27 @@ def test_prompts():
               "--verify" in t)
         check(f"RT5 {name} prompt has no live 7-character rule",
               "7-character" not in t and "7 hex" not in t.lower())
+        check(f"RT5 {name} prompt uses no underscore new-token example",
+              "manuscript_<token>.tex" not in t)
+    for rel in (Path("paper-skills") / "paper-revise" / "SKILL.md",
+                Path("paper-skills") / "prompts" / "address_issues.prompt.md"):
+        text = (WS / rel).read_text(encoding="utf-8")
+        check(f"RT5 {rel} uses the hyphen new-token example",
+              "manuscript-<token>.tex" in text
+              and "manuscript_<token>.tex" not in text)
     check("RT5 judge prompt treats a token/rename difference as a rename",
           "content-hash version token" in " ".join(texts["judge"].split()))
 
 
 def main() -> int:
     for fn in (test_agreement_and_identity, test_stability_and_verification,
-               test_reference_rewrite_stability, test_payload_exclusions,
+               test_reference_rewrite_stability,
+               test_optional_argument_reference_stability, test_payload_exclusions,
                test_matching_and_recording, test_old_seven_character_endings,
                test_token_boundaries_and_reference_spelling,
                test_reference_rewrite_paths, test_rollback_and_boundary,
-               test_evidence_area_names_are_not_naming_evidence, test_prompts):
+               test_evidence_area_names_are_not_naming_evidence,
+               test_standalone_bookkeeping_parity, test_prompts):
         try:
             fn()
         except Exception as e:                                   # noqa: BLE001
