@@ -177,6 +177,83 @@ def test_vocabulary_is_closed_and_documented():
           and nb.DOCUMENT_ROLE_PROSE["figure"] is False)
 
 
+def test_cli_env_and_carried_precedence():
+    print("\n== the role map follows CLI -> ENV -> carried config ==")
+    import os
+
+    class A:
+        document = None
+    carried = {"documents": {"items": [{"path": "b/main.docx", "role": "main_manuscript"}]}}
+    check("nothing anywhere -> empty", nb.resolve_document_items(A(), {}) == ([], ""))
+
+    check("the carried config is used when nothing higher sets a value",
+          nb.resolve_document_items(A(), carried)[1] == "corpus-config")
+
+    os.environ["PAPER_DOCUMENTS"] = '[{"path": "a/main.docx", "role": "main_manuscript"}]'
+    try:
+        items, source = nb.resolve_document_items(A(), carried)
+        check("the environment outranks the carried config", source == "env", source)
+        check("the environment value is parsed", items[0]["path"] == "a/main.docx", items)
+    finally:
+        del os.environ["PAPER_DOCUMENTS"]
+
+    class B:
+        document = ["main_manuscript=c/main.docx"]
+    items, source = nb.resolve_document_items(B(), carried)
+    check("the command line outranks everything", source == "operator" and
+          items[0]["path"] == "c/main.docx", (items, source))
+
+    class C:
+        document = ["nonsense"]
+    try:
+        nb.resolve_document_items(C(), carried)
+        raised = False
+    except SystemExit:
+        raised = True
+    check("a malformed --document dies instead of being ignored", raised)
+
+
+def test_declared_paths_are_token_free():
+    print("\n== the config records token-free names ==")
+    folded = nb.document_path_without_token(
+        "upload/submission-data/Main-0xabc123456789.docx")
+    check("the token is removed from the file name",
+          folded == "upload/submission-data/Main.docx", folded)
+    check("a plain path is unchanged",
+          nb.document_path_without_token("upload/cover.docx") == "upload/cover.docx")
+
+    rep = _install([{"path": "upload/submission-data/Main-0xabc123456789.docx",
+                     "role": "main_manuscript"}])
+    check("a token-carrying declaration installs", rep["installed"], rep)
+    check("it still matches a LATER token generation",
+          nb.is_non_manuscript_rel(
+              "upload/submission-data/Main-0xdef987654321.docx") is False)
+
+
+def test_candidates_list_the_package_documents():
+    print("\n== the role session sees the package's documents ==")
+    import tempfile
+    root = Path(tempfile.mkdtemp(prefix="paper-docrat-"))
+    try:
+        (root / "upload").mkdir()
+        (root / "upload" / "main.docx").write_bytes(b"x" * 10)
+        (root / "upload" / "cover.docx").write_bytes(b"x" * 5)
+        (root / "notes.txt").write_text("hi")
+        (root / "CHANGELOG.md").write_text("bookkeeping")
+        (root / ".hidden").mkdir()
+        (root / ".hidden" / "x.docx").write_bytes(b"x")
+        (root / "figure.png").write_bytes(b"x")
+        got = [rel for rel, _size in nb.document_candidates(root)]
+        check("document files are listed", "upload/main.docx" in got, got)
+        check("bookkeeping is not", "CHANGELOG.md" not in got, got)
+        check("hidden directories are not", not any(r.startswith(".hidden") for r in got), got)
+        check("a non-document suffix is not", "figure.png" not in got, got)
+        check("the size is reported", dict(nb.document_candidates(root))["upload/main.docx"] == 10)
+    finally:
+        import shutil
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def main():
     try:
         test_undeclared_behaviour_is_unchanged()
@@ -187,6 +264,9 @@ def main():
         test_canonical_object_is_accepted()
         test_gate_refuses_run_and_allows_read_only()
         test_vocabulary_is_closed_and_documented()
+        test_cli_env_and_carried_precedence()
+        test_declared_paths_are_token_free()
+        test_candidates_list_the_package_documents()
     finally:
         nb.configure_document_roles(None)
     print()

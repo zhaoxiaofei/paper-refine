@@ -111,6 +111,14 @@ still has its own sandbox, attempts and postcheck.
   the failure in the same second while paying for a fresh sandbox. The retry budget is not spent;
   the operator fixes the credential and resets the run with `retry --run <id>`. Timeouts, 5xx
   responses and tool crashes keep the ordinary retry contract.
+* **Setup may run ONE inference session, and it fills every still-missing value.** `setup`
+  resolves the venue, journal, article type and document roles from the command line, then the
+  environment, then the carried `paper-refine.config.json`; whatever is still missing is asked
+  of a single inference session rather than one session per field. A session for the document
+  roles ALONE (when the operator already decided the other three) is opt-in
+  (`--infer-documents`, `PAPER_INFER_DOCUMENTS`), because an operator who named the venue has
+  not asked for an unattended agent call at setup; the run then warns that the name heuristics
+  decide which files are measured.
 * **Every retry carries the previous attempt's failure.** A retry is a fresh sandbox re-materialized
   from the recorded inputs. Its prompt includes a budgeted failure summary in a
   `=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===` block and, when the sandbox write succeeds, the full record in

@@ -249,6 +249,13 @@ records the tolerated markers as a named gap. Without that record the strict ref
 
 There is at most ONE bounded-repair PASS per accepted writer attempt: one bounded plan, re-executed
 against the same confirmed rows at most a fixed number of times, never re-planned by the repairer.
+The session that fills the run's configuration record (`config/venue.json`: venue, journal,
+article type and document roles) is a WRITER and is audited on the same terms as the other
+write roles: an independent auditor checks every role against the package evidence and the
+installed venue catalogue, a bounded repair applies only the auditor's confirmed rows, and a
+verification pass re-checks the repaired record before `setup` reads it. A refused audit fails
+the fill; the run then proceeds with no declared roles and says so.
+
 In the linear chain the revision review, the bounded repair and the independent verification are
 separate runs; the arm's revised bytes stay frozen at its own postcheck and remain one candidate
 (`a{k}`), and the repaired bytes are a second candidate (`a{k}r`). The repaired output must pass the

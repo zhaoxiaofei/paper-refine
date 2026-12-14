@@ -6044,6 +6044,12 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
             "venue_source": ctx.cfg.get("venue_source"),
             "journal_source": ctx.cfg.get("journal_source"),
             "submission_prefix": ctx.cfg.get("submission_prefix"),
+            # The DECLARED document roles travel with the package: the next
+            # `setup --source <this corpus>` reads them instead of re-guessing
+            # which file is the manuscript. Their paths are token-free, so they
+            # still match after this publication re-tokenises the file names.
+            "documents": ctx.cfg.get("documents"),
+            "documents_source": ctx.cfg.get("documents_source"),
             # The provenance hop travels WITH the package: a published corpus carries no
             # `state.json`, so the next setup could not chain `origin.parent` from the
             # package itself (it only ever read an operator root's state).

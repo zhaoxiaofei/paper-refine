@@ -745,6 +745,23 @@ def build_parser() -> argparse.ArgumentParser:
                          "carries its own M19 limits: a type the profile has no numbers for is "
                          "counted and reported against the venue's own table, never against "
                          "another type's caps. Default: the venue profile's default type")
+    ps.add_argument("--document", action="append", default=None, metavar="ROLE=PATH",
+                    help="declare ONE document's role (repeatable), e.g. "
+                         "--document main_manuscript=upload/main.docx "
+                         "--document cover_letter=upload/cover.docx. Roles: "
+                         + ", ".join(document_role_vocabulary()) +
+                         ". A declared role outranks the file-name heuristics, so a "
+                         "manuscript whose name contains 'feedback' is still measured. "
+                         "The stored path has its `-0x…` revision token removed. "
+                         "Default: PAPER_DOCUMENTS (JSON), then the source's "
+                         "paper-refine.config.json, then the inference session")
+    ps.add_argument("--infer-documents", action="store_true", default=None,
+                    help="ask the inference session for the document roles even when "
+                         "--venue/--journal/--article-type already decided everything else. "
+                         "The roles are ALWAYS filled by the same session when it runs for "
+                         "another field; this flag makes it run for the roles alone. Default: "
+                         "PAPER_INFER_DOCUMENTS, else off (a warning names the undeclared roles). "
+                         "Declare them directly with --document ROLE=PATH instead")
     ps.add_argument("--rounds", type=int, default=DEFAULTS["rounds"],
                     help=f"number of fixed rounds (default: {DEFAULTS['rounds']}); the round-R "
                         f"champion is the answer")

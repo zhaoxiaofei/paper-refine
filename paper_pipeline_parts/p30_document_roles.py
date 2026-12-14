@@ -43,29 +43,35 @@ def document_role_vocabulary() -> list:
     return sorted(DOCUMENT_ROLE_PROSE)
 
 
-def configure_document_roles(documents) -> dict:
-    """Install the run's declared document-role map; return what happened.
+def document_path_without_token(path) -> str:
+    """The declared path with the `-0x…` revision token removed from the file name.
 
-    `documents` is the config's `documents` value: either the canonical object
-    (`{"manifest_version": 1, "items": [...]}`) or a bare list of items. A
-    record whose `path` is not package-relative, whose `role` is outside the
-    closed vocabulary, or that names two roles for one document is REFUSED and
-    installs NOTHING: a half-applied map would let the scans measure a document
-    the operator excluded (or skip one they included), which is worse than
-    running with no map at all.
+    A declaration is about WHICH document, not which generation. The config
+    records token-free names (`upload/submission-data/main.docx`): matching then
+    stops depending on the token pass, and two roots' manifests are comparable.
     """
-    global _DOCUMENT_ROLE_MAP
+    text = str(path or "").replace("\\", "/").strip()
+    head, _, name = text.rpartition("/")
+    folded = document_role_key(name) or name
+    return f"{head}/{folded}" if head else folded
+
+
+def validate_document_items(documents) -> tuple:
+    """(mapping, problems) for a `documents` value, WITHOUT installing anything.
+
+    `mapping` is `{document_role_key: (role, submission, declared_path)}`. The
+    validator is pure so the inference session can check an answer it did not
+    install, and so a caller can report a broken map instead of mutating the
+    process-wide registry.
+    """
     items = documents
     if isinstance(items, dict):
         items = items.get("items")
     if items is None:
-        _DOCUMENT_ROLE_MAP = {}
-        return {"installed": False, "count": 0, "problems": []}
+        return {}, []
     if not isinstance(items, (list, tuple)):
-        _DOCUMENT_ROLE_MAP = {}
-        return {"installed": False, "count": 0,
-                "problems": [f"documents must be an object with an `items` list or a "
-                             f"list; got {type(items).__name__}"]}
+        return {}, [f"documents must be an object with an `items` list or a "
+                    f"list; got {type(items).__name__}"]
     mapping, problems = {}, []
     for i, item in enumerate(items):
         if not isinstance(item, dict):
@@ -86,13 +92,11 @@ def configure_document_roles(documents) -> dict:
             # entry would name a file outside the sandbox the stages may read.
             problems.append(f"documents[{i}]: {path!r} is not package-relative")
             continue
-        # A prose/document path folds its revision token; an attachment the role
-        # model does not cover (a `.zip` archive, a CSV) keeps its basename so it
-        # can still be declared without pretending to be a manuscript.
         # The lookup key is the document ROLE (a token-folded basename), because
         # the written-surface scans see a bare file name. Two DIFFERENT paths
         # whose basenames fold together would therefore share one entry, so the
         # second one is refused instead of silently shadowing the first.
+        path = document_path_without_token(path)
         key = document_role_key(path) or Path(path).name
         submission = bool(item.get("submission", True))
         previous = mapping.get(key)
@@ -106,6 +110,20 @@ def configure_document_roles(documents) -> dict:
                                 f"{previous[0]!r} and {role!r}")
             continue
         mapping[key] = (role, submission, path)
+    return mapping, problems
+
+
+def configure_document_roles(documents) -> dict:
+    """Install the run's declared document-role map; return what happened.
+
+    `documents` is the config's `documents` value: either the canonical object
+    (`{"manifest_version": 1, "items": [...]}`) or a bare list of items. A
+    record the validator refuses installs NOTHING: a half-applied map would let
+    the scans measure a document the operator excluded (or skip one they
+    included), which is worse than running with no map at all.
+    """
+    global _DOCUMENT_ROLE_MAP
+    mapping, problems = validate_document_items(documents)
     if problems:
         _DOCUMENT_ROLE_MAP = {}
         return {"installed": False, "count": 0, "problems": problems}

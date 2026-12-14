@@ -893,15 +893,133 @@ def guideline_prompt_section(text) -> str:
         + body[:4000] + "\n\n")
 
 
-def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
-                          guideline_text: str = "") -> dict:
-    """Let an LLM pick the venue/journal/article type; {} when it cannot.
+# The file kinds the role-assignment session may see. A package is usually a
+# handful of DOCX/TeX files plus attachments; the cap keeps the prompt bounded
+# on a corpus with hundreds of figures.
+DOCUMENT_CANDIDATE_SUFFIXES = (".docx", ".doc", ".pdf", ".tex", ".md", ".txt",
+                               ".rtf", ".odt", ".bib", ".bbl")
 
-    The choice is validated against the installed profiles before it is used:
-    an invented id, an article type the profile does not carry, or an
-    unparseable answer is a FAILED inference, never a silent default. With
-    `fixed_venue` the venue is already decided by a higher-precedence level and
-    only the journal and article type are asked for.
+
+def document_candidates(root, limit: int = 80) -> list:
+    """[(package-relative path, size in bytes)] for the role-assignment session.
+
+    Every document-like, non-bookkeeping file under the package, sorted by path
+    so the prompt is reproducible. Evidence areas are INCLUDED: the operator
+    (and the session) may legitimately want `raw-data/` or a previous journal's
+    copy classified as evidence, and `is_non_manuscript_rel` keeps those out of
+    the prose scans whatever the answer says.
+    """
+    try:
+        root = Path(str(root or "")).expanduser()
+        if not root.is_dir():
+            return []
+    except (OSError, ValueError):
+        return []
+    found = []
+    for dirpath, dirnames, filenames in os.walk(str(root)):
+        dirnames[:] = sorted(d for d in dirnames
+                             if not d.startswith(".") and d != "__pycache__")
+        for name in sorted(filenames):
+            path = Path(dirpath) / name
+            if path.is_symlink() or not path.is_file() or name.startswith("~$"):
+                continue
+            if path.suffix.lower() not in DOCUMENT_CANDIDATE_SUFFIXES:
+                continue
+            try:
+                if is_bookkeeping_name(name):
+                    continue
+                rel = path.relative_to(root).as_posix()
+                size = path.stat().st_size
+            except OSError:
+                continue
+            found.append((rel, size))
+            if len(found) >= limit:
+                return found
+    return found
+
+
+def _parse_document_flags(values) -> list:
+    """`--document ROLE=PATH` (repeatable) -> document items; dies on a bad value."""
+    items = []
+    for raw in values or []:
+        text = str(raw or "").strip()
+        role, sep, path = text.partition("=")
+        if not sep or not role.strip() or not path.strip():
+            die(f"--document {text!r} must be ROLE=PATH (roles: "
+                f"{', '.join(document_role_vocabulary())})", code=2)
+        items.append({"path": path.strip(), "role": role.strip().lower(),
+                      "role_source": "operator", "submission": True})
+    return items
+
+
+def resolve_document_items(args, embedded=None) -> tuple:
+    """(items, source) for the document roles, from the highest level that has them.
+
+    The operator's `--document ROLE=PATH`, then `PAPER_DOCUMENTS` (the same JSON
+    shape), then the carried `paper-refine.config.json`. The inference session is
+    the LAST level and is asked only when this returns nothing.
+    """
+    items = _parse_document_flags(getattr(args, "document", None))
+    if items:
+        return items, "operator"
+    raw = (os.environ.get("PAPER_DOCUMENTS") or "").strip()
+    if raw:
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            die("PAPER_DOCUMENTS is not valid JSON (expected the `documents` shape: a "
+                "list of {\"path\": ..., \"role\": ...}, or an object with an "
+                "`items` list)", code=2)
+        if isinstance(data, dict):
+            data = data.get("items")
+        if not isinstance(data, list):
+            die("PAPER_DOCUMENTS must be a list of {\"path\", \"role\"} objects (or an "
+                "object with an `items` list)", code=2)
+        return [i for i in data if isinstance(i, dict)], "env"
+    carried = (embedded or {}).get("documents") if isinstance(embedded, dict) else None
+    if isinstance(carried, dict):
+        carried = carried.get("items")
+    if isinstance(carried, list) and carried:
+        return [i for i in carried if isinstance(i, dict)], "corpus-config"
+    return [], ""
+
+
+def documents_fill_required(args, venue, journal, article_type, have_roles) -> bool:
+    """Whether the inference session must also be asked for the document roles.
+
+    One session fills every still-missing value, so the roles ride along
+    whenever a selection field already needs the session. When the operator has
+    decided the venue, journal and article type, a session ONLY for the roles is
+    a new unattended agent call at `setup` time: it is opt-in
+    (`--infer-documents`, `PAPER_INFER_DOCUMENTS`) and the run otherwise warns
+    that the name heuristics decide which files are measured.
+    """
+    if have_roles:
+        return False
+    if not venue or not journal or not article_type:
+        return True
+    optin = getattr(args, "infer_documents", None)
+    if optin is None:
+        optin = str(os.environ.get("PAPER_INFER_DOCUMENTS") or "").strip().lower() in (
+            "1", "true", "yes", "on")
+    return bool(optin)
+
+
+def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
+                          guideline_text: str = "", want_documents: bool = False) -> dict:
+    """Let ONE LLM session fill what the higher levels left missing.
+
+    It answers the venue, the journal, the article type AND -- when the run has
+    no declared document roles -- which file is the manuscript, which is the
+    cover letter, which is the supplement and which are attachments. One session
+    for every missing value: separate sessions would each re-read the package
+    and could disagree about which file is the manuscript.
+
+    Every answer is validated before it is used: an invented venue id, an
+    article type the profile does not carry, an unparseable answer, or a role
+    map the validator refuses is a FAILED (or partial) inference, never a silent
+    default. With `fixed_venue` the venue is already decided by a
+    higher-precedence level and is not asked for.
     """
     if not cmd:
         return {"error": "no inference agent command configured"}
@@ -929,28 +1047,86 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
             "the `generic` profile ONLY when no journal can be discerned. Choose on the\n"
             "manuscript's evidence alone; do not favour any one installed profile.\n\n"
             "## Installed profiles\n\n" + _venue_catalogue() + "\n\n")
+    role_block = ""
+    if want_documents:
+        rows = document_candidates(source)
+        role_block = (
+            "## Package documents and their roles\n\n"
+            "Assign ONE role per file. Roles: "
+            + ", ".join(document_role_vocabulary()) + ".\n"
+            "- `main_manuscript`: the paper itself (title page, abstract, body, references).\n"
+            "- `cover_letter`: the letter to the editor.\n"
+            "- `supplementary_information`: the supplement that carries Table S1, Figure S1, ...\n"
+            "- `response_to_reviewers`: an authors' reply to reviewers.\n"
+            "- `figure`, `supplementary_file`: a single figure or data attachment.\n"
+            "- `archive`, `evidence`: a zip/bundle or a previous journal's material.\n"
+            "- `other`: anything else that is not submitted.\n"
+            "A file you cannot place gets `other`; never guess a role you cannot support "
+            "from the file's own content.\n\n"
+            + ("\n".join(f"- {rel} ({size} bytes)" for rel, size in rows)
+               or "(no readable document)")
+            + "\n\n")
+    answer_docs = (
+        ',"documents": [{"path": "<one of the paths above>", "role": "<role>",'
+        ' "submission": true|false, "evidence": "<one sentence>"}]'
+        if want_documents else "")
+    excerpt = _manuscript_excerpt(source) or "(no readable text)"
+    package_evidence = (
+        "# Package evidence for the CONFIG AUDIT\n\n"
+        "The writer filled `config/venue.json` from this package. Check every claim against\n"
+        "the file list and the excerpt below; a role or venue the evidence does not support is\n"
+        "a defect.\n\n"
+        + role_block + "## Manuscript excerpt\n\n" + excerpt + "\n")
     prompt = (
         head
         + guideline_prompt_section(guideline_text)
-        + "## Manuscript excerpt\n\n" + (_manuscript_excerpt(source) or "(no readable text)")
-        + "\n\n## Answer\n\n"
-        "Write `venue.json` with exactly this shape and nothing else:\n"
+        + "## Manuscript excerpt\n\n" + excerpt
+        + "\n\n" + role_block + "## Answer\n\n"
+        "Write `config/venue.json` with exactly this shape and nothing else:\n"
         '{"venue": "<profile id from the list>", '
         '"journal": "<journal name>", '
         '"article_type": "<one of that profile\'s article types>", '
         '"confidence": "high|medium|low", '
-        '"reason": "<one sentence citing the manuscript evidence>"}\n')
+        '"reason": "<one sentence citing the manuscript evidence>"'
+        + answer_docs + "}\n")
     sb = Path(tempfile.mkdtemp(prefix="paper-venue-infer-"))
     write_text_atomic(sb / "PROMPT.md", prompt)
+    # The evidence the auditor reads and the writer's prompt reads: a file list
+    # plus the excerpt, so the audit can re-derive every claimed role without a
+    # second copy of the whole package.
+    write_text_atomic(sb / "PACKAGE.md", package_evidence)
+    write_text_atomic(sb / "VENUE_CATALOGUE.md", _venue_catalogue() + "\n")
+    (sb / "config").mkdir()
     rec = {"id": "venue_infer", "kind": "venue_infer", "attempts_done": 0}
     res = _execute_attempt_in(sb, rec, [str(x) for x in cmd], int(timeout),
                               prompt_name="PROMPT.md", log_name="_agent.log")
-    data = read_json(sb / "venue.json", revive=False, lenient=True)
 
     def _fail(msg: str) -> dict:
         # The transcript is KEPT so the operator can see what the agent did;
         # name it in the error, or the directory is an orphan nobody finds.
         return {"error": f"{msg} (transcript kept at {sb})", "sandbox": str(sb)}
+
+    if not (sb / "config" / "venue.json").is_file():
+        return _fail("the inference agent wrote no config/venue.json"
+                     + (f": {res.get('error')}" if res.get("error") else ""))
+    # A WRITE agent's output is audited by an independent session, repaired only
+    # from the audit's confirmed rows, and re-verified before it is used
+    # (AGENTS rule 1B/1C). The fill session is a writer like any other: an
+    # unchecked role map silently decides which files the whole run measures.
+    try:
+        # `retries: 0`: this audit is best-effort enrichment, not a stage. A
+        # failed audit must fall back to "no declared roles" immediately rather
+        # than spend the stage retry budget (and its minutes of backoff) before
+        # `setup` is allowed to continue.
+        audit_write_output(sb, {"id": "venue_infer", "kind": "config-fill", "round": 0,
+                                "write_retry_policy": {"retries": 0,
+                                                       "retry_backoff": 5,
+                                                       "retry_backoff_max": 5}},
+                           [str(x) for x in cmd], int(timeout), output_rel="config")
+    except (OSError, ValueError, TypeError) as exc:
+        return _fail("the config fill failed its mandatory independent audit: "
+                     + str(exc)[:400])
+    data = read_json(sb / "config" / "venue.json", revive=False, lenient=True)
     if not isinstance(data, dict):
         return _fail("the inference agent wrote no parseable venue.json"
                      + (f": {res.get('error')}" if res.get("error") else ""))
@@ -971,9 +1147,28 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
               "confidence": str(data.get("confidence") or "").strip(),
               "reason": str(data.get("reason") or "").strip(),
               "ok": True}
+    if want_documents:
+        # A refused map is DROPPED, not installed: the run then measures what the
+        # name heuristics pick and says so, instead of scanning half a manifest.
+        raw_docs = data.get("documents")
+        if isinstance(raw_docs, list):
+            _mapping, _problems = validate_document_items(raw_docs)
+            if _problems:
+                result["documents_problems"] = _problems
+            elif _mapping:
+                result["documents"] = [
+                    {"path": str(d.get("path") or "").strip(),
+                     "role": str(d.get("role") or "").strip().lower(),
+                     "submission": bool(d.get("submission", True)),
+                     "role_source": "agent",
+                     "evidence": str(d.get("evidence") or "").strip()}
+                    for d in raw_docs if isinstance(d, dict)]
     # A successful inference leaves no sandbox behind; a FAILED one keeps
     # its transcript and reports the path for the operator.
-    shutil.rmtree(sb, ignore_errors=True)
+    # The audit chain makes its audit/verification copies READ-ONLY; a plain
+    # rmtree leaves that tree behind in /tmp (and, with ignore_errors, says
+    # nothing). Restore the permissions as we remove.
+    rmtree_force(sb, ignore_errors=True)
     return result
 
 
@@ -1529,10 +1724,29 @@ def cmd_setup(args) -> None:
             article_arg, _article_source = (
                 _early_profile.article_type_id, "profile-default")
     # The LLM is the LAST level, and it runs only for the fields still undecided.
+    # The document roles follow the SAME precedence as the three fields above:
+    # the operator's --document, then PAPER_DOCUMENTS, then the carried
+    # paper-refine.config.json, then the inference session. They are resolved
+    # here so ONE agent call can fill every still-missing value.
+    _doc_items, _doc_source = resolve_document_items(args, _embedded)
+    _doc_items = [i for i in _doc_items if isinstance(i, dict)]
+    # WHEN the role fill runs. The session is asked for the roles whenever it is
+    # already being asked for a selection field -- one session, every missing
+    # value. When the operator has decided all three fields, a fill just for the
+    # roles is a NEW unattended agent call at `setup` time, so it is opt-in
+    # (`--infer-documents` / `PAPER_INFER_DOCUMENTS`) and otherwise reported as a
+    # warning: an operator who named the venue, journal and type asked for a
+    # run with no network and no agent at setup, and the pipeline must not
+    # silently spend one.
+    _selection_missing = not venue_arg or not journal_arg or not article_arg
+    _fill_documents = documents_fill_required(args, venue_arg, journal_arg, article_arg,
+                                              bool(_doc_items))
     _inferred = {}
-    if _pending_profile is None and (not venue_arg or not journal_arg or not article_arg):
+    if _pending_profile is None and (
+            not venue_arg or not journal_arg or not article_arg or _fill_documents):
         _need = [f for f, v in (("venue", venue_arg), ("journal", journal_arg),
-                                ("article type", article_arg)) if not v]
+                                ("article type", article_arg),
+                                ("document roles", _doc_items)) if not v]
         _say("llm", "no higher level decided " + ", ".join(_need)
              + " -> asking the inference agent"
              + (f" (venue fixed to {venue_arg!r})" if venue_arg else ""))
@@ -1541,7 +1755,8 @@ def cmd_setup(args) -> None:
             int(getattr(args, "infer_timeout", 600) or 600),
             fixed_venue=venue_arg or None,
             guideline_text=read_guideline_text_from_source(
-                getattr(args, "source", None)))
+                getattr(args, "source", None)),
+            want_documents=_fill_documents)
         if not _inferred.get("ok"):
             _say("llm", "inference failed ("
                  + str(_inferred.get("error") or "no answer") + ") -> next level")
@@ -1554,6 +1769,13 @@ def cmd_setup(args) -> None:
         if not article_arg and _inferred.get("article_type"):
             article_arg, _article_source = _inferred["article_type"], "auto-infer"
             _say("article type", f"LLM chose {article_arg!r} -> using it")
+        if not _doc_items and _inferred.get("documents"):
+            _doc_items, _doc_source = list(_inferred["documents"]), "auto-infer"
+            _say("documents", f"LLM assigned {len(_doc_items)} role(s) -> using them")
+        elif not _doc_items and _inferred.get("documents_problems"):
+            _say("documents", "the LLM's role map was refused ("
+                 + "; ".join(str(p) for p in _inferred["documents_problems"][:3])
+                 + ") -> no role map")
     if not venue_arg:
         _ids = ", ".join(sorted(available_venue_profiles()))
         if strict_venue:
@@ -1630,6 +1852,29 @@ def cmd_setup(args) -> None:
     _say("venue", f"resolved {venue_profile.id} ({_venue_source or 'operator'})")
     _say("journal", f"resolved {journal!r} ({journal_source})")
     _say("article type", f"resolved {venue_profile.article_type_id} ({article_type_source})")
+    # A refused map is a hard error for a value the OPERATOR set (they asked for
+    # a measurement they will not get); an agent answer was already dropped above.
+    _doc_report = configure_document_roles(
+        {"manifest_version": 1, "source": _doc_source or "unset", "items": _doc_items}
+        if _doc_items else None)
+    if _doc_report["problems"]:
+        die("setup: the document roles "
+            + ("from " + (_doc_source or "the config") if _doc_source else "")
+            + " are invalid:\n  - " + "\n  - ".join(_doc_report["problems"])
+            + "\n       Roles: " + ", ".join(document_role_vocabulary())
+            + ". Fix the entry and re-run `setup`.", code=2)
+    if _doc_items:
+        # The config records TOKEN-FREE names: the declaration is about which
+        # document, and a later `-0x…` generation must not change the record.
+        _doc_items = [dict(item, path=document_path_without_token(item.get("path")))
+                      for item in _doc_items]
+        _say("documents", f"resolved {len(_doc_items)} role(s) ({_doc_source or 'unset'})")
+    else:
+        print("[setup] WARNING: no document roles are declared, so every "
+              "written-surface scan uses the FILE-NAME heuristics. A manuscript "
+              "whose name matches the journal-feedback word list (feedback, "
+              "referee, reviewer) is then silently dropped from the scans. "
+              "Declare them with `--document ROLE=PATH` (repeatable).")
     print(f"[setup] selection:              venue {venue_profile.id} "
           f"({_venue_source or 'operator'}); journal {journal or '(none)'} "
           f"({journal_source}); article type {venue_profile.article_type_id} "
@@ -2666,6 +2911,14 @@ def cmd_setup(args) -> None:
                "article_type": venue_profile.article_type_id,
                "article_type_source": article_type_source,
                "caption_limit_source": caption_limit_source,
+               # WHICH file is the manuscript, the cover letter, the supplement
+               # and which are attachments (`--document`, PAPER_DOCUMENTS, the
+               # carried config, or the inference session). `items` hold the
+               # document ROLE with the revision token removed.
+               "documents": ({"manifest_version": 1,
+                              "source": _doc_source or "unset",
+                              "items": _doc_items} if _doc_items else {}),
+               "documents_source": _doc_source or "unset",
                "venue_profile": _venue_snapshot,
                "caption_limit": caption_limit, "zotero": zotero,
                "vs_original_rule": str(getattr(args, "vs_original_rule", VS_ORIGINAL_RULE)),
