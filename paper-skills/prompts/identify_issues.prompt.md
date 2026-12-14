@@ -1434,8 +1434,11 @@ availability and Methods, with the claim sentence that carries it; classify each
 locator (DOI / repository DOI / version-pinned repository URL / bare repository
 URL / accession / placeholder) and check the claim against the class. The
 orchestrator seeds `work/IDENTIFIERS.md` with its own public-API verdict
-(`found` / `absent` / `error` / `skipped`): use it, re-derive it if it is
-`skipped`, and never guess a DOI.
+(`found` / `absent` / `error` / `skipped`): use it, and if it is `skipped`
+(or `error` / `not checked`) re-derive it in your own sandbox and record the
+method and concrete result in the disposition (for example `OK — verified in
+sandbox (NCBI eutils): ... returns N record hit(s)`). A bare `OK` with no
+recorded lookup is not evidence. Never guess a DOI.
 
 **Artifact.** `M22_availability.md`: claim | locator | locator class | supports
 claim? | disposition.

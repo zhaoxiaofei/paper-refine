@@ -365,6 +365,7 @@ ship.
 | `set-venue` / `set-journal` / `set-article-type` | change the rule set / target journal / content type |
 | `add-venue ID` | an agent writes/updates the venue profile + README row and downloads OA exemplars; the code then derives the pinned structure-only template pack. An existing profile that matches the requested id or `--journal` (case/punctuation-blind, one edit tolerated) is reused read-only unless `--force-rebuild-profile` is given |
 | `build-venue-templates --venue ID` | re-derive that pack from the exemplars (`<venue-id>.manuscripts/`) without an agent |
+| `fetch-venue-templates --venue ID` | download the profile's declared `sources.word_templates` / `sources.latex_templates` archives, extract them safely into `<venue-id>.official/`, and derive the pack; `--refresh` forces a re-download, `--offline` uses only the cache |
 | `set-revision-mode continue\|init\|transfer\|resubmit\|major\|minor\|llm` | switch the revision mode (`llm` is option 5) |
 | `set-champion-select judge\|revise\|integrate` | how a future round's champion is chosen: the panel (default), or the no-judge auto-promotion of the revised / integrated revised submission (PROVISIONAL; see the champion-selection section) |
 | `set-tiebreak-defect-floor N` / `set-dedup-mode off\|location` | calibration of the selection key |
@@ -1034,6 +1035,11 @@ python paper_refine_pipeline.py add-venue frontiers-in-immunology --publish-only
 #   into the shared venue_profiles/ without re-running the agent
 python paper_refine_pipeline.py build-venue-templates --venue frontiers-in-immunology
 #   re-derive the pack from whatever exemplars are present, no agent needed
+python paper_refine_pipeline.py fetch-venue-templates --venue frontiers-in-immunology
+#   fetch the profile's declared official Word/LaTeX archives when they are not
+#   present (or --refresh): safe extraction + manifest + structure-only pack
+#   `setup --fetch-templates` performs the same fetch for the selected profile
+#   before the initial formatting pass; it is off by default so setup stays offline.
 ```
 
 **The shipped store resolves first at `setup`.** `setup` matches the requested
@@ -2903,7 +2909,7 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 
 | stage | `high` | `medium` | cut |
 |---|---|---|---|
-| review | 127 KB | 55 KB | 56% |
+| review | 128 KB | 55 KB | 57% |
 | cold_start_review | 63 KB | 27 KB | 56% |
 | audit | 92 KB | 48 KB | 47% |
 | revise | 125 KB | 70 KB | 44% |

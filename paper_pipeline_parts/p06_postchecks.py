@@ -8046,6 +8046,8 @@ def review_seeded_row_pins(ctx: Ctx, base: Path) -> dict:
     # `_evidence_artifact_table` shape (a final `disposition` column), so the
     # per-row and partial-deletion gates apply to them too (F083). Their judged
     # cells (`source`, `verification`) are NOT identity: the session fills them.
+    mod = None
+    docs = None
     try:
         mod = _format_module()
         if mod is None:
@@ -8069,6 +8071,34 @@ def review_seeded_row_pins(ctx: Ctx, base: Path) -> dict:
     except Exception as e:                                             # noqa: BLE001
         for _rel, _label in (("artifacts/IDENTIFIERS.md", "IDENTIFIERS"),
                              ("artifacts/GENE_LEDGER.md", "GENE_LEDGER")):
+            pins.setdefault(_rel, []).append({
+                "columns": [], "count": 0, "label": _label,
+                "error": (f"the {_label} seed could not be re-derived from base/ "
+                          f"({type(e).__name__}: {e}); its seeded rows are UNKNOWN, not clean"),
+            })
+    # M24/GLOSSARY are seeded from the same corpus. Pin their non-decision
+    # cells too: before this block a review could delete or rewrite both
+    # tables and the identity gate still called the seed complete. Reuse the
+    # text read above rather than reading the whole corpus a second time.
+    try:
+        if mod is None or docs is None:
+            raise RuntimeError("the corpus text/module was unavailable for the concept seed")
+        concept_rows, glossary_rows = [], []
+        for name, rows in docs:
+            paras = [r[0] for r in rows]
+            is_ref = [r[1] for r in rows]
+            for r in mod.concept_family_rows(paras, is_ref):
+                concept_rows.append(dict(r, document=name))
+            for r in mod.glossary_seed_rows(paras, is_ref):
+                glossary_rows.append(dict(r, document=name))
+        add("artifacts/M24_concepts.md",
+            ["document", "rule", "severity", "evidence", "detail"], concept_rows, "M24")
+        add("artifacts/GLOSSARY.md",
+            ["document", "concept", "family A forms", "A count", "family B forms",
+             "B count"], glossary_rows, "GLOSSARY")
+    except Exception as e:                                             # noqa: BLE001
+        for _rel, _label in (("artifacts/M24_concepts.md", "M24"),
+                             ("artifacts/GLOSSARY.md", "GLOSSARY")):
             pins.setdefault(_rel, []).append({
                 "columns": [], "count": 0, "label": _label,
                 "error": (f"the {_label} seed could not be re-derived from base/ "
@@ -9087,8 +9117,6 @@ def _repair_row_identity_problems(sb: Path, guard: dict) -> list:
             problems.append(f"it rewrote the header, the prose or a non-editable column of "
                             f"{REL_ARTIFACT_PREFIX}{rel} (only the judged cells may change: keep "
                             f"every column, the table's header and the text around it as they are)")
-        if len(problems) >= 6:
-            break
     return problems
 def _repair_audit_problems(sb: Path, guard: dict) -> list:
     """The audit profile's guard: existing verdicts stand; only confirms may be added.
@@ -9131,7 +9159,7 @@ def _repair_audit_problems(sb: Path, guard: dict) -> list:
             f"it rewrote the auditor's added finding(s) {', '.join(rewritten[:4])} in "
             f"`adds` (its location/severity/evidence/explanation changed); an added "
             f"finding's own cells are the auditor's judgement and may not be edited")
-    return problems[:6]
+    return problems
 def _repair_judge_problems(sb: Path, guard: dict) -> list:
     """The judge profile's guard: the ledger is the judgement and stays untouched.
 
@@ -9165,9 +9193,7 @@ def _repair_judge_problems(sb: Path, guard: dict) -> list:
             if cid not in (b.get("checks") or {}) and not text.strip().lower().startswith("unable"):
                 problems.append(f"it added {label}'s `checks[{cid}]` = {text[:40]!r}; a repair may "
                                 f"only add `unable` coverage for a check it did not perform")
-        if len(problems) >= 6:
-            break
-    return problems[:6]
+    return problems
 def repair_guard_problems(sb: Path, guard: dict, rec: dict = None) -> list:
     """Out-of-scope changes made by a repair session ([] means in scope)."""
     kind = str((rec or {}).get("kind") or guard.get("kind") or "")
@@ -9184,9 +9210,7 @@ def repair_guard_problems(sb: Path, guard: dict, rec: dict = None) -> list:
                 problems.append(f"it CREATED {rel}, which is outside the repair's scope")
         elif before[rel] != after[rel]:
             problems.append(f"it MODIFIED {rel}, which is outside the repair's scope")
-        if len(problems) >= 6:
-            break
-    if len(problems) < 6 and "editable" in guard:
+    if "editable" in guard:
         # Variant B: within its WRITABLE scope the repair may only change files
         # that already existed (complete the stage's bookkeeping). A file it
         # brings into existence -- a ledger, a report, a marker, a visual record
@@ -9198,23 +9222,18 @@ def repair_guard_problems(sb: Path, guard: dict, rec: dict = None) -> list:
                 continue
             problems.append(f"it CREATED {rel}, which the stage never wrote (a repair completes "
                             f"the stage's own bookkeeping; it never authors a deliverable)")
-            if len(problems) >= 6:
-                break
-    if len(problems) < 6:
-        for rel in sorted(set(guard.get("symlinks") or ())
-                          | set(_repair_scope_symlinks(sb, kind))):
-            problems.append(
-                f"the writable scope contains the symlink {rel}; a write through it lands "
-                f"outside the sandbox and the guard cannot certify it")
-            if len(problems) >= 6:
-                break
-    if len(problems) < 6 and kind == "guided_review":
+    for rel in sorted(set(guard.get("symlinks") or ())
+                      | set(_repair_scope_symlinks(sb, kind))):
+        problems.append(
+            f"the writable scope contains the symlink {rel}; a write through it lands "
+            f"outside the sandbox and the guard cannot certify it")
+    if kind == "guided_review":
         problems.extend(_repair_row_identity_problems(sb, guard))
-    if len(problems) < 6 and is_review_audit_kind(kind):
+    if is_review_audit_kind(kind):
         problems.extend(_repair_audit_problems(sb, guard))
-    if len(problems) < 6 and kind == "judge":
+    if kind == "judge":
         problems.extend(_repair_judge_problems(sb, guard))
-    return problems[:6]
+    return problems
 def _repair_prompt_body(ctx: Ctx, rec: dict, problems: list) -> str:
     """The scoped repair session's prompt: the problems, the rules, the limits.
 

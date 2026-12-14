@@ -3139,6 +3139,26 @@ def cmd_setup(args) -> None:
     # refer to the SAME repaired text. This is the formatting analogue of the
     # document-recovery repair: the operator's --source directory is never
     # touched, and `--format-fix off` keeps the copy byte-identical instead.
+    if bool(getattr(args, "fetch_templates", False)):
+        try:
+            _tpl_urls = official_template_urls(venue_profile)
+            if _tpl_urls:
+                _cache = (Path(os.environ.get("XDG_CACHE_HOME")
+                               or (Path.home() / ".cache"))
+                          / "paper-refine" / "venue-templates")
+                _fetched = fetch_official_templates(
+                    venue_profile.id, root / VENUE_PROFILES_DIRNAME, venue_profile,
+                    cache_dir=_cache)
+                print(f"[setup] venue templates:         {_fetched.get('status')} "
+                      f"({_fetched.get('official_files', 0)} official file(s))")
+                for _err in _fetched.get("errors") or []:
+                    print(f"[setup] WARNING: official template fetch: {_err}")
+            else:
+                print("[setup] venue templates:         the profile declares no "
+                      "sources.word_templates/latex_templates URL")
+        except Exception as e:                                        # noqa: BLE001
+            print(f"[setup] WARNING: official template fetch failed: "
+                  f"{type(e).__name__}: {e}")
     _venue_snapshot = venue_profile.to_dict()
     _venue_snapshot["origin"] = venue_profile.describe_origin()
     _venue_snapshot["recorded"] = utcnow()
@@ -5936,6 +5956,66 @@ def cmd_add_venue(args) -> None:
     print(f"[add-venue] the official template is AUTHORITATIVE; the recent-practice norm is "
           f"ADVISORY, and the venue profile's own guidelines win over both")
     raise SystemExit(1 if problems else 0)
+
+
+
+def cmd_fetch_venue_templates(args) -> None:
+    """Download the profile's declared official Word/LaTeX templates."""
+    vid = str(getattr(args, "venue", None) or "").strip().lower()
+    if not vid:
+        die("fetch-venue-templates needs --venue <id>", code=2)
+    _root_given = any(a == "--root" or a.startswith("--root=")
+                      for a in sys.argv[1:])
+    root = getattr(args, "root", None) if _root_given else None
+    dest_arg = Path(getattr(args, "profiles_dir", None)
+                    or venue_profiles_write_dir(root)).expanduser()
+    if dest_arg.is_symlink():
+        die(f"fetch-venue-templates: refusing symlinked --profiles-dir {dest_arg}",
+            code=1)
+    try:
+        _refuse_symlinked_parent(dest_arg)
+    except OSError as e:
+        die(f"fetch-venue-templates: {e}", code=1)
+    dest = dest_arg.resolve()
+    profile_path = dest / f"{vid}{VENUE_PROFILE_SUFFIX}"
+    try:
+        if profile_path.is_file():
+            data = read_json(profile_path, revive=False)
+            if not isinstance(data, dict):
+                die(f"fetch-venue-templates: profile {profile_path} is not readable JSON",
+                    code=1)
+            profile = VenueProfile(data, origin=str(profile_path), path=profile_path)
+        else:
+            profile = load_venue_profile(vid, root=root)
+    except (OSError, ValueError, VenueProfileError) as e:
+        die(f"fetch-venue-templates: cannot read profile for {vid!r}: {e}", code=1)
+    cache_dir = None
+    if not bool(getattr(args, "no_cache", False)):
+        cache_dir = Path(os.environ.get("XDG_CACHE_HOME")
+                         or (Path.home() / ".cache")) / "paper-refine" / "venue-templates"
+    result = fetch_official_templates(
+        vid, dest, profile, refresh=bool(getattr(args, "refresh", False)),
+        timeout=int(getattr(args, "timeout", 40) or 40),
+        cache_dir=cache_dir,
+        download=not bool(getattr(args, "offline", False)))
+    print(f"[fetch-venue-templates] venue: {vid}")
+    print(f"[fetch-venue-templates] status: {result.get('status')}")
+    if result.get("official_dir"):
+        print(f"[fetch-venue-templates] official: {result['official_dir']} "
+              f"({result.get('official_files', 0)} file(s))")
+    if result.get("pack"):
+        print(f"[fetch-venue-templates] pack: {result['pack']}")
+    for err in result.get("errors") or []:
+        print(f"[fetch-venue-templates] error: {err}")
+    if result.get("status") == "no_urls":
+        print("[fetch-venue-templates] the profile declares no sources.word_templates / "
+              "sources.latex_templates URL; add the journal's template URL(s) first")
+    if root and dest == (Path(root) / VENUE_PROFILES_DIRNAME):
+        with contextlib.suppress(Exception):
+            _refresh_venue_module_digest(root, dest)
+    if result.get("errors") or result.get("status") in (
+            "failed", "partial", "partial-failed", "disabled"):
+        raise SystemExit(1)
 
 
 def cmd_set_tiebreak_defect_floor(args) -> None:

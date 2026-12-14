@@ -399,7 +399,36 @@ python paper_refine_pipeline.py build-venue-templates --venue <id> [--profiles-d
 ```
 
 derives the pack from whatever inputs are present, code-side and
-deterministically. Two tiers, with different authority:
+deterministically.
+
+A profile can declare where its official archives live:
+
+```json
+"sources": {
+  "word_templates": "https://www.frontiersin.org/Design/zip/Frontiers_Word_Templates.zip",
+  "latex_templates": "https://www.frontiersin.org/design/zip/Frontiers_LaTeX_Templates.zip",
+  "template_license": "optional license note"
+}
+```
+
+When `<venue-id>.official/` is missing (or stale), fetch those declared URLs:
+
+```bash
+python paper_refine_pipeline.py fetch-venue-templates --venue <id> [--refresh]
+```
+
+The downloader accepts HTTPS only, caps archive/member/total sizes, rejects
+path traversal, symlinks, encrypted and unsupported-compression members, keeps
+the archive, and writes a `manifest.json` with source URL, archive and file
+hashes, retrieval time and the license note. It publishes only a validated
+staging tree (a failed refresh leaves an existing good `.official/` intact) and
+then derives the normal structure-only pack. A user-level cache is shared
+across checkouts; `--refresh` re-downloads, `--offline`/`--no-cache` control it.
+`setup --fetch-templates` runs the same fetch for the selected profile before
+the initial formatting pass (off by default so setup can stay offline). A
+profile with no declared URL is not guessed: the run warns and falls back to
+the journal's guidelines. Two tiers of the derived pack have different
+authority:
 
 * the **OFFICIAL** tier (from `<venue-id>.official/`): the class file, the
   section skeleton with its MANDATORY sections, and the declaration blocks in
