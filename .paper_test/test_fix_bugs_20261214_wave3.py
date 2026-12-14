@@ -60,6 +60,11 @@ PAYLOAD = {
         {"path": "upload/cover.docx", "role": "cover_letter", "submission": True,
          "evidence": "salutation and signature"},
     ],
+    "markers": [
+        {"path": "upload/main.docx", "spelling": "AUTHOR TO COMPLETE", "count": 3},
+        {"path": "upload/cover.docx", "spelling": "AUTHOR_TO_COMPLETE", "count": 1},
+        {"path": "upload/cover.docx", "spelling": "TODO", "count": 2},
+    ],
 }
 
 
@@ -115,6 +120,9 @@ def test_the_fill_runs_through_the_audit_chain():
     check("the fill succeeds", res.get("ok") is True, res.get("error"))
     check("the venue is parsed from the AUDITED file", res.get("venue") == "generic", res)
     check("the roles are carried", len(res.get("documents") or []) == 2, res.get("documents"))
+    kinds = [m.get("spelling_class") for m in (res.get("marker_variants") or [])]
+    check("the marker spellings are classified in the canonical vocabulary",
+          kinds == ["legacy", "canonical", "other"], kinds)
     if res.get("sandbox"):
         CLEANUP.append(Path(res["sandbox"]))
 

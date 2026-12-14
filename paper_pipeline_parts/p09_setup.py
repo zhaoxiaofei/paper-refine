@@ -1065,10 +1065,18 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
             "from the file's own content.\n\n"
             + ("\n".join(f"- {rel} ({size} bytes)" for rel, size in rows)
                or "(no readable document)")
-            + "\n\n")
+            + "\n\n"
+            + "## Hand-off markers\n\n"
+              "Report every spelling of the author hand-off marker you find in those files.\n"
+              "The pipeline's canonical spelling is `AUTHOR_TO_COMPLETE`; an author may have\n"
+              "written the three-word form (the words AUTHOR, TO and COMPLETE separated by\n"
+              "spaces) or a casing variant. Report each spelling you actually saw with the\n"
+              "file it appears in and how many times; do NOT report a spelling you did not\n"
+              "see, and do not edit any file (the package is read-only).\n\n")
     answer_docs = (
         ',"documents": [{"path": "<one of the paths above>", "role": "<role>",'
-        ' "submission": true|false, "evidence": "<one sentence>"}]'
+        ' "submission": true|false, "evidence": "<one sentence>"}],'
+        '"markers": [{"path": "<file>", "spelling": "<the exact spelling>", "count": 0}]'
         if want_documents else "")
     excerpt = _manuscript_excerpt(source) or "(no readable text)"
     package_evidence = (
@@ -1163,6 +1171,32 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
                      "role_source": "agent",
                      "evidence": str(d.get("evidence") or "").strip()}
                     for d in raw_docs if isinstance(d, dict)]
+        # The agent reports the marker spellings it SAW; the record is written in
+        # the canonical vocabulary (`legacy` / `canonical`), never in the raw
+        # spelling, so a downstream reader does not have to re-classify it.
+        raw_markers = data.get("markers")
+        if isinstance(raw_markers, list):
+            seen = []
+            for m in raw_markers:
+                if not isinstance(m, dict):
+                    continue
+                spelling = str(m.get("spelling") or "").strip()
+                if not spelling:
+                    continue
+                bare = re.sub(r"[\s_]+", "", spelling).upper()
+                if spelling.upper() == AUTHOR_TO_COMPLETE_TOKEN:
+                    kind = "canonical"
+                elif bare == "AUTHORTOCOMPLETE":
+                    kind = "legacy"        # the same words, written with spaces
+                else:
+                    kind = "other"         # a variant that is not the marker at all
+                seen.append({
+                    "path": str(m.get("path") or "").strip(),
+                    "spelling_class": kind,
+                    "count": int(m.get("count") or 0),
+                })
+            if seen:
+                result["marker_variants"] = seen
     # A successful inference leaves no sandbox behind; a FAILED one keeps
     # its transcript and reports the path for the operator.
     # The audit chain makes its audit/verification copies READ-ONLY; a plain
@@ -1742,6 +1776,7 @@ def cmd_setup(args) -> None:
     _fill_documents = documents_fill_required(args, venue_arg, journal_arg, article_arg,
                                               bool(_doc_items))
     _inferred = {}
+    _marker_variants = []
     if _pending_profile is None and (
             not venue_arg or not journal_arg or not article_arg or _fill_documents):
         _need = [f for f, v in (("venue", venue_arg), ("journal", journal_arg),
@@ -1769,6 +1804,7 @@ def cmd_setup(args) -> None:
         if not article_arg and _inferred.get("article_type"):
             article_arg, _article_source = _inferred["article_type"], "auto-infer"
             _say("article type", f"LLM chose {article_arg!r} -> using it")
+        _marker_variants = list(_inferred.get("marker_variants") or [])
         if not _doc_items and _inferred.get("documents"):
             _doc_items, _doc_source = list(_inferred["documents"]), "auto-infer"
             _say("documents", f"LLM assigned {len(_doc_items)} role(s) -> using them")
@@ -1863,6 +1899,12 @@ def cmd_setup(args) -> None:
             + " are invalid:\n  - " + "\n  - ".join(_doc_report["problems"])
             + "\n       Roles: " + ", ".join(document_role_vocabulary())
             + ". Fix the entry and re-run `setup`.", code=2)
+    _legacy_markers = [m for m in _marker_variants
+                       if str(m.get("spelling_class") or "") == "legacy"]
+    if _legacy_markers:
+        print(f"[setup] hand-off markers:        {sum(int(m.get('count') or 0) for m in _legacy_markers)}"
+              f" legacy spelling(s) in {len({m.get('path') for m in _legacy_markers})} file(s); "
+              f"they are migrated on read to {AUTHOR_TO_COMPLETE_TOKEN}")
     if _doc_items:
         # The config records TOKEN-FREE names: the declaration is about which
         # document, and a later `-0x…` generation must not change the record.
@@ -2919,6 +2961,11 @@ def cmd_setup(args) -> None:
                               "source": _doc_source or "unset",
                               "items": _doc_items} if _doc_items else {}),
                "documents_source": _doc_source or "unset",
+               # The hand-off marker spellings the inference session actually SAW,
+               # classified into the canonical vocabulary (`canonical` / `legacy` /
+               # `other`). Advisory: the readers migrate a legacy marker on read,
+               # and this record tells the author which files still carry it.
+               "marker_variants": _marker_variants,
                "venue_profile": _venue_snapshot,
                "caption_limit": caption_limit, "zotero": zotero,
                "vs_original_rule": str(getattr(args, "vs_original_rule", VS_ORIGINAL_RULE)),
