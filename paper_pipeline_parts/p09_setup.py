@@ -1136,7 +1136,7 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
                      + str(exc)[:400])
     data = read_json(sb / "config" / "venue.json", revive=False, lenient=True)
     if not isinstance(data, dict):
-        return _fail("the inference agent wrote no parseable venue.json"
+        return _fail("the inference agent wrote no parseable config/venue.json"
                      + (f": {res.get('error')}" if res.get("error") else ""))
     if fixed is not None:
         prof = fixed
@@ -5205,6 +5205,11 @@ def cmd_apply_template(args) -> None:
     """Rebuild a whole submission package inside the venue's Word templates."""
     ctx = Ctx(Path(args.root))
     ctx.load()
+    # `conform` re-runs the template stage, whose document set and postcheck
+    # measure the package: the declared roles must be installed here too, or the
+    # name heuristics decide which files conform re-houses.
+    install_document_roles(ctx)
+    refuse_broken_document_roles(ctx, "conform")
     with ctx.lock("conform"):
         templates = venue_word_templates(ctx)
         agent_mode = bool(str(getattr(args, "agent", None) or "").strip())

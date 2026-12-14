@@ -175,13 +175,15 @@ def _write_mandate(kind: str) -> str:
                      "the writer's original instructions and authoritative journal evidence. "
                      "Do not invent venue requirements. Repair ONLY the staged artifact; never "
                      "modify the published venue store. Missing evidence is blocked/manual.",
-        "config-fill": "Check the filled venue/journal/article-type/document-role record against "
-                       "the package evidence and the installed venue catalogue under inputs/. "
-                       "Every document role must be supported by that file's own content, the "
-                       "venue id must be one the catalogue lists, and the article type must "
-                       "belong to that venue. Repair ONLY the config record; never invent a "
-                       "role, a venue requirement or a journal fact. A value the evidence "
-                       "cannot support is blocked/manual, never guessed.",
+        "config-fill": "Check the filled venue/journal/article-type record against the package "
+                       "evidence and the installed venue catalogue under inputs/. The venue id "
+                       "must be one the catalogue lists and the article type must belong to that "
+                       "venue. IF the record also carries `documents`, every role must be "
+                       "supported by that file's own content; a record without `documents` is "
+                       "not a defect (the write session asks for roles only when the run has "
+                       "none). Repair ONLY the config record; never invent a role, a venue "
+                       "requirement or a journal fact. A value the evidence cannot support is "
+                       "blocked/manual, never guessed.",
         "revise": "Check the final revised package against base, findings, dispositions and "
                   "revision/repair ledgers. Verify fixes, factual preservation, edit scope and "
                   "introduced regressions. In major/minor modes stay inside admitted concerns "
