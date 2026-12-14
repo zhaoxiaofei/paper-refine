@@ -474,11 +474,19 @@ def asset_dir_digest(base_dir: Path, name: str):
         return "<unreadable>"
     _dev = set(PIPELINE_SKILL_DEV_NAMES) if name in PIPELINE_SKILL_ASSET_DIRS else set()
     try:
+        def _venue_local_data(p: Path) -> bool:
+            if name != "venue_profiles":
+                return False
+            parts = p.relative_to(dirp).parts
+            return bool(parts) and parts[0].endswith(
+                (".official", ".manuscripts", ".templates",
+                 ".manually-created-official"))
         paths = sorted(p for p in dirp.rglob("*")
                        if p.is_file()
                        and "__pycache__" not in p.parts
                        and ".git" not in p.parts
                        and ".add-venue" not in p.parts
+                       and not _venue_local_data(p)
                        and not (_dev & set(p.relative_to(dirp).parts))
                        and p.suffix.lower() not in (".pyc", ".pyo"))
         digest = hashlib.sha256()
@@ -7693,29 +7701,6 @@ def data_table_texts(sources: list, limit: int = TABLE_INVENTORY_LIMIT,
     return out
 
 
-def lookup_network_available(timeout: float = None) -> bool:
-    """One cached probe per process: can the lookup engine reach a public API?"""
-    if "ok" in _LOOKUP_PROBE:
-        return bool(_LOOKUP_PROBE["ok"])
-    ok = False
-    try:
-        import urllib.error
-        import urllib.request
-        rq = urllib.request.Request(
-            LOOKUP_PROBE_URL, headers={"User-Agent": "paper-pipeline/3.5 (probe)"})
-        try:
-            with urllib.request.urlopen(rq, timeout=timeout or LOOKUP_PROBE_TIMEOUT) as r:
-                ok = int(getattr(r, "status", 200)) == 200
-        except urllib.error.HTTPError:
-            # The API ANSWERED (any status): it is reachable, and the engine's
-            # own per-query verdicts are what the rows must record.
-            ok = True
-    except Exception:                                                 # noqa: BLE001
-        ok = False
-    _LOOKUP_PROBE["ok"] = ok
-    return ok
-
-
 def _lookup_cache(ctx: Ctx) -> dict:
     """{kind|query: result} carried across the sandboxes of one root."""
     path = ctx.root / LOOKUP_CACHE_REL
@@ -7834,18 +7819,23 @@ def _lookup_batch(ctx: Ctx, targets: list, label: str) -> list:
     mod = _format_module()
     mode = placeholder_lookup_of(ctx)
     out = []
-    online = mode == "online" and mod is not None
-    if online and targets and not lookup_network_available():
-        online = False
-    cache = _lookup_cache(ctx) if online else {}
+    mode_online = mode == "online" and mod is not None
+    cache = _lookup_cache(ctx) if mode_online else {}
     cache_dirty = False
     uncached = 0
+    # Re-probe at the start of each batch (not once for the whole process):
+    # a transient failure in one stage must not freeze later stages/retries.
+    if mode_online and targets:
+        _LOOKUP_PROBE.clear()
     for t in targets:
         row = dict(t)
+        kind_key = str(t.get("kind") or "").strip().lower()
+        online = mode_online and bool(lookup_network_available(kind_key))
         if not online:
             why = ("lookup disabled (`--placeholder-lookup off`)"
-                   if mode != "online" or mod is None
-                   else "no network (the probe could not reach a public API)")
+                   if not mode_online
+                   else f"no network (the probe could not reach the public API for "
+                        f"kind {kind_key or 'default'!r})")
             row.update({"verdict": "skipped", "hits": [], "errors": [],
                         "checked_at": utcnow()})
             row["why"] = why
@@ -7891,7 +7881,8 @@ def _lookup_batch(ctx: Ctx, targets: list, label: str) -> list:
 
 
 def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
-                         work: Path, art: Path = None, where: str = "") -> dict:
+                         work: Path, art: Path = None, where: str = "",
+                         clean_build: bool = True) -> dict:
     """Numbers-with-provenance, identifier verification, glossary, placeholder lookups.
 
     Everything here is CODE-SIDE and reproducible: a session disposes rows, it
@@ -8012,6 +8003,14 @@ def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
             r["verification"] = f"{hit['verdict']}: " + (
                 titles or ("; ".join(hit.get("errors") or [])[:100] or "no hit"))
             r["verdict"] = hit["verdict"]
+    if clean_build:
+        try:
+            _write_seed_lookup_snapshot(ctx, sb, where, ident_rows, ref_rows, lookups,
+                                        gene_rows)
+        except Exception:                                         # noqa: BLE001
+            # The snapshot is a hardening aid; an unsupported shape must not
+            # fail the materialization. The artifact-based gate still runs.
+            pass
     glossary_rows, concept_rows = [], []
     for name, rows in docs:
         paras = [r[0] for r in rows]
@@ -8059,9 +8058,13 @@ def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
         "deposit registered with another agency (mEDRA, CNKI, JaLC, KISTI) is never called "
         "unregistered. A locator that does not "
         "resolve, or a claim the locator cannot support (a \"permanent archive\" carried by a "
-        "version-pinned repository URL), is a finding. Limit: a DOCX bibliography that lives in "
-        "a Zotero field is not text-readable here, so its entries are resolved through M2 / the "
-        "`zot` CLI, not by this table.",
+        "version-pinned repository URL), is a finding. If the verification is `not checked` / "
+        "`skipped` / `error`, you may re-derive the locator in your sandbox: record the method "
+        "and the concrete result in the disposition (for example `OK — verified in sandbox "
+        "(NCBI eutils): ... returns N record hit(s)`). A bare `OK` without a recorded lookup "
+        "method and result is not evidence. Limit: a DOCX bibliography that lives in a Zotero "
+        "field is not text-readable here, so its entries are resolved through M2 / the `zot` "
+        "CLI, not by this table.",
         ["document", "kind", "value", "verification", "context"],
         [{"document": r.get("document"), "kind": r.get("kind"), "value": r.get("value"),
           "verification": r.get("verification") or "not checked",
@@ -8093,9 +8096,11 @@ def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
         "work, which makes the cited source unresolvable for the reader;\n"
         "  * `absent` -> a finding: the entry states a DOI that is not registered (evidence: "
         "the verdict; every registry was asked, so this is a VERIFIED negative);\n"
-        "  * `error` / `skipped` / `not selected` -> `unable — the lookup did not answer "
-        "(<why>)`; re-derive it in your own sandbox (the `zot` route, or the endpoint itself) "
-        "before filing, and never mark such a row clean;\n"
+        "  * `error` / `skipped` / `not selected` -> if you cannot re-derive it, `unable — the "
+        "lookup did not answer (<why>)`; if you re-derive it in your own sandbox (the `zot` "
+        "route, or the endpoint itself), record the method and the concrete result in the "
+        "disposition (e.g. `OK — re-derived via Crossref: <DOI> resolves to ...`). A bare "
+        "clean/`OK` is not evidence;\n"
         "  * a `code signal` row -> dispose it with evidence (`OK — the year token is the "
         "volume/series number`, `OK — both entries are the same work`) or file it (a DOI whose "
         "own year contradicts the entry's is a corruption candidate; one DOI on two entries is "
@@ -8135,14 +8140,18 @@ def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
         "One row per lookup the pipeline ran for a `searchable` marker. `found` -> write the "
         "fact (with its identifier) into the document; `absent` -> write the verified negative "
         "(\"not posted\" / \"not yet deposited\") with the search date; an author-only fact "
-        "stays for the author. Never leave a marker this table answers.",
+        "stays for the author. If `verdict` is `skipped` / `error` / `not selected`, re-derive "
+        "the marker in your sandbox and record the method and concrete result in the "
+        "disposition, or write `unable — <why>`; a bare `OK` is not evidence. Never leave a "
+        "marker this table answers.",
         ["source", "kind", "query", "verdict", "hits", "errors"],
         [{"source": r.get("source"), "kind": r.get("kind"), "query": r.get("query"),
           "verdict": r.get("verdict"),
           "hits": "; ".join(f"{h.get('source')}:{str(h.get('title'))[:50]}"
                             f"{' | ' + str(h.get('date')) if h.get('date') else ''}"
                             for h in (r.get("hits") or [])[:3]),
-          "errors": "; ".join(r.get("errors") or [])[:100]} for r in lookups],
+          "errors": "; ".join(r.get("errors") or [])[:100]}
+         for r in lookups if r.get("source") == "placeholder"],
         "no lookup target found")
     write_both(
         "M24_concepts.md",
@@ -8302,7 +8311,7 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
             prov = seed_provenance_pack(
                 ctx, sb, [(corpus_dir, "", CORPUS_EXCLUDE_TOP)], ev, work,
                 art=(sb / GUIDED_REVIEW_DIR / "artifacts") if where == "review" else None,
-                where=where)
+                where=where, clean_build=bool(_clean_build))
             ev["provenance"] = {"numbers_proved":
                                 (prov.get("reconcile") or {}).get("filled"),
                                 "identifiers": prov.get("identifiers"),

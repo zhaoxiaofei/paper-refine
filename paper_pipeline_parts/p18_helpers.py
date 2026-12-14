@@ -4693,7 +4693,7 @@ def journal_seed_coverage_problems(sb: Path, seed: dict, rows: list,
 
 
 # ---- Moved from p04_utils.py to keep that part under 10,000 lines ----
-EVIDENCE_CACHE_VERSION = 2
+EVIDENCE_CACHE_VERSION = 3
 EVIDENCE_CACHE_REL = "_cache/evidence"
 # The evidence tables `_seed_write` seeds into an agent-writable sandbox: the
 # agent disposes them IN PLACE, so a cache hit must not overwrite them (the
@@ -5003,6 +5003,26 @@ def _evidence_cache_key(ctx: Ctx, corpus_dir: Path, where: str):
     return key, digest
 
 
+def _evidence_lookup_incomplete(work: Path) -> bool:
+    """True when the seeded provenance records a non-answer lookup.
+
+    A pack with skipped/error verdicts is an OFFLINE/degraded pack; serving it
+    from the online cache made a transient probe failure permanent.  The cache
+    may still publish it in offline mode (the key records the mode), but the
+    online cache must not reuse it.
+    """
+    data = read_json(Path(work) / "PROVENANCE.json", revive=False, lenient=True)
+    if not isinstance(data, dict):
+        return False
+    for row in data.get("lookups") or []:
+        if not isinstance(row, dict):
+            continue
+        verdict = str(row.get("verdict") or "").strip().lower()
+        if verdict not in ("found", "absent"):
+            return True
+    return False
+
+
 def _evidence_cache_restore(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
                             art: Path, corpus_dir: Path, where: str,
                             corpus_digest: str):
@@ -5022,6 +5042,9 @@ def _evidence_cache_restore(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
                 or meta.get("version") != EVIDENCE_CACHE_VERSION \
                 or meta.get("where") != where \
                 or meta.get("corpus") != corpus_digest:
+            return None
+        if str(meta.get("lookup") or "off").strip().lower() == "online" \
+                and meta.get("lookup_complete") is not True:
             return None
         # A pack built from public lookups embeds verdicts that expire after
         # LOOKUP_CACHE_TTL_DAYS. A cache hit never enters `_lookup_batch`, so
@@ -5137,10 +5160,17 @@ def _evidence_cache_publish(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
         pack = sb / "EVIDENCE_PACK.md"
         if pack.is_file() and not pack.is_symlink():
             shutil.copy2(pack, tmp / "EVIDENCE_PACK.md")
+        lookup_incomplete = _evidence_lookup_incomplete(work)
+        if placeholder_lookup_of(ctx) == "online" and lookup_incomplete:
+            # Do not publish a degraded online pack: a later retry must look
+            # again (and the offline mode has its own cache key).
+            rmtree_force(tmp, ignore_errors=True)
+            return
         write_json_atomic(tmp / "CACHE.json", {
             "version": EVIDENCE_CACHE_VERSION, "where": where,
             "corpus": corpus_digest, "built_at": utcnow(),
-            "lookup": placeholder_lookup_of(ctx)})
+            "lookup": placeholder_lookup_of(ctx),
+            "lookup_complete": not lookup_incomplete})
         # A corrupt/partial entry must be REPLACED, not preserved: dropping the
         # fresh temp dir would keep the unusable cache forever.
         if cache_dir.exists():

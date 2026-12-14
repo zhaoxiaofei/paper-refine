@@ -1211,6 +1211,33 @@ LOOKUP_PROBE_TIMEOUT = 2.5
 LOOKUP_CACHE_REL = "reports/LOOKUP_CACHE.json"
 LOOKUP_CACHE_TTL_DAYS = 14
 _LOOKUP_PROBE = {}
+# Per-kind probes: a Crossref failure must not disable NCBI/GitHub/ORCID/…
+# lookups. Each list is tried in order; any HTTP ANSWER (including 404) means
+# that endpoint family is reachable. The original single-Crossref probe made
+# one transient failure skip every lookup kind in the stage.
+LOOKUP_PROBE_URLS = {
+    "default": (LOOKUP_PROBE_URL,),
+    "doi": (LOOKUP_PROBE_URL,
+            "https://api.datacite.org/dois?page[size]=1",
+            "https://doi.org/api/handles/10.1000/182"),
+    "preprint": ("https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+                 "?query=test&format=json&pageSize=1",
+                 "https://api.openalex.org/works?search=test&per-page=1"),
+    "paper": ("https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+              "?query=test&format=json&pageSize=1",
+              "https://api.openalex.org/works?search=test&per-page=1"),
+    "title": ("https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+              "?query=test&format=json&pageSize=1",
+              "https://api.openalex.org/works?search=test&per-page=1"),
+    "accession": ("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/einfo.fcgi?retmode=json",),
+    "repository": ("https://api.github.com/rate_limit",),
+    "repo": ("https://api.github.com/rate_limit",),
+    "commit": ("https://api.github.com/rate_limit",),
+    "archive": ("https://zenodo.org/api/records?size=0",),
+    "deposit": ("https://zenodo.org/api/records?size=0",),
+    "orcid": ("https://pub.orcid.org/v3.0/expanded-search/?q=0000-0000-0000-0000",),
+    "gene": ("https://rest.genenames.org/fetch/symbol/BRCA1",),
+}
 
 # A candidate's corpus is its revised/ documents (plus code/), NOT the revision
 # skill's WORK directory: revised/work/ holds the A1-A9 process artifacts,
@@ -7149,7 +7176,11 @@ DECISION-ARTIFACT MANDATE — one disposition per seeded row, about THAT ROW's o
     registries answered no -- a DOI the reader cannot resolve) and the code-side signals (a
     year token inside the DOI that contradicts the entry's own year, one DOI on two entries).
     A `found` record that names a DIFFERENT work than the entry is a finding; an
-    `error`/`skipped`/`not selected` row is `unable — <why>`, never a clean.
+    `error`/`skipped`/`not selected` row is `unable — <why>`, unless you re-derive it in
+    your sandbox and record the method and concrete result in the disposition (for example
+    `OK — re-derived via Crossref: <DOI> resolves to ...`). A bare clean/`OK` is not evidence.
+    The same evidence rule applies to IDENTIFIERS and PLACEHOLDER_LOOKUP: the disposition
+    may close a non-answer row only when it records the re-derivation method and result.
     M30_hierarchy_reconciliation is the sweep's seed: table A pairs every written number the
     shipped data tables do NOT prove with its candidate producer column(s) and the check the code
     could make; table B lists the code/config literals (the producer side of a Methods parameter);

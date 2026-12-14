@@ -2213,6 +2213,266 @@ def official_template_files(venue_id, root=None, profiles_dir=None,
     return {"official_dir": d, "word": word, "latex": latex, "sha256": files}
 
 
+
+_OFFICIAL_ARCHIVE_MAX_BYTES = 64 * 1024 * 1024
+_OFFICIAL_MEMBER_MAX_BYTES = 32 * 1024 * 1024
+_OFFICIAL_TOTAL_MAX_BYTES = 128 * 1024 * 1024
+_OFFICIAL_MAX_MEMBERS = 256
+_OFFICIAL_ALLOWED_SUFFIXES = (".docx", ".dotx", ".tex", ".ltx", ".cls", ".sty",
+                              ".bst", ".bib", ".json")
+
+
+def official_template_urls(profile) -> dict:
+    """{format: URL} from a profile's reserved `sources` keys.
+
+    `sources.word_templates` and `sources.latex_templates` are the existing
+    Frontiers fields.  A profile with no such field declares no downloadable
+    official template; nothing is guessed.
+    """
+    data = getattr(profile, "data", profile)
+    if not isinstance(data, dict):
+        return {}
+    sources = data.get("sources") if isinstance(data.get("sources"), dict) else {}
+    out = {}
+    for key, label in (("word_templates", "word"), ("latex_templates", "latex")):
+        value = sources.get(key)
+        if isinstance(value, str) and value.strip():
+            out[label] = value.strip()
+        elif isinstance(value, (list, tuple)):
+            urls = [str(v).strip() for v in value if str(v or "").strip()]
+            if urls:
+                out[label] = urls[0]
+    return out
+
+
+def _official_archive_name(url: str, fallback: str) -> str:
+    import urllib.parse
+    name = Path(urllib.parse.urlparse(url).path).name or fallback
+    return name if name.lower().endswith(".zip") else fallback
+
+
+def _official_download(url: str, timeout: int, cache_dir: Path = None,
+                      refresh: bool = False, allow_network: bool = True) -> bytes:
+    """Download one archive with size limits and a user-level cache."""
+    import hashlib
+    import urllib.parse
+    import urllib.request
+    parsed = urllib.parse.urlparse(str(url))
+    if parsed.scheme.lower() != "https" or not parsed.netloc:
+        raise ValueError(f"official template URL must be HTTPS: {url!r}")
+    cache_path = None
+    if cache_dir is not None:
+        key = hashlib.sha256(str(url).encode("utf-8")).hexdigest()[:24]
+        cache_path = Path(cache_dir) / f"{key}.zip"
+        if not refresh and cache_path.is_file() and not cache_path.is_symlink():
+            try:
+                data = read_regular_file(cache_path,
+                                         max_bytes=_OFFICIAL_ARCHIVE_MAX_BYTES + 1)
+                if len(data) > _OFFICIAL_ARCHIVE_MAX_BYTES:
+                    raise ValueError("cached official template archive is too large")
+                if zipfile.is_zipfile(io.BytesIO(data)):
+                    return data
+            except (OSError, RuntimeError, ValueError, zipfile.BadZipFile):
+                pass
+    if not allow_network:
+        raise ValueError(f"not in the template archive cache and network is disabled: {url}")
+    rq = urllib.request.Request(
+        str(url), headers={"User-Agent": "paper-pipeline/3.5 (venue templates)"})
+    with urllib.request.urlopen(rq, timeout=timeout) as r:            # noqa: S310
+        length = str(r.headers.get("Content-Length") or "").strip()
+        if length.isdigit() and int(length) > _OFFICIAL_ARCHIVE_MAX_BYTES:
+            raise ValueError(
+                f"official template archive is too large ({int(length)} bytes): {url}")
+        chunks, total = [], 0
+        while True:
+            chunk = r.read(1024 * 1024)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > _OFFICIAL_ARCHIVE_MAX_BYTES:
+                raise ValueError(
+                    f"official template archive exceeds {_OFFICIAL_ARCHIVE_MAX_BYTES} bytes: "
+                    f"{url}")
+            chunks.append(chunk)
+    data = b"".join(chunks)
+    if not zipfile.is_zipfile(io.BytesIO(data)):
+        raise ValueError(f"official template URL did not return a ZIP archive: {url}")
+    if cache_path is not None:
+        try:
+            safe_mkdir(cache_path.parent)
+            if cache_path.is_symlink():
+                cache_path.unlink()
+            write_bytes_atomic(cache_path, data)
+        except (OSError, RuntimeError, ValueError):
+            pass
+    return data
+
+
+def _official_extract_archive(data: bytes, dest: Path) -> list:
+    """Extract allowed official-template members into `dest`, safely."""
+    import stat
+    from pathlib import PurePosixPath
+    files = []
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        infos = zf.infolist()
+        if len(infos) > _OFFICIAL_MAX_MEMBERS:
+            raise ValueError(
+                f"official template archive has {len(infos)} members (limit "
+                f"{_OFFICIAL_MAX_MEMBERS})")
+        total = 0
+        for info in infos:
+            if info.is_dir():
+                continue
+            name = str(info.filename or "").replace("\\", "/")
+            if name.startswith("/") or ".." in PurePosixPath(name).parts:
+                raise ValueError(f"unsafe archive member path: {name!r}")
+            if info.flag_bits & 0x1:
+                raise ValueError(f"encrypted archive member: {name!r}")
+            if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                raise ValueError(f"unsupported archive compression for {name!r}")
+            mode = (int(getattr(info, "external_attr", 0)) >> 16)
+            if mode and stat.S_ISLNK(mode):
+                raise ValueError(f"archive member is a symlink: {name!r}")
+            suffix = PurePosixPath(name).suffix.lower()
+            if suffix not in _OFFICIAL_ALLOWED_SUFFIXES:
+                continue
+            if int(info.file_size) > _OFFICIAL_MEMBER_MAX_BYTES:
+                raise ValueError(
+                    f"archive member {name!r} declares too many bytes "
+                    f"({info.file_size})")
+            with zf.open(info) as fh:
+                member = fh.read(_OFFICIAL_MEMBER_MAX_BYTES + 1)
+            if len(member) > _OFFICIAL_MEMBER_MAX_BYTES:
+                raise ValueError(f"archive member {name!r} exceeds the size limit")
+            total += len(member)
+            if total > _OFFICIAL_TOTAL_MAX_BYTES:
+                raise ValueError("official template archive exceeds the total size limit")
+            rel = PurePosixPath(name)
+            if rel.is_absolute() or ".." in rel.parts:
+                raise ValueError(f"unsafe archive member path: {name!r}")
+            target = Path(dest) / str(rel)
+            safe_mkdir(target.parent)
+            write_bytes_atomic(target, member)
+            files.append(str(rel))
+    return files
+
+
+def _official_has_readable(dest: Path) -> bool:
+    for p in sorted(Path(dest).rglob("*")):
+        if p.is_file() and not p.is_symlink() \
+                and p.suffix.lower() in (".docx", ".dotx", ".tex", ".ltx", ".cls",
+                                         ".sty"):
+            return True
+    return False
+
+
+def fetch_official_templates(venue_id: str, profiles_dir, profile,
+                             refresh: bool = False, timeout: int = 40,
+                             cache_dir=None, download=True) -> dict:
+    """Fetch and publish the official template archives for one venue profile.
+
+    The profile's `sources.word_templates` / `sources.latex_templates` URLs are
+    the authoritative inputs (the Frontiers profile already carries them).
+    Extraction happens in a staging directory; an existing valid `.official`
+    is never destroyed on a failed refresh.  The function then derives the
+    structure-only `.templates` pack.  It never rewrites the profile.
+    """
+    import tempfile
+    from datetime import datetime, timezone
+    vid = _validated_artifact_venue_id(venue_id, "the official template fetch")
+    store = Path(profiles_dir)
+    urls = official_template_urls(profile)
+    if not urls:
+        return {"venue": vid, "status": "no_urls", "errors": [], "official_files": 0}
+    final = store / f"{vid}{VENUE_OFFICIAL_SUFFIX}"
+    if final.is_symlink():
+        raise ValueError(f"refusing symlinked official-template directory {final}")
+    if not refresh and final.is_dir() and _official_has_readable(final):
+        # Existing official files still need the derived pack when the caller
+        # explicitly asks to fetch/build (`fetch-venue-templates` promises the
+        # pack, not only the download).
+        pack, errors = None, []
+        try:
+            pack = (build_venue_templates(vid, profiles_dir=store) or {}).get("pack")
+        except Exception as e:                                    # noqa: BLE001
+            errors.append(f"pack build: {type(e).__name__}: {e}")
+        return {"venue": vid, "status": "existing",
+                "official_dir": str(final),
+                "official_files": sum(1 for p in final.rglob("*") if p.is_file()),
+                "pack": str(pack) if pack else None,
+                "errors": errors}
+    source = (getattr(profile, "data", profile) or {})
+    sources = source.get("sources") if isinstance(source.get("sources"), dict) else {}
+    license_note = str(sources.get("template_license") or sources.get("license_note")
+                       or "not stated in profile; verify at source_url").strip()
+    cache = Path(cache_dir) if cache_dir else None
+    safe_mkdir(store)
+    staging = Path(tempfile.mkdtemp(prefix=f".{vid}{VENUE_OFFICIAL_SUFFIX}-", dir=str(store)))
+    off = staging / f"{vid}{VENUE_OFFICIAL_SUFFIX}"
+    safe_mkdir(off)
+    entries, errors = [], []
+    try:
+        for label, url in sorted(urls.items()):
+            try:
+                data = _official_download(url, timeout, cache, refresh,
+                                          allow_network=download)
+                # Keep the archive and extract its readable members.
+                archive_name = _official_archive_name(url, f"{label}-templates.zip")
+                arch_dir = off / label
+                safe_mkdir(arch_dir)
+                write_bytes_atomic(arch_dir / archive_name, data)
+                files = _official_extract_archive(data, arch_dir)
+                if not files:
+                    raise ValueError(
+                        f"archive {archive_name!r} contained no readable template file")
+                entries.append({
+                    "source_url": url,
+                    "format": label,
+                    "archive": f"{label}/{archive_name}",
+                    "archive_sha256": sha256_file(arch_dir / archive_name),
+                    "files": [f"{label}/{f}" for f in files],
+                    "retrieved": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "license_note": license_note,
+                })
+            except Exception as e:                                    # noqa: BLE001
+                errors.append(f"{label}: {type(e).__name__}: {e}")
+        if not entries:
+            rmtree_force(staging, ignore_errors=True)
+            return {"venue": vid, "status": "failed", "errors": errors,
+                    "official_dir": str(final)}
+        # A failed refresh must not destroy a good existing copy.  On a first
+        # fetch, publish the successful format(s) and report the failed one.
+        if errors and final.is_dir() and _official_has_readable(final):
+            rmtree_force(staging, ignore_errors=True)
+            return {"venue": vid, "status": "partial-failed", "errors": errors,
+                    "official_dir": str(final)}
+        write_json_atomic(off / "manifest.json", entries)
+        if not _official_has_readable(off):
+            raise ValueError("no readable official template file after extraction")
+        # Replace only after the complete staged tree validates.
+        if final.exists():
+            rmtree_force(final, ignore_errors=True)
+        os.replace(str(off), str(final))
+        rmtree_force(staging, ignore_errors=True)
+        pack = None
+        try:
+            report = build_venue_templates(vid, profiles_dir=store)
+            pack = report.get("pack")
+        except Exception as e:                                        # noqa: BLE001
+            errors.append(f"pack build: {type(e).__name__}: {e}")
+        return {"venue": vid,
+                "status": "fetched" if not errors else "partial",
+                "official_dir": str(final),
+                "official_files": sum(1 for p in final.rglob("*") if p.is_file()),
+                "word": [str(p) for p in sorted(final.rglob("*.docx"))],
+                "latex": [str(p) for p in sorted(final.rglob("*.tex"))],
+                "pack": str(pack) if pack else None,
+                "errors": errors}
+    except Exception:
+        rmtree_force(staging, ignore_errors=True)
+        raise
+
+
 def stage_venue_template(ctx: "Ctx", sb: Path) -> dict:
     """Stage the venue's official templates into one sandbox, read-only.
 

@@ -872,6 +872,11 @@ def build_parser() -> argparse.ArgumentParser:
                          "not select a mode by itself). The human feedback file(s) are auto-detected in "
                          "--source by name (feedback/referee/reviewer/editor/decision), or "
                          "named with --journal-feedback")
+    ps.add_argument("--fetch-templates", action="store_true",
+                    help="download the selected profile's declared official Word/LaTeX "
+                         "templates into the new root's venue_profiles/<id>.official/ before "
+                         "the initial formatting pass (off by default so setup stays offline; "
+                         "the same operation is available as fetch-venue-templates)")
     ps.add_argument("--journal-feedback", action="append", default=None, metavar="FILE",
                     help="the decision letter / reviewer report file the revision modes read "
                          "(repeatable; a path relative to --root is resolved against it). "
@@ -1812,6 +1817,26 @@ def build_parser() -> argparse.ArgumentParser:
     pbt.add_argument("--exemplars", default=None, metavar="DIR",
                      help="use this exemplar directory instead of the discovered one")
     pbt.set_defaults(func=cmd_build_venue_templates)
+
+    pft = sub.add_parser("fetch-venue-templates", parents=[common],
+                         help="download the official Word/LaTeX template archives a venue "
+                              "profile declares (sources.word_templates / latex_templates), "
+                              "extract them safely into <venue>.official/, and derive the "
+                              "structure-only pack")
+    pft.add_argument("--venue", required=True, metavar="ID",
+                     help="the venue id whose profile declares the template URL(s)")
+    pft.add_argument("--profiles-dir", default=None, metavar="DIR",
+                     help="the venue store to write (default: the root's or script's "
+                          "venue_profiles/)")
+    pft.add_argument("--refresh", action="store_true",
+                     help="re-download even when a readable .official/ already exists")
+    pft.add_argument("--offline", action="store_true",
+                     help="do not download; report what is missing (use with an existing cache)")
+    pft.add_argument("--no-cache", action="store_true",
+                     help="ignore the user-level template archive cache")
+    pft.add_argument("--timeout", type=int, default=40, metavar="S",
+                     help="per-archive download timeout in seconds (default 40)")
+    pft.set_defaults(func=cmd_fetch_venue_templates)
 
     pst = sub.add_parser("set-article-type", parents=[common],
                          help="select the venue's article type (Article, Brief Communication, "

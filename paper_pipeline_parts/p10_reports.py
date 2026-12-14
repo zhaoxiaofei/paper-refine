@@ -17,6 +17,251 @@ from pathlib import PurePosixPath
 # conversion) silently shadowed the tested p04 implementation for every caller
 # (F16). Do not add a duplicate in this part.
 
+# ---------------------------------------------------------------- lookup evidence
+# A lookup row's verdict is the orchestrator's budgeted lookup.  The review
+# session may legitimately re-derive an identifier in its sandbox (the review
+# skill's M22 instruction says so) and record that lookup in the disposition.
+# Commit 47682ef made `not checked` + `OK` a failure without reading that
+# evidence; a row `OK — verified in sandbox (NCBI eutils): ... returns 1 record
+# hit(s)` was a real lookup and must not be rejected as "without a lookup".
+# The check below therefore rejects only a positive closure that is NOT backed
+# by either the orchestrator's conclusive verdict OR a recorded re-derivation
+# (method + concrete result).  A bare `OK` over an unprobed row still fails.
+_LOOKUP_EVIDENCE_TABLES = {
+    "IDENTIFIERS.md": {"verdict": "verification", "absent_is_finding": True},
+    "M2_references.md": {"verdict": "resolver", "absent_is_finding": True},
+    "PLACEHOLDER_LOOKUP.md": {"verdict": "verdict", "absent_is_finding": False},
+    "GENE_LEDGER.md": {"verdict": "verification", "absent_is_finding": True},
+}
+_LOOKUP_NONANSWER_PREFIXES = (
+    "skipped", "not selected", "error", "not checked", "not verified",
+    "unchecked", "not tested", "not run", "not looked up", "no network",
+    "unable",
+)
+_LOOKUP_POSITIVE_RE = re.compile(
+    r"^\s*(?:ok|okay|clean|pass|passed|verified|resolves?|resolved|valid|"
+    r"present|correct|complete|done|yes)\b", re.I)
+# The disposition must name HOW the sandbox re-derived the identifier and WHAT
+# concrete result it got.  `verified in sandbox` alone is not enough: the
+# commit's concern was a disposition asserting a lookup that never happened.
+_LOOKUP_REDERIVATION_METHOD_RE = re.compile(
+    r"(?i)\b(?:sandbox|re-?deriv(?:e|ed|ation)?|crossref|datacite|ncbi|eutils|"
+    r"github(?:\s+api)?|orcid(?:\s+public\s+api)?|doi\.org|handle\s+registry|"
+    r"openalex|europe\s*pmc|zenodo|hgnc|manual(?:ly)?)\b")
+_LOOKUP_REDERIVATION_RESULT_RE = re.compile(
+    r"(?i)(?:\breturns?\s+\d+|\b\d+\s+(?:record|hit|result)s?\b|"
+    r"\brecords?\b|\bhits?\b|\bresolves?\b|\bresolved\b|\bregistered\b|"
+    r"\bmatches?\b|\bfound\b|\baccessible\b|\bpublic\b|\bexists?\b)")
+
+
+def _lookup_verdict_state(value) -> str:
+    """Classify one seeded lookup verdict without trusting a bare `OK`."""
+    text = str(value or "").strip().lower()
+    if not text:
+        return "empty"
+    head = re.split(r"[:—–-]", text, 1)[0].strip()
+    if head.startswith("found") and not head.startswith("not found"):
+        return "found"
+    if head.startswith("absent") and not head.startswith("not absent"):
+        return "absent"
+    if any(head.startswith(p) for p in _LOOKUP_NONANSWER_PREFIXES):
+        return "non_answer"
+    if head.startswith(("not ", "no ")):
+        return "non_answer"
+    return "unknown"
+
+
+def _lookup_disposition_is_positive(value) -> bool:
+    return bool(_LOOKUP_POSITIVE_RE.match(str(value or "")))
+
+
+def _lookup_has_rederivation_evidence(value) -> bool:
+    """True when the disposition records a concrete re-derived lookup.
+
+    Both the method/source (sandbox, Crossref, NCBI eutils, GitHub API, …) and a
+    concrete result (hits, records, resolves, matches, found, …) are required.
+    This accepts the rows that commit 47682ef wrongly rejected while still
+    rejecting `OK — verified` with no evidence of a performed lookup.
+    """
+    text = str(value or "")
+    return bool(_LOOKUP_REDERIVATION_METHOD_RE.search(text)
+                and _LOOKUP_REDERIVATION_RESULT_RE.search(text))
+
+
+def lookup_evidence_problems(sb: Path, root=None, snapshot_stage=None) -> list:
+    """Rows whose positive closure has no conclusive verdict and no re-derivation.
+
+    The 2026-12-13 commit 47682ef added a check that treated the seeded
+    `verification` cell as the only possible evidence.  The review sessions
+    legitimately re-derived identifiers in their sandbox and wrote the method
+    and result in the disposition; those closures are valid and are accepted
+    here.  A disposition that merely says `OK` (or `verified`) without recording
+    either an orchestrator verdict or a concrete re-derivation is still not
+    evidence.
+    """
+    parser = globals().get("parse_markdown_blocks")
+    if parser is None:
+        return []
+    roots = [Path(sb) / GUIDED_REVIEW_DIR / "artifacts", Path(sb) / "audit"]
+    problems = []
+    snapshot_tables, snapshot_identities, snapshot_m2_evidence = {}, {}, []
+    # In an audit sandbox, guided_review/artifacts is the upstream review's
+    # frozen table, so its pin snapshot is the review's, not the audit's.
+    # `snapshot_stage=""` explicitly disables the pin (e.g. synthesized review).
+    stage_name = (Path(sb).name if snapshot_stage is None
+                  else str(snapshot_stage or ""))
+    if root is not None and stage_name:
+        snap = read_json(Path(root) / "reports" / "seed_evidence"
+                         / f"{stage_name}.json", revive=False, lenient=True)
+        if isinstance(snap, dict) and isinstance(snap.get("tables"), dict):
+            snapshot_tables = snap["tables"]
+        if isinstance(snap, dict) and isinstance(snap.get("identities"), dict):
+            snapshot_identities = snap["identities"]
+        if isinstance(snap, dict) and isinstance(snap.get("m2_evidence"), list):
+            snapshot_m2_evidence = snap["m2_evidence"]
+    for table, spec in _LOOKUP_EVIDENCE_TABLES.items():
+        verdict_col = spec["verdict"]
+        for dirp in roots:
+            path = dirp / table
+            if not path.is_file():
+                continue
+            blocks = parser(path)
+            expected_verdicts = snapshot_tables.get(table)
+            if isinstance(expected_verdicts, list):
+                for block in blocks:
+                    header = [str(h or "").strip().lower()
+                              for h in block.get("header") or []]
+                    if verdict_col not in header:
+                        continue
+                    v_i = header.index(verdict_col)
+                    for i, expected in enumerate(expected_verdicts):
+                        rows = block.get("rows") or []
+                        if i >= len(rows):
+                            problems.append(
+                                f"{path.relative_to(sb).as_posix()}: seeded lookup row "
+                                f"{i + 1} is missing from the {table}; a session may not "
+                                f"delete an orchestrator-seeded row")
+                            break
+                        cells = [rows[i].get(h, "") for h in header]
+                        actual = cells[v_i] if v_i < len(cells) else ""
+                        if " ".join(str(actual).split()) != " ".join(str(expected).split()):
+                            problems.append(
+                                f"{path.relative_to(sb).as_posix()}: the orchestrator-owned "
+                                f"{verdict_col} cell was changed from {expected!r} to "
+                                f"{actual!r}; a session may not edit a seeded lookup "
+                                f"verdict -- record a concrete sandbox re-derivation in the "
+                                f"disposition instead")
+                    break
+            if table == "M2_references.md" and snapshot_m2_evidence:
+                m2_cells = []
+                for block in blocks:
+                    header = [str(h or "").strip().lower()
+                              for h in block.get("header") or []]
+                    if not all(c in header for c in ("code signal", "resolved work")):
+                        continue
+                    for row in block.get("rows") or []:
+                        m2_cells.append([row.get("code signal"), row.get("resolved work")])
+                for i, expected in enumerate(snapshot_m2_evidence):
+                    if i >= len(m2_cells):
+                        problems.append(
+                            f"{path.relative_to(sb).as_posix()}: seeded M2 row "
+                            f"{i + 1} is missing from the {table}")
+                        break
+                    actual = m2_cells[i]
+                    if [" ".join(str(v or "").split()) for v in actual] != [
+                            " ".join(str(v or "").split()) for v in expected]:
+                        problems.append(
+                            f"{path.relative_to(sb).as_posix()}: the seeded M2 "
+                            f"code signal/resolved work was changed from {expected!r} "
+                            f"to {actual!r}; those are the orchestrator's lookup "
+                            f"evidence, not session-editable cells")
+            expected_identities = snapshot_identities.get(table)
+            if table == "PLACEHOLDER_LOOKUP.md" \
+                    and isinstance(expected_identities, list):
+                marker_rows = []
+                for block in blocks:
+                    header = [str(h or "").strip().lower()
+                              for h in block.get("header") or []]
+                    if not all(c in header for c in ("source", "kind", "query")):
+                        continue
+                    for row in block.get("rows") or []:
+                        if str(row.get("source") or "").strip().lower() == "placeholder":
+                            marker_rows.append([row.get("source"), row.get("kind"),
+                                                row.get("query")])
+                for i, expected in enumerate(expected_identities):
+                    if i >= len(marker_rows):
+                        problems.append(
+                            f"{path.relative_to(sb).as_posix()}: seeded marker row "
+                            f"{i + 1} is missing from the {table}")
+                        break
+                    actual = marker_rows[i]
+                    if [" ".join(str(v or "").split()) for v in actual] != [
+                            " ".join(str(v or "").split()) for v in expected]:
+                        problems.append(
+                            f"{path.relative_to(sb).as_posix()}: the seeded marker "
+                            f"identity was changed from {expected!r} to {actual!r}; "
+                            f"a session may not rewrite the query/kind/source of a "
+                            f"seeded lookup row")
+            for block in blocks:
+                header = [str(h or "").strip().lower() for h in block.get("header") or []]
+                if verdict_col not in header:
+                    continue
+                disposition_col = next(
+                    (h for h in header if "disposition" in h or h in ("resolution",)),
+                    None)
+                if not disposition_col:
+                    continue
+                v_i = header.index(verdict_col)
+                d_i = header.index(disposition_col)
+                for row in block.get("rows") or []:
+                    cells = [row.get(h, "") for h in header]
+                    if len(cells) <= max(v_i, d_i):
+                        continue
+                    verdict = str(cells[v_i] or "").strip()
+                    disposition = str(cells[d_i] or "").strip()
+                    if table == "PLACEHOLDER_LOOKUP.md" and "source" in header:
+                        # Legacy seeds wrote EVERY lookup kind here; only the
+                        # marker rows are this table's decision rows.
+                        if str(cells[header.index("source")] or "").strip().lower() \
+                                != "placeholder":
+                            continue
+                    if table == "M2_references.md" and "code signal" in header:
+                        # A duplicate-DOI/year-token row closes on the seeded
+                        # CODE signal, not on a lookup verdict; the M2 seed
+                        # explicitly asks for that closure.
+                        if str(cells[header.index("code signal")] or "").strip():
+                            continue
+                    if not _lookup_disposition_is_positive(disposition):
+                        continue
+                    state = _lookup_verdict_state(verdict)
+                    unsupported = state == "non_answer" \
+                        or (state == "absent" and spec["absent_is_finding"])
+                    if state == "found" or not unsupported:
+                        continue
+                    if _lookup_has_rederivation_evidence(disposition):
+                        continue
+                    problems.append(
+                        f"{path.relative_to(sb).as_posix()}: the row closes as "
+                        f"{disposition[:45]!r} while its own {verdict_col} cell says "
+                        f"{verdict!r}; a positive closure needs the orchestrator's "
+                        f"conclusive verdict or a recorded re-derivation method and "
+                        f"result (e.g. `verified in sandbox (NCBI eutils): ... returns "
+                        f"N record hit(s)`), not a bare closure")
+    return problems
+
+
+def audit_lookup_evidence_problems(sb: Path, ctx, rec: dict) -> list:
+    """The audit sees the review's frozen tables: pin them against the review seed.
+
+    A synthesized review has no review lookup snapshot; disable the pin there
+    rather than comparing the frozen copy with the audit's own lookup budget.
+    """
+    stage = ("" if frozen_review_is_synthesized(ctx)
+             else (rec.get("upstream_run_id") or ""))
+    return lookup_evidence_problems(sb, root=getattr(ctx, "root", None),
+                                    snapshot_stage=stage)
+
+
 def _tbl(rows: list, header: list) -> str:
     # A cell carrying a pipe or a newline (an agent error, a warning) used to
     # split the Markdown row/table. `md_table_cell` is the repository's one
@@ -1367,3 +1612,94 @@ def migrate_legacy_revision_records(state) -> int:
             rec.setdefault("revision_review", legacy)
             n += 1
     return n
+
+
+def _write_seed_lookup_snapshot(ctx: Ctx, sb: Path, where: str, ident_rows: list,
+                                ref_rows: list, lookups: list, gene_rows: list) -> None:
+    """Pin the orchestrator's lookup verdicts outside the agent sandbox.
+
+    The `verification`/`resolver`/`verdict` cell is the pipeline's own lookup
+    result, not a session-editable judgement.  The review may record a
+    re-derivation in the disposition (and the gate accepts that), but it must
+    not rewrite the seeded verdict to make an unsupported closure pass.  The
+    snapshot lives under `<root>/reports/`, not in the sandbox's work/ or
+    artifacts/, and is read by the postcheck.
+    """
+    def cap(value) -> str:
+        # `_evidence_artifact_table` renders every cell at 140 characters; the
+        # pin must describe the cell the session actually sees.
+        return str(value if value is not None else "")[:140]
+
+    tables = {
+        "IDENTIFIERS.md": [cap(r.get("verification") or "not checked")
+                           for r in ident_rows],
+        "M2_references.md": [cap(r.get("verdict") or "not selected")
+                             for r in ref_rows],
+        "PLACEHOLDER_LOOKUP.md": [cap(r.get("verdict") or "") for r in lookups
+                                  if r.get("source") == "placeholder"],
+        "GENE_LEDGER.md": [cap(r.get("verification") or "not checked")
+                           for r in gene_rows if r.get("verdict") == "found"],
+    }
+    identities = {
+        "PLACEHOLDER_LOOKUP.md": [[cap(r.get("source")), cap(r.get("kind")),
+                                   cap(r.get("query"))]
+                                  for r in lookups
+                                  if r.get("source") == "placeholder"],
+    }
+    m2_evidence = [
+        [cap("; ".join(x for x in (r.get("signal") or "",
+                                   r.get("signal_extra") or "") if x)),
+         cap(r.get("resolved") or "")]
+        for r in ref_rows
+    ]
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(getattr(sb, "name", "stage")))
+    path = Path(ctx.root) / "reports" / "seed_evidence" / f"{name}.json"
+    safe_mkdir(path.parent)
+    write_json_atomic(path, {"version": 1, "stage": getattr(sb, "name", ""),
+                             "where": where, "tables": tables,
+                             "identities": identities,
+                             "m2_evidence": m2_evidence})
+
+
+def lookup_network_available(kind=None, timeout: float = None) -> bool:
+    """Cached per-kind probe: can this lookup kind reach a public API?
+
+    The old single-Crossref probe disabled every lookup class when Crossref was
+    temporarily unreachable.  Probe the endpoint family for this kind instead;
+    an HTTP answer (including 404) means the API is reachable.  Callers that
+    pass no kind keep the Crossref/default behavior.
+    """
+    # Preserve the old `lookup_network_available(timeout)` positional form:
+    # a numeric first argument is a timeout, not a lookup kind.
+    if isinstance(kind, (int, float)) and timeout is None:
+        timeout, kind = kind, None
+    kind_key = str(kind or "default").strip().lower()
+    if kind_key not in LOOKUP_PROBE_URLS:
+        kind_key = "default"
+    if kind_key in _LOOKUP_PROBE:
+        return bool(_LOOKUP_PROBE[kind_key])
+    ok = False
+    try:
+        import urllib.error
+        import urllib.request
+        for url in LOOKUP_PROBE_URLS.get(kind_key) or LOOKUP_PROBE_URLS["default"]:
+            try:
+                rq = urllib.request.Request(
+                    url, headers={"User-Agent": "paper-pipeline/3.5 (probe)"})
+                try:
+                    with urllib.request.urlopen(
+                            rq, timeout=timeout or LOOKUP_PROBE_TIMEOUT) as r:
+                        if int(getattr(r, "status", 200)) == 200:
+                            ok = True
+                            break
+                except urllib.error.HTTPError:
+                    # Any HTTP answer means the endpoint is reachable; the
+                    # lookup engine's per-query verdicts are the facts.
+                    ok = True
+                    break
+            except Exception:                                         # noqa: BLE001
+                continue
+    except Exception:                                                 # noqa: BLE001
+        ok = False
+    _LOOKUP_PROBE[kind_key] = ok
+    return ok

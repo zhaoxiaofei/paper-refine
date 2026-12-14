@@ -84,9 +84,12 @@ GOLDEN = {
     # physical line; added rows are expected, merged or dropped ones are not):
     # the guided-review/cold-start review prompts carry the evidence-pack block,
     # so their three hashes moved with it.
-    "review": "0fb481207a29080d",
-    "review_split_a": "cbc992b2aa84b0e8",
-    "review_scoped": "350904c1f7e46a79",
+    # Regenerated 2026-12-15 after merging the lookup-closure prompt update:
+    # the review prompts now state that a non-answer lookup row may close only
+    # with a recorded re-derivation method and concrete result.
+    "review": "f0398779c23744cc",
+    "review_split_a": "5d8a477ee661563f",
+    "review_scoped": "38dc7ceb726e0dc3",
     # Regenerated 2026-12-13 for the path-prefix submission rule: the
     # cold-start obligation seed now names a `submi*` file or any file under
     # a `submi*` directory, not only `submi*` files.

@@ -709,8 +709,9 @@ def postcheck_audit(ctx: Ctx, rec: dict):
     # The discovery round's probe rows are dispositions too: the auditor attacks
     # each of them (or says why it could not), one row per probe.
     errs.extend(probe_audit_problems(sb))
-    # A disposition that closes an item over "not checked" is not evidence.
-    errs.extend(unprobed_closure_problems(sb)[:8])
+    # A disposition that closes an item over "not checked" is not evidence
+    # unless it records a concrete sandbox re-derivation (lookup_evidence_problems).
+    errs.extend(audit_lookup_evidence_problems(sb, ctx, rec))
     errs.extend(input_mismatches(ctx, rec))
     return (not errs), errs, warns, None
 
@@ -760,8 +761,9 @@ def postcheck_review(ctx: Ctx, rec: dict):
     # it FAILS the attempt only under `setup --strict-artifacts on`, and
     # `decide --residual-gate` refuses to certify a run that carries it.
     check_artifact_quality(ctx, rec, sb, errs, warns)
-    # Rule 8: a closure needs evidence, and "not checked" is not evidence.
-    errs.extend(unprobed_closure_problems(sb)[:8])
+    # Rule 8: a closure needs evidence, and "not checked" is not evidence
+    # unless it records a concrete sandbox re-derivation.
+    errs.extend(lookup_evidence_problems(sb, root=ctx.root))
     rec["residual"] = placeholder_residual_report(ctx, sb, [(sb / "base", "", ())],
                                                   "review", enforce=False, errs=errs, warns=warns)
     if word_docs_present([sb / "base"]):
@@ -7974,7 +7976,7 @@ def identity_typo_problems(candidate_package: Path, stage: str = "") -> list:
                 f"not an author query). If the pair is genuinely two people, record both "
                 f"spellings in README-AUTHOR-TO-COMPLETE.md or MANUAL_STEPS.md as "
                 f"manual-required with the evidence -- that record clears this gate.")
-    return problems[:3]
+    return problems
 
 
 def _manual_handoff_texts(package: Path) -> list:
