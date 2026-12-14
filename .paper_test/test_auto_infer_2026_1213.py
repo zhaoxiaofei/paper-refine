@@ -253,6 +253,40 @@ def main() -> int:
         check("fixed venue: the LLM journal is not used",
               "LLM CHOSE THIS JOURNAL" not in json.dumps(cfg), cfg.get("journal"))
 
+        # 10c. A declared main manuscript whose NAME matches the journal-feedback
+        # heuristic still reaches the inference excerpt: the role override is
+        # installed before the excerpt is read, not after the inference call.
+        capture = td / "declared-role-prompt.txt"
+        stub4 = td / "stub4.py"
+        stub4.write_text(
+            "import json, os, pathlib\n"
+            "sb = pathlib.Path.cwd()\n"
+            "prompt = (sb / 'PROMPT.md').read_text() if (sb / 'PROMPT.md').is_file() else ''\n"
+            "if 'AUDITOR' in prompt:\n"
+            "    (sb / 'AUDIT.json').write_text(json.dumps({'rows': [], 'blocked': []}))\n"
+            "    raise SystemExit(0)\n"
+            "out = os.environ.get('PAPER_TEST_PROMPT_OUT')\n"
+            "if out:\n"
+            "    pathlib.Path(out).write_text(prompt)\n"
+            "(sb / 'config').mkdir(exist_ok=True)\n"
+            "(sb / 'config' / 'venue.json').write_text(json.dumps({"
+            "'venue': 'generic', 'journal': 'Journal of Nowhere', 'article_type': 'article', "
+            "'confidence': 'high', 'reason': 'declared-role test'}))\n")
+        src = td / "l" / "src"
+        src.mkdir(parents=True)
+        (src / "Manuscript-Feedback.md").write_text(
+            "# A study\n\n## Abstract\n\nWe study a journal-targeted manuscript.\n")
+        env = _env(infer=json.dumps([sys.executable, str(stub4)]))
+        env["PAPER_TEST_PROMPT_OUT"] = str(capture)
+        proc, cfg, out = run_case(
+            "declaredrole", src, env,
+            extra=("--document", "main_manuscript=Manuscript-Feedback.md",
+                   "--auto-journal", "off"))
+        prompt = capture.read_text() if capture.is_file() else ""
+        check("declared role: setup succeeds", proc.returncode == 0, out[-300:])
+        check("declared role: the inference prompt includes the named main manuscript",
+              "Manuscript-Feedback.md" in prompt, prompt[:300])
+
         # 10. --strict-venue refuses instead of falling back
         src = _source(td / "g")
         proc, cfg, out = run_case("strict", src, _env(), extra=("--strict-venue",))

@@ -1184,9 +1184,14 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
         # key must be present so a partial write is not mistaken for the answer.
         if "journal" not in data:
             return False
-        if want_documents and not all(
-                isinstance(data.get(key), list) for key in ("documents", "markers")):
-            return False
+        if want_documents:
+            docs = data.get("documents")
+            if isinstance(docs, dict):
+                docs = docs.get("items")
+            if not isinstance(docs, (list, tuple)):
+                return False
+            if not isinstance(data.get("markers"), list):
+                return False
         now = time.monotonic()
         if _stop_state["mtime"] != mtime:
             _stop_state.update(mtime=mtime, seen=now)
@@ -1871,6 +1876,14 @@ def cmd_setup(args) -> None:
     # here so ONE agent call can fill every still-missing value.
     _doc_items, _doc_source = resolve_document_items(args, _embedded)
     _doc_items = [i for i in _doc_items if isinstance(i, dict)]
+    # The inference excerpt is a name-heuristic consumer too. Install the
+    # already-declared roles BEFORE it runs, or a main manuscript whose name
+    # matches the journal-feedback list is silently dropped from the excerpt the
+    # venue session reads (the role override would only take effect after the
+    # inference call, when the later install happens).
+    configure_document_roles(
+        {"manifest_version": 1, "source": _doc_source or "unset", "items": _doc_items}
+        if _doc_items else None)
     # WHEN the role fill runs. The session is asked for the roles whenever it is
     # already being asked for a selection field -- one session, every missing
     # value. When the operator has decided all three fields, a fill just for the
@@ -1901,7 +1914,8 @@ def cmd_setup(args) -> None:
             fixed_venue=venue_arg or None,
             guideline_text=read_guideline_text_from_source(
                 getattr(args, "source", None)),
-            want_documents=_fill_documents, auto_journal=auto_journal)
+            want_documents=_fill_documents,
+            auto_journal=(auto_journal and _venue_was_undecided and not journal_arg))
         if not _inferred.get("ok"):
             _say("llm", "inference failed ("
                  + str(_inferred.get("error") or "no answer") + ") -> next level")
@@ -1929,6 +1943,7 @@ def cmd_setup(args) -> None:
     # the operator's rule set, and a journal that already matches a shipped
     # profile is left to the existing matching path.
     if (auto_journal and journal_arg and _venue_was_undecided
+            and _journal_source == "auto-infer"
             and venue_arg == "generic" and _venue_source == "auto-infer"):
         _journal_matches = matching_venue_profiles(
             "", journal=journal_arg, include_builtin=False)
