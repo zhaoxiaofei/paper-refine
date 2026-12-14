@@ -1,4 +1,4 @@
-# Part 00/30 of the pipeline -- the shared prelude, executed by the loader
+# Part 00/31 of the pipeline -- the shared prelude, executed by the loader
 # before every other part.
 from __future__ import annotations
 
@@ -596,6 +596,11 @@ PIPELINE_REQUIRED_PARTS = (
     # under the 10,000-line limit; loaded last so the earlier parts can still
     # define their own behaviour and call these at run time.
     "paper_pipeline_parts/p29_overflow_helpers.py",
+    # The DECLARED document-role map: which file is the main manuscript, the
+    # cover letter, the supplement and which are attachments. Split out of
+    # p04/p05 (which sit at the 10,000-line ceiling) and loaded last so
+    # `is_non_manuscript_rel` resolves `declared_document_role` at call time.
+    "paper_pipeline_parts/p30_document_roles.py",
     # The FORMATTER's ordered parts are a separate tree with the same
     # all-or-nothing requirement: `paper_docx_format.py` executes whatever
     # `p[0-9][0-9]_*.py` it finds and has no completeness check of its own, so a

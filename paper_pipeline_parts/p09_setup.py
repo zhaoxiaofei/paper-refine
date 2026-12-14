@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 09/30 of the pipeline -- executed by the
+# Part 09/31 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -6337,6 +6337,8 @@ def cmd_run(args) -> bool:
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load(allow_legacy_pristine=True)
     refuse_foreign_pipeline(ctx, "run")
+    install_document_roles(ctx)
+    refuse_broken_document_roles(ctx, "run")
     # WHICH CODE THIS RUN WILL EXECUTE, before it executes it: a root that froze
     # an older bundle (or one whose frozen file no longer matches its recorded
     # sha256) drives that older code for every stage below, so the note belongs

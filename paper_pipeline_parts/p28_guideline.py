@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 28/30 of the pipeline -- executed by the loader, in order, in the
+# Part 28/31 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals.
 #
 # Manual overrides: `README-AUTHOR-PROVIDED-INSTRUCTION.md` at the source package root.

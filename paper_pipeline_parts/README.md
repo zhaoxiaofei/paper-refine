@@ -39,6 +39,7 @@ it executes is a real Python file (each carries
 | `p27_late_checks.py` | sandbox self-check implementation and PKG-1 internal-artifact checks |
 | `p28_guideline.py` | `README-AUTHOR-PROVIDED-INSTRUCTION.md` (source root; legacy `PAPER-REFINE-GUIDELINE.md` alias) manual overrides (`ignore:`/`tolerate:`), the readiness gate and the final-clean open-item helpers (split out to keep `p04`/`p12` under 10,000 lines) |
 | `p29_overflow_helpers.py` | overflow helpers split out of `p04`/`p06`/`p12` to keep every part under 10,000 lines: template-placeholder detection, the run-audit note cells, the repair/regression and duplicate-document role gates and the other small shared renderers |
+| `p30_document_roles.py` | the run's DECLARED document roles (`pipeline_config.json["documents"]`): which file is the main manuscript, the cover letter, the supplement and which are attachments. A declared role outranks the file-name heuristics (the guess that dropped a `…Feedback…` manuscript from every written-surface scan) but never the read-only evidence areas; a broken map installs nothing and refuses `run`/`decide` |
 
 `ranking.py` and `decision_report.py` are **not** executed parts: the loader
 imports them on demand with `_load_pipeline_module` (`p02_journal_modes.py`

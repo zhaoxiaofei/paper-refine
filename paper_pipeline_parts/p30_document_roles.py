@@ -1,0 +1,168 @@
+# Part 30/31 of the pipeline -- executed by the loader, in order, in the
+# loader's own module globals.
+# This part carries NO module docstring on purpose: the loader executes every
+# part in the paper_refine_pipeline module's own globals, and a module-level
+# string literal would REPLACE that module's `__doc__` with this file's text
+# (the pre-existing parts made the same choice for the same reason).
+#
+# The run's DECLARED DOCUMENT ROLES. A package records which file is the main
+# manuscript, which is the cover letter, which is the supplement and which are
+# attachments, so no file-NAME heuristic has to guess. The guess is what dropped
+# `Pronunciation_Feedback_Research_Article.docx` from every written-surface scan
+# in the 2026-12-13 sci-reports run (its name matched the journal-feedback word
+# list) while the log still reported `coverage 1007/1007`.
+#
+# Precedence: the read-only EVIDENCE AREAS (`raw-data/`,
+# `human-review-feedback/`, `llm-review-feedback/`) outrank this map, and this
+# map outranks every name heuristic. See `is_non_manuscript_rel` in p04.
+
+# The DECLARED document roles a run may record in `pipeline_config.json`.
+# `True` means the document is the authors' prose (a written-surface scan may
+# measure it); `False` means it is a submission attachment or an evidence file.
+# The vocabulary is CLOSED: an unknown role is a validation problem, never a
+# silent default, because the whole point of declaring a role is to stop the
+# name heuristics from guessing.
+DOCUMENT_ROLE_PROSE = {
+    "main_manuscript": True,
+    "cover_letter": True,
+    "supplementary_information": True,
+    "response_to_reviewers": False,
+    "figure": False,
+    "supplementary_file": False,
+    "archive": False,
+    "evidence": False,
+    "other": False,
+}
+
+#: The run's declared role map: {document_role_key: (role, submission)}.
+_DOCUMENT_ROLE_MAP: dict = {}
+
+
+def document_role_vocabulary() -> list:
+    """The accepted `documents[].role` values, sorted."""
+    return sorted(DOCUMENT_ROLE_PROSE)
+
+
+def configure_document_roles(documents) -> dict:
+    """Install the run's declared document-role map; return what happened.
+
+    `documents` is the config's `documents` value: either the canonical object
+    (`{"manifest_version": 1, "items": [...]}`) or a bare list of items. A
+    record whose `path` is not package-relative, whose `role` is outside the
+    closed vocabulary, or that names two roles for one document is REFUSED and
+    installs NOTHING: a half-applied map would let the scans measure a document
+    the operator excluded (or skip one they included), which is worse than
+    running with no map at all.
+    """
+    global _DOCUMENT_ROLE_MAP
+    items = documents
+    if isinstance(items, dict):
+        items = items.get("items")
+    if items is None:
+        _DOCUMENT_ROLE_MAP = {}
+        return {"installed": False, "count": 0, "problems": []}
+    if not isinstance(items, (list, tuple)):
+        _DOCUMENT_ROLE_MAP = {}
+        return {"installed": False, "count": 0,
+                "problems": [f"documents must be an object with an `items` list or a "
+                             f"list; got {type(items).__name__}"]}
+    mapping, problems = {}, []
+    for i, item in enumerate(items):
+        if not isinstance(item, dict):
+            problems.append(f"documents[{i}]: not an object ({type(item).__name__})")
+            continue
+        path = str(item.get("path") or "").strip()
+        role = str(item.get("role") or "").strip().lower()
+        if not path:
+            problems.append(f"documents[{i}]: no `path`")
+            continue
+        if role not in DOCUMENT_ROLE_PROSE:
+            problems.append(f"documents[{i}]: unknown role {role!r} "
+                            f"(accepted: {', '.join(document_role_vocabulary())})")
+            continue
+        _rel = path.replace("\\", "/")
+        if _rel.startswith("/") or ".." in _rel.split("/"):
+            # The manifest is a PACKAGE-relative map. An absolute or traversing
+            # entry would name a file outside the sandbox the stages may read.
+            problems.append(f"documents[{i}]: {path!r} is not package-relative")
+            continue
+        # A prose/document path folds its revision token; an attachment the role
+        # model does not cover (a `.zip` archive, a CSV) keeps its basename so it
+        # can still be declared without pretending to be a manuscript.
+        # The lookup key is the document ROLE (a token-folded basename), because
+        # the written-surface scans see a bare file name. Two DIFFERENT paths
+        # whose basenames fold together would therefore share one entry, so the
+        # second one is refused instead of silently shadowing the first.
+        key = document_role_key(path) or Path(path).name
+        submission = bool(item.get("submission", True))
+        previous = mapping.get(key)
+        if previous is not None:
+            if previous[2] != path:
+                problems.append(
+                    f"documents[{i}]: {path!r} and {previous[2]!r} fold to the same "
+                    f"document key {key!r}; declare the file that is actually scanned")
+            elif previous[0] != role:
+                problems.append(f"documents[{i}]: {path!r} is declared both "
+                                f"{previous[0]!r} and {role!r}")
+            continue
+        mapping[key] = (role, submission, path)
+    if problems:
+        _DOCUMENT_ROLE_MAP = {}
+        return {"installed": False, "count": 0, "problems": problems}
+    _DOCUMENT_ROLE_MAP = mapping
+    return {"installed": bool(mapping), "count": len(mapping), "problems": []}
+
+
+def install_document_roles(ctx) -> dict:
+    """Install `ctx.cfg["documents"]` and record the result on the ctx.
+
+    Every command that MEASURES the package calls this once, right after it
+    loads the root: the map is a module-level registry (the written-surface
+    scans receive a relative path and no ctx), so exactly one root may be
+    active per process -- which is how the CLI runs.
+    """
+    report = configure_document_roles((getattr(ctx, "cfg", None) or {}).get("documents"))
+    try:
+        ctx.document_roles = report
+    except AttributeError:                                            # pragma: no cover
+        pass
+    return report
+
+
+def document_role_problems(ctx) -> list:
+    """The declared-role problems the config loader recorded, as messages."""
+    report = getattr(ctx, "document_roles", None) or {}
+    return [str(p) for p in (report.get("problems") or [])]
+
+
+def refuse_broken_document_roles(ctx, command: str) -> None:
+    """Stop a command that MEASURES the package when the role map is invalid.
+
+    A refused map installs nothing, so the run would silently fall back to the
+    name heuristics it was declared to replace -- the failure mode the key
+    exists to remove. A broken map is a hard stop for `run`/`decide`; the
+    read-only commands only report it.
+    """
+    problems = document_role_problems(ctx)
+    if not problems:
+        return
+    die(f"{command}: pipeline_config.json[\"documents\"] is invalid, so the run "
+        f"cannot tell which files are the authors' manuscript:\n  - "
+        + "\n  - ".join(problems)
+        + "\n       Repair the entry (or delete the `documents` key) and re-run.")
+
+
+def declared_document_role(rel) -> tuple:
+    """(role, submission) for a package path the run DECLARED, else ().
+
+    Matching goes through `document_role_key`, so a declared path keeps
+    matching the same document after a stage appends a `-0x…` revision token to
+    its file name.
+    """
+    if not _DOCUMENT_ROLE_MAP:
+        return ()
+    key = document_role_key(rel)
+    if not key:
+        return ()
+    entry = _DOCUMENT_ROLE_MAP.get(key)
+    return (entry[0], entry[1]) if entry else ()

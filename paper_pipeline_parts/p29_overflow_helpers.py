@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 29/30 of the pipeline -- executed by the loader, in order, in the
+# Part 29/31 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals (later parts may call names defined here at run
 # time). Helpers split out of p04/p06/p12 to keep every part under the
 # repository's 10,000-line limit; behaviour is unchanged.

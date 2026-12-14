@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 16/30 of the pipeline -- executed by the
+# Part 16/31 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -531,6 +531,12 @@ def cmd_retry(args) -> None:
     ctx = Ctx(Path(args.root).resolve(),
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load(allow_legacy_pristine=True)
+    # `retry` re-runs a stage's postcheck, and every postcheck measures the
+    # package: the declared document roles must be installed here too, or a
+    # retried stage measures the documents the name heuristics picked instead of
+    # the ones the operator declared.
+    install_document_roles(ctx)
+    refuse_broken_document_roles(ctx, "retry")
     with ctx.lock("retry"):
         _cmd_retry_locked(ctx, args)
 

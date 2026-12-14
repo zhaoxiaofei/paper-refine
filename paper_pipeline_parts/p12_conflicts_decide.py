@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 12/30 of the pipeline -- executed by the
+# Part 12/31 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -8639,6 +8639,8 @@ def cmd_decide(args) -> None:
               strict_venue=bool(getattr(args, "strict_venue", False)))
     ctx.load(allow_legacy_pristine=True)
     refuse_foreign_pipeline(ctx, "decide")
+    install_document_roles(ctx)
+    refuse_broken_document_roles(ctx, "decide")
     # Same note as `run` (see there): the decision is produced BY this code, so
     # which code it is has to be in the log of the decision too.
     _snap = pipeline_snapshot_note(ctx)

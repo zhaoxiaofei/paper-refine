@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 04/30 of the pipeline -- executed by the
+# Part 04/31 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -9915,6 +9915,16 @@ def is_non_manuscript_rel(rel: str) -> bool:
     kept it beside the documents instead of in `human-review-feedback/`. A
     COVER LETTER is not excluded here -- it is a submission document and M19
     counts it as one.
+
+    A DECLARED role (`pipeline_config.json["documents"]`) outranks the name
+    heuristics but never the area rules: `upload/submission-data/
+    Pronunciation_Feedback_Research_Article.docx` matched the journal-feedback
+    word list and was silently dropped from every written-surface scan (the
+    2026-12-13 sci-reports run measured 2 of its 3 documents while reporting
+    `coverage 1007/1007`), and no word list can be trusted to tell an author's
+    "Feedback" manuscript from an editor's letter. Declaring the role settles
+    it; `human-review-feedback/`, `raw-data/` and `llm-review-feedback/` stay
+    evidence whatever the config says.
     """
     if is_evidence_rel(rel):
         return True
@@ -9930,6 +9940,9 @@ def is_non_manuscript_rel(rel: str) -> bool:
         # headings and "Figure 1" prose must not satisfy a template requirement
         # or add a caption (F32).
         return True
+    declared = declared_document_role(base)
+    if declared:
+        return not DOCUMENT_ROLE_PROSE.get(declared[0], True)
     if authored_reply_name(base):
         return True
     # A COVER LETTER is a submission document (M19 counts it as one) even when

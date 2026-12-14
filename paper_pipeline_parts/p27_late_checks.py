@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 27/30 of the pipeline -- executed by the loader, in order, in the
+# Part 27/31 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals. Imports and names defined by earlier parts are
 # therefore in scope exactly as they were before the source-layout split.
 #
