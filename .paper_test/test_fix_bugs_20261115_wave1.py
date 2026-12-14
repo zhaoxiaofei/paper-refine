@@ -500,7 +500,8 @@ def test_report_and_gate_small() -> None:
           and "pristine original: ok" not in text, text[-400:])
     src = (WS / "paper_pipeline_parts/p03_prompts.py").read_text(encoding="utf-8")
     check("F100 the prompts no longer claim a <VERSION> substitution",
-          'normalized to "<VERSION>"' not in src and "references inside file contents are REMOVED" in src)
+          'normalized to "<VERSION>"' not in src
+          and "every exact `-0x`+12-hex token in file contents is REMOVED" in src)
     check("F173 a bolded DOI cleans to the plain DOI",
           pp._clean_fact_token("10.1000/abc**") == "10.1000/abc",
           pp._clean_fact_token("10.1000/abc**"))
