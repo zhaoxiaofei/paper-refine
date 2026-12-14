@@ -4958,7 +4958,7 @@ def apply_evidence_integrity(text: str, where: str) -> str:
 # tracked document).
 # ---------------------------------------------------------------------
 PLACEHOLDER_TOKEN = "[AUTHOR_TO_COMPLETE"
-PLACEHOLDER_RE = re.compile(r"\[\s*AUTHOR[\s_]+TO[\s_]+COMPLETE\b", re.IGNORECASE)
+PLACEHOLDER_RE = re.compile(r"\[\s*AUTHOR[\s_-]+TO[\s_-]+COMPLETE\b", re.IGNORECASE)
 
 # The ONE policy for an author contact address. It is a FACT, not an inferable
 # typo: the observed failure was `mart.ksk@ut.ee` -> `mart.kask@helsinki.fi`,
@@ -5191,7 +5191,12 @@ def normalize_author_tokens(value) -> list:
     out = []
     for item in raw:
         text = str(item or "").strip()
-        if not text or len(text) > 60 or any(ord(ch) < 32 for ch in text):
+        # A configured marker is interpolated verbatim into quoted prompt
+        # rules; a double quote or backslash cannot be represented there and
+        # would corrupt the instruction (F24), so reject it like a control
+        # character or over-long token.
+        if (not text or len(text) > 60 or any(ord(ch) < 32 for ch in text)
+                or any(ch in '"\\' for ch in text)):
             continue
         if text not in out:
             out.append(text)
@@ -5306,9 +5311,10 @@ def handoff_target(mode=None) -> str:
 # the literal must not turn this comment into a self-contradiction.
 AUTHOR_TO_COMPLETE_TOKEN = "AUTHOR_TO_COMPLETE"
 _HANDOFF_MARKER_RE = re.compile(
-    r"\[\s*AUTHOR_TO_COMPLETE\s*:?\s*(.*?)\s*\]", re.I | re.S)
+    r"\[\s*AUTHOR[-_]TO[-_]COMPLETE\s*:?\s*(.*?)\s*\]", re.I | re.S)
 _LEGACY_HANDOFF_MARKER_RE = re.compile(
-    r"\[\s*AUTHOR\s+TO\s+COMPLETE\s*:?\s*(.*?)\s*\]", re.I | re.S)
+    r"\[\s*AUTHOR(?:\s+|-|\s+-\s+)TO(?:\s+|-|\s+-\s+)COMPLETE"
+    r"\s*:?\s*(.*?)\s*\]", re.I | re.S)
 
 
 def normalize_handoff_markers(text) -> str:

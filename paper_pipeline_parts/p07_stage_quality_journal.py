@@ -5475,7 +5475,7 @@ def concerns_finding_list_problems(sb: Path, data: dict) -> tuple:
                 errs.append(f"finding {f.get('id')!r}: severity {f.get('severity')!r} must be "
                             f"Critical|Major|Minor")
             cat = f.get("category")
-            if isinstance(cat, str) and cat.strip().isdigit():
+            if isinstance(cat, str) and cat.strip().isascii() and cat.strip().isdecimal():
                 cat = (int(cat.strip()) if len(cat.strip()) <= 18 else cat)
             if isinstance(cat, bool) or not isinstance(cat, int) or cat != 0:
                 errs.append(f"finding {f.get('id')!r}: category {f.get('category')!r} must be "

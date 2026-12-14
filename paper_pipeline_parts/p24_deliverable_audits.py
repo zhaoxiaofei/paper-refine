@@ -420,7 +420,8 @@ def _coverage_problems(rows, required_files, rel: str) -> list:
                             f"human feedback file")
     for r in coverage:
         examined = r.get("examined")
-        if isinstance(examined, str) and examined.strip().isdigit():
+        if (isinstance(examined, str) and examined.strip().isascii()
+                and examined.strip().isdecimal()):
             # Bound the digit count before int(): a 5000-digit string passes
             # isdigit and raises ValueError beyond CPython's conversion limit,
             # aborting the postcheck instead of reporting a malformed row.

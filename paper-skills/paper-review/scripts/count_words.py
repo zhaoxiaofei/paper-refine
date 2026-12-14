@@ -69,6 +69,10 @@ count_words = manuscript_words.count_words
 lenient_cap = manuscript_words.lenient_cap
 _strip_latex = manuscript_words.strip_latex
 
+# Matches the sibling converter's plain-text budget: a huge regular manuscript
+# file must be reported unreadable instead of exhausting memory.
+MAX_PLAIN_BYTES = 64 * 1024 * 1024
+
 _heading_text = manuscript_words.heading_text
 section_kind = manuscript_words.section_kind
 keyword_continuation = manuscript_words.keyword_continuation
@@ -1073,11 +1077,19 @@ def _read_regular_text(path: Path, encoding: str, errors: str = "strict") -> str
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise OSError(f"not a regular file: {path}")
+        if st.st_size > MAX_PLAIN_BYTES:
+            raise OSError(f"over the {MAX_PLAIN_BYTES // (1024 * 1024)} MiB read "
+                          f"budget: {path}")
         chunks = []
+        total = 0
         while True:
             chunk = os.read(fd, 1 << 20)
             if not chunk:
                 break
+            total += len(chunk)
+            if total > MAX_PLAIN_BYTES:
+                raise OSError(f"over the {MAX_PLAIN_BYTES // (1024 * 1024)} MiB read "
+                              f"budget: {path}")
             chunks.append(chunk)
         return b"".join(chunks).decode(encoding, errors)
     finally:

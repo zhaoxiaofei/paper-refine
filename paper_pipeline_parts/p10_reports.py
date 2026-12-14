@@ -1213,6 +1213,17 @@ def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
             with zipfile.ZipFile(zf_raw, "w", zipfile.ZIP_DEFLATED) as zf:
                 for rel in sorted(wanted):
                     q = dirp / rel
+                    # A symlinked parent directory is followed by `is_file`/
+                    # `open`; refuse it (and any resolved escape) before the
+                    # outside file can enter the journal archive (F32).
+                    try:
+                        _refuse_symlinked_read_parent(q)
+                    except OSError:
+                        missing.append(rel)
+                        continue
+                    if contained_under_or_none(dirp, rel) is None:
+                        missing.append(rel)
+                        continue
                     if not q.is_file() or q.is_symlink():
                         missing.append(rel)
                         continue

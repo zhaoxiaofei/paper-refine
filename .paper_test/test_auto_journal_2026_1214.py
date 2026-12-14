@@ -71,7 +71,8 @@ def _cfg(root: Path) -> dict:
         return {}
 
 
-def _write_infer_stub(path: Path, journal: str, sleep: bool = False) -> None:
+def _write_infer_stub(path: Path, journal: str, sleep: bool = False,
+                      article_type: str = "article") -> None:
     path.write_text(
         "import json, pathlib, sys, time\n"
         "sb = pathlib.Path.cwd()\n"
@@ -82,7 +83,7 @@ def _write_infer_stub(path: Path, journal: str, sleep: bool = False) -> None:
         "(sb / 'config').mkdir(exist_ok=True)\n"
         f"(sb / 'config' / 'venue.json').write_text(json.dumps({{"
         f"'venue': 'generic', 'journal': {journal!r}, "
-        "'article_type': 'article', 'confidence': 'high', "
+        f"'article_type': {article_type!r}, 'confidence': 'high', "
         "'reason': 'the manuscript names the journal', "
         "'documents': [], 'markers': []}))\n"
         + ("time.sleep(120)\n" if sleep else ""),
@@ -126,7 +127,9 @@ def test_default_on_authors_profile(td: Path) -> None:
 def test_reuses_shipped_profile_for_inferred_journal(td: Path) -> None:
     print("\n== auto-journal reuses a shipped profile matching the inferred journal ==")
     stub = td / "infer_shipped.py"
-    _write_infer_stub(stub, "Frontiers in Immunology")
+    # The inferred article type is validated against the shipped profile the
+    # auto-journal remap selects; a Frontiers type is valid there (F05/F31).
+    _write_infer_stub(stub, "Frontiers in Immunology", article_type="review")
     src = _source(td / "shipped")
     root = td / "shipped" / "root"
     proc = _setup(src, root, _env(json.dumps([sys.executable, str(stub)])),

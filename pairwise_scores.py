@@ -476,10 +476,23 @@ def sheet_stem(run: str, prefix: str) -> str:
     return text.strip("-_") or original
 
 
+def _is_ascii_uint(value) -> bool:
+    """True for an ASCII decimal integer string (not U+00B2/other Unicode digits)."""
+    text = str(value)
+    return text.isascii() and text.isdecimal()
+
+
+def _round_sort_key(label):
+    """Numeric round labels sort before opaque ones; Unicode digits stay text."""
+    if _is_ascii_uint(label):
+        return (0, int(str(label)))
+    return (1, str(label))
+
+
 def sheet_tab(stem: str, round_id: str, used: set[str]) -> str:
     """``{stem}_rN``, shortened only if Excel's 31-character limit requires it."""
-    if str(round_id).isdigit():
-        suffix = f"_r{int(round_id)}"
+    if _is_ascii_uint(round_id):
+        suffix = f"_r{int(str(round_id))}"
     elif round_id == "all":
         suffix = "_all"
     else:
@@ -694,14 +707,11 @@ def write_workbook(cubes, notes, output: Path, how: str) -> None:
     # sheet_stem() removes cnb- before it tries to remove the shared prefix.
     name_prefix = shared_name_prefix(sorted(sheet_stem(run, "") for run in cubes))
 
-    def round_sort_key(label: str):
-        return (0, int(label)) if str(label).isdigit() else (1, str(label))
-
     agg_word = {"mean": "mean", "median": "median", "sum": "sum"}[how]
     index_rows: list[tuple] = []
     for run in sorted(cubes):
         stem = sheet_stem(run, name_prefix)
-        for round_id in sorted(cubes[run], key=round_sort_key):
+        for round_id in sorted(cubes[run], key=_round_sort_key):
             pairs = cubes[run][round_id]
             versions = sorted({a for pair in pairs for a in pair}, key=version_sort_key)
             tab_name = sheet_tab(stem, round_id, used_names)
@@ -825,10 +835,7 @@ def print_preview(cubes, how: str) -> None:
         print(f"\n== {run}")
         rounds = cubes[run]
 
-        def round_sort_key(label: str):
-            return (0, int(label)) if str(label).isdigit() else (1, str(label))
-
-        for round_id in sorted(rounds, key=round_sort_key):
+        for round_id in sorted(rounds, key=_round_sort_key):
             pairs = rounds[round_id]
             versions = sorted({a for pair in pairs for a in pair}, key=version_sort_key)
             title = "all rounds" if round_id == "all" else f"round {round_id}"

@@ -28,12 +28,15 @@ that report.
 ## Rule 3.
 
 **No rule the venue did not state.** A venue is a recorded rule set. A journal name selects nothing.
-The pipeline carries NO default venue. Venue, journal and article type are resolved by
+The pipeline carries NO default venue for a new resolution. Venue, journal and article type are resolved by
 ONE chain -- command line, then environment (`PAPER_VENUE`/`PAPER_DEFAULT_VENUE`,
 `PAPER_JOURNAL`, `PAPER_ARTICLE_TYPE`), then the `paper-refine.config.json` a published corpus
 carries, then the venue profile's own default journal/article type, then an LLM -- where
 `auto-infer` at any level defers to the next one. When nothing
-decides, it falls back to `generic` (no journal, no venue rules) and says so. The resolved venue, journal and article type are recorded with their source
+decides, it falls back to `generic` (no journal, no venue rules) and says so. A legacy root
+whose `pipeline_config.json` carries NO recorded venue key at all is the one
+backward-compatibility exception: it keeps the pre-venue `nature-biotechnology`
+fallback and records a note; no new root or explicit selection assumes it. The resolved venue, journal and article type are recorded with their source
 (`operator`, `env`, `corpus-config`, `guideline`, `profile-default`, `auto-infer` or
 `generic-fallback`), and an
 inference that names an uninstalled profile or an unknown article type is a failed inference,
@@ -49,7 +52,8 @@ At `setup`, when no venue was decided by a higher level and the inference report
 no installed profile covers, `--auto-journal on` (the default) authors and installs that
 journal's venue profile through the audited add-venue flow; `--auto-journal off` records the
 journal and leaves the venue at `generic`. A journal that already matches a shipped profile is
-reused, never rebuilt, and `--no-build-profile` postpones the build instead of guessing rules.
+reused rather than rebuilt unless the operator explicitly passes `--force-rebuild-profile`, and
+`--no-build-profile` postpones the build instead of guessing rules.
 
 ## Rule 4.
 
@@ -169,8 +173,9 @@ created EMPTY. No marker file is written beside them: `setup` generates
 `README-DIRECTORY-STRUCTURE.md` into the pristine root, and it describes each
 entry, including the ones that are ABSENT. The file opens with a DO NOT MODIFY
 warning: it is auto-generated, so a human edit is overridden (change the source
-or the author guideline instead). The README is bookkeeping (outside
-every corpus identity and never submitted) but travels with the pristine copy
-into every run's `non-revised/`; each published corpus and submission folder
-regenerates it. The directories propagate with the package but never become
-submission or judged content.
+or the author guideline instead). The README is bookkeeping (outside every
+corpus identity and not a submitted manuscript file, but the required
+read-only directory manifest carried in every published submission folder) and
+travels with the pristine copy into every run's `non-revised/`; each published
+corpus and submission folder regenerates it. The directories propagate with the
+package but never become submission or judged content.

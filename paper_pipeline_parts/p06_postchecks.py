@@ -1409,10 +1409,11 @@ def _category2_count(findings) -> int:
         if not isinstance(f, dict):
             continue
         cat = f.get("category")
-        if isinstance(cat, str) and cat.strip().isdigit():
+        if isinstance(cat, str) and cat.strip().isascii() and cat.strip().isdecimal():
             digits = cat.strip()
             # Bound the digit count before int(): a 5000-digit category passes
-            # isdigit and raises ValueError, aborting the postcheck.
+            # isdigit and raises ValueError, aborting the postcheck. Only ASCII
+            # decimals are parsed: U+00B2 passes isdigit but int() rejects it.
             if len(digits) <= 18:
                 cat = int(digits)
         if cat == 2:
@@ -6908,7 +6909,9 @@ def _caption_and_document_checks(ctx: Ctx, rec: dict, vid: str, base_sources: li
                          f"captions by the code-side scan (check id M18 is advisory only): "
                          + " | ".join(info.get("suspected", [])[:3]))
     try:
-        ph = scan_placeholders_in_sources(corpus_sources(ctx, rec["round"], vid))
+        ph = scan_placeholders_in_sources(
+            corpus_sources(ctx, rec["round"], vid),
+            author_tokens=(getattr(ctx, "cfg", None) or {}).get("author_tokens"))
     except Exception as e:  # noqa: BLE001
         ph = None
         warns.append(f"hand-off-placeholder scan failed: {e}")
@@ -7012,7 +7015,8 @@ def postcheck_a1(ctx: Ctx, rec: dict):
     # rules): recorded here too so a pin of the base carries the count.
     try:
         rec["placeholders"] = scan_placeholders_in_sources(
-            corpus_sources(ctx, rec["round"], A1_ID))
+            corpus_sources(ctx, rec["round"], A1_ID),
+            author_tokens=(getattr(ctx, "cfg", None) or {}).get("author_tokens"))
     except Exception as e:                                      # noqa: BLE001
         rec["placeholders"] = None
         warns.append(f"hand-off-placeholder scan failed: {e}")
@@ -9714,6 +9718,11 @@ def placeholder_residual_report(ctx: Ctx, sb: Path, sources: list, label: str,
     # defect (the existing marker scan below uses the same mode branch); the
     # readme/off policies still gate it (F091/F03).
     _atc = author_to_complete_mode_of(ctx)
+    _tokens = normalize_author_tokens(
+        (getattr(ctx, "cfg", None) or {}).get("author_tokens"))
+    _tolerated_keys = {author_token_key(t) for t in _tokens if author_token_key(t)}
+    _canonical_tolerated = (
+        author_token_key(AUTHOR_TO_COMPLETE_TOKEN) in _tolerated_keys)
     docs = corpus_text_documents(sources, problems=_text_gaps)
     if _text_gaps:
         (warns if _atc == "document" or not enforce else errs).append(
@@ -9755,15 +9764,32 @@ def placeholder_residual_report(ctx: Ctx, sb: Path, sources: list, label: str,
     # `scan_placeholders_in_sources` the evidence pack uses, so the two numbers
     # can never disagree.
     all_markers = {}
+    _tolerated_markers = {"count": 0, "documents": [], "files": [], "unparsed": []}
     scan_error = ""
     try:
-        all_markers = scan_placeholders_in_sources(sources)
+        all_markers = scan_placeholders_in_sources(sources, author_tokens=_tokens)
+        if _tokens:
+            _tolerated_markers = scan_placeholders_in_sources(
+                sources, author_tokens=_tokens, include_canonical=False)
     except Exception as e:                                            # noqa: BLE001
         # A scanner failure is a CATEGORICAL GAP, not a clean package: the gate
         # used to turn an unreadable package / scanner bug into "0 markers" and
         # report no error, so the stage passed with its marker state unknown.
         scan_error = f"{type(e).__name__}: {e}"
         all_markers = {}
+    _tol_by_doc = {
+        str(d.get("document")): int(d.get("count") or 0)
+        for d in (_tolerated_markers.get("documents") or []) if isinstance(d, dict)}
+    _residual_docs = []
+    for d in (all_markers.get("documents") or []):
+        if not isinstance(d, dict):
+            continue
+        remaining = int(d.get("count") or 0) - _tol_by_doc.get(
+            str(d.get("document")), 0)
+        if remaining > 0:
+            _residual_docs.append({"document": d.get("document"), "count": remaining})
+    _residual_count = sum(d["count"] for d in _residual_docs)
+    _residual_files = [d["document"] for d in _residual_docs]
     unparsed_markers = list(all_markers.get("unparsed") or [])
     # A PDF/PPT is an accepted submission RENDERING the pipeline does not edit:
     # it is reported as unparsed, but it must not fail a normal package that
@@ -9789,6 +9815,9 @@ def placeholder_residual_report(ctx: Ctx, sb: Path, sources: list, label: str,
               "answered_kinds": sorted(answers),
               "handoff_markers": int(all_markers.get("count") or 0),
               "handoff_marker_files": list(all_markers.get("files") or []),
+              "handoff_markers_tolerated": int(_tolerated_markers.get("count") or 0),
+              "residual_handoff_markers": _residual_count,
+              "residual_handoff_marker_files": _residual_files,
               "handoff_marker_unparsed": unparsed_markers,
               "handoff_marker_scan_error": scan_error}
     if scan_error:
@@ -9802,24 +9831,26 @@ def placeholder_residual_report(ctx: Ctx, sb: Path, sources: list, label: str,
             f"markers ({', '.join(unparsed_markers[:5])}); under "
             f"`author_to_complete: {_atc}` a marker in one would be invisible to this scan, "
             f"so the marker count is a LOWER BOUND, not a clean result")
-    if report["handoff_markers"] and _atc != "document":
+    if _residual_count and _atc != "document":
         # `readme` / `off`: the operator's policy is that no document carries a
         # marker, so a package that carries one is not deliverable -- the
         # residual gate blocks it instead of calling the marker a hand-off.
+        # Configured `author_tokens` markers are tolerated and do not gate (F26).
         (errs if enforce else warns).append(
-            f"{label}: {report['handoff_markers']} hand-off marker(s) are still in the "
+            f"{label}: {_residual_count} hand-off marker(s) are still in the "
             f"delivered package although this root runs with `author_to_complete: {_atc}`: "
-            f"{', '.join(report['handoff_marker_files'][:5])}. "
+            f"{', '.join(_residual_files[:5])}. "
             f"Supply the missing item (or its verified negative) in the document, or leave it "
             f"out of the document and record it in the package's own "
             f"{handoff_target(_atc)}")
-    for r in answerable:
-        msg = (f"{label}: a `searchable` hand-off marker is still in the package although the "
-               f"orchestrator answered it -- {str(r.get('payload'))[:90]!r} "
-               f"(kind={r.get('kind')}; see work/PLACEHOLDER_LOOKUP.md). Write the verified "
-               f"fact, or the verified NEGATIVE with its search date "
-               f"(\"not posted\" / \"not yet deposited\"), instead of leaving the marker")
-        (errs if enforce else warns).append(msg)
+    if not _canonical_tolerated:
+        for r in answerable:
+            msg = (f"{label}: a `searchable` hand-off marker is still in the package although the "
+                   f"orchestrator answered it -- {str(r.get('payload'))[:90]!r} "
+                   f"(kind={r.get('kind')}; see work/PLACEHOLDER_LOOKUP.md). Write the verified "
+                   f"fact, or the verified NEGATIVE with its search date "
+                   f"(\"not posted\" / \"not yet deposited\"), instead of leaving the marker")
+            (errs if enforce else warns).append(msg)
     if searchable and not answerable and not answers:
         warns.append(f"{label}: {len(searchable)} searchable hand-off marker(s) and no lookup "
                      f"evidence in the sandbox -- run with `setup --placeholder-lookup online` "

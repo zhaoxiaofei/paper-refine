@@ -392,12 +392,42 @@ def content_token_free(data: bytes, tokens) -> bytes:
     # may happen to look like a token, and erasing it changed a distinct
     # external identifier (the pipeline twin stashes URLs the same way).
     _urls = []
-
-    def _stash_url(m):
-        _urls.append(m.group(0))
-        return b"\x00VIEWURL%d\x00" % (len(_urls) - 1)
-
-    data = re.sub(rb"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>)]+", _stash_url, data)
+    # URLs may carry balanced parentheses (e.g. Wikipedia `Foo_(x)`): an
+    # unmatched `)` ends the URL, but a `(`/`)` pair is part of it and must be
+    # stashed with any trailing version token so the token pass cannot edit the
+    # external identifier (F07).
+    _url_start_re = re.compile(rb"[A-Za-z][A-Za-z0-9+.-]*://")
+    _chunks = []
+    _pos = _i = 0
+    while True:
+        _m = _url_start_re.search(data, _i)
+        if _m is None:
+            _chunks.append(data[_pos:])
+            break
+        _start = _m.start()
+        _j = _m.end()
+        _depth = 0
+        while _j < len(data):
+            _ch = data[_j]
+            if _ch in b" \t\r\n\f\v\"'<>":
+                break
+            if _ch == 40:                     # (
+                _depth += 1
+            elif _ch == 41:                   # )
+                if _depth == 0:
+                    break
+                _depth -= 1
+            _j += 1
+        if _j == _m.end():
+            # A bare scheme with no path is not a URL match (same as the old
+            # `+` regex); leave it as ordinary text.
+            _i = _m.end()
+            continue
+        _chunks.append(data[_pos:_start])
+        _urls.append(data[_start:_j])
+        _chunks.append(b"\x00VIEWURL%d\x00" % (len(_urls) - 1))
+        _pos = _i = _j
+    data = b"".join(_chunks)
     # The exact `-0x`+12-lowerhex spelling is unambiguous; an underscore,
     # upper-case X, 11/13-digit run or a longer hex run is not a token.
     data = re.sub(rb"-0x[0-9a-f]{12}(?![0-9A-Za-z_])", rb"", data)

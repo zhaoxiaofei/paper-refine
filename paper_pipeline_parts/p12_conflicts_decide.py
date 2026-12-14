@@ -7200,23 +7200,38 @@ def collect_residuals(ctx: Ctx) -> dict:
                     f"({res['handoff_marker_scan_error']}); the delivered package's marker "
                     f"state is UNKNOWN -- repair the unreadable/broken file and re-run the "
                     f"stage before shipping", gate=True)
-            if res.get("handoff_markers") and _atc != "document":
+            _cfg = getattr(ctx, "cfg", None) or {}
+            _author_tokens = normalize_author_tokens(_cfg.get("author_tokens"))
+            _canonical_tolerated = (
+                author_token_key(AUTHOR_TO_COMPLETE_TOKEN) in {
+                    author_token_key(t) for t in _author_tokens
+                    if author_token_key(t)})
+            _residual_markers = res.get("residual_handoff_markers")
+            if _residual_markers is None:
+                _residual_markers = res.get("handoff_markers")
+            if _residual_markers and _atc != "document":
                 # `readme` / `off`: the operator's policy is that no document
                 # carries the "[AUTHOR_TO_COMPLETE: ...]" token, so every marker
                 # still in the delivered package is a defect of that package
-                # (not the neutral hand-off it is under `document`).
-                add(f"{rid}: {res['handoff_markers']} hand-off marker(s) are still in the "
+                # (not the neutral hand-off it is under `document`). A marker
+                # the configured `author_tokens` tolerate is not residual (F26).
+                _residual_files = (
+                    res.get("residual_handoff_marker_files")
+                    if "residual_handoff_marker_files" in res
+                    else (res.get("handoff_marker_files") or []))
+                add(f"{rid}: {_residual_markers} hand-off marker(s) are still in the "
                     f"delivered package although this root runs with "
                     f"`author_to_complete: {_atc}` "
-                    f"({', '.join((res.get('handoff_marker_files') or [])[:5])}); the item "
+                    f"({', '.join(_residual_files[:5])}); the item "
                     f"belongs in the document or in the package's own "
                     f"{handoff_target(_atc)}, never "
                     f"as a marker inside a file that ships", gate=True)
-            if res.get("answerable_placeholders"):
+            if res.get("answerable_placeholders") and not _canonical_tolerated:
                 add(f"{rid}: {res['answerable_placeholders']} searchable hand-off marker(s) "
                     f"that the lookup engine answered are still in the delivered package "
                     f"(see runs/{rid}/work/PLACEHOLDER_LOOKUP.md)", gate=True)
-            if res.get("searchable_placeholders") and not res.get("answered_kinds"):
+            if (res.get("searchable_placeholders") and not res.get("answered_kinds")
+                    and not _canonical_tolerated):
                 add(f"{rid}: {res['searchable_placeholders']} searchable hand-off marker(s) are "
                     f"still in the delivered package and the sandbox carries no lookup verdict "
                     f"for them -- write the verified fact (or the verified negative with its "

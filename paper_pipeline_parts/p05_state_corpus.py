@@ -1987,13 +1987,25 @@ def _normalize_version_refs(data: bytes, tokens) -> bytes:
     # may happen to look like a token, and erasing it changed a distinct
     # external identifier (F77). Stash URLs, normalize local references, then
     # restore them byte-identically.
-    _urls = []
-
-    def _stash_url(m):
-        _urls.append(m.group(0))
-        return b"\x00VIEWURL%d\x00" % (len(_urls) - 1)
-
-    data = re.sub(rb"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>)]+", _stash_url, data)
+    # URLs may carry balanced parentheses (e.g. `Foo_(x)`): stash the whole URL
+    # plus any trailing token, stopping at an unmatched `)` (F07).
+    _urls, _chunks, _pos, _i = [], [], 0, 0
+    _start_re = re.compile(rb"[A-Za-z][A-Za-z0-9+.-]*://")
+    while True:
+        _m = _start_re.search(data, _i)
+        if _m is None:
+            _chunks.append(data[_pos:]); break
+        _j, _depth = _m.end(), 0
+        while _j < len(data) and data[_j] not in b" \t\r\n\f\v\"'<>":
+            if data[_j] == 40: _depth += 1
+            elif data[_j] == 41:
+                if _depth == 0: break
+                _depth -= 1
+            _j += 1
+        if _j == _m.end(): _i = _m.end(); continue
+        _chunks.append(data[_pos:_m.start()]); _urls.append(data[_m.start():_j])
+        _chunks.append(b"\x00VIEWURL%d\x00" % (len(_urls) - 1)); _pos = _i = _j
+    data = b"".join(_chunks)
     # The exact `-0x`+12-lowerhex spelling is unambiguous; an underscore,
     # upper-case X, 11/13-digit run or a longer hex run is not a token.
     data = re.sub(rb"-0x[0-9a-f]{12}(?![0-9A-Za-z_])", rb"", data)

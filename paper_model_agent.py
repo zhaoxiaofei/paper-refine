@@ -468,8 +468,12 @@ class _PrepProxyHandler(http.server.BaseHTTPRequestHandler):
                     self.wfile.write(raw)
                 return
             self.send_response(e.code)
-            ctype = e.headers.get("Content-Type") if e.headers else None
-            self.send_header("Content-Type", ctype or "application/json")
+            _fwd = rt._forwardable_response_headers(
+                e.headers.items() if e.headers else ())
+            for _k, _v in _fwd:
+                self.send_header(_k, _v)
+            if not any(_k.lower() == "content-type" for _k, _v in _fwd):
+                self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             with contextlib.suppress(OSError):

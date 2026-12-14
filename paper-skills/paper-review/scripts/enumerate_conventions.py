@@ -59,6 +59,8 @@ finally:
     sys.path.pop(0)
 
 TEXT_EXTS = (".txt", ".md", ".tex", ".csv")
+# Same plain-text budget as convert_corpus.py / the pipeline reader.
+MAX_PLAIN_BYTES = 64 * 1024 * 1024
 
 
 def _ize_family(stems, name="-ize/-ise verb family"):
@@ -257,9 +259,17 @@ def read_text_files(corpus: str):
                 # open() on a FIFO blocks forever before `except OSError` can
                 # run; a corpus entry that is not a regular file is a recorded
                 # gap, never a read.
-                if not stat.S_ISREG(os.lstat(path).st_mode):
+                st = os.lstat(path)
+                if not stat.S_ISREG(st.st_mode):
                     raise OSError("not a regular file")
-                text = open(path, encoding="utf-8", errors="replace").read()
+                if st.st_size > MAX_PLAIN_BYTES:
+                    raise OSError("over the %d MiB read budget"
+                                  % (MAX_PLAIN_BYTES // (1024 * 1024)))
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    text = fh.read(MAX_PLAIN_BYTES + 1)
+                if len(text) > MAX_PLAIN_BYTES:
+                    raise OSError("over the %d MiB read budget"
+                                  % (MAX_PLAIN_BYTES // (1024 * 1024)))
             except OSError as e:
                 # A silently skipped corpus file certified a PARTIALLY unread
                 # ledger (F133). Name it like the sibling extractors do.
@@ -295,11 +305,19 @@ def _read_regular_text(path):
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise OSError(f"not a regular file: {path}")
+        if st.st_size > MAX_PLAIN_BYTES:
+            raise OSError(f"over the {MAX_PLAIN_BYTES // (1024 * 1024)} MiB read "
+                          f"budget: {path}")
         chunks = []
+        total = 0
         while True:
             chunk = os.read(fd, 1 << 20)
             if not chunk:
                 break
+            total += len(chunk)
+            if total > MAX_PLAIN_BYTES:
+                raise OSError(f"over the {MAX_PLAIN_BYTES // (1024 * 1024)} MiB read "
+                              f"budget: {path}")
             chunks.append(chunk)
         return b"".join(chunks).decode("utf-8")
     finally:

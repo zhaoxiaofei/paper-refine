@@ -221,14 +221,24 @@ def parse_paper_refine_guideline(text: str) -> dict:
             continue
         m = re.match(
             r"^(?:[-*+]\s+)?(ignore|tolerate)"
-            r"(?:\s*([:=])\s*|\s+)(.+)$",
+            r"(?:\s*([:=])\s*(.*)|\s+(.+))$",
             stripped, re.I)
         if not m:
             # A title, a paragraph, a Notes section, a table: documentation.
             continue
         action = m.group(1).lower()
         separator = m.group(2)
-        body = m.group(3).strip()
+        body = (m.group(3) if m.group(3) is not None
+                else (m.group(4) or "")).strip()
+        if not body:
+            if separator is not None:
+                # A separated directive with no target is a malformed directive,
+                # never a silent no-op (F22).
+                problems.append(
+                    f"line {lineno}: {action} directive is missing a target; use a "
+                    f"finding id (F-002), a check/rule code (FMT-ST1, PKG-18, M32) "
+                    f"or a class ({', '.join(sorted(GUIDELINE_CLASS_ALIASES))})")
+            continue
         # The target is the first token; the rest is the human reason.
         parts = body.split(None, 1)
         target = parts[0].strip().strip(",;`")
@@ -348,6 +358,11 @@ def load_paper_refine_guideline(ctx) -> dict:
                 ignored.append(f"{p}: the guideline is a symlink; it was not read")
                 continue
             if not p.is_file():
+                if os.path.lexists(p):
+                    # A FIFO/directory at a guideline path is refused like the
+                    # symlink branch above, not silently treated as absent (F36).
+                    ignored.append(f"{p}: the guideline is not a regular file; "
+                                   f"it was not read")
                 continue
             if p.stat().st_size > PAPER_REFINE_GUIDELINE_MAX_BYTES:
                 return {"found": True, "path": str(p), "text": "", "directives": [],
