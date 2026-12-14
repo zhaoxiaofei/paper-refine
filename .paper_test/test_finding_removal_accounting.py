@@ -161,6 +161,19 @@ def test_ledger_final_status_map():
           and got.get("F-3") == "discarded", got)
 
 
+def test_locator_only_evidence_is_not_a_sentence():
+    root = tmpdir("locator")
+    (root / "base").mkdir()
+    (root / "pkg").mkdir()
+    (root / "base" / "brief.md").write_text("# Title\n\nText.\n", encoding="utf-8")
+    (root / "pkg" / "brief.md").write_text("# Title\n\nText.\n", encoding="utf-8")
+    findings = [{"id": "F-1",
+                 "evidence": "https://pubmed.ncbi.nlm.nih.gov/9595617/"}]
+    got = pp.finding_removal_problems(
+        root / "base", root / "pkg", findings, final_status={"F-1": "fixed"})
+    check("a locator-only finding evidence is not a removed sentence", got == [], got)
+
+
 def test_missing_base_is_silent():
     root = tmpdir("nobase")
     (root / "pkg").mkdir()
@@ -303,6 +316,7 @@ if __name__ == "__main__":
     test_non_verbatim_quote_skipped()
     test_partial_quote_of_longer_sentence_skipped()
     test_ledger_final_status_map()
+    test_locator_only_evidence_is_not_a_sentence()
     test_missing_base_is_silent()
     test_empty_revised_package_is_conditional()
     test_middle_policy_blocks_claim_deletion()

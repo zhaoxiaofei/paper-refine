@@ -7638,7 +7638,6 @@ def _fact_survival_lost_tokens(text, surviving_keys, handoff_keys=()) -> list:
             lost.append(token)
     return lost
 
-
 def _fact_loss_examples(missing_units, surviving_keys, handoff_keys=()) -> list:
     """[(unit, [lost tokens])] for deleted units that took a fact with them."""
     lost = []
@@ -7762,6 +7761,7 @@ def _fact_unit_change_examples(base_units, cand_units, pairs=None,
     for unit in base_units or ():
         text = str(unit.get("text") or "")
         paired = cand_by_base.get(id(unit))
+        if paired is not None and _deleted_para_norm(text) == _deleted_para_norm(paired.get("text") or ""): continue
         # Compare the MATCHED candidate occurrence, not the package-wide unit
         # set: a surviving copy of `55 mg` in another sentence must not hide a
         # `55 mg` -> `55 ml` change in this one (F129).

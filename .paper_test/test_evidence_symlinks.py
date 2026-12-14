@@ -154,6 +154,12 @@ def test_tamper_detection_and_enforcement(tmp: Path, root: Path, ctx):
                                                                follow_dir_links=True)}}
     check("an intact input reports no mismatch", nb.input_mismatches(ctx, rec) == [],
           str(nb.input_mismatches(ctx, rec)))
+    pyc = sb / "non-revised" / "__pycache__"
+    pyc.mkdir()
+    (pyc / "helper.cpython-312.pyc").write_bytes(b"bytecode")
+    check("a runtime bytecode cache is not input tampering",
+          nb.input_mismatches(ctx, rec) == [], str(nb.input_mismatches(ctx, rec)))
+    shutil.rmtree(pyc)
     p = sb / "non-revised" / "raw-data" / "table.csv"
     p.chmod(0o600)
     p.write_text("changed\n", encoding="utf-8")

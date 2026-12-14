@@ -2728,7 +2728,7 @@ def _num_candidates(value: float) -> set:
 ROW_COUNT_SOURCE_PREFIX = "number of data rows in "
 
 
-def _table_value_index(tables: list, rich: bool = False) -> dict:
+def _table_value_index(tables: list, rich: bool = False, wanted=None) -> dict:
     """The value -> provenance index; `rich` keeps the column/file context.
 
     The public `table_value_index` returns the sources as strings (existing
@@ -2746,6 +2746,11 @@ def _table_value_index(tables: list, rich: bool = False) -> dict:
     index = {}
 
     def _add(cand, desc, kind, column, name, row="", rows=(), row_index=None):
+        # `wanted` is the manuscript's own number set. When a caller has it
+        # (reconcile_number_rows), indexing every numeric cell of a 268k-row
+        # grid is pure cost: only values a written row can match are needed.
+        if wanted is not None and cand not in wanted:
+            return
         if not rich:
             index.setdefault(cand, desc)
             return
@@ -3560,7 +3565,7 @@ def _citation_or_superscript_number(sentence: str, num: str) -> bool:
         sentence))
 
 
-def _number_proof_context_ok(row: dict, hit: dict) -> bool:
+def _number_proof_context_ok(row: dict, hit: dict, context_cache=None) -> bool:
     """May this matched table value PROVE this written number?
 
     Every proof -- a bare CELL value or a sum/min/max AGGREGATE -- must belong
@@ -3649,39 +3654,85 @@ def _number_proof_context_ok(row: dict, hit: dict) -> bool:
                 # `_table_value_index`) keeps the linear walk over its labels.
                 candidates = [str(x).strip() for x in (hit.get("rows") or ())
                               if str(x).strip()]
-            elif not (_context_tokens_frozen(hit_row) & written):
-                # The hit's own row shares no word with the sentence, so it can
-                # only be the argmax when NO row matches. One posting for any of
-                # the sentence's tokens disproves that in O(tokens) -- the
-                # difference between this and a full walk of a 268k-label grid.
-                if any(row_index.get(tok) for tok in written):
+                best, best_rows = 0, set()
+                for x in candidates:
+                    if not x:
+                        continue
+                    score = len(_context_tokens_frozen(x) & written)
+                    if score > best:
+                        best, best_rows = score, {x}
+                    elif score == best and score:
+                        best_rows.add(x)
+                if best and hit_row not in best_rows:
                     return False
-                candidates = []
             else:
-                candidates, seen = [], set()
-                for tok in written:
-                    for x in row_index.get(tok, ()):
-                        if x not in seen:
-                            seen.add(x)
-                            candidates.append(x)
-            best, best_rows = 0, set()
-            for x in candidates:
-                if not x:
-                    continue
-                score = len(_context_tokens_frozen(x) & written)
-                if score > best:
-                    best, best_rows = score, {x}
-                elif score == best and score:
-                    best_rows.add(x)
-            if best and hit_row not in best_rows:
-                return False
+                # The best row for one table is a function of the sentence
+                # alone. The old loop recomputed it for every hit, so one
+                # written number with thousands of candidate cells walked the
+                # same 268k row postings thousands of times (the CNB
+                # provenance seed took ~25 min). Cache it per
+                # (table row-index, sentence) for this reconcile call.
+                cache_key = None
+                cached = None
+                if context_cache is not None:
+                    cache_key = (id(row_index), frozenset(written))
+                    cached = context_cache.get(cache_key)
+                if cached is None:
+                    has_rows = any(row_index.get(tok) for tok in written)
+                    candidates, seen = [], set()
+                    for tok in written:
+                        for x in row_index.get(tok, ()):
+                            if x not in seen:
+                                seen.add(x)
+                                candidates.append(x)
+                    best = 0
+                    for x in candidates:
+                        if not x:
+                            continue
+                        score = len(_context_tokens_frozen(x) & written)
+                        if score > best:
+                            best = score
+                    # Store only the maximum score. Keeping the set of tied
+                    # labels made the cache retain up to every 268k-row label
+                    # for each sentence; membership is just the hit row's own
+                    # score against this maximum.
+                    cached = (has_rows, best)
+                    if context_cache is not None:
+                        context_cache[cache_key] = cached
+                has_rows, best = cached
+                _hit_tokens = _context_tokens_frozen(hit_row)
+                if not (_hit_tokens & written):
+                    # The hit's own row shares no word with the sentence, so it
+                    # can only be the argmax when NO row matches.
+                    if has_rows:
+                        return False
+                elif best and len(_hit_tokens & written) != best:
+                    return False
     return bool(written & (_context_tokens(hit.get("column"))
                             | _context_tokens(hit.get("file"))))
 
 
 def reconcile_number_rows(rows: list, tables: list) -> dict:
     """Fill `source` on ledger rows that a shipped DATA file proves, by code."""
-    index = _table_value_index(tables, True)
+    # Only the written values whose source is still empty need a table match.
+    # Passing this set to the index avoids materializing provenance for every
+    # cell of a large deposited grid (the 268k-row CNB table took ~24 min to
+    # reconcile when the complete index was walked for each written number).
+    wanted = set()
+    for r in rows:
+        if (r.get("source") or "").strip():
+            continue
+        num = str(r.get("number") or "").strip()
+        if not num:
+            continue
+        wanted.add(num)
+        wanted.add(re.sub(r"[,\u2009\u202f\u00a0\s]", "", num).rstrip("."))
+        try:
+            wanted.update(_num_candidates(float(num.replace(",", ""))))
+        except (TypeError, ValueError):
+            pass
+    index = _table_value_index(tables, True, wanted=wanted)
+    context_cache = {}
     filled = 0
     for r in rows:
         if (r.get("source") or "").strip():
@@ -3693,10 +3744,27 @@ def reconcile_number_rows(rows: list, tables: list) -> dict:
         hits = index.get(num) or index.get(key) or []
         if isinstance(hits, dict):
             hits = [hits]
+        if hits and str(r.get("sentence") or "").strip():
+            _written = _context_tokens(str(r.get("sentence") or ""))
+            if _written:
+                _ck = ("ctx", id(hits))
+                _ctx = context_cache.get(_ck)
+                if _ctx is None:
+                    _ctx, _seen = set(), set()
+                    for _hit in hits:
+                        for _field in ("column", "file"):
+                            _text = str(_hit.get(_field) or "")
+                            if not _text or _text in _seen:
+                                continue
+                            _seen.add(_text)
+                            _ctx.update(_context_tokens_frozen(_text))
+                    context_cache[_ck] = _ctx
+                if not (_written & _ctx):
+                    continue
         for hit in hits:
             if not isinstance(hit, dict) or hit.get("kind") == "rowcount":
                 continue
-            if not _number_proof_context_ok(r, hit):
+            if not _number_proof_context_ok(r, hit, context_cache=context_cache):
                 continue
             r["source"] = f"recomputed: {hit['source']}"
             r["source_kind"] = "shipped-table"
