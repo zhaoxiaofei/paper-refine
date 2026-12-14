@@ -189,7 +189,7 @@ def declared_document_role(rel) -> tuple:
     return (entry[0], entry[1]) if entry else ()
 
 
-_LEGACY_MARKER_BYTES_RE = re.compile(rb"\[\s*AUTHOR\s+TO\s+COMPLETE", re.I)
+_LEGACY_MARKER_BYTES_RE = re.compile(rb"\[\s*AUTHOR(?:\s+|\s*-\s*)TO(?:\s+|\s*-\s*)COMPLETE", re.I)
 
 
 def normalize_handoff_marker_bytes(data) -> bytes:

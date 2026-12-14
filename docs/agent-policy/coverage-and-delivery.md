@@ -134,7 +134,11 @@ whose OWN file name or ANY directory on its path, RELATIVE TO THE FOLDER THAT HO
 and a package with no such path has an empty submission that the assembly refuses). Top-level
 `raw-data/`, the feedback areas (including a renamed `.disabled`/`.off` area), `code/` and a
 previous `journal_submission/` tree, a `work/` directory at ANY depth (stage scratch), the
-pipeline's bookkeeping and every `README*.md`/`.txt` are machinery and never ship.
+pipeline's bookkeeping and every `README*.md`/`.txt` are machinery and never ship
+as submitted manuscript content; the generated `README-DIRECTORY-STRUCTURE.md`
+directory manifest is the one required bookkeeping file every published
+submission folder must carry (AGENTS.md), excluded from the submitted manuscript
+set but present in the folder and its archive as that read-only manifest.
 For a pre-migration package with no `submi*` path the internal scans keep the legacy
 README-declaration fallback (or every carried file when no README declares a set), but the
 assembly never does. A package self-consistency finding that names a file in a READ-ONLY EVIDENCE area (the pristine

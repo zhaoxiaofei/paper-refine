@@ -338,8 +338,6 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
     kind_counts = {"content": 0, "harness": 0}
     while True:
         attempt += 1
-        _kind, used, limit = retry_attempt_budget(
-            kind_counts, auxiliary.get("last_error"), max_attempts, harness_attempts)
         number = len(attempts) + 1
         session.mkdir(parents=True)
         metadata = {"attempt": number}
@@ -375,6 +373,11 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
         except (OSError, ValueError, TypeError) as exc:
             auxiliary["last_failure_kind"] = failure_kind
             auxiliary["last_error"] = redact_secrets(str(exc))
+            # Charge THIS failed attempt by the class of the error it raised;
+            # calling the budget before the attempt pre-charged the previous
+            # error (or None) and allowed one extra harness attempt (F11).
+            _kind, used, limit = retry_attempt_budget(
+                kind_counts, auxiliary["last_error"], max_attempts, harness_attempts)
             archived = unique_path(session.with_name(f"{session.name}_try{number}_failed"))
             session.rename(archived)
             metadata.update(error=auxiliary["last_error"], sandbox=archived.name)

@@ -309,7 +309,9 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
         cap_info = caption_info_for(ctx, r, vid)
         cap_ok, cap_note = caption_gate(cap_info)
         ph_info = placeholder_info_for(ctx, r, vid) or \
-            scan_placeholders_in_sources(corpus_sources(ctx, r, vid))
+            scan_placeholders_in_sources(
+                corpus_sources(ctx, r, vid),
+                author_tokens=(getattr(ctx, "cfg", None) or {}).get("author_tokens"))
         stats[vid] = {
             "id": vid,
             # Content digest of the version (provenance-free identity): used as
@@ -3844,6 +3846,57 @@ def _repair_diff_opcodes(pre_n: str, cur_n: str,
     return merged
 
 
+def _repair_quote_diff_opcodes(pre_n: str, cur_n: str, quotes) -> list:
+    """Character opcodes that treat quoted literals as atomic tokens.
+
+    SequenceMatcher can align a repeated token at the far end of the text and
+    attribute an insertion inside the earlier copy to the wrong span, so a
+    legitimate pure-insertion quote is rejected although its literal text
+    appears exactly at the change location (F10). For the fallback check only,
+    split both strings on the confirmed quotes so an extra occurrence of a
+    quote is an insert/delete opcode on its own span.
+    """
+    qs = sorted({str(q) for q in quotes if str(q)}, key=len, reverse=True)
+
+    def _atoms(text):
+        out, i, n = [], 0, len(text)
+        while i < n:
+            hit = None
+            for q in qs:
+                if text.startswith(q, i):
+                    hit = q
+                    break
+            if hit:
+                out.append(((1, hit), i, i + len(hit)))
+                i += len(hit)
+            else:
+                out.append(((0, text[i]), i, i + 1))
+                i += 1
+        return out
+
+    pa, ca = _atoms(pre_n), _atoms(cur_n)
+    if not pa and not ca:
+        return []
+    out = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
+            None, [a[0] for a in pa], [a[0] for a in ca],
+            autojunk=False).get_opcodes():
+        ps = pa[i1][1] if i1 < len(pa) else len(pre_n)
+        pe = pa[i2 - 1][2] if i2 > i1 else ps
+        cs = ca[j1][1] if j1 < len(ca) else len(cur_n)
+        ce = ca[j2 - 1][2] if j2 > j1 else cs
+        out.append((tag, ps, pe, cs, ce))
+    merged = []
+    for op in out:
+        if (merged and op[0] == "equal" and merged[-1][0] == "equal"
+                and merged[-1][2] == op[1] and merged[-1][4] == op[3]):
+            prev = merged[-1]
+            merged[-1] = ("equal", prev[1], op[2], prev[3], op[4])
+        else:
+            merged.append(op)
+    return merged
+
+
 def _repair_occurrences(hay: str, needle: str) -> list:
     """Every `(start, end)` occurrence of `needle` in `hay`."""
     if not needle:
@@ -4067,41 +4120,72 @@ def _repair_spans_cover(pre: Path, cur: Path, rel: str, quotes: list,
             pairs = []
         row_pairs.append(pairs)
 
-    assigned = {}   # row index -> the ONE occurrence index it authorizes
-    for tag, i1, i2, j1, j2 in _repair_diff_opcodes(
-            pre_n, cur_n,
-            trim_separators=_repair_collapses_whitespace(rel)):
-        if tag == "equal":
-            continue
-        candidates = []
-        for row, pairs in enumerate(row_pairs):
-            for occ, (pre_span, cur_span) in enumerate(pairs):
-                pre_ok = ((pre_span is None and i1 == i2)
-                          or (pre_span is not None
-                              and pre_span[0] <= i1 and i2 <= pre_span[1]))
-                cur_ok = ((cur_span is None and j1 == j2)
-                          or (cur_span is not None
-                              and cur_span[0] <= j1 and j2 <= cur_span[1]))
-                if pre_ok and cur_ok:
-                    candidates.append((row, occ))
-        if not candidates:
-            return ("removed text is outside the confirmed rows' quoted `before`"
-                    if tag in ("replace", "delete")
-                    else "added text is outside the confirmed rows' quoted `after`")
-        # Prefer a row already bound to this occurrence (several runs of one
-        # edit), then the row with the fewest alternatives, so a row that can
-        # authorize only one occurrence is not consumed by another edit.
-        candidates.sort(key=lambda c: (0 if assigned.get(c[0]) == c[1] else 1,
-                                       c[0] in assigned,
-                                       len(row_pairs[c[0]]), c[0], c[1]))
-        chosen = next((c for c in candidates
-                       if c[0] not in assigned or assigned[c[0]] == c[1]), None)
-        if chosen is None:
-            return ("a confirmed row's quote matches more than one occurrence; "
-                    "the edit is not bound to the quoted location")
-        assigned[chosen[0]] = chosen[1]
-    return None
+    def _trim(text: str, a: int, b: int):
+        while a < b and text[a].isspace():
+            a += 1
+        while b > a and text[b - 1].isspace():
+            b -= 1
+        return a, b
 
+    def _check(opcodes, allow_ws_edges: bool = False):
+        assigned = {}   # row index -> the ONE occurrence index it authorizes
+        for tag, i1, i2, j1, j2 in opcodes:
+            if tag == "equal":
+                continue
+            candidates = []
+            for row, pairs in enumerate(row_pairs):
+                for occ, (pre_span, cur_span) in enumerate(pairs):
+                    if pre_span is None and i1 == i2:
+                        pre_ok = True
+                    elif pre_span is not None:
+                        ii1, ii2 = ((_trim(pre_n, i1, i2)
+                                     if allow_ws_edges and cur_span is None and j1 == j2
+                                     else (i1, i2)))
+                        pre_ok = ((ii1 < ii2 or not allow_ws_edges)
+                                  and pre_span[0] <= ii1 and ii2 <= pre_span[1])
+                    else:
+                        pre_ok = False
+                    if cur_span is None and j1 == j2:
+                        cur_ok = True
+                    elif cur_span is not None:
+                        jj1, jj2 = ((_trim(cur_n, j1, j2)
+                                     if allow_ws_edges and pre_span is None and i1 == i2
+                                     else (j1, j2)))
+                        cur_ok = ((jj1 < jj2 or not allow_ws_edges)
+                                  and cur_span[0] <= jj1 and jj2 <= cur_span[1])
+                    else:
+                        cur_ok = False
+                    if pre_ok and cur_ok:
+                        candidates.append((row, occ))
+            if not candidates:
+                return ("removed text is outside the confirmed rows' quoted `before`"
+                        if tag in ("replace", "delete")
+                        else "added text is outside the confirmed rows' quoted `after`")
+            # Prefer a row already bound to this occurrence (several runs of one
+            # edit), then the row with the fewest alternatives, so a row that can
+            # authorize only one occurrence is not consumed by another edit.
+            candidates.sort(key=lambda c: (0 if assigned.get(c[0]) == c[1] else 1,
+                                           c[0] in assigned,
+                                           len(row_pairs[c[0]]), c[0], c[1]))
+            chosen = next((c for c in candidates
+                           if c[0] not in assigned or assigned[c[0]] == c[1]), None)
+            if chosen is None:
+                return ("a confirmed row's quote matches more than one occurrence; "
+                        "the edit is not bound to the quoted location")
+            assigned[chosen[0]] = chosen[1]
+        return None
+
+    _err = _check(_repair_diff_opcodes(
+        pre_n, cur_n, trim_separators=_repair_collapses_whitespace(rel)))
+    if _err is None:
+        return None
+    if any(not before or not after for before, after in quote_ns):
+        _quotes = [q for pair in quote_ns for q in pair if q]
+        if _quotes:
+            _alt = _repair_quote_diff_opcodes(pre_n, cur_n, _quotes)
+            if _check(_alt, allow_ws_edges=True) is None:
+                return None
+    return _err
 
 def _repair_plan_span_end(p_end: int, pre_n: str, cur_n: str, opcodes) -> int:
     """End (exclusive) in `cur_n` of the text that replaces `pre_n[:p_end]`'s tail.
@@ -4409,8 +4493,6 @@ def _repair_pure_rows_cover(pre: Path, cur: Path, rel: str, rows: list,
     cur_n = _repair_text_norm(rel, cur_text)
     if pre_n == cur_n:
         return None
-    opcodes = _repair_diff_opcodes(pre_n, cur_n)
-
     def covered(pos: int, texts: list, hay: str) -> bool:
         return any(a <= pos < b for text in texts if text
                    for a, b in _repair_occurrences(hay, text))
@@ -4421,31 +4503,42 @@ def _repair_pure_rows_cover(pre: Path, cur: Path, rel: str, rows: list,
                 if _repair_text_norm(rel, w) and not _repair_text_norm(rel, c)]
     mixed = any(_repair_text_norm(rel, w) and _repair_text_norm(rel, c)
                 for w, c, _loc in rows)
-    if pure_ins:
-        for tag, _i1, _i2, j1, j2 in opcodes:
-            if tag != "insert":
-                continue
-            for pos in range(j1, j2):
-                if not cur_n[pos].isspace() and not covered(pos, pure_ins, cur_n):
-                    return ("a pure-insertion row added text outside its plan's "
-                            "`correct`")
-        if not pure_del and not mixed:
-            for tag, i1, i2, _j1, _j2 in opcodes:
-                if tag in ("delete", "replace") and pre_n[i1:i2].strip():
-                    return "a pure-insertion row deleted text its plan does not authorize"
-    if pure_del:
-        for tag, i1, i2, _j1, _j2 in opcodes:
-            if tag != "delete":
-                continue
-            for pos in range(i1, i2):
-                if not pre_n[pos].isspace() and not covered(pos, pure_del, pre_n):
-                    return ("a pure-deletion row removed text outside its plan's "
-                            "`wrong`")
-        if not pure_ins and not mixed:
+
+    def _check(opcodes):
+        if pure_ins:
             for tag, _i1, _i2, j1, j2 in opcodes:
-                if tag in ("insert", "replace") and cur_n[j1:j2].strip():
-                    return "a pure-deletion row added text its plan does not authorize"
-    return None
+                if tag != "insert":
+                    continue
+                for pos in range(j1, j2):
+                    if not cur_n[pos].isspace() and not covered(pos, pure_ins, cur_n):
+                        return ("a pure-insertion row added text outside its plan's "
+                                "`correct`")
+            if not pure_del and not mixed:
+                for tag, i1, i2, _j1, _j2 in opcodes:
+                    if tag in ("delete", "replace") and pre_n[i1:i2].strip():
+                        return "a pure-insertion row deleted text its plan does not authorize"
+        if pure_del:
+            for tag, i1, i2, _j1, _j2 in opcodes:
+                if tag != "delete":
+                    continue
+                for pos in range(i1, i2):
+                    if not pre_n[pos].isspace() and not covered(pos, pure_del, pre_n):
+                        return ("a pure-deletion row removed text outside its plan's "
+                                "`wrong`")
+            if not pure_ins and not mixed:
+                for tag, _i1, _i2, j1, j2 in opcodes:
+                    if tag in ("insert", "replace") and cur_n[j1:j2].strip():
+                        return "a pure-deletion row added text its plan does not authorize"
+        return None
+
+    _err = _check(_repair_diff_opcodes(pre_n, cur_n))
+    if _err is None:
+        return None
+    if pure_ins or pure_del:
+        _alt = _repair_quote_diff_opcodes(pre_n, cur_n, pure_ins + pure_del)
+        if _check(_alt) is None:
+            return None
+    return _err
 
 
 # The bounded repair is documented to update its own ledger/report/changelog as

@@ -3559,7 +3559,7 @@ def _run_sizes(run: str) -> list:
         # Bound the digit count before int(): a 5000-digit `w:val` passes
         # isdigit and raises ValueError beyond CPython's conversion limit,
         # aborting the template restyle instead of ignoring a nonsense size.
-        if digits.isdigit() and len(digits) <= 18:
+        if digits.isascii() and digits.isdecimal() and len(digits) <= 18:
             out.append(int(digits))
     return out
 
@@ -5958,7 +5958,7 @@ def _cell_font_pt(styles: dict, cell: str) -> float:
     live_cell = _mask_noncontent(cell)
     for tag in re.findall(r'<w:sz(?=[\s/>])[^>]*>', live_cell):
         val = attr_of(tag, "w:val")
-        if val is not None and val.isdigit():
+        if val is not None and val.isascii() and val.isdecimal():
             # Bounded parse: a 5000-digit w:sz otherwise raised ValueError
             # (CPython 3.11+'s int() limit) out of the whole package scan
             # (F027), like the unbounded grid width `_table_grid_widths`
@@ -5994,7 +5994,7 @@ def _table_grid_widths(tbl: str) -> list:
     widths = []
     for tag in re.findall(r'<w:gridCol(?=[\s/>])[^>]*>', grid.group(0)):
         x = attr_of(tag, "w:w")
-        if x is None or not x.isdigit():
+        if x is None or not (x.isascii() and x.isdecimal()):
             continue
         if len(x) > 6:
             return []

@@ -1045,10 +1045,17 @@ def nat_key(s: str):
     """Type-tagged sort key: totally ordered for every digit-run length (R01).
 
     Short runs stay ints, long runs stay strings (no int() on a 5000-digit
-    run), and the tag keeps every pair of elements comparable.
+    run), and the tag keeps every pair of elements comparable. Only ASCII
+    decimal runs are integers: `str.isdigit()` is true for U+00B2 and other
+    Unicode digits that `int()` rejects (F12).
     """
-    return [((1, int(t)) if len(t) <= 18 else (2, t)) if t.isdigit()
-            else (0, t) for t in re.split(r"(\d+)", str(s))]
+    out = []
+    for t in re.split(r"(\d+)", str(s)):
+        if t.isascii() and t.isdecimal():
+            out.append((1, int(t)) if len(t) <= 18 else (2, t))
+        else:
+            out.append((0, t))
+    return out
 
 
 # ---- hashing: the same digests, without reading the same bytes twice ---------
@@ -7270,7 +7277,8 @@ def code_side_evidence(ctx: Ctx, corpus_dir: Path, label: str, sources: list = N
     except Exception as e:                                            # noqa: BLE001
         evidence["format"] = {"error": f"{type(e).__name__}: {e}"}
     try:
-        evidence["placeholders"] = scan_placeholders_in_sources(sources)
+        evidence["placeholders"] = scan_placeholders_in_sources(
+            sources, author_tokens=(getattr(ctx, "cfg", None) or {}).get("author_tokens"))
     except Exception as e:                                            # noqa: BLE001
         evidence["placeholders"] = {"error": f"{type(e).__name__}: {e}"}
     # PKG-2 (AGENTS.md): a to-be-submitted document may not point at what the
@@ -9009,8 +9017,45 @@ def evidence_pack_block(where: str) -> str:
 # anything (a package is never punished for carrying hand-off markers).
 # ---------------------------------------------------------------------
 
-def scan_placeholders_in_sources(sources: list) -> dict:
-    """Count "[AUTHOR_TO_COMPLETE: ...]" markers per corpus document."""
+def _handoff_marker_key_pattern(key: str) -> str:
+    """Punctuation-insensitive pattern for one folded author-marker key."""
+    return r"(?<![A-Za-z0-9])" + r"[^A-Za-z0-9]*".join(re.escape(ch) for ch in key) + r"(?![A-Za-z0-9])"
+
+
+def _handoff_marker_regex(author_tokens=None, include_canonical: bool = True):
+    """The combined marker pattern: canonical spellings plus configured tokens.
+
+    Matching uses `author_token_key` (case/punctuation blind) so the default
+    hyphenated spelling (`AUTHOR-TO-COMPLETE`) and a custom configured marker
+    (`TODO_AUTHOR`) are recognized like the canonical underscore form (F26).
+    """
+    keys = []
+    if include_canonical:
+        _canon = author_token_key(AUTHOR_TO_COMPLETE_TOKEN)
+        if _canon:
+            keys.append(_canon)
+    for _tok in normalize_author_tokens(author_tokens):
+        _k = author_token_key(_tok)
+        if _k and _k not in keys:
+            keys.append(_k)
+    if not keys:
+        return None
+    keys.sort(key=len, reverse=True)
+    return re.compile(
+        "|".join("(?:" + _handoff_marker_key_pattern(k) + ")" for k in keys),
+        re.I)
+
+
+def _count_handoff_markers(text, marker_re) -> int:
+    if marker_re is None:
+        return 0
+    return sum(1 for _ in marker_re.finditer(str(text or "")))
+
+
+def scan_placeholders_in_sources(sources: list, author_tokens=None,
+                                 include_canonical: bool = True) -> dict:
+    """Count author hand-off markers per corpus document."""
+    marker_re = _handoff_marker_regex(author_tokens, include_canonical)
     overrides = corpus_source_overrides(sources)
     hits, unparsed = [], []
     for i, (src, prefix, excluded) in enumerate(sources):
@@ -9057,7 +9102,7 @@ def scan_placeholders_in_sources(sources: list) -> dict:
             if texts is None:
                 unparsed.append(prefix + rel)
                 continue
-            n = sum(len(PLACEHOLDER_RE.findall(t or "")) for t in texts)
+            n = sum(_count_handoff_markers(t or "", marker_re) for t in texts)
             if n:
                 hits.append({"document": prefix + rel, "count": n})
     return {"count": sum(h["count"] for h in hits), "documents": hits,

@@ -119,7 +119,16 @@ def venue_id_from_text(text) -> str:
     folded = unicodedata.normalize("NFKD", str(text or "").casefold())
     folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
     slug = re.sub(r"[^a-z0-9]+", "-", folded).strip("-")
-    return slug or "venue"
+    if slug:
+        return slug
+    raw = str(text or "").strip()
+    if not raw or not any(ch.isalnum() for ch in raw):
+        return "venue"
+    # A non-Latin name (e.g. 科学通报) folds to no ASCII slug; collapsing every
+    # such journal to the single reserved id `venue` made distinct journals
+    # collide and reuse/overwrite one profile (F35). A stable hash keeps a
+    # valid, distinct ASCII id for each name.
+    return "venue-" + hashlib.sha256(raw.casefold().encode("utf-8")).hexdigest()[:12]
 
 
 def venue_keys_within_one_edit(a: str, b: str) -> bool:

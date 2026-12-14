@@ -862,10 +862,15 @@ def _inference_agent_cmd(args) -> list:
         return cmd
     for name in ("PAPER_INFER_AGENT_CMD", "PAPER_AGENT_CMD"):
         env = os.environ.get(name)
-        if env:
-            cmd = _parse(env)
-            if cmd:
-                return cmd
+        if not env:
+            continue
+        try:
+            raw_cmd = json.loads(env)
+        except ValueError:
+            die(f"{name} must be a JSON argv list, e.g. [\"dsh\"]", code=2)
+        if not isinstance(raw_cmd, list) or not raw_cmd:
+            die(f"{name} must be a non-empty JSON argv list", code=2)
+        return [str(x) for x in raw_cmd]
     try:
         return [str(x) for x in resolve_agent_cmd("dsh", None)]
     except SystemExit:
@@ -1240,8 +1245,26 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
         except VenueProfileError as e:
             return _fail(f"the inferred venue {vid!r} is not installed ({e})")
     at = str(data.get("article_type") or "").strip().lower()
-    if at and at not in prof.article_type_ids():
-        at = ""
+    _article_prof = prof
+    # When the inference reports the generic placeholder with a journal that
+    # matches a shipped profile, setup's --auto-journal remap will select that
+    # shipped profile. Validate the inferred article type against the profile
+    # that will actually be used, so a type valid only there (e.g. `review` in
+    # frontiers-in-immunology) is not erased while a truly unknown type is a
+    # failed inference (F05/F31).
+    if (not fixed and auto_journal and str(prof.id) == "generic"):
+        _jname = str(data.get("journal") or "").strip()
+        if _jname:
+            _jmatches = matching_venue_profiles("", journal=_jname, include_builtin=False)
+            if len(_jmatches) == 1:
+                try:
+                    _article_prof = load_venue_profile(str(_jmatches[0]["id"]))
+                except VenueProfileError:
+                    _article_prof = prof
+    if at and at not in _article_prof.article_type_ids():
+        return _fail(f"the inferred article type {at!r} is not one of "
+                     f"{_article_prof.id!r}'s article types "
+                     f"(available: {', '.join(_article_prof.article_type_ids())})")
     result = {"venue": prof.id,
               "journal": str(data.get("journal") or "").strip() or prof.default_journal,
               "article_type": at,
@@ -1936,6 +1959,12 @@ def cmd_setup(args) -> None:
             _say("documents", "the LLM's role map was refused ("
                  + "; ".join(str(p) for p in _inferred["documents_problems"][:3])
                  + ") -> no role map")
+    # A journal name is validated before any profile-build subprocess is
+    # launched: a malformed inferred name must fail here, not after add-venue
+    # was started with it (F06). This is the one validation point; a second
+    # check later produced duplicate diagnostics.
+    if journal_arg:
+        journal_arg = _validate_journal_name(journal_arg)
     # --auto-journal (default ON): the inference session reports the journal
     # name even when no installed profile covers it, and setup then authors
     # that journal's profile through the same audited add-venue flow. Restricted
@@ -1953,11 +1982,25 @@ def cmd_setup(args) -> None:
                             for m in _journal_matches)
                 + ". Pass the exact id (`--venue <id>`)", code=2)
         if _journal_matches:
+            if _force_profile and _defer_profile:
+                die("--force-rebuild-profile and --no-build-profile contradict each other "
+                    "(rebuild now vs postpone the build)", code=2)
             _picked = _journal_matches[0]
-            venue_arg, _venue_source = _picked["id"], "shipped-profile-match"
-            _shipped_match_path = Path(str(_picked["path"]))
-            _say("venue", f"inferred journal {journal_arg!r} matches shipped profile "
-                          f"{_picked['id']!r} -> using it")
+            if _force_profile:
+                _target = _picked["id"]
+                print(f"[setup] profile build:          rebuilding the matched "
+                      f"{_target!r} (--force-rebuild-profile; this runs an agent session)")
+                _built = build_venue_profile(_target, str(journal_arg), args)
+                venue_arg, _venue_source = _built["id"], "setup-build"
+                _built_store = _built["store"]
+                _prebuilt_profile = _built["profile"]
+                _say("venue", f"inferred journal {journal_arg!r} matches shipped profile "
+                              f"{_picked['id']!r} -> rebuilt it (--force-rebuild-profile)")
+            else:
+                venue_arg, _venue_source = _picked["id"], "shipped-profile-match"
+                _shipped_match_path = Path(str(_picked["path"]))
+                _say("venue", f"inferred journal {journal_arg!r} matches shipped profile "
+                              f"{_picked['id']!r} -> using it")
         if not _journal_matches:
             if _force_profile and _defer_profile:
                 die("--force-rebuild-profile and --no-build-profile contradict each other "
@@ -2042,13 +2085,17 @@ def cmd_setup(args) -> None:
                 f"`set-venue --list` shows the venues; `set-article-type --list` the types "
                 f"of an existing root. A profile that does not carry your venue's types can "
                 f"be extended with `set-venue <id> --profile FILE`.", code=2)
+        if _article_source == "auto-infer":
+            die(f"the inferred article type {article_arg!r} is not one of venue "
+                f"{venue_profile.id!r}'s types "
+                f"(available: {', '.join(venue_profile.article_type_ids())}); the "
+                f"inference is refused instead of silently using the profile default",
+                code=2)
         print(f"[setup] WARNING: article type {article_arg!r} ({_article_source}) is not "
               f"one of {venue_profile.id!r}'s types; the profile default is used")
         article_arg, _article_source = "", ""
     if article_arg and _pending_profile is None:
         venue_profile = venue_profile.with_article_type(article_arg)
-    if journal_arg:
-        journal_arg = _validate_journal_name(journal_arg)
     # A postponed build keeps the GENERIC placeholder rules (the documented
     # --no-build-profile behaviour), so the generic `article` is not the
     # operator's explicit choice: the requested type lives in venue_pending and
@@ -3416,7 +3463,8 @@ def cmd_setup(args) -> None:
     ctx.state["original_lengths"] = scan_lengths_in_sources([(ctx.pristine, "", ())],
                                                             profile=venue_profile)
     ctx.state["original_placeholders"] = scan_placeholders_in_sources(
-        [(ctx.pristine, "", ())])
+        [(ctx.pristine, "", ())],
+        author_tokens=(getattr(ctx, "cfg", None) or {}).get("author_tokens"))
     ctx.state["original_format"] = scan_format_in_sources(
         [(ctx.pristine, "", ())], policy=ctx.cfg.get("format_policy"))
     # The optional manual-override file at the source root is DATA: record that
@@ -4961,8 +5009,10 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
     kind_counts = {"content": 0, "harness": 0}
     while True:
         attempt += 1
-        _kind, used, limit = retry_attempt_budget(
-            kind_counts, rec.get("last_error"), max_attempts, harness_attempts)
+        _peek_kind = ("harness" if agent_error_is_harness(rec.get("last_error"))
+                      else "content")
+        _peek_used = int(kind_counts.get(_peek_kind, 0)) + 1
+        _peek_limit = harness_attempts if _peek_kind == "harness" else max_attempts
         rec["status"] = "running"
         # The SAME identity counters every other stage uses: `attempts` numbers the
         # recorded session since the last reset, `attempts_done` never goes back
@@ -4978,7 +5028,7 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
             prior = prior_failure_block(rec, sb)
             prompt = sb / PROMPT_FILE
             write_text_atomic(prompt, prior + "\n\n" + prompt.read_text(encoding="utf-8"))
-        print(f"[{stage}] template-first stage: attempt {used}/{limit}")
+        print(f"[{stage}] template-first stage: attempt {_peek_used}/{_peek_limit}")
         # `bump_attempt` ran BEFORE this session, so `next_attempt_number(rec)`
         # would label the FIRST attempt "attempt 2" while the console says 1/N
         # (F38). Pass the number this loop is actually running.
@@ -4994,6 +5044,10 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
         rec["status"] = "failed"
         rec["last_error"] = "; ".join(str(e) for e in (errs or []))[:600] \
             or f"agent rc={res.get('rc')}"
+        # Count THIS failed attempt by its own failure class; the previous
+        # error must not be pre-charged before an attempt runs (F11).
+        _kind, used, limit = retry_attempt_budget(
+            kind_counts, rec["last_error"], max_attempts, harness_attempts)
         record_attempt(ctx, rec, False, errors=errs, source="template postcheck")
         ctx.save_state()
         print(f"[{stage}] attempt {used}/{limit} FAILED: {rec['last_error'][:240]}")
@@ -5196,7 +5250,7 @@ def default_template_package_source(ctx: Ctx):
     if fin.is_dir() and any(fin.iterdir()):
         return fin
     rounds = sorted((int(k) for k in (ctx.state.get("rounds") or {})
-                     if str(k).isdigit()), reverse=True)
+                     if str(k).isascii() and str(k).isdecimal()), reverse=True)
     for r in rounds:
         w = ctx.root / f"round{r}_winner"
         if w.is_dir() and any(w.iterdir()):
@@ -5634,6 +5688,16 @@ def cmd_add_venue(args) -> None:
     # The store is created only when this invocation will actually stage or
     # publish something: a reused profile leaves the filesystem untouched.
     dest.mkdir(parents=True, exist_ok=True)
+    _add_venue_root = dest / ".add-venue"
+    if _add_venue_root.is_symlink():
+        die(f"add-venue: refusing symlinked staging directory {_add_venue_root}: "
+            f"staging writes would land outside the venue store", code=1)
+    try:
+        _refuse_symlinked_parent(_add_venue_root / "_")
+    except OSError as e:
+        die(f"add-venue: {e}", code=1)
+    if os.path.lexists(_add_venue_root) and not _add_venue_root.is_dir():
+        die(f"add-venue: the staging root {_add_venue_root} is not a directory", code=1)
     if publish_only:
         from_sb = str(getattr(args, "from_sandbox", "") or "").strip()
         sb = Path(from_sb).resolve() if from_sb else latest_add_venue_sandbox(dest, vid)
@@ -5682,8 +5746,10 @@ def cmd_add_venue(args) -> None:
         kind_counts = {"content": 0, "harness": 0}
         while True:
             attempt += 1
-            _kind, used, limit = retry_attempt_budget(
-                kind_counts, rec.get("last_error"), max_attempts, harness_attempts)
+            _peek_kind = ("harness" if agent_error_is_harness(rec.get("last_error"))
+                          else "content")
+            used = int(kind_counts.get(_peek_kind, 0)) + 1
+            limit = harness_attempts if _peek_kind == "harness" else max_attempts
             if attempt > 1:
                 sb = sb.parent / f"{vid}-{stamp}_try{attempt}"
                 sb.mkdir()
@@ -5697,6 +5763,8 @@ def cmd_add_venue(args) -> None:
             if res.get("rc") == 0 and not failure:
                 break
             rec["last_error"] = str(failure or f"agent rc={res.get('rc')}")
+            _kind, used, limit = retry_attempt_budget(
+                kind_counts, rec["last_error"], max_attempts, harness_attempts)
             if used >= limit:
                 die("add-venue writer/audit failed: " + rec["last_error"])
             recover_stage_incident(

@@ -927,10 +927,11 @@ def audit_artifact_problems(audit, frozen_ids, expected_round=None, base_dir=Non
         if str(row.get("severity") or "").strip().lower() not in AUDIT_SEVERITIES:
             problems.append(f"{aid}: severity must be Critical|Major|Minor|Fatal")
         cat = row.get("category")
-        if isinstance(cat, str) and cat.strip().isdigit():
+        if isinstance(cat, str) and cat.strip().isascii() and cat.strip().isdecimal():
             digits = cat.strip()
             # Bound the digit count before int(): a 5000-digit category passes
             # isdigit and aborted the resume/audit postcheck with ValueError.
+            # Only ASCII decimals are parsed (U+00B2 passes isdigit, fails int).
             if len(digits) <= 18:
                 cat = int(digits)
         if not isinstance(cat, int) or not 0 <= cat <= 5:
