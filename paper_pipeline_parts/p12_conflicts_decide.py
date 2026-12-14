@@ -8392,7 +8392,12 @@ def cmd_status(args) -> None:
     # `status` is read-only: it must not create runs/ or reports/ in the root
     # it inspects (F01).
     ctx.load(read_only=True)
+    _role_report = install_document_roles(ctx)
     print(f"pipeline root: {ctx.root}")
+    if _role_report.get("problems"):
+        print(f"document roles: INVALID ({len(_role_report['problems'])} problem(s))")
+        for _p in _role_report["problems"]:
+            print(f"  - {_p}")
     print(f"source:        {ctx.cfg.get('source')}")
     quality_lines = quality_status_lines(ctx)
     if quality_lines:

@@ -1691,8 +1691,18 @@ def format_row_document_identity(name) -> str:
         return key
     base = Path(text).name
     stem = Path(base).stem
-    stripped = _DOC_ROLE_TOKEN_RE.sub("", stem) or stem
-    return stripped + Path(base).suffix
+    # Reuse the document-role token rules on the stem (as a `.docx` name) so
+    # the fallback has the SAME token grammar as a document: a lone arm/panel
+    # letter is not a revision token (`figure-1-a.png` and `figure-1-b.png` are
+    # two different attachments), while a current/legacy token generation is
+    # folded (`figure-1-0x….png` and `figure-1-0x….png` are one).
+    folded = document_role_key(stem + ".docx")
+    if folded:
+        stem = Path(folded).stem
+    else:
+        stripped = _DOC_ROLE_TOKEN_RE.sub("", stem) or stem
+        stem = stripped
+    return stem + Path(base).suffix
 
 
 def duplicate_role_problems(before_dir: Path, after_dir: Path) -> tuple:

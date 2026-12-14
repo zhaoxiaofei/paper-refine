@@ -273,7 +273,7 @@ RULES CARRIED INTO EVERY PROMPT (AND WHERE THEY COME FROM)
       winner's counts next to the caption report.
     * HAND-OFF PLACEHOLDERS -- a PIPELINE CONVENTION THAT MUST NOT BE SCORED:
       because the revision stages may never invent content, a missing mandatory
-      item is scaffolded with the literal token "[AUTHOR TO COMPLETE: ...]" and
+      item is scaffolded with the literal token "[AUTHOR_TO_COMPLETE: ...]" and
       listed for the author. The review's M6 hygiene sweep and the judges'
       frozen sweeps would otherwise read that token as leftover template text
       and penalise the very version that obeyed the pipeline, so every prompt
@@ -434,7 +434,7 @@ CODE-SIDE CHECKS (in addition to what the prompts ask the agents to do)
                           M19 sweep is authoritative, an over-cap section is a
                           formatting-tier item, and no version is ever made
                           ineligible on a word count.
-    * hand-off markers    the "[AUTHOR TO COMPLETE: ...]" token the revision
+    * hand-off markers    the "[AUTHOR_TO_COMPLETE: ...]" token the revision
                           stages must write instead of inventing content is
                           counted and reported per version, and is never scored,
                           never a defect and never a ranking input.

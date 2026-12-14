@@ -177,13 +177,36 @@ ARTICLE_TYPE_MANUSCRIPT_NAME_RE = re.compile(
     r"))*$", re.I)
 
 
+def _declared_role_of_name(name):
+    """The declared (role, submission) for a file name, when the run declared one.
+
+    A declared document role outranks the name heuristics in every consumer,
+    not only `is_non_manuscript_rel`. The lookup is late-bound: the role map is
+    defined in the last pipeline part, so a name-only caller in an import-time
+    context simply sees no declaration.
+    """
+    fn = globals().get("declared_document_role")
+    if fn is None:
+        return ()
+    try:
+        return fn(name)
+    except (OSError, ValueError, TypeError):
+        return ()
+
+
 def is_journal_feedback_name(name) -> bool:
     """Does this file NAME advertise the journal's own feedback/decision letter?
 
     A name that IS one of the venue article types the authors write
     (`letter-to-the-editor`, `editorial`) is their MANUSCRIPT, never the
-    editors' letter, wherever it sits.
+    editors' letter, wherever it sits. A DECLARED document role outranks the
+    name heuristic too: a `main_manuscript` named "...Feedback..." is the
+    authors' paper, not the journal's letter. The `evidence` role is the one
+    exception, because a previous journal's letter is evidence.
     """
+    declared = _declared_role_of_name(name)
+    if declared and str(declared[0]) != "evidence":
+        return False
     base = str(name or "").replace("\\", "/").rsplit("/", 1)[-1]
     # Strip ALL extension layers: `letter_to_the_editor.docx.txt` is the same
     # article-type manuscript as `letter_to_the_editor.docx`.
@@ -243,8 +266,13 @@ def authored_reply_name(name: str) -> bool:
 
     Science compounds are removed before the role-word test, exactly as the
     skill extractors do: `ReviewerResponse.md` is a reply, `dose_response.txt`
-    is not.
+    is not. A DECLARED role outranks the name: only a declared
+    `response_to_reviewers` is a reply (and a declared `evidence` file keeps
+    the name test).
     """
+    declared = _declared_role_of_name(name)
+    if declared and str(declared[0]) != "evidence":
+        return str(declared[0]) == "response_to_reviewers"
     cleaned = SCIENCE_ROLE_COMPOUND_RE.sub(" ", str(name or ""))
     return bool(AUTHORED_REPLY_NAME_RE.search(cleaned))
 
@@ -259,6 +287,9 @@ def journal_authored_reply_name(name: str) -> bool:
     `dose_response.pdf` or `response_time_reviewer_comments.pdf` is feedback,
     not the authors' previous reply (F125).
     """
+    declared = _declared_role_of_name(name)
+    if declared and str(declared[0]) != "evidence":
+        return str(declared[0]) in ("response_to_reviewers", "cover_letter")
     cleaned = SCIENCE_ROLE_COMPOUND_RE.sub(" ", str(name or ""))
     return bool(JOURNAL_AUTHORED_REPLY_RE.search(cleaned))
 
@@ -4900,7 +4931,7 @@ def apply_evidence_integrity(text: str, where: str) -> str:
 # tracked document).
 # ---------------------------------------------------------------------
 PLACEHOLDER_TOKEN = "[AUTHOR_TO_COMPLETE"
-PLACEHOLDER_RE = re.compile(r"\[\s*AUTHOR\s+TO\s+COMPLETE\b", re.IGNORECASE)
+PLACEHOLDER_RE = re.compile(r"\[\s*AUTHOR[\s_]+TO[\s_]+COMPLETE\b", re.IGNORECASE)
 
 # The ONE policy for an author contact address. It is a FACT, not an inferable
 # typo: the observed failure was `mart.ksk@ut.ee` -> `mart.kask@helsinki.fi`,

@@ -3687,7 +3687,7 @@ PRIOR_FAILURE_NONE = """=== FIRST ATTEMPT ===
 # bytes, which is the 2026-12-13 write-audit flip.
 PROCESS_FAILURE_KINDS = frozenset({
     "harness", "process", "manual-timeout", "timeout", "transport",
-    "runaway", "context_overflow", "stale_marker"})
+    "runaway", "context_overflow", "stale_marker", "credential"})
 
 
 def prior_failure_text(rec: dict, limit: int = 16000, archive_pointer: str = "") -> str:

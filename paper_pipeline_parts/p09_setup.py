@@ -938,6 +938,48 @@ def document_candidates(root, limit: int = 80) -> list:
     return found
 
 
+def document_candidate_excerpts(root, rows, per_file: int = 600, total: int = 6000) -> str:
+    """A bounded visible-text excerpt for each candidate document.
+
+    The role-assignment session (and the independent audit) must classify a file
+    from the file's OWN content, not from a name heuristic: the motivating
+    package's main manuscript was named "...Feedback..." and was excluded from
+    `_manuscript_excerpt` precisely by that heuristic. Read each candidate with
+    the same readers the package scans use, and cap the whole block so a large
+    corpus cannot make the inference prompt unbounded.
+    """
+    try:
+        root = Path(str(root or "")).expanduser()
+    except (OSError, ValueError):
+        return ""
+    chunks, used = [], 0
+    text_exts = {".tex", ".ltx", ".md", ".markdown", ".txt", ".bib", ".bbl"}
+    for rel, _size in rows or []:
+        if used >= total:
+            break
+        p = root / str(rel or "")
+        ext = p.suffix.lower()
+        text = ""
+        try:
+            if ext == ".docx":
+                paras = _docx_paragraphs(p)
+                if paras:
+                    text = " ".join(paras)
+            elif ext == ".pdf":
+                text = _pdf_text(p) or ""
+            elif ext in text_exts:
+                text = read_text_bounded(p) or ""
+        except Exception:                                            # noqa: BLE001
+            text = ""
+        text = re.sub(r"\s+", " ", text).strip()
+        if not text:
+            continue
+        piece = text[:min(per_file, total - used)]
+        chunks.append(f"--- {rel} ---\n{piece}")
+        used += len(piece)
+    return "\n\n".join(chunks)
+
+
 def _parse_document_flags(values) -> list:
     """`--document ROLE=PATH` (repeatable) -> document items; dies on a bad value."""
     items = []
@@ -1050,6 +1092,7 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
     role_block = ""
     if want_documents:
         rows = document_candidates(source)
+        role_excerpts = document_candidate_excerpts(source, rows)
         role_block = (
             "## Package documents and their roles\n\n"
             "Assign ONE role per file. Roles: "
@@ -1066,6 +1109,8 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
             + ("\n".join(f"- {rel} ({size} bytes)" for rel, size in rows)
                or "(no readable document)")
             + "\n\n"
+            + ("### File excerpts\n\n" + role_excerpts + "\n\n"
+               if role_excerpts else "")
             + "## Hand-off markers\n\n"
               "Report every spelling of the author hand-off marker you find in those files.\n"
               "The pipeline's canonical spelling is `AUTHOR_TO_COMPLETE`; an author may have\n"
@@ -1159,18 +1204,25 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
         # A refused map is DROPPED, not installed: the run then measures what the
         # name heuristics pick and says so, instead of scanning half a manifest.
         raw_docs = data.get("documents")
-        if isinstance(raw_docs, list):
+        if raw_docs is not None:
             _mapping, _problems = validate_document_items(raw_docs)
             if _problems:
                 result["documents_problems"] = _problems
             elif _mapping:
+                # The validator accepts both the list and its canonical
+                # `{"items": [...]}` wrapper; record only the actual items (a
+                # malformed non-list answer was already reported above).
+                doc_items = (raw_docs.get("items") if isinstance(raw_docs, dict)
+                             else raw_docs)
+                if not isinstance(doc_items, (list, tuple)):
+                    doc_items = []
                 result["documents"] = [
                     {"path": str(d.get("path") or "").strip(),
                      "role": str(d.get("role") or "").strip().lower(),
                      "submission": bool(d.get("submission", True)),
                      "role_source": "agent",
                      "evidence": str(d.get("evidence") or "").strip()}
-                    for d in raw_docs if isinstance(d, dict)]
+                    for d in doc_items if isinstance(d, dict)]
         # The agent reports the marker spellings it SAW; the record is written in
         # the canonical vocabulary (`legacy` / `canonical`), never in the raw
         # spelling, so a downstream reader does not have to re-classify it.
@@ -1183,17 +1235,21 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
                 spelling = str(m.get("spelling") or "").strip()
                 if not spelling:
                     continue
-                bare = re.sub(r"[\s_]+", "", spelling).upper()
-                if spelling.upper() == AUTHOR_TO_COMPLETE_TOKEN:
+                core = spelling.strip(" `'\"[]").strip()
+                if re.fullmatch(r"(?i)AUTHOR_TO_COMPLETE", core):
                     kind = "canonical"
-                elif bare == "AUTHORTOCOMPLETE":
+                elif re.fullmatch(r"(?i)AUTHOR\s+TO\s+COMPLETE", core):
                     kind = "legacy"        # the same words, written with spaces
                 else:
                     kind = "other"         # a variant that is not the marker at all
+                try:
+                    _count = max(0, int(m.get("count") or 0))
+                except (TypeError, ValueError, OverflowError):
+                    _count = 0
                 seen.append({
                     "path": str(m.get("path") or "").strip(),
                     "spelling_class": kind,
-                    "count": int(m.get("count") or 0),
+                    "count": _count,
                 })
             if seen:
                 result["marker_variants"] = seen

@@ -1747,7 +1747,8 @@ def placeholder_ledger(paras: list) -> list:
     searchable = re.compile(r"preprint|doi|accession|database|repository|zenodo|figshare|"
                             r"geo\b|sra\b|arrayexpress|version|registration|url", re.I)
     for i, text in enumerate(paras):
-        for m in re.finditer(r"\[\s*AUTHOR\s+TO\s+COMPLETE\b([^\]]*)\]", text, re.I):
+        for m in re.finditer(r"\[\s*AUTHOR[\s_]+TO[\s_]+COMPLETE\b([^\]]*)\]",
+                             text, re.I):
             payload = m.group(1).strip(" :;-")
             kind = ""
             low = payload.lower()

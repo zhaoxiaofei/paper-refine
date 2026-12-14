@@ -328,6 +328,10 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
     cap = policy.get("retry_backoff_max", DEFAULTS["retry_backoff_max"])
     attempts = list(previous.get("attempts") or [])
     auxiliary["last_error"] = previous.get("last_error")
+    # The class of the previous attempt is part of the receipt so a retry in a
+    # LATER invocation keeps the correct wording too (the in-memory dict is
+    # enough only within one process).
+    auxiliary["last_failure_kind"] = previous.get("last_failure_kind")
     if session.exists() or session.is_symlink():
         session.rename(unique_path(session.with_name(f"{session.name}_previous")))
     attempt = 0
@@ -380,7 +384,8 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
             write_json_atomic(archived / "attempt.json", metadata)
             failed = {**previous, "id": auxiliary["id"],
                       "status": "failed", "attempts": attempts,
-                      "last_error": auxiliary["last_error"]}
+                      "last_error": auxiliary["last_error"],
+                      "last_failure_kind": auxiliary["last_failure_kind"]}
             failed[_WRITE_RECEIPT_MAC] = _write_receipt_mac(failed, session)
             write_json_atomic(receipt, failed)
             exhausted = used >= limit

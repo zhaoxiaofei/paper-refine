@@ -52,7 +52,10 @@ def document_path_without_token(path) -> str:
     """
     text = str(path or "").replace("\\", "/").strip()
     head, _, name = text.rpartition("/")
-    folded = document_role_key(name) or name
+    # Use the SAME identity the written-surface lookup uses (`document_role_key`
+    # for documents, the conservative token-stripped basename otherwise), so a
+    # declared figure/archive attachment is token-free too.
+    folded = format_row_document_identity(name) or name
     return f"{head}/{folded}" if head else folded
 
 
@@ -97,7 +100,7 @@ def validate_document_items(documents) -> tuple:
         # whose basenames fold together would therefore share one entry, so the
         # second one is refused instead of silently shadowing the first.
         path = document_path_without_token(path)
-        key = document_role_key(path) or Path(path).name
+        key = format_row_document_identity(path) or Path(path).name
         submission = bool(item.get("submission", True))
         previous = mapping.get(key)
         if previous is not None:
@@ -179,7 +182,7 @@ def declared_document_role(rel) -> tuple:
     """
     if not _DOCUMENT_ROLE_MAP:
         return ()
-    key = document_role_key(rel)
+    key = format_row_document_identity(rel)
     if not key:
         return ()
     entry = _DOCUMENT_ROLE_MAP.get(key)
