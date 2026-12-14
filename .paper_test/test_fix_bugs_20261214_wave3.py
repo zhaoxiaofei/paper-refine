@@ -72,7 +72,7 @@ def _install_stubs(payload=None, audit=None):
     """A writer that writes config/venue.json, and the audit hook."""
     state = {"audited": [], "writer_ran": 0}
 
-    def _writer(sb, rec, cmd, timeout, prompt_name=None, log_name=None):
+    def _writer(sb, rec, cmd, timeout, prompt_name=None, log_name=None, **kw):
         state["writer_ran"] += 1
         (Path(sb) / "config").mkdir(exist_ok=True)
         if payload is not None:

@@ -118,7 +118,9 @@ still has its own sandbox, attempts and postcheck.
   roles ALONE (when the operator already decided the other three) is opt-in
   (`--infer-documents`, `PAPER_INFER_DOCUMENTS`), because an operator who named the venue has
   not asked for an unattended agent call at setup; the run then warns that the name heuristics
-  decide which files are measured.
+  decide which files are measured. The inference session defaults to the same timeout as the
+  stage sessions and ends as soon as its complete answer file is on disk; the timeout remains
+  the safety cap.
 * **Every retry carries the previous attempt's failure.** A retry is a fresh sandbox re-materialized
   from the recorded inputs. Its prompt includes a budgeted failure summary in a
   `=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===` block and, when the sandbox write succeeds, the full record in

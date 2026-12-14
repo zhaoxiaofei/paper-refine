@@ -681,8 +681,21 @@ def build_parser() -> argparse.ArgumentParser:
                          "when they are not given and the source corpus carries no "
                          "paper-refine.config.json. Default: PAPER_INFER_AGENT_CMD, then "
                          "PAPER_AGENT_CMD, then the default agent preset")
-    ps.add_argument("--infer-timeout", type=int, default=600, metavar="SECONDS",
-                    help="timeout for the venue-inference session (default 600)")
+    ps.add_argument("--infer-timeout", type=int, default=DEFAULTS["timeout"],
+                    metavar="SECONDS",
+                    help="timeout for the venue-inference session (default: the run timeout, "
+                         f"{DEFAULTS['timeout']}s). The session ends early as soon as it has "
+                         "written a complete config/venue.json, so the full budget is only a "
+                         "safety cap")
+    ps.add_argument("--auto-journal",
+                    nargs="?", const="on", default="on", metavar="{on,off}",
+                    type=lambda value: str(value).strip().lower(),
+                    choices=("on", "off"),
+                    help="automatically author and install the venue profile for the journal "
+                         "the inference session identifies when no shipped profile covers it "
+                         "(default: on). `--auto-journal off` disables the automatic build; "
+                         "`--no-build-profile` still postpones it instead. The journal must "
+                         "already be decided or be inferred from the manuscript")
     ps.add_argument("--profile-agent-cmd", default=None, metavar="JSON",
                     help="argv (JSON list) for the venue-profile AUTHORING session setup runs "
                          "when no shipped venue_profiles/*.json matches the requested venue or "

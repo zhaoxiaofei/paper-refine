@@ -740,7 +740,14 @@ next level"; an empty value is simply unset. The levels:
    `PAPER_AGENT_CMD`, else the default preset). The answer must name an
    installed profile and one of its article types, or it is a failed
    inference. When only the journal or the article type is still undecided,
-   the chosen venue is passed as a constraint.
+   the chosen venue is passed as a constraint. The inference session uses the
+   same default timeout as the stage sessions (`--infer-timeout`, default 4h)
+   and ends early once it has written a complete `config/venue.json`. If the
+   manuscript names a journal that no installed profile covers, the session
+   reports the journal name with the `generic` profile. With `--auto-journal on`
+   (the default) `setup` then authors and installs that journal's venue
+   profile; `--auto-journal off` records the journal and leaves the venue at
+   `generic`.
 
 Every level is traced to stdout, to `reports/resolution.log`, and appended to
 the `reports/setup-<stamp>.log` console mirror, so the decision is auditable
@@ -1037,6 +1044,13 @@ default; `--no-build-profile` postpones it and records `venue_pending`, so
 `--force-rebuild-profile` re-authors even a profile that already matches (the
 matched id is rebuilt, so no duplicate appears). A request that matches MORE
 than one file is refused with the candidates rather than guessed.
+
+`--auto-journal` (default `on`; switch it off with `--auto-journal off`) extends
+the same authoring to an INFERRED journal: when no venue was decided by a higher
+level and the inference session reports a journal that no shipped profile
+covers, `setup` authors and installs that journal's profile before creating the
+root. `--no-build-profile` still postpones that build. A journal that already
+matches a shipped profile is reused, not rebuilt.
 
 **An existing profile is reused, not rebuilt.** Before staging a download,
 `add-venue` matches the requested id and `--journal` against every profile this
@@ -4201,7 +4215,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 375 suites (a few
+any failure. They are independent, so run them in parallel — 376 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

@@ -45,6 +45,12 @@ journal, borrows another type's numbers, copies exemplar prose or lets an agent 
 requirement. A class a prompt does not name is not thereby excluded, and an invented rule is a
 defect in the pipeline, not in the paper.
 
+At `setup`, when no venue was decided by a higher level and the inference reports a journal that
+no installed profile covers, `--auto-journal on` (the default) authors and installs that
+journal's venue profile through the audited add-venue flow; `--auto-journal off` records the
+journal and leaves the venue at `generic`. A journal that already matches a shipped profile is
+reused, never rebuilt, and `--no-build-profile` postpones the build instead of guessing rules.
+
 ## Rule 4.
 
 **Judgment is blind to provenance.** A judge sees the manuscript as an artifact, not as a product.

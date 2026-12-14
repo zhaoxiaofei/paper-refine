@@ -152,7 +152,8 @@ def main() -> int:
             "'reason': 'immunology manuscript'}))\n")
         src = _source(td / "e")
         proc, cfg, out = run_case(
-            "inferred", src, _env(infer=json.dumps([sys.executable, str(stub)])))
+            "inferred", src, _env(infer=json.dumps([sys.executable, str(stub)])),
+            extra=("--auto-journal", "off"))
         check("inferred: setup succeeds", proc.returncode == 0, out[-300:])
         check("inferred: the agent's journal wins",
               cfg.get("journal") == "Frontiers in Immunology", cfg.get("journal"))

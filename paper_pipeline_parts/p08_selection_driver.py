@@ -2205,7 +2205,8 @@ def _serve_selfcheck(sb: Path, rec: dict, stop: threading.Event) -> None:
 
 def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
                         prompt_name: str = PROMPT_FILE, log_name: str = "_agent.log",
-                        archive_marker: bool = True, attempt: int = None) -> dict:
+                        archive_marker: bool = True, attempt: int = None,
+                        early_stop=None) -> dict:
     """Run one agent session in `sb` and return {rc, dur, error, log}.
 
     `prompt_name`/`log_name` let the scoped ARTIFACT-REPAIR session use its own
@@ -2282,10 +2283,28 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
         proc = None
         rc, exc = None, f"execution error: {e}"
     service_stop = threading.Event()
+    early_stopped = threading.Event()
     if proc is not None:
         _register_active_agent(proc)
         if max_turns:
             turn_counter = _TurnCounter(max_turns, lambda: _terminate_agent_tree(proc))
+        if early_stop is not None:
+            # Some auxiliary sessions (the venue inference) have a deliverable
+            # that is complete before the agent chooses to exit. Poll it and
+            # stop the tree once the predicate confirms the output on disk; a
+            # false positive is still checked by the caller's postcheck/audit.
+            def _watch_early_stop():
+                while not service_stop.wait(1.0):
+                    try:
+                        if early_stop():
+                            early_stopped.set()
+                            _terminate_agent_tree(proc)
+                            return
+                    except Exception:                            # noqa: BLE001
+                        continue
+
+            threading.Thread(target=_watch_early_stop, daemon=True,
+                             name="agent-early-stop").start()
         # The sandbox's pre-flight client is answered from here, out of process:
         # no pipeline code has to be readable inside the sandbox.
         threading.Thread(target=_serve_selfcheck, args=(sb, rec, service_stop),
@@ -2330,6 +2349,11 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
             except Exception as e:  # noqa: BLE001
                 _terminate_agent_tree(proc)
                 rc, exc = None, f"execution error: {e}"
+            if early_stopped.is_set():
+                # The watcher terminated a session whose deliverable was
+                # already complete; that is an orderly finish, not a failure.
+                rc, exc = 0, None
+                rec["early_stopped"] = True
             # ONE shared wait budget, not a full join per reader: a descendant
             # that escaped the process group can hold the pipe open, and two
             # 15 s joins turned a 1 s timeout into a 31 s stall (F30). The

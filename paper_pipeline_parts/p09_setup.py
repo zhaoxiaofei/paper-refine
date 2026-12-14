@@ -1047,8 +1047,9 @@ def documents_fill_required(args, venue, journal, article_type, have_roles) -> b
     return bool(optin)
 
 
-def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
-                          guideline_text: str = "", want_documents: bool = False) -> dict:
+def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed_venue=None,
+                          guideline_text: str = "", want_documents: bool = False,
+                          auto_journal: bool = True) -> dict:
     """Let ONE LLM session fill what the higher levels left missing.
 
     It answers the venue, the journal, the article type AND -- when the run has
@@ -1085,10 +1086,18 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
         head = (
             "# Target venue selection\n\n"
             "Read the manuscript excerpt and choose the single best venue profile for\n"
-            "submission. Prefer the journal the manuscript itself targets or names. Use\n"
-            "the `generic` profile ONLY when no journal can be discerned. Choose on the\n"
-            "manuscript's evidence alone; do not favour any one installed profile.\n\n"
-            "## Installed profiles\n\n" + _venue_catalogue() + "\n\n")
+            "submission. Prefer the journal the manuscript itself targets or names. If\n"
+            "the manuscript names a journal that none of the installed profiles covers,\n"
+            "choose the `generic` profile (it accepts any journal) and put that journal's\n"
+            "exact name in `journal`; use `generic` with an empty `journal` ONLY when no\n"
+            "journal can be discerned. Choose on the manuscript's evidence alone; do not\n"
+            "favour any one installed profile.\n\n"
+            + ("The operator enabled `--auto-journal`: when the journal you report has no\n"
+               "installed profile, setup will author and install that journal's venue\n"
+               "profile. Still report the journal name in `journal`, choose `generic` for\n"
+               "`venue`, and name one of `generic`'s article types.\n\n"
+               if auto_journal else "")
+            + "## Installed profiles\n\n" + _venue_catalogue() + "\n\n")
     role_block = ""
     if want_documents:
         rows = document_candidates(source)
@@ -1151,8 +1160,42 @@ def infer_venue_selection(source, cmd, timeout: int = 600, fixed_venue=None,
     write_text_atomic(sb / "VENUE_CATALOGUE.md", _venue_catalogue() + "\n")
     (sb / "config").mkdir()
     rec = {"id": "venue_infer", "kind": "venue_infer", "attempts_done": 0}
+    # End the session as soon as the answer is on disk: the long safety cap
+    # must not make an agent that lingers after writing wait out the whole
+    # budget. Require a complete record that has been stable for a moment so a
+    # half-written file is never mistaken for the answer.
+    _stop_state = {"mtime": None, "seen": None}
+
+    def _venue_answer_ready() -> bool:
+        path = sb / "config" / "venue.json"
+        if path.is_symlink() or not path.is_file():
+            return False
+        try:
+            data = read_json(path, revive=False, lenient=True)
+            mtime = path.stat().st_mtime_ns
+        except (OSError, ValueError, TypeError):
+            return False
+        if not isinstance(data, dict):
+            return False
+        if not all(str(data.get(key) or "").strip()
+                   for key in ("venue", "article_type")):
+            return False
+        # A journal can legitimately be unset ("no journal discerned"); the
+        # key must be present so a partial write is not mistaken for the answer.
+        if "journal" not in data:
+            return False
+        if want_documents and not all(
+                isinstance(data.get(key), list) for key in ("documents", "markers")):
+            return False
+        now = time.monotonic()
+        if _stop_state["mtime"] != mtime:
+            _stop_state.update(mtime=mtime, seen=now)
+            return False
+        return now - float(_stop_state["seen"] or now) >= 2.0
+
     res = _execute_attempt_in(sb, rec, [str(x) for x in cmd], int(timeout),
-                              prompt_name="PROMPT.md", log_name="_agent.log")
+                              prompt_name="PROMPT.md", log_name="_agent.log",
+                              early_stop=_venue_answer_ready)
 
     def _fail(msg: str) -> dict:
         # The transcript is KEPT so the operator can see what the agent did;
@@ -1526,6 +1569,7 @@ def _ensure_pending_venue_built(ctx, args) -> None:
     installed = _install_built_venue_profile(ctx.root, build)
     profile = build["profile"]
     wanted = str(pending.get("article_type") or "").strip().lower()
+    wanted_source = (str(pending.get("article_type_source") or "").strip() or "operator")
     if wanted and wanted not in profile.article_type_ids():
         print(f"[run] WARNING: the built profile {profile.id!r} has no article type "
               f"{wanted!r}; using its default {profile.article_type_id!r}")
@@ -1540,7 +1584,7 @@ def _ensure_pending_venue_built(ctx, args) -> None:
                     "venue_source": "run-build",
                     "venue_profile": snapshot,
                     "article_type": profile.article_type_id,
-                    "article_type_source": ("operator" if wanted else "profile-default")})
+                    "article_type_source": (wanted_source if wanted else "profile-default")})
     if not pending.get("journal") and journal:
         ctx.cfg["journal_source"] = "profile-default"
     ctx.cfg.pop(PROFILE_BUILD_PENDING_KEY, None)
@@ -1610,6 +1654,12 @@ def cmd_setup(args) -> None:
     if _raw_article is not None and not article_arg:
         die("--article-type needs an article-type id; an explicitly empty value is not "
             "'use the default'", code=2)
+    _raw_auto_journal = getattr(args, "auto_journal", "on")
+    auto_journal = (str("on" if _raw_auto_journal is None else _raw_auto_journal)
+                    .strip().lower() not in ("off", "false", "0", "no"))
+    _raw_infer_timeout = getattr(args, "infer_timeout", None)
+    if _raw_infer_timeout is not None and int(_raw_infer_timeout) < 0:
+        die("--infer-timeout must be a non-negative number of seconds", code=2)
     strict_venue = bool(getattr(args, "strict_venue", False))
     # REFUSE AN EMPTY `--source` BEFORE ANY VENUE WORK (2026-12-13). The guard
     # used to sit after venue resolution; when a venue was already decided (env
@@ -1764,7 +1814,8 @@ def cmd_setup(args) -> None:
                     _pending_profile = {"id": _target,
                                         "venue": str(venue_arg or ""),
                                         "journal": str(journal_arg or ""),
-                                        "article_type": str(article_arg or "")}
+                                        "article_type": str(article_arg or ""),
+                                        "article_type_source": str(_article_source or "")}
                     venue_arg = _target
                     _venue_source = "pending-build"
                     _say("venue", f"no shipped profile matches {_target!r} -> the build is "
@@ -1833,6 +1884,7 @@ def cmd_setup(args) -> None:
                                               bool(_doc_items))
     _inferred = {}
     _marker_variants = []
+    _venue_was_undecided = not venue_arg
     if _pending_profile is None and (
             not venue_arg or not journal_arg or not article_arg or _fill_documents):
         _need = [f for f, v in (("venue", venue_arg), ("journal", journal_arg),
@@ -1843,11 +1895,13 @@ def cmd_setup(args) -> None:
              + (f" (venue fixed to {venue_arg!r})" if venue_arg else ""))
         _inferred = infer_venue_selection(
             getattr(args, "source", None), _inference_agent_cmd(args),
-            int(getattr(args, "infer_timeout", 600) or 600),
+            int(getattr(args, "infer_timeout", None)
+                if getattr(args, "infer_timeout", None) is not None
+                else DEFAULTS["timeout"]),
             fixed_venue=venue_arg or None,
             guideline_text=read_guideline_text_from_source(
                 getattr(args, "source", None)),
-            want_documents=_fill_documents)
+            want_documents=_fill_documents, auto_journal=auto_journal)
         if not _inferred.get("ok"):
             _say("llm", "inference failed ("
                  + str(_inferred.get("error") or "no answer") + ") -> next level")
@@ -1868,6 +1922,55 @@ def cmd_setup(args) -> None:
             _say("documents", "the LLM's role map was refused ("
                  + "; ".join(str(p) for p in _inferred["documents_problems"][:3])
                  + ") -> no role map")
+    # --auto-journal (default ON): the inference session reports the journal
+    # name even when no installed profile covers it, and setup then authors
+    # that journal's profile through the same audited add-venue flow. Restricted
+    # to a wholly inferred selection: an explicitly chosen venue/journal keeps
+    # the operator's rule set, and a journal that already matches a shipped
+    # profile is left to the existing matching path.
+    if (auto_journal and journal_arg and _venue_was_undecided
+            and venue_arg == "generic" and _venue_source == "auto-infer"):
+        _journal_matches = matching_venue_profiles(
+            "", journal=journal_arg, include_builtin=False)
+        if len(_journal_matches) > 1:
+            die("the inferred journal matches MORE THAN ONE shipped profile: "
+                + ", ".join(f"{m['id']} ({m['field']} {m['value']!r})"
+                            for m in _journal_matches)
+                + ". Pass the exact id (`--venue <id>`)", code=2)
+        if _journal_matches:
+            _picked = _journal_matches[0]
+            venue_arg, _venue_source = _picked["id"], "shipped-profile-match"
+            _shipped_match_path = Path(str(_picked["path"]))
+            _say("venue", f"inferred journal {journal_arg!r} matches shipped profile "
+                          f"{_picked['id']!r} -> using it")
+        if not _journal_matches:
+            if _force_profile and _defer_profile:
+                die("--force-rebuild-profile and --no-build-profile contradict each other "
+                    "(rebuild now vs postpone the build)", code=2)
+            if _defer_profile and strict_venue:
+                die("--strict-venue cannot be combined with --no-build-profile: the venue's "
+                    "rules do not exist yet", code=2)
+            _target = venue_id_from_text(journal_arg)
+            if _defer_profile:
+                _pending_profile = {"id": _target,
+                                    "venue": "",
+                                    "journal": str(journal_arg),
+                                    "article_type": str(article_arg or ""),
+                                    "article_type_source": str(_article_source or "")}
+                venue_arg, _venue_source = _target, "pending-build"
+                _say("venue", f"no shipped profile matches the inferred journal "
+                              f"{journal_arg!r} -> the profile build is POSTPONED to "
+                              f"run/run-decide (--no-build-profile)")
+            else:
+                print(f"[setup] profile build:          no shipped profile matches the "
+                      f"inferred journal {journal_arg!r}; authoring a new {_target!r} "
+                      f"profile (--auto-journal; this runs an agent session)")
+                _built = build_venue_profile(_target, str(journal_arg), args)
+                venue_arg, _venue_source = _built["id"], "setup-build"
+                _built_store = _built["store"]
+                _prebuilt_profile = _built["profile"]
+                _say("venue", f"the inferred journal {journal_arg!r} has no shipped profile "
+                              f"-> authored and installed {venue_arg!r}")
     if not venue_arg:
         _ids = ", ".join(sorted(available_venue_profiles()))
         if strict_venue:

@@ -1077,7 +1077,8 @@ def _write_fresh_command(cmd: list) -> list:
 
 def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
                         prompt_name: str = PROMPT_FILE, log_name: str = "_agent.log",
-                        archive_marker: bool = True, attempt: int = None) -> dict:
+                        archive_marker: bool = True, attempt: int = None,
+                        early_stop=None) -> dict:
     author = rec.get("kind") in WRITE_ARTIFACTS and prompt_name in (PROMPT_FILE, RESUME_PROMPT_FILE)
     if author:
         rec.pop("write_quality", None)
@@ -1090,7 +1091,7 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
         elif previous.exists():
             _archive_write_quality(sb)
     result = _execute_attempt_raw(sb, rec, cmd, timeout, prompt_name, log_name,
-                                   archive_marker, attempt=attempt)
+                                   archive_marker, attempt=attempt, early_stop=early_stop)
     if author and result.get("rc") == 0 and not result.get("error"):
         try:
             # The response writer's single bounded repair is the semantic
