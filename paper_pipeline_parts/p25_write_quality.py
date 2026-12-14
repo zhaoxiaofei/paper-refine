@@ -330,6 +330,13 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
         number = len(attempts) + 1
         session.mkdir(parents=True)
         metadata = {"attempt": number}
+        # The class of THIS attempt's failure decides how the NEXT attempt's
+        # prompt describes it (`PROCESS_FAILURE_KINDS`). It is a local, assigned
+        # to `auxiliary` only when the attempt fails: resetting it before
+        # `prior_failure_block` runs would overwrite the PREVIOUS attempt's
+        # class and every retry would be described as a process failure again --
+        # the exact defect this records the class for.
+        failure_kind = "harness"
         try:
             guard = prepare(session)
             note = prior_failure_block(auxiliary, session) if auxiliary["last_error"] else ""
@@ -341,12 +348,19 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
                             duration=result.get("dur"), log=result.get("log"))
             if result.get("error") or result.get("rc") != 0:
                 raise ValueError(result.get("error") or f"agent rc={result.get('rc')}")
-            checked = check(session, guard)
+            try:
+                checked = check(session, guard)
+            except (OSError, ValueError, TypeError):
+                # The session ran; what refused it is the artifact, so the retry
+                # must be told to FIX it, not that the failure may be transient.
+                failure_kind = "content"
+                raise
             write_json_atomic(session / "_pipeline_done.json",
                               {"run_id": auxiliary["id"], "stage": stage,
                                "status": "complete", "round": auxiliary["round"]})
             output_digest = _write_digest(session)
         except (OSError, ValueError, TypeError) as exc:
+            auxiliary["last_failure_kind"] = failure_kind
             auxiliary["last_error"] = redact_secrets(str(exc))
             archived = unique_path(session.with_name(f"{session.name}_try{number}_failed"))
             session.rename(archived)

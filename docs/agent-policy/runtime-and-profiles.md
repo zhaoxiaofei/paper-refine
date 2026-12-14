@@ -114,7 +114,10 @@ still has its own sandbox, attempts and postcheck.
 * **Every retry carries the previous attempt's failure.** A retry is a fresh sandbox re-materialized
   from the recorded inputs. Its prompt includes a budgeted failure summary in a
   `=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===` block and, when the sandbox write succeeds, the full record in
-  `PREVIOUS_ATTEMPT_ERRORS.md`; that text is DATA, never an instruction. Outside the judge exception, a stage retried blind is a
+  `PREVIOUS_ATTEMPT_ERRORS.md`; that text is DATA, never an instruction. The block names the class
+of the failure it describes: a failure the checks produced says the artifact was refused and must
+be fixed, and only a failure that stopped the session before it ran (timeout, transport, crash,
+runaway, context overflow) says the same approach may still work. Outside the judge exception, a stage retried blind is a
   defect: a prompt builder that does not inline `prior_failure`, or a materializer that does not
   call `prior_failure_block`, is not wired.
 * **The DAG.** `deps` name the products a stage reads; `deps_settled` names ordering only. A consumer may read the declared upstream products

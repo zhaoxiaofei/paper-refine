@@ -257,7 +257,10 @@ certified — that gate is hard. Two of those code-side checks are REGRESSION ga
 bounded repair's package is compared with its `revised_prerepair/` baseline on the deterministic
 detectors the panel scores (finding-tier format rows, high-severity rows, over-cap sections,
 hand-off placeholders), and a count that GREW fails the attempt (the repair can still record the
-row `rejected`). Second, a package may ship only ONE payload document per role: a second copy
+row `rejected`). A format row's identity is its rule, its document ROLE, its location and its
+severity: the document's revision token is not part of it, so a repair that re-saves its output
+under a new token does not re-key the rows it inherited, while a row it genuinely introduced (a
+new severity at the same location, or the same rule at a new location) is still a regression. Second, a package may ship only ONE payload document per role: a second copy
 (two token generations of one role) is an error for the stage that INTRODUCED it and a reported
 item for a stage that only passed it on. Any other stage-level code check keeps its own contract.
 The separate independent verification is advisory, so an ADVERSE

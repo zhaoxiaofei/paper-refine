@@ -1659,6 +1659,42 @@ def document_role_key(name: str) -> str:
     return stem + suffix
 
 
+def format_row_document_identity(name) -> str:
+    """The stable identity of the document a code-side format row belongs to.
+
+    A format row records the file's NAME (`r["document"]`), and every stage that
+    saves a package re-tokenises that name (`-0x…` appended by
+    `apply_revision_token_to_dir`). Keying the repair gate on the raw name made
+    an inherited row look NEW the moment a stage wrote its output under a fresh
+    token, so the gate refused a package the stage had not worsened:
+
+      * 2026-12-13 sci-reports: the same three Supplementary rows
+        (`FMT-T8c`/`FMT-T9d`/`FMT-T9h`, identical evidence) were reported as new
+        after `-0xbc2bce07f9ab` became `-0xf708a26d3672`, twice;
+      * 2026-12-12 neohet: `FMT-R5` at the same three reference paragraphs was
+        reported as new after `-0xef93a5b7abad` became `-0x732372c9355b`.
+
+    A repair is allowed to rename its output; the row's identity must not depend
+    on that rename. Return the document ROLE (`document_role_key`, which already
+    folds every token generation it models), falling back to the basename with
+    the same token generations stripped so a non-document attachment (or an
+    auxiliary name) still has an identity of its own.
+    """
+    text = str(name or "").strip()
+    if not text:
+        return ""
+    key = document_role_key(text)
+    if key:
+        # Case is PRESERVED: two files whose names differ only in case are two
+        # documents on a case-sensitive filesystem, and folding them would hide
+        # a repair that swapped one for the other.
+        return key
+    base = Path(text).name
+    stem = Path(base).stem
+    stripped = _DOC_ROLE_TOKEN_RE.sub("", stem) or stem
+    return stripped + Path(base).suffix
+
+
 def duplicate_role_problems(before_dir: Path, after_dir: Path) -> tuple:
     """(regressions, carried) for documents shipped more than once per role.
 
@@ -1839,9 +1875,12 @@ def stage_evidence_delta(before: dict, after: dict, fixer_rules=None) -> dict:
         return counts
 
     def _fmt_row_ids(ev):
-        # Rule + document + location + severity: the per-tier counts cannot
-        # distinguish a removed low row from a newly introduced low row.
-        return sorted({(str(r.get("rule") or ""), str(r.get("document") or ""),
+        # Rule + DOCUMENT IDENTITY + location + severity: the per-tier counts
+        # cannot distinguish a removed low row from a newly introduced low row,
+        # and the raw filename cannot distinguish a row the stage INHERITED
+        # under an older token from one it introduced under a new one.
+        return sorted({(str(r.get("rule") or ""),
+                        format_row_document_identity(r.get("document")),
                         str(r.get("location") or ""),
                         str(r.get("severity") or "").strip().lower())
                        for r in _fmt_rows(ev)})

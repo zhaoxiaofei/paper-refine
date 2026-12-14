@@ -3680,6 +3680,15 @@ Everything below is the same contract as before."""
 PRIOR_FAILURE_NONE = """=== FIRST ATTEMPT ===
 (No previous attempt of this run failed; there is no earlier failure to avoid.)"""
 
+# The failure kinds that mean "the session itself did not run", never "the
+# orchestrator's checks rejected the artifact". Anything else -- including an
+# unknown kind -- is read as a rejection: telling a session whose artifact was
+# refused that the failure "may still work" invites it to re-submit the same
+# bytes, which is the 2026-12-13 write-audit flip.
+PROCESS_FAILURE_KINDS = frozenset({
+    "harness", "process", "manual-timeout", "timeout", "transport",
+    "runaway", "context_overflow", "stale_marker"})
+
 
 def prior_failure_text(rec: dict, limit: int = 16000, archive_pointer: str = "") -> str:
     """EVERY failure of the previous attempt, verbatim, for the regenerated prompt.
@@ -3795,8 +3804,18 @@ def prior_failure_block(rec: dict, sb: Path = None) -> str:
     # gets "the orchestrator's checks rejected the output" wording.
     source = str(last.get("source") or "").strip().lower()
     process_failure = source in ("process", "manual-timeout") or "process failed" in source
+    # The independent write chain (`_write_quality_chain`) keeps its retries in a
+    # synthetic record that carries no `attempts_log` member and no postcheck, so
+    # neither branch below fired and EVERY retry -- including a write AUDIT that
+    # rejected the artifact -- was described as "a process failure (a timeout or
+    # a crash), not necessarily a rejection of the output". That record carries
+    # the class the chain observed (`last_failure_kind`), so consult it before
+    # falling back to the error-presence heuristic.
+    kind = str(rec.get("last_failure_kind") or "").strip().lower()
     if source:
         checked = not process_failure
+    elif kind:
+        checked = kind not in PROCESS_FAILURE_KINDS
     else:
         # Older records carry no source: postcheck errors are still decisive.
         checked = bool(last.get("errors") or (rec.get("postcheck") or {}).get("errors"))
