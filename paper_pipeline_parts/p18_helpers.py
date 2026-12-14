@@ -5460,6 +5460,23 @@ def _doc_key(rel: str) -> str:
     return prefix + stem.lower() + p.suffix.lower()
 
 
+def _without_bytecode_files(manifest):
+    """The manifest without Python bytecode caches.
+
+    Running a helper script inside a read-only input area may create
+    `__pycache__/*.pyc`; that is a runtime by-product, not an edit to the
+    evidence. The same filter is applied to both expected and current maps.
+    """
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), dict):
+        return manifest
+    files = {rel: digest for rel, digest in manifest["files"].items()
+             if not is_bytecode_cache(rel)}
+    out = dict(manifest)
+    out["files"] = files
+    out["count"] = len(files)
+    return out
+
+
 def input_mismatches(ctx: Ctx, rec: dict) -> list:
     """Byte-identity check of every read-only input recorded for a run sandbox."""
     if hash_checks_skipped():
@@ -5482,6 +5499,94 @@ def input_mismatches(ctx: Ctx, rec: dict) -> list:
         if not p.is_dir():
             errs.append(f"{area}/ is missing from the sandbox")
             continue
-        if not manifests_equal(hash_manifest(p, follow_dir_links=True), man):
+        if not manifests_equal(
+                _without_bytecode_files(hash_manifest(p, follow_dir_links=True)),
+                _without_bytecode_files(man)):
             errs.append(f"{area}/ was modified after the sandbox was built")
     return errs
+
+
+PROVENANCE_NUMBERS_CACHE_VERSION = 1
+
+
+def _provenance_numbers_cache_path(ctx, sources, ev=None):
+    """A content-addressed cache for the expensive number reconciliation.
+
+    The same corpus is seeded for the review, the audit and the revision
+    stages; the tables and written numbers do not change between them. Only
+    the layout (`where`) does. This cache is deliberately independent of
+    `where`, source layout or artifact target: it caches the reconciled
+    NUMBERS rows and the reconcile count, and every layout writes its own
+    tables from that data.
+    """
+    root = getattr(ctx, "root", None)
+    if root is None or not sources:
+        return None
+    try:
+        digest = manifest_digest(manifest_for_sources(sources))
+        # `_evidence_implementation_digest` already carries the driver, the
+        # ordered parts and every frozen module/asset dir (including the
+        # format parts where the number scans live).
+        impl = _evidence_implementation_digest()
+    except Exception:                                             # noqa: BLE001
+        return None
+    if not digest:
+        return None
+    try:
+        policy = {
+            "venue": venue_id_of(ctx),
+            "format": format_policy_of(ctx),
+            "placeholder_lookup": placeholder_lookup_of(ctx),
+        }
+    except Exception:                                             # noqa: BLE001
+        policy = {}
+    try:
+        _input_numbers = hashlib.sha256(json.dumps(
+            (ev or {}).get("numbers") or {}, sort_keys=True,
+            default=str).encode("utf-8")).hexdigest()
+    except (TypeError, ValueError):
+        return None
+    blob = json.dumps({
+        "version": PROVENANCE_NUMBERS_CACHE_VERSION,
+        "pipeline": VERSION,
+        "implementation": impl,
+        "corpus": digest,
+        "input_numbers": _input_numbers,
+        "config": getattr(ctx, "cfg", None),
+        "policy": policy,
+    }, sort_keys=True, default=str)
+    key = hashlib.sha256(blob.encode("utf-8")).hexdigest()[:24]
+    return Path(root) / "_cache" / "provenance" / f"{key}.json"
+
+
+def _provenance_numbers_cache_read(path):
+    try:
+        if path is None or path.is_symlink() or not path.is_file():
+            return None
+        # A cache entry is DATA, never installed through a planted link.
+        if _cache_tree_problem(path.parent):
+            return None
+        data = read_json(path, revive=False, lenient=True)
+        if not isinstance(data, dict) \
+                or data.get("version") != PROVENANCE_NUMBERS_CACHE_VERSION:
+            return None
+        rows = data.get("num_rows")
+        rec = data.get("reconcile")
+        if (not isinstance(rows, list)
+                or not all(isinstance(r, dict) for r in rows)
+                or not isinstance(rec, dict)):
+            return None
+        return rows, rec
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def _provenance_numbers_cache_write(path, rows, rec):
+    if path is None:
+        return
+    try:
+        safe_mkdir(path.parent)
+        write_json_atomic(path, {"version": PROVENANCE_NUMBERS_CACHE_VERSION,
+                                 "num_rows": rows, "reconcile": rec})
+    except (OSError, RuntimeError, TypeError, ValueError):
+        pass

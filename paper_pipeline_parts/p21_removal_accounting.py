@@ -257,6 +257,10 @@ _EVIDENCE_ARTIFACT_RE = re.compile(
 _FINDING_QUOTE_MATCH = 0.90
 
 
+_LOCATOR_EVIDENCE_RE = re.compile(
+    r"(?i)^\s*(?:https?://\S+|doi:\s*\S+|10\.\d{4,9}/\S+)\s*$")
+
+
 def _finding_evidence_units(finding_id: str, evidence: str) -> list:
     """The evidence quote as sentence units, keyed to a pseudo-document.
 
@@ -266,6 +270,11 @@ def _finding_evidence_units(finding_id: str, evidence: str) -> list:
     matcher's positional pass (same file+line slot) can never pair two evidence
     sentences with each other; presence is decided by the exact/fuzzy passes.
     """
+    # A bare URL/DOI is a locator the finding asks to repair, not a quoted
+    # sentence. Treating it as a removable content sentence made a corrected
+    # reference locator (F-028: PubMed URL -> DOI) look like a removed claim.
+    if _LOCATOR_EVIDENCE_RE.match(str(evidence or "").strip().rstrip(".,;")):
+        return []
     units, seen = [], set()
     for index, sentence in enumerate(_content_sentence_parts(evidence)):
         text = _deleted_para_norm(sentence)

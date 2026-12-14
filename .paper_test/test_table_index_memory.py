@@ -237,10 +237,38 @@ def test_bounded_memory():
         resource.setrlimit(resource.RLIMIT_AS, (soft, hard))
 
 
+def test_wanted_filter_and_shared_context_cache():
+    print()
+    print("== wanted filter and shared context cache keep the same verdict ==")
+    tables = [("cohort.csv",
+               "sample,age,cells\n"
+               "control,42,10\n"
+               "treated,42,20\n"
+               "treated child,7,3\n"
+               "treated adult,9,4\n")]
+    full = fmt._table_value_index(tables, True)
+    only = fmt._table_value_index(tables, True, wanted={"42"})
+    check("the wanted filter materializes only the requested candidate",
+          bool(only) and set(only) == {"42"}, sorted(only))
+    check("the full index still carries the other values",
+          bool(set(full) - set(only)), f"{len(full)} full vs {len(only)} wanted")
+    row = {"number": "42", "kind": "main", "document": "m",
+           "sentence": "The control cohort age was 42."}
+    cache = {}
+    mismatches = 0
+    for hit in [h for value in only.values() for h in value]:
+        want = fmt._number_proof_context_ok(row, hit)
+        got = fmt._number_proof_context_ok(row, hit, context_cache=cache)
+        mismatches += int(want != got)
+    check("the shared context cache preserves every row-identity verdict",
+          mismatches == 0, f"{mismatches} mismatch(es)")
+
+
 def main() -> int:
     test_shared_rows()
     test_linear_size()
     test_verdict_unchanged()
+    test_wanted_filter_and_shared_context_cache()
     test_bounded_memory()
     print()
     if FAILS:

@@ -489,6 +489,10 @@ def test_facts_and_dedup() -> None:
     b2, c2 = _u("The dose was 55 mg."), _u("The dose was 55 mg or 55 ml.")
     check("F054 an added second unit is a new fact",
           bool(pp._fact_unit_change_examples([b2], [c2], pairs=[(b2, c2)])))
+    same1 = _u("The archive included 6 at 16 kHz, 6 at 44.1 kHz, and 16 at 48 kHz.")
+    same2 = _u("The archive included 6 at 16 kHz, 6 at 44.1 kHz, and 16 at 48 kHz.")
+    check("an unchanged sentence with a repeated number has no unit change",
+          not pp._fact_unit_change_examples([same1], [same2], pairs=[(same1, same2)]))
     _line, words, _doc = pp.dedup_location_of(
         "a/very/long/path/to/the/manuscript/paper.md lines 42: only four short words")
     check("F055 the minimum-word test tokenizes the excerpt, not the location",

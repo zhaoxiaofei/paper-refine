@@ -470,6 +470,27 @@ def test_seed_and_gate():
           not rep2.get("artifacts/M2_references.md"),
           str(rep2.get("artifacts/M2_references.md"))[:120])
 
+    # A later stage layout over the same corpus must reuse the reconciled
+    # number rows; recomputing them was the CNB run's ~25-minute operation.
+    sb2 = tmp / "sb2"
+    sb2.mkdir()
+    mod = nb._format_module()
+    original = mod.reconcile_number_rows
+
+    def _no_reconcile(*_args, **_kwargs):
+        raise AssertionError("the second layout recomputed number reconciliation")
+
+    mod.reconcile_number_rows = _no_reconcile
+    try:
+        prov2 = nb.seed_provenance_pack(
+            ctx, sb2, [(root / "non-revised", "", nb.CORPUS_EXCLUDE_TOP)], {},
+            sb2 / "work", where="audit")
+    finally:
+        mod.reconcile_number_rows = original
+    check("a later layout reuses the content-addressed number cache",
+          isinstance(prov2, dict) and not prov2.get("unavailable"),
+          str(prov2)[:200])
+
 
 def main() -> int:
     try:
