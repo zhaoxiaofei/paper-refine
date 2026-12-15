@@ -5,6 +5,8 @@
 # the single-file source.
 from __future__ import annotations
 
+import urllib.error
+import urllib.request
 import zlib
 
 try:
@@ -2266,12 +2268,22 @@ def _official_archive_name(url: str, fallback: str) -> str:
     return name if name.lower().endswith(".zip") else fallback
 
 
+class _OfficialNoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse 3xx redirects so the documented HTTPS-only policy cannot be bypassed."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
+        return None
+
+
+def _official_opener():
+    return urllib.request.build_opener(_OfficialNoRedirectHandler)
+
+
 def _official_download(url: str, timeout: int, cache_dir: Path = None,
                       refresh: bool = False, allow_network: bool = True) -> bytes:
     """Download one archive with size limits and a user-level cache."""
     import hashlib
     import urllib.parse
-    import urllib.request
     parsed = urllib.parse.urlparse(str(url))
     if parsed.scheme.lower() != "https" or not parsed.netloc:
         raise ValueError(f"official template URL must be HTTPS: {url!r}")
@@ -2293,11 +2305,16 @@ def _official_download(url: str, timeout: int, cache_dir: Path = None,
         raise ValueError(f"not in the template archive cache and network is disabled: {url}")
     rq = urllib.request.Request(
         str(url), headers={"User-Agent": "paper-pipeline/3.5 (venue templates)"})
-    with urllib.request.urlopen(rq, timeout=timeout) as r:            # noqa: S310
+    with _official_opener().open(rq, timeout=timeout) as r:
         length = str(r.headers.get("Content-Length") or "").strip()
-        if length.isdigit() and int(length) > _OFFICIAL_ARCHIVE_MAX_BYTES:
-            raise ValueError(
-                f"official template archive is too large ({int(length)} bytes): {url}")
+        if length.isascii() and length.isdecimal():
+            too_large = len(length) > 18
+            if not too_large:
+                too_large = int(length) > _OFFICIAL_ARCHIVE_MAX_BYTES
+            if too_large:
+                shown = length if len(length) > 18 else str(int(length))
+                raise ValueError(
+                    f"official template archive is too large ({shown} bytes): {url}")
         chunks, total = [], 0
         while True:
             chunk = r.read(1024 * 1024)

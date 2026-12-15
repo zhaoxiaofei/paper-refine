@@ -1209,7 +1209,7 @@ def parse_only_rounds(text: str, item: str, flag: str = "--only") -> set:
                     f"{ONLY_ROUND_RANGE_CAP} rounds (rounds are 1-based)", code=2)
             rounds.update(range(lo, hi + 1))
             continue
-        if not chunk.isdigit():
+        if not (chunk.isascii() and chunk.isdecimal()):
             die(f"{flag}: {chunk!r} in {item!r} is not a round ordinal (1, 2, ... "
                 f"or a range like 1-3)", code=2)
         n = _only_ordinal(chunk, item, flag, "round ordinal")
@@ -5284,6 +5284,21 @@ def _evidence_cache_restore(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
         return None
 
 
+def _seeded_lookup_tables_present(work: Path, art: Path = None) -> bool:
+    """True when a restored tree carries any seeded lookup decision table."""
+    names = ("IDENTIFIERS.md", "M2_references.md", "GENE_LEDGER.md",
+             "PLACEHOLDER_LOOKUP.md")
+    for base in (work, art):
+        if base is None:
+            continue
+        try:
+            if any((Path(base) / name).is_file() for name in names):
+                return True
+        except OSError:
+            return False
+    return False
+
+
 def _evidence_cache_publish(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
                             art: Path, where: str, corpus_digest: str,
                             clean_build: bool = True) -> None:
@@ -5355,6 +5370,19 @@ def evidence_cache_begin(ctx, sb, work, art, corpus_dir, where):
     cached = _evidence_cache_restore(ctx, cache_dir, sb, work, art, corpus_dir, where,
                                      info[1])
     if cached is not None:
+        # A cache hit skips `seed_provenance_pack` (and its snapshot write), so
+        # re-render the orchestrator-owned lookup pin for THIS sandbox from the
+        # restored PROVENANCE.json. A hit that restored seeded lookup tables
+        # without a usable PROVENANCE.json is partial: rebuild instead (R01).
+        if where in ("review", "audit", "stage"):
+            prov = read_json(work / "PROVENANCE.json", revive=False, lenient=True)
+            try:
+                pinned = _write_seed_lookup_snapshot_from_provenance(
+                    ctx, sb, where, prov)
+            except Exception:                                     # noqa: BLE001
+                pinned = False
+            if not pinned and _seeded_lookup_tables_present(work, art):
+                return None
         seed_format_policy_file(ctx, sb)
         if where == "stage":
             pin_m30_seed(sb, cached)

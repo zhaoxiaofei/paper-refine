@@ -1087,9 +1087,18 @@ RTF_META_WORDS = {"fonttbl", "colortbl", "stylesheet", "info", "pict", "object",
 def rtf_to_text(path: str) -> tuple:
     """Small stdlib RTF -> text stripper (formatting is not preserved)."""
     notes = []
+    if not os.path.isfile(path):
+        return "", ["unreadable — not a regular file"]
     try:
+        if os.path.getsize(path) > MAX_PLAIN_BYTES:
+            return "", ["unreadable — over the %d MiB conversion budget, not read"
+                        % (MAX_PLAIN_BYTES // (1024 * 1024))]
         with open(path, "r", encoding="latin-1", errors="replace") as f:
             raw = f.read()
+    except OSError as e:
+        return "", ["unreadable — %s" % e]
+    except MemoryError:
+        return "", ["unreadable — could not be read into memory"]
     except Exception as e:
         return "", ["rtf-unreadable: %s" % e]
     if not raw.lstrip("\ufeff \t\r\n").startswith("{\\rtf"):

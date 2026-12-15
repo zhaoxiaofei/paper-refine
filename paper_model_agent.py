@@ -56,10 +56,12 @@ from pathlib import Path
 
 try:
     from agent_common import model_runtime as rt
+    from agent_common import proxy as _agent_common_proxy
 except ImportError:  # a test loader may not put the submodule root on sys.path
     import sys as _sys
     _sys.path.insert(0, str(Path(__file__).resolve().parent / "agent-common"))
     from agent_common import model_runtime as rt
+    from agent_common import proxy as _agent_common_proxy
 
 from agent_common.agent_cli import build_dsh_argv as _build_dsh_argv
 # These scripts are also loaded by absolute filename by the test runner.
@@ -112,6 +114,7 @@ _DSH_HOME_TMP = None
 _PATCH_TMP = None
 _PROXY_SERVER = None
 _PROXY_THREAD = None
+_PROXY_BASE = None
 
 
 def _env(name: str, default: str = "") -> str:
@@ -377,213 +380,86 @@ def deep_merge(base: dict, override: dict) -> dict:
     return base
 
 
-_PREP_OPENER = urllib.request.build_opener(rt._NoRedirectHandler)
+# Reuse the shared prep proxy handler (one source of truth for credential-query
+# rejection, Content-Length re-emission and response/exception handling).
+# The agent-common runtime is a read-only dependency in this checkout, so the
+# upstream error-body cap is applied through the opener wrapper below instead
+# of a second handler implementation.
+_PREP_OPENER = rt._PREP_OPENER
+_PrepProxyHandler = rt._PrepProxyHandler
+_MAX_ERROR_BODY_BYTES = 8 * 1024 * 1024
 
 
-class _PrepProxyHandler(http.server.BaseHTTPRequestHandler):
-    """Forward DSH's OpenAI-compatible requests, merging the prep object."""
-
-    protocol_version = "HTTP/1.0"
-
-    def log_message(self, *args):        # keep the adapter's stderr readable
-        pass
-
-    def _send_error(self, status: int, message: str) -> None:
-        raw = json.dumps({"error": {"message": message}}).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(raw)))
-        self.end_headers()
+def _read_capped_error_body(exc, limit=None) -> bytes:
+    """Read an upstream HTTPError body in bounded chunks, refusing oversize."""
+    if limit is None:
+        limit = getattr(_agent_common_proxy, "_ERROR_BODY_MAX_BYTES",
+                        _MAX_ERROR_BODY_BYTES)
+    cap = int(limit)
+    chunks = []
+    total = 0
+    try:
+        while True:
+            chunk = exc.read(min(65536, max(1, cap - total + 1)))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+            if total > cap:
+                raise ValueError("upstream error body exceeds %d bytes" % cap)
+        return b"".join(chunks)
+    finally:
         with contextlib.suppress(OSError):
-            self.wfile.write(raw)
+            exc.close()
 
-    def _target(self) -> str:
-        base = str(self.server.target_base).rstrip("/")
-        path = self.path or "/"
-        try:
-            parsed_path = urllib.parse.urlsplit(path)
-        except ValueError as exc:
-            raise ValueError("invalid request target: %s" % exc) from None
-        # Reject absolute-form/network-path targets and `..` segments exactly
-        # as the shared prep proxy does; concatenating them let a request
-        # escape the /v1 prefix while carrying the client Authorization
-        # header (F116).
-        if parsed_path.scheme or parsed_path.netloc or path.startswith("//"):
-            raise ValueError("absolute-form request targets are not supported")
-        if not path.startswith("/"):
-            raise ValueError("request target must start with '/'")
-        path_only = path.split("?", 1)[0]
-        rt._reject_dot_segments(path_only)
-        if path_only == "/v1" or path_only.startswith("/v1/"):
-            path = path[3:]
-        target = base + urllib.parse.quote(
-            path, safe="/?&=%:@!$'()*+,;~-._[]")
-        # The endpoint's non-secret query (api-version, ...) is appended to the
-        # FORWARDED request, not to the base, or it would corrupt the path
-        # (F114).
-        return rt._append_query(
-            target, str(getattr(self.server, "target_query", "") or ""))
 
-    def _forward(self, method: str, body: bytes = None) -> None:
-        headers = rt._forwardable_request_headers(
-            self.headers, extra_skip=("accept-encoding",))
-        if body is not None:
-            headers["Content-Length"] = str(len(body))
+class _CappedPrepOpener:
+    """Wrap the shared no-redirect opener and bound HTTPError body reads."""
+
+    _paper_refine_capped = True
+
+    def __init__(self, inner):
+        self._inner = inner
+
+    def open(self, request, timeout=None):
         try:
-            _target = self._target()
-        except ValueError as exc:
-            self._send_error(400, str(exc))
-            return
-        req = urllib.request.Request(_target, data=body,
-                                     headers=headers, method=method)
-        try:
-            # No redirects: urllib's default handler re-sends the request,
-            # including the client's Authorization header, to the Location
-            # host; a 302 would even turn a POST into a GET.
-            resp = _PREP_OPENER.open(req, timeout=600.0)
-        except urllib.error.HTTPError as e:
-            if 300 <= e.code < 400:
-                raw = json.dumps({"error": {"message":
-                                           "custom endpoint proxy refused a redirect "
-                                           f"(HTTP {e.code}); credentials are not "
-                                           "forwarded to another host"}}).encode()
-                self.send_response(502)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(raw)))
-                self.end_headers()
-                with contextlib.suppress(OSError):
-                    self.wfile.write(raw)
-                return
+            return self._inner.open(request, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            if 300 <= exc.code < 400:
+                raise
             try:
-                raw = e.read()
-            except (http.client.HTTPException, OSError) as read_exc:
-                raw = json.dumps({"error": {"message":
-                                           "custom endpoint proxy could not read the "
-                                           f"upstream HTTP {e.code} body: {read_exc}"}}).encode()
-                self.send_response(502)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(raw)))
-                self.end_headers()
-                with contextlib.suppress(OSError):
-                    self.wfile.write(raw)
-                return
-            self.send_response(e.code)
-            _fwd = rt._forwardable_response_headers(
-                e.headers.items() if e.headers else ())
-            for _k, _v in _fwd:
-                self.send_header(_k, _v)
-            if not any(_k.lower() == "content-type" for _k, _v in _fwd):
-                self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            with contextlib.suppress(OSError):
-                self.wfile.write(raw)
-            return
-        except (urllib.error.URLError, OSError, TimeoutError,
-                http.client.HTTPException) as e:
-            # BadStatusLine/IncompleteRead are HTTPException, not OSError; the
-            # shared model_runtime proxy already catches them, and without this
-            # the client saw a closed connection instead of a structured 502.
-            raw = json.dumps({"error": {"message":
-                                       f"custom endpoint proxy failed: {e}"}}).encode()
-            self.send_response(502)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            with contextlib.suppress(OSError):
-                self.wfile.write(raw)
-            return
-        self.send_response(getattr(resp, "status", 200))
-        for key, value in rt._forwardable_response_headers(resp.headers.items()):
-            self.send_header(key, value)
-        self.end_headers()
-        try:
-            read_chunk = getattr(resp, "read1", resp.read)
-            while True:
-                chunk = read_chunk(65536)
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
-                self.wfile.flush()
-        except (OSError, ValueError, http.client.HTTPException):
-            # A truncated chunked/Content-Length body raises IncompleteRead (an
-            # HTTPException), which escaped and killed the client connection
-            # with a traceback (F051).
-            pass
-        finally:
-            with contextlib.suppress(OSError):
-                resp.close()
+                raw = _read_capped_error_body(exc)
+            except (OSError, ValueError, http.client.HTTPException) as read_error:
+                raise urllib.error.URLError(
+                    "custom endpoint proxy could not read the upstream error "
+                    "body: %s" % read_error) from None
+            exc.read = lambda *a, **k: raw
+            exc.close = lambda *a, **k: None
+            raise
 
-    def do_GET(self):
-        self._forward("GET")
 
-    def do_POST(self):
-        if rt._request_is_chunked(self.headers):
-            # Without a Content-Length a chunked body was read as empty and
-            # forwarded with Content-Length: 0, so the provider saw `{}` and
-            # the client got a 200. Reject the unsupported framing instead.
-            raw = json.dumps({"error": {"message":
-                                       "chunked request bodies are not supported by "
-                                       "the custom endpoint proxy"}}).encode()
-            self.send_response(400)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            with contextlib.suppress(OSError):
-                self.wfile.write(raw)
-            return
-        try:
-            body = rt._read_request_body(self.rfile, self.headers) or b""
-        except ValueError:
-            # Never treat an unparsable Content-Length as a zero-length body
-            # and forward a corrupted request as a valid one.
-            raw = json.dumps({"error": {"message":
-                                       "invalid Content-Length header"}}).encode()
-            self.send_response(400)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            with contextlib.suppress(OSError):
-                self.wfile.write(raw)
-            return
-        prep = getattr(self.server, "prep", None)
-        if prep and body:
-            try:
-                payload = json.loads(body)
-            except ValueError:
-                payload = None
-            if isinstance(payload, dict):
-                deep_merge(payload, prep)
-                body = json.dumps(payload).encode("utf-8")
-        self._forward("POST", body)
+if not getattr(_agent_common_proxy._PREP_OPENER, "_paper_refine_capped", False):
+    _agent_common_proxy._PREP_OPENER = _CappedPrepOpener(
+        _agent_common_proxy._PREP_OPENER)
 
 
 def start_prep_proxy(target_base: str, prep: dict, target_query: str = "") -> tuple:
     """(base_url, error) for a local proxy that merges `prep` into POST bodies."""
-    global _PROXY_SERVER, _PROXY_THREAD
-    try:
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _PrepProxyHandler)
-    except OSError as exc:
-        return "", f"{type(exc).__name__}: {exc}"
-    server.target_base = target_base
-    server.target_query = target_query
-    server.prep = prep
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    _PROXY_SERVER, _PROXY_THREAD = server, thread
-    base = f"http://127.0.0.1:{server.server_address[1]}/v1"
-    return base, ""
+    global _PROXY_BASE
+    target = str(target_base or "")
+    if target_query:
+        target = rt._append_query(target, str(target_query))
+    base, error = rt.start_prep_proxy(target, prep)
+    if base:
+        _PROXY_BASE = base
+    return base, error
 
 
 def stop_prep_proxy() -> None:
-    global _PROXY_SERVER, _PROXY_THREAD
-    if _PROXY_SERVER is not None:
-        with contextlib.suppress(OSError):
-            _PROXY_SERVER.shutdown()
-        with contextlib.suppress(OSError):
-            _PROXY_SERVER.server_close()
-        _PROXY_SERVER = None
-    _PROXY_THREAD = None
+    global _PROXY_BASE
+    if _PROXY_BASE is not None:
+        rt.stop_prep_proxy(_PROXY_BASE)
+        _PROXY_BASE = None
 
 
 def ensure_dsh_home() -> tuple:

@@ -1079,7 +1079,9 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
     if not cmd:
         return {"error": "no inference agent command configured"}
     fixed = None
-    if fixed_venue:
+    if isinstance(fixed_venue, VenueProfile):
+        fixed = fixed_venue
+    elif fixed_venue:
         try:
             fixed = load_venue_profile(str(fixed_venue))
         except VenueProfileError:
@@ -1297,7 +1299,8 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
                 result["documents"] = [
                     {"path": str(d.get("path") or "").strip(),
                      "role": str(d.get("role") or "").strip().lower(),
-                     "submission": bool(d.get("submission", True)),
+                     "submission": parse_document_submission(
+                         d.get("submission", True))[0],
                      "role_source": "agent",
                      "evidence": str(d.get("evidence") or "").strip()}
                     for d in doc_items if isinstance(d, dict)]
@@ -3116,8 +3119,12 @@ def cmd_setup(args) -> None:
                                                     "disable", "disabled"))
     _repo_store = script.parent / VENUE_PROFILES_DIRNAME
     _repo_profile = _repo_store / f"{venue_profile.id}{VENUE_PROFILE_SUFFIX}"
+    _template_urls = official_template_urls(venue_profile)
+    if (_template_refresh or _template_autofetch) and not _template_urls:
+        print("[setup] venue templates:         the profile declares no "
+              "sources.word_templates/latex_templates URL")
     if ((_template_refresh or _template_autofetch)
-            and official_template_urls(venue_profile) and _repo_store.is_dir()
+            and _template_urls and _repo_store.is_dir()
             and not _repo_store.is_symlink() and _repo_profile.is_file()):
         try:
             _repo_fetched = fetch_official_templates(
@@ -3208,7 +3215,7 @@ def cmd_setup(args) -> None:
     # completed in the repository store BEFORE the freeze above and travelled
     # into the root with that copy.
     if ((_template_refresh or _template_autofetch)
-            and official_template_urls(venue_profile) and not _repo_profile.is_file()):
+            and _template_urls and not _repo_profile.is_file()):
         try:
             _fetched = fetch_official_templates(
                 venue_profile.id, root / VENUE_PROFILES_DIRNAME, venue_profile,
@@ -5143,6 +5150,18 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
         rec["status"] = "failed"
         rec["last_error"] = "; ".join(str(e) for e in (errs or []))[:600] \
             or f"agent rc={res.get('rc')}"
+        # A credential/auth refusal is deterministic: no retry can fix it and
+        # the retry budget must not be spent (Rule 13).
+        if agent_error_is_non_retryable(rec["last_error"]):
+            rec["last_error"] = ("non-retryable credential/auth error -- no retry "
+                                 "can change it, so the retry budget was not spent: "
+                                 + clip_error_line(rec["last_error"]))
+            record_attempt(ctx, rec, False, errors=errs, source="template postcheck")
+            ctx.save_state()
+            print(f"[{stage}] credential/auth failure -- not retrying "
+                  f"(the retry budget was not spent; fix the agent's credentials, "
+                  f"then `retry --run {rid}`)")
+            die(f"{stage}: {rec['last_error']}", code=3)
         # Count THIS failed attempt by its own failure class; the previous
         # error must not be pre-charged before an attempt runs (F11).
         _kind, used, limit = retry_attempt_budget(
@@ -5862,6 +5881,14 @@ def cmd_add_venue(args) -> None:
             if res.get("rc") == 0 and not failure:
                 break
             rec["last_error"] = str(failure or f"agent rc={res.get('rc')}")
+            if agent_error_is_non_retryable(rec["last_error"]):
+                rec["last_error"] = ("non-retryable credential/auth error -- no retry "
+                                     "can change it, so the retry budget was not spent: "
+                                     + clip_error_line(rec["last_error"]))
+                print(f"[add-venue] credential/auth failure -- not retrying "
+                      f"(the retry budget was not spent; fix the agent's credentials, "
+                      f"then re-run add-venue)")
+                die("add-venue writer/audit failed: " + rec["last_error"])
             _kind, used, limit = retry_attempt_budget(
                 kind_counts, rec["last_error"], max_attempts, harness_attempts)
             if used >= limit:
@@ -6089,7 +6116,7 @@ def cmd_fetch_venue_templates(args) -> None:
     if result.get("status") == "no_urls":
         print("[fetch-venue-templates] the profile declares no sources.word_templates / "
               "sources.latex_templates URL; add the journal's template URL(s) first")
-    if root and dest == (Path(root) / VENUE_PROFILES_DIRNAME):
+    if root:
         with contextlib.suppress(Exception):
             _refresh_venue_module_digest(root, dest)
     if result.get("errors") or result.get("status") in (
