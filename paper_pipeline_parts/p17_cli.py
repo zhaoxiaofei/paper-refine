@@ -873,10 +873,13 @@ def build_parser() -> argparse.ArgumentParser:
                          "--source by name (feedback/referee/reviewer/editor/decision), or "
                          "named with --journal-feedback")
     ps.add_argument("--fetch-templates", action="store_true",
-                    help="download the selected profile's declared official Word/LaTeX "
-                         "templates into the new root's venue_profiles/<id>.official/ before "
-                         "the initial formatting pass (off by default so setup stays offline; "
-                         "the same operation is available as fetch-venue-templates)")
+                    help="force a re-download of the declared official Word/LaTeX "
+                         "templates even when they are already present. Setup fills "
+                         "MISSING templates by default for the selected profile: the "
+                         "declared URLs are fetched into the repository's venue_profiles/, "
+                         "then copied into the new "
+                         "root with the rest of that store (the same operation is "
+                         "available as fetch-venue-templates)")
     ps.add_argument("--journal-feedback", action="append", default=None, metavar="FILE",
                     help="the decision letter / reviewer report file the revision modes read "
                          "(repeatable; a path relative to --root is resolved against it). "

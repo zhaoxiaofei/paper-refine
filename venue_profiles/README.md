@@ -424,10 +424,14 @@ hashes, retrieval time and the license note. It publishes only a validated
 staging tree (a failed refresh leaves an existing good `.official/` intact) and
 then derives the normal structure-only pack. A user-level cache is shared
 across checkouts; `--refresh` re-downloads, `--offline`/`--no-cache` control it.
-`setup --fetch-templates` runs the same fetch for the selected profile before
-the initial formatting pass (off by default so setup can stay offline). A
-profile with no declared URL is not guessed: the run warns and falls back to
-the journal's guidelines. Two tiers of the derived pack have different
+`setup` runs the same fetch for the selected profile's declared URLs in the
+repository's `venue_profiles/` when their archives are missing, BEFORE copying
+that store into the new root, so both stores are complete; an existing format,
+a pinned `requirements.json` and hand-added files are preserved while only the
+missing format is re-fetched. `setup --fetch-templates` forces a re-download,
+and `PAPER_TEMPLATE_AUTOFETCH=0` turns the automatic setup download off (the
+explicit fetch commands still work). A profile with no declared URL is not
+guessed: the run warns and falls back to the journal's guidelines. Two tiers of the derived pack have different
 authority:
 
 * the **OFFICIAL** tier (from `<venue-id>.official/`): the class file, the

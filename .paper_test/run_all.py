@@ -603,6 +603,11 @@ def main() -> int:
     ap.add_argument("--list", action="store_true", help="list the suites and exit")
     args = ap.parse_args()
 
+    # The suites are offline by construction. Setup now fills missing official
+    # templates by default, so the harness turns that automatic download off;
+    # a suite that exercises the fill opts back in itself. The explicit
+    # `setup --fetch-templates` / `fetch-venue-templates` paths still work.
+    os.environ.setdefault("PAPER_TEMPLATE_AUTOFETCH", "0")
     all_suites = suites()
     if args.list:
         print("\n".join(all_suites))
