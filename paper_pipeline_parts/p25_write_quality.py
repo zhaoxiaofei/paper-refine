@@ -741,6 +741,10 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                                       author_tokens=_author_tokens_in_root(sb))
         blocked = metadata.get("blocked", [])
         if blocked and not rows:
+            # The audit COMPLETED; the remaining work needs the author. Keep the
+            # list as structured data so the scheduler can stop without making
+            # the retry decision from a 600-character error excerpt.
+            result["blocked_author_work"] = list(blocked)
             raise ValueError("write audit reports blocked author work: "
                              + json.dumps(blocked, ensure_ascii=False))
         if selected == "audit":
@@ -1113,6 +1117,7 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
     author = rec.get("kind") in WRITE_ARTIFACTS and prompt_name in (PROMPT_FILE, RESUME_PROMPT_FILE)
     if author:
         rec.pop("write_quality", None)
+        rec.pop("blocked_author_work", None)
         previous = sb / WRITE_QUALITY_DIR
         if previous.is_symlink() or (previous.exists() and not previous.is_dir()):
             # The sandbox is agent-writable: a regular file named
@@ -1132,6 +1137,9 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
                                repair=(rec.get("kind") != "response"))
         except (OSError, ValueError, TypeError) as exc:
             result.update(rc=1, error=str(exc), failure_kind="write_quality")
+            _blocked = (rec.get("write_quality") or {}).get("blocked_author_work")
+            if isinstance(_blocked, list) and _blocked:
+                result["blocked_author_work"] = list(_blocked)
     return result
 
 

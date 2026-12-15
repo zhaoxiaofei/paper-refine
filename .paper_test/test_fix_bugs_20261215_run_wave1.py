@@ -7,6 +7,7 @@ Run:  python3 .paper_test/test_fix_bugs_20261215_run_wave1.py
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import json
 import os
 import shutil
@@ -88,6 +89,89 @@ def test_f01_blocked_only_audit():
     check("F01 the blocked-only audit is not retried", calls == ["write-audit"], calls)
 
 
+def test_f01_blocked_stage_does_not_retry():
+    print("\n== F01 the scheduler keeps the blocked list and stops the writer ==")
+    tmp = scratch("fb_f01_outer_")
+    blocked = [{"id": f"B-{i:02d}", "file": "letter.md",
+                "issue": "author must confirm scientific wording " + "x" * 80}
+               for i in range(1, 24)]
+
+    def fake_raw(sb_, rec_, cmd, timeout, *args, **kwargs):
+        pp.write_json_atomic(sb_ / "AUDIT.json", {"rows": [], "blocked": blocked})
+        return {"rc": 0, "dur": 0, "error": None}
+
+    sb = tmp / "writer"
+    (sb / "response").mkdir(parents=True)
+    (sb / "PROMPT.md").write_text("mandate")
+    (sb / "response" / "letter.md").write_text("n = 10\n")
+    rec = {"id": "author", "kind": "response", "status": "pending",
+           "round": 1, "attempts": 0, "stage_attempts": 0,
+           "started": None, "attempts_log": []}
+    with patch.object(pp, "_execute_attempt_raw", side_effect=fake_raw):
+        result = pp._execute_attempt_in(sb, rec, ["stub"], 10)
+    check("F01 the execution result carries the structured blocked list",
+          result.get("blocked_author_work") == blocked
+          and result.get("failure_kind") == "write_quality",
+          str(result.keys()))
+
+    # Feed the real result through the real phase scheduler. With the fix,
+    # apply_results keeps the list and run_phase launches exactly one attempt.
+    sb2 = tmp / "scheduler"
+    sb2.mkdir()
+    (sb2 / "PROMPT.md").write_text("mandate")
+    rec2 = {"id": "author2", "kind": "response", "status": "pending",
+            "round": 1, "attempts": 0, "stage_attempts": 0,
+            "started": None, "attempts_log": []}
+
+    class SCtx:
+        root = tmp
+        cfg = {}
+        state = {}
+        _tolerate_fail_override = False
+
+        def run(self, rid):
+            return rec2 if rid == "author2" else None
+
+        def sandbox_of(self, rec_):
+            return sb2
+
+        def save_state(self):
+            pass
+
+        def log(self, *args, **kwargs):
+            pass
+
+    launches, rebuilds = [], []
+
+    def fake_execute(c, ids, cmd, timeout, jobs, write_retry_policy=None):
+        launches.append(list(ids))
+        return {rid: dict(result) for rid in ids}
+
+    def fake_rebuild(c, r):
+        rebuilds.append(r["id"])
+        r["status"] = "pending"
+
+    with patch.object(pp, "execute_wave", side_effect=fake_execute), \
+            patch.object(pp, "rebuild_sandbox", side_effect=fake_rebuild):
+        ok, paused = pp.run_phase(
+            SCtx(), ["author2"], cmd=["stub"], timeout=10, jobs=1, retries=2,
+            manual=False, nowait=False, poll=1, label="test",
+            retry_backoff=0, retry_backoff_max=0)
+        ok_again, paused_again = pp.run_phase(
+            SCtx(), ["author2"], cmd=["stub"], timeout=10, jobs=1, retries=2,
+            manual=False, nowait=False, poll=1, label="test",
+            retry_backoff=0, retry_backoff_max=0)
+    check("F01 a blocked audit is not retried by the phase scheduler",
+          not ok and not paused and not ok_again and not paused_again
+          and launches == [["author2"]] and not rebuilds,
+          f"ok={ok}/{ok_again} paused={paused}/{paused_again} "
+          f"launches={launches} rebuilds={rebuilds}")
+    check("F01 the run record keeps the complete blocked list",
+          rec2.get("blocked_author_work") == blocked
+          and "B-23" in str((rec2.get("attempts_log") or [{}])[-1].get("errors")),
+          str(rec2.get("blocked_author_work"))[:120])
+
+
 # ------------------------------------------------------------------ F02
 def test_f02_work_scratch_excluded():
     print("\n== F02 work/ scratch never reaches the original judge view or document set ==")
@@ -145,6 +229,69 @@ def test_f02_work_scratch_excluded():
     want = pp.manifest_digest(pp.manifest_for_sources([(out, "", pp.CORPUS_EXCLUDE_TOP)]))
     check("F02 template stage digest excludes work/", rec_stage["digest"] == want,
           f"{rec_stage['digest'][:12]} vs {want[:12]}")
+
+    # Setup's recorded original-state scans use the same corpus rule.
+    setup_src = inspect.getsource(pp.cmd_setup)
+    _start = setup_src.index('ctx.state["original_captions"]')
+    _block = setup_src[_start:_start + 700]
+    check("F02 setup original scans exclude work/",
+          _block.count("CORPUS_EXCLUDE_TOP") >= 4
+          and '(ctx.pristine, "", ())' not in _block, _block[:240])
+
+    # The evidence-source tuples in the stage quality journal exclude work/ too.
+    qsb = tmp / "quality_sb"
+    (qsb / "base").mkdir(parents=True)
+    (qsb / "non-revised").mkdir()
+    captured = {}
+
+    class QCtx:
+        cfg = {}
+
+        def sandbox_of(self, rec_):
+            return qsb
+
+    def capture_email(before, after, pkg_, label, evidence_sources=None):
+        captured["email"] = list(evidence_sources or [])
+        return [], []
+
+    def capture_fact(before, after, pkg_, label, evidence_sources=None):
+        captured["fact"] = list(evidence_sources or [])
+        return [], []
+
+    with patch.object(pp, "check_language_pass", lambda *a, **k: None), \
+            patch.object(pp, "scan_regression_problems",
+                         lambda *a, **k: ([], [])), \
+            patch.object(pp, "email_address_change_problems", side_effect=capture_email), \
+            patch.object(pp, "fact_token_change_problems", side_effect=capture_fact), \
+            patch.object(pp, "manual_todo_gate", lambda *a, **k: ([], [])), \
+            patch.object(pp, "author_to_complete_mode_of", lambda *a, **k: "off"):
+        pp.add_stage_quality_checks(
+            QCtx(), {"kind": "revise"}, [], [], qsb, "test", [], [])
+    _sources = captured.get("email") or []
+    check("F02 stage-quality evidence sources exclude work/",
+          len(_sources) >= 2
+          and all(s[2] == pp.CORPUS_EXCLUDE_TOP for s in _sources),
+          str(_sources))
+
+    # The review's M20 seed scans base/ under the same rule.
+    m20sb = tmp / "m20"
+    (m20sb / "base").mkdir(parents=True)
+    m20_sources = []
+
+    def capture_format(sources, policy=None):
+        m20_sources.append(list(sources))
+        return {"rows": [], "by_rule": {}, "high": 0, "medium": 0, "low": 0}
+
+    class MCtx:
+        cfg = {}
+
+    with patch.object(pp, "format_policy_of", lambda *a, **k: {}), \
+            patch.object(pp, "scan_format_in_sources", side_effect=capture_format):
+        pp._seed_review_format_artifact(MCtx(), m20sb)
+    check("F02 M20 review seed excludes work/",
+          bool(m20_sources)
+          and all(s[2] == pp.CORPUS_EXCLUDE_TOP for s in m20_sources[0]),
+          str(m20_sources))
 
 
 # ------------------------------------------------------------------ F03
@@ -260,6 +407,11 @@ def test_f06_m2_duplicate_closure_and_seed():
     problems = pp.lookup_evidence_problems(sb)
     check("F06 a truthfully documented duplicate/Table-1 parse artifact passes",
           problems == [], str(problems))
+    check("F06 a failing duplicate disposition is not a positive closure",
+          not pp._lookup_disposition_documents_duplicate(
+              "FAIL — duplicate of DOI 10.1038/s41592-019-0686-2; "
+              "not a second reference entry; unresolved"),
+          "FAIL disposition was treated as a positive duplicate closure")
 
     fmt = pp._format_module()
     rows = [
@@ -489,7 +641,8 @@ def test_f11_warning_lists_and_preview():
 
 
 def main():
-    for fn in (test_f01_blocked_only_audit, test_f02_work_scratch_excluded,
+    for fn in (test_f01_blocked_only_audit, test_f01_blocked_stage_does_not_retry,
+               test_f02_work_scratch_excluded,
                test_f03_software_version_kind, test_f04_combined_pdf_derived_render,
                test_f05_lookup_rederivation_results,
                test_f06_m2_duplicate_closure_and_seed,

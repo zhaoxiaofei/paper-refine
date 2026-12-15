@@ -7197,7 +7197,8 @@ def _seed_review_format_artifact(ctx: Ctx, sb: Path) -> dict:
     """
     policy = format_policy_of(ctx)
     base = sb / "base"
-    info = (scan_format_in_sources([(base, "", ())], policy=policy) if base.is_dir()
+    info = (scan_format_in_sources([(base, "", CORPUS_EXCLUDE_TOP)],
+                                   policy=policy) if base.is_dir()
             else {"rows": [], "by_rule": {}, "high": 0, "medium": 0, "low": 0,
                   "unavailable": "base/ is missing"})
     work = sb / GUIDED_REVIEW_DIR / "work"

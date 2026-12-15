@@ -3549,15 +3549,15 @@ def cmd_setup(args) -> None:
             _prev_origin = _carried_origin
     if isinstance(_prev_origin, dict):
         ctx.state["origin"]["parent"] = _prev_origin
-    ctx.state["original_captions"] = scan_captions_in_sources([(ctx.pristine, "", ())],
-                                                              limit=caption_limit)
-    ctx.state["original_lengths"] = scan_lengths_in_sources([(ctx.pristine, "", ())],
-                                                            profile=venue_profile)
+    ctx.state["original_captions"] = scan_captions_in_sources(
+        [(ctx.pristine, "", CORPUS_EXCLUDE_TOP)], limit=caption_limit)
+    ctx.state["original_lengths"] = scan_lengths_in_sources(
+        [(ctx.pristine, "", CORPUS_EXCLUDE_TOP)], profile=venue_profile)
     ctx.state["original_placeholders"] = scan_placeholders_in_sources(
-        [(ctx.pristine, "", ())],
+        [(ctx.pristine, "", CORPUS_EXCLUDE_TOP)],
         author_tokens=(getattr(ctx, "cfg", None) or {}).get("author_tokens"))
     ctx.state["original_format"] = scan_format_in_sources(
-        [(ctx.pristine, "", ())], policy=ctx.cfg.get("format_policy"))
+        [(ctx.pristine, "", CORPUS_EXCLUDE_TOP)], policy=ctx.cfg.get("format_policy"))
     # The optional manual-override file at the source root is DATA: record that
     # setup saw it (path, digest, parsed directives and any refused line) so every
     # later command reads the SAME instructions the root was created with, and

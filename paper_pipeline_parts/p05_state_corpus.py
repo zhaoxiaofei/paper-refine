@@ -9030,7 +9030,7 @@ def rebuild_sandbox(ctx: Ctx, rec: dict) -> None:
     # renamed to the attempt archive and a fresh tree materialized). Keeping
     # the audit/repair records would make the next accepted revision look
     # audited and suppress the chain on bytes that were never audited.
-    rec.pop("write_quality", None)
+    rec.pop("write_quality", None); rec.pop("blocked_author_work", None)
     rec.pop("revision_review", None); rec.pop("revision_audit", None)
     rec.pop("revision_repair", None)
     rec.pop("revision_chain", None)
@@ -9087,8 +9087,8 @@ def reset_run_record(rec: dict) -> None:
               # that package (a rebuilt sandbox, a revalidation reset), so the
               # chain must run again on the new one -- inheriting these keys
               # made a retried revise run look audited when it was not.
-              "write_quality", "revision_review", "revision_audit", "revision_repair",
-              "revision_chain",
+              "write_quality", "blocked_author_work", "revision_review",
+              "revision_audit", "revision_repair", "revision_chain",
               # The CLI session id names the attempt whose transcript is in THIS
               # sandbox (see capture_agent_session_id) -- and every caller of this
               # reset replaces that sandbox: `rebuild_sandbox` moves the old one
