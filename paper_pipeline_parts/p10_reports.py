@@ -109,7 +109,8 @@ def _lookup_disposition_documents_duplicate(value) -> bool:
     artifact is a valid closure and must not demand a lookup verdict.
     """
     text = str(value or "")
-    return bool(re.search(r"(?i)\bduplicat(?:e|ed|ion)\b", text)
+    return bool(_lookup_disposition_is_positive(text)
+                and re.search(r"(?i)\bduplicat(?:e|ed|ion)\b", text)
                 and _LOOKUP_DUPLICATE_CLOSURE_RE.search(text))
 
 

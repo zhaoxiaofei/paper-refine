@@ -481,11 +481,11 @@ def add_stage_quality_checks(ctx: Ctx, rec: dict, before_sources: list, after_so
         for area in ("non-revised", *RAW_DATA_DIRNAMES, "base"):
             d = Path(sb) / area
             if d.exists():
-                evidence_sources.append((d, "", ()))
+                evidence_sources.append((d, "", CORPUS_EXCLUDE_TOP))
         if rec.get("kind") == "integrate":
             d = Path(sb) / "others"
             if d.exists():
-                evidence_sources.append((d, "", ()))
+                evidence_sources.append((d, "", CORPUS_EXCLUDE_TOP))
     email_errs, email_warns = email_address_change_problems(
         before_sources, after_sources, pkg, label,
         evidence_sources=evidence_sources)

@@ -2513,6 +2513,13 @@ def apply_results(ctx: Ctx, results: dict) -> None:
             rec["status"] = "failed"
             rec["last_error"] = (res.get("error") or f"agent exited rc={res.get('rc')}")[:600]
             rec["last_failure_kind"] = str(res.get("failure_kind") or "")
+            rec.pop("blocked_author_work", None)
+            if isinstance(res.get("blocked_author_work"), list) \
+                    and res["blocked_author_work"]:
+                # Keep the completed audit's full blocked/manual list as DATA.
+                # The retry classifier must never infer this outcome from the
+                # bounded `last_error` summary.
+                rec["blocked_author_work"] = list(res["blocked_author_work"])
             # A process-level failure never reached a postcheck: the previous
             # attempt's postcheck errors are stale and made
             # resume_unfinished_reason misclassify this as a content rejection
@@ -2526,9 +2533,15 @@ def apply_results(ctx: Ctx, results: dict) -> None:
             # A PROCESS-level failure never reaches a postcheck, but it is an
             # attempt exactly like a failed one: record it, so the operator can
             # still see why it ended and where its artifacts/transcript went.
-            record_attempt(ctx, rec, False, [rec["last_error"]], [], source="process")
-            print_failure(rid, [rec["last_error"]], note="the agent process failed", ctx=ctx)
+            _errors = [rec["last_error"]]
+            if rec.get("blocked_author_work"):
+                # The full JSON list is the operator's actionable record; the
+                # bounded line above is only the recap.
+                _errors = [res.get("error") or rec["last_error"]]
+            record_attempt(ctx, rec, False, _errors, [], source="process")
+            print_failure(rid, _errors, note="the agent process failed", ctx=ctx)
         else:
+            rec.pop("blocked_author_work", None)
             rec["last_failure_kind"] = ""
             postcheck(ctx, rec)
             if rec["status"] == "done":
@@ -2898,11 +2911,23 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                 # and no agent may ever be launched into it (there is no PROMPT.md).
                 rec["status"] = "done" if rec["kind"] == "a1" else "pending"
             elif rec["status"] == "failed":
+                # The terminal marker must survive a new invocation too: a
+                # completed audit that left author work is not relaunched just
+                # because the retry budget was reset by a later `run`.
+                if rec.get("blocked_author_work"):
+                    if rid not in non_retryable:
+                        non_retryable.add(rid)
+                        print(f"  [{label}] {rid}: blocked author work -- not retrying "
+                              f"(the audit completed; resolve the recorded author items, "
+                              f"then `retry --run {rid}` if needed)")
+                        ctx.save_state()
+                    continue
                 pc_failed = bool((rec.get("postcheck") or {}).get("errors"))
                 _kind = _failure_kind(rec)
                 _used = _retry_used(rid, _kind)
                 _limit = _retry_limit(_kind)
-                if not pc_failed and likely_complete_artifacts(ctx, rec):
+                if not pc_failed and not rec.get("blocked_author_work") \
+                        and likely_complete_artifacts(ctx, rec):
                     print(f"  [info] {rid}: process-level failure but artifacts exist -> "
                           f"re-verifying")
                     bump_attempt(rec)
@@ -3055,6 +3080,16 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                 rec = ctx.run(rid)
                 if rec["status"] == "done":
                     continue
+                # A completed audit whose only defects need the author is not a
+                # failed authoring session: preserve its full blocked list and
+                # stop instead of spending retries that no agent can discharge.
+                if rec.get("blocked_author_work"):
+                    non_retryable.add(rid)
+                    print(f"  [{label}] {rid}: blocked author work -- not retrying "
+                          f"(the audit completed; resolve the recorded author items, "
+                          f"then `retry --run {rid}` if needed)")
+                    ctx.save_state()
+                    continue
                 # 0) A credential/auth refusal is deterministic: retrying it
                 # rebuilds the sandbox and burns an attempt on the same error.
                 # Stop here and name the cause instead of ending the round with
@@ -3107,13 +3142,15 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
             _spent_now = _retry_used(rid, _kind)
             _limit_now = _retry_limit(_kind)
             if (_rec["status"] == "failed"
+                    and not _rec.get("blocked_author_work")
                     and (_spent_now >= _limit_now + 1
                          or rid in non_retryable)):
                 # Only after the whole retry budget is spent -- or when the
                 # attempt failed on a credential that no retry can fix: a
                 # failed re-verification or a rebuild that could not run yet
                 # must not be turned into a tolerated result prematurely, while
-                # an earlier attempt's usable trial stays adoptable.
+                # an earlier attempt's usable trial stays adoptable. A blocked
+                # audit is terminal manual work and is never promoted.
                 use_best_failed_trial(ctx, _rec)
     remaining = [rid for rid in ids if ctx.run(rid)["status"] != "done"]
     if remaining:
@@ -5865,6 +5902,15 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
         non-zero exit, and it must be rebuilt and retried rather than
         re-postchecked forever in a tight loop.
         """
+        if rec.get("blocked_author_work"):
+            # The independent audit completed and left only author work. A
+            # fresh writer session cannot discharge that; keep the full list in
+            # the run record and fail the stage without spending retries.
+            failed_hard.append(rid)
+            ctx.save_state()
+            print(f"  [FAIL] {rid}: blocked author work -- not retrying (the audit "
+                  f"completed; resolve the recorded author items, then `retry --run {rid}`)")
+            return
         if agent_error_is_non_retryable(rec.get("last_error")):
             # A deterministic credential/auth refusal: no retry can change it,
             # so do NOT decrement the budget. The phase scheduler already had
@@ -6000,6 +6046,9 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     postcheck(ctx, rec, source="recheck (marker already on disk)")
                     ctx.save_state()
                     if rec["status"] != "done":
+                        if rec.get("blocked_author_work"):
+                            register_failure(rid, rec)
+                            continue
                         problems = repairable_artifact_failure(ctx, rec)
                         if problems and len(running) < max(1, int(jobs)) \
                                 and start_repair_session(ctx, ex, running, repair_flight, rec,
@@ -6106,6 +6155,12 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 apply_results(ctx, {rid: res})
                 rec = ctx.run(rid)
                 if rec["status"] == "done":
+                    continue
+                # A completed write audit that left only author work must not
+                # trigger a continuation or a fresh writer attempt. Record the
+                # terminal failure with its structured blocked list.
+                if rec.get("blocked_author_work"):
+                    register_failure(rid, rec)
                     continue
                 # A deterministic credential/auth refusal must not get a
                 # continuation or a re-verification either: both launch another
