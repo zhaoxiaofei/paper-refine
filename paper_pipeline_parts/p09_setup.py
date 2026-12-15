@@ -1022,12 +1022,19 @@ def resolve_document_items(args, embedded=None) -> tuple:
         if not isinstance(data, list):
             die("PAPER_DOCUMENTS must be a list of {\"path\", \"role\"} objects (or an "
                 "object with an `items` list)", code=2)
-        return [i for i in data if isinstance(i, dict)], "env"
+        _mapping, _problems = validate_document_items(data)
+        if _problems:
+            die("PAPER_DOCUMENTS: " + "; ".join(_problems), code=2)
+        return list(data), "env"
     carried = (embedded or {}).get("documents") if isinstance(embedded, dict) else None
     if isinstance(carried, dict):
         carried = carried.get("items")
     if isinstance(carried, list) and carried:
-        return [i for i in carried if isinstance(i, dict)], "corpus-config"
+        _mapping, _problems = validate_document_items(carried)
+        if _problems:
+            die("the carried paper-refine.config.json documents: "
+                + "; ".join(_problems), code=2)
+        return list(carried), "corpus-config"
     return [], ""
 
 
@@ -1425,7 +1432,8 @@ def _profile_build_agent_cmd(args) -> list:
         return []
 
 
-def build_venue_profile(target_id: str, journal: str, args, timeout=None) -> dict:
+def build_venue_profile(target_id: str, journal: str, args, timeout=None,
+                        article_type: str = "") -> dict:
     """Author ONE venue-profile JSON for `target_id` with the add-venue flow.
 
     `setup` builds the profile when no shipped `venue_profiles/*.json` matches
@@ -1460,6 +1468,8 @@ def build_venue_profile(target_id: str, journal: str, args, timeout=None) -> dic
     # omitting it here left the profile's journals/default_journal to a guess.
     if journal:
         cmd += ["--journal", str(journal)]
+    if article_type:
+        cmd += ["--article-type", str(article_type)]
     print(f"[profile-build] {target_id}: authoring the JSON profile with "
           f"{' '.join(redact_argv(agent_cmd))} (no exemplar download); this can take a while")
     try:
@@ -1564,6 +1574,7 @@ def _apply_author_placeholder_override(ctx, args) -> None:
         ctx.cfg.pop("author_tokens", None)
         print("[run] author tokens:            off (author-only items are author work; the "
               "stage refuses)")
+    ctx.state["config"] = ctx.cfg
     write_json_atomic(ctx.cfg_path, ctx.cfg)
     ctx.save_state()
 
@@ -1593,10 +1604,18 @@ def _ensure_pending_venue_built(ctx, args) -> None:
             f"a root with the built profile", code=2)
     print(f"[run] venue profile:            the setup postponed the build; authoring "
           f"{target!r} now")
-    build = build_venue_profile(target, str(pending.get("journal") or ""), args)
+    wanted = str(pending.get("article_type") or "").strip().lower()
+    _build_args = argparse.Namespace(
+        profile_agent_cmd=(getattr(args, "profile_agent_cmd", None)
+                           or pending.get("profile_agent_cmd")),
+        infer_agent_cmd=(getattr(args, "infer_agent_cmd", None)
+                         or pending.get("infer_agent_cmd")),
+        profile_timeout=(getattr(args, "profile_timeout", None)
+                         or pending.get("profile_timeout")))
+    build = build_venue_profile(target, str(pending.get("journal") or ""),
+                                _build_args, article_type=wanted)
     installed = _install_built_venue_profile(ctx.root, build)
     profile = build["profile"]
-    wanted = str(pending.get("article_type") or "").strip().lower()
     wanted_source = (str(pending.get("article_type_source") or "").strip() or "operator")
     if wanted and wanted not in profile.article_type_ids():
         print(f"[run] WARNING: the built profile {profile.id!r} has no article type "
@@ -1616,6 +1635,7 @@ def _ensure_pending_venue_built(ctx, args) -> None:
     if not pending.get("journal") and journal:
         ctx.cfg["journal_source"] = "profile-default"
     ctx.cfg.pop(PROFILE_BUILD_PENDING_KEY, None)
+    ctx.state["config"] = ctx.cfg
     write_json_atomic(ctx.cfg_path, ctx.cfg)
     try:
         ctx.state.setdefault("pipeline", {}).setdefault("modules", {})[
@@ -1843,7 +1863,10 @@ def cmd_setup(args) -> None:
                                         "venue": str(venue_arg or ""),
                                         "journal": str(journal_arg or ""),
                                         "article_type": str(article_arg or ""),
-                                        "article_type_source": str(_article_source or "")}
+                                        "article_type_source": str(_article_source or ""),
+                                        "profile_agent_cmd": getattr(args, "profile_agent_cmd", None),
+                                        "profile_timeout": getattr(args, "profile_timeout", None),
+                                        "infer_agent_cmd": getattr(args, "infer_agent_cmd", None)}
                     venue_arg = _target
                     _venue_source = "pending-build"
                     _say("venue", f"no shipped profile matches {_target!r} -> the build is "
@@ -1857,7 +1880,8 @@ def cmd_setup(args) -> None:
                         print(f"[setup] profile build:          no shipped profile matches "
                               f"{venue_arg or journal_arg!r}; authoring a new {_target!r} "
                               f"profile (this runs an agent session)")
-                    _built = build_venue_profile(_target, str(journal_arg or ""), args)
+                    _built = build_venue_profile(_target, str(journal_arg or ""), args,
+                                                 article_type=str(article_arg or ""))
                     venue_arg = _built["id"]
                     _venue_source = "setup-build"
                     _built_store = _built["store"]
@@ -1921,7 +1945,7 @@ def cmd_setup(args) -> None:
     _inferred = {}
     _marker_variants = []
     _venue_was_undecided = not venue_arg
-    if _pending_profile is None and (
+    if (_pending_profile is None or _fill_documents) and (
             not venue_arg or not journal_arg or not article_arg or _fill_documents):
         _need = [f for f, v in (("venue", venue_arg), ("journal", journal_arg),
                                 ("article type", article_arg),
@@ -1934,7 +1958,8 @@ def cmd_setup(args) -> None:
             int(getattr(args, "infer_timeout", None)
                 if getattr(args, "infer_timeout", None) is not None
                 else DEFAULTS["timeout"]),
-            fixed_venue=venue_arg or None,
+            fixed_venue=(generic_venue_profile() if _pending_profile is not None
+                         else (venue_arg or None)),
             guideline_text=read_guideline_text_from_source(
                 getattr(args, "source", None)),
             want_documents=_fill_documents,
@@ -1942,15 +1967,16 @@ def cmd_setup(args) -> None:
         if not _inferred.get("ok"):
             _say("llm", "inference failed ("
                  + str(_inferred.get("error") or "no answer") + ") -> next level")
-        if not venue_arg and _inferred.get("ok"):
-            venue_arg, _venue_source = _inferred["venue"], "auto-infer"
-            _say("venue", f"LLM chose {venue_arg!r} -> using it")
-        if not journal_arg and _inferred.get("journal"):
-            journal_arg, _journal_source = _inferred["journal"], "auto-infer"
-            _say("journal", f"LLM chose {journal_arg!r} -> using it")
-        if not article_arg and _inferred.get("article_type"):
-            article_arg, _article_source = _inferred["article_type"], "auto-infer"
-            _say("article type", f"LLM chose {article_arg!r} -> using it")
+        if _pending_profile is None:
+            if not venue_arg and _inferred.get("ok"):
+                venue_arg, _venue_source = _inferred["venue"], "auto-infer"
+                _say("venue", f"LLM chose {venue_arg!r} -> using it")
+            if not journal_arg and _inferred.get("journal"):
+                journal_arg, _journal_source = _inferred["journal"], "auto-infer"
+                _say("journal", f"LLM chose {journal_arg!r} -> using it")
+            if not article_arg and _inferred.get("article_type"):
+                article_arg, _article_source = _inferred["article_type"], "auto-infer"
+                _say("article type", f"LLM chose {article_arg!r} -> using it")
         _marker_variants = list(_inferred.get("marker_variants") or [])
         if not _doc_items and _inferred.get("documents"):
             _doc_items, _doc_source = list(_inferred["documents"]), "auto-infer"
@@ -1990,7 +2016,8 @@ def cmd_setup(args) -> None:
                 _target = _picked["id"]
                 print(f"[setup] profile build:          rebuilding the matched "
                       f"{_target!r} (--force-rebuild-profile; this runs an agent session)")
-                _built = build_venue_profile(_target, str(journal_arg), args)
+                _built = build_venue_profile(_target, str(journal_arg), args,
+                                             article_type=str(article_arg or ""))
                 venue_arg, _venue_source = _built["id"], "setup-build"
                 _built_store = _built["store"]
                 _prebuilt_profile = _built["profile"]
@@ -2014,7 +2041,10 @@ def cmd_setup(args) -> None:
                                     "venue": "",
                                     "journal": str(journal_arg),
                                     "article_type": str(article_arg or ""),
-                                    "article_type_source": str(_article_source or "")}
+                                    "article_type_source": str(_article_source or ""),
+                                    "profile_agent_cmd": getattr(args, "profile_agent_cmd", None),
+                                    "profile_timeout": getattr(args, "profile_timeout", None),
+                                    "infer_agent_cmd": getattr(args, "infer_agent_cmd", None)}
                 venue_arg, _venue_source = _target, "pending-build"
                 _say("venue", f"no shipped profile matches the inferred journal "
                               f"{journal_arg!r} -> the profile build is POSTPONED to "
@@ -2023,7 +2053,8 @@ def cmd_setup(args) -> None:
                 print(f"[setup] profile build:          no shipped profile matches the "
                       f"inferred journal {journal_arg!r}; authoring a new {_target!r} "
                       f"profile (--auto-journal; this runs an agent session)")
-                _built = build_venue_profile(_target, str(journal_arg), args)
+                _built = build_venue_profile(_target, str(journal_arg), args,
+                                             article_type=str(article_arg or ""))
                 venue_arg, _venue_source = _built["id"], "setup-build"
                 _built_store = _built["store"]
                 _prebuilt_profile = _built["profile"]

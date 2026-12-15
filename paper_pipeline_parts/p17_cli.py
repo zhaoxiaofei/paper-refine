@@ -1365,6 +1365,13 @@ def build_parser() -> argparse.ArgumentParser:
                          "applies only to a custom judge endpoint URL)")
     run_opts.add_argument("--judge-agent-cmd", default=None,
                     help="JSON argv list for judge sessions only (default: --agent-cmd)")
+    run_opts.add_argument("--profile-agent-cmd", default=None, metavar="JSON",
+                          help="JSON argv for a deferred venue-profile authoring session; "
+                               "defaults to --infer-agent-cmd, then PAPER_PROFILE_AGENT_CMD")
+    run_opts.add_argument("--profile-timeout", type=int, default=None, metavar="SECONDS",
+                          help="timeout for a deferred venue-profile authoring session")
+    run_opts.add_argument("--infer-agent-cmd", default=None, metavar="JSON",
+                          help="JSON argv for deferred setup inference/document roles")
     run_opts.add_argument("--poll", type=int, default=DEFAULTS["poll"],
                     help="manual-mode completion poll interval seconds (default: 10)")
     run_opts.add_argument("--only", metavar="SELECTION",

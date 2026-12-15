@@ -528,6 +528,31 @@ def info_token_not_in(info, token):
         and token not in (info.get("hex_tokens") or [])
 
 
+def test_submitted_scope_and_auxiliaries():
+    print()
+    print("== RT11: tokenization is scoped to submi* documents and their auxiliaries ==")
+    tmp = scratch("paper_rtok_scope_")
+    (tmp / "submi").mkdir()
+    (tmp / "submi" / "main.md").write_text("submitted manuscript\n", encoding="utf-8")
+    (tmp / "submi" / "main.tracking-a1.docx").write_bytes(b"tracking auxiliary")
+    (tmp / "other-0xdeadbeefcafe.md").write_text("not submitted\n", encoding="utf-8")
+    tok = nb.revision_token_for_dir(tmp)["token"]
+    res = nb.apply_revision_token_to_dir(tmp)
+    check("RT11 the scoped rename pass succeeds", res.get("ok") is True, res)
+    check("RT11 the submitted document is renamed",
+          (tmp / "submi" / f"main-{tok}.md").is_file(), sorted(p.name for p in (tmp / "submi").iterdir()))
+    check("RT11 its tracking auxiliary follows the parent",
+          (tmp / "submi" / f"main-{tok}.tracking-a1.docx").is_file(),
+          sorted(p.name for p in (tmp / "submi").iterdir()))
+    check("RT11 a non-submitted document keeps its name",
+          (tmp / "other-0xdeadbeefcafe.md").is_file(), [p.name for p in tmp.iterdir()])
+    # A stale token on a non-submitted editable document must not make the
+    # submission's evidence inconsistent and roll the whole rename back.
+    info = nb.revision_token_for_dir(tmp)
+    check("RT11 non-submitted stale tokens do not break submission consistency",
+          info.get("consistent") is True, info)
+
+
 def test_standalone_bookkeeping_parity():
     print()
     print("== RT10: the standalone skill fallback matches the shared bookkeeping rule ==")
@@ -591,6 +616,7 @@ def main() -> int:
                test_token_boundaries_and_reference_spelling,
                test_reference_rewrite_paths, test_rollback_and_boundary,
                test_evidence_area_names_are_not_naming_evidence,
+               test_submitted_scope_and_auxiliaries,
                test_standalone_bookkeeping_parity, test_prompts):
         try:
             fn()

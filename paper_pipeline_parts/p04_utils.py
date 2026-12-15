@@ -7889,8 +7889,7 @@ def _lookup_batch(ctx: Ctx, targets: list, label: str) -> list:
 
 
 def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
-                         work: Path, art: Path = None, where: str = "",
-                         clean_build: bool = True) -> dict:
+                         work: Path, art: Path = None, where: str = "") -> dict:
     """Numbers-with-provenance, identifier verification, glossary, placeholder lookups.
 
     Everything here is CODE-SIDE and reproducible: a session disposes rows, it
@@ -7916,29 +7915,7 @@ def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
         ev.setdefault("gaps", []).extend(
             f"unreadable corpus text {g['document']}: {g['error']}"
             for g in _text_gaps)
-    _num_cache = _provenance_numbers_cache_path(ctx, sources, ev)
-    _num_cached = _provenance_numbers_cache_read(_num_cache)
-    if _num_cached is not None:
-        num_rows = [dict(r) for r in _num_cached[0]]
-        reconcile = dict(_num_cached[1])
-    else:
-        _table_coverage = {}
-        tables = data_table_texts(sources, coverage=_table_coverage)
-        num_rows = [dict(r) for r in ((ev.get("numbers") or {}).get("rows") or [])]
-        if _table_coverage.get("omitted"):
-            _om = list(_table_coverage["omitted"])
-            num_rows.append({
-                "document": "", "paragraph": None, "kind": "gap", "number": "", "unit": "",
-                "sentence": (f"{len(_om)} eligible producer file(s) omitted by the "
-                             f"{_table_coverage.get('cap')}-file data-table inventory cap; "
-                             f"the provenance pack is INCOMPLETE (e.g. "
-                             f"{', '.join(_om[:5])})"),
-                "candidate producer": "(truncated - producer-file inventory cap reached)",
-                "producer summary": "", "seed check": (
-                    "these files were not read for provenance; raise the cap or check them "
-                    "manually")})
-        reconcile = mod.reconcile_number_rows(num_rows, tables)
-        _provenance_numbers_cache_write(_num_cache, num_rows, reconcile)
+    num_rows, reconcile = _seed_number_rows(ctx, sources, ev, mod)
     ident_rows = mod.identifier_rows(docs)
     gene_rows = mod.gene_symbol_rows(docs)
     # The reference seed reads the sources' OWN text (`raw_text=True`,
@@ -8018,14 +7995,6 @@ def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
             r["verification"] = f"{hit['verdict']}: " + (
                 titles or ("; ".join(hit.get("errors") or [])[:100] or "no hit"))
             r["verdict"] = hit["verdict"]
-    if clean_build:
-        try:
-            _write_seed_lookup_snapshot(ctx, sb, where, ident_rows, ref_rows, lookups,
-                                        gene_rows)
-        except Exception:                                         # noqa: BLE001
-            # The snapshot is a hardening aid; an unsupported shape must not
-            # fail the materialization. The artifact-based gate still runs.
-            pass
     glossary_rows, concept_rows = [], []
     for name, rows in docs:
         paras = [r[0] for r in rows]
@@ -8326,7 +8295,7 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
             prov = seed_provenance_pack(
                 ctx, sb, [(corpus_dir, "", CORPUS_EXCLUDE_TOP)], ev, work,
                 art=(sb / GUIDED_REVIEW_DIR / "artifacts") if where == "review" else None,
-                where=where, clean_build=bool(_clean_build))
+                where=where)
             ev["provenance"] = {"numbers_proved":
                                 (prov.get("reconcile") or {}).get("filled"),
                                 "identifiers": prov.get("identifiers"),

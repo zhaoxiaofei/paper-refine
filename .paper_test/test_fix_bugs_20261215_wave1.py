@@ -717,13 +717,17 @@ def test_archive_decision_artifacts_legacy_zips():
     root = base / "root"
     (root / "reports").mkdir(parents=True)
     for name in ("corpus_root.zip", "corpus_root-0x0123456789ab.zip",
-                 "submission_root-0x0123456789ab.zip", "submission_root.zip"):
+                 "submission_root-0x0123456789ab.zip", "submission_root.zip",
+                 "corpus.manual_steps.md", "corpus.manual_todo.csv",
+                 "final-clean-version_root.zip"):
         (root / name).write_text("x", encoding="utf-8")
     (root / "corpus_notes").mkdir()
     ctx = SimpleNamespace(root=root, reports_dir=root / "reports")
     moved = pp.archive_decision_artifacts(ctx, "test")
     expected = {"corpus_root.zip", "corpus_root-0x0123456789ab.zip",
-                "submission_root-0x0123456789ab.zip", "submission_root.zip"}
+                "submission_root-0x0123456789ab.zip", "submission_root.zip",
+                "corpus.manual_steps.md", "corpus.manual_todo.csv",
+                "final-clean-version_root.zip"}
     check("F39 all legacy and tokenized decision archives are moved",
           expected <= set(moved), (moved, sorted(p.name for p in root.iterdir())))
     check("F39 unrelated operator corpus entry stays in place",

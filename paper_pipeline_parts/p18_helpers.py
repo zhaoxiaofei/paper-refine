@@ -4897,11 +4897,23 @@ def _after_evidence_gate_for_format_fix(ctx, rec, sb, inp, pkg_dir, errs, warns)
                     f"with ({delta['over_cap_sections']['before']} -> "
                     f"{delta['over_cap_sections']['after']}); the length rows are in "
                     f"CODE_SCANS.json and the agents' M19 artifact is authoritative")
-            ph_delta = delta["placeholders"]["after"] - delta["placeholders"]["before"]
+            _ph_tokens = normalize_author_tokens(
+                (getattr(ctx, "cfg", None) or {}).get("author_tokens"))
+            _ph_before, _ph_after = (delta["placeholders"]["before"],
+                                     delta["placeholders"]["after"])
+            if _ph_tokens:
+                _b_sources = [(_before_dir, "", CORPUS_EXCLUDE_TOP)]
+                _a_sources = after_sources or [(pkg_dir, "", CORPUS_EXCLUDE_TOP)]
+                _ph_before -= int(scan_placeholders_in_sources(
+                    _b_sources, author_tokens=_ph_tokens,
+                    include_canonical=False).get("count") or 0)
+                _ph_after -= int(scan_placeholders_in_sources(
+                    _a_sources, author_tokens=_ph_tokens,
+                    include_canonical=False).get("count") or 0)
+            ph_delta = _ph_after - _ph_before
             if ph_delta:
                 msg = (f"EVIDENCE: hand-off placeholders "
-                       f"{delta['placeholders']['before']} -> "
-                       f"{delta['placeholders']['after']} (+{ph_delta}); they are the "
+                       f"{_ph_before} -> {_ph_after} (+{ph_delta}); they are the "
                        f"stage's declared hand-offs, never scored, and are listed in "
                        f"CODE_SCANS.json")
                 _atc = author_to_complete_mode_of(ctx)
@@ -4915,8 +4927,7 @@ def _after_evidence_gate_for_format_fix(ctx, rec, sb, inp, pkg_dir, errs, warns)
                     # in the package's hand-off README or in MANUAL_STEPS.md.
                     (errs if isinstance(errs, list) else warns).append(
                         f"EVIDENCE: the stage ADDED {ph_delta} hand-off placeholder(s) "
-                        f"({delta['placeholders']['before']} -> "
-                        f"{delta['placeholders']['after']}) although this root runs with "
+                        f"({_ph_before} -> {_ph_after}) although this root runs with "
                         f"`author_to_complete: {_atc}`: no document may carry the "
                         f"[AUTHOR_TO_COMPLETE: ...] token. Remove the marker(s) from the "
                         f"files (keeping whatever content around them is real) and record "
@@ -5590,3 +5601,33 @@ def _provenance_numbers_cache_write(path, rows, rec):
                                  "num_rows": rows, "reconcile": rec})
     except (OSError, RuntimeError, TypeError, ValueError):
         pass
+
+
+def _seed_number_rows(ctx, sources, ev, mod):
+    """Return (NUMBERS rows, reconcile count), using the content cache.
+
+    The expensive table scan/reconciliation is cached independently of the
+    stage layout and of `where`; this helper also adds the coverage-gap row.
+    """
+    cache = _provenance_numbers_cache_path(ctx, sources, ev)
+    cached = _provenance_numbers_cache_read(cache)
+    if cached is not None:
+        return [dict(r) for r in cached[0]], dict(cached[1])
+    coverage = {}
+    tables = data_table_texts(sources, coverage=coverage)
+    rows = [dict(r) for r in ((ev.get("numbers") or {}).get("rows") or [])]
+    if coverage.get("omitted"):
+        omitted = list(coverage["omitted"])
+        rows.append({
+            "document": "", "paragraph": None, "kind": "gap", "number": "", "unit": "",
+            "sentence": (f"{len(omitted)} eligible producer file(s) omitted by the "
+                         f"{coverage.get('cap')}-file data-table inventory cap; "
+                         f"the provenance pack is INCOMPLETE (e.g. "
+                         f"{', '.join(omitted[:5])})"),
+            "candidate producer": "(truncated - producer-file inventory cap reached)",
+            "producer summary": "", "seed check": (
+                "these files were not read for provenance; raise the cap or check them "
+                "manually")})
+    reconcile = mod.reconcile_number_rows(rows, tables)
+    _provenance_numbers_cache_write(cache, rows, reconcile)
+    return rows, reconcile

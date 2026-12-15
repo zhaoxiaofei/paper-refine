@@ -1711,6 +1711,7 @@ def matching_venue_profiles(venue_id, journal="", root=None, extra_dirs=(),
         seen_dirs.add(resolved)
         dirs.append(d)
     candidates = {}
+    blocked = set()
     for d in dirs:
         try:
             paths = sorted(d.glob(f"*{VENUE_PROFILE_SUFFIX}"))
@@ -1718,16 +1719,21 @@ def matching_venue_profiles(venue_id, journal="", root=None, extra_dirs=(),
             continue
         for path in paths:
             cid = path.stem.lower()
-            if cid in candidates or path.is_symlink() or not path.is_file():
+            if cid in candidates or cid in blocked:
+                continue
+            if path.is_symlink() or not path.is_file():
+                blocked.add(cid)
                 continue
             data = read_json(path, revive=False, lenient=True)
             if data is None:
+                blocked.add(cid)
                 continue
             try:
                 profile = VenueProfile(
                     dict(data, id=cid) if isinstance(data, dict) else data,
                     origin="existing profile", path=path)
             except VenueProfileError:
+                blocked.add(cid)
                 continue
             journals = list(profile.known_journals())
             if profile.default_journal and profile.default_journal not in journals:
@@ -1738,7 +1744,7 @@ def matching_venue_profiles(venue_id, journal="", root=None, extra_dirs=(),
     # are still profiles this pipeline can see, so `add-venue generic` must not
     # download a second one.
     for cid, data in (BUILTIN_VENUE_PROFILES.items() if include_builtin else ()):
-        if cid in candidates or not isinstance(data, dict):
+        if cid in candidates or cid in blocked or not isinstance(data, dict):
             continue
         journals = [str(x) for x in (list(data.get("journals") or [])
                                      + list(data.get("journal_aliases") or []))
