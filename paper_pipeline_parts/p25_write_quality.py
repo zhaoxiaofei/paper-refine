@@ -373,11 +373,21 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
         except (OSError, ValueError, TypeError) as exc:
             auxiliary["last_failure_kind"] = failure_kind
             auxiliary["last_error"] = redact_secrets(str(exc))
-            # Charge THIS failed attempt by the class of the error it raised;
-            # calling the budget before the attempt pre-charged the previous
-            # error (or None) and allowed one extra harness attempt (F11).
-            _kind, used, limit = retry_attempt_budget(
-                kind_counts, auxiliary["last_error"], max_attempts, harness_attempts)
+            # A credential/auth refusal is deterministic (Rule 13): record the
+            # failed attempt, but DO NOT spend a retry or schedule another one.
+            non_retryable = agent_error_is_non_retryable(auxiliary["last_error"])
+            if non_retryable:
+                auxiliary["last_error"] = (
+                    "non-retryable credential/auth error -- no retry can change it, "
+                    "so the retry budget was not spent: " + auxiliary["last_error"])
+                used, limit = len(attempts) + 1, len(attempts) + 1
+            else:
+                # Charge THIS failed attempt by the class of the error it
+                # raised; calling the budget before the attempt pre-charged the
+                # previous error (or None) and allowed one extra harness
+                # attempt (F11).
+                _kind, used, limit = retry_attempt_budget(
+                    kind_counts, auxiliary["last_error"], max_attempts, harness_attempts)
             archived = unique_path(session.with_name(f"{session.name}_try{number}_failed"))
             session.rename(archived)
             metadata.update(error=auxiliary["last_error"], sandbox=archived.name)
@@ -391,6 +401,17 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
                       "last_failure_kind": auxiliary["last_failure_kind"]}
             failed[_WRITE_RECEIPT_MAC] = _write_receipt_mac(failed, session)
             write_json_atomic(receipt, failed)
+            if non_retryable:
+                recover_stage_incident(
+                    "RETRY_EXHAUSTED", auxiliary["id"], auxiliary["last_error"],
+                    action="fix the credentials and reset the role; no retry can change this failure",
+                    effect="the parent artifact stays frozen until the independent check passes",
+                    attempt=used, max_attempts=limit, outcome="exhausted",
+                )
+                role = "read-only auditor" if stage != "write-repair" else stage
+                raise ValueError(
+                    f"{role} ({stage}) failed with a non-retryable credential/auth error "
+                    f"(the retry budget was not spent): {exc}") from exc
             exhausted = used >= limit
             recover_stage_incident(
                 "RETRY_EXHAUSTED" if exhausted else "RETRY_ATTEMPT", auxiliary["id"],

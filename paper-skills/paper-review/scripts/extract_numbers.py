@@ -193,8 +193,20 @@ def _metric_key(label: str, val) -> str:
         m = re.fullmatch(r"\s*([+\-]?\d+(?:\.\d+)?)\s*[×x]\s*10\s*\^?\s*"
                          r"([+\-]?\d+)\s*", _raw)
         if m:
+            _exp_text = m.group(2)
+            _exp_digits = _exp_text.lstrip("+-")
+            # Bound the exponent before exponentiation: a crafted `10^<huge>`
+            # must not allocate an enormous integer (or exceed int()'s limit).
+            if len(_exp_digits) > 4:
+                return text
             try:
-                return _op + format(float(m.group(1)) * (10 ** int(m.group(2))), ".15g")
+                _exp = int(_exp_text)
+            except ValueError:
+                return text
+            if abs(_exp) > 1000:
+                return text
+            try:
+                return _op + format(float(m.group(1)) * (10 ** _exp), ".15g")
             except (ValueError, OverflowError):
                 return text
     if label == "CI":

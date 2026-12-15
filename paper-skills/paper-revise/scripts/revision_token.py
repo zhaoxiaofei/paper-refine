@@ -370,6 +370,59 @@ def is_evidence_rel(rel: str) -> bool:
     return False
 
 
+_NON_SUBMITTED_README_RE = re.compile(r"^readme.*\.(?:md|txt)$", re.IGNORECASE)
+
+
+def _submission_component_match(rel: str) -> bool:
+    """Any path component (directory or file name) starts with `submi`."""
+    return any(str(part).lower().startswith("submi")
+               for part in Path(str(rel or "")).parts)
+
+
+def _is_submitted_rel(rel: str) -> bool:
+    """Standalone twin of the pipeline's `submission_rel_selected` rule.
+
+    A path is submitted when any component starts with `submi`, it is not
+    inside a machine-owned area/code/journal_submission/work directory, and
+    its name is not bookkeeping, a tracking auxiliary, a README or a
+    non-shippable junk/owner name.
+    """
+    parts = Path(str(rel or "")).parts
+    if not parts or not _submission_component_match(rel):
+        return False
+    dirs = parts[:-1]
+    if dirs:
+        top = dirs[0]
+        if (top in EVIDENCE_DIRS
+                or any(top.startswith(area + ".") and
+                       top[len(area) + 1:].strip().lower() in ("disabled", "off")
+                       for area in EVIDENCE_DIRS)
+                or top in ("code", "journal_submission")
+                or any(part == "work" for part in dirs)):
+            return False
+    name = parts[-1]
+    low = name.strip().lower()
+    if (BOOKKEEPING_NAME_RE.match(name) or AUX_NAME_RE.search(name)
+            or _NON_SUBMITTED_README_RE.match(name)
+            or name.startswith("~$")
+            or low.endswith((".pyc", ".pyo", ":zone.identifier", ":zone.identifier:$data"))
+            or low in (".ds_store", "thumbs.db", "ehthumbs.db", "desktop.ini")):
+        return False
+    return True
+
+
+def _token_doc_in_scope(rel: str, submitted_only: bool) -> bool:
+    """Submitted paths plus tracking/logging auxiliaries of their parent docs."""
+    if not submitted_only or _is_submitted_rel(rel):
+        return True
+    name = Path(rel).name
+    m = AUX_NAME_RE.search(name)
+    if not m:
+        return False
+    parent = (Path(rel).parent / (name[:m.start()] + Path(name).suffix)).as_posix()
+    return _is_submitted_rel(parent)
+
+
 def content_token_free(data: bytes, tokens) -> bytes:
     """Bytes with version-token markings removed (so the hash is stable).
 
@@ -496,6 +549,7 @@ def revision_token(root: Path, owner_root: Path = None) -> dict:
     # A name inside a READ-ONLY evidence area is NOT this package's naming
     # evidence (its token belongs to the corpus the evidence came from); it
     # still takes part in the content hash above, exactly like the pipeline.
+    _submitted_only = any(_is_submitted_rel(rel) for rel, _t in named)
     hex_tokens = sorted({t for rel, t in named
                          if t and TOKEN_VALUE_RE.fullmatch(t) and not is_evidence_rel(rel)})
     doc_hex_tokens = sorted({t for rel, t in named
@@ -503,7 +557,8 @@ def revision_token(root: Path, owner_root: Path = None) -> dict:
                              and not is_evidence_rel(rel)
                              and Path(rel).suffix.lower() in DOCUMENT_EXTS
                              and not any(part in ("code", "figures")
-                                         for part in Path(rel).parts[:-1])})
+                                         for part in Path(rel).parts[:-1])
+                             and _token_doc_in_scope(rel, _submitted_only)})
     consistent = bool(doc_hex_tokens) and all(t == token for t in doc_hex_tokens)
     notes = []
     if skipped:

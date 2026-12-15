@@ -1033,8 +1033,9 @@ def decision_artifact_name_matches(ctx, name: str) -> bool:
     if name in known:
         return True
     for base in (current, legacy):
-        if name == base or name == base + ".zip" \
-                or name.startswith(base + "-0x"):
+        if name == base or name == base + ".zip":
+            return True
+        if re.fullmatch(re.escape(base) + r"-0x[0-9a-f]{12}(?:\.zip)?", name):
             return True
     sub = f"submission_{root_name}"
     return name == sub + ".zip" or bool(
@@ -5223,8 +5224,8 @@ DEFAULT_AUTHOR_TOKENS = (
 
 
 def author_token_key(text) -> str:
-    """Case/punctuation-blind identity of an author marker."""
-    return re.sub(r"[^a-z0-9]+", "", str(text or "").casefold())
+    """Case/punctuation-blind identity of an author marker (Unicode-aware)."""
+    return re.sub(r"[\W_]+", "", str(text or "").casefold())
 
 
 def normalize_author_tokens(value) -> list:

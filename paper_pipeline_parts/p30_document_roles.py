@@ -59,6 +59,25 @@ def document_path_without_token(path) -> str:
     return f"{head}/{folded}" if head else folded
 
 
+def parse_document_submission(value) -> tuple:
+    """(bool, problem) for a declared `documents[].submission` value.
+
+    Only an explicit boolean (or its documented string/int spelling) declares
+    the submitted set; Python truthiness turned the string "false" into True.
+    """
+    if isinstance(value, bool):
+        return value, ""
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value), ""
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("true", "1", "yes", "on"):
+            return True, ""
+        if text in ("false", "0", "no", "off"):
+            return False, ""
+    return True, (f"`submission` must be true or false, got {value!r}")
+
+
 def validate_document_items(documents) -> tuple:
     """(mapping, problems) for a `documents` value, WITHOUT installing anything.
 
@@ -101,7 +120,11 @@ def validate_document_items(documents) -> tuple:
         # second one is refused instead of silently shadowing the first.
         path = document_path_without_token(path)
         key = format_row_document_identity(path) or Path(path).name
-        submission = bool(item.get("submission", True))
+        submission, _sub_problem = parse_document_submission(
+            item.get("submission", True))
+        if _sub_problem:
+            problems.append(f"documents[{i}]: {_sub_problem}")
+            continue
         previous = mapping.get(key)
         if previous is not None:
             if previous[2] != path:

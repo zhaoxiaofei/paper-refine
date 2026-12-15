@@ -164,32 +164,54 @@ def lookup_evidence_problems(sb: Path, root=None, snapshot_stage=None) -> list:
             if not path.is_file():
                 continue
             blocks = parser(path)
+            headers = [[str(h or "").strip().lower()
+                        for h in block.get("header") or []] for block in blocks]
+            _companions = {
+                "IDENTIFIERS.md": {"document", "kind", "value"},
+                "M2_references.md": {"document", "entry", "identifier",
+                                     "code signal", "resolved work"},
+                "PLACEHOLDER_LOOKUP.md": {"source", "kind", "query"},
+                "GENE_LEDGER.md": {"document", "symbol"},
+            }.get(table, set())
+            _seeded_shape = any(set(h) & (_companions | {verdict_col}) for h in headers)
+            if blocks and _seeded_shape \
+                    and not any(verdict_col in header for header in headers):
+                problems.append(
+                    f"{path.relative_to(sb).as_posix()}: the seeded lookup table {table} "
+                    f"is missing its {verdict_col!r} column; a session may not rename or "
+                    f"delete an orchestrator-owned lookup column")
+            if blocks and _seeded_shape and not any(
+                    any("disposition" in h or h in ("resolution",) for h in header)
+                    for header in headers):
+                problems.append(
+                    f"{path.relative_to(sb).as_posix()}: the seeded lookup table {table} "
+                    f"is missing its disposition/resolution column; a session may not "
+                    f"rename or delete it")
             expected_verdicts = snapshot_tables.get(table)
             if isinstance(expected_verdicts, list):
-                for block in blocks:
-                    header = [str(h or "").strip().lower()
-                              for h in block.get("header") or []]
+                actual_verdicts = []
+                for block, header in zip(blocks, headers):
                     if verdict_col not in header:
                         continue
                     v_i = header.index(verdict_col)
-                    for i, expected in enumerate(expected_verdicts):
-                        rows = block.get("rows") or []
-                        if i >= len(rows):
-                            problems.append(
-                                f"{path.relative_to(sb).as_posix()}: seeded lookup row "
-                                f"{i + 1} is missing from the {table}; a session may not "
-                                f"delete an orchestrator-seeded row")
-                            break
-                        cells = [rows[i].get(h, "") for h in header]
-                        actual = cells[v_i] if v_i < len(cells) else ""
-                        if " ".join(str(actual).split()) != " ".join(str(expected).split()):
-                            problems.append(
-                                f"{path.relative_to(sb).as_posix()}: the orchestrator-owned "
-                                f"{verdict_col} cell was changed from {expected!r} to "
-                                f"{actual!r}; a session may not edit a seeded lookup "
-                                f"verdict -- record a concrete sandbox re-derivation in the "
-                                f"disposition instead")
-                    break
+                    for row in block.get("rows") or []:
+                        cells = [row.get(h, "") for h in header]
+                        actual_verdicts.append(cells[v_i] if v_i < len(cells) else "")
+                for i, expected in enumerate(expected_verdicts):
+                    if i >= len(actual_verdicts):
+                        problems.append(
+                            f"{path.relative_to(sb).as_posix()}: seeded lookup row "
+                            f"{i + 1} is missing from the {table}; a session may not "
+                            f"delete an orchestrator-seeded row")
+                        break
+                    actual = actual_verdicts[i]
+                    if " ".join(str(actual).split()) != " ".join(str(expected).split()):
+                        problems.append(
+                            f"{path.relative_to(sb).as_posix()}: the orchestrator-owned "
+                            f"{verdict_col} cell was changed from {expected!r} to "
+                            f"{actual!r}; a session may not edit a seeded lookup "
+                            f"verdict -- record a concrete sandbox re-derivation in the "
+                            f"disposition instead")
             if table == "M2_references.md" and snapshot_m2_evidence:
                 m2_cells = []
                 for block in blocks:
@@ -1709,3 +1731,25 @@ def _write_seed_lookup_snapshot(ctx: Ctx, sb: Path, where: str, ident_rows: list
                              "where": where, "tables": tables,
                              "identities": identities,
                              "m2_evidence": m2_evidence})
+
+
+def _write_seed_lookup_snapshot_from_provenance(ctx: Ctx, sb: Path, where: str,
+                                                payload) -> bool:
+    """Re-render the lookup snapshot from a cache-restored PROVENANCE.json.
+
+    An evidence-cache hit restores `work/PROVENANCE.json` and the seeded lookup
+    tables but skips `seed_provenance_pack`, which is where the pin is written.
+    Without this the cache-hit sandbox has seeded verdict cells and no pin, so
+    `lookup_evidence_problems` skips the orchestrator-owned cell check (R01).
+    """
+    if not isinstance(payload, dict):
+        return False
+    rows = {}
+    for key in ("identifiers", "references", "lookups", "genes"):
+        value = payload.get(key)
+        if not isinstance(value, list):
+            return False
+        rows[key] = value
+    _write_seed_lookup_snapshot(ctx, sb, where, rows["identifiers"],
+                                rows["references"], rows["lookups"], rows["genes"])
+    return True

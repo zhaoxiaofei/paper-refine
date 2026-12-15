@@ -237,7 +237,7 @@ def variant_pattern(term, mode):
         if not grouped and re.fullmatch(r"[+\-]?\d{4,}", num):
             _sign = num[0] if num[0] in "+-" else ""
             _digits = num[len(_sign):]
-            if not _digits.startswith("0"):
+            if not _digits.startswith("0") and len(_digits) <= 18:
                 _grouped = _sign + format(int(_digits), ",")
                 pats.append(re.escape(_grouped))
                 if _sign == "-":

@@ -7848,6 +7848,17 @@ def _lookup_batch(ctx: Ctx, targets: list, label: str) -> list:
     for t in targets:
         row = dict(t)
         kind_key = str(t.get("kind") or "").strip().lower()
+        key = f"{str(t.get('kind') or '').strip().lower()}|{str(t.get('query') or '').strip()}"
+        cached = cache.get(key) if mode_online else None
+        if isinstance(cached, dict) and _lookup_cache_fresh(cached) \
+                and cached.get("verdict") != "error":
+            row.update({"verdict": cached.get("verdict") or "error",
+                        "hits": cached.get("hits") or [],
+                        "errors": cached.get("errors") or [],
+                        "checked_at": cached.get("checked_at") or utcnow(),
+                        "cached": True})
+            out.append(row)
+            continue
         online = mode_online and bool(lookup_network_available(kind_key))
         if not online:
             why = ("lookup disabled (`--placeholder-lookup off`)"
@@ -7857,19 +7868,6 @@ def _lookup_batch(ctx: Ctx, targets: list, label: str) -> list:
             row.update({"verdict": "skipped", "hits": [], "errors": [],
                         "checked_at": utcnow()})
             row["why"] = why
-            out.append(row)
-            continue
-        key = f"{str(t.get('kind') or '').strip().lower()}|{str(t.get('query') or '').strip()}"
-        cached = cache.get(key)
-        # A transient network/API error is not a fact about the identifier;
-        # serving it for the 14-day TTL made one failed lookup permanent.
-        if isinstance(cached, dict) and _lookup_cache_fresh(cached) \
-                and cached.get("verdict") != "error":
-            row.update({"verdict": cached.get("verdict") or "error",
-                        "hits": cached.get("hits") or [],
-                        "errors": cached.get("errors") or [],
-                        "checked_at": cached.get("checked_at") or utcnow(),
-                        "cached": True})
             out.append(row)
             continue
         uncached += 1
@@ -7899,7 +7897,8 @@ def _lookup_batch(ctx: Ctx, targets: list, label: str) -> list:
 
 
 def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
-                         work: Path, art: Path = None, where: str = "") -> dict:
+                         work: Path, art: Path = None, where: str = "",
+                         clean_build: bool = True) -> dict:
     """Numbers-with-provenance, identifier verification, glossary, placeholder lookups.
 
     Everything here is CODE-SIDE and reproducible: a session disposes rows, it
@@ -8005,6 +8004,9 @@ def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
             r["verification"] = f"{hit['verdict']}: " + (
                 titles or ("; ".join(hit.get("errors") or [])[:100] or "no hit"))
             r["verdict"] = hit["verdict"]
+    if clean_build:
+        with contextlib.suppress(Exception):
+            _write_seed_lookup_snapshot(ctx, sb, where, ident_rows, ref_rows, lookups, gene_rows)
     glossary_rows, concept_rows = [], []
     for name, rows in docs:
         paras = [r[0] for r in rows]
@@ -8305,7 +8307,7 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
             prov = seed_provenance_pack(
                 ctx, sb, [(corpus_dir, "", CORPUS_EXCLUDE_TOP)], ev, work,
                 art=(sb / GUIDED_REVIEW_DIR / "artifacts") if where == "review" else None,
-                where=where)
+                where=where, clean_build=bool(_clean_build))
             ev["provenance"] = {"numbers_proved":
                                 (prov.get("reconcile") or {}).get("filled"),
                                 "identifiers": prov.get("identifiers"),
@@ -9023,22 +9025,24 @@ def _handoff_marker_regex(author_tokens=None, include_canonical: bool = True):
     Matching uses `author_token_key` (case/punctuation blind) so the default
     hyphenated spelling (`AUTHOR-TO-COMPLETE`) and a custom configured marker
     (`TODO_AUTHOR`) are recognized like the canonical underscore form (F26).
+    The canonical marker requires its opening bracket (keeping ordinary prose
+    such as "each author to complete the form" out); custom tokens keep their
+    documented boundary rule.
     """
-    keys = []
-    if include_canonical:
-        _canon = author_token_key(AUTHOR_TO_COMPLETE_TOKEN)
-        if _canon:
-            keys.append(_canon)
+    canonical_key = author_token_key(AUTHOR_TO_COMPLETE_TOKEN)
+    aliases = {}
+    if include_canonical and canonical_key:
+        aliases[canonical_key] = True
     for _tok in normalize_author_tokens(author_tokens):
         _k = author_token_key(_tok)
-        if _k and _k not in keys:
-            keys.append(_k)
-    if not keys:
+        if _k and _k not in aliases:
+            aliases[_k] = (_k == canonical_key)
+    if not aliases:
         return None
-    keys.sort(key=len, reverse=True)
-    return re.compile(
-        "|".join("(?:" + _handoff_marker_key_pattern(k) + ")" for k in keys),
-        re.I)
+    keys = sorted(aliases, key=len, reverse=True)
+    return re.compile("|".join(
+        "(?:" + ((r"\[\s*" if aliases[k] else "")
+                 + _handoff_marker_key_pattern(k)) + ")" for k in keys), re.I)
 
 
 def _count_handoff_markers(text, marker_re) -> int:

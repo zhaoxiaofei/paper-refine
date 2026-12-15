@@ -8056,6 +8056,10 @@ def review_seeded_row_pins(ctx: Ctx, base: Path) -> dict:
         docs = corpus_text_documents([(base, "", CORPUS_EXCLUDE_TOP)],
                                      problems=_num_gaps)
         if _num_gaps:
+            # Do not leave the partial document list in `docs`: the M24 and
+            # GLOSSARY blocks below reuse it, and a partial corpus must record
+            # UNKNOWN pins rather than look like a complete seed (F21).
+            docs = None
             raise RuntimeError(
                 "unreadable corpus document(s): "
                 + ", ".join(f"{g['document']} ({g['error']})" for g in _num_gaps[:5]))

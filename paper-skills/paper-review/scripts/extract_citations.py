@@ -471,6 +471,11 @@ def parse_nums(inner):
         # store the raw string, and report 12-14 as listed-but-never-cited.
         rm = re.match(r"(\d+)\s*[\u2013\u2014-]\s*(\d+)$", part)
         if rm:
+            # A digit run beyond CPython's conversion limit is malformed, not
+            # a crash: keep the raw token the way the single-number branch does.
+            if len(rm.group(1)) > 18 or len(rm.group(2)) > 18:
+                nums.append(part)
+                continue
             a, b = int(rm.group(1)), int(rm.group(2))
             # The OOXML twin rejects a publication-YEAR range as a citation
             # range (`_marker_range_numbers`: 1900-2099 on both sides -> []),
