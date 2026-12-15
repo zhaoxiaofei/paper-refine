@@ -36,7 +36,9 @@ it, prefix them the same way:
 suite with a system Python: the DOCX ones need `python-docx` and report it
 missing.
 
-Every other suite uses only the standard library. `pytest` is NOT required: the two pytest-style suites
+The runner exports `PAPER_TEMPLATE_AUTOFETCH=0` so the suites stay offline;
+export it yourself when you run a suite directly. Every other suite uses only
+the standard library. `pytest` is NOT required: the two pytest-style suites
 (`test_layout_integrity_2026_1019.py`, `test_debug_2026_1019b.py`) run their
 `test_*` functions through `pytest_shim.py` when the harness executes them as
 scripts, and still run under real pytest when collected. A suite takes seconds

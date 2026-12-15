@@ -3101,6 +3101,38 @@ def cmd_setup(args) -> None:
     if _protected:
         print(f"[setup] read-only evidence: {_protected} entr(y/ies) chmod-protected under "
               f"{ctx.pristine.name}/; stage sandboxes will symlink them instead of copying")
+    # The checkout's `venue_profiles/` is the canonical store; setup copies it
+    # into the root (Rule 11), so filling the SELECTED profile's missing declared
+    # official templates HERE makes both the repository's store and the new
+    # root's copy complete.  Only the declared URLs are fetched (nothing is
+    # guessed), and a failed download warns instead of turning an otherwise
+    # usable setup into a refusal.  `--fetch-templates` forces a re-download.
+    _template_cache = (Path(os.environ.get("XDG_CACHE_HOME")
+                            or (Path.home() / ".cache"))
+                       / "paper-refine" / "venue-templates")
+    _template_refresh = bool(getattr(args, "fetch_templates", False))
+    _template_autofetch = (str(os.environ.get("PAPER_TEMPLATE_AUTOFETCH", "1"))
+                           .strip().lower() not in ("0", "off", "false", "no",
+                                                    "disable", "disabled"))
+    _repo_store = script.parent / VENUE_PROFILES_DIRNAME
+    _repo_profile = _repo_store / f"{venue_profile.id}{VENUE_PROFILE_SUFFIX}"
+    if ((_template_refresh or _template_autofetch)
+            and official_template_urls(venue_profile) and _repo_store.is_dir()
+            and not _repo_store.is_symlink() and _repo_profile.is_file()):
+        try:
+            _repo_fetched = fetch_official_templates(
+                venue_profile.id, _repo_store, venue_profile,
+                refresh=_template_refresh, cache_dir=_template_cache)
+            print(f"[setup] venue templates:         {venue_profile.id}: "
+                  f"{_repo_fetched.get('status')} "
+                  f"({_repo_fetched.get('official_files', 0)} official file(s) in "
+                  f"{_repo_store.name}/)")
+            for _err in _repo_fetched.get("errors") or []:
+                print(f"[setup] WARNING: official template fetch "
+                      f"({venue_profile.id}): {_err}")
+        except Exception as e:                                        # noqa: BLE001
+            print(f"[setup] WARNING: official template fetch failed: "
+                  f"{type(e).__name__}: {e}")
     _asset_dirs = _freeze_runtime_bundle(script.parent, root)
     if _asset_dirs:
         print(f"[setup] pipeline assets:         copied {', '.join(_asset_dirs)}/ "
@@ -3170,23 +3202,24 @@ def cmd_setup(args) -> None:
     # refer to the SAME repaired text. This is the formatting analogue of the
     # document-recovery repair: the operator's --source directory is never
     # touched, and `--format-fix off` keeps the copy byte-identical instead.
-    if bool(getattr(args, "fetch_templates", False)):
+    # A profile installed only in the root (`--venue-profile`, or one setup
+    # AUTHORED) has no shipped counterpart to copy from.  Fetch its declared
+    # templates into the root itself; the normal shipped profile was already
+    # completed in the repository store BEFORE the freeze above and travelled
+    # into the root with that copy.
+    if ((_template_refresh or _template_autofetch)
+            and official_template_urls(venue_profile) and not _repo_profile.is_file()):
         try:
-            _tpl_urls = official_template_urls(venue_profile)
-            if _tpl_urls:
-                _cache = (Path(os.environ.get("XDG_CACHE_HOME")
-                               or (Path.home() / ".cache"))
-                          / "paper-refine" / "venue-templates")
-                _fetched = fetch_official_templates(
-                    venue_profile.id, root / VENUE_PROFILES_DIRNAME, venue_profile,
-                    cache_dir=_cache)
-                print(f"[setup] venue templates:         {_fetched.get('status')} "
-                      f"({_fetched.get('official_files', 0)} official file(s))")
-                for _err in _fetched.get("errors") or []:
-                    print(f"[setup] WARNING: official template fetch: {_err}")
-            else:
-                print("[setup] venue templates:         the profile declares no "
-                      "sources.word_templates/latex_templates URL")
+            _fetched = fetch_official_templates(
+                venue_profile.id, root / VENUE_PROFILES_DIRNAME, venue_profile,
+                refresh=_template_refresh, cache_dir=_template_cache)
+            print(f"[setup] venue templates:         {venue_profile.id}: "
+                  f"{_fetched.get('status')} "
+                  f"({_fetched.get('official_files', 0)} official file(s) in "
+                  f"{VENUE_PROFILES_DIRNAME}/)")
+            for _err in _fetched.get("errors") or []:
+                print(f"[setup] WARNING: official template fetch "
+                      f"({venue_profile.id}): {_err}")
         except Exception as e:                                        # noqa: BLE001
             print(f"[setup] WARNING: official template fetch failed: "
                   f"{type(e).__name__}: {e}")

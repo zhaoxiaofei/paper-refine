@@ -2381,6 +2381,88 @@ def _official_has_readable(dest: Path) -> bool:
     return False
 
 
+def _official_label_complete(dest: Path, label: str, url: str) -> bool:
+    """Whether one declared format has both its archive and readable members.
+
+    The archive itself is part of the contract: `fetch-venue-templates` keeps
+    the downloaded ZIP beside the extracted files, and the operator's missing
+    `Frontiers_Word_Templates.zip` / `Frontiers_LaTeX_Templates.zip` are exactly
+    the files a presence check must notice.  A format that has extracted files
+    but lost its archive is therefore still incomplete.  Symlinks are not
+    templates (the rest of the official-template reader ignores them too).
+    """
+    arch_dir = Path(dest) / label
+    if arch_dir.is_symlink() or not arch_dir.is_dir():
+        return False
+    archive = arch_dir / _official_archive_name(url, f"{label}-templates.zip")
+    if archive.is_symlink() or not archive.is_file():
+        return False
+    return _official_has_readable(arch_dir)
+
+
+def official_template_missing(venue_id: str, profiles_dir, profile) -> list:
+    """The declared formats whose archive/members are absent from `.official`."""
+    vid = _validated_artifact_venue_id(venue_id, "the official template check")
+    urls = official_template_urls(profile)
+    if not urls:
+        return []
+    final = Path(profiles_dir) / f"{vid}{VENUE_OFFICIAL_SUFFIX}"
+    if final.is_symlink() or not final.is_dir():
+        return sorted(urls)
+    return sorted(label for label, url in urls.items()
+                  if not _official_label_complete(final, label, url))
+
+
+def _official_manifest_entries(dest: Path) -> list:
+    p = Path(dest) / "manifest.json"
+    if p.is_symlink() or not p.is_file():
+        return []
+    try:
+        data = read_json(p, revive=False)
+    except Exception:                                             # noqa: BLE001
+        return []
+    if not isinstance(data, list):
+        return []
+    return [entry for entry in data
+            if isinstance(entry, dict) and entry.get("format")]
+
+
+def _copy_official_regular_tree(src: Path, dst: Path) -> None:
+    """Copy regular files only; a link is never a template or a pinned file."""
+    for entry in sorted(Path(src).iterdir()):
+        if entry.is_symlink():
+            continue
+        target = Path(dst) / entry.name
+        if entry.is_dir():
+            safe_mkdir(target)
+            _copy_official_regular_tree(entry, target)
+        elif entry.is_file():
+            safe_mkdir(target.parent)
+            shutil.copy2(entry, target)
+
+
+def _seed_official_from_existing(src: Path, dst: Path, skip_labels=()) -> None:
+    """Carry operator pins (requirements.json) and untouched formats forward.
+
+    Fetching one missing format must not discard the other format, a pinned
+    `requirements.json`, or a hand-added official file.  The labels being
+    re-fetched are removed from the staged copy; everything else travels.
+    """
+    skipped = set(skip_labels)
+    for entry in sorted(Path(src).iterdir()):
+        if entry.is_symlink() or entry.name == "manifest.json":
+            continue
+        if entry.is_dir() and entry.name in skipped:
+            continue
+        target = Path(dst) / entry.name
+        if entry.is_dir():
+            safe_mkdir(target)
+            _copy_official_regular_tree(entry, target)
+        elif entry.is_file():
+            safe_mkdir(target.parent)
+            shutil.copy2(entry, target)
+
+
 def fetch_official_templates(venue_id: str, profiles_dir, profile,
                              refresh: bool = False, timeout: int = 40,
                              cache_dir=None, download=True) -> dict:
@@ -2388,9 +2470,11 @@ def fetch_official_templates(venue_id: str, profiles_dir, profile,
 
     The profile's `sources.word_templates` / `sources.latex_templates` URLs are
     the authoritative inputs (the Frontiers profile already carries them).
-    Extraction happens in a staging directory; an existing valid `.official`
-    is never destroyed on a failed refresh.  The function then derives the
-    structure-only `.templates` pack.  It never rewrites the profile.
+    Only the missing declared format(s) are fetched; an existing format, pinned
+    `requirements.json` and other official files travel into the validated
+    staging tree.  A failed fetch leaves an existing good `.official` intact.
+    The function then derives the structure-only `.templates` pack.  It never
+    rewrites the profile.
     """
     import tempfile
     from datetime import datetime, timezone
@@ -2402,7 +2486,10 @@ def fetch_official_templates(venue_id: str, profiles_dir, profile,
     final = store / f"{vid}{VENUE_OFFICIAL_SUFFIX}"
     if final.is_symlink():
         raise ValueError(f"refusing symlinked official-template directory {final}")
-    if not refresh and final.is_dir() and _official_has_readable(final):
+    missing = (sorted(urls) if refresh
+               else [label for label, url in sorted(urls.items())
+                     if not _official_label_complete(final, label, url)])
+    if not missing:
         # Existing official files still need the derived pack when the caller
         # explicitly asks to fetch/build (`fetch-venue-templates` promises the
         # pack, not only the download).
@@ -2427,7 +2514,12 @@ def fetch_official_templates(venue_id: str, profiles_dir, profile,
     safe_mkdir(off)
     entries, errors = [], []
     try:
-        for label, url in sorted(urls.items()):
+        if final.is_dir():
+            _seed_official_from_existing(final, off, skip_labels=missing)
+            entries = [entry for entry in _official_manifest_entries(final)
+                       if entry.get("format") not in set(missing)]
+        for label in missing:
+            url = urls[label]
             try:
                 data = _official_download(url, timeout, cache, refresh,
                                           allow_network=download)
@@ -2451,17 +2543,18 @@ def fetch_official_templates(venue_id: str, profiles_dir, profile,
                 })
             except Exception as e:                                    # noqa: BLE001
                 errors.append(f"{label}: {type(e).__name__}: {e}")
-        if not entries:
-            rmtree_force(staging, ignore_errors=True)
-            return {"venue": vid, "status": "failed", "errors": errors,
-                    "official_dir": str(final)}
-        # A failed refresh must not destroy a good existing copy.  On a first
+        # A failed fetch must not destroy a good existing copy.  On a first
         # fetch, publish the successful format(s) and report the failed one.
         if errors and final.is_dir() and _official_has_readable(final):
             rmtree_force(staging, ignore_errors=True)
             return {"venue": vid, "status": "partial-failed", "errors": errors,
                     "official_dir": str(final)}
-        write_json_atomic(off / "manifest.json", entries)
+        if not entries:
+            rmtree_force(staging, ignore_errors=True)
+            return {"venue": vid, "status": "failed", "errors": errors,
+                    "official_dir": str(final)}
+        write_json_atomic(off / "manifest.json",
+                          sorted(entries, key=lambda e: str(e.get("format"))))
         if not _official_has_readable(off):
             raise ValueError("no readable official template file after extraction")
         # Replace only after the complete staged tree validates.

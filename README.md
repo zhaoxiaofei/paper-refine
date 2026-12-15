@@ -365,7 +365,7 @@ ship.
 | `set-venue` / `set-journal` / `set-article-type` | change the rule set / target journal / content type |
 | `add-venue ID` | an agent writes/updates the venue profile + README row and downloads OA exemplars; the code then derives the pinned structure-only template pack. An existing profile that matches the requested id or `--journal` (case/punctuation-blind, one edit tolerated) is reused read-only unless `--force-rebuild-profile` is given |
 | `build-venue-templates --venue ID` | re-derive that pack from the exemplars (`<venue-id>.manuscripts/`) without an agent |
-| `fetch-venue-templates --venue ID` | download the profile's declared `sources.word_templates` / `sources.latex_templates` archives, extract them safely into `<venue-id>.official/`, and derive the structure-only pack; `--refresh` forces a re-download, `--offline` uses only the cache (`setup --fetch-templates` performs the same fetch at setup) |
+| `fetch-venue-templates --venue ID` | download the profile's declared `sources.word_templates` / `sources.latex_templates` archives (only the missing ones), extract them safely into `<venue-id>.official/`, and derive the structure-only pack; `--refresh` forces a re-download, `--offline` uses only the cache. `setup` fills the selected profile's missing templates automatically in the repository's `venue_profiles/` before that store is copied into the new root; `setup --fetch-templates` forces a re-download; `PAPER_TEMPLATE_AUTOFETCH=0` turns the automatic setup download off |
 | `set-revision-mode continue\|init\|transfer\|resubmit\|major\|minor\|llm` | switch the revision mode (`llm` is option 5) |
 | `set-champion-select judge\|revise\|integrate` | how a future round's champion is chosen: the panel (default), or the no-judge auto-promotion of the revised / integrated revised submission (PROVISIONAL; see the champion-selection section) |
 | `set-tiebreak-defect-floor N` / `set-dedup-mode off\|location` | calibration of the selection key |
@@ -1038,8 +1038,10 @@ python paper_refine_pipeline.py build-venue-templates --venue frontiers-in-immun
 python paper_refine_pipeline.py fetch-venue-templates --venue frontiers-in-immunology
 #   fetch the profile's declared official Word/LaTeX archives when they are not
 #   present (or --refresh): safe extraction + manifest + structure-only pack
-#   `setup --fetch-templates` performs the same fetch for the selected profile
-#   before the initial formatting pass; it is off by default so setup stays offline.
+#   `setup` fills the selected profile's missing declared archives
+#   automatically in the repository's venue_profiles/ before copying that store
+#   into the new root;
+#   `setup --fetch-templates` forces a re-download.
 ```
 
 **The shipped store resolves first at `setup`.** `setup` matches the requested
@@ -4226,7 +4228,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 379 suites (a few
+any failure. They are independent, so run them in parallel — 380 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash
