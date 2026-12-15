@@ -12,10 +12,8 @@ from __future__ import annotations
 def rid_a1(r: int) -> str:
     return f"r{r}_a1"
 
-
 def rid_rewrite(r: int, k: int) -> str:
     return f"r{r}_{rewrite_vid(k)}"
-
 
 def rid_guided_review(r: int) -> str:
     """The round's SINGLE review run (its findings feed every revise session)."""
@@ -2085,6 +2083,7 @@ def revision_token_for_dir(dirp: Path) -> dict:
     # The token VALUE above is deliberately still computed over every payload
     # file (the raw data included), so it stays equal to what the agents compute
     # with paper-revise/scripts/revision_token.py.
+    _submitted_only = _package_carries_submitted_docs(dirp)
     hex_tokens = sorted({t for rel, t in named
                          if t and DOCHASH_TOKEN_RE.match(t) and not is_evidence_rel(rel)})
     doc_hex_tokens = sorted({t for rel, t in named
@@ -2093,7 +2092,8 @@ def revision_token_for_dir(dirp: Path) -> dict:
                              and Path(rel).suffix.lower() in EDITABLE_DOC_EXTS
                              and Path(rel).suffix.lower() != ".csv"
                              and not any(part in ("code", "figures")
-                                         for part in Path(rel).parts[:-1])})
+                                         for part in Path(rel).parts[:-1])
+                             and _token_doc_in_scope(dirp, rel, _submitted_only)})
     # The naming rule is about editable manuscript DOCUMENTS, not data files:
     # a CSV measurement table may legitimately carry a token-looking row id.
     # `doc_hex_tokens` is therefore the naming evidence; `hex_tokens` remains
@@ -2496,7 +2496,7 @@ def apply_revision_token_to_dir(dirp: Path) -> dict:
     _submitted_only = _package_carries_submitted_docs(dirp)
 
     def _in_scope(rel: str) -> bool:
-        return (not _submitted_only or submission_rel_selected(rel))
+        return _token_doc_in_scope(dirp, rel, _submitted_only)
 
     for p in _payload_files_of_dir(dirp):
         rel = p.relative_to(dirp).as_posix()

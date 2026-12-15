@@ -1667,8 +1667,9 @@ the artifacts landing in ./revised. Read the skill's SKILL.md and its references
 Explicit requirements that override skill defaults where they conflict:
   1. Naming — ONE content-hash version token per package (read this whole rule before renaming):
      the legacy letter/digit INCREMENT rule is WITHDRAWN (never turn "-a.docx" into "-b.docx" or
-     "manuscript_v2.tex" into "manuscript_v3.tex"). Instead every payload document of this revision
-     carries the SAME 14-character content-hash token (`0x` + the first 12 lowercase hex digits
+     "manuscript_v2.tex" into "manuscript_v3.tex"). Instead every SUBMITTED payload document
+     (a path with a `submi*` component) of this revision carries the SAME 14-character
+     content-hash token (`0x` + the first 12 lowercase hex digits
      of the normalized package SHA-256 digest), produced by the bundled tool:
 
          python3 <paper-revise>/scripts/revision_token.py <the revised/ directory>
@@ -1683,7 +1684,9 @@ Explicit requirements that override skill defaults where they conflict:
      APPLYING the token does not change it). An old seven-character hex ending is ordinary
      filename text now. Run the tool BEFORE renaming; then call it again with
      `--verify <token>` after the rename/repoint pass and require the OK line.
-     Apply the token to EVERY editable manuscript document (doc/docx/tex/bib/md/txt/xlsx):
+     Apply the token to every SUBMITTED editable manuscript document (a path with a
+     `submi*` component; doc/docx/tex/bib/md/txt/xlsx); non-submitted editable documents
+     keep their stable names:
        * an existing trailing version token is REPLACED: "...-a.docx" -> "...-<token>.docx",
          "manuscript_v2.tex" -> "manuscript-<token>.tex", "refs02-o.bib" -> "refs02-<token>.bib";
        * a basename with no version token gets the token APPENDED: "refs.bib" -> "refs-<token>.bib".

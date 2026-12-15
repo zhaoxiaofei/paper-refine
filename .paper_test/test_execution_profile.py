@@ -107,7 +107,7 @@ GOLDEN = {
     # rewrite/integrate prompts now say the tool removes every exact version
     # token from hashed content (not only reference-like occurrences); the
     # legacy-token examples now use the hyphen new-token spelling (`manuscript-<token>.tex`).
-    "revise": "2ca3a48a5c498fa1",
+    "revise": "b4f8727a1f69b80c",
     "integrate": "cebeb91832cb8a0d",
     "rewrite": "4f18fdd0c86813c7",
     # Back to the pre-retry-block value: the judge is the ONE stage that must

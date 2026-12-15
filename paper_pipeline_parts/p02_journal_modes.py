@@ -992,6 +992,55 @@ FINAL_CLEAN_README_NAME = FINAL_CLEAN_DIRNAME + ".readme.md"
 FINAL_CLEAN_AUTHOR_README_NAME = FINAL_CLEAN_DIRNAME + ".author_to_complete.md"
 
 
+def _token_doc_in_scope(dirp: Path, rel: str, submitted_only: bool) -> bool:
+    """Whether a package document is in the tokenizer's stated naming scope.
+
+    Submitted paths plus the tracking/logging auxiliaries of their parent
+    documents; non-submitted editable docs keep their names.
+    """
+    if not submitted_only or submission_rel_selected(rel):
+        return True
+    name = Path(rel).name
+    m = TRACKING_AUX_NAME_RE.search(name)
+    if not m:
+        return False
+    parent = (Path(rel).parent / (name[:m.start()] + Path(name).suffix)).as_posix()
+    return bool(submission_rel_selected(parent))
+
+
+def decision_artifact_name_matches(ctx, name: str) -> bool:
+    """Whether a root-level entry is a decision/corpus artifact to supersede.
+
+    Keep this allowlist shared by `archive_decision_artifacts` and
+    `invalidate_from_round`: a broad `corpus*` glob displaced unrelated
+    operator files, while omitting manual hand-offs left stale author-facing
+    artifacts beside a new decision. Legacy `final-clean-version*` names are
+    included so pre-rename roots archive cleanly.
+    """
+    root_name = Path(ctx.root).resolve().name
+    current = f"{FINAL_CLEAN_DIRNAME}_{root_name}"
+    legacy_name = "final-clean-version"
+    legacy = f"{legacy_name}_{root_name}"
+    known = {FINAL_CLEAN_README_NAME, FINAL_CLEAN_AUTHOR_README_NAME,
+             FINAL_CLEAN_DIRNAME + ".manifest.json",
+             FINAL_CLEAN_DIRNAME + ".manual_steps.md",
+             FINAL_CLEAN_DIRNAME + ".manual_todo.csv",
+             legacy_name + ".readme.md",
+             legacy_name + ".author_to_complete.md",
+             legacy_name + ".manifest.json",
+             legacy_name + ".manual_steps.md",
+             legacy_name + ".manual_todo.csv"}
+    if name in known:
+        return True
+    for base in (current, legacy):
+        if name == base or name == base + ".zip" \
+                or name.startswith(base + "-0x"):
+            return True
+    sub = f"submission_{root_name}"
+    return name == sub + ".zip" or bool(
+        re.fullmatch(re.escape(sub) + r"-0x[0-9a-f]{12}\.zip", name))
+
+
 def final_clean_dirname(root: Path, token: str = "") -> str:
     """The published package's directory name: `corpus_<root>-0x<token>`.
 
@@ -1013,11 +1062,11 @@ def final_clean_dirname(root: Path, token: str = "") -> str:
     # the one this decision published.
     for stem in (base, legacy):
         try:
-            # The root NAME is data: `r[1]` was parsed as a glob character
-            # class, so the tokenized directory was invisible and the reader
-            # returned the non-existent untokenized base.
-            hits = sorted(p.name for p in Path(root).glob(glob.escape(stem) + "-0x[0-9a-f]*")
-                          if p.is_dir())
+            # Strictly the published `-0x<12 hex>` spelling: a wider pattern
+            # could resolve a staging/unrelated directory before the corpus.
+            _pat = re.compile(re.escape(stem) + r"-0x[0-9a-f]{12}")
+            hits = sorted(p.name for p in Path(root).iterdir()
+                          if _pat.fullmatch(p.name) and p.is_dir())
         except OSError:
             hits = []
         if hits:

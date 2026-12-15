@@ -7,6 +7,44 @@ from __future__ import annotations
 
 from pathlib import PurePosixPath
 
+
+def lookup_network_available(kind=None, timeout: float = None) -> bool:
+    """Cached per-kind probe: can this lookup kind reach a public API?
+
+    A transient failure at one endpoint family must not disable every lookup
+    class. An HTTP answer (including 404) means the API is reachable.
+    """
+    if isinstance(kind, (int, float)) and timeout is None:
+        timeout, kind = kind, None
+    kind_key = str(kind or "default").strip().lower()
+    if kind_key not in LOOKUP_PROBE_URLS:
+        kind_key = "default"
+    if kind_key in _LOOKUP_PROBE:
+        return bool(_LOOKUP_PROBE[kind_key])
+    ok = False
+    try:
+        import urllib.error
+        import urllib.request
+        for url in LOOKUP_PROBE_URLS.get(kind_key) or LOOKUP_PROBE_URLS["default"]:
+            try:
+                rq = urllib.request.Request(
+                    url, headers={"User-Agent": "paper-pipeline/3.5 (probe)"})
+                try:
+                    with urllib.request.urlopen(
+                            rq, timeout=timeout or LOOKUP_PROBE_TIMEOUT) as r:
+                        if int(getattr(r, "status", 200)) == 200:
+                            ok = True
+                            break
+                except urllib.error.HTTPError:
+                    ok = True
+                    break
+            except Exception:                                         # noqa: BLE001
+                continue
+    except Exception:                                                 # noqa: BLE001
+        ok = False
+    _LOOKUP_PROBE[kind_key] = ok
+    return ok
+
 # =====================================================================
 # REPORTS / STATUS
 # =====================================================================
@@ -927,7 +965,7 @@ def carried_repair_items(ctx: Ctx, r, champion: str, frozen: dict = None) -> lis
         return []
     audit_sb = ctx.runs_dir / rid_revision_audit(rn, j)
     repair_sb = ctx.runs_dir / rid_revision_repair(rn, j)
-    plan = read_json(audit_sb / "revision_review" / "REPAIR_PLAN.json",
+    plan = read_json(revision_review_dir(audit_sb) / "REPAIR_PLAN.json",
                      revive=False, lenient=True)
     ledger = None
     for rel in (REPAIR_POST_DIR, REVISED_DIR):
@@ -1434,8 +1472,6 @@ def scan_reviewer_directed_text(dirp: Path, limit: int = 200) -> list:
 
 _NOT_CHECKED_CELLS = {"not checked", "not verified", "unchecked", "not tested",
                       "not run", "not looked up"}
-
-
 def unprobed_closure_problems(sb: Path) -> list:
     """Rows that CLOSE an item while their own verification cell says "not checked".
 
@@ -1479,6 +1515,9 @@ def unprobed_closure_problems(sb: Path) -> list:
                             d = cells[dis].strip().lower()
                             if v in _NOT_CHECKED_CELLS and d.startswith(
                                     ("ok", "resolves", "resolved", "valid", "verified")):
+                                if _lookup_has_rederivation_evidence(cells[dis]):
+                                    j += 1
+                                    continue
                                 problems.append(
                                     f"{p.relative_to(sb).as_posix()} line {j + 1}: the row "
                                     f"closes as {cells[dis].strip()[:40]!r} while its own "
@@ -1670,47 +1709,3 @@ def _write_seed_lookup_snapshot(ctx: Ctx, sb: Path, where: str, ident_rows: list
                              "where": where, "tables": tables,
                              "identities": identities,
                              "m2_evidence": m2_evidence})
-
-
-def lookup_network_available(kind=None, timeout: float = None) -> bool:
-    """Cached per-kind probe: can this lookup kind reach a public API?
-
-    The old single-Crossref probe disabled every lookup class when Crossref was
-    temporarily unreachable.  Probe the endpoint family for this kind instead;
-    an HTTP answer (including 404) means the API is reachable.  Callers that
-    pass no kind keep the Crossref/default behavior.
-    """
-    # Preserve the old `lookup_network_available(timeout)` positional form:
-    # a numeric first argument is a timeout, not a lookup kind.
-    if isinstance(kind, (int, float)) and timeout is None:
-        timeout, kind = kind, None
-    kind_key = str(kind or "default").strip().lower()
-    if kind_key not in LOOKUP_PROBE_URLS:
-        kind_key = "default"
-    if kind_key in _LOOKUP_PROBE:
-        return bool(_LOOKUP_PROBE[kind_key])
-    ok = False
-    try:
-        import urllib.error
-        import urllib.request
-        for url in LOOKUP_PROBE_URLS.get(kind_key) or LOOKUP_PROBE_URLS["default"]:
-            try:
-                rq = urllib.request.Request(
-                    url, headers={"User-Agent": "paper-pipeline/3.5 (probe)"})
-                try:
-                    with urllib.request.urlopen(
-                            rq, timeout=timeout or LOOKUP_PROBE_TIMEOUT) as r:
-                        if int(getattr(r, "status", 200)) == 200:
-                            ok = True
-                            break
-                except urllib.error.HTTPError:
-                    # Any HTTP answer means the endpoint is reachable; the
-                    # lookup engine's per-query verdicts are the facts.
-                    ok = True
-                    break
-            except Exception:                                         # noqa: BLE001
-                continue
-    except Exception:                                                 # noqa: BLE001
-        ok = False
-    _LOOKUP_PROBE[kind_key] = ok
-    return ok

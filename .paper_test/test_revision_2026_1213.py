@@ -290,13 +290,15 @@ def test_unprobed_closure():
             "|---|---|---|\n"
             "| SRA1 | not checked | OK — resolves (SRA) |\n"
             "| SRA2 | probe P2-010, HTTP 200 | OK — resolves |\n"
-            "| SRA3 |  | OK — resolves |\n")
+            "| SRA3 |  | OK — resolves |\n"
+            "| SRA4 | not checked | OK — verified in sandbox (NCBI eutils): returns 1 record |\n")
         problems = nb.unprobed_closure_problems(sb)
         check("R16 the unprobed closure is reported", len(problems) == 1, problems)
         check("R16 the message quotes the contradiction",
               "not checked" in problems[0] and "OK" in problems[0], problems)
-        check("R16 a probed row and an empty cell are not flagged",
-              all("SRA2" not in p and "SRA3" not in p for p in problems), problems)
+        check("R16 a probed row, an empty cell and a recorded re-derivation are not flagged",
+              all("SRA2" not in p and "SRA3" not in p and "SRA4" not in p
+                  for p in problems), problems)
 
 
 def test_record_invariants():

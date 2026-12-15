@@ -708,10 +708,7 @@ def postcheck_audit(ctx: Ctx, rec: dict):
                      "dropped finding must stay re-checkable by a human")
     # The discovery round's probe rows are dispositions too: the auditor attacks
     # each of them (or says why it could not), one row per probe.
-    errs.extend(probe_audit_problems(sb))
-    # A disposition that closes an item over "not checked" is not evidence
-    # unless it records a concrete sandbox re-derivation (lookup_evidence_problems).
-    errs.extend(audit_lookup_evidence_problems(sb, ctx, rec))
+    errs.extend(probe_audit_problems(sb)); errs.extend(audit_lookup_evidence_problems(sb, ctx, rec))
     errs.extend(input_mismatches(ctx, rec))
     return (not errs), errs, warns, None
 
@@ -760,10 +757,7 @@ def postcheck_review(ctx: Ctx, rec: dict):
     # DISPOSITION QUALITY: the reviewer's own decision tables. Recorded always;
     # it FAILS the attempt only under `setup --strict-artifacts on`, and
     # `decide --residual-gate` refuses to certify a run that carries it.
-    check_artifact_quality(ctx, rec, sb, errs, warns)
-    # Rule 8: a closure needs evidence, and "not checked" is not evidence
-    # unless it records a concrete sandbox re-derivation.
-    errs.extend(lookup_evidence_problems(sb, root=ctx.root))
+    check_artifact_quality(ctx, rec, sb, errs, warns); errs.extend(lookup_evidence_problems(sb, root=ctx.root))
     rec["residual"] = placeholder_residual_report(ctx, sb, [(sb / "base", "", ())],
                                                   "review", enforce=False, errs=errs, warns=warns)
     if word_docs_present([sb / "base"]):

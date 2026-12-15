@@ -1279,7 +1279,9 @@ def invalidate_from_round(ctx: Ctx, r: int, reason: str) -> list:
                        "NAMED_GAPS.md", "REVISION_VERIFY_WARNINGS.md")
     _decision = ctx.reports_dir / "decision.json"
     _decision_reports = [ctx.reports_dir / name for name in _decision_names]
-    _clean_artifacts = sorted(ctx.root.glob(FINAL_CLEAN_DIRNAME + "*"))
+    _clean_artifacts = sorted(
+        p for p in ctx.root.iterdir()
+        if decision_artifact_name_matches(ctx, p.name))
     if any(p.exists() for p in _decision_reports) or _clean_artifacts:
         _aside = unique_path(superseded_dir_of(ctx) / f"decision_artifacts.{_stamp}")
         _aside.mkdir(parents=True, exist_ok=True)
@@ -4671,6 +4673,8 @@ def audit_revision_plan_rows(sb: Path, rows: list) -> dict:
         rel = strip_leading_dot_slash(str(row.get("file") or ""))
         wrong = str(row.get("wrong") or "").strip()
         correct = str(row.get("correct") or "").strip()
+        location = str(row.get("location") or "").strip()
+        pair = (rel, location, wrong, correct)
         reason = ""
         if not rid:
             reason = "row has no id"
@@ -4684,8 +4688,8 @@ def audit_revision_plan_rows(sb: Path, rows: list) -> dict:
             reason = "row quotes neither side of the edit"
         elif wrong and correct and wrong == correct:
             reason = "`correct` is identical to `wrong`"
-        elif (rel, wrong or correct) in seen_pairs:
-            reason = "the same file+text pair is planned twice"
+        elif pair in seen_pairs:
+            reason = "the same file+location+text plan is planned twice"
         else:
             path = Path(sb) / REVISED_DIR / rel
             if not path.exists():
@@ -4705,7 +4709,7 @@ def audit_revision_plan_rows(sb: Path, rows: list) -> dict:
                     reason = "the proposed addition is already present"
         seen_ids.add(rid)
         if not reason:
-            seen_pairs.add((rel, (wrong or correct).strip()))
+            seen_pairs.add(pair)
         dispo.append({"id": rid, "file": rel,
                       "verdict": "dropped" if reason else "confirmed",
                       "reason": reason})
@@ -5408,8 +5412,9 @@ def revision_audit_result(rec: dict, sb: Path, res: dict, readonly_before: dict,
     # reason a human can re-run.
     _plan_audit = audit_revision_plan_rows(sb, rows or [])
     try:
-        (sb / REVISION_AUDIT_DIRNAME).mkdir(parents=True, exist_ok=True)
-        write_json_atomic(sb / REVISION_AUDIT_DIRNAME / "audit.json", _plan_audit)
+        _stage_dir = revision_review_dir(sb)
+        _stage_dir.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(_stage_dir / "audit.json", _plan_audit)
     except OSError:
         pass
     _plan_literal = repair_plan_literal_problems(sb, rows or [])

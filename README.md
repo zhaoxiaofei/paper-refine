@@ -365,7 +365,7 @@ ship.
 | `set-venue` / `set-journal` / `set-article-type` | change the rule set / target journal / content type |
 | `add-venue ID` | an agent writes/updates the venue profile + README row and downloads OA exemplars; the code then derives the pinned structure-only template pack. An existing profile that matches the requested id or `--journal` (case/punctuation-blind, one edit tolerated) is reused read-only unless `--force-rebuild-profile` is given |
 | `build-venue-templates --venue ID` | re-derive that pack from the exemplars (`<venue-id>.manuscripts/`) without an agent |
-| `fetch-venue-templates --venue ID` | download the profile's declared `sources.word_templates` / `sources.latex_templates` archives, extract them safely into `<venue-id>.official/`, and derive the pack; `--refresh` forces a re-download, `--offline` uses only the cache |
+| `fetch-venue-templates --venue ID` | download the profile's declared `sources.word_templates` / `sources.latex_templates` archives, extract them safely into `<venue-id>.official/`, and derive the structure-only pack; `--refresh` forces a re-download, `--offline` uses only the cache (`setup --fetch-templates` performs the same fetch at setup) |
 | `set-revision-mode continue\|init\|transfer\|resubmit\|major\|minor\|llm` | switch the revision mode (`llm` is option 5) |
 | `set-champion-select judge\|revise\|integrate` | how a future round's champion is chosen: the panel (default), or the no-judge auto-promotion of the revised / integrated revised submission (PROVISIONAL; see the champion-selection section) |
 | `set-tiebreak-defect-floor N` / `set-dedup-mode off\|location` | calibration of the selection key |
@@ -4226,7 +4226,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 378 suites (a few
+any failure. They are independent, so run them in parallel — 379 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash
