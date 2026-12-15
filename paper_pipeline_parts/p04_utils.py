@@ -7019,6 +7019,12 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
                              "symlink": str(Path(pkg_dir))}
         return rec["format_fix"]
 
+    # A byte-change signal covering every orchestrator edit below (hand-off
+    # README move, non-shippable sweep, held notes, PKG-2 strip, formatting):
+    # `_retokenize_after_format_fix` must see PKG-2 removals even when the
+    # formatter itself reports zero changes or `format_fix=off` (R01/F09).
+    _pkg_before = _package_payload_digest(pkg_dir)
+
     # `author_to_complete: readme` (the default): the stage's missing-item
     # hand-off belongs in the package's README, beside the cover letter and main
     # text. The prompt asks the session to write it; if the session instead left
@@ -7108,12 +7114,12 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
         # (F41/R01).
         _validate_package_for_format_fix(ctx, rec, pkg_dir, inp, errs, warns)
         _after_evidence_gate_for_format_fix(ctx, rec, sb, inp, pkg_dir, errs, warns)
-        return rec["format_fix"]
+        return _stamp_format_fix_package_bytes(rec["format_fix"], pkg_dir, _pkg_before)
     if not pkg_dir.is_dir():
         rec["format_fix"] = {"label": rec["id"], "skipped": f"{pkg_dir.name}/ is missing"}
         _field_gate()
         package_gates_without_format_fix(ctx, rec, sb, inp, pkg_dir, warns, errs)
-        return rec["format_fix"]
+        return _stamp_format_fix_package_bytes(rec["format_fix"], pkg_dir, _pkg_before)
     try:
         rec["format_fix"] = normalize_formatting_in_dir(
             pkg_dir, pre_judge_format_policy(ctx), rec["id"], warns=warns,
@@ -7132,7 +7138,7 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
     _field_gate()
     _validate_package_for_format_fix(ctx, rec, pkg_dir, inp, errs, warns)
     _after_evidence_gate_for_format_fix(ctx, rec, sb, inp, pkg_dir, errs, warns)
-    return rec["format_fix"]
+    return _stamp_format_fix_package_bytes(rec["format_fix"], pkg_dir, _pkg_before)
 
 
 def _seed_write(path: Path, text: str) -> bool:
@@ -9352,15 +9358,7 @@ def document_set_check(base_sources: list, cand_sources: list) -> dict:
                for rel, dig in _non_editable_entries(base_sources).items()}
     cand_ne = {rel: _unique_unreadable(dig, rel)
                for rel, dig in _non_editable_entries(cand_sources).items()}
-    base_remaining = Counter(base_ne.values())
-    added_non_editable = []
-    for rel, dig in sorted(cand_ne.items()):
-        if rel in base_ne:
-            continue
-        if base_remaining.get(dig, 0) > 0:
-            base_remaining[dig] -= 1      # moved/renamed, bytes preserved
-            continue
-        added_non_editable.append(rel)
+    added_non_editable = _added_non_editable_entries(base_ne, cand_ne)
     out = {"missing": missing, "content_preserved_under_other_name": content_only,
            "added": added,
            "added_non_editable": added_non_editable,

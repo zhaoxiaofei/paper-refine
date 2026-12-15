@@ -2200,19 +2200,28 @@ def reference_entries(docs) -> list:
                 if body:
                     out.append((name, "", body))
             continue
-        text = "\n".join(str(r[0]) if isinstance(r, (list, tuple)) else str(r)
-                         for r in rows)
-        lines = text.splitlines()
+        lines, heading_flags = [], []
+        for r in rows:
+            raw_text = str(r[0]) if isinstance(r, (list, tuple)) else str(r)
+            is_heading = bool(isinstance(r, (list, tuple)) and len(r) > 2 and r[2])
+            pieces = raw_text.splitlines() or [""]
+            lines.extend(pieces)
+            heading_flags.extend([is_heading] * len(pieces))
+        text = "\n".join(lines)
         start = next((i for i, l in enumerate(lines) if _is_reference_heading(l)), None)
         # One row per paragraph (the DOCX/text corpus views): a single-newline
         # break is then an entry boundary, not a soft wrap.
         per_paragraph = (len(rows) > 1
                          and all(isinstance(r, (list, tuple)) for r in rows))
         if start is not None:
-            # The region ends at the next section heading: a "Supplementary" or
-            # "Acknowledgements" section after the list is not more entries.
+            # The region ends at the next section heading: a "Supplementary",
+            # "Figures" (DOCX style heading) or "Acknowledgements" section after
+            # the list is not more entries. Without the row heading flag a table
+            # or figure block glued onto the last reference entry, seeding its
+            # DOIs as reference entries (F06).
             end = next((j for j in range(start + 1, len(lines))
-                        if _is_section_heading(lines[j])), len(lines))
+                        if heading_flags[j] or _is_section_heading(lines[j])),
+                       len(lines))
             region = "\n".join(lines[start + 1:end])
         else:
             region = text

@@ -6122,16 +6122,25 @@ def manual_todo_gate(pkg_dir: Path, write: bool = True, mode: str = None) -> tup
             # the postcheck enforced the default on the very same package (R02).
             effective_mode = (_atc_mode((cfg or {}).get("author_to_complete"))
                               if isinstance(cfg, dict) else DEFAULT_AUTHOR_TO_COMPLETE)
+    target_name = None
     if effective_mode is not None:
-        target = handoff_target(effective_mode)
-        if target not in sources:
+        target_name = handoff_target(effective_mode)
+        if target_name not in sources:
             errs.append(
                 f"{pkg.name}: author_to_complete is {_atc_mode(effective_mode)!r}, so the "
-                f"classified TODO table belongs in `{target}`, but that file carries none "
+                f"classified TODO table belongs in `{target_name}`, but that file carries none "
                 f"(found in: {', '.join(sources)}); the readme policy's author checklist "
                 f"cannot be replaced by a MANUAL_STEPS.md table")
     rows_by_source = Counter(r.get("source") for r in rows)
     for path in files:
+        if target_name is not None and path.name != target_name:
+            # Under a declared hand-off policy the classified table is the ONE
+            # target file (README-AUTHOR-TO-COMPLETE.md under the default
+            # readme mode); the other file is prose detail and must NOT repeat
+            # the table (duplicate ids fail the stage). Counting its bullet
+            # prose against rows sourced from itself made the warning
+            # unavoidable even when the single table carried every item (F08).
+            continue
         _count = count_manual_steps(path)
         if _count is None or _count < 0:
             continue          # absent, or already reported as unreadable above

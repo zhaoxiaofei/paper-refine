@@ -1998,6 +1998,156 @@ def session_id_of_entry(entry: dict) -> str:
     return "guided_review_b" if rid.endswith("_guided_review_b") else plan_stage_of(entry)
 
 
+def _a1_legacy_work_excluded(ctx, r, vid, recorded: str, fingerprint: bool = False) -> str:
+    """Resolve a pre-exclusion recorded A1 digest/fingerprint to the current rule.
+
+    Roots recorded before the original/base `work/` scratch exclusion counted
+    the A1 base's `work/` tree in its corpus digest and content fingerprint.
+    The live base is still readable, so map that legacy value to the current
+    excluded value while keeping any genuine mismatch untouched.
+    """
+    if vid != A1_ID or not recorded:
+        return recorded
+    try:
+        rec = ctx.run(rid_for_fresh(r, vid))
+        base = ctx.sandbox_of(rec) / "base" if rec is not None else None
+    except Exception:                                               # noqa: BLE001
+        return recorded
+    if base is None or not base.is_dir():
+        return recorded
+    try:
+        if fingerprint:
+            live = corpus_content_set_fingerprint([(base, "", CORPUS_EXCLUDE_TOP)])
+            legacy = corpus_content_set_fingerprint([(base, "", ())])
+        else:
+            live = manifest_digest(manifest_for_sources(
+                [(base, "", CORPUS_EXCLUDE_TOP)], owner_root=getattr(ctx, "root", None)))
+            legacy = manifest_digest(manifest_for_sources(
+                [(base, "", ())], owner_root=getattr(ctx, "root", None)))
+    except Exception:                                               # noqa: BLE001
+        return recorded
+    if live and live != recorded and legacy == recorded:
+        return live
+    return recorded
+
+
+def _resolved_fresh_digest(ctx, r, vid, recorded: str) -> str:
+    return _a1_legacy_work_excluded(ctx, r, vid, recorded, fingerprint=False)
+
+
+def _resolved_fresh_fingerprint(ctx, r, vid, recorded: str) -> str:
+    return _a1_legacy_work_excluded(ctx, r, vid, recorded, fingerprint=True)
+
+
+def _summary_ids(ids, limit: int = 5) -> str:
+    """Join whole ids for a diagnostic, with an explicit remainder marker."""
+    values = [str(x) for x in (ids or [])]
+    if len(values) <= limit:
+        return ", ".join(values)
+    return (", ".join(values[:limit])
+            + f", ... (+{len(values) - limit} more)")
+
+
+def _warning_preview(text, limit: int = 120) -> str:
+    """A bounded console preview that never cuts silently or mid-token."""
+    text = str(text or "")
+    if len(text) <= limit:
+        return text
+    cut = text[:max(0, limit - 3)]
+    if " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip() + "..."
+
+
+def _added_non_editable_entries(base_ne: dict, cand_ne: dict) -> list:
+    """{candidate non-editable paths} not present in the base (F07/F086).
+
+    One-to-one: same path (edited) is preserved; a pure content match under
+    another name is a move; a changed content-derived revision token on the same
+    logical document is an edit, not invented content.
+    """
+    used_base = {rel for rel in cand_ne if rel in base_ne}
+    remaining = {rel: dig for rel, dig in base_ne.items() if rel not in used_base}
+    added = []
+    for rel, dig in sorted(cand_ne.items()):
+        if rel in base_ne:
+            continue
+        digest_match = next((r for r, d in remaining.items() if d == dig), None)
+        if digest_match is not None:
+            remaining.pop(digest_match)
+            continue
+        rkey = _doc_rename_key(rel)
+        key_match = next((r for r in remaining
+                          if _doc_rename_key(r) == rkey), None)
+        if key_match is not None:
+            remaining.pop(key_match)
+            continue
+        added.append(rel)
+    return added
+
+
+def _package_payload_digest(pkg_dir) -> str | None:
+    """Digest of the package payload, or None when it cannot be read."""
+    try:
+        return (corpus_tree_digest(Path(pkg_dir))
+                if Path(pkg_dir).is_dir() else "")
+    except OSError:
+        return None
+
+
+def _stamp_format_fix_package_bytes(result: dict, pkg_dir, before) -> dict:
+    """Mark a format-fix summary when the orchestrator changed package bytes."""
+    if before is None or not isinstance(result, dict):
+        return result
+    after = _package_payload_digest(pkg_dir)
+    if after is not None and after != before:
+        result["package_bytes_changed"] = True
+    return result
+
+
+def _retokenize_after_format_fix(rec: dict, dirp: Path, warns: list,
+                                 errs: list) -> None:
+    """Re-apply the content token after the orchestrator changed package bytes.
+
+    `_format_fix_stage_package` (and the recovery passes after it) can rewrite
+    a tokenized document after its agent applied the token, leaving every
+    filename with a token that contradicts the delivered bytes. Only a package
+    that already carries `0x…` tokens is re-tokenized: legacy untokenized
+    packages keep their names. Called before `_record_revision_token` so the
+    recorded token and the package agree.
+    """
+    ff = rec.get("format_fix") or {}
+    strip = rec.get("reference_strip") or {}
+    # The orchestrator changed package bytes when the formatter changed
+    # anything, when any other edit inside `_format_fix_stage_package` changed
+    # the package payload (PKG-2 strip, hand-off move, sweep), or when the
+    # post-backfill PKG-2 re-scan removed a reference. A mismatch with none of
+    # these signals remains an agent-caused mismatch and is still reported.
+    if not (bool(ff.get("changes"))
+            or bool(ff.get("package_bytes_changed"))
+            or bool(strip.get("removed"))
+            or bool(strip.get("removed_links"))):
+        return
+    dirp = Path(dirp)
+    if not dirp.is_dir() or dirp.is_symlink():
+        return
+    try:
+        info = revision_token_for_dir(dirp)
+    except OSError:
+        return
+    tokens = list(info.get("doc_hex_tokens") or [])
+    token = str(info.get("token") or "")
+    if not tokens or not token:
+        return
+    if len(set(tokens)) == 1 and tokens[0] == token and info.get("consistent"):
+        return
+    result = apply_revision_token_to_dir(dirp)
+    if not result.get("ok"):
+        errs.append("revision token could not be re-applied after the orchestrator's "
+                    "format normalization: "
+                    + str(result.get("error") or "unknown error"))
+
+
 def _non_editable_entries(sources: list) -> dict:
     """{corpus-relative path: digest} for the NON-editable submission files.
 

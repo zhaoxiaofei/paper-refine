@@ -667,8 +667,8 @@ def ensure_root_layout_for_command(ctx, command: str) -> list:
     try:
         src = Path(working_original_dir(ctx))
         if src.is_dir():
-            _digest = manifest_digest(manifest_for_sources([(src, "", ())]))
-            _fp = corpus_content_set_fingerprint([(src, "", ())])
+            _digest = manifest_digest(manifest_for_sources([(src, "", CORPUS_EXCLUDE_TOP)]))
+            _fp = corpus_content_set_fingerprint([(src, "", CORPUS_EXCLUDE_TOP)])
             ctx.state["original_digest"] = _digest
             ctx.state["original_content_fingerprint"] = _fp
             _tpl = (ctx.state or {}).get("template_stage")
@@ -3505,9 +3505,9 @@ def cmd_setup(args) -> None:
                  "source_manifest": hash_manifest(ctx.pristine),
                  "source_manifest_raw": source_manifest_raw,
                  "original_digest":
-                     manifest_digest(manifest_for_sources([(original, "", ())])),
+                     manifest_digest(manifest_for_sources([(original, "", CORPUS_EXCLUDE_TOP)])),
                  "original_content_fingerprint":
-                     corpus_content_set_fingerprint([(original, "", ())]),
+                     corpus_content_set_fingerprint([(original, "", CORPUS_EXCLUDE_TOP)]),
                  "original_format_fix": format_fix_report,
                  **({"working_original": original.name} if original != ctx.pristine else {}),
                  "judge_salt": os.urandom(8).hex(),
@@ -4997,18 +4997,33 @@ def working_original_digest(ctx: Ctx):
     src = working_original_dir(ctx)
     if not recorded or not src.is_dir():
         return recorded
-    man = manifest_for_sources([(src, "", ())])
+    man = manifest_for_sources([(src, "", CORPUS_EXCLUDE_TOP)])
     if not man.get("count"):
         return recorded
     corpus = manifest_digest(man)
-    if corpus != recorded and corpus_tree_digest(src) == recorded:
-        return corpus
+    if corpus != recorded:
+        # Roots recorded before the process-scratch exclusion of the working
+        # original stored either the whole-tree digest or the old no-exclude
+        # corpus digest (which counted out/work/). Resolve both to the current
+        # corpus rule so materialize_a1 and the working original stay identical.
+        legacy = manifest_digest(manifest_for_sources([(src, "", ())]))
+        if legacy == recorded or corpus_tree_digest(src) == recorded:
+            return corpus
     return recorded
 
 
 def working_original_fingerprint(ctx: Ctx):
     st = template_stage_record(ctx)
-    return st.get("content_fingerprint") or (ctx.state or {}).get("original_content_fingerprint")
+    recorded = st.get("content_fingerprint") or (ctx.state or {}).get("original_content_fingerprint")
+    src = working_original_dir(ctx)
+    if not recorded or not src.is_dir():
+        return recorded
+    live = corpus_content_set_fingerprint([(src, "", CORPUS_EXCLUDE_TOP)])
+    if live and live != recorded:
+        legacy = corpus_content_set_fingerprint([(src, "", ())])
+        if legacy == recorded:
+            return live
+    return recorded
 
 
 def _stage_template_rewrite_sandbox(ctx: Ctx, src: Path, templates: dict,
@@ -5060,8 +5075,8 @@ def _record_template_stage(ctx: Ctx, sb: Path, agent: str) -> dict:
     # two made every compliant stage fail the A1 digest comparison.
     ctx.state["template_stage"] = {
         "ok": True, "dir": out.relative_to(ctx.root).as_posix(),
-        "digest": manifest_digest(manifest_for_sources([(out, "", ())])),
-        "content_fingerprint": corpus_content_set_fingerprint([(out, "", ())]),
+        "digest": manifest_digest(manifest_for_sources([(out, "", CORPUS_EXCLUDE_TOP)])),
+        "content_fingerprint": corpus_content_set_fingerprint([(out, "", CORPUS_EXCLUDE_TOP)]),
         "agent": agent, "checked": utcnow(),
     }
     ctx.save_state()

@@ -95,6 +95,7 @@ def validate_document_items(documents) -> tuple:
         return {}, [f"documents must be an object with an `items` list or a "
                     f"list; got {type(items).__name__}"]
     mapping, problems = {}, []
+    evidence_declared = {}
     for i, item in enumerate(items):
         if not isinstance(item, dict):
             problems.append(f"documents[{i}]: not an object ({type(item).__name__})")
@@ -119,6 +120,20 @@ def validate_document_items(documents) -> tuple:
         # whose basenames fold together would therefore share one entry, so the
         # second one is refused instead of silently shadowing the first.
         path = document_path_without_token(path)
+        if is_evidence_rel(path):
+            # Evidence areas outrank the role map and are never prose whatever
+            # the declaration says. Ignore the entry for the basename-keyed map:
+            # an evidence copy (raw-data/x.pdf) would otherwise collide with the
+            # submission copy (submit-x/x.pdf), folding to one basename key and
+            # making configure_document_roles refuse the WHOLE map (F10). Keep
+            # rejecting two different roles for the exact same evidence path.
+            previous_ev = evidence_declared.get(path)
+            if previous_ev is not None and previous_ev != role:
+                problems.append(f"documents[{i}]: {path!r} is declared both "
+                                f"{previous_ev!r} and {role!r}")
+            else:
+                evidence_declared[path] = role
+            continue
         key = format_row_document_identity(path) or Path(path).name
         submission, _sub_problem = parse_document_submission(
             item.get("submission", True))

@@ -1710,14 +1710,14 @@ def corpus_sources(ctx: Ctx, r: int, vid: str) -> list:
     corpus; see CORPUS_EXCLUDE_TOP.
     """
     if vid == ORIGINAL_ID:
-        return [(working_original_dir(ctx), "", ())]
+        return [(working_original_dir(ctx), "", CORPUS_EXCLUDE_TOP)]
     if is_fresh_vid(vid):
         rec = ctx.run(rid_for_fresh(r, vid))
         if rec is None:
             return []
         sb = ctx.sandbox_of(rec)
         if vid == A1_ID:
-            return [(sb / "base", "", ())]
+            return [(sb / "base", "", CORPUS_EXCLUDE_TOP)]
         srcs = []
         code_dir = sb / CODE_DIR
         if code_dir.is_dir() and not _symlinked_source_root_refused(code_dir, ctx.root):
@@ -2673,7 +2673,8 @@ def recorded_content_fingerprint(ctx: Ctx, r: int, vid: str):
     if vid == ORIGINAL_ID:
         return working_original_fingerprint(ctx)
     if is_fresh_vid(vid):
-        return (ctx.run(rid_for_fresh(r, vid)) or {}).get("content_fingerprint")
+        return _resolved_fresh_fingerprint(
+            ctx, r, vid, (ctx.run(rid_for_fresh(r, vid)) or {}).get("content_fingerprint"))
     return (find_pin(ctx, vid) or {}).get("content_fingerprint")
 
 
@@ -2699,7 +2700,7 @@ def recorded_version_digest(ctx: Ctx, r: int, vid: str):
         return working_original_digest(ctx)
     if is_fresh_vid(vid):
         rec = ctx.run(rid_for_fresh(r, vid))
-        return (rec or {}).get("corpus_digest")
+        return _resolved_fresh_digest(ctx, r, vid, (rec or {}).get("corpus_digest"))
     pin = find_pin(ctx, vid)
     return (pin or {}).get("digest")
 
@@ -6460,13 +6461,13 @@ def materialize_a1(ctx: Ctx, r: int) -> dict:
         # existing base/ was trusted even when it was not the source. Derive
         # the source digest from the SOURCE so the guard compares against what
         # the round must start from, and record a real verified digest.
-        want = manifest_digest(manifest_for_sources([(src_dir, "", ())]))
+        want = manifest_digest(manifest_for_sources([(src_dir, "", CORPUS_EXCLUDE_TOP)]))
     if not want:
         raise RuntimeError(
             f"cannot materialize round {r} base: the source {src_dir} has no "
             f"verifiable digest, so base/ identity cannot be checked")
     if (base.exists() and want
-            and manifest_digest(manifest_for_sources([(base, "", ())])) != want):
+            and manifest_digest(manifest_for_sources([(base, "", CORPUS_EXCLUDE_TOP)])) != want):
         # An earlier round was re-run and its champion changed: a stale base copy
         # must never silently become this round's base (the digest would say one
         # thing and the documents another). The comparison uses the SAME corpus
@@ -6483,12 +6484,10 @@ def materialize_a1(ctx: Ctx, r: int) -> dict:
         # entry, including the ones that are absent. It is pipeline metadata, so
         # it stays out of the JUDGED corpus (base/); every sandbox still gets it
         # in non-revised/, and every published corpus regenerates it.
-        copy_into(src_dir, base,
-                  exclude_top=(README_AUTHOR_INSTRUCTION_NAME,
-                               *PAPER_REFINE_GUIDELINE_LEGACY_NAMES,
-                               DIRECTORY_README_NAME,
-                               *DIRECTORY_README_LEGACY_NAMES),
-                  root=ctx.root)
+        copy_into(src_dir, base, exclude_top=(
+            README_AUTHOR_INSTRUCTION_NAME, *PAPER_REFINE_GUIDELINE_LEGACY_NAMES,
+            DIRECTORY_README_NAME, *DIRECTORY_README_LEGACY_NAMES,
+            *CORPUS_EXCLUDE_TOP), root=ctx.root)
     # The pristine input is materialized with the read-only evidence areas
     # SYMLINKED to the root's canonical copy (see ensure_pristine_input); the
     # helper is idempotent and repairs a partial or tampered copy itself.

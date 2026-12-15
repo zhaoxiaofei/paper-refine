@@ -346,7 +346,7 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
             try:
                 fpol = read_json(sb / "format_policy.json", revive=False, lenient=True)
                 info = scan_format_in_sources(
-                    [(sb / "base", "", ())],
+                    [(sb / "base", "", CORPUS_EXCLUDE_TOP)],
                     policy=fpol if isinstance(fpol, dict) else None)
                 m20_seed_rows = [r for r in (info.get("rows") or []) if isinstance(r, dict)]
             except Exception:                                      # noqa: BLE001 -- preview only
