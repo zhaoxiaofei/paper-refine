@@ -135,8 +135,12 @@ def _write_plan(path: Path, artifact: Path) -> list:
     # A failed/missing scientific prerequisite is not an empty, passing audit.
     if not isinstance(data.get("blocked", []), list):
         raise ValueError("audit blocked/manual items must be a list")
-    if data.get("blocked") and not data["rows"]:
-        raise ValueError("audit requires manual work: " + str(data.get("blocked"))[:400])
+    # A valid AUDIT.json with rows=[] and a non-empty blocked list is a
+    # COMPLETED audit that needs author work, not a malformed artifact: raising
+    # here made _write_session retry the auditor (with the list cut at 400
+    # characters), and a later empty-blocked retry silently dropped the manual
+    # findings. Audit validation accepts the shape; audit_write_output then
+    # reports the full blocked list as a deterministic, non-retryable outcome.
     seen = set()
     for row in data["rows"]:
         if not isinstance(row, dict):
@@ -714,11 +718,14 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
         rows, metadata = _write_audit(sb, rec, original, cmd, timeout,
                                       quality / "audit", "write-audit", selected=selected,
                                       author_tokens=_author_tokens_in_root(sb))
+        blocked = metadata.get("blocked", [])
+        if blocked and not rows:
+            raise ValueError("write audit reports blocked author work: "
+                             + json.dumps(blocked, ensure_ascii=False))
         if selected == "audit":
             unchanged()
             return metadata
         result["sessions"].append(metadata)
-        blocked = metadata.get("blocked", [])
         unchanged()
         if rows and verify_only:
             raise ValueError("post-repair verification still finds defects; no second repair pass")
@@ -793,10 +800,10 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
             _verify_blocked = metadata.get("blocked", []) if isinstance(metadata, dict) else []
             if _verify_blocked:
                 raise ValueError("post-repair verification reports blocked author work: "
-                                 + str(_verify_blocked)[:400])
+                                 + json.dumps(_verify_blocked, ensure_ascii=False))
             if blocked:
                 raise ValueError("repairable items were bounded repaired, but author work remains: "
-                                 + str(blocked)[:400])
+                                 + json.dumps(blocked, ensure_ascii=False))
             # Install only the independently verified, bounded result.
             candidate = repair / "artifact"
             if _write_owned_digest(candidate) != current_digest:

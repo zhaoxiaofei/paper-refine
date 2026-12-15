@@ -2541,7 +2541,7 @@ def apply_results(ctx: Ctx, results: dict) -> None:
                     _post.pop("tolerated", None)
                     rec["postcheck"] = _post
                 print(f"  [ok]   {rid} done ({fmt_dur(res.get('dur'))})"
-                       + (f"  warnings: {'; '.join(rec['postcheck']['warnings'])[:120]}"
+                       + (f"  warnings: {_warning_preview('; '.join(rec['postcheck']['warnings']), 120)}"
                           if rec["postcheck"]["warnings"] else ""))
             else:
                 print_failure(rid, rec["postcheck"]["errors"], ctx=ctx)
@@ -3579,6 +3579,69 @@ def _repair_stem_family(rel: str) -> str:
     """
     p = Path(_repair_identity_rel(rel))
     return (p.with_suffix("") if p.suffix else p).as_posix()
+
+
+_TEX_INCLUDE_CMD_RE = re.compile(r"\\(?:input|include)\s*\{([^{}]+)\}")
+
+
+def _repair_tex_include_families(pkg: Path, files, seeds: set) -> set:
+    """Stem families of TeX masters that (transitively) \\input a confirmed source.
+
+    A combined PDF such as the SI (suppAll.pdf) compiles a master .tex whose
+    \\input/@include files are the confirmed fragments; the PDF's stem family
+    matches the master, not the fragment, so the derived-render allowlist needs
+    the include closure to admit the rebuilt PDF.
+    """
+    tex_by_family = {}
+    for rel in sorted(files):
+        if Path(str(rel)).suffix.lower() in (".tex", ".ltx"):
+            fam = _repair_stem_family(rel)
+            if fam:
+                tex_by_family.setdefault(fam, rel)
+    deps = {}
+    for fam, rel in tex_by_family.items():
+        try:
+            raw = read_text_bounded(Path(pkg) / rel) or ""
+        except Exception:                                           # noqa: BLE001
+            raw = ""
+        # Strip TeX comments (% to end of line) without eating \%.
+        clean_lines = []
+        for line in raw.splitlines():
+            out, i = [], 0
+            while i < len(line):
+                ch = line[i]
+                if ch == "\\" and i + 1 < len(line):
+                    out.append(line[i:i + 2])
+                    i += 2
+                    continue
+                if ch == "%":
+                    break
+                out.append(ch)
+                i += 1
+            clean_lines.append("".join(out))
+        found = set()
+        for m in _TEX_INCLUDE_CMD_RE.finditer("\n".join(clean_lines)):
+            arg = m.group(1).strip().strip("\"'")
+            if not arg or arg.startswith("/"):
+                continue
+            rel_cand = (Path(rel).parent / arg).as_posix()
+            cand_fam = _repair_stem_family(rel_cand)
+            if cand_fam in tex_by_family:
+                found.add(cand_fam)
+            elif Path(arg).suffix.lower() not in (".tex", ".ltx"):
+                cand_fam = _repair_stem_family(rel_cand + ".tex")
+                if cand_fam in tex_by_family:
+                    found.add(cand_fam)
+        deps[fam] = found
+    affected = set(seeds)
+    changed = True
+    while changed:
+        changed = False
+        for fam, children in deps.items():
+            if fam not in affected and children & affected:
+                affected.add(fam)
+                changed = True
+    return affected
 
 
 def _repair_token_move_ok(src: str, dst: str, package_token: str = "") -> bool:
@@ -4949,6 +5012,7 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
     # Only a PDF whose token-less stem family names a CONFIRMED editable row is
     # admitted; it may be rebuilt, never deleted.
     _derived_render_ok = set()
+    _render_families, _confirmed_tex_families = set(), set()
     for row in rows:
         if row["id"] not in confirmed_ids:
             continue
@@ -4958,13 +5022,19 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
         _fam = _repair_stem_family(_src)
         if not _fam:
             continue
-        for rel in after:
-            if rel in allowed or _repair_bookkeeping_rel(rel):
-                continue
-            if Path(rel).suffix.lower() not in (".pdf",):
-                continue
-            if _repair_stem_family(rel) == _fam:
-                _derived_render_ok.add(rel)
+        _render_families.add(_fam)
+        if Path(_src).suffix.lower() in (".tex", ".ltx"):
+            _confirmed_tex_families.add(_fam)
+    if _confirmed_tex_families:
+        _render_families |= _repair_tex_include_families(
+            cur, after, _confirmed_tex_families)
+    for rel in after:
+        if rel in allowed or _repair_bookkeeping_rel(rel):
+            continue
+        if Path(rel).suffix.lower() not in (".pdf",):
+            continue
+        if _repair_stem_family(rel) in _render_families:
+            _derived_render_ok.add(rel)
     # The ledger quotes must describe THIS plan row: a plan for `n = 10 -> 20`
     # cannot be discharged by quoting an unrelated `7 -> 9` edit in the same
     # document (F-069/F-16). The binding applies to a CHANGED file too; it used

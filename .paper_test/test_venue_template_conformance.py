@@ -1865,7 +1865,8 @@ def test_transfer_mode_runs_the_template_stage_first():
           and nb.working_original_fingerprint(ctx) == "fp"
           and nb.recorded_version_digest(ctx, 1, nb.ORIGINAL_ID) == "d-template"
           and nb.recorded_content_fingerprint(ctx, 1, nb.ORIGINAL_ID) == "fp"
-          and nb.corpus_sources(ctx, 1, nb.ORIGINAL_ID) == [(out, "", ())],
+          and nb.corpus_sources(ctx, 1, nb.ORIGINAL_ID)
+              == [(out, "", nb.CORPUS_EXCLUDE_TOP)],
           str(nb.corpus_sources(ctx, 1, nb.ORIGINAL_ID)))
     # The recorded digest must use the SAME corpus rule materialize_a1 re-computes.
     # The prompt requires out/VISUAL_CHECK.md; the A1 rule strips it as bookkeeping,
@@ -1874,11 +1875,11 @@ def test_transfer_mode_runs_the_template_stage_first():
     (out / "VISUAL_CHECK.md").write_text("# visual check\n", encoding="utf-8")
     rec = nb._record_template_stage(ctx, root / "template_rewrite", "manual")
     check("a passed stage's digest uses the rule A1 re-computes (bookkeeping stripped)",
-          rec["digest"] == nb.manifest_digest(nb.manifest_for_sources([(out, "", ())]))
+          rec["digest"] == nb.manifest_digest(nb.manifest_for_sources([(out, "", nb.CORPUS_EXCLUDE_TOP)]))
           and "VISUAL_CHECK.md" in nb.corpus_tree_manifest(out)["files"]
-          and "VISUAL_CHECK.md" not in nb.manifest_for_sources([(out, "", ())])["files"],
+          and "VISUAL_CHECK.md" not in nb.manifest_for_sources([(out, "", nb.CORPUS_EXCLUDE_TOP)])["files"],
           f"{rec['digest'][:12]} vs "
-          f"{nb.manifest_digest(nb.manifest_for_sources([(out, '', ())]))[:12]}")
+          f"{nb.manifest_digest(nb.manifest_for_sources([(out, '', nb.CORPUS_EXCLUDE_TOP)]))[:12]}")
     a1_err, a1 = "", None
     try:
         a1 = nb.materialize_a1(ctx, 1)

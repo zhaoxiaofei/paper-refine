@@ -87,9 +87,30 @@ _LOOKUP_REDERIVATION_METHOD_RE = re.compile(
     r"github(?:\s+api)?|orcid(?:\s+public\s+api)?|doi\.org|handle\s+registry|"
     r"openalex|europe\s*pmc|zenodo|hgnc|manual(?:ly)?)\b")
 _LOOKUP_REDERIVATION_RESULT_RE = re.compile(
-    r"(?i)(?:\breturns?\s+\d+|\b\d+\s+(?:record|hit|result)s?\b|"
+    r"(?i)(?:\breturns?\s+(?:count\s+)?[\d,]+|\bcount\s+[\d,]+|"
+    r"\b\d+\s+(?:record|hit|result)s?\b|"
+    r"\bid\s+\d+\s+(?:is|=)\s+\S+|"
+    r"\bis\s+(?:GSE|GSM|SRP|SRR|PRJNA|PRJEB|PRJDB|SAMN|SAMD|ERP|ERS|ERR)[A-Za-z0-9]+\b|"
     r"\brecords?\b|\bhits?\b|\bresolves?\b|\bresolved\b|\bregistered\b|"
     r"\bmatches?\b|\bfound\b|\baccessible\b|\bpublic\b|\bexists?\b)")
+_LOOKUP_DUPLICATE_CLOSURE_RE = re.compile(
+    r"(?i)\b(?:not\s+a\s+second\s+(?:reference\s+)?entry|parse\s+artifact|"
+    r"same\s+(?:work|entry|reference|article)|"
+    r"already\s+(?:cited|listed|present|appears)|duplicate\s+of)\b")
+
+
+def _lookup_disposition_documents_duplicate(value) -> bool:
+    """True when a positive M2 closure explains a duplicate/parse-artifact row.
+
+    The M2 seed's duplicate-DOI signal is emitted only when the SAME DOI occurs
+    in two parsed entries; a table row glued onto the last reference entry can
+    carry a DOI that occurs nowhere else, so its seeded code signal is blank.
+    A truthful disposition naming the duplicate occurrence / Table-1 parse
+    artifact is a valid closure and must not demand a lookup verdict.
+    """
+    text = str(value or "")
+    return bool(re.search(r"(?i)\bduplicat(?:e|ed|ion)\b", text)
+                and _LOOKUP_DUPLICATE_CLOSURE_RE.search(text))
 
 
 def _lookup_verdict_state(value) -> str:
@@ -266,8 +287,14 @@ def lookup_evidence_problems(sb: Path, root=None, snapshot_stage=None) -> list:
                     if table == "M2_references.md" and "code signal" in header:
                         # A duplicate-DOI/year-token row closes on the seeded
                         # CODE signal, not on a lookup verdict; the M2 seed
-                        # explicitly asks for that closure.
+                        # explicitly asks for that closure. A parse-artifact
+                        # row whose DOI occurs only once (a Table-1 row glued
+                        # onto the last reference entry) has no seeded signal;
+                        # accept a disposition that names the duplicate /
+                        # parse-artifact closure without demanding a lookup.
                         if str(cells[header.index("code signal")] or "").strip():
+                            continue
+                        if _lookup_disposition_documents_duplicate(disposition):
                             continue
                     if not _lookup_disposition_is_positive(disposition):
                         continue

@@ -5254,10 +5254,12 @@ def inherited_structured_output_notes(ctx: Ctx, rec: dict) -> list:
 # =====================================================================
 
 FACT_VERIFICATION_JSON_REL = "work/FACT_VERIFICATION.json"
-FACT_CLASSES = ("doi", "orcid", "uuid", "accession", "commit", "grant", "uid", "domain")
+FACT_CLASSES = ("doi", "orcid", "uuid", "accession", "commit", "grant", "version",
+                "uid", "domain")
 FACT_CLASS_LABELS = {
     "doi": "DOI", "orcid": "ORCID", "uuid": "UUID", "accession": "ACCESSION",
-    "commit": "GIT COMMIT / HASH", "grant": "FUNDING/GRANT NUMBER", "uid": "UID",
+    "commit": "GIT COMMIT / HASH", "grant": "FUNDING/GRANT NUMBER",
+    "version": "SOFTWARE/RECORD VERSION", "uid": "UID",
     "domain": "DOMAIN-SPECIFIC ID",
 }
 
@@ -5307,8 +5309,11 @@ FACT_KIND_ALIASES = {
     "commit": "commit", "git": "commit", "sha": "commit", "grant": "grant",
     "grant_number": "grant", "funding": "grant", "award": "grant", "domain": "domain",
     "reagent": "domain", "cell_line": "domain", "registry": "uid", "protocol": "uid",
-    "version": "uid", "email": "email",
+    "version": "version", "software_version": "version",
+    "software": "version", "release": "version", "email": "email",
 }
+_FACT_VERSION_RE = re.compile(
+    r"^[vV]?\d+(?:[._-]\d+)*(?:[-+~][A-Za-z0-9._-]+)?$")
 _FACT_COMMON_WORDS = frozenset({
     "number", "identifier", "protocol", "registry", "approval", "standard", "version",
     "release", "model", "strain", "clone", "batch", "lot", "sample", "table", "figure",
@@ -5332,6 +5337,12 @@ def _fact_token_looks_opaque(cls: str, token: str) -> bool:
     token = str(token or "").strip()
     if cls in ("doi", "orcid", "uuid", "accession", "commit"):
         return bool(token)
+    if cls == "version":
+        # Software/library versions are short numeric/dotted values ("482",
+        # "5.5.0", "1.22.0", "v2.4.1"): the UID four-character floor does not
+        # apply, and the UID shape does not describe them.
+        return bool(token and re.search(r"\d", token)
+                    and _FACT_VERSION_RE.fullmatch(token))
     if len(token) < 4:
         return False
     if re.fullmatch(r"\d{4}(?:-\d{4})?", token):
@@ -5530,13 +5541,21 @@ def _fact_verification_rows(pkg: Path) -> tuple:
         kind = FACT_KIND_ALIASES.get(raw_kind.strip().lower().replace(" ", "_")
                                      .replace("-", "_"), "")
         after = _clean_fact_token(pick(row, "after", "value", "corrected", "new"))
+        if raw_kind and not kind:
+            # An explicit unknown kind is an error, never a silent coercion to
+            # uid (which rejected a valid short version as "does not look like
+            # a uid" and accepted "5.5.0" as one by accident).
+            problems.append(
+                f"{where}: unknown `kind` {raw_kind!r} (expected doi/orcid/uuid/"
+                f"accession/commit/grant/version/uid/domain)")
+            continue
         if not kind and after:
             kind = _fact_token_kind(after) or "uid"
         if kind == "email":
             continue                       # the contact gate owns addresses
         if not kind:
             problems.append(f"{where}: no `kind` (doi/orcid/uuid/accession/commit/"
-                            f"grant/uid/domain)")
+                            f"grant/version/uid/domain)")
             continue
         before = _clean_fact_token(pick(row, "before", "original", "old"))
         source_url = pick(row, "source_url", "url", "source", "lookup_url")
@@ -5552,7 +5571,8 @@ def _fact_verification_rows(pkg: Path) -> tuple:
                 bad.append(f"`after` does not match the declared kind {kind!r}")
         elif not _fact_token_looks_opaque(kind, after):
             bad.append(f"`after` does not look like a {kind}")
-        if before and not _fact_token_looks_opaque(kind, before):
+        if before and kind != "version" \
+                and not _fact_token_looks_opaque(kind, before):
             bad.append("`before` does not look like the declared kind")
         if not re.match(r"https?://", source_url, re.I):
             bad.append("`source_url` must be an http(s) URL")
@@ -8009,7 +8029,7 @@ def review_seeded_row_pins(ctx: Ctx, base: Path) -> dict:
             raise RuntimeError("the format module's reference_integrity_rows is unavailable")
         _ref_gaps = []
         refs = mod.reference_integrity_rows(
-            corpus_text_documents([(base, "", ())], raw_text=True,
+            corpus_text_documents([(base, "", CORPUS_EXCLUDE_TOP)], raw_text=True,
                                   include_bib=True, problems=_ref_gaps))
         if _ref_gaps:
             # Do not pin a reference table from a partial corpus and call it
@@ -8122,7 +8142,7 @@ def check_artifact_quality(ctx: Ctx, rec: dict, sb: Path, errs: list, warns: lis
         m20_seed_error = "base/ is missing"
     else:
         try:
-            info = scan_format_in_sources([(base, "", ())], policy=format_policy_of(ctx))
+            info = scan_format_in_sources([(base, "", CORPUS_EXCLUDE_TOP)], policy=format_policy_of(ctx))
             m20_seed_rows = [r for r in (info.get("rows") or []) if isinstance(r, dict)]
         except Exception as e:                                     # noqa: BLE001 -- never gate on scan
             m20_seed_error = f"the code-side M20 scan FAILED ({type(e).__name__}: {e})"

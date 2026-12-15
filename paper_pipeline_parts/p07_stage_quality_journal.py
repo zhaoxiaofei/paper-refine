@@ -693,11 +693,11 @@ def postcheck_audit(ctx: Ctx, rec: dict):
             if split["dropped"]:
                 warns.append(
                     f"the auditor dropped {len(split['dropped'])} of the frozen review's "
-                    f"findings ({', '.join(rec['audit_effect']['dropped_ids'][:5])}) -- each "
+                    f"findings ({_summary_ids(rec['audit_effect']['dropped_ids'], 5)}) -- each "
                     f"drop carries evidence in audit/audit.json; the revisers will not see them")
             if split["added"]:
                 warns.append(f"the auditor added {len(split['added'])} finding(s) "
-                             f"({', '.join(rec['audit_effect']['added_ids'][:5])}) that the "
+                             f"({_summary_ids(rec['audit_effect']['added_ids'], 5)}) that the "
                              f"revisers must resolve")
             m = marker or {}
             if is_int(m.get("findings_total")) and int(m["findings_total"]) != len(frozen_ids):
@@ -758,7 +758,7 @@ def postcheck_review(ctx: Ctx, rec: dict):
     # it FAILS the attempt only under `setup --strict-artifacts on`, and
     # `decide --residual-gate` refuses to certify a run that carries it.
     check_artifact_quality(ctx, rec, sb, errs, warns); errs.extend(lookup_evidence_problems(sb, root=ctx.root))
-    rec["residual"] = placeholder_residual_report(ctx, sb, [(sb / "base", "", ())],
+    rec["residual"] = placeholder_residual_report(ctx, sb, [(sb / "base", "", CORPUS_EXCLUDE_TOP)],
                                                   "review", enforce=False, errs=errs, warns=warns)
     if word_docs_present([sb / "base"]):
         check_visual_artifact(sb / VISUAL_ARTIFACT_REVIEW,
@@ -978,7 +978,7 @@ def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
         if _missing:
             warns.append(
                 f"{len(_missing)} fixed finding(s) have no revised/work/REREAD_<id>.md "
-                f"note ({', '.join(_missing[:6])}): a sentence-local edit must re-read "
+                f"note ({_summary_ids(_missing, 6)}): a sentence-local edit must re-read "
                 f"the containing paragraph and its neighbour, or the next round will find "
                 f"the contradiction the edit left behind")
     except Exception as e:                                            # noqa: BLE001
@@ -1076,7 +1076,7 @@ def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
     # Recovery BEFORE the document-set comparison: restore every base file the
     # agent dropped (any type) so the invariant holds by construction, and the
     # drop is reported instead of costing another agent session.
-    rec["backfill"] = backfill_missing_files(ctx, rec, [(sb / "base", "", ())], warns)
+    rec["backfill"] = backfill_missing_files(ctx, rec, [(sb / "base", "", CORPUS_EXCLUDE_TOP)], warns)
     errs.extend(f"document recovery failed: {e}" for e in rec["backfill"]["unresolved"])
     # A restored base file may reintroduce the dangling reference the earlier
     # PKG-2 strip removed; re-scan before the content policy compares the pack.
@@ -1108,11 +1108,14 @@ def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
     rec["raw_data"] = verify_readonly_raw_data(ctx, rev, warns)
     errs.extend(rec["raw_data"].get("legacy_input_areas") or [])
     errs.extend(rec["raw_data"].get("readonly_failures") or [])
-    # AFTER the read-only repair: the recorded token describes the package that
-    # ships, not the one the agent left before the repair.
+    # AFTER the format normalization/recovery: re-apply the content-derived
+    # token to a tokenized package whose bytes the orchestrator changed, then
+    # record the token that describes the package that ships.
+    if marker_rec is None:
+        _retokenize_after_format_fix(rec, rev, warns, errs)
     _record_revision_token(rec, rev, warns, errs=errs,
                            pipeline_changed=bool((rec.get("format_fix") or {}).get("changes")))
-    _caption_and_document_checks(ctx, rec, _rec_vid(rec), [(sb / "base", "", ())], errs, warns)
+    _caption_and_document_checks(ctx, rec, _rec_vid(rec), [(sb / "base", "", CORPUS_EXCLUDE_TOP)], errs, warns)
     if word_docs_present([rev]):
         check_visual_artifact(rev / "VISUAL_CHECK.md",
                               f"the visual-inspection record {VISUAL_ARTIFACT_REVISED}",
@@ -1140,11 +1143,11 @@ def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
             if effect.get("dropped"):
                 warns.append(f"this revision acted on the AUDITED list: the auditor dropped "
                              f"{effect['dropped']} frozen finding(s) "
-                             f"({', '.join(effect.get('dropped_ids') or [])[:80]}) and added "
+                             f"({_summary_ids(effect.get('dropped_ids') or [], 6)}) and added "
                              f"{effect.get('added', 0)}")
     # W-12: the language pass of this stage (one row per change + one coverage
     # row per step) and the "no NEW finding-tier family" comparison.
-    add_stage_quality_checks(ctx, rec, [(sb / "base", "", ())],
+    add_stage_quality_checks(ctx, rec, [(sb / "base", "", CORPUS_EXCLUDE_TOP)],
                              [(rev, "", CORPUS_EXCLUDE_TOP)],
                              rev, "revise", errs, warns)
     # HARD check: Phase 2 must not touch the frozen guided_review/ copy.
@@ -1436,7 +1439,7 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
         warns.append(f"marker summary.donors_read={summ['donors_read']} but this run has "
                      f"{len(donors)} donor(s); the marker's audit number does not match the pool")
     # Same recovery as the revise stage, measured against this run's SELF copy.
-    rec["backfill"] = backfill_missing_files(ctx, rec, [(sb / "self", "", ())], warns)
+    rec["backfill"] = backfill_missing_files(ctx, rec, [(sb / "self", "", CORPUS_EXCLUDE_TOP)], warns)
     errs.extend(f"document recovery failed: {e}" for e in rec["backfill"]["unresolved"])
     restrip_after_backfill(ctx, rec, out, warns)
     _edit_ins, _edit_del = content_edit_policy_allowed(ctx, rec)
@@ -1459,8 +1462,9 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
     rec["raw_data"] = verify_readonly_raw_data(ctx, out, warns)
     errs.extend(rec["raw_data"].get("legacy_input_areas") or [])
     errs.extend(rec["raw_data"].get("readonly_failures") or [])
+    _retokenize_after_format_fix(rec, out, warns, errs)
     _record_revision_token(rec, out, warns, errs=errs)
-    _caption_and_document_checks(ctx, rec, freshness_vid(rec), [(sb / "self", "", ())],
+    _caption_and_document_checks(ctx, rec, freshness_vid(rec), [(sb / "self", "", CORPUS_EXCLUDE_TOP)],
                                  errs, warns)
     if word_docs_present([out]):
         check_visual_artifact(out / "VISUAL_CHECK.md",
@@ -1559,7 +1563,7 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
     else:
         warns.append("integrate: DIFF_LEDGER.md could not be parsed as a table (the per-difference "
                      "artifacts, the size classes and the finding-effect column cannot be checked)")
-    add_stage_quality_checks(ctx, rec, [(sb / "self", "", ())],
+    add_stage_quality_checks(ctx, rec, [(sb / "self", "", CORPUS_EXCLUDE_TOP)],
                              [(out, "", CORPUS_EXCLUDE_TOP)],
                              out, "integrate", errs, warns)
     _check_pristine_copy(ctx, rec, pristine_dirname(ctx.sandbox_of(rec)), errs)
@@ -1638,7 +1642,7 @@ def postcheck_rewrite(ctx: Ctx, rec: dict):
             warns.append(f"marker summary.{key} is missing/not an integer (reported only; it "
                          f"documents how much the rewrite reorganized and what it surfaced)")
     # The rewrite must not lose base content: same recovery as revise/integration.
-    rec["backfill"] = backfill_missing_files(ctx, rec, [(sb / "base", "", ())], warns)
+    rec["backfill"] = backfill_missing_files(ctx, rec, [(sb / "base", "", CORPUS_EXCLUDE_TOP)], warns)
     errs.extend(f"document recovery failed: {e}" for e in rec["backfill"]["unresolved"])
     restrip_after_backfill(ctx, rec, sb / REWRITTEN_DIR, warns)
     _edit_ins, _edit_del = content_edit_policy_allowed(ctx, rec)
@@ -1661,9 +1665,10 @@ def postcheck_rewrite(ctx: Ctx, rec: dict):
     rec["raw_data"] = verify_readonly_raw_data(ctx, sb / REWRITTEN_DIR, warns)
     errs.extend(rec["raw_data"].get("legacy_input_areas") or [])
     errs.extend(rec["raw_data"].get("readonly_failures") or [])
+    _retokenize_after_format_fix(rec, sb / REWRITTEN_DIR, warns, errs)
     _record_revision_token(rec, sb / REWRITTEN_DIR, warns, errs=errs)
     _caption_and_document_checks(ctx, rec, freshness_vid(rec) or A1_ID,
-                                 [(sb / "base", "", ())], errs, warns)
+                                 [(sb / "base", "", CORPUS_EXCLUDE_TOP)], errs, warns)
     if word_docs_present([out]):
         check_visual_artifact(out / "VISUAL_CHECK.md",
                               f"the visual-inspection record {VISUAL_ARTIFACT_REWRITTEN}",
@@ -1687,7 +1692,7 @@ def postcheck_rewrite(ctx: Ctx, rec: dict):
                         f"{declared.group(1).lower()!r} but this arm is {level!r} -- the round "
                         f"stages one structural and one sentence-level arm so the pool has both "
                         f"kinds of difference")
-    add_stage_quality_checks(ctx, rec, [(sb / "base", "", ())],
+    add_stage_quality_checks(ctx, rec, [(sb / "base", "", CORPUS_EXCLUDE_TOP)],
                              [(out, "", CORPUS_EXCLUDE_TOP)],
                              out, "rewrite", errs, warns)
     _check_pristine_copy(ctx, rec, pristine_dirname(ctx.sandbox_of(rec)), errs)
@@ -9962,7 +9967,7 @@ def stage_source_gates(sb: Path, kind: str, pkg_dir: Path) -> tuple:
     as the fixer's -- a stricter preview, never a missing one.
     """
     label = kind
-    before = [(sb / ("self" if kind == "integrate" else "base"), "", ())]
+    before = [(sb / ("self" if kind == "integrate" else "base"), "", CORPUS_EXCLUDE_TOP)]
     after = [(pkg_dir, "", CORPUS_EXCLUDE_TOP)]
     evidence = [(sb / a, "", ()) for a in ("non-revised", *RAW_DATA_DIRNAMES, "base")
                 if (sb / a).is_dir()]
