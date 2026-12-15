@@ -399,6 +399,27 @@ def test_prompt_contract():
     check("ZC5 the guideline conform prompt carries the rule",
           "CARRY EVERY LIVE ZOTERO FIELD OVER" in inspect.getsource(
               NB.apply_guideline_conform_prompt))
+    # An originally plain-citation baseline has zero Zotero fields. The
+    # validator exits nonzero for that expected result; every writer prompt
+    # must say it is N/A rather than let it look like a failed preservation.
+    for name in ("rewrite", "revise", "integrate", "zotero-off"):
+        check(f"ZC5 {name} treats a zero-field baseline as N/A",
+              "baseline contains no valid Zotero citation fields" in prompts[name]
+              and "N/A" in prompts[name]
+              and "validate the output without `--baseline`" in prompts[name])
+    for label, fn in (("template", NB.apply_template_prompt),
+                      ("guideline", NB.apply_guideline_conform_prompt)):
+        source = inspect.getsource(fn)
+        check(f"ZC5 the {label} conform prompt treats a zero-field baseline as N/A",
+              "baseline contains no valid Zotero citation fields" in source
+              and "validate the output without `--baseline`" in source)
+    for label, rel in (
+            ("revision rules", "paper-skills/paper-revise/references/edit_rules.md"),
+            ("revision prompt", "paper-skills/prompts/address_issues.prompt.md")):
+        text = (WS / rel).read_text(encoding="utf-8")
+        check(f"ZC5 the standalone {label} treats a zero-field baseline as N/A",
+              "baseline contains no valid Zotero citation fields" in text
+              and "validate the output without `--baseline`" in text)
 
 
 def main() -> int:

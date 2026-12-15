@@ -3329,6 +3329,7 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
             lines = _docx_paragraphs(p, include_notes=True)
             if lines is None:
                 rows.append({"rule": "PKG-2", "file": rel, "line": 1,
+                             "reference": "",
                              "detail": (f"{rel}: the DOCX could not be read, so its "
                                         f"non-submitted references were NOT checked"),
                              "coverage_gap": True, "fix": "manual"})
@@ -3337,6 +3338,7 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
             try:
                 if p.stat().st_size > PACKAGE_TEXT_BYTES_LIMIT:
                     rows.append({"rule": "PKG-2", "file": rel, "line": 1,
+                                 "reference": "",
                                  "detail": (f"{rel}: the file is too large to scan, so its "
                                             f"non-submitted references were NOT checked"),
                                  "coverage_gap": True, "fix": "manual"})
@@ -3347,6 +3349,7 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
                 # GAP, like the DOCX/PDF/too-large branches; silently skipping
                 # it certified a partially unread package (F089).
                 rows.append({"rule": "PKG-2", "file": rel, "line": 1,
+                             "reference": "",
                              "detail": (f"{rel}: the file could not be read, so its "
                                         f"non-submitted references were NOT checked"),
                              "coverage_gap": True, "fix": "manual"})
@@ -3359,6 +3362,7 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
             text = _pkg_text_of_doc(p)
             if not text.strip():
                 rows.append({"rule": "PKG-2", "file": rel, "line": 1,
+                             "reference": "",
                              "detail": (f"{rel}: the document yielded no extractable text, "
                                         f"so its non-submitted references were NOT checked"),
                              "coverage_gap": True, "fix": "manual"})
@@ -4296,7 +4300,8 @@ def strip_dangling_references_in_dir(dirp: Path, areas, label: str,
                 "rule": "PKG-2", "file": _f.get("file"), "line": 0, "reference": "",
                 "detail": (f"the file could not be read/repaired ({_why}); its dangling "
                            f"references were NOT checked -- repair the file (or shrink/convert "
-                           f"it) and re-run")})
+                           f"it) and re-run"),
+                "coverage_gap": True})
     report["ok"] = not report["remaining"]
     if warns is not None:
         if report["removed"]:
@@ -4313,13 +4318,27 @@ def strip_dangling_references_in_dir(dirp: Path, areas, label: str,
                 f"{label}'s package part(s): "
                 + "; ".join(f"`{f['file']}`: {len(f['removed_links'])} link(s)"
                             for f in report["files"] if f.get("removed_links")))
-        if report["remaining"]:
+        _dangling = [r for r in report["remaining"] if not r.get("coverage_gap")]
+        _gaps = [r for r in report["remaining"] if r.get("coverage_gap")]
+        if _dangling:
             warns.append(
-                f"PKG-2: {len(report['remaining'])} dangling reference(s) could NOT be "
+                f"PKG-2: {len(_dangling)} dangling reference(s) could NOT be "
                 f"removed mechanically (a structural file or a sentence carrying a live "
                 f"citation field): the author must repair them -- "
-                + "; ".join(f"{r['file']} line {r['line']}: {r['reference']}"
-                            for r in report["remaining"][:4]))
+                + "; ".join(
+                    f"{r.get('file') or '?'} line {r.get('line') or 0}: "
+                    f"{r.get('reference') or ''}"
+                    for r in _dangling[:4]))
+        if _gaps:
+            warns.append(
+                f"PKG-2: {len(_gaps)} coverage gap(s): submitted file(s) could not be "
+                f"scanned for non-submitted references, so their pointers remain "
+                f"unchecked (a coverage gap, not a clean file): make the file "
+                f"inspectable and re-run -- "
+                + "; ".join(
+                    f"{r.get('file') or '?'} line {r.get('line') or 0}: "
+                    f"{str(r.get('detail') or 'the file could not be scanned')[:180]}"
+                    for r in _gaps[:4]))
     if artifacts_dir is not None and (report["removed"] or report["removed_links"]
                                       or report["remaining"]):
         name = artifact_name or f"PKG2_{label}.json"
@@ -6944,13 +6963,19 @@ def package_readiness(final_clean: dict, residuals: dict = None,
     # structural file, a sentence carrying a live citation field). The ones it
     # DID remove are recorded in the readme/decision as resolved work, not as
     # findings -- chasing an already-removed pointer would be a false positive.
+    # A coverage gap means the scan never ran, so it is advisory, never a
+    # must-repair dangling reference (F247).
     for r in ((hyg.get("removed_dangling_references") or {}).get("remaining") or []):
+        _gap = bool(r.get("coverage_gap") or r.get("gap"))
         detail = str(r.get("detail") or "")
-        if not detail.startswith("line "):
+        if not _gap and not detail.startswith("line "):
             detail = f"line {r.get('line')}: {r.get('reference')} -- {detail}"
-        findings.append({
+        row = {
             "rule": r.get("rule") or "PKG-2", "document": r.get("file"),
-            "detail": detail})
+            "detail": detail}
+        if _gap:
+            row["advisory"] = True
+        findings.append(row)
     # The PUBLISH-TIME scan's rows: PKG-2 pointers the mechanical repair could
     # not remove, and the PKG-3 names the package carries nowhere. Until
     # 2026-10-15 this list was computed, recorded in the readme's own hygiene
@@ -9873,10 +9898,17 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         print(f"[decide] PKG-2: {_ref['removed_links']} attached-template link(s) pointing at "
               f"a path on somebody's own machine were REMOVED from the published package "
               f"(the venue's Word template carries one into every restyled package)")
-    for r in (_ref.get("remaining") or [])[:5]:
+    _ref_remaining = _ref.get("remaining") or []
+    _ref_gaps = [r for r in _ref_remaining if r.get("coverage_gap") or r.get("gap")]
+    _ref_dangling = [r for r in _ref_remaining
+                     if not (r.get("coverage_gap") or r.get("gap"))]
+    for r in _ref_dangling[:5]:
         print(f"[decide] PKG-2 (author action required): {r.get('file')} line "
               f"{r.get('line')} -- `{r.get('reference')}` could not be removed "
               f"mechanically: {str(r.get('detail'))[:160]}")
+    for r in _ref_gaps[:5]:
+        print(f"[decide] PKG-2 coverage gap: {r.get('file')} could not be scanned -- "
+              f"{str(r.get('detail'))[:160]}")
     print(f"[decide] decision status: {readme_path} "
           f"({certification_label(certification)})")
     if win_token and win_token.get("token"):

@@ -38,6 +38,7 @@ What this suite pins:
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import io
 import json
@@ -424,7 +425,11 @@ def test_reporting_surfaces():
                                          "file:///C:\\Users\\someone\\template.dotx"]}],
             "remaining": [{"rule": "PKG-2", "file": "manifest.json", "line": 1,
                            "reference": "code/jf_supplement_analysis.py",
-                           "detail": "line 1: refers at 'code/jf_supplement_analysis.py'"}]},
+                           "detail": "line 1: refers at 'code/jf_supplement_analysis.py'"},
+                          {"rule": "PKG-2", "file": "unreadable.docx", "line": 1,
+                           "reference": "", "coverage_gap": True,
+                           "detail": "unreadable.docx: the DOCX could not be read, so its "
+                                     "non-submitted references were NOT checked"}]},
     }
     readiness = pp.package_readiness({"hygiene": hygiene})
     check("K6 the leftover becomes a readiness finding under PKG-2",
@@ -437,6 +442,9 @@ def test_reporting_surfaces():
     check("K6 the removed sentence is NOT a finding (it is resolved work)",
           not any(f["document"] == "supplementary.docx" for f in readiness["findings"]),
           json.dumps(readiness)[:300])
+    check("K6 a PKG-2 coverage gap is advisory, not a dangling repair",
+          any(f["document"] == "unreadable.docx" and f.get("advisory")
+              for f in readiness["findings"]), json.dumps(readiness)[:400])
     tmp = scratch("pkg2_readme_")
     write(tmp / "state.json", "{}")
     # `Ctx.load()` refuses a root that never ran `setup` (the readme text needs
@@ -452,6 +460,8 @@ def test_reporting_surfaces():
           text[-800:])
     check("K6 the readme names the leftover as an author action",
           "could NOT be removed" in text and "manifest.json" in text, text[-500:])
+    check("K6 the readme names a coverage gap separately from dangling references",
+          "coverage gap" in text and "unreadable.docx" in text, text[-800:])
     check("K6 the readme names the removed local-path link too",
           "Local-path links" in text and "frontiers_template.dotx" not in text
           and "template.dotx" in text, text[-800:])
@@ -576,6 +586,30 @@ def test_journal_publish_requires_resolvable_paths():
           previous.is_file() and (target / "code" / "methods.tex").is_file())
 
 
+def test_journal_publish_coverage_gap_is_reported():
+    print()
+    print("== K8 a PKG-2 coverage gap is reported, not a KeyError, at publication ==")
+    root = scratch("pkg2_gap_publish_")
+    target = root / "candidate"
+    write(target / "submission" / "submit-main.md", "# Title\n\nBody.\n")
+    (target / "submission" / "unreadable.docx").write_bytes(b"not a zip")
+    ctx = pp.Ctx(root)
+    ctx.cfg = {"revision_mode": "transfer"}
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            pp.publish_journal_submission(ctx, target, "coverage gap fixture")
+    except SystemExit as exc:
+        status = exc.code
+    else:
+        status = 0
+    out = buf.getvalue()
+    check("K8 publication does not crash on a coverage-gap row",
+          status in (0, 3) and "KeyError" not in out, out[-500:])
+    check("K8 the publication warning names the coverage gap and its file",
+          "coverage gap" in out and "unreadable.docx" in out, out[-1000:])
+
+
 def _ctx(root: Path):
     ctx = pp.Ctx(root)
     ctx.load()
@@ -591,6 +625,7 @@ def main() -> int:
         test_structural_files_are_reported_not_edited()
         test_document_includes_are_not_deleted()
         test_fact_bearing_pointer_is_held()
+        test_journal_publish_coverage_gap_is_reported()
         test_journal_publish_requires_resolvable_paths()
         test_local_path_links()
         test_reporting_surfaces()

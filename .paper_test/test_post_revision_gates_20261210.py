@@ -208,6 +208,57 @@ def test_duplicate_documents():
     reg3, carried3 = pp.duplicate_role_problems(clean_before, clean_after)
     check("DU9 one copy per role is clean", reg3 == [] and carried3 == [])
 
+    # The gate's object is the submission payload. Stage scratch and read-only
+    # evidence are never submitted, even when the package has no `submi*`
+    # declaration and the legacy all-carried fallback applies.
+    scratch_before = scratch("prg_dup_scratch_before_")
+    scratch_after = scratch("prg_dup_scratch_after_")
+    (scratch_before / "main-0x111111111111.docx").write_bytes(b"x")
+    (scratch_after / "main-0x222222222222.docx").write_bytes(b"x")
+    (scratch_after / "work").mkdir(parents=True)
+    (scratch_after / "raw-data").mkdir(parents=True)
+    (scratch_after / "work" / "main-e831b80-0x222222222222.docx").write_bytes(b"x")
+    (scratch_after / "raw-data" / "main-e831b80-0x222222222222.docx").write_bytes(b"x")
+    reg4, carried4 = pp.duplicate_role_problems(scratch_before, scratch_after)
+    check("DU10 work/ and raw-data/ copies are not payload duplicates",
+          reg4 == [] and carried4 == [], str((reg4, carried4)))
+
+    # A real duplicate on the `submi*` surface is still charged, and only the
+    # submitted paths are named; a scratch copy of the same role is invisible.
+    declared_before = scratch("prg_dup_declared_before_")
+    declared_after = scratch("prg_dup_declared_after_")
+    (declared_before / "submission").mkdir(parents=True)
+    (declared_after / "submission").mkdir(parents=True)
+    (declared_after / "work").mkdir(parents=True)
+    (declared_before / "submission" / "main-0x111111111111.docx").write_bytes(b"x")
+    (declared_after / "submission" / "main-0x222222222222.docx").write_bytes(b"x")
+    (declared_after / "submission" / "main-e831b80-0x222222222222.docx").write_bytes(b"x")
+    (declared_after / "work" / "main-e831b80-0x222222222222.docx").write_bytes(b"x")
+    reg5, carried5 = pp.duplicate_role_problems(declared_before, declared_after)
+    check("DU11 a declared submission duplicate is still charged",
+          len(reg5) == 1 and reg5[0][0] == "main.docx" and carried5 == [],
+          str((reg5, carried5)))
+    check("DU11b only submission paths are named",
+          set(reg5[0][2]) == {"submission/main-0x222222222222.docx",
+                              "submission/main-e831b80-0x222222222222.docx"},
+          str(reg5))
+
+    # An inherited payload duplicate remains reported (not charged) and its
+    # warning cannot be polluted by a new scratch copy.
+    inherited_before = scratch("prg_dup_inherited_before_")
+    inherited_after = scratch("prg_dup_inherited_after_")
+    for d in (inherited_before, inherited_after):
+        (d / "submission").mkdir(parents=True)
+        (d / "submission" / "main-0x111111111111.docx").write_bytes(b"x")
+        (d / "submission" / "main-e831b80-0x111111111111.docx").write_bytes(b"x")
+    (inherited_after / "work").mkdir(parents=True)
+    (inherited_after / "work" / "main-e831b80-0x222222222222.docx").write_bytes(b"x")
+    reg6, carried6 = pp.duplicate_role_problems(inherited_before, inherited_after)
+    check("DU12 an inherited payload duplicate is reported without scratch paths",
+          reg6 == [] and len(carried6) == 1
+          and all(not p.startswith("work/") for p in carried6[0][2]),
+          str((reg6, carried6)))
+
 
 def test_gate_is_wired():
     print()

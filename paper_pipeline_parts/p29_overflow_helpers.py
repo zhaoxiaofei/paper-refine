@@ -976,13 +976,23 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         for f in (ref_strip.get("files") or [])[:12]:
             for s in (f.get("removed_links") or [])[:4]:
                 L.append(f"  - `{f.get('file')}`: {str(s)[:200]}")
-    if ref_strip.get("remaining"):
+    _ref_remaining = ref_strip.get("remaining") or []
+    _ref_gaps = [r for r in _ref_remaining if r.get("coverage_gap") or r.get("gap")]
+    _ref_dangling = [r for r in _ref_remaining
+                     if not (r.get("coverage_gap") or r.get("gap"))]
+    if _ref_dangling:
         L.append("")
-        L.append(f"**{len(ref_strip['remaining'])} dangling reference(s) could NOT be removed "
+        L.append(f"**{len(_ref_dangling)} dangling reference(s) could NOT be removed "
                  f"mechanically (PKG-2) -- a structural file or a sentence carrying a live "
                  f"citation field; the author must repair them:**")
-        for r in ref_strip["remaining"][:12]:
+        for r in _ref_dangling[:12]:
             L.append(f"  - `{r.get('file')}` line {r.get('line')}: `{r.get('reference')}`")
+    if _ref_gaps:
+        L.append("")
+        L.append(f"**{len(_ref_gaps)} PKG-2 coverage gap(s): document(s) could not be "
+                 f"scanned for dangling references, so their pointers remain unchecked:**")
+        for r in _ref_gaps[:12]:
+            L.append(f"  - `{r.get('file')}`: {r.get('detail')}")
     # REV-1/REV-2: the champion's OWN open items (2026-10-15). This block is the
     # reason the readme exists: a CERTIFIED verdict answers "did the process
     # hold?", never "is anything left for the author". Without it the readme said
@@ -1697,19 +1707,27 @@ def format_row_document_identity(name) -> str:
 
 
 def duplicate_role_problems(before_dir: Path, after_dir: Path) -> tuple:
-    """(regressions, carried) for documents shipped more than once per role.
+    """(regressions, carried) for payload documents shipped more than once per role.
 
     The repaired/revised package must not carry two payload documents for one
-    role: the journal submission then holds two versions of a document, and the
-    panel scores the duplicate as a defect (the 0423 `M9` major: "duplicate
-    roles; v2 ships one each"). `regressions` are roles whose copy count GREW
-    between the stage's input and its output (the stage introduced the
-    duplicate); `carried` are roles that were already duplicated before it (an
-    inherited defect, reported but not charged to this stage).
+    role on its submission surface: the journal submission then holds two
+    versions of a document, and the panel scores the duplicate as a defect (the
+    0423 `M9` major: "duplicate roles; v2 ships one each"). `regressions` are
+    roles whose copy count GREW between the stage's input and its output (the
+    stage introduced the duplicate); `carried` are roles that were already
+    duplicated before it (an inherited defect, reported but not charged to this
+    stage).
+
+    `work/` scratch, the read-only evidence/code areas, and files a submission
+    declaration excludes cannot ship, so their copies are not payload roles.
     """
     def _files(root: Path) -> dict:
         out = {}
         root = Path(root)
+        try:
+            _decl, is_submitted = declared_submission_filter(root)
+        except Exception:                                             # noqa: BLE001
+            is_submitted = lambda _rel: True                          # noqa: E731
         try:
             walk = os.walk(str(root), followlinks=False)
             for dirpath, dirnames, filenames in walk:
@@ -1727,10 +1745,17 @@ def duplicate_role_problems(before_dir: Path, after_dir: Path) -> tuple:
                     p = Path(dirpath) / name
                     if p.is_symlink() or not p.is_file():
                         continue
+                    rel = p.relative_to(root).as_posix()
+                    if not is_submitted(rel):
+                        continue
+                    if _submission_not_content_area(rel):
+                        continue
+                    if any(part in CORPUS_EXCLUDE_TOP
+                           for part in Path(rel).parts[:-1]):
+                        continue
                     key = document_role_key(name)
                     if key:
-                        out.setdefault(key, []).append(
-                            p.relative_to(root).as_posix())
+                        out.setdefault(key, []).append(rel)
         except OSError:
             return out
         return out
@@ -2487,3 +2512,26 @@ def declared_submission_filter(root: Path):
         return decl, (lambda rel: True)
     allowed = {str(f) for f in decl.get("files") or []}
     return decl, (lambda rel: str(rel) in allowed)
+
+
+def print_journal_pkg2_remaining(rows) -> None:
+    """Print the publication-side PKG-2 leftovers, separating coverage gaps."""
+    gaps = [r for r in rows or [] if r.get("coverage_gap")]
+    dangling = [r for r in rows or [] if not r.get("coverage_gap")]
+    if dangling:
+        print(f"[journal] {len(dangling)} reference(s) in the to-be-submitted files point into "
+              f"an area this submission does NOT carry and could NOT be removed mechanically "
+              f"(PKG-2) -- the journal cannot resolve them; the author must point at shipped "
+              f"content (the analysis code and the evidence areas never ship):")
+        for r in dangling[:6]:
+            print(f"  - {r.get('file') or '?'} line {r.get('line') or 0}: "
+                  f"`{r.get('reference') or ''}`")
+        if len(dangling) > 6:
+            print(f"  - … and {len(dangling) - 6} more (see reports/journal_submission_blocked.json)")
+    if gaps:
+        print(f"[journal] {len(gaps)} PKG-2 coverage gap(s): submitted file(s) could "
+              f"not be scanned for non-submitted references -- their pointers remain "
+              f"unchecked; make the file inspectable and re-run:")
+        for r in gaps[:6]:
+            print(f"  - {r.get('file') or '?'} line {r.get('line') or 0}: "
+                  f"{str(r.get('detail') or 'the file could not be scanned')[:180]}")

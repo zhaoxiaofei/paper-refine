@@ -8151,7 +8151,11 @@ ZOTERO_FIELD_CONTINUITY_RULE = """  * FIELD CONTINUITY (code-enforced): your ver
         --preserve-baseline-citations
     If `ZOTERO_USE_ROOT` is unset or the validator is not present (the external Zotero skill is not installed), record that gap,
     rely on the pipeline's code-side field-continuity gate, and do not treat the missing validator
-    as a failed check. A check you can run and that fails is an attempt that fails; restore the
+    as a failed check. An originally plain-citation baseline has NO live Zotero fields: if the
+    validator reports `ERROR: baseline contains no valid Zotero citation fields` and returns
+    nonzero, that is N/A (there is nothing to preserve), not a failed check. Record the
+    zero-field baseline and validate the output without `--baseline`; never invent a field for an
+    originally plain citation. A check you can run and that fails is an attempt that fails; restore the
     field, never ship the unlinked copy."""
 # The REWRITE stage edits FORM, not content: it must preserve fields, but it may
 # not add/edit/delete a citation. Passing the producer rule there authorized an
@@ -8173,7 +8177,11 @@ ZOTERO_FIELD_CONTINUITY_RULE_REWRITE = """  * FIELD CONTINUITY (code-enforced): 
         --preserve-baseline-citations
     If `ZOTERO_USE_ROOT` is unset or the validator is not present (the external Zotero skill is not installed), record that gap,
     rely on the pipeline's code-side field-continuity gate, and do not treat the missing validator
-    as a failed check. A check you can run and that fails is an attempt that fails; restore the
+    as a failed check. An originally plain-citation baseline has NO live Zotero fields: if the
+    validator reports `ERROR: baseline contains no valid Zotero citation fields` and returns
+    nonzero, that is N/A (there is nothing to preserve), not a failed check. Record the
+    zero-field baseline and validate the output without `--baseline`; never invent a field for an
+    originally plain citation. A check you can run and that fails is an attempt that fails; restore the
     field, never ship the unlinked copy."""
 # Review and judge sessions are READ-ONLY: the producer rule told them to add,
 # edit or delete fields and to prove it against a `base.docx` their sandbox does
