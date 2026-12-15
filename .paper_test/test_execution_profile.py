@@ -107,9 +107,12 @@ GOLDEN = {
     # rewrite/integrate prompts now say the tool removes every exact version
     # token from hashed content (not only reference-like occurrences); the
     # legacy-token examples now use the hyphen new-token spelling (`manuscript-<token>.tex`).
-    "revise": "b4f8727a1f69b80c",
-    "integrate": "cebeb91832cb8a0d",
-    "rewrite": "4f18fdd0c86813c7",
+    # Regenerated 2026-12-15 for the zero-field Zotero baseline guidance: the
+    # revise/rewrite/integrate continuity blocks now record the expected
+    # `baseline contains no valid Zotero citation fields` result as N/A.
+    "revise": "6821d9cee8f63e40",
+    "integrate": "6c920775b1850c46",
+    "rewrite": "fc233e221fc731af",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses

@@ -2915,8 +2915,8 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 | cold_start_review | 63 KB | 27 KB | 56% |
 | audit | 92 KB | 48 KB | 47% |
 | revise | 125 KB | 70 KB | 44% |
-| integrate | 115 KB | 61 KB | 46% |
-| rewrite | 105 KB | 61 KB | 42% |
+| integrate | 115 KB | 62 KB | 46% |
+| rewrite | 106 KB | 61 KB | 42% |
 | judge | 105 KB | 74 KB | 29% |
 | revision_review | 42 KB | 20 KB | 52% |
 | revision_repair | 44 KB | 18 KB | 59% |

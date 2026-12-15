@@ -298,6 +298,15 @@ def test_c186_pkg2_coverage_gap():
     rows = pp.non_submitted_reference_rows(root, [])
     check("C186 the unreadable DOCX is a coverage_gap row",
           len(rows) == 1 and rows[0].get("coverage_gap"), json.dumps(rows)[:300])
+    warns = []
+    strip = pp.strip_dangling_references_in_dir(root, [], "c186-test", warns=warns)
+    check("C186 the coverage-gap row has the reference key",
+          rows[0].get("reference") == "", json.dumps(rows[0])[:300])
+    check("C186 the strip report does not crash on that row",
+          strip.get("remaining") and strip["remaining"][0].get("coverage_gap")
+          and not strip["ok"], json.dumps(strip)[:400])
+    check("C186 the warning names the coverage gap without claiming a clean scan",
+          any("coverage gap" in w and "main.docx" in w for w in warns), str(warns)[:400])
     ctx = type("C", (), {"root": root})()
     final = {"path": str(root), "files": 1, "digest": "d" * 64,
              "hygiene": {"non_submitted_references": rows}}

@@ -9481,15 +9481,7 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
     elif decl.get("ignored_reason"):
         print(f"[journal] NOTE: the submission prefix rule left the set EMPTY "
               f"({decl['ignored_reason']}); nothing was copied from it.")
-    if dangling:
-        print(f"[journal] {len(dangling)} reference(s) in the to-be-submitted files point into "
-              f"an area this submission does NOT carry and could NOT be removed mechanically "
-              f"(PKG-2) -- the journal cannot resolve them; the author must point at shipped "
-              f"content (the analysis code and the evidence areas never ship):")
-        for r in dangling[:6]:
-            print(f"  - {r['file']} line {r['line']}: `{r['reference']}`")
-        if len(dangling) > 6:
-            print(f"  - … and {len(dangling) - 6} more (see reports/journal_submission_blocked.json)")
+    print_journal_pkg2_remaining(dangling)
     _removed_refs = reference_strip.get("removed") or 0
     if _removed_refs:
         print(f"[journal] {_removed_refs} dangling reference(s) were REMOVED from the "

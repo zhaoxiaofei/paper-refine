@@ -322,10 +322,15 @@ refusals are listed in the formatter's report under `zotero_refresh.skip`.
 whose live fields you edit. After saving, validate the edited copy against that
 snapshot with the bundled read-only validator
 (`$zotero-use/scripts/validate_zotero_docx.py`, e.g. `--baseline <copy>
---preserve-baseline-citations`). If the check fails, restore the snapshot and
-record a manual step instead of shipping a possibly corrupted field. Record
-every citation edit in CHANGELOG.md with the item key and the validation
-result.
+--preserve-baseline-citations`). If the baseline genuinely has no live Zotero
+fields, the validator's
+`ERROR: baseline contains no valid Zotero citation fields` and nonzero exit
+are N/A (nothing to preserve), not a failed edit: record the zero-field
+baseline and validate the output without `--baseline`; never invent a field
+for an originally plain citation. If the check fails, restore the snapshot
+and record a manual step instead of shipping a possibly corrupted field.
+Record every citation edit in CHANGELOG.md with the item key and the
+validation result.
 
 **Continuity — never unlink, never drop the set.** Every version carries the
 previous version's live fields forward. You may ADD a field, EDIT a field

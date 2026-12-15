@@ -4924,6 +4924,11 @@ WRITE (only inside out/):
      finish:
        python3 <zotero-use>/scripts/validate_zotero_docx.py <your.docx> \\
          --baseline <the matching source/ document.docx> --preserve-baseline-citations
+       An originally plain-citation source has no Zotero fields. If the validator reports
+       `ERROR: baseline contains no valid Zotero citation fields` and returns nonzero, that
+       is N/A (nothing to preserve), not a failed conversion: record the zero-field baseline
+       and validate the output without `--baseline`. Never invent a field for an originally
+       plain citation.
   3. DELETE the template's own guide text and samples: every sentence that
      teaches the author how to use the template, and every sample name,
      laboratory, affiliation, email, keyword, citation and caption placeholder.
@@ -5095,6 +5100,11 @@ WRITE (only inside out/):
      those; prove it yourself before finishing:
        python3 <zotero-use>/scripts/validate_zotero_docx.py <your.docx> \\
          --baseline <the matching source/ document.docx> --preserve-baseline-citations
+       An originally plain-citation source has no Zotero fields. If the validator reports
+       `ERROR: baseline contains no valid Zotero citation fields` and returns nonzero, that
+       is N/A (nothing to preserve), not a failed conversion: record the zero-field baseline
+       and validate the output without `--baseline`. Never invent a field for an originally
+       plain citation.
   3. The code side verifies this EXACTLY: every non-empty source paragraph,
      SHORT LINES INCLUDED, must appear in the outputs at least as many times as
      in the source, unless you declare it as a re-wrap in step 5; and no output
