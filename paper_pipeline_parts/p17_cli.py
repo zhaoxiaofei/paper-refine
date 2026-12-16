@@ -944,18 +944,14 @@ def build_parser() -> argparse.ArgumentParser:
                          "never reject")
     ps.add_argument("--tiebreak-defect-floor", type=int, default=DEFAULT_TIEBREAK_DEFECT_FLOOR,
                     metavar="N",
-                    help=f"the adaptive defect-prefix tie-break's floor (default "
-                         f"{DEFAULT_TIEBREAK_DEFECT_FLOOR}): walk the canonical "
-                         f"severity_tier_category order (fatal->critical->major->minor, "
-                         f"tier by "
-                         f"tier in the scoring priority order, peer before own) accumulating "
-                         f"each version's reported defect counts, and STOP at the first "
-                         f"prefix where the version with the FEWEST defects reaches N (or when "
-                         f"every cell is used). The ORDERED per-cell census at that prefix LEADS "
-                         f"the ranking (each cell is a separate lexicographic rung); the panel "
-                         f"median (then mean, IQR, digest) is the tie-break below it. 0 uses the "
-                         f"EMPTY prefix (no census cell leads; the median/mean/IQR/digest decide); "
-                         f"a value no prefix can reach (e.g. 999999) uses every cell")
+                    help=f"the k threshold of the v2 pairwise defects@k comparator (default "
+                         f"{DEFAULT_TIEBREAK_DEFECT_FLOOR}; historical flag name retained). For "
+                         f"a pair A,B, if both defect totals are >= N, compare the ordered "
+                         f"severity_tier_category cell prefix up to max(kth_defect_cell(A,N), "
+                         f"kth_defect_cell(B,N)); if that prefix ties, compare the full defect "
+                         f"totals. If either total is below N, compare the full defect totals. "
+                         f"Then -median, -mean, IQR and digest. 0 disables the defect layer and "
+                         f"compares the panel statistics only")
     ps.add_argument("--stop-after-no-progress", type=int, default=0, metavar="K",
                     help="adaptive stop (default 0 = off): once K CONSECUTIVE rounds pin the "
                          "round's own base (no demonstrable, non-regressing progress), `run` "
@@ -1709,14 +1705,12 @@ def build_parser() -> argparse.ArgumentParser:
     phf.set_defaults(func=cmd_set_placeholder_file)
 
     ptf = sub.add_parser("set-tiebreak-defect-floor", parents=[common],
-                         help="set (or show) the adaptive defect-prefix walk's floor (the prefix "
-                              "LEADS champion selection; the name is historical)")
+                         help="set (or show) the k threshold of the v2 pairwise defects@k "
+                              "comparator (the historical name is retained)")
     ptf.add_argument("floor", nargs="?", type=int, default=None, metavar="N",
-                     help=f"the number of defects the CLEANEST ranked version must reach before "
-                          f"the severity_tier_category walk stops (default "
-                          f"{DEFAULT_TIEBREAK_DEFECT_FLOOR}; 0 = the EMPTY prefix (no census "
-                          f"cell leads), a value no prefix can reach, e.g. 999999, = use every "
-                          f"cell). Omit, or pass "
+                     help=f"the k threshold used by the v2 pairwise defects@k comparator "
+                          f"(default {DEFAULT_TIEBREAK_DEFECT_FLOOR}; 0 disables the defect "
+                          f"layer and leaves the panel statistics). Omit, or pass "
                           f"--show, to print the current value")
     ptf.add_argument("--show", action="store_true",
                      help="print the root's current floor and exit")

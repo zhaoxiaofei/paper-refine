@@ -261,9 +261,11 @@ def test_field_wide_ranking_and_reported_margin():
     check("flipping the incumbent pair does not change the champion (it is not a ranking key)",
           sel2["champion"] == "w1", f"champion={sel2['champion']}")
     check("the trace documents the field-wide key and the reported-only margin",
-          any("ranking key: (the ordered per-cell defect census over the first" in ln
-              and "severity_tier_category order" in ln
-              and "then -median, -mean, IQR, digest)" in ln for ln in sel2["trace"])
+          any("ranking key: pairwise defect comparator (v2)" in ln
+              and "ordered per-cell defect census" in ln
+              and "severity_tier_category" in ln
+              and "each cell a separate lexicographic rung" in ln
+              and "then -median, -mean, IQR, digest" in ln for ln in sel2["trace"])
           and any("vs_base is reported but NOT a ranking key" in ln for ln in sel2["trace"]),
           str(sel2["trace"][-1:])[:200])
 

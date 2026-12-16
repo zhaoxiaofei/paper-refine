@@ -35,9 +35,10 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
         throw away that independence. The median is a coarse statistic on a
         -4..+4 integer scale and ties are common, so the arithmetic mean of the
         SAME score list is the panel-statistic fallback when a median ties
-        (never a different statistic, never a re-judgement). The RANKING key
-        itself puts the round's reported defect prefix above the median -- see
-        `champion_sort_key`.
+        (never a different statistic, never a re-judgement). The v2 ranking key
+        is the pairwise defects@k comparator (`compare_defect_profiles`); the
+        legacy adaptive-prefix key remains in `champion_sort_key` for the
+        no-progress measure and for frozen historical roots.
     D3  vs_original = median over the directed scores involving the pristine
         original (own + negated received); anti_regression_ok = vs_original
         >= VS_ORIGINAL_TOLERANCE (0 here; see the constant's comment).
@@ -465,9 +466,9 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
                     pq["direction_flips"].append(f"{v} vs {w}: {mv:g} vs {mw:g}")
     diags["panel_quality"] = pq
     # The issue census: how many issues of each tier and severity the panel
-    # attributed to each version. It is the selection's LEADING ranking input:
-    # the ORDERED per-cell census over the adaptive severity_tier_category
-    # prefix, rung by rung (the four severities, tier order, peer before own).
+    # attributed to each version. It is the census the v2 pairwise defects@k
+    # comparator reads; the adaptive-prefix defects@K column is retained as a
+    # historical diagnostic.
     census = build_issue_census(census_obs, field_ids,
                                 sessions_expected=sum(per_judges.values()),
                                 dedup=dedup,
@@ -592,12 +593,12 @@ def tiebreak_defect_floor_of(ctx) -> int:
 
 
 def census_prefix_total(agg: dict, sel: dict, vid: str):
-    """The `defects@K` number for ONE member, over the ranking's adaptive prefix.
+    """The legacy `defects@K` diagnostic for ONE member, over the adaptive prefix.
 
+    The v2 champion comparator is pairwise and does not read this scalar; the
+    column is retained so historical reports and the run table stay comparable.
     Every field member carries census counts -- including the members that never
-    enter the ranking (the pristine original, an ineligible arm). Report the same
-    cumulative statistic over the SAME prefix the ranked rows use, so the run
-    table's `defects@K` column compares like with like. None when the member has
+    enter the ranking (the pristine original, an ineligible arm). None when the member has
     no census row at all (the cell then stays '-', never a fabricated 0).
     None the same way when the decision carries no ranking prefix to accumulate
     over -- an absent `cells_used` cannot be read as "zero defects".
@@ -841,8 +842,8 @@ def round_member_table_rows(ctx: Ctx, r: int, field: list, agg: dict, sel: dict,
     """The run's per-member summary table (header row, then one row per member).
 
     Every member gets its three evidence columns filled from the round's own
-    records: `defects@K` is the adaptive-prefix count the ranking reads, while
-    the severity totals are the WHOLE issue census (all cells, not the prefix),
+    records: `defects@K` is the legacy adaptive-prefix diagnostic, while the
+    severity totals are the WHOLE issue census (all cells, not the prefix),
     so a row can legitimately show defects@K=2 beside totals summing to 30 --
     they answer different questions. `writing*` falls back to the round's frozen
     review for the rows that have no producing session to self-report it (the
@@ -857,10 +858,9 @@ def round_member_table_rows(ctx: Ctx, r: int, field: list, agg: dict, sel: dict,
             # the base row carries the stats of the content-identical member it
             # stands for (a1 -> orig in round 1, a1 -> the previous champion later)
             ranking_by_id.setdefault(str(row["rep"]), row)
-    # Column order = the champion-selection key order (`champion_sort_key`):
-    # defect prefix -> median -> mean -> IQR -> digest. The `member` column is
-    # the row label; every column after the digest is REPORTED only and never
-    # ranked.
+    # Column order = the legacy reporting order; the v2 champion ranking is the
+    # pairwise defects@k comparator. The `member` column is the row label; every
+    # column after the digest is REPORTED only and never ranked.
     rows = [["member", "defects@K", "median", "mean", "IQR", "digest", "n/expected",
              "vs_orig", "vs_base", "severity totals f/c/maj/min", "writing*", "hand-off",
              "note"]]
@@ -6933,13 +6933,15 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
         except Exception as e:                                       # noqa: BLE001
             print(f"[run] r{r} WARNING: could not print the audited member table: {e}")
     _tb = (sel or {}).get("tiebreak") or {}
-    print(f"[run] ranking key: the ordered per-cell defect census over the "
-          f"adaptive severity_tier_category prefix (fatal->critical->major->minor, tier order, "
-          f"peer before own; used {_tb.get('cells_used', '?')} of {_tb.get('cells_total', '?')} "
-          f"cells at floor {_tb.get('floor', '?')}) -> median -> mean -> IQR -> digest. "
-          f"The table's columns follow that order (member id, the LAST key, is the row label); "
-          f"every column after the digest is reported only, never ranked, and the per-severity "
-          f"totals are counts, not the tie-break ordering.")
+    print(f"[run] ranking key: v2 pairwise defects@k comparator (k={_tb.get('defect_k', _tb.get('floor', '?'))}): "
+          f"for a pair with both defect totals >= k, compare the ordered "
+          f"severity_tier_category cell prefix up to max(kth_defect_cell(A,k), "
+          f"kth_defect_cell(B,k)); if that ties, compare full defect totals; below k compare "
+          f"full defect totals; then -median -> -mean -> IQR -> digest. The legacy "
+          f"defects@K table column is a diagnostic "
+          f"(used {_tb.get('cells_used', '?')} of {_tb.get('cells_total', '?')} cells at floor "
+          f"{_tb.get('floor', '?')}); every column after the digest is reported only, never "
+          f"ranked, and the per-severity totals are counts, not the tie-break ordering.")
     if sel["champion"] == A1_ID and champ_rep != A1_ID:
         print(f"[run] round {r}: no fresh arm outranked the round's base -- the champion is the "
               f"incumbent base A1 (scored here as the content-identical member '{champ_rep}'), "

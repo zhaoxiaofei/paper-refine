@@ -495,13 +495,13 @@ sm = (getattr(np, "score_model_doc", lambda: {})() or {})
 check("D4 the score model documents the contract, the rules and the tie-breaks",
       sm.get("judge_contract") == CONTRACT
       and sm.get("tiebreaks") == [
-          "ordered per-cell defect census over the adaptive severity_tier_category prefix "
-          "at the walk's stopping point, each cell a separate lexicographic rung "
-          "(fatal->critical->major->minor, tier order, peer then own; the walk stops "
-          "when the cleanest ranked version reaches `tiebreak_defect_floor` or every "
-          "cell is used), ascending",
+          "ordered per-cell defect census over the canonical severity_tier_category "
+          "prefix up to K = max(kth_defect_cell(A,k), kth_defect_cell(B,k)) when both "
+          "defect totals are >= k, each cell a separate lexicographic rung "
+          "(fatal->critical->major->minor, tier order, peer then own), ascending",
+          "full defect_total when the prefix ties or when either version is below k",
           "-median", "-mean", "IQR", "digest",
-          "the incumbent rule is applied before the prefix and digest on an exact "
+          "the incumbent rule is applied before the comparator and digest on an exact "
           "(median, mean, IQR) tie"]
       and "critical_remaining" not in " ".join(str(x) for x in sm.get("tiebreaks") or [])
       and any("critical_remaining" in str(x)

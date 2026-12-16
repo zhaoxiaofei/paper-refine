@@ -217,6 +217,68 @@ def test_semantics():
     check("B10 the core does not mutate its inputs", (stats, cen) == before)
 
 
+def test_pairwise_defect_comparator():
+    """The v2 pairwise comparator (defects@k + total fallback) is used directly."""
+    def row(cells, median=0.0, mean=None, digest="0" * 40):
+        cells = tuple(cells) + (0,) * (48 - len(cells))
+        return {"defect_cells": cells, "defect_total": sum(cells),
+                "median": median, "mean": median if mean is None else mean,
+                "iqr": 0.0, "digest": digest}
+
+    # k-th cell is the canonical cell where the cumulative count reaches k.
+    check("P1 kth_defect_cell returns the canonical 1-based cell",
+          np.kth_defect_cell((1, 0, 1, 0), 2) == 3
+          and np.kth_defect_cell((1, 0, 1, 0), 4) is None,
+          str(np.kth_defect_cell((1, 0, 1, 0), 2)))
+
+    # Both totals >= k: prefix tie, then total.  A has an extra late defect;
+    # B's better panel median must not mask the extra defect.
+    a = row((1, 1, 1), median=0.0)
+    b = row((1, 1, 0), median=2.0)
+    check("P2 prefix tie then total defect count (B has fewer)",
+          np.compare_defect_profiles(a, b, 2) == 1,
+          str(np.compare_defect_profiles(a, b, 2)))
+
+    # Both totals >= k: a prefix difference decides before capacity/median.
+    a = row((1, 0, 1), median=2.0)          # first cell 1
+    b = row((0, 1, 1), median=0.0)          # first cell 0 -> better
+    check("P3 ordered prefix beats panel median",
+          np.compare_defect_profiles(a, b, 2) == 1,
+          str(np.compare_defect_profiles(a, b, 2)))
+
+    # Below k the comparator uses total defects (the 1-major vs 5-minor case
+    # settles on total count, as specified for v2).
+    major_1 = row((0,) * 24 + (1,))          # one major
+    minor_5 = row((0,) * 36 + (1, 1, 1, 1, 1))
+    check("P4 below k the total defects decide (1 major beats 5 minor)",
+          np.compare_defect_profiles(major_1, minor_5, 10) == -1,
+          str(np.compare_defect_profiles(major_1, minor_5, 10)))
+
+    # Exact ties in the defect layers fall through to the panel statistics.
+    a = row((1, 0, 1), median=2.0, digest="a" * 40)
+    same = row((1, 0, 1), median=2.0, digest="a" * 40)
+    lower = row((1, 0, 1), median=0.0, digest="a" * 40)
+    check("P5 a total/prefix tie falls to the panel/digest tie-breakers",
+          np.compare_defect_profiles(a, same, 2) == 0
+          and np.compare_defect_profiles(a, lower, 2) == -1,
+          f"{np.compare_defect_profiles(a, same, 2)}, {np.compare_defect_profiles(a, lower, 2)}")
+
+    # Missing census is missing evidence, never a zero.
+    missing = {"median": 9.0, "mean": 9.0, "iqr": 0.0, "digest": "~"}
+    measured = row((1,), median=-2.0)
+    check("P6 measured census beats missing census",
+          np.compare_defect_profiles(measured, missing, 10) == -1
+          and np.compare_defect_profiles(missing, measured, 10) == 1,
+          str(np.compare_defect_profiles(measured, missing, 10)))
+
+    # floor 0 disables the defect layer but keeps the missing-evidence rule.
+    a = row((1,), median=2.0)
+    b = row((0,), median=0.0)
+    check("P7 k=0 compares the panel statistics only",
+          np.compare_defect_profiles(a, b, 0) == -1,
+          str(np.compare_defect_profiles(a, b, 0)))
+
+
 def test_adapter():
     """`select_champion` resolves the structural inputs and delegates the order."""
     stats = {"w1": stat(2.0), "a2": stat(1.0), BASE_REP: stat(0.0)}
@@ -344,6 +406,7 @@ def main() -> int:
     test_census_panel_diagnostic()
     test_ranking_disagreement_warning()
     test_semantics()
+    test_pairwise_defect_comparator()
     test_adapter()
     test_no_shadowing()
     print()

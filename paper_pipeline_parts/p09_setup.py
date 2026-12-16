@@ -2299,9 +2299,8 @@ def cmd_setup(args) -> None:
     tiebreak_floor = int(_floor_arg if _floor_arg is not None
                          else DEFAULT_TIEBREAK_DEFECT_FLOOR)
     if tiebreak_floor < 0:
-        die("--tiebreak-defect-floor must be >= 0 (it is the number of defects the cleanest "
-            "ranked version must reach before the adaptive severity_tier_category prefix stops; "
-            "default 10)", code=2)
+        die("--tiebreak-defect-floor must be >= 0 (it is the k threshold of the v2 "
+            "pairwise defects@k comparator; default 10; 0 disables the defect layer)", code=2)
     _stop_k = int(getattr(args, "stop_after_no_progress", 0) or 0)
     if _stop_k < 0:
         # `streak >= K` is true for every streak when K is negative, so a
@@ -3281,9 +3280,8 @@ def cmd_setup(args) -> None:
                "venue_profile": _venue_snapshot,
                "caption_limit": caption_limit, "zotero": zotero,
                "vs_original_rule": str(getattr(args, "vs_original_rule", VS_ORIGINAL_RULE)),
-               # The adaptive defect-prefix tie-break's floor: keep accumulating
-               # severity_tier_category cells until the cleanest ranked version
-               # carries this many defects (or every cell is used).
+               # The k threshold of the v2 pairwise defects@k comparator (the
+               # historical config name is retained).
                "tiebreak_defect_floor": tiebreak_floor,
                # The issue-census dedup mode: "location" (default) merges one
                # physical defect filed by two comparison directions on the
@@ -6125,11 +6123,11 @@ def cmd_fetch_venue_templates(args) -> None:
 
 
 def cmd_set_tiebreak_defect_floor(args) -> None:
-    """Set (or show) the adaptive defect-prefix floor of an existing root.
+    """Set (or show) the k threshold of the v2 pairwise defects@k comparator.
 
-    The floor is the number of defects the CLEANEST ranked version must reach
-    before the severity_tier_category walk stops; it takes effect on the next
-    round decided by `run` (past decisions keep the key they were made with).
+    The historical config name `tiebreak_defect_floor` is retained; it takes
+    effect on the next round decided by `run` (past decisions keep the key
+    they were made with).
     """
     ctx = Ctx(_venue_command_root(args, "set-tiebreak-defect-floor"),
               strict_venue=bool(getattr(args, "strict_venue", False)))
@@ -6157,9 +6155,8 @@ def cmd_set_tiebreak_defect_floor(args) -> None:
     with ctx.lock("set-tiebreak-defect-floor"):
         ctx.cfg["tiebreak_defect_floor"] = floor
         _save_root_config(ctx, "set-tiebreak-defect-floor", detail=str(floor))
-    print(f"[set-tiebreak-defect-floor] floor: {floor} (the severity_tier_category walk stops "
-          f"when the cleanest ranked version reaches {floor} defect(s), or when every cell is "
-          f"used)")
+    print(f"[set-tiebreak-defect-floor] floor: {floor} (k for the v2 pairwise defects@k "
+          f"comparator; 0 disables the defect layer)")
 
 
 def cmd_set_cold_start_review(args) -> None:
@@ -7007,15 +7004,14 @@ def validate_only_selectors(ctx: Ctx, only, flag: str = "--only") -> None:
 
 
 def no_progress_measure(row: dict):
-    """The ordered progress key for `--stop-after-no-progress`.
+    """The legacy per-row progress key for `--stop-after-no-progress`.
 
-    ONE ranking implementation (rule 6): the key is `champion_sort_key()`'s
-    census/median/mean/IQR tuple, imported, never re-derived. Only the DIGEST
-    term is dropped -- an identity choice is not evidence of progress -- and the
-    docstring records that as the single deliberate difference. A missing
-    ordered census stays MISSING EVIDENCE (the shared key's sentinel), never a
-    total or a zero: substituting one made an unmeasured row the cleanest
-    possible key and silently disabled the flag (F009).
+    This is the legacy adaptive-prefix `champion_sort_key()` minus the digest;
+    the live champion ranking is the v2 pairwise `compare_defect_profiles`.
+    Only the DIGEST term is dropped -- an identity choice is not evidence of
+    progress. A missing ordered census stays MISSING EVIDENCE (the shared key's
+    sentinel), never a total or a zero: substituting one made an unmeasured row
+    the cleanest possible key and silently disabled the flag (F009).
     """
     if not row:
         return None

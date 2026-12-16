@@ -498,14 +498,17 @@ def test_field_and_selection():
     check("CR1d an INTEGRATED candidate wins when the panel ranks it first",
           sel["champion"] == "i1", f"champion={sel['champion']} "
           f"ranking={[(r['id'], r['median']) for r in sel['ranking']]}")
-    check("CR1d the ranking key keeps every arm on the same terms (the panel-derived adaptive "
-          "severity_tier_category defect prefix LEADS, then median/mean/IQR/digest/id; "
+    _trace = " ".join(sel["trace"])
+    check("CR1d the ranking key keeps every arm on the same terms (the v2 pairwise "
+          "defects@k comparator leads: ordered per-cell defect census over the "
+          "severity_tier_category cells, then full defect totals, then median/mean/IQR/digest; "
           "the self-reported counts no longer rank)",
-          "ranking key: (the ordered per-cell defect census over the first" in
-          " ".join(sel["trace"])
-          and "severity_tier_category order" in " ".join(sel["trace"])
-          and "each cell is a separate lexicographic rung" in " ".join(sel["trace"])
-          and "then -median, -mean, IQR, digest)" in " ".join(sel["trace"]))
+          "ranking key: pairwise defect comparator (v2)" in _trace
+          and "ordered per-cell defect census" in _trace
+          and "severity_tier_category" in _trace
+          and "each cell a separate lexicographic rung" in _trace
+          and "compare the full defect totals" in _trace
+          and "then -median, -mean, IQR, digest" in _trace)
 
 
 # =====================================================================

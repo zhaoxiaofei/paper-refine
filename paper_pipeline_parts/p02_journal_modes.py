@@ -40,6 +40,8 @@ tiebreak_prefix_cells = _ranking.tiebreak_prefix_cells
 _issue_summary_from_census = _ranking._issue_summary_from_census
 champion_sort_key = _ranking.champion_sort_key
 derive_ranking = _ranking.derive_ranking
+kth_defect_cell = _ranking.kth_defect_cell
+compare_defect_profiles = _ranking.compare_defect_profiles
 lenient_word_limit = _load_pipeline_module(MANUSCRIPT_WORDS_FILE).lenient_cap
 
 # =====================================================================
