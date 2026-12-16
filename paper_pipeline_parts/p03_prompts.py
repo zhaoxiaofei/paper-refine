@@ -2682,7 +2682,7 @@ LANGUAGE_PASS_RULE = """LANGUAGE PASS — a bounded, iterative pass over the pac
   environment intact (validate afterwards); a sentence you cannot improve without changing
   meaning goes to the manual-steps list instead of being rewritten."""
 
-DIFF_LEDGER_RULE = """INTEGRATION DIFFERENCE LEDGER — one row per difference, at BOTH levels:
+DIFF_LEDGER_RULE = """INTEGRATION DIFFERENCE LEDGER — one row per difference, at the size level(s) the pool carries:
   When you merge the donors into your copy, record EVERY difference you considered in
   integrated/DIFF_LEDGER.md as a row:
     `file | donor | location | size (small = wording/sentence, large = section/organization) |
@@ -2728,8 +2728,8 @@ DIFF_LEDGER_RULE = """INTEGRATION DIFFERENCE LEDGER — one row per difference, 
   * EVERY row names what it does to the frozen review's fixes: `preserves F-00x` (the port keeps a
     resolved finding resolved), `undoes F-00x` (the port would reintroduce the defect -- say why in
     `why`, and keep the self wording unless the author decided otherwise), or `none`.
-  * This round's pool contains BOTH rewrite levels (a structural arm and a sentence-level arm, when
-    more than one rewrite was staged), so the ledger must contain BOTH `size` classes: the
+  * The round stages the rewrite levels its plan requests; when the pool contains both structural
+    (large) and sentence-level (small) arms, the ledger must contain BOTH `size` classes: the
     integration stage exists to weigh a reorganization against a prose improvement.
   The orchestrator checks that the ledger is non-empty (a header-only table fails), that every
   donor appears, that both size classes are present when the pool has both levels, and that the

@@ -337,8 +337,8 @@ def test_skills():
 def test_pipeline_rules():
     print("\n== pipeline rules ==")
     status_src = (WS / "paper_pipeline_parts/p12_conflicts_decide.py").read_text("utf-8")
-    check("D-007 the floor=0 help says empty prefix",
-          "0 = empty prefix (no census cells lead)" in status_src
+    check("D-007 the k=0 help says the defect layer is disabled",
+          "0 = panel statistics only" in status_src
           and "0 = one cell only" not in status_src)
     tmp = scratch("fixbugs1027c_fp_")
     (tmp / "a.txt").write_text("body\n", encoding="utf-8")
@@ -397,7 +397,8 @@ def test_pipeline_rules():
         src = jr.build_source(jtmp)
         root = jtmp / "root"
         setup = jr.run_cli("setup", "--source", str(src), "--root", str(root),
-                           "--revision-mode", "major", "--journal", "iScience")
+                           "--revision-mode", "major", "--journal", "iScience",
+                           "--no-build-profile")
         r = jr.run_cli("set-cold-start-review", "on", "--force", "--root", str(root))
         check("G-006 set-cold-start-review on is refused in a scoped mode",
               setup.returncode == 0 and r.returncode != 0

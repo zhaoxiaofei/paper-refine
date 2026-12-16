@@ -751,7 +751,15 @@ DEFAULTS = {
     # REVIEW-AUDIT-REVISE round: full review scope, no rewrite and NO integration
     # arm (integrators mask 0), so the panel judges the incumbents plus the
     # revised candidate without a submission-version merge pass.
-    "rewrites": [2, 0, 0],  # M per round: rewritten candidates (list or one int)
+    "rewrites": [2, 0, 0],  # M per round: total rewritten candidates (list or one int)
+    # The legacy `--rewrites M` splits as small=floor(M/2) (sentence-level) and
+    # large=ceil(M/2) (structural), preserving the pre-split odd/even arm order.
+    # A new setup writes both keys; `--small-rewrites`/`--large-rewrites` set them
+    # independently. `rewrites` remains the authoritative legacy total when it is
+    # present: a split is used only when it sums to that total; an inconsistent
+    # split falls back to this legacy arrangement.
+    "small_rewrites": [1, 0, 0],
+    "large_rewrites": [1, 0, 0],
     "revises": [1, 1, 1],   # N per round: reviewed-and-then-revised candidates
     "review_scope": ["full", "full", "full"],  # per-round review scope
     # Bitmask per round: which pool members integrate. Rounds 1-2 integrate the

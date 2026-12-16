@@ -40,6 +40,8 @@ tiebreak_prefix_cells = _ranking.tiebreak_prefix_cells
 _issue_summary_from_census = _ranking._issue_summary_from_census
 champion_sort_key = _ranking.champion_sort_key
 derive_ranking = _ranking.derive_ranking
+kth_defect_cell = _ranking.kth_defect_cell
+compare_defect_profiles = _ranking.compare_defect_profiles
 lenient_word_limit = _load_pipeline_module(MANUSCRIPT_WORDS_FILE).lenient_cap
 
 # =====================================================================
@@ -1623,20 +1625,50 @@ def rewrite_vid(k) -> str:
     return f"w{int(k)}"
 
 
-# The LEVEL a rewrite arm works at. The round deliberately contains BOTH levels
-# when it has more than one rewrite: the pool then carries large (organization)
-# and small (sentence) differences, the integration stage's DIFF_LEDGER has both
-# kinds of rows to weigh, and the panel can see whether a difference is a
-# reorganization or a prose improvement.
+# The LEVEL a rewrite arm works at. A round stages as many large (structural,
+# organization-level) and small (sentence-level) arms as its plan requests; when
+# both are present the pool carries both kinds of difference for the integration
+# stage's DIFF_LEDGER to weigh. The legacy `--rewrites M` count keeps the old
+# arrangement: structural arms at odd indices and sentence arms at even indices.
 REWRITE_LEVELS = ("structural", "sentence")
 
 
-def rewrite_level_of(k: int, m: int) -> str:
-    """`structural` for odd arms, `sentence` for even ones (M >= 2).
+def legacy_rewrite_split(m: int) -> tuple:
+    """(small, large) for the pre-split `--rewrites M` arrangement.
 
-    With a single rewrite arm the level is `structural`: organization is what a
-    rewrite exists for, and the sentence level is covered by every revision arm
-    and by the language pass.
+    The historical arms were structural at w1/w3/... and sentence at w2/w4/...,
+    so large = ceil(M/2) and small = floor(M/2). `--rewrites M` uses this split
+    exactly, keeping every existing plan and prompt level unchanged.
+    """
+    m = max(0, int(m))
+    return m // 2, m - m // 2
+
+
+def rewrite_levels(small: int, large: int) -> list:
+    """The ordered rewrite levels for `small` sentence and `large` structural arms.
+
+    Structural (large) arms come first in each alternating pair, then sentence
+    (small) arms; when one count runs out the remaining arms take the other
+    level. For the legacy split this reproduces the old odd/even ordering.
+    """
+    small, large = max(0, int(small)), max(0, int(large))
+    out = []
+    while small or large:
+        if large:
+            out.append("structural")
+            large -= 1
+        if small:
+            out.append("sentence")
+            small -= 1
+    return out
+
+
+def rewrite_level_of(k: int, m: int) -> str:
+    """Legacy `--rewrites M` level: `structural` for odd arms, `sentence` for even.
+
+    The single-arm case is `structural`: organization is what a rewrite exists
+    for, and the sentence level is covered by every revision arm and the
+    language pass. New plans with independent counts use `rewrite_levels`.
     """
     if int(m) <= 1:
         return "structural"
@@ -1790,7 +1822,8 @@ def parse_round_counts(values, rounds: int, flag: str) -> list:
     # MemoryError) before setup's 32-bit mask check. Refuse an absurd count here
     # and let setup enforce the semantic INTEGRATOR_BITS bound arithmetically,
     # before any pool list is built (F18).
-    if flag in ("--rewrites", "--revises") and any(c > MAX_POOL_INPUT for c in counts):
+    if flag in ("--rewrites", "--revises", "--small-rewrites",
+                "--large-rewrites") and any(c > MAX_POOL_INPUT for c in counts):
         die(f"{flag} values must be <= {MAX_POOL_INPUT}: a round's pool is "
             f"a1 + M rewrites + N revises, so a larger count is not a runnable "
             f"plan (got {max(counts)})", code=2)
@@ -1890,6 +1923,58 @@ def counts_of(cfg, key: str, rounds: int) -> list:
     elif not isinstance(raw, (list, tuple)):
         raw = [raw]
     return parse_round_counts(raw, rounds, "--" + key)
+
+
+def _rewrite_count_list(cfg, key: str, rounds: int, flag: str) -> list:
+    """One of the split rewrite counts with the right CLI flag in diagnostics."""
+    raw = (cfg or {}).get(key)
+    if raw is None:
+        raw = list(DEFAULTS[key])
+    elif not isinstance(raw, (list, tuple)):
+        raw = [raw]
+    return parse_round_counts(raw, rounds, flag)
+
+
+def config_rewrite_splits(cfg, rounds: int) -> tuple:
+    """(small, large) per round from config.
+
+    The legacy `rewrites` total remains authoritative when it is present: a
+    recorded split is used only when its per-round sum equals that total.
+    Older roots (and configs edited in the old style) keep the historical
+    odd/even arrangement (small=floor, large=ceil), and an inconsistent split
+    cannot silently change the arm count. When no total is present, the split
+    config itself is authoritative.
+    """
+    cfg = cfg or {}
+    has_total = cfg.get("rewrites") is not None
+    has_split = (cfg.get("small_rewrites") is not None
+                 or cfg.get("large_rewrites") is not None)
+    if not has_total and has_split:
+        small = _rewrite_count_list(cfg, "small_rewrites", rounds, "--small-rewrites")
+        large = _rewrite_count_list(cfg, "large_rewrites", rounds, "--large-rewrites")
+        return [max(0, int(x)) for x in small], [max(0, int(x)) for x in large]
+    totals = counts_of(cfg, "rewrites", rounds)
+    if has_split:
+        small = _rewrite_count_list(cfg, "small_rewrites", rounds, "--small-rewrites")
+        large = _rewrite_count_list(cfg, "large_rewrites", rounds, "--large-rewrites")
+        if all(int(s) + int(l) == int(t)
+               for s, l, t in zip(small, large, totals)):
+            return [max(0, int(x)) for x in small], [max(0, int(x)) for x in large]
+    small, large = [], []
+    for m in totals:
+        s, l = legacy_rewrite_split(m)
+        small.append(s)
+        large.append(l)
+    return small, large
+
+
+def config_rewrite_totals(cfg, rounds: int) -> list:
+    """The per-round total M from the effective config (`rewrites` wins)."""
+    cfg = cfg or {}
+    if cfg.get("rewrites") is not None:
+        return counts_of(cfg, "rewrites", rounds)
+    small, large = config_rewrite_splits(cfg, rounds)
+    return [int(s) + int(l) for s, l in zip(small, large)]
 
 
 def masks_of(cfg, key: str, rounds: int) -> list:
@@ -2021,7 +2106,7 @@ def round_counts(ctx, r: int) -> tuple:
     rounds = config_rounds(ctx)
     idx = round_index(r, rounds)
     m = (int(recorded_m) if recorded_m is not None else
-         int(counts_of(getattr(ctx, "cfg", None), "rewrites", rounds)[idx]))
+         int(config_rewrite_totals(getattr(ctx, "cfg", None), rounds)[idx]))
     n = (int(recorded_n) if recorded_n is not None else
          int(counts_of(getattr(ctx, "cfg", None), "revises", rounds)[idx]))
     if scoped_no_rewrite:
@@ -2032,6 +2117,43 @@ def round_counts(ctx, r: int) -> tuple:
         # that records rewrites cannot stage (or re-derive) a full rewrite arm.
         m = 0
     return max(0, m), max(0, n)
+
+
+def round_rewrite_split(ctx, r: int) -> tuple:
+    """(small, large) for round `r`'s rewrite arms.
+
+    A decided round with the split recorded uses that record, so a later config
+    edit cannot change its arm levels. An older round/plan without the split
+    derives it from its recorded total with `legacy_rewrite_split`. An undecided
+    round uses the effective config split (or the legacy split when only
+    `rewrites` exists or the recorded split disagrees with its total).
+    """
+    if journal_is_scoped(ctx) and not journal_rewrites_allowed(ctx):
+        return 0, 0
+    plan = _recorded_round_plan(ctx, r)
+    if plan:
+        small = plan.get("small_rewrites")
+        large = plan.get("large_rewrites")
+        if is_int(small) and is_int(large):
+            return max(0, int(small)), max(0, int(large))
+        m, _n = round_counts(ctx, r)
+        return legacy_rewrite_split(m)
+    rounds = config_rounds(ctx)
+    idx = round_index(r, rounds)
+    smalls, larges = config_rewrite_splits(getattr(ctx, "cfg", None), rounds)
+    return max(0, int(smalls[idx])), max(0, int(larges[idx]))
+
+
+def round_rewrite_level(ctx, r: int, k: int) -> str:
+    """The declared level of the k-th rewrite arm in round `r`."""
+    small, large = round_rewrite_split(ctx, r)
+    levels = rewrite_levels(small, large)
+    idx = int(k) - 1
+    if 0 <= idx < len(levels):
+        return levels[idx]
+    # Only reachable for a malformed plan whose total exceeds its recorded
+    # split; keep a deterministic legacy-style answer instead of crashing.
+    return "structural" if int(k) % 2 == 1 else "sentence"
 
 
 def champion_select_of(ctx=None) -> str:

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from functools import cmp_to_key
 
 
 A1_ID = "a1"
@@ -18,6 +19,12 @@ VS_ORIGINAL_TOLERANCE = 0.0
 
 
 # ---- the champion selection key (2026-10-01 calibrations) ------------------
+# V2 NOTE (implemented): the live champion comparator is pairwise
+# `compare_defect_profiles` -- for each pair, both totals >= k compares the
+# ordered per-cell census up to max(kth(A), kth(B)); a prefix tie or a pair
+# below k compares the full defect total; then median/mean/IQR/digest.  The
+# adaptive-prefix key described below is retained for the legacy no-progress
+# measure, historical diagnostics and frozen roots.
 # `fatal -> critical -> major -> minor -> median -> mean -> IQR -> digest`,
 # where the fatal -> ... -> minor stage is the ADAPTIVE DEFECT PREFIX below:
 #   * the DEFECT PREFIX LEADS (fourth calibration): the number of defects the
@@ -187,8 +194,12 @@ def _issue_summary_from_census(vid, census) -> dict:
 
 
 def champion_sort_key(row: dict) -> tuple:
-    """defect census at the adaptive prefix -> median -> mean -> IQR -> digest.
+    """Legacy adaptive-prefix key -> median -> mean -> IQR -> digest.
 
+    The legacy adaptive-prefix census leads this key. The live champion ranking
+    is `compare_defect_profiles` (v2 pairwise defects@k); this function remains
+    for the historical roots, the no-progress measure and tests that pin the
+    legacy contract.
     The adaptive-prefix census LEADS the key: the per-cell counts, ordered
     fatal, critical, major, minor, then by tier, preserve the severity and
     tier of every defect. The cumulative count alone would tie a fatal defect
@@ -216,16 +227,99 @@ def champion_sort_key(row: dict) -> tuple:
                str(row.get("digest") or "~")))
 
 
+def _ranking_tiebreak_key(row: dict) -> tuple:
+    """The panel/digest tail shared by the ranking keys (ascending = better)."""
+    med = row.get("median")
+    mean = row.get("mean")
+    iqr = row.get("iqr")
+    med = med if _is_ranking_number(med) else None
+    mean = mean if _is_ranking_number(mean) else None
+    iqr = iqr if _is_ranking_number(iqr) else None
+    return (-(med if med is not None else -99.0),
+            -(mean if mean is not None else -99.0),
+            (iqr if iqr is not None else 99.0),
+            str(row.get("digest") or "~"))
+
+
+def _compare_ranking_tiebreak(a: dict, b: dict) -> int:
+    ka = _ranking_tiebreak_key(a)
+    kb = _ranking_tiebreak_key(b)
+    return -1 if ka < kb else (1 if ka > kb else 0)
+
+
+def kth_defect_cell(cells, k: int):
+    """The 1-based canonical cell where a version accumulates its k-th defect.
+
+    None when ``k <= 0`` or the version carries fewer than k defects.
+    """
+    if k is None or k <= 0 or not cells:
+        return None
+    total = 0
+    for index, count in enumerate(cells, 1):
+        total += int(count)
+        if total >= k:
+            return index
+    return None
+
+
+def compare_defect_profiles(a: dict, b: dict, k: int = 10) -> int:
+    """Pairwise ``defects@k`` comparator: -1 if a is better, +1 if b is, 0 tie.
+
+    Each row must carry ``defect_cells`` (the 48-cell canonical vector) and
+    ``defect_total`` (its sum).  Missing census evidence is worse than measured
+    evidence, as in the legacy key.  With k <= 0 the defect layer is disabled
+    and the panel tie-breakers decide, preserving the old floor-0 behaviour.
+    """
+    cells_a = a.get("defect_cells")
+    cells_b = b.get("defect_cells")
+    total_a = a.get("defect_total")
+    total_b = b.get("defect_total")
+    if cells_a is None or total_a is None:
+        if cells_b is None or total_b is None:
+            return _compare_ranking_tiebreak(a, b)
+        return 1
+    if cells_b is None or total_b is None:
+        return -1
+    if k <= 0:
+        return _compare_ranking_tiebreak(a, b)
+    total_a = int(total_a)
+    total_b = int(total_b)
+    if total_a >= k and total_b >= k:
+        cell_a = kth_defect_cell(cells_a, k)
+        cell_b = kth_defect_cell(cells_b, k)
+        if cell_a is None or cell_b is None:
+            # Defensive: a measured total at/above k must have a k-th cell.
+            return _compare_ranking_tiebreak(a, b)
+        prefix = max(cell_a, cell_b)
+        prefix_a = tuple(int(x) for x in cells_a[:prefix])
+        prefix_b = tuple(int(x) for x in cells_b[:prefix])
+        if prefix_a != prefix_b:
+            return -1 if prefix_a < prefix_b else 1
+        if total_a != total_b:
+            return -1 if total_a < total_b else 1
+    else:
+        if total_a != total_b:
+            return -1 if total_a < total_b else 1
+    return _compare_ranking_tiebreak(a, b)
+
+
 RANKING_DIMENSIONS = ("defect_count", "median", "mean")
 
 
 def _defect_sort_value(row):
-    """The defect-count component of a standalone ranking (missing = +inf)."""
-    total = row.get("defect_prefix_total")
-    census = row.get("defect_prefix_census")
-    if total is None or census is None:
-        return (10 ** 9, (10 ** 9,))
-    return (int(total), tuple(int(x) for x in census))
+    """The defect-support order for the single-dimension diagnostic.
+
+    The v2 comparator's leading evidence is the ordered prefix, but that is
+    pair-specific; for the standalone "defect count" diagnostic the full total
+    is the meaningful scalar.  Rows built by legacy callers without
+    ``defect_total`` keep their old adaptive-prefix total.
+    """
+    total = row.get("defect_total")
+    if total is None:
+        total = row.get("defect_prefix_total")
+    if total is None:
+        return (10 ** 9,)
+    return (int(total),)
 
 
 def _median_key(row):
@@ -250,12 +344,11 @@ def _iqr_key(row):
 def ranking_orders(rows: list) -> dict:
     """The three single-dimension orders of the SAME ranked rows.
 
-    `defect_count` orders by the adaptive-prefix defect count (the ordered
-    census breaks its ties, then median/mean/IQR/digest), `median` by the panel
-    median and `mean` by the panel mean. Every order is total and deterministic
-    (a missing statistic sorts as the worst value), so two orders can be
-    compared directly. These orders are REPORTING/DIAGNOSTIC only: the
-    pre-registered champion key (`champion_sort_key`) is unchanged.
+    `defect_count` orders by the full defect total (then median/mean/IQR/
+    digest), `median` by the panel median and `mean` by the panel mean. Every
+    order is total and deterministic (a missing statistic sorts as the worst
+    value), so two orders can be compared directly. These orders are REPORTING/
+    DIAGNOSTIC only; the v2 champion key is `compare_defect_profiles`.
     """
     out = {}
     for dim in RANKING_DIMENSIONS:
@@ -475,13 +568,11 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
                                 if _census_row_measured(_census_row(row_id, census))
                                 else None),
                      "captions": st.get("caption_note")})
-    # The adaptive defect prefix (the ranking's LEADING comparator): walk the
-    # canonical severity_tier_category order, accumulate the reported counts for
-    # every ranked version, and stop at the first prefix where the version with
-    # the FEWEST defects reaches the configured floor (or when every cell is
-    # used). The ordered per-cell census at that prefix leads the sort key (each
-    # cell a separate rung); the median (then the mean, IQR and digest) is
-    # the tie-break below it.
+    # The adaptive prefix is retained for the reported defects@K diagnostic and
+    # for the legacy champion_sort_key/no-progress measure.  The v2 champion
+    # comparator is pairwise (compare_defect_profiles): each row carries its full
+    # 48-cell vector and total, and each pair uses max(kth(A), kth(B)) as the
+    # prefix when both totals reach floor.
     rep_ids = sorted({str(t["rep"]) for t in rows})
     # A version absent from the census has NO measured defect row: substituting
     # an all-zero row made it the cleanest candidate and let it outrank a version
@@ -495,6 +586,8 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
         if not _census_row_measured(_census_row(t["rep"], census)):
             t["defect_prefix_total"] = None
             t["defect_prefix_census"] = None
+            t["defect_cells"] = None
+            t["defect_total"] = None
             t["tiebreak_prefix_cells"] = prefix_cells
             trace.append(f"{t['id']}: NO census row for this version -> its ordered defect "
                          f"census is missing evidence (+inf), never a fabricated zero; it cannot "
@@ -504,45 +597,19 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
                                     if prefix_cells else 0)
         # The leading key is the ordered census at the same prefix, not just
         # its length: the per-cell counts preserve the defect's tier/severity.
-        t["defect_prefix_census"] = tuple(
-            int(x) for x in (_matrix.get(str(t["rep"])) or [])[:prefix_cells])
+        cells = tuple(int(x) for x in (_matrix.get(str(t["rep"])) or []))
+        t["defect_cells"] = cells
+        t["defect_total"] = int(sum(cells))
+        t["defect_prefix_census"] = cells[:prefix_cells]
         t["tiebreak_prefix_cells"] = prefix_cells
-    # Ranking key, in order (2026-10-01, fourth calibration), with each
-    # component's provenance:
-    #   defect_prefix_census  the ORDERED per-cell census at the adaptive
-    #                         severity_tier_category prefix, ASCENDING: fewer
-    #                         defects, and a worse severity earlier, is worse.
-    #                         THE CENSUS LEADS the key (the cumulative
-    #                         `defect_prefix_total` is retained for reports and
-    #                         is NOT read here): it preserves the tier and
-    #                         severity of every defect, and the panel median is
-    #                         coarse. The prefix stops when the cleanest ranked
-    #                         version has `tiebreak_defect_floor` counts
-    #                         (default 10) or every cell is included.
-    #   -median               the field-wide panel statistic: the first
-    #                         TIE-BREAK when two versions carry the same prefix.
-    #   -mean                 consulted after the median (a total count is more
-    #                         reliable than the mean of small integer scores).
-    #   IQR, digest          deterministic fallbacks. The content digest is the
-    #                         LAST rung: a perfect tie is decided by the bytes,
-    #                         never by the arm's NAME (a2 < i1 < w1 would silently
-    #                         favour the revise arm), and Rule 6 names no id term.
-    #                         Content-identical candidates are one candidate
-    #                         (Rule 5), so equal digests are the same artifact.
-    # The self-reported critical_remaining/writing_remaining values are still
-    # REPORTED (and cross-checked against the frozen review) but no longer rank:
-    # the census is panel-derived, while those two are agent-authored.
-    # vs_base (the panel's head-to-head against the incumbent) is REPORTED, and
-    # the incumbent-retention rule below never lets a challenger the panel cannot
-    # distinguish from the base retire it -- but it is deliberately NOT a ranking
-    # key. Rationale (operator, 2026-09-21): that pair carries only 2*judges
-    # directed scores, so ONE outlier session flips its sign statistic, while the
-    # field-wide list carries 2*judges*(|field|-1) and is what the panel as a
-    # whole measured. The margin is read by a human in the report; it does not
-    # decide the round.
-    # MANUAL_STEPS.md is NOT a ranking key: its size measures how much work the
-    # pipeline hands to the author, so ranking on it would reward under-reporting.
-    rows.sort(key=champion_sort_key)
+    # V2 ranking key, in order:
+    #   ordered defect-cell prefix (pair-specific K, when both totals >= floor)
+    #   -> full defect total -> -median -> -mean -> IQR -> digest.
+    # Missing census is missing evidence; the per-cell counts come from the
+    # judges' own census, never from self-reports. The incumbent-retention rule
+    # below is a panel-statistic override on an exact (median, mean, IQR) tie.
+    # vs_base and MANUAL_STEPS.md are reported, never ranked on.
+    rows.sort(key=cmp_to_key(lambda a, b: compare_defect_profiles(a, b, floor)))
     champ_row = rows[0]
     # Three single-dimension rankings (defect count, median, mean) are reported
     # beside the pre-registered key. A pair that disagrees is a SEVERE WARNING,
@@ -597,30 +664,30 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
         # is retained rather than replaced by a version the panel cannot
         # distinguish from it (never reward a version merely for being different).
         # This is strictly a panel-statistic rule (median/mean/IQR) and it
-        # OVERRIDES the leading defect prefix on purpose: a challenger with a
+        # OVERRIDES the v2 defect comparator on purpose: a challenger with a
         # lower defect count but an identical (median, mean, IQR) does not retire
         # the incumbent -- a better defect count separates CHALLENGERS, it does
         # not retire an incumbent the panel cannot distinguish from them.
         trace.append(f"{champ_row['id']} and the base tie exactly on (median, mean, IQR) -> "
                      f"the incumbent base is retained; a challenger must be measurably better")
         champ_row = base_row
-    trace.append(f"ranking key: (the ordered per-cell defect census over the first "
-                 f"{prefix_cells} cell(s) of the canonical severity_tier_category order "
-                 f"(fatal->critical->major->minor, tier order, peer before own; each cell is a "
-                 f"separate lexicographic rung; the walk stops when the cleanest ranked version "
-                 f"reaches the floor {floor} or all {len(cell_names)} cells are used) -- then "
-                 "-median, -mean, IQR, digest); the per-cell counts come from the panel's own "
-                 "census (the self-reported critical_remaining/writing_remaining values are "
-                 "reported but no longer rank), median/mean/IQR are the field-wide panel "
-                 "statistics below it, and the content digest is the provenance-free tie-break "
-                 "(an arm's NAME never decides a tie). "
-                 "An exact (median, mean, IQR) tie is applied as retention BEFORE the prefix "
-                 "and digest, so a different defect count separates challengers but "
-                 "does not retire a base the panel cannot distinguish from them. "
-                 "vs_base is reported but NOT a ranking key: its 2*judges directed scores are few "
-                 "enough that one outlier session flips the sign statistic, so the decision stays "
-                 "on the field-wide list. MANUAL_STEPS.md is reported but never ranked on; "
-                 "missing counts sentinel = +inf")
+    trace.append(
+        "ranking key: pairwise defect comparator (v2): for a pair A,B, when both "
+        f"defect totals are >= {floor}, compare the ordered per-cell defect census "
+        "over the severity_tier_category cells up to max(kth_defect_cell(A), "
+        "kth_defect_cell(B)) (each cell a separate lexicographic rung, fewer first); if that "
+        "prefix ties, compare the full defect totals; for pairs below the threshold, "
+        "compare the full defect totals; then -median, -mean, IQR, digest. The "
+        "content digest is the provenance-free tie-break (an arm's NAME never "
+        "decides a tie). Missing census is missing evidence, never a zero. "
+        "An exact (median, mean, IQR) tie is applied as retention BEFORE the "
+        "comparator and digest, so a different defect count separates challengers "
+        "but does not retire a base the panel cannot distinguish from them. "
+        "vs_base is reported but NOT a ranking key: its 2*judges directed scores "
+        "are few enough that one outlier session flips the sign statistic, so the "
+        "decision stays on the field-wide list. MANUAL_STEPS.md is reported but "
+        "never ranked on; missing counts sentinel = +inf"
+    )
     return {"champion": champ_row["id"], "champion_rep": champ_row["rep"],
             "base_rep": base_rep, "eligible": [cid for cid, _row in eligible],
             "ranking": rows, "trace": trace,
@@ -629,4 +696,6 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
             "census_overrides_panel": _panel_override,
             "tiebreak": {"floor": floor, "cells_used": prefix_cells,
                          "cell_order": cell_names[:prefix_cells],
-                         "cells_total": len(cell_names)}}
+                         "cells_total": len(cell_names),
+                         "comparator": "pairwise_defects_at_k",
+                         "defect_k": floor}}

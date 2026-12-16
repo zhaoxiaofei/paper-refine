@@ -7763,15 +7763,15 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         # The ISSUE CENSUS: how many issues of each tier and severity the
         # panel attributed to each version, counted from the judges' OWN ledger
         # rows. It is BOTH the number a chain of runs compares across rounds
-        # ("fewer correctness/major issues than last round") and the selection's
-        # LEADING ranking input (the adaptive severity_tier_category prefix: the walk
-        # accumulates the cells until the cleanest ranked version reaches the
-        # configured defect floor, or every cell is used).
+        # ("fewer correctness/major issues than last round") and the input to the
+        # v2 pairwise defects@k comparator; the adaptive-prefix defects@K column
+        # remains a historical diagnostic.
         census = agg.get("issue_census") or {}
         if census:
             L.append("")
-            L.append("**Issue census (also the selection's leading ranking signal, the defect "
-                     "prefix):** the judges' own "
+            L.append("**Issue census (the v2 comparator's ranking signal; the `defects@K` "
+                     "column is retained as the legacy adaptive-prefix diagnostic):** the "
+                     "judges' own "
                      "ledger rows, counted per version, tier and severity. `own` = the "
                      "version's own sweep sessions (`introduced` rows), `peer` = the other "
                      "versions' comparisons against it (`resolved` rows); rows are "
@@ -7796,12 +7796,11 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                      "rungs the long-form census below reports; "
                      "values = the reported counts) and "
                      f"`reports/round{r}_issue_cumulative.csv` (the PREFIX SUMS of the same "
-                     "rows and columns). The selection accumulates the cells in that order "
-                     "and stops at the first prefix where the cleanest ranked version reaches "
-                     f"the configured floor (default {DEFAULT_TIEBREAK_DEFECT_FLOOR}), or when "
-                     "every cell is used; the ORDERED per-cell counts at that prefix LEAD the "
-                     "ranking (each cell a separate lexicographic rung), and the panel "
-                     f"median/mean/IQR/digest break an exact census tie. The long-form table is "
+                     "rows and columns). The v2 comparator uses the full defect total and, "
+                     "when both versions have at least k defects, the ordered cell prefix up to "
+                     "the later of their kth-defect cells; when that prefix ties it compares "
+                     "the full defect total; below k it compares the full defect total; the "
+                     f"panel median/mean/IQR/digest break an exact tie. The long-form table is "
                      f"`reports/round{r}_issue_census.csv` (one "
                      "row per version/tier/severity) for concatenation across runs, and "
                      f"`reports/round{r}_dedup_audit.json` records every cross-sheet merge the "
@@ -7972,38 +7971,30 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
              f"absent (weights are arbitrary and the tier order IS the aggregation: "
              f"correctness > preservation > completeness > consistency > writing > formatting).")
     L.append("")
-    L.append("**Ranking key.** The selection key is `defect-prefix-census -> median -> "
-             "mean -> IQR -> digest`: the round's OWN ISSUE CENSUS leads -- how many defects "
-             "the panel attributed to the version is the most direct improvement signal, while "
-             "the flat median is coarse on a -4..+4 integer scale. The prefix is read from the "
-             "canonical severity_tier_category order "
-             f"(fatal_correctness_peer, fatal_correctness_own, ..., minor_formatting_own -- the "
-             "SAME four severity rungs the census reports): the cells are accumulated for "
-             "every ranked version and the walk STOPS at the first "
-             f"prefix where the version with the FEWEST defects reaches the configured floor "
-             f"(default {DEFAULT_TIEBREAK_DEFECT_FLOOR} defects, "
-             f"`setup --tiebreak-defect-floor N` / `set-tiebreak-defect-floor N`), or when every "
-             "cell is included. The ORDERED per-cell counts at that prefix LEAD the ranking, "
-             "each cell its own lexicographic rung (a fatal defect never ties a minor one with "
-             "the same total), and `median(flat score list)` (with the arithmetic mean and the "
-             "IQR over the same flat list) is the first tie-break below it. The prefix keeps "
-             "accumulating until the cleanest candidate carries enough evidence, so the walk "
-             "stops where the total actually discriminates rather than on one tiny cell. "
-             "Counts are the mentions each judge sheet filed (collapsed only "
-             "per session+version; no cross-session matching). The median and the mean are the "
-             "panel statistics below the prefix; the IQR and the content digest are the "
-             "deterministic fallbacks. The incumbent-retention rule still fires on an exact "
-             "(median, mean, IQR) tie and KEEPS the base even when a challenger has a lower "
-             "defect prefix (a better defect count separates challengers, it does not retire an "
-             "incumbent the panel cannot distinguish from them). The self-reported "
-             "`critical_remaining`/`writing_remaining` values are reported and cross-checked but "
-             "are NOT ranking inputs.")
+    L.append("**Ranking key.** The selection key is the v2 pairwise `defects@k` "
+             "comparator. For each pair (A, B): when both defect totals are at least the "
+             f"configured k (`tiebreak_defect_floor`, default {DEFAULT_TIEBREAK_DEFECT_FLOOR}), "
+             "compare the ORDERED per-cell defect census over the canonical "
+             "severity_tier_category cells (fatal -> critical -> major -> minor, tier order, "
+             "peer before own) up to K = max(kth_defect_cell(A,k), kth_defect_cell(B,k)); if "
+             "that prefix ties, compare the full defect totals. If either version has fewer "
+             "than k defects, compare the full defect totals. If those tie, use -median, "
+             "-mean, IQR and the content digest. Missing census is missing evidence, never a "
+             "zero. Counts are the mentions each judge sheet filed (collapsed only per "
+             "session+version; no cross-session matching). The incumbent-retention rule still "
+             "fires on an exact (median, mean, IQR) tie and KEEPS the base even when a "
+             "challenger has fewer defects (a better defect count separates challengers, it "
+             "does not retire an incumbent the panel cannot distinguish from them). The "
+             "self-reported `critical_remaining`/`writing_remaining` values are reported and "
+             "cross-checked but are NOT ranking inputs. The `defects@K` column in the census "
+             "table remains the legacy adaptive-prefix diagnostic and is not the v2 ranking "
+             "key.")
     L.append("")
     _rw = list((sel or {}).get("ranking_warnings") or ())
     if _rw:
         L.append("**SEVERE WARNING (non-fatal) — the single-dimension rankings "
                  "disagree.** The champion is still decided by the pre-registered "
-                 "`defect-prefix-census -> median -> mean -> IQR -> digest` key, but "
+                 "v2 pairwise `defects@k` comparator, but "
                  "the same field ordered by defect count, by median and by mean does "
                  "not agree with itself. Read the packages and the panel's sheets by "
                  "hand before accepting the champion:")
@@ -8034,7 +8025,13 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                      f"judged and could not be crowned")
     else:
         _int_text = f", plus one integration run per pool member (K = 1 + M + N = {len(pool)})"
-    L.append(f"**Candidate pool.** This round ran with M={plan.get('rewrites', '?')} rewritten "
+    _split_text = ""
+    if (plan.get("rewrites") and is_int(plan.get("small_rewrites"))
+            and is_int(plan.get("large_rewrites"))):
+        _split_text = (f" ({plan['small_rewrites']} sentence-level / "
+                       f"{plan['large_rewrites']} structural)")
+    L.append(f"**Candidate pool.** This round ran with M={plan.get('rewrites', '?')}"
+             f"{_split_text} rewritten "
              f"candidate(s) and N={plan.get('revises', '?')} reviewed-and-then-revised "
              f"candidate(s){_int_text}. Every one of them is a candidate "
              f"on the same terms: none is excluded from scoring, selection or replacement, and "
@@ -8056,13 +8053,13 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
              "base wins the round honestly reports no demonstrable, non-regressing progress "
              "(exactly as the no-eligible-candidate fallback always did). A fresh arm must also "
              "clear the anti-regression gate; the base row needs only a complete panel. The "
-             "winner is the first under: the cumulative DEFECT PREFIX (the round's issue census "
-             "walked over the canonical severity_tier_category cells -- fatal, critical, major, "
-             "minor, tier priority order, peer before own -- until the cleanest version reaches "
-             "the configured floor or every cell is used; fewer defects first), then `-median`, "
-             "`-mean`, `IQR`, the CONTENT DIGEST (provenance-free: a "
-             "perfect tie must never be decided by the arm's name). "
-             "An exact (median, mean, IQR) tie is applied as retention BEFORE the prefix "
+             "winner is the first under the v2 pairwise `defects@k` comparator: when both "
+             "defect totals are at least k (`tiebreak_defect_floor`), compare the ordered "
+             "severity_tier_category cell prefix up to K = max(kth_defect_cell(A,k), "
+             "kth_defect_cell(B,k)); if the prefix ties, compare the full defect totals; below "
+             "k, compare the full defect totals; then `-median`, `-mean`, `IQR`, the CONTENT "
+             "DIGEST (provenance-free: a perfect tie must never be decided by the arm's name). "
+             "An exact (median, mean, IQR) tie is applied as retention BEFORE the comparator "
              "and digest. `critical_remaining`/`writing_remaining` are reported and "
              "cross-checked (self-reported marker values, +inf when absent) but are NOT ranking "
              "keys. "
@@ -8485,10 +8482,10 @@ def cmd_status(args) -> None:
         print(f"round indices: pipeline rounds 1..{len(_round_indices)} follow built-in "
               f"schedule round(s) {', '.join(str(i) for i in _round_indices)}")
     _jmode = journal_mode_of(ctx)
-    print(f"ranking:       adaptive severity_tier_category defect prefix LEADS; floor "
+    print(f"ranking:       v2 pairwise defects@k comparator; k="
           f"{tiebreak_defect_floor_of(ctx)} "
-          f"(`set-tiebreak-defect-floor N`; 0 = empty prefix (no census cells lead), "
-          f"999999 = every cell)")
+          f"(`set-tiebreak-defect-floor N`; 0 = panel statistics only; "
+          f"the prefix is per pair)")
     print(f"dedup mode:    {dedup_mode_of(ctx)} "
           f"(`set-dedup-mode off|location`; off counts every sheet's rows)")
     print(f"champion:      {champion_select_of(ctx)} "

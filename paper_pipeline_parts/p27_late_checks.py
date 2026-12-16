@@ -755,9 +755,8 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                                  f"({level!r}) on its own line (`Level: {level}`)")
                 elif declared.group(1).lower() != level:
                     errs.append(f"rewrite: REWRITE_REPORT.md declares level "
-                                f"{declared.group(1).lower()!r} but this arm is {level!r} -- the "
-                                f"round stages one structural and one sentence-level arm so the "
-                                f"pool has both kinds of difference")
+                                f"{declared.group(1).lower()!r} but this arm is {level!r} -- "
+                                f"write the level this arm's prompt declares")
         # W-12's language pass: one row per change plus one coverage row per step.
         # The postcheck routes both families through `strict_dispositions(ctx)`
         # (`check_language_pass`); the pre-flight has no Ctx, so it reads the

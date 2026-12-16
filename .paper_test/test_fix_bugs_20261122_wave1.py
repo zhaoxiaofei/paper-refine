@@ -601,7 +601,9 @@ def test_harness_and_docs() -> None:
           "# 52 checks" in src("paper-skills/README.md"))
     ranking = src("paper_pipeline_parts/ranking.py")
     check("F102 the docs name the ordered census as the leading key",
-          "defect_prefix_census  the ORDERED" in ranking)
+          "compare_defect_profiles" in ranking
+          and "ordered per-cell census" in ranking
+          and "defect prefix" in ranking.lower())
     check("F103 the docs no longer promise an `id` final rung",
           "then the mean, IQR and\n#     digest." in ranking)
 

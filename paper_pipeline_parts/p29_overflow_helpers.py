@@ -2535,3 +2535,59 @@ def print_journal_pkg2_remaining(rows) -> None:
         for r in gaps[:6]:
             print(f"  - {r.get('file') or '?'} line {r.get('line') or 0}: "
                   f"{str(r.get('detail') or 'the file could not be scanned')[:180]}")
+
+
+def _integration_donor_tokens(cell) -> set:
+    """Individual donor ids named in one `donor` cell.
+
+    A ledger row may list several donors in one cell (`a1, a2, a2r, w1`) and
+    may annotate one (`a2r (rejected claim)`). Storing the raw cell string and
+    testing exact set membership reported every multi-donor id as absent. Strip
+    parenthetical annotations and split on commas/semicolons/slashes/whitespace;
+    whole-token comparison keeps `w1` distinct from `w10`.
+    """
+    text = re.sub(r"\([^)]*\)", " ", str(cell or ""))
+    return {tok for tok in re.split(r"[,;/\s]+", text) if tok}
+
+
+def _fact_split_sibling_keys(base, cand_units, paired_cand_ids) -> set:
+    """Value keys stated by unmatched candidate sentences split from `base`.
+
+    A rewrite may split one base sentence into two candidate sentences in the
+    same paragraph (a semicolon becomes a sentence break, or vice versa). The
+    one-to-one matcher pairs the base sentence with one fragment and leaves the
+    other fragment unmatched, so a value that moved to the sibling looked lost
+    even though a surviving sentence still states it. Only an unmatched
+    candidate at the SAME paragraph (renamed-document identity + line) whose
+    content tokens are (almost) all drawn from this base sentence counts: a
+    bare number stated in an unrelated sentence stays local, so the reference
+    numbers still cannot exempt a real loss.
+    """
+    base_doc = _doc_rename_key(str(base.get("document") or ""))
+    base_tokens = _content_tokens(base)
+    keys = set()
+    if not base_tokens:
+        return keys
+    for cand in cand_units or ():
+        if id(cand) in paired_cand_ids:
+            continue
+        if _doc_rename_key(str(cand.get("document") or "")) != base_doc:
+            continue
+        if int(cand.get("line") or 0) != int(base.get("line") or 0):
+            continue
+        cand_tokens = _content_tokens(cand)
+        if not cand_tokens:
+            continue
+        if len(cand_tokens & base_tokens) / len(cand_tokens) < 0.8:
+            continue
+        for values in _fact_pair_values(cand.get("text")):
+            keys.update(key for key, _printed in values)
+    return keys
+
+
+def _fact_split_survivors(pairs, cand_units) -> dict:
+    """{id(base): sibling keys} for the matched pairs of one fact-gate scan."""
+    paired = {id(c) for _b, c in pairs}
+    return {id(b): _fact_split_sibling_keys(b, cand_units, paired)
+            for b, _c in pairs}
+

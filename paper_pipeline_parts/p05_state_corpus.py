@@ -6583,7 +6583,7 @@ def materialize_rewrite(ctx: Ctx, r: int, k: int) -> dict:
                                                 caption_limit=caption_limit_of(ctx),
                                                 zotero=zotero_mode_of(ctx),
                                                 prior_failure=note,
-                                                level=rewrite_level_of(k, m),
+                                                level=round_rewrite_level(ctx, r, k),
                                                 venue=venue_profile_of(ctx),
                                                 author_to_complete=author_to_complete_mode_of(ctx),
                                                 journal_block=(journal_rewrite_block(ctx)
@@ -6607,7 +6607,7 @@ def materialize_rewrite(ctx: Ctx, r: int, k: int) -> dict:
         # invocation: the postcheck must judge the package under the policy its
         # prompt stated, not under a later override.
         rec["content_edit_policy"] = _policy_rec
-    rec["rewrite_level"] = rewrite_level_of(k, m)
+    rec["rewrite_level"] = round_rewrite_level(ctx, r, k)
     rec["inputs_manifest"] = {"base": hash_manifest(sb / "base"),
                               PRISTINE_DIR: hash_manifest(sb / PRISTINE_DIR, follow_dir_links=True)}
     rec["inputs_manifest"].update(extra_inputs)

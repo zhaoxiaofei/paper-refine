@@ -1201,7 +1201,8 @@ Useful flags: `--venue ID`, `--journal NAME`, `--article-type ID`
 `--rounds N`, `--round-indices R [R …]` (run a subset of the built-in
 schedule: `2 3` = two rounds following the schedule's rounds 2 and 3, `3`/`-1`
 = only the final round; implies `--rounds`; see *Round model*),
-`--judges N[,N…]`, `--rewrites M[,M…]`, `--revises N[,N…]`,
+`--judges N[,N…]`, `--small-rewrites S[,S…]`, `--large-rewrites L[,L…]`,
+`--rewrites M[,M…]` (compatibility alias; M = S + L), `--revises N[,N…]`,
 `--integrators MASK[,MASK…]`,
 `--caption-limit N` (default: the venue profile's own),
 `--jobs N`, `--agent-harness NAME`, `--agent-model NAME_OR_URL`,
@@ -1258,7 +1259,8 @@ K = 1+M+N integrations + the judge panel`:
 
 **The default schedule is three rounds** (`--rounds 3`), with two judge sessions
 per version (`--judges 2`) and per-round stage counts
-`--rewrites 2,0,0` / `--revises 1,1,1` / `--review-scope full,full,full` /
+`--small-rewrites 1,0,0` / `--large-rewrites 1,0,0` (the equivalent
+`--rewrites 2,0,0`) / `--revises 1,1,1` / `--review-scope full,full,full` /
 `--integrators 0xFFFFFFFF,0xFFFFFFFF,0x0`:
 
 | round | rewrites | review | audit | revise | integrations | judges |
@@ -1285,8 +1287,9 @@ integrations). Positive values are 1-based positions in the built-in schedule,
 negatives count from its end (-1 = the last round), duplicates and descending
 orders are refused, and the pipeline's own round numbers stay 1..K --
 `pipeline_config.json` records the mapping as `round_indices`. The selected
-entries own `--rewrites`/`--revises`/`--integrators`/`--review-scope`, so those
-flags are refused with it (`--judges` still applies); a prefix selection
+entries own `--rewrites` (and its `--small-rewrites`/`--large-rewrites` split),
+`--revises`, `--integrators` and `--review-scope`, so those flags are refused
+with it (`--judges` still applies); a prefix selection
 (`--round-indices 1 2`) is identical to `--rounds 2`.
 
 The round is also drawn as a diagram —
@@ -1297,7 +1300,7 @@ boxes.
 | stage | id(s) | what it does |
 |---|---|---|
 | `a1` | `r<r>_a1` | the round's base: round 1 is the pristine copy, later rounds the previous champion (no agent) |
-| `rewrite` | `r<r>_w1…wM` | full alternative versions with a **declared level**: odd arms are `structural` (organization-level, reported in `## ORGANIZATION MAP`), even arms are `sentence` (same organization, prose-level). With M≥2 the round therefore carries BOTH kinds of difference for the integration stage to weigh |
+| `rewrite` | `r<r>_w1…wM` | full alternative versions with a **declared level**. `--small-rewrites S` stages `sentence` arms (same organization, prose-level); `--large-rewrites L` stages `structural` arms (organization-level, reported in `## ORGANIZATION MAP`). Arms interleave structural then sentence, filling the remainder with the level left. When the plan requests both, the pool carries BOTH kinds of difference for the integration stage to weigh. `--rewrites M` is the compatibility alias: small=floor(M/2), large=ceil(M/2), preserving the pre-split odd=structural/even=sentence order |
 | `guided_review` | `r<r>_guided_review` | ONE frozen identification pass (`$paper-review`) — the GUIDED review (M1–M36 / J1–J5 + D0–D5) that feeds every revise session. **on by default**; `setup --no-guided-review` runs the cold-start review alone and records the guided classes as a named gap (see "The GUIDED review and `--no-guided-review`"). Recorded as the run kind `guided_review`, the id `r<r>_guided_review` and the area `guided_review/` |
 | `cold_start_review` | `r<r>_cold_start_review` | **on by default** for every full-scope round **with at least one revision arm** (`--revises 0` plans no review, so no cold-start session either) (`setup --cold-start-review off` / `--no-cold-start-review` / `set-cold-start-review off` disables): an INDEPENDENT, cold-context discovery session launched IN PARALLEL with the review and given the corpus only (no review, no finding list). It is GENERIC — any defect class may be filed — and wherever a defect can be shown by a computation the finding declares a re-runnable verifier; the orchestrator re-runs every declared verifier (a non-reproducing computation FAILS the attempt) and the findings ride in the frozen discovery list as `X-9xx` rows (reviser resolves, auditor disposes, integrator reconciles) |
 | `review_audit` | `r<r>_review_audit` | **on by default** (`setup --review-audit off` / `--no-review-audit` disables; `--audit`/`--no-audit` remain aliases, and pre-rename `r<r>_audit` records are still read): an INDEPENDENT REVIEW AUDITOR between the reviewer and the revisers — it disposes every frozen finding (confirm, or drop WITH evidence), attacks the reviewer's boilerplate `OK` closures without filing new findings (an observation goes to `audit/UNRESOLVED.md`), and hands the AUDITED list to the revision arms |
@@ -1608,8 +1611,9 @@ and exits non-zero.
 ## Per-round judges and integrators
 
 Both are per-round command-line parameters with the same list rules as
-`--rewrites`/`--revises` (one integer applies to every round; a shorter list is
-extended by repeating its last element; a longer one is truncated):
+`--rewrites`, `--small-rewrites`, `--large-rewrites` and `--revises` (one
+integer applies to every round; a shorter list is extended by repeating its last
+element; a longer one is truncated):
 
 * `setup --judges 2` (the default) runs **2 judge sessions per version in every
   round**; `--judges 3,1` would run 3 in round 1 and 1 in round 2. Each round's panel is complete only when every field member
@@ -1644,8 +1648,9 @@ extended by repeating its last element; a longer one is truncated):
 
 Masks accept decimal (`5`), hex (`0x5`, the documented default form) and the
 other Python integer-literal forms. A pool wider than 32 members cannot be
-addressed by the mask and is refused at setup. Like `--rewrites`/`--revises`,
-all four are `setup` parameters recorded in `pipeline_config.json` (and mirrored
+addressed by the mask and is refused at setup. Like `--rewrites`,
+`--small-rewrites`, `--large-rewrites` and `--revises`, these are `setup`
+parameters recorded in `pipeline_config.json` (and mirrored
 into `state.json`); edit the file to change a not-yet-finished round's plan, and
 note that a round already decided keeps the plan it was decided with.
 
@@ -3260,14 +3265,21 @@ need different treatment:
 
 ## Arm levels, the difference ledger, and the language pass (W-11/W-12)
 
-* **Rewrite arms carry a level.** With `--rewrites 2` the round stages one
-  `structural` arm (section/paragraph order, narrative flow, headings,
-  transitions — declared in `REWRITE_REPORT.md → ## ORGANIZATION MAP`) and one
-  `sentence` arm (same organization, sentence-level clarity/precision/terminology
-  work). The pool then holds large *and* small differences, so the integration
-  stage weighs a reorganization against a prose improvement instead of a taste
-  contest. `postcheck_rewrite` records the level and rejects a report that
-  declares the wrong one.
+* **Rewrite arms carry a level.** `--small-rewrites S` stages `sentence` arms
+  (same organization, sentence-level clarity/precision/terminology work);
+  `--large-rewrites L` stages `structural` arms (section/paragraph order,
+  narrative flow, headings, transitions — declared in `REWRITE_REPORT.md →
+  ## ORGANIZATION MAP`). When both counts are positive the pool holds large
+  *and* small differences, so the integration stage weighs a reorganization
+  against a prose improvement instead of a taste contest. Arms interleave
+  structural then sentence, filling any remainder with the level left.
+  `--rewrites M` is the compatibility alias with small=floor(M/2) and
+  large=ceil(M/2), preserving the old odd=structural/even=sentence order.
+  `postcheck_rewrite` records the level and rejects a report that declares the
+  wrong one. `pipeline_config.json` records `rewrites` as the total and
+  `small_rewrites`/`large_rewrites` as the split; for a not-yet-finished round,
+  keep the split consistent with the total (when they disagree, the legacy
+  `rewrites` total and its old odd/even split win).
 * **The integration difference ledger needs an artifact and a re-validation
   verdict per row.** `integrated/DIFF_LEDGER.md` rows carry `size` (small =
   wording, large = organization), `artifact` (a before/after pair under
@@ -4228,7 +4240,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 382 suites (a few
+any failure. They are independent, so run them in parallel — 383 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash
