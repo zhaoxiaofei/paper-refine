@@ -1689,9 +1689,8 @@ def postcheck_rewrite(ctx: Ctx, rec: dict):
                          f"from that declaration")
         elif declared.group(1).lower() != level:
             errs.append(f"rewrite: REWRITE_REPORT.md declares level "
-                        f"{declared.group(1).lower()!r} but this arm is {level!r} -- the round "
-                        f"stages one structural and one sentence-level arm so the pool has both "
-                        f"kinds of difference")
+                        f"{declared.group(1).lower()!r} but this arm is {level!r} -- write "
+                        f"the level this arm's prompt declares")
     add_stage_quality_checks(ctx, rec, [(sb / "base", "", CORPUS_EXCLUDE_TOP)],
                              [(out, "", CORPUS_EXCLUDE_TOP)],
                              out, "rewrite", errs, warns)

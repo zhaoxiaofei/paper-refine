@@ -8,8 +8,8 @@ What this suite pins:
   * `--execution-profile high` is the pipeline's own shell: the eleven stage
     prompts render to the frozen sha256 below (a golden regenerated only by a
     deliberate prompt change), a default root's
-    `pipeline_config.json` carries NO new key, and the round plan is the
-    documented one.  `high` is the default; its shell is the byte pin.
+    `pipeline_config.json` carries no execution-profile key, and the round plan
+    is the documented one.  `high` is the default; its shell is the byte pin.
   * `medium` keeps every rule but pages the elaborative ones: each stage prompt
     is materially smaller, the paged text really ships in the sandbox
     (`INSTRUCTIONS/PROFILE_RULES.md`), and the stage contract is stated inline.
@@ -111,7 +111,11 @@ GOLDEN = {
     # revise/rewrite/integrate continuity blocks now record the expected
     # `baseline contains no valid Zotero citation fields` result as N/A.
     "revise": "6821d9cee8f63e40",
-    "integrate": "6c920775b1850c46",
+    # Regenerated 2026-12-17 for the split-rewrite prompt change: the
+    # integration ledger now speaks at the size level(s) the pool carries and
+    # requires both classes only when both structural (large) and sentence-level
+    # (small) arms are in the pool.
+    "integrate": "93a25fb03b45a0b4",
     "rewrite": "fc233e221fc731af",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.

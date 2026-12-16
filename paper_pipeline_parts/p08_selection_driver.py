@@ -1117,6 +1117,7 @@ def finalize_round(ctx: Ctx, r: int, field: list, dropped: list, agg: dict,
     # report claim the round was never decided.
     rrec.pop("panel_gaps", None)
     m, n = round_counts(ctx, r)
+    small_m, large_m = round_rewrite_split(ctx, r)
     # Freeze the WHOLE plan, not only the rewrite/revise counts: the integrator
     # mask decides which integration arms exist, and the judge count decides the
     # panel every row must complete. `decide` recomputes both, so a later config
@@ -1173,7 +1174,9 @@ def finalize_round(ctx: Ctx, r: int, field: list, dropped: list, agg: dict,
         sel["tolerated_fail"] = dict(rrec["tolerated_fail"])
     rrec.update({
         "status": "done", "completed": utcnow(),
-        "plan": {"rewrites": m, "revises": n, "pool": round_pool_ids(m, n),
+        "plan": {"rewrites": m, "small_rewrites": small_m,
+                 "large_rewrites": large_m, "revises": n,
+                 "pool": round_pool_ids(m, n),
                  "integrated": integrated, "integrators": mask,
                  "review_scope": round_review_scope(ctx, r),
                  "judges": round_judges(ctx, r),

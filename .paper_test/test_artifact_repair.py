@@ -169,8 +169,7 @@ REPAIRABLE = {
     "audit": ["3 frozen finding id(s) are neither confirmed nor dropped (silence is not a "
               "disposition): F-004, F-005, F-006"],
     "rewrite": ["rewrite: REWRITE_REPORT.md declares level 'sentence' but this arm is "
-                "'structural' -- the round stages one structural and one sentence-level arm so "
-                "the pool has both kinds of difference"],
+                "'structural' -- write the level this arm's prompt declares"],
     "revise": ["revised/revision_report.json does not name 2 of the frozen review's 5 finding "
                "id(s): F-002, F-004 -- the ledger is one row per finding id (the deliverable "
                "that proves no finding was silently dropped); an id must appear as structured "

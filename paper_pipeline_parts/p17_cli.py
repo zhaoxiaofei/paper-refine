@@ -23,7 +23,8 @@ USAGE_EXAMPLES = """usage:
           diagnostic stop threshold (default CRITICAL = always continue); the
           recovery report is <resolved --root>/RECOVERY.md
   setup   --source <dir> [--root <dir>] [--rounds 3] [--judges 2] [--review-scope full,full,full]
-          [--rewrites M] [--revises N] [--integrators MASK[,MASK…]]
+          [--rewrites M] [--small-rewrites S] [--large-rewrites L]
+          [--revises N] [--integrators MASK[,MASK…]]
           [--caption-limit N] [--venue ID] [--journal NAME] [--article-type ID]
           [--strict-venue]
           [--zotero off|read|edit|apply]
@@ -63,13 +64,18 @@ USAGE_EXAMPLES = """usage:
           type's caps. `setup` prints the selected type, `set-article-type
           --list` lists the table with the caps each type carries, and
           `set-article-type <id>` changes it later.
-          --rewrites M and --revises N plan each round's candidate pool: M
-          REWRITTEN candidates (staged first, from the round's base) and N
+          --rewrites M, --small-rewrites S and --large-rewrites L plan each
+          round's rewritten candidates: M = S + L, interleaved structural
+          (large) then sentence-level (small), with any remaining arms taking
+          the other level. --rewrites M is the compatibility alias for
+          --small-rewrites (M//2) --large-rewrites (ceil(M/2)), so the prior
+          odd/even arm order is unchanged. --revises N plans the
           REVIEWED-AND-THEN-REVISED candidates (one $paper-review pass per round
-          feeding N $paper-revise sessions). Each takes either one integer (the
-          same count every round) or a comma-separated list with one entry per
-          round (--rewrites 2,0,0); a shorter list is extended by repeating its
-          last element. Defaults: --rewrites 2,0,0, --revises 1,1,1 and the
+          feeding N $paper-revise sessions). Each flag takes either one integer
+          (the same count every round) or a comma-separated list with one entry
+          per round (--rewrites 2,0,0); a shorter list is extended by repeating
+          its last element. Defaults: --small-rewrites 1,0,0 and
+          --large-rewrites 1,0,0 (--rewrites 2,0,0), --revises 1,1,1 and the
           per-round review scope full,full,full. Every pool member (base,
           rewrites, revisions) is then reworked once by an INTEGRATION run that
           sees the WHOLE pool as donors -- in the default schedule rounds 1-2
@@ -786,9 +792,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "-1) runs only the final schedule round (no rewrites, no integrations). "
                          "Positive values are 1-based positions in the built-in schedule, "
                          "negative values count from its end (-1 = the last). The per-round "
-                         "rewrites/revises/integrators/review-scope values come from the selected "
-                         "schedule entries -- do not pass those flags with it; --judges still "
-                         "applies")
+                         "rewrites (including --small-rewrites/--large-rewrites)/revises/"
+                         "integrators/review-scope values come from the selected schedule entries "
+                         "-- do not pass those flags with it; --judges still applies")
     ps.add_argument("--pipeline-snapshot-ok", action="store_true",
                     help="allow freezing another pipeline root's SNAPSHOT of the script into "
                          "the new root. `setup` normally refuses this: running a root's own "
@@ -823,13 +829,28 @@ def build_parser() -> argparse.ArgumentParser:
                          f"integration at all. A shorter list is extended by repeating its last "
                          f"element")
     ps.add_argument("--rewrites", default=None,
-                    help=f"the number M of REWRITTEN candidates per round: an integer "
-                         f"(--rewrites 2 applies it to every round) or a comma-separated list "
-                         f"with one entry per round (--rewrites 2,1; default: "
-                         f"{','.join(str(x) for x in DEFAULTS['rewrites'])}). A shorter list is "
-                         f"extended by repeating its last element, a longer one is truncated to "
-                         f"--rounds entries. Each round stages its M rewrites first, from the "
-                         f"round's base, before the review")
+                    help=f"the compatibility alias for --small-rewrites + --large-rewrites: the "
+                         f"total number M of REWRITTEN candidates per round. An integer or a "
+                         f"comma-separated list with the --revises list rules (default: "
+                         f"{','.join(str(x) for x in DEFAULTS['rewrites'])}). "
+                         f"--rewrites N splits as --small-rewrites floor(N/2) and "
+                         f"--large-rewrites ceil(N/2), preserving the old odd=structural, "
+                         f"even=sentence arm order. Do not combine it with the two split flags. "
+                         f"Each round stages its M rewrites first, from the round's base, before "
+                         f"the review")
+    ps.add_argument("--small-rewrites", default=None,
+                    help=f"the number S of sentence-level (small) REWRITTEN candidates per round: "
+                         f"an integer or a comma-separated list with the --revises list rules "
+                         f"(default: {','.join(str(x) for x in DEFAULTS['small_rewrites'])}). "
+                         f"The round's total rewrite count is S + L; when both levels are present "
+                         f"the arms interleave structural first, then sentence-level, and any "
+                         f"remaining arms take the other level")
+    ps.add_argument("--large-rewrites", default=None,
+                    help=f"the number L of structural (large, organization-level) REWRITTEN "
+                         f"candidates per round: an integer or a comma-separated list with the "
+                         f"--revises list rules (default: "
+                         f"{','.join(str(x) for x in DEFAULTS['large_rewrites'])}). "
+                         f"See --small-rewrites for the interleaving rule")
     ps.add_argument("--review-scope", default=None, metavar="SCOPE[,SCOPE…]",
                     help=f"the review's scope per round: {('|'.join(REVIEW_SCOPE_VALUES))} -- "
                          f"'full' runs the whole frozen sweep set, 'formatting-writing' runs only "

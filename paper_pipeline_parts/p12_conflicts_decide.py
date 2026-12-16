@@ -8025,7 +8025,13 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                      f"judged and could not be crowned")
     else:
         _int_text = f", plus one integration run per pool member (K = 1 + M + N = {len(pool)})"
-    L.append(f"**Candidate pool.** This round ran with M={plan.get('rewrites', '?')} rewritten "
+    _split_text = ""
+    if (plan.get("rewrites") and is_int(plan.get("small_rewrites"))
+            and is_int(plan.get("large_rewrites"))):
+        _split_text = (f" ({plan['small_rewrites']} sentence-level / "
+                       f"{plan['large_rewrites']} structural)")
+    L.append(f"**Candidate pool.** This round ran with M={plan.get('rewrites', '?')}"
+             f"{_split_text} rewritten "
              f"candidate(s) and N={plan.get('revises', '?')} reviewed-and-then-revised "
              f"candidate(s){_int_text}. Every one of them is a candidate "
              f"on the same terms: none is excluded from scoring, selection or replacement, and "

@@ -2247,7 +2247,10 @@ def cmd_setup(args) -> None:
     round_indices = (normalize_round_indices(getattr(args, "round_indices", None))
                      if getattr(args, "round_indices", None) else [])
     if round_indices:
-        for flag, attr in (("--rewrites", "rewrites"), ("--revises", "revises"),
+        for flag, attr in (("--rewrites", "rewrites"),
+                           ("--small-rewrites", "small_rewrites"),
+                           ("--large-rewrites", "large_rewrites"),
+                           ("--revises", "revises"),
                            ("--integrators", "integrators"),
                            ("--review-scope", "review_scope")):
             if getattr(args, attr.replace("-", "_"), None) is not None:
@@ -2314,10 +2317,29 @@ def cmd_setup(args) -> None:
             f"comparison directions, 'off' counts every sheet's row separately", code=2)
     if zotero not in ZOTERO_MODES:
         die(f"--zotero must be one of {', '.join(ZOTERO_MODES)} (got {zotero!r})", code=2)
-    rewrites = ([ROUND_SCHEDULE[i - 1]["rewrites"] for i in round_indices]
-                if round_indices else
-                parse_round_counts(_setup_round_arg(args, "rewrites"),
-                                   rounds, "--rewrites"))
+    if round_indices:
+        rewrites = [ROUND_SCHEDULE[i - 1]["rewrites"] for i in round_indices]
+        small_rewrites = [int(m) // 2 for m in rewrites]
+        large_rewrites = [int(m) - int(m) // 2 for m in rewrites]
+    else:
+        _rewrites_arg = getattr(args, "rewrites", None)
+        _small_arg = getattr(args, "small_rewrites", None)
+        _large_arg = getattr(args, "large_rewrites", None)
+        if _rewrites_arg is not None and (_small_arg is not None or _large_arg is not None):
+            die("--rewrites is a convenience alias for --small-rewrites and "
+                "--large-rewrites; pass --rewrites, or the two split counts, not both", code=2)
+        if _rewrites_arg is not None:
+            # Preserve the pre-split arrangement: odd arms structural (large),
+            # even arms sentence (small); so small = floor(M/2), large = ceil(M/2).
+            rewrites = parse_round_counts(_rewrites_arg, rounds, "--rewrites")
+            small_rewrites = [n // 2 for n in rewrites]
+            large_rewrites = [n - n // 2 for n in rewrites]
+        else:
+            small_rewrites = parse_round_counts(
+                _setup_round_arg(args, "small_rewrites"), rounds, "--small-rewrites")
+            large_rewrites = parse_round_counts(
+                _setup_round_arg(args, "large_rewrites"), rounds, "--large-rewrites")
+            rewrites = [s + l for s, l in zip(small_rewrites, large_rewrites)]
     revises = ([ROUND_SCHEDULE[i - 1]["revises"] for i in round_indices]
                if round_indices else
                parse_round_counts(_setup_round_arg(args, "revises"),
@@ -2377,6 +2399,8 @@ def cmd_setup(args) -> None:
                 "rounds": rounds,
                 "judges": list(judges_list),
                 "rewrites": list(rewrites),
+                "small_rewrites": list(small_rewrites),
+                "large_rewrites": list(large_rewrites),
                 "revises": list(revises),
                 "integrators": list(integrators),
                 "round_indices": list(round_indices) if round_indices else None,
@@ -2405,8 +2429,12 @@ def cmd_setup(args) -> None:
                 # single-round plan (F182).
                 judges_list = judges_list[:1]
                 forced.append(f"judges={judges_list[0]} (one round)")
-            if rewrites != [0] * rounds:
+            if (rewrites != [0] * rounds
+                    or small_rewrites != [0] * rounds
+                    or large_rewrites != [0] * rounds):
                 rewrites = [0] * rounds
+                small_rewrites = [0] * rounds
+                large_rewrites = [0] * rounds
                 forced.append("rewrites=0 (a major/minor revision may not rewrite the manuscript)")
             if revises != [1] * rounds:
                 revises = [1] * rounds
@@ -3341,7 +3369,9 @@ def cmd_setup(args) -> None:
                # both fail an unfilled table; `fix` first offers it one repair).
                "artifact_policy": artifact_policy,
                "format_policy": format_policy, "format_fix": format_fix,
-               "rewrites": rewrites, "revises": revises, "integrators": integrators,
+               "rewrites": rewrites, "small_rewrites": small_rewrites,
+               "large_rewrites": large_rewrites, "revises": revises,
+               "integrators": integrators,
                "review_scope": review_scope,
                "created": utcnow(), "version": VERSION}
     _ph_raw = getattr(args, "tolerate_author_tokens", None)
@@ -3614,6 +3644,8 @@ def cmd_setup(args) -> None:
     ctx.state["config"] = ctx.cfg
     write_json_atomic(ctx.cfg_path, ctx.cfg)
     ctx.log("setup", detail=f"rounds={rounds} judges={judges_list} rewrites={rewrites} "
+                            f"small_rewrites={small_rewrites} "
+                            f"large_rewrites={large_rewrites} "
                             f"revises={revises} integrators={[hex(x) for x in integrators]} "
                             f"venue={venue_profile.id} journal={journal or '(unset)'} "
                             f"revision_mode={revision_mode} "
@@ -3718,6 +3750,8 @@ def cmd_setup(args) -> None:
                   f"runs NO judge panel (the decision is PROVISIONAL)")
         print(f"[setup] rewrites per round (M): {rewrites}  (rewritten candidates w1..wM per "
               f"round)")
+        print(f"[setup] rewrite levels per round: small={small_rewrites} (sentence), "
+              f"large={large_rewrites} (structural)")
         print(f"[setup] revises per round (N):  {revises}  (reviewed-and-then-revised candidates "
               f"a2..a{{1+N}} per round; ONE $paper-review pass per round feeds all of them)")
         print(f"[setup] integrators per round:  {[hex(x) for x in _planned_masks]}  (bit k-1 selects "
@@ -6453,7 +6487,7 @@ def cmd_set_champion_select(args) -> None:
                 f"{journal_mode_of(ctx)!r}: a concern-scoped revision already promotes its "
                 f"single revised candidate and runs no integration arm", code=2)
         _rounds = ctx.rounds_count()
-        _rewrites = counts_of(ctx.cfg, "rewrites", _rounds)
+        _rewrites = config_rewrite_totals(ctx.cfg, _rounds)
         _revises = counts_of(ctx.cfg, "revises", _rounds)
         _masks = masks_of(ctx.cfg, "integrators", _rounds)
         _enabled = []
@@ -6754,6 +6788,8 @@ def cmd_set_revision_mode(args) -> None:
                 # Remember the operator's own policies before the scoped mode
                 # overrides them. A root that entered via `setup` already
                 # carries this record.
+                _plan_small, _plan_large = config_rewrite_splits(
+                    ctx.cfg, config_rounds(cfg=ctx.cfg))
                 ctx.cfg.setdefault("scoped_mode_restore", {
                     "audit": str(ctx.cfg.get("audit", DEFAULT_AUDIT) or DEFAULT_AUDIT),
                     "revision_review": str(ctx.cfg.get("revision_review", "on") or "on").lower(),
@@ -6775,7 +6811,10 @@ def cmd_set_revision_mode(args) -> None:
                     # readers accept (judges=2); `list(2)` crashed the mode
                     # change (F088). Normalize through the same helpers.
                     "judges": counts_of(ctx.cfg, "judges", config_rounds(cfg=ctx.cfg)),
-                    "rewrites": counts_of(ctx.cfg, "rewrites", config_rounds(cfg=ctx.cfg)),
+                    "rewrites": config_rewrite_totals(ctx.cfg,
+                                                      config_rounds(cfg=ctx.cfg)),
+                    "small_rewrites": _plan_small,
+                    "large_rewrites": _plan_large,
                     "revises": counts_of(ctx.cfg, "revises", config_rounds(cfg=ctx.cfg)),
                     "integrators": masks_of(ctx.cfg, "integrators",
                                             config_rounds(cfg=ctx.cfg)),
@@ -6809,8 +6848,12 @@ def cmd_set_revision_mode(args) -> None:
             if len(_scope) != 1:
                 ctx.cfg["review_scope"] = _scope[:1]
                 forced.append(f"review_scope={_scope[:1]} (one round)")
-            if counts_of(ctx.cfg, "rewrites", 1) != [0]:
+            _scoped_small, _scoped_large = config_rewrite_splits(ctx.cfg, 1)
+            if (counts_of(ctx.cfg, "rewrites", 1) != [0]
+                    or _scoped_small != [0] or _scoped_large != [0]):
                 ctx.cfg["rewrites"] = [0]
+                ctx.cfg["small_rewrites"] = [0]
+                ctx.cfg["large_rewrites"] = [0]
                 forced.append("rewrites=0")
             if counts_of(ctx.cfg, "revises", 1) != [1]:
                 ctx.cfg["revises"] = [1]
@@ -6853,6 +6896,22 @@ def cmd_set_revision_mode(args) -> None:
                 _value = saved.get(_key, DEFAULTS[_key])
                 ctx.cfg[_key] = list(_value) if isinstance(_value, list) else _value
                 forced.append(f"{_key}={ctx.cfg[_key]} (restored)")
+            if "small_rewrites" in saved or "large_rewrites" in saved:
+                _small = list(saved.get("small_rewrites") or DEFAULTS["small_rewrites"])
+                _large = list(saved.get("large_rewrites") or DEFAULTS["large_rewrites"])
+                ctx.cfg["small_rewrites"] = _small
+                ctx.cfg["large_rewrites"] = _large
+                ctx.cfg["rewrites"] = [int(s) + int(l) for s, l in zip(_small, _large)]
+                forced.append(f"small_rewrites={_small} (restored)")
+                forced.append(f"large_rewrites={_large} (restored)")
+            else:
+                _totals = counts_of(ctx.cfg, "rewrites", config_rounds(cfg=ctx.cfg))
+                _small = [int(m) // 2 for m in _totals]
+                _large = [int(m) - int(m) // 2 for m in _totals]
+                ctx.cfg["small_rewrites"] = _small
+                ctx.cfg["large_rewrites"] = _large
+                forced.append("small_rewrites/large_rewrites derived from the restored legacy "
+                              "rewrite counts")
             if saved.get("round_indices"):
                 ctx.cfg["round_indices"] = _restored_round_indices(saved["round_indices"])
                 forced.append(f"round_indices={ctx.cfg['round_indices']} (restored)")

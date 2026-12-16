@@ -6,9 +6,10 @@ rubric).
 Run:  python3 .paper_test/test_arm_levels_1_prompts.py
       (then test_arm_levels_2_language.py and test_arm_levels_3_rubric_round.py)
 
-W-11: a round with more than one rewrite stages BOTH levels -- one structural
-(organization) arm and one sentence-level arm -- so the integration pool carries
-large and small differences and the DIFF_LEDGER has both kinds of rows to weigh.
+W-11: a round's rewrite arms carry declared structural (organization) and/or
+sentence-level (small) levels according to its plan; when both are present the
+integration pool carries large and small differences and the DIFF_LEDGER must
+have both kinds of rows to weigh.
 Every ledger row needs its own artifact (a before/after pair for a small row, an
 outline diff for a large one) and a statement of what it does to a resolved
 finding, and a stage may not introduce a NEW finding-tier defect family.
@@ -92,6 +93,17 @@ def test_rewrite_levels():
     check("three arms alternate, structural first",
           [nb.rewrite_level_of(k, 3) for k in (1, 2, 3)]
           == ["structural", "sentence", "structural"])
+    check("the legacy split is small=floor(M/2), large=ceil(M/2)",
+          [nb.legacy_rewrite_split(n) for n in (1, 2, 3)] == [(0, 1), (1, 1), (1, 2)])
+    check("explicit large/small counts interleave and preserve the legacy order",
+          nb.rewrite_levels(1, 2) == ["structural", "sentence", "structural"]
+          and nb.rewrite_levels(1, 1) == ["structural", "sentence"])
+    check("a sentence-only plan has no structural arm",
+          nb.rewrite_levels(2, 0) == ["sentence", "sentence"])
+    check("a structural-only plan has no sentence arm",
+          nb.rewrite_levels(0, 2) == ["structural", "structural"])
+    check("the remainder takes the level that is left",
+          nb.rewrite_levels(2, 1) == ["structural", "sentence", "sentence"])
     structural = nb.rewrite_prompt(Path("/tmp/x"), "r1_w1", 1, index=1, total=2,
                                    level="structural")
     sentence = nb.rewrite_prompt(Path("/tmp/x"), "r1_w2", 1, index=2, total=2,

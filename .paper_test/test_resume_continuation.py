@@ -155,8 +155,8 @@ def test_gate():
           argv2 == [] and reason2 == "" and mode2 == "")
     rec2 = dict(rec, postcheck={"ok": False,
                                 "errors": ["rewrite: REWRITE_REPORT.md declares level 'sentence' "
-                                           "but this arm is 'structural' -- the round stages one "
-                                           "structural and one sentence-level arm"], "warnings": []})
+                                           "but this arm is 'structural' -- write the level "
+                                           "this arm's prompt declares"], "warnings": []})
     check("an attempt that FINISHED and was rejected on content is not continued",
           nb.resume_unfinished_reason(ctx, rec2) == "")
     rec3 = dict(rec, postcheck={"ok": False, "errors": [], "warnings": []},

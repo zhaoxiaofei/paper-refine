@@ -211,6 +211,32 @@ def test_per_round_counts():
     check("CR2 a single integer in the config applies to every round",
           [nb.round_counts(ctx2, r) for r in (1, 2)] == [(1, 2), (1, 2)],
           str([nb.round_counts(ctx2, r) for r in (1, 2)]))
+    ctx3 = nb.Ctx(tmp)
+    ctx3.cfg = {"rounds": 1, "small_rewrites": [2], "large_rewrites": [0],
+                "revises": [1]}
+    check("CR2 the split config keys determine the total and the arm levels",
+          nb.round_counts(ctx3, 1) == (2, 1)
+          and nb.config_rewrite_totals(ctx3.cfg, 1) == [2]
+          and nb.round_rewrite_split(ctx3, 1) == (2, 0)
+          and [nb.round_rewrite_level(ctx3, 1, k) for k in (1, 2)] ==
+          ["sentence", "sentence"],
+          str((nb.round_counts(ctx3, 1), nb.round_rewrite_split(ctx3, 1))))
+    ctx4 = nb.Ctx(tmp)
+    ctx4.cfg = {"rounds": 1, "rewrites": [3], "revises": [1]}
+    check("CR2 a legacy rewrites-only config keeps the old arm-level order",
+          nb.round_counts(ctx4, 1) == (3, 1)
+          and nb.round_rewrite_split(ctx4, 1) == (1, 2)
+          and [nb.round_rewrite_level(ctx4, 1, k) for k in (1, 2, 3)] ==
+          ["structural", "sentence", "structural"],
+          str((nb.round_counts(ctx4, 1), nb.round_rewrite_split(ctx4, 1))))
+    ctx5 = nb.Ctx(tmp)
+    ctx5.cfg = {"rounds": 1, "rewrites": [1], "small_rewrites": [1],
+                "large_rewrites": [1], "revises": [1]}
+    check("CR2 an inconsistent recorded split cannot change the legacy total",
+          nb.round_counts(ctx5, 1) == (1, 1)
+          and nb.round_rewrite_split(ctx5, 1) == (0, 1)
+          and nb.round_rewrite_level(ctx5, 1, 1) == "structural",
+          str((nb.round_counts(ctx5, 1), nb.round_rewrite_split(ctx5, 1))))
 
 
 # =====================================================================
@@ -595,6 +621,16 @@ def test_cli_defaults():
     check("CR4 `setup --rewrites 2,1 --revises 1` parses into the plan lists",
           parser.parse_args(["setup", "--source", "/tmp/x", "--rewrites", "2,1",
                              "--revises", "1"]).rewrites == "2,1")
+    check("CR4 the split defaults add up to the legacy --rewrites default",
+          list(nb.DEFAULTS["small_rewrites"]) == [1, 0, 0]
+          and list(nb.DEFAULTS["large_rewrites"]) == [1, 0, 0]
+          and [s + l for s, l in zip(nb.DEFAULTS["small_rewrites"],
+                                     nb.DEFAULTS["large_rewrites"])] == [2, 0, 0])
+    split_args = parser.parse_args(["setup", "--source", "/tmp/x",
+                                    "--small-rewrites", "2,1",
+                                    "--large-rewrites", "0,1"])
+    check("CR4 --small-rewrites and --large-rewrites parse independently",
+          split_args.small_rewrites == "2,1" and split_args.large_rewrites == "0,1")
     choices = parser._subparsers._group_actions[0].choices
     subs = {a.dest: a for a in choices["setup"]._actions}
     run_subs = {a.dest: a for a in choices["run"]._actions}
@@ -602,12 +638,61 @@ def test_cli_defaults():
           "REWRITTEN" in (subs["rewrites"].help or "").upper()
           and "REVIEWED-AND-THEN-REVISED" in (subs["revises"].help or "").upper(),
           subs["revises"].help)
+    check("CR4 setup help documents the split rewrite flags",
+          "small_rewrites" in subs and "large_rewrites" in subs
+          and "SENTENCE" in (subs["small_rewrites"].help or "").upper()
+          and "STRUCTURAL" in (subs["large_rewrites"].help or "").upper()
+          and "alias" in (subs["rewrites"].help or "").lower())
     check("CR4 run help advertises the 255-job default",
           "default: 255" in (run_subs["jobs"].help or ""))
     check("CR4 usage examples use the new defaults",
           "[--rounds 3]" in nb.USAGE_EXAMPLES and "[--judges 2]" in nb.USAGE_EXAMPLES
           and "full,full,full" in nb.USAGE_EXAMPLES and "0x0" in nb.USAGE_EXAMPLES
           and "--jobs 255" in nb.USAGE_EXAMPLES)
+    _split_tmp = scratch("paper_cr_split_")
+    _split_src = _split_tmp / "source"
+    write(_split_src / "manuscript-b.md", "title\n")
+    write(_split_src / "raw-data" / "data.tsv", "a\tb\n")
+    _split_root = _split_tmp / "root"
+    _split_proc = subprocess.run(
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
+         "--source", str(_split_src), "--root", str(_split_root), "--rounds", "1",
+         "--judges", "1", "--revises", "1", "--venue", "generic",
+         "--small-rewrites", "2", "--large-rewrites", "0"],
+        capture_output=True, text=True, timeout=600)
+    _split_cfg = (json.loads((_split_root / "pipeline_config.json")
+                             .read_text(encoding="utf-8"))
+                  if (_split_root / "pipeline_config.json").is_file() else {})
+    check("CR4 setup records independent small/large rewrite counts",
+          _split_proc.returncode == 0
+          and _split_cfg.get("small_rewrites") == [2]
+          and _split_cfg.get("large_rewrites") == [0]
+          and _split_cfg.get("rewrites") == [2],
+          (_split_proc.stdout + _split_proc.stderr)[-300:])
+    _alias_root = _split_tmp / "alias"
+    _alias_proc = subprocess.run(
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
+         "--source", str(_split_src), "--root", str(_alias_root), "--rounds", "1",
+         "--judges", "1", "--revises", "1", "--venue", "generic", "--rewrites", "3"],
+        capture_output=True, text=True, timeout=600)
+    _alias_cfg = (json.loads((_alias_root / "pipeline_config.json")
+                             .read_text(encoding="utf-8"))
+                  if (_alias_root / "pipeline_config.json").is_file() else {})
+    check("CR4 --rewrites 3 aliases to 1 small + 2 large (legacy arm order)",
+          _alias_proc.returncode == 0
+          and _alias_cfg.get("small_rewrites") == [1]
+          and _alias_cfg.get("large_rewrites") == [2]
+          and _alias_cfg.get("rewrites") == [3],
+          (_alias_proc.stdout + _alias_proc.stderr)[-300:])
+    _conflict = subprocess.run(
+        [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
+         "--source", str(_split_src), "--root", str(_split_tmp / "conflict"),
+         "--rounds", "1", "--judges", "1", "--revises", "1", "--venue", "generic",
+         "--rewrites", "2", "--small-rewrites", "1"],
+        capture_output=True, text=True, timeout=600)
+    check("CR4 --rewrites cannot be combined with a split rewrite flag",
+          _conflict.returncode != 0 and "not both" in (_conflict.stdout + _conflict.stderr),
+          (_conflict.stdout + _conflict.stderr)[-300:])
 
 
 # =====================================================================
@@ -653,6 +738,10 @@ def test_end_to_end_default_plan():
     check("CR1e e2e the default run completes", proc.returncode == 0, out[-400:])
     cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
+    check("CR4 e2e setup recorded the default split rewrite counts",
+          cfg.get("small_rewrites") == [1, 0, 0]
+          and cfg.get("large_rewrites") == [1, 0, 0],
+          f"{cfg.get('small_rewrites')} / {cfg.get('large_rewrites')}")
     check("CR4 e2e setup recorded the default plan and the 255-job policy",
           cfg.get("rounds") == 3 and cfg.get("rewrites") == [2, 0, 0]
           and cfg.get("revises") == [1, 1, 1]
@@ -692,6 +781,11 @@ def test_end_to_end_default_plan():
           str({k: v.get("status") for k, v in runs.items() if k.startswith("r3_")}))
     r1 = state["rounds"]["1"]
     r2 = state["rounds"]["2"]
+    check("CR1e e2e the round-1 plan records its rewrite split",
+          r1.get("plan", {}).get("small_rewrites") == 1
+          and r1.get("plan", {}).get("large_rewrites") == 1,
+          f"{r1.get('plan', {}).get('small_rewrites')} / "
+          f"{r1.get('plan', {}).get('large_rewrites')}")
     check("CR1e e2e round 1's field is the default plan's pool + integrations",
           sorted(r1["field"]) == ["a2", "i1", "i2", "i3", "i4", "orig", "w1", "w2"],
           str(r1["field"]))
