@@ -3997,6 +3997,50 @@ def _looks_like_keyword_list(text: str) -> bool:
     return bool(re.search(r"[,;\u00b7|]", t))
 
 
+def _looks_like_front_title(text: str) -> bool:
+    """Whether a paragraph can be the document's TITLE (not body prose).
+
+    The caller must ALSO require a genuine front-matter block (an author line,
+    an Abstract/Keywords/Correspondence marker, or an already-Title first
+    paragraph): a body-only enclosure whose first line is a short heading
+    ("Extended scope statement") satisfies this shape test but is not a title.
+    A real title is a short line without terminal sentence punctuation.
+    """
+    t = str(text or "").strip()
+    if not t or len(t.split()) > 30:
+        return False
+    return not bool(re.search(r"[.!?]\s*$", t))
+
+
+def _para_style_id(para: str) -> str:
+    """The live `w:pStyle` value of a paragraph fragment ("" when unstyled)."""
+    ppr = ppr_of(para)
+    if not ppr:
+        return ""
+    span = _child_element_span(ppr, "pStyle")
+    if span is None:
+        return ""
+    m = re.search(r'\bw:val\s*=\s*(["\'])(.*?)\1', ppr[span[0]:span[1]])
+    return m.group(2) if m else ""
+
+
+def _looks_like_author_line(text: str) -> bool:
+    """Whether a paragraph is an author/affiliation line, not body prose.
+
+    The old heuristic accepted any short comma-bearing paragraph under 400
+    chars, so the first body sentence of the 1b extended-scope enclosure was
+    restyled AuthorList (F01/F-008). A body sentence ends with sentence
+    punctuation and is typically longer; an author/affiliation line is a short
+    name/affiliation fragment. `@` still disqualifies a correspondence line.
+    """
+    t = str(text or "").strip()
+    if not t or len(t) >= 400 or "@" in t:
+        return False
+    if len(t.split()) > 20 or re.search(r"[.!?]\s*$", t):
+        return False
+    return "," in t or " and " in t
+
+
 def _front_matter_styles(doc_xml: str, roles: dict, tpl_doc: str = "") -> tuple:
     """(xml, info): template front matter + the template's heading depth.
 
@@ -4028,16 +4072,34 @@ def _front_matter_styles(doc_xml: str, roles: dict, tpl_doc: str = "") -> tuple:
             new = _apply_ppr_extra(new, layout[role])
         edits.append((p0, p1, new))
 
-    if title_id:
-        style_para(entries[0][0], title_id)
-        info["title"] = True
+    first_para = entries[0][1][2]
+    author_idx = None
     if author_id:
         for idx, p in entries[1:4]:
-            t = text_of(p[2]).strip()
-            if len(t) < 400 and "@" not in t and ("," in t or " and " in t):
-                style_para(idx, author_id)
-                info["authors"] = True
+            if _looks_like_author_line(text_of(p[2])):
+                author_idx = idx
                 break
+    # Style a first-line Title ONLY for a document that carries a real
+    # front-matter block. A body-only enclosure (for example the 1b
+    # extended-scope statement) starts with a short heading followed by body
+    # prose; it has no author line, front-matter marker or existing Title style
+    # and must not be restyled as a manuscript (F01/R01).
+    has_front_block = bool(
+        author_idx is not None
+        or (title_id and _para_style_id(first_para) == title_id)
+        or any(
+            (lambda t: t.lower() == "abstract" or t.lower() == "keywords"
+             or t.lower().startswith("keywords:")
+             or t.lower().startswith("keywords :")
+             or bool(_CORRESP_RE.match(t)))(text_of(p[2]).strip())
+            for _idx, p in entries[1:]))
+    if title_id and has_front_block \
+            and _looks_like_front_title(text_of(first_para)):
+        style_para(entries[0][0], title_id)
+        info["title"] = True
+    if author_id and author_idx is not None:
+        style_para(author_idx, author_id)
+        info["authors"] = True
     kw_heading = None
     kw_pending = False
     front_style = author_id

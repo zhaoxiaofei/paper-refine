@@ -570,6 +570,18 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
         raise ValueError("bounded repair changed unplanned files: " + ", ".join(sorted(changed - allowed)))
     for rel in allowed:
         group = [r for r in confirmed if r["file"] == rel]
+        if group and all(_repair_style_only_row(r) for r in group):
+            if rel not in old or rel not in new:
+                raise ValueError(
+                    "bounded repair removed or created a file for a style-only row")
+            _sp = _repair_style_only_problem(pre, after, rel, rows=group)
+            if _sp:
+                raise ValueError(
+                    f"repair style-only change rejected: {rel}: {_sp}")
+            continue
+        if any(_repair_style_only_row(r) for r in group):
+            raise ValueError(
+                "a style-only row cannot share a file with a text row in one plan")
         if rel in old and rel not in new:
             raise ValueError("bounded repair removed an artifact file")
         if rel not in old:

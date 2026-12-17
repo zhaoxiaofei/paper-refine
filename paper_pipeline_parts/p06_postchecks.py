@@ -708,7 +708,7 @@ def leftovers_present(ctx: Ctx, rec: dict) -> bool:
 # =====================================================================
 
 def _marker_checks(rec: dict, marker, stage: str, errs: list, warns: list,
-                   sb: Path = None) -> None:
+                   sb: Path = None, allow_missing: bool = False) -> None:
     """The marker's LOCATION and fields.
 
     `sb` is optional only for callers that hold no sandbox (the prompt fixtures
@@ -726,10 +726,10 @@ def _marker_checks(rec: dict, marker, stage: str, errs: list, warns: list,
     if sb is not None and not (sb / MARKER_FILE).is_file():
         where = stray_signal_note(sb, rec, MARKER_FILE)
     if not isinstance(marker, dict):
-        errs.append(f"completion marker {MARKER_FILE} missing (it is prompted as the very last "
-                    f"step; a non-empty output directory is NOT completion)"
-                    + (f" -- {where}" if where else
-                       (f" -- write `{MARKER_FILE}` in the sandbox ROOT, next to PROMPT.md")))
+        _present = bool(sb is not None and (sb / MARKER_FILE).is_file())
+        _pre, _msg = marker_missing_verdict(allow_missing, where, MARKER_FILE,
+                                            marker_present=_present)
+        (warns if _pre else errs).append(_msg)
         return
     if where:
         errs.append(f"the completion marker is NOT in the sandbox root: {where}")
@@ -6632,7 +6632,6 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
     tier 2: "data in raw-data/"), .tsv tables and .pptx figure sources with
     NO protection at all. The backfill restores every missing base file, so a
     dropped figure asset is repaired too -- and reported.
-
     Exclusions, so recovery never undoes a DELIBERATE exclusion:
       * derived build outputs (.aux/.log/.synctex.gz/... -- the prompts
         prescribe leaving them out of revised/);
@@ -6666,8 +6665,8 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
     reporting a package whose document was silently lost.
     """
     sb = ctx.sandbox_of(rec)
-    restored, survived_other_name, stale_pdf_left, errors = [], [], [], []
-    out_dir = output_dir_of(rec)
+    restored, survived_other_name, stale_pdf_left, errors, deliberately_removed = [], [], [], [], []
+    out_dir = output_dir_of(rec); removed_declared = declared_removed_files(sb / out_dir)
     cand_files = _candidate_corpus_files(sb, out_dir)
     cand_digests = set()
     empty_cand = set()
@@ -6720,10 +6719,8 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
                         base_digs[(prefix + p.relative_to(src_dir).as_posix())] = sha256_file(p)
                     except OSError:
                         pass
-
     def _stem_key(name: str) -> str:
         return DOC_TOKEN_RE.sub("", Path(name).stem).lower()
-
     def _editable_twin_in_base(src_dir: Path, rel_in: str):
         """Path of an editable source with the same stem next to a base PDF."""
         d = src_dir / Path(rel_in).parent
@@ -6737,7 +6734,6 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
                     and _stem_key(q.name) == want:
                 return q
         return None
-
     def _candidate_twin(stem_of_base_twin: str, parent: str = ""):
         # Mirror _editable_twin_in_base's directory scope: a same-stem editable
         # file in a DIFFERENT directory is not this PDF's twin.
@@ -6748,7 +6744,6 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
                     and _stem_key(Path(key).name) == stem_of_base_twin:
                 return p
         return None
-
     for src_dir, prefix, excluded in base_sources:
         if not src_dir.is_dir():
             continue
@@ -6760,6 +6755,9 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
             if excluded and rel_in.split("/", 1)[0] in excluded:
                 continue
             rel = prefix + rel_in
+            if rel in removed_declared:
+                deliberately_removed.append(rel)
+                continue                      # recorded intentional removal (revision_report.json)
             if rel.split("/", 1)[0] in CORPUS_EXCLUDE_TOP:
                 continue
             if _is_derived_name(p.name):
@@ -6876,9 +6874,11 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
             except OSError as e:                                          # noqa: BLE001
                 errors.append(f"{rel}: {e}")
 
+    if deliberately_removed:
+        warns.append(f"DELIBERATE REMOVAL: {len(deliberately_removed)} base file(s) recorded as intentionally removed in revision_report.json were left out of the candidate: " + ", ".join(sorted(deliberately_removed)[:8]) + (" ..." if len(deliberately_removed) > 8 else ""))
     info = {"restored": restored, "survived_under_other_name": survived_other_name,
             "stale_compiled_pdf_left_out": stale_pdf_left, "errors": errors,
-            "unresolved": errors,
+            "unresolved": errors, "deliberately_removed": sorted(deliberately_removed),
             "checked_at": utcnow()}
     if restored:
         warns.append(f"RECOVERY: {len(restored)} base file(s) were MISSING from the candidate "

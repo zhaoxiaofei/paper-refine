@@ -5769,9 +5769,7 @@ def record_attempt(ctx: Ctx, rec: dict, ok: bool, errors=None, warnings=None,
         # The ATTEMPT's own start, not the run's first one: `rec["started"]` is
         # set once and kept, so a run retried an hour later used to report the
         # original start for every attempt.
-        "started": rec.get("last_attempt_started") or rec.get("started"),
-        "finished": utcnow(),
-        "duration": rec.get("last_duration"),
+        **_attempt_history_timing(rec),
         "status": rec.get("status"),
         "ok": bool(ok),
         # The attempt's own diagnostic when the process died with an EMPTY
@@ -9859,9 +9857,7 @@ def record_anonymity_gaps(ctx: Ctx, certification: dict) -> None:
     certification["anonymity_gaps"] = {
         str(k): list(v or []) for k, v in gaps.items()}
     certification["notes"] = list(certification.get("notes") or []) + [
-        f"anonymity: {len(gaps)} judge view(s) carry file(s) the sanitizer "
-        f"could not fully anonymize (see `anonymity_gaps`); the panel is blinded by "
-        f"view construction, but this decision does not prove complete anonymity"]
+        anonymity_gap_summary(gaps)]
 
 
 # ---------------------------------------------------------------------

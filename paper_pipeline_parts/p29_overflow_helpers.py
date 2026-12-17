@@ -2550,30 +2550,38 @@ def _integration_donor_tokens(cell) -> set:
     return {tok for tok in re.split(r"[,;/\s]+", text) if tok}
 
 
-def _fact_split_sibling_keys(base, cand_units, paired_cand_ids) -> set:
+def _fact_split_sibling_keys(base, cand_units, paired_cand_ids,
+                             paired_cand=None) -> set:
     """Value keys stated by unmatched candidate sentences split from `base`.
 
     A rewrite may split one base sentence into two candidate sentences in the
     same paragraph (a semicolon becomes a sentence break, or vice versa). The
     one-to-one matcher pairs the base sentence with one fragment and leaves the
     other fragment unmatched, so a value that moved to the sibling looked lost
-    even though a surviving sentence still states it. Only an unmatched
-    candidate at the SAME paragraph (renamed-document identity + line) whose
-    content tokens are (almost) all drawn from this base sentence counts: a
-    bare number stated in an unrelated sentence stays local, so the reference
-    numbers still cannot exempt a real loss.
+    even though a surviving sentence still states it. The sibling shares the
+    PAIRED CANDIDATE's paragraph, not the base's absolute line number: an
+    earlier edit that adds/removes paragraph lines shifts the paragraph index
+    (F07). Only an unmatched candidate in that paragraph (renamed-document
+    identity + line) whose content tokens are (almost) all drawn from this base
+    sentence counts: a bare number stated in an unrelated sentence stays local,
+    so the reference numbers still cannot exempt a real loss.
     """
     base_doc = _doc_rename_key(str(base.get("document") or ""))
     base_tokens = _content_tokens(base)
     keys = set()
     if not base_tokens:
         return keys
+    if paired_cand is not None:
+        want_doc = _doc_rename_key(str(paired_cand.get("document") or ""))
+        want_line = int(paired_cand.get("line") or 0)
+    else:
+        want_doc, want_line = base_doc, int(base.get("line") or 0)
     for cand in cand_units or ():
         if id(cand) in paired_cand_ids:
             continue
-        if _doc_rename_key(str(cand.get("document") or "")) != base_doc:
+        if _doc_rename_key(str(cand.get("document") or "")) != want_doc:
             continue
-        if int(cand.get("line") or 0) != int(base.get("line") or 0):
+        if int(cand.get("line") or 0) != want_line:
             continue
         cand_tokens = _content_tokens(cand)
         if not cand_tokens:
@@ -2586,8 +2594,92 @@ def _fact_split_sibling_keys(base, cand_units, paired_cand_ids) -> set:
 
 
 def _fact_split_survivors(pairs, cand_units) -> dict:
-    """{id(base): sibling keys} for the matched pairs of one fact-gate scan."""
-    paired = {id(c) for _b, c in pairs}
-    return {id(b): _fact_split_sibling_keys(b, cand_units, paired)
-            for b, _c in pairs}
+    """{id(base): sibling keys} for the matched pairs of one fact-gate scan.
 
+    Only a SPLIT sibling (an unmatched candidate fragment from the same base
+    sentence) is included; a MERGE sibling's values are handled separately by
+    `_fact_merge_survivors` so a correction in a merged sentence can still pair
+    the replaced value with its replacement (R02).
+    """
+    paired = {id(c) for _b, c in pairs}
+    return {id(b): _fact_split_sibling_keys(b, cand_units, paired, paired_cand=c)
+            for b, c in pairs}
+
+
+def _fact_merge_survivors(pairs, base_units) -> dict:
+    """{id(base): merge sibling keys} for the matched pairs of one scan.
+
+    A MERGE sibling is an unmatched base sentence whose content is carried by
+    the paired candidate sentence (F06). Its own values are stated by the base
+    and therefore cannot be new insertions in the paired candidate; they are
+    exempted only from the `added` report, never from correction pairing.
+    """
+    paired_base = {id(b) for b, _c in pairs}
+    out = {}
+    for b, c in pairs:
+        keys = set()
+        cand_tokens = _content_tokens(c)
+        cand_doc = _doc_rename_key(str(c.get("document") or ""))
+        for other in base_units or ():
+            if id(other) in paired_base:
+                continue
+            if _doc_rename_key(str(other.get("document") or "")) != cand_doc:
+                continue
+            other_tokens = _content_tokens(other)
+            if not other_tokens or not cand_tokens:
+                continue
+            if len(other_tokens & cand_tokens) / len(other_tokens) < 0.8:
+                continue
+            for values in _fact_pair_values(other.get("text")):
+                keys.update(key for key, _printed in values)
+        out[id(b)] = keys
+    return out
+
+def anonymity_gap_summary(gaps: dict) -> str:
+    """One accurate certification note for the judge-view anonymity gaps.
+
+    `view_transform_warnings` carries BOTH omission gaps (the file was removed
+    from the judge view) and retained-metadata gaps (the file stayed in the
+    view with un-sanitized metadata). The old fixed wording called every gap a
+    file the view "carried", contradicting each omission record that says
+    "omitted from the judge view" (F18). Count the two shapes separately and
+    state which one actually happened.
+    """
+    omitted = retained = 0
+    for rows in (gaps or {}).values():
+        for warning in (rows or ()):
+            if "omitted from the judge view" in str(warning):
+                omitted += 1
+            else:
+                retained += 1
+    if omitted and retained:
+        summary = (f"anonymity: judge view construction omitted {omitted} file(s) the "
+                   f"sanitizer could not fully anonymize and kept {retained} file(s) "
+                   f"whose metadata it could not fully anonymize")
+    elif omitted:
+        summary = (f"anonymity: judge view construction omitted {omitted} file(s) the "
+                   f"sanitizer could not fully anonymize")
+    else:
+        summary = (f"anonymity: judge view(s) carry {retained} file(s) whose metadata "
+                   f"the sanitizer could not fully anonymize")
+    return (summary + " (see `anonymity_gaps`); the panel is blinded by view "
+            "construction, but this decision does not prove complete anonymity")
+
+def marker_missing_verdict(allow_missing: bool, where: str, marker_file: str,
+                           marker_present: bool = False) -> tuple:
+    """(is_warning, message) for a missing/unreadable completion marker.
+
+    Postcheck mode keeps the hard error; the pre-marker selfcheck reports it as
+    a warning so a compliant sandbox can get a clean pre-flight verdict before
+    the marker exists (F21). Only a genuinely ABSENT root marker is downgraded:
+    a marker file that exists but is not a JSON object (or is malformed) stays
+    an error (R03).
+    """
+    if allow_missing and not where and not marker_present:
+        return True, (f"completion marker {marker_file} is not written yet (write it LAST, "
+                      f"after this pre-flight passes); a non-empty output directory is NOT "
+                      f"completion")
+    return False, (f"completion marker {marker_file} missing (it is prompted as the very last "
+                   f"step; a non-empty output directory is NOT completion)"
+                   + (f" -- {where}" if where else
+                      (f" -- write `{marker_file}` in the sandbox ROOT, next to PROMPT.md")))

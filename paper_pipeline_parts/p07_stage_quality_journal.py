@@ -8096,7 +8096,8 @@ def _fact_pair_values(text):
 
 
 def _fact_pair_delta_examples(pairs, handoff_keys=(), stated_identifiers=(),
-                              surviving_identifiers=(), split_survivors=()) -> tuple:
+                              surviving_identifiers=(), split_survivors=(),
+                              merge_survivors=()):
     """(lost, added) values inside MATCHED pairs, corrections excluded.
 
     A value that disappears from a surviving sentence while a DIFFERENT value
@@ -8110,9 +8111,8 @@ def _fact_pair_delta_examples(pairs, handoff_keys=(), stated_identifiers=(),
     URL in one more sentence is not an insertion, and moving one is not a loss
     (the messages promise exactly that). Bare numbers stay sentence-local --
     the reference numbers alone would exempt the integers 1-46.
-    `split_survivors` maps id(base) to the value keys its unmatched split
-    sibling sentences state at the same paragraph, so a sentence split that
-    moved a value into the sibling is not reported lost.
+    `split_survivors`/`merge_survivors` map id(base) to unmatched split-candidate and
+    merged-base value keys; split keys exempt `lost`, merge keys exempt `added` only (R02).
     """
     handoff = set(handoff_keys or ())
     stated = set(stated_identifiers or ())
@@ -8122,14 +8122,15 @@ def _fact_pair_delta_examples(pairs, handoff_keys=(), stated_identifiers=(),
     for base, cand in pairs or ():
         bnums, bids = _fact_pair_values(base.get("text"))
         cnums, cids = _fact_pair_values(cand.get("text"))
-        sibling_keys = set(split_survivors.get(id(base)) or ())
+        split_keys = set(split_survivors.get(id(base)) or ())
+        merge_keys = set((merge_survivors or {}).get(id(base)) or ())
         for kind, bvals, cvals in (("num", bnums, cnums), ("ident", bids, cids)):
             bmap, cmap = {}, {}
             for key, printed in bvals:
                 bmap.setdefault(key, printed)
             for key, printed in cvals:
                 cmap.setdefault(key, printed)
-            gone = [k for k in bmap if k not in cmap and k not in sibling_keys]
+            gone = [k for k in bmap if k not in cmap and k not in split_keys]
             new = [k for k in cmap if k not in bmap]
             pair_n = min(len(gone), len(new))
             for key in gone[pair_n:]:
@@ -8141,7 +8142,7 @@ def _fact_pair_delta_examples(pairs, handoff_keys=(), stated_identifiers=(),
                 lost.append((base, [printed]))
             for key in new[pair_n:]:
                 printed = cmap[key]
-                if key in handoff:
+                if key in handoff or key in merge_keys:
                     continue
                 if kind == "ident" and key in stated:
                     continue
@@ -8252,7 +8253,8 @@ def fact_preservation_problems(base_package: Path, candidate_package: Path,
     surviving_identifiers = {key for u in cand_units
                              for key, _ in _fact_pair_values(u.get("text"))[1]}
     pair_lost, pair_added = _fact_pair_delta_examples(
-        pairs, handoff, stated_identifiers, surviving_identifiers, split_survivors)
+        pairs, handoff, stated_identifiers, surviving_identifiers,
+        split_survivors, _fact_merge_survivors(pairs, base_units))
     lost = lost + pair_lost
     # A unit-only change can live in a SURVIVING sentence (the fuzzy matcher
     # pairs "55 mg" with "55 ml"), so check matched units too. Units already in

@@ -87,14 +87,14 @@ GOLDEN = {
     # Regenerated 2026-12-15 after merging the lookup-closure prompt update:
     # the review prompts now state that a non-answer lookup row may close only
     # with a recorded re-derivation method and concrete result.
-    "review": "f0398779c23744cc",
-    "review_split_a": "5d8a477ee661563f",
-    "review_scoped": "38dc7ceb726e0dc3",
+    "review": "61904ccb12d50d4f",
+    "review_split_a": "90eae383f5e1ead8",
+    "review_scoped": "7f6a47f85c0b3047",
     # Regenerated 2026-12-13 for the path-prefix submission rule: the
     # cold-start obligation seed now names a `submi*` file or any file under
     # a `submi*` directory, not only `submi*` files.
-    "cold_start_review": "aea93b7c4bd28efb",
-    "audit": "feb05b83798157cf",
+    "cold_start_review": "c33be6ac2bdf320b",
+    "audit": "36afed643186e13e",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
     # no longer names revised/DIFF_LEDGER.md.
     # Regenerated 2026-12-01: a rebuilt derived PDF must carry the package
@@ -110,13 +110,13 @@ GOLDEN = {
     # Regenerated 2026-12-15 for the zero-field Zotero baseline guidance: the
     # revise/rewrite/integrate continuity blocks now record the expected
     # `baseline contains no valid Zotero citation fields` result as N/A.
-    "revise": "6821d9cee8f63e40",
+    "revise": "1d30716ae030e43a",
     # Regenerated 2026-12-17 for the split-rewrite prompt change: the
     # integration ledger now speaks at the size level(s) the pool carries and
     # requires both classes only when both structural (large) and sentence-level
     # (small) arms are in the pool.
-    "integrate": "93a25fb03b45a0b4",
-    "rewrite": "fc233e221fc731af",
+    "integrate": "52ae28028b809c40",
+    "rewrite": "a14a039177974e45",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses
@@ -134,7 +134,7 @@ GOLDEN = {
         # Regenerated 2026-12-13 for the deliberate renames: the stage is the
     # REVISION REVIEWER (it generates the proposed repair rows; the deterministic
     # disposition audits them), and its sandbox directory is `revision_review/`.
-    "revision_review": "64ba058be8e94e67",
+    "revision_review": "74c359c46d2ade88",
     # Regenerated for the bounded-repair marker/token contract (2026-11-29):
     # the marker names the repair run explicitly and a token rename is
     # documented as bookkeeping, not an unplanned edit. Regenerated again for
@@ -144,18 +144,18 @@ GOLDEN = {
     # (the stage's role name is part of its contract text). Regenerated
     # 2026-12-14: a DOCX quote is the VISIBLE paragraph text (never OOXML) and a
     # formatting-only row must be rejected, not applied.
-    "revision_repair": "e57f196c356f656a",
-    "repair_verify": "0e20aaa25550f8db",
-    "feedback": "9279989db69b74c1",
-    "concerns": "71f396d92914a792",
-    "response": "93f2b8adc954cad1",
+    "revision_repair": "6edd4bf94ee40b7f",
+    "repair_verify": "f8935e7b46896236",
+    "feedback": "683ca6286a443318",
+    "concerns": "c0dd87c27ac85b9f",
+    "response": "b22cac2d9fbc4e26",
     # The five journal audit/repair/draft prompts joined the render set when
     # rule 12's equivalence check was extended to them (F042).
-    "concern_audit": "0649ca3d191c32e7",
-    "concern_repair": "fa60fcc24fec8c2d",
-    "response_draft": "6efa813a99c0caa4",
-    "response_audit": "0d42e85699fdfb00",
-    "response_repair": "4ca253b8f3e40214",
+    "concern_audit": "295d376969a38f6a",
+    "concern_repair": "bc34873b10539686",
+    "response_draft": "e4041770743e8fa7",
+    "response_audit": "89eee9b40b0ad48a",
+    "response_repair": "95f3a4de06764c5c",
 }
 
 

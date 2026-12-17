@@ -67,7 +67,7 @@ def list_track_files(sources: list, exts=TRACKABLE_EXTS, problems: list = None) 
             # an outside file as a tracked manuscript (the 2026-10-28 audit's
             # F29).
             if p.is_symlink() or not p.is_file() or p.suffix.lower() not in exts \
-                    or _is_aux_doc(p.name):
+                    or _is_aux_doc(p.name) or is_word_owner_name(p.name):
                 continue
             rel = p.relative_to(src).as_posix()
             if excluded and excluded_corpus_component(rel, excluded):

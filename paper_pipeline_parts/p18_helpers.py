@@ -3296,7 +3296,7 @@ def scan_lengths_in_sources(sources: list, profile=None) -> dict:
             # package content (copy_into refuses it), so a scan that followed
             # one verified a corpus the materializer never produced.
             if _is_aux_doc(p.name) or is_bookkeeping_name(p.name) \
-                    or is_non_submitted_readme_name(p.name):
+                    or is_non_submitted_readme_name(p.name) or is_word_owner_name(p.name):
                 continue
             rel = p.relative_to(src).as_posix()
             if excluded and excluded_corpus_component(rel, excluded):

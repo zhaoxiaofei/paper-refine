@@ -2836,6 +2836,44 @@ def manual_run_one(ctx: Ctx, rec: dict, poll: int, timeout: int) -> None:
           f"{'; '.join((rec.get('postcheck') or {}).get('errors', []))[:160] or 'postcheck ok'}")
 
 
+def begin_reverification_attempt(rec: dict) -> int:
+    """Start a re-verify postcheck with its OWN timing window (F22).
+
+    A re-verify runs no agent session, so it must not inherit the previous
+    attempt's `last_attempt_started`/`last_duration`. Setting a fresh start and
+    clearing the duration lets `record_attempt` compute this re-verify pass's
+    real elapsed time instead of replaying the failed agent attempt's numbers.
+    """
+    bump_attempt(rec)
+    bump_reverification(rec)
+    rec["last_attempt_started"] = utcnow()
+    rec["last_duration"] = None
+    return attempt_number(rec)
+
+
+def _attempt_history_timing(rec: dict) -> dict:
+    """started/finished/duration for one attempts_log entry.
+
+    The normal path keeps the executor-recorded values; a re-verify pass that
+    cleared `last_duration` gets the elapsed seconds from its own fresh start.
+    """
+    started = rec.get("last_attempt_started") or rec.get("started")
+    finished = utcnow()
+    duration = rec.get("last_duration")
+    if duration is None and started:
+        try:
+            t0 = datetime.fromisoformat(str(started))
+            if t0.tzinfo is None:
+                t0 = t0.replace(tzinfo=timezone.utc)
+            t1 = datetime.fromisoformat(finished)
+            if t1.tzinfo is None:
+                t1 = t1.replace(tzinfo=timezone.utc)
+            duration = round((t1 - t0).total_seconds(), 1)
+        except (TypeError, ValueError):
+            duration = None
+    return {"started": started, "finished": finished, "duration": duration}
+
+
 def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int,
               manual: bool, nowait: bool, poll: int, label: str,
               retry_backoff: int = 0, retry_backoff_max: int = 0) -> tuple:
@@ -2933,8 +2971,7 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                         and likely_complete_artifacts(ctx, rec):
                     print(f"  [info] {rid}: process-level failure but artifacts exist -> "
                           f"re-verifying")
-                    bump_attempt(rec)
-                    bump_reverification(rec)
+                    begin_reverification_attempt(rec)
                     postcheck(ctx, rec, source="re-verify (process failed, artifacts complete)")
                     ctx.save_state()
                     if rec.get("status") != "done" and not manual \
@@ -4752,6 +4789,102 @@ def _repair_addition_at_location(rel: str, text, correct: str, location) -> bool
     return any(norm_correct in norm_text[r0:r1] for r0, r1 in regions)
 
 
+def _repair_style_only_row(row) -> bool:
+    """True for an explicit style-only repair-plan row (`operation: style`)."""
+    if not isinstance(row, dict):
+        return False
+    return (str(row.get("operation") or "").strip().lower() == "style"
+            or bool(row.get("style_only")))
+
+
+def _repair_docx_style_parts(path: Path) -> dict:
+    """Digest the style-bearing DOCX parts (document.xml + styles.xml)."""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            names = set(zf.namelist())
+            return {name: hashlib.sha256(zf.read(name)).hexdigest()
+                    for name in ("word/document.xml", "word/styles.xml")
+                    if name in names}
+    except (OSError, KeyError, RuntimeError, zipfile.BadZipFile, zlib.error,
+            EOFError):
+        return {}
+
+
+def _repair_docx_paragraph_styles(path: Path):
+    """[(visible text, live paragraph style id)] of a DOCX, or None."""
+    try:
+        pairs = _docx_paragraphs_with_styles(path)
+    except Exception:                                              # noqa: BLE001
+        return None
+    if pairs is None:
+        return None
+    return [(text, style or "") for text, style in pairs]
+
+
+def _repair_style_only_problem(pre: Path, cur: Path, rel: str,
+                               pre_rel: str = None, rows=None):
+    """Why a declared style-only DOCX row is not satisfied, or None.
+
+    The row authorizes ONLY a paragraph-style change to the paragraph its
+    `wrong`/`correct` quote names, leaving the visible text byte-identical and
+    the binary/embedded parts unchanged. A style change on a different
+    paragraph (or no style change on the quoted one) is rejected (R04). This is
+    the explicit route for a correction such as F-008 (F20); an unmarked
+    formatting-only change is still refused.
+    """
+    pre_rel = pre_rel or rel
+    if Path(str(rel)).suffix.lower() != ".docx":
+        return "a style-only row must name a .docx file"
+    p0, p1 = pre / pre_rel, cur / rel
+    if not p0.is_file() or not p1.is_file():
+        return "the style-only row's pre- or post-repair DOCX is missing"
+    pre_text, cur_text = _repair_file_text(p0), _repair_file_text(p1)
+    if pre_text is None or cur_text is None:
+        return "the style-only row's DOCX cannot be read for the visible-text check"
+    if _repair_norm(pre_text) != _repair_norm(cur_text):
+        return "a style-only row changed the visible text; use a text row for text edits"
+    if _repair_binary_parts(p0) != _repair_binary_parts(p1):
+        return "a style-only row changed a binary/embedded DOCX part"
+    try:
+        unchanged = sha256_file(p0) == sha256_file(p1)
+    except OSError:
+        unchanged = False
+    if unchanged:
+        return "the style-only row is a no-op: the file is byte-identical to the pre-repair copy"
+    pre_paras = _repair_docx_paragraph_styles(p0)
+    cur_paras = _repair_docx_paragraph_styles(p1)
+    if pre_paras is None or cur_paras is None:
+        return "the style-only row's DOCX paragraphs cannot be read"
+    if len(pre_paras) != len(cur_paras):
+        return "a style-only row changed the document's paragraph structure"
+    row_list = [r for r in (rows or ()) if isinstance(r, dict)]
+    if not row_list:
+        return "a style-only row must quote the paragraph it restyles"
+    changed = {i for i in range(len(pre_paras))
+               if pre_paras[i][1] != cur_paras[i][1]}
+    quoted = set()
+    for row in row_list:
+        quote = _repair_norm(row.get("wrong") or row.get("correct") or "")
+        if not quote:
+            return "a style-only row must quote the paragraph it restyles"
+        matched = {i for i, (text, _style) in enumerate(pre_paras)
+                   if quote in _repair_norm(text)}
+        if not matched:
+            return ("the style-only row's quoted paragraph text is not in the "
+                    "pre-repair DOCX")
+        quoted |= matched
+        if not (matched & changed):
+            return ("a style-only row restyled a paragraph other than the quoted "
+                    "paragraph (the quoted paragraph's style is unchanged)")
+    if changed - quoted:
+        return ("a style-only row changed the style of a paragraph it does not "
+                "quote")
+    if _repair_docx_style_parts(p0) == _repair_docx_style_parts(p1):
+        return ("the style-only row changed no DOCX style-bearing part "
+                "(word/document.xml / word/styles.xml)")
+    return None
+
+
 def audit_revision_plan_rows(sb: Path, rows: list) -> dict:
     """The AUDITOR's per-row disposition for one revision repair plan (2026-12-13).
 
@@ -4790,7 +4923,27 @@ def audit_revision_plan_rows(sb: Path, rows: list) -> dict:
         elif not wrong and not correct:
             reason = "row quotes neither side of the edit"
         elif wrong and correct and wrong == correct:
-            reason = "`correct` is identical to `wrong`"
+            if _repair_style_only_row(row):
+                if Path(rel).suffix.lower() != ".docx":
+                    reason = "a style-only row must name a .docx file"
+                else:
+                    path = Path(sb) / REVISED_DIR / rel
+                    if not path.exists():
+                        reason = f"{rel} does not exist in {REVISED_DIR}/"
+                    else:
+                        text = _repair_file_text(path)
+                        if text is None:
+                            reason = ("the style-only row's DOCX cannot be read for "
+                                      "the quoted-paragraph check")
+                        elif _repair_text_norm(rel, wrong) not in \
+                                _repair_text_norm(rel, text):
+                            reason = ("the style-only row's quoted paragraph text is "
+                                      "not literal visible text of the file")
+            else:
+                reason = "`correct` is identical to `wrong`"
+        elif _repair_style_only_row(row):
+            reason = ("a style-only row must quote identical visible text in "
+                      "`wrong` and `correct`")
         elif pair in seen_pairs:
             reason = "the same file+location+text plan is planned twice"
         else:
@@ -5084,6 +5237,17 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
     # was accepted without being applied. Equality used to short-circuit every
     # postcondition check (F06): if the promised `after` is absent while the
     # `before` is still present, the file is a no-op, not a repair.
+    _style_only = {rid for rid in confirmed_ids
+                   if _repair_style_only_row(plan_by_id.get(rid) or {})}
+
+    def _style_only_rows_for(post_rel: str) -> list:
+        out = []
+        for rid2 in sorted(_style_only):
+            row2 = plan_by_id.get(rid2) or {}
+            plan_rel2 = strip_leading_dot_slash(str(row2.get("file") or ""))
+            if plan_rel2 and _post_rel(plan_rel2) == post_rel:
+                out.append(row2)
+        return out
     for rid in sorted(confirmed_ids):
         row = plan_by_id.get(rid) or {}
         plan_rel = strip_leading_dot_slash(str(row.get("file") or ""))
@@ -5106,6 +5270,13 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
         if _quote_problem == "after":
             bad.setdefault(rel, "the confirmed row's `after` quote does not contain the "
                                 "plan's `correct` change")
+            continue
+        if rid in _style_only:
+            _sp = _repair_style_only_problem(
+                pre, cur, rel, pre_for_post.get(rel, rel),
+                rows=_style_only_rows_for(rel))
+            if _sp:
+                bad.setdefault(rel, _sp)
             continue
         if (_plan_wrong and _plan_wrong == _plan_correct
                 and before_view.get(rel) == after.get(rel)):
@@ -5235,6 +5406,8 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
         rel = _post_rel(plan_rel)
         if not plan_rel or rel in bad or _repair_bookkeeping_rel(rel):
             continue
+        if _repair_style_only_row(row):
+            continue
         entry = ledger.get(rid) or {}
         quotes_by_file.setdefault(rel, []).append(
             (_repair_text_norm(rel, entry.get("before", "")),
@@ -5283,6 +5456,8 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
         if not plan_rel or rel in bad or _repair_bookkeeping_rel(rel):
             continue
         if not all(key in row for key in _REPAIR_DESCRIBED_KEYS):
+            continue
+        if _repair_style_only_row(row):
             continue
         pre_rel = pre_for_post.get(rel, rel)
         pre_text = _repair_file_text(pre / pre_rel)
@@ -6175,8 +6350,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 if rec["status"] == "failed" and not (rec.get("postcheck") or {}).get("errors") \
                         and str(rec.get("last_failure_kind") or "") not in NOT_AN_UNFINISHED_SESSION \
                         and likely_complete_artifacts(ctx, rec):
-                    bump_attempt(rec)
-                    bump_reverification(rec)
+                    begin_reverification_attempt(rec)
                     postcheck(ctx, rec, source="re-verify (process failed, artifacts complete)")
                     ctx.save_state()
                     if rec["status"] == "done":

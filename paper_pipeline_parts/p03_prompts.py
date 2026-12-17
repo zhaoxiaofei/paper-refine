@@ -1664,6 +1664,14 @@ the artifacts landing in ./revised. Read the skill's SKILL.md and its references
       tables > supplementary tables > main text > supplementary text; the raw-data directory is
       the canonical name).
 
+DELIBERATE WHOLE-FILE REMOVALS: a finding that requires deleting a duplicate or obsolete
+     submission file (never a mandatory document or a read-only evidence file) must leave that file
+     OUT of revised/ and record it in revised/revision_report.json under
+     "removed_files": [{"file": "<package-relative path>", "finding": "<finding id or none>",
+     "reason": "<why the deletion is required>"}]. Only those recorded paths are exempt from the
+     orchestrator's automatic restore-from-base recovery; an unrecorded deletion is restored and
+     reported as a drop.
+
 Explicit requirements that override skill defaults where they conflict:
   1. Naming — ONE content-hash version token per package (read this whole rule before renaming):
      the legacy letter/digit INCREMENT rule is WITHDRAWN (never turn "-a.docx" into "-b.docx" or
@@ -2196,6 +2204,12 @@ never by choosing the more recently read donor, and record the resolution.
 @@DOCX_CLI_RULE@@
 
 @@ZOTERO_CLI_RULE@@
+
+DELIBERATE WHOLE-FILE REMOVALS: a finding (or a donor fix) that requires deleting a duplicate or
+obsolete submission file must leave it OUT of integrated/ and record it in
+integrated/revision_report.json under "removed_files": [{"file": "<package-relative path>",
+"finding": "<finding id or none>", "reason": "<why>"}]. Those exact paths are exempt from the
+orchestrator's restore-from-self recovery; an unrecorded deletion is restored and reported.
 
 Porting rules: every port is ONE targeted edit in integrated/, following the revision edit rules
 (precise and localized; preserve styles, numbering, equations, tables, figure placement; never
@@ -4947,6 +4961,13 @@ of `wrong`/`correct` must be non-empty. If you cannot decide a candidate row, do
 `revision_review/NEEDS_EVIDENCE.md` with what is missing. A confirmation with no quotable basis is not
 a confirmation.
 
+A STYLE-ONLY correction (a frozen or CORRECTION-MISSING finding whose repair is a paragraph style
+change with byte-identical visible text, for example F-008) is represented explicitly: add
+`"operation": "style"` to the row, quote the paragraph's exact visible text in BOTH `wrong` and
+`correct` (they must be identical), and put the paragraph location and the target style (for
+example `set paragraph style of paragraph 1 to Normal`) in `location`/`edit`. A row with
+`wrong == correct` and NO `"operation": "style"` is still dropped as a formatting-only change.
+
 Write `revision_review/REPAIR_PLAN.json` (and a readable `revision_review/REPAIR_PLAN.md`):
   {"rows": [{"id": "RP-001", "finding": "F-012|X-901|none", "file": "manuscript.md",
              "location": "Results, paragraph 3", "wrong": "...", "correct": "...",
@@ -5058,6 +5079,13 @@ an unplanned edit and fails the repair. For a `.docx` the quotes are the VISIBLE
 (what a reader sees), never OOXML/XML tags. A change that leaves the visible text identical --
 column widths, table geometry, spacing, styling -- is formatting, not a repair: no text quote can
 authorize it, so reject that row with that evidence and let the deterministic format fixer own it.
+
+STYLE-ONLY ROW EXCEPTION: a plan row explicitly marked `"operation": "style"` authorizes ONLY
+the named paragraph-style change on the named `.docx`, with the paragraph's visible text unchanged.
+Apply that style edit, quote the identical visible text as both `before` and `after` in
+`REPAIR_LEDGER.json`, and keep every binary/embedded part byte-identical. This style-only route is
+the only exception to the formatting-only refusal above; any other formatting-only row stays
+rejected and belongs to the deterministic format fixer.
 
 Then: update `revised/CHANGELOG.md`, `revised/REVISION_REPORT.md`, the stage's hand-off report
 (`revised/MANUAL_STEPS.md`, or `revised/README-AUTHOR-TO-COMPLETE.md` under the readme policy) and

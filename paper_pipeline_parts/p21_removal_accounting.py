@@ -1098,4 +1098,27 @@ def outline_artifact_problems(rows: list) -> list:
                             + (f" -- rows: {', '.join(where)}" if where else ""))
     return problems
 
+def declared_removed_files(package: Path) -> set:
+    """Package-relative paths the stage recorded as DELIBERATELY removed.
 
+    A revision or integration package may need to delete a base file (for
+    example a duplicate-format figure removed under a confirmed finding). The
+    recovery layer restores every missing base file, which undid that fix before
+    publish (F03). The stage records whole-file removals in the package's
+    `revision_report.json` under `removed_files` (strings or objects with a
+    `file` key); only those exact package-relative paths are exempt from
+    backfill. Unrecorded drops are still restored mechanically.
+    """
+    package = Path(package)
+    doc = read_json(package / "revision_report.json", revive=False, lenient=True)
+    if not isinstance(doc, dict):
+        return set()
+    raw = doc.get("removed_files")
+    out = set()
+    for item in (raw if isinstance(raw, list) else ()):
+        value = item.get("file") if isinstance(item, dict) else item
+        rel = strip_leading_dot_slash(str(value or "").replace("\\", "/").strip())
+        if not rel or rel.startswith("/") or ".." in Path(rel).parts:
+            continue
+        out.add(rel)
+    return out

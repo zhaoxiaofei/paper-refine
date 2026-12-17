@@ -9000,7 +9000,7 @@ def evidence_pack_block(where: str) -> str:
     return f"""CODE-SIDE EVIDENCE PACK (identical measurements in every session) -- the
    orchestrator has already scanned this corpus with the same functions it uses at setup and at
    `decide`, and seeded the result as {paths}. Treat those numbers as the session's baseline:
-   use them instead of re-estimating, dispose or reconcile every seeded row in your own artifact,
+   use them instead of re-estimating, dispose or reconcile every seeded row IN THE SEEDED FILE named above (for the package stages the M30 validator reads ONLY `work/M30_hierarchy_reconciliation.md` in the sandbox or `<package>/work/M30_hierarchy_reconciliation.md`; edit that seeded file in place, never a newly named artifact),
    and when your work changes one of them (a section grows past its cap, a legend loses words, a
    formatting row appears or disappears, a hand-off placeholder is added), say so explicitly in
    your report with the before -> after numbers. Never contradict the pack silently; never

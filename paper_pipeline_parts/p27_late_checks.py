@@ -126,6 +126,57 @@ def _sandbox_seed_pins(sb: Path):
     return pins, counts
 
 
+def _selfcheck_consumed_findings(sb: Path, rec: dict, run_id: str = "") -> list:
+    """The round's consumed findings for a pre-flight (sandbox-local or enclosing root).
+
+    Rewrite/integration sandboxes carry no guided_review/ copy; read the
+    enclosing run root's state and the review producer's frozen list exactly as
+    `round_consumed_findings` does for the postcheck. A standalone fixture with
+    no root degrades to its own guided_review/ if present, else [].
+    """
+    local = findings_from_sandbox(sb, sandbox_audit_record(sb))
+    if local:
+        return local
+    root = Path(sb).resolve().parent.parent
+    if not (root / "state.json").is_file():
+        return []
+    try:
+        state = read_json(root / "state.json", revive=False, lenient=True)
+        cfg = read_json(root / "pipeline_config.json", revive=False, lenient=True) or {}
+    except Exception:                                              # noqa: BLE001
+        return []
+    if not isinstance(state, dict) or not isinstance(cfg, dict):
+        return []
+    rec_root = _sandbox_run_record(sb, run_id) or {}
+    r = rec_root.get("round") if isinstance(rec_root, dict) else None
+    if r is None:
+        r = rec.get("round")
+    if r is None:
+        return []
+
+    class _Ctx:
+        pass
+
+    ctx = _Ctx()
+    ctx.root = root
+    ctx.cfg = cfg
+    ctx.state = state
+    ctx.runs_dir = root / "runs"
+    ctx.reports_dir = root / "reports"
+    ctx.pins_dir = root / "pins"
+    ctx.pristine = root / "non-revised"
+    ctx.state_path = root / "state.json"
+    ctx.cfg_path = root / "pipeline_config.json"
+    ctx.sandbox_of = lambda rr: (
+        Path(rr["sandbox"]) if Path(rr["sandbox"]).is_absolute()
+        else root / rr["sandbox"])
+    ctx.run = lambda rid: (state.get("runs") or {}).get(rid)
+    try:
+        return round_consumed_findings(ctx, r)
+    except (Exception, SystemExit):                                # noqa: BLE001
+        return []
+
+
 def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                       prompt_text: str | None = None) -> tuple:
     """(ok, errors, warnings) for the paperwork of one sandbox (read-only).
@@ -200,7 +251,8 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
         warns.append(f"{MARKER_FILE} is not owed by this stage; its plan is the "
                      f"acceptance contract")
     else:
-        _marker_checks(rec, marker, _marker_stage, errs, warns, sb=sb)
+        _marker_checks(rec, marker, _marker_stage, errs, warns, sb=sb,
+                       allow_missing=True)
     # 2. the stage's own deliverables: the REQUIRED ones fail an attempt in the
     #    postcheck, the EXPECTED ones are warnings there too.
     table = STAGE_DELIVERABLES.get(kind) or {}
@@ -669,6 +721,10 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
             errs.extend(merr)
             warns.extend(mwarn)
         if kind == "integrate":
+            _frozen_int = _selfcheck_consumed_findings(sb, rec, str(rec.get("id") or ""))
+            merr, mwarn = m30_hierarchy_problems(sb, _frozen_int, pkg=pkg)
+            errs.extend(merr)
+            warns.extend(mwarn)
             donors = []
             if (sb / "others").is_dir():
                 try:
@@ -678,6 +734,12 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                     errs.append(f"integrate: others/ cannot be listed ({exc}); the "
                                 f"donor set is UNKNOWN")
             led = integration_ledger_report(d, donors, expect_both_levels=False)
+            if led["rows"] and led["donors_absent"]:
+                errs.append(f"integrate: {INTEGRATION_LEDGER_REL} does not name donor(s) "
+                            f"{', '.join(led['donors_absent'][:4])} in its `donor` column")
+            if led["rows"] and led["missing_finding"]:
+                errs.append(f"integrate: {len(led['missing_finding'])} ledger row(s) do not "
+                            f"state their `finding effect` (preserves/undoes <id> or none)")
             if led["rows"] and led["missing_artifact"]:
                 errs.append(f"integrate: {len(led['missing_artifact'])} ledger row(s) carry no "
                             f"`artifact` (a before/after pair for a small row, an outline diff "
@@ -743,6 +805,10 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
             errs.extend(discovery_ledger_reconciliation_problems(
                 sb / INTEGRATION_LEDGER_REL, seed_ids))
         if kind == "rewrite":
+            _frozen_rw = _selfcheck_consumed_findings(sb, rec, str(rec.get("id") or ""))
+            merr, mwarn = m30_hierarchy_problems(sb, _frozen_rw, pkg=pkg)
+            errs.extend(merr)
+            warns.extend(mwarn)
             level = _prompt_rewrite_level(sb)
             if level and (sb / REWRITE_REPORT_REL).is_file():
                 declared = None
