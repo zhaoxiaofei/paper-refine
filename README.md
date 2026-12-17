@@ -3942,8 +3942,13 @@ one instead:
   `dsh` preset, `dsh --profile headless --json --session-id <session-id> -`,
   the exact persisted session whose id its `--json` event stream named — the
   harness adopts a session by exact id only, so there is no `--continue`
-  equivalent and no id means no continuation). When the backend has no CLI
-  resume form (a custom `--agent-cmd`/`PAPER_AGENT_CMD`) the stage is still
+  equivalent and no id means no continuation; the shipped model router
+  `paper_model_agent.py --harness dsh` accepts and forwards the same
+  `--session-id`, so a session selected through `--agent-model` continues with
+  its transcript instead of a fresh sandbox process; when that wrapper had to
+  use its temporary DSH home because the configured home is unwritable, the id
+  dies with the process and the gate keeps the same-sandbox fallback). When the backend has no CLI
+  resume form (an arbitrary custom `--agent-cmd`/`PAPER_AGENT_CMD`) the stage is still
   continued: `resume_gate` returns the stage's OWN command and the continuation
   runs as a FRESH process in the SAME sandbox, so every artifact on disk
   survives and only the chat transcript is rebuilt (`last_resume.mode =

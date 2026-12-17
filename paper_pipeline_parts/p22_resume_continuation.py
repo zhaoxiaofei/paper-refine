@@ -66,7 +66,50 @@ def capture_agent_session_id(ctx: Ctx, rec: dict) -> str:
     return str(hits[-1][1]) if hits else ""
 
 
-def resume_argv_for(cmd: list, session_id: str) -> list:
+def _argv_option_value(argv: list, name: str) -> str:
+    """The value of one `--name value` / `--name=value` option, or ""."""
+    for index, token in enumerate(argv):
+        text = str(token)
+        if text == name:
+            return str(argv[index + 1]) if index + 1 < len(argv) else ""
+        if text.startswith(name + "="):
+            return text.split("=", 1)[1]
+    return ""
+
+
+def _wrapper_script_name(argv: list) -> str:
+    """The wrapper script's basename, including `python <script>` forms."""
+    if not argv:
+        return ""
+    first = Path(str(argv[0])).name.lower()
+    if first.startswith("python") and len(argv) > 1:
+        return Path(str(argv[1])).name.lower()
+    return first
+
+
+def _dsh_session_home_persistent() -> bool:
+    """Whether the model router's DSH home can hold a session across processes.
+
+    `paper_model_agent.py` uses a temporary DSH_HOME (and removes it at exit)
+    when the configured home is not writable. Its session id is real during that
+    process but no later process can adopt it, so a CLI continuation would fail
+    as an unknown session. The same-sandbox continuation is the working recovery
+    there -- the identical fallback the gate used before router-DSH resume.
+    """
+    try:
+        home = Path(os.environ.get("DSH_HOME") or (Path.home() / ".dsh")).expanduser()
+        if not home.is_dir():
+            return False
+        # Probe exactly where the wrapper's own `_writable` probe does; a
+        # read-only/ACL-blocked home makes the wrapper use its temp copy.
+        with tempfile.NamedTemporaryFile(prefix=".paper_dsh_resume_", dir=str(home)):
+            pass
+        return True
+    except (OSError, RuntimeError):
+        return False
+
+
+def resume_argv_for(cmd: list, session_id: str, harness: str = "") -> list:
     """The argv that CONTINUES `session_id` with the same backend ([] if none).
 
     codex:  `codex exec <overrides> -`  ->  `codex exec resume <id> <overrides> -`
@@ -81,6 +124,13 @@ def resume_argv_for(cmd: list, session_id: str) -> list:
             one-shot app reads its task from stdin and requires `-` to be its
             only positional, and the id must be exact: an unknown one is an
             error, so a continuation can never silently start a fresh session)
+    model router: `paper_model_agent.py --harness dsh ...` -> the same argv plus
+            `--session-id <id>`.  The router is the command the pipeline uses
+            for an explicit `--agent-model`; its dsh route forwards the id to
+            the headless app, so it has the same exact-id continuation form as
+            the native preset.  Other router harnesses do NOT have a successful
+            resume form here (`--harness gpt-codex|claude-code` keep their
+            sandbox fallback).
     Anything else (a custom --agent-cmd/PAPER_AGENT_CMD) has no known resume form
     and is left alone HERE: `resume_gate` then continues the stage in the SAME
     sandbox with its own command as a fresh process (every artifact on disk
@@ -127,6 +177,15 @@ def resume_argv_for(cmd: list, session_id: str) -> list:
         if argv[-1] == "-":
             return [*argv[:-1], "--session-id", session_id, "-"]
         return [*argv, "--session-id", session_id]
+    if _wrapper_script_name(argv) == "paper_model_agent.py":
+        if not session_id:
+            return []
+        effective_harness = (
+            _argv_option_value(argv, "--harness") or harness or "dsh"
+        )
+        if str(effective_harness).strip().lower() != "dsh":
+            return []
+        return [*argv, "--session-id", session_id]
     return []
 
 
@@ -167,9 +226,10 @@ def resume_gate(ctx: Ctx, rec: dict, cmd: list) -> tuple:
     """(argv, key, reason, mode): the continuation to run, or ([], key, "", "").
 
     `mode` is `"cli"` when the backend's OWN session is continued (`codex exec
-    resume <id>`, `claude --resume`, `dsh --session-id`) and `"sandbox"` when it
-    cannot be: a custom `--agent-cmd`/`PAPER_AGENT_CMD` has no resume form, and
-    a resumed CLI session can only repeat an oversized context or a loop. A
+    resume <id>`, `claude --resume`, `dsh --session-id`, or the model router's
+    dsh route forwarding it) and `"sandbox"` when it cannot be: an arbitrary
+    custom `--agent-cmd`/`PAPER_AGENT_CMD` has no resume form, and a resumed
+    CLI session can only repeat an oversized context or a loop. A
     sandbox continuation runs the stage's own command again, as a FRESH
     process, in the SAME sandbox with the continuation prompt: every artifact
     on disk survives, so the stage resumes from its own files instead of the
@@ -189,7 +249,15 @@ def resume_gate(ctx: Ctx, rec: dict, cmd: list) -> tuple:
               f"recorded no resumable command")
         return [], (sid or "__continue__"), "", ""
     kind = str(rec.get("last_failure_kind") or "")
-    argv = resume_argv_for(cmd, sid)
+    agent_model = rec.get("agent_model")
+    harness = (str(agent_model.get("harness") or "")
+               if isinstance(agent_model, dict) else "")
+    argv = resume_argv_for(cmd, sid, harness=harness)
+    if (argv and _wrapper_script_name([str(x) for x in (cmd or [])])
+            == "paper_model_agent.py" and not _dsh_session_home_persistent()):
+        # The wrapper's DSH home is temporary/unwritable; the id it printed
+        # cannot be adopted by this process. Use its proven sandbox fallback.
+        argv = []
     sandbox = kind in {"context_overflow", "runaway"} or not argv
     # A SANDBOX continuation is a FRESH process: its new agent_session_id would
     # otherwise become a new budget key, resetting the RESUME_ATTEMPT_LIMIT on

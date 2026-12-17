@@ -12,7 +12,13 @@ driver (one fresh persisted session, print the result, exit), and `--json`
 turns its stdout into a newline-delimited event stream whose opening `session`
 line names the session -- which is what lets a stopped session be CONTINUED with
 `--session-id <id>` exactly like a codex one (see *A STOPPED session is
-continued, not restarted*). The harness's own home (`$DSH_HOME`, default
+continued, not restarted*). The same form reaches a session selected through
+`--agent-model`: `paper_model_agent.py --harness dsh` accepts `--session-id`
+and forwards it to the headless app (the other router harnesses keep their
+fresh-sandbox continuation). That router uses a temporary DSH home when the
+configured profile home is unwritable and removes it at exit, so a session id
+from that mode cannot be adopted later; the gate keeps the same-sandbox
+fallback there instead of issuing a continuation that must fail. The harness's own home (`$DSH_HOME`, default
 `~/.dsh`) owns the model, the MCP servers and the DeepSeek credential
 (`DEEPSEEK_API_KEY`), the way `~/.codex/config.toml` owns the codex CLI's -- so
 this preset carries no overrides, and a prompt that wants an MCP tool the
@@ -26,10 +32,12 @@ flags, and a `node` the harness cannot run under (it needs node >= 22 AND must b
 installed for the node that runs it, so putting a v22 first on PATH does not fix
 a harness `npm i -g`-installed under v18 -- reinstall it under v22). A missing
 `dsh` gets the install line.
-Verified end to end against dsh 0.2.1-alpha.4 and 0.2.0-rc.2. Reached through a
-custom `--agent-cmd` instead (e.g. the npx form, for a machine with no global
-install), the sessions run exactly the same way but keep the custom-command
-rule: no continuation form, so a stopped session gets a fresh attempt.
+Verified end to end against dsh 0.2.1-alpha.4 and 0.2.0-rc.2. Reached through an
+operator-set custom `--agent-cmd` instead (e.g. the npx form, for a machine with
+no global install), the sessions run exactly the same way but keep the
+custom-command rule: no continuation form, so a stopped session gets a fresh
+attempt. The shipped model router's dsh route is not such a custom command: it
+is recognized and forwarded with `--session-id` as described above.
 
 ## `--agent-model qwen38-27b`: Qwen3.8-27B through an OpenAI-compatible vLLM endpoint (and Claude Code's Anthropic route)
 

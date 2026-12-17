@@ -534,7 +534,9 @@ def dsh_argv(cfg: dict) -> tuple:
         env[cfg["api_key_env"]] = cfg.get("api_key") or "dummy"
     elif cfg["deepseek_key"]:
         env.setdefault("DEEPSEEK_API_KEY", cfg["deepseek_key"])
-    return (_build_dsh_argv(patch_path=patch or None, extra_args=("-",)), env, "")
+    return (_build_dsh_argv(patch_path=patch or None,
+                            session_id=cfg.get("session_id"),
+                            extra_args=("-",)), env, "")
 
 
 def codex_argv(cfg: dict, extra: list = None) -> list:
@@ -621,6 +623,9 @@ def main(argv=None) -> int:
     p.add_argument("--prep-json", default=None,
                    help="JSON object merged into each request to a custom endpoint "
                         "(incomplete is valid; missing keys keep the harness defaults)")
+    p.add_argument("--session-id", default=None,
+                   help="continue this exact persisted dsh session; applies only to "
+                        "--harness dsh")
     p.add_argument("--context-window", type=int, default=None,
                    help="custom endpoint context window (default: PAPER_AGENT_CONTEXT_WINDOW "
                         "or 32768)")
@@ -636,6 +641,17 @@ def main(argv=None) -> int:
               "URL), not both", file=sys.stderr)
         return 2
     cfg = config(args)
+    if args.session_id is not None:
+        session_id = str(args.session_id)
+        if not session_id:
+            print("model: --session-id must be a non-empty exact dsh session id",
+                  file=sys.stderr)
+            return 2
+        if cfg["harness"] != "dsh":
+            print("model: --session-id applies only to the dsh harness",
+                  file=sys.stderr)
+            return 2
+        cfg["session_id"] = session_id
     atexit.register(_cleanup)
     cfg["context_explicit"] = bool(args.context_window
                                    or os.environ.get("PAPER_AGENT_CONTEXT_WINDOW"))

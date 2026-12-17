@@ -90,6 +90,23 @@ def test_argv_forms():
     check("a custom --agent-cmd has no resume form (a fresh attempt follows)",
           nb.resume_argv_for(["myagent", "--flag"], SID) == []
           and nb.resume_argv_for([], SID) == [])
+    router_dsh = [str(WS / "paper_model_agent.py"), "--harness", "dsh",
+                  "--model", "deepseek-flash"]
+    check("the model router's dsh route resumes with its exact session id",
+          nb.resume_argv_for(router_dsh, SID)
+          == [*router_dsh, "--session-id", SID],
+          str(nb.resume_argv_for(router_dsh, SID)))
+    check("the model router's dsh route refuses resume without an id",
+          nb.resume_argv_for(router_dsh, "") == [])
+    check("the model router under python(3) reaches the same dsh resume form",
+          nb.resume_argv_for([sys.executable, str(WS / "paper_model_agent.py"),
+                              "--harness", "dsh"], SID)
+          == [sys.executable, str(WS / "paper_model_agent.py"),
+              "--harness", "dsh", "--session-id", SID])
+    check("the router's codex harness still has no dsh session resume",
+          nb.resume_argv_for([str(WS / "paper_model_agent.py"),
+                              "--harness", "gpt-codex",
+                              "--model", "gpt-sol"], SID) == [])
 
 
 # ---------------------------------------------------------------------------
@@ -149,6 +166,33 @@ def test_gate():
     check("the gate returns the resume argv and the session as the budget key",
           argv == ["codex", "exec", "resume", SID, "-"] and key == SID and reason
           and mode == "cli", str(argv))
+    wrapper_rec = dict(rec, agent_model={"harness": "dsh"})
+    wrapper_cmd = [str(WS / "paper_model_agent.py"), "--harness", "dsh",
+                   "--model", "deepseek-flash"]
+    saved_dsh_home = os.environ.get("DSH_HOME")
+    os.environ["DSH_HOME"] = str(scratch("paper_resume_dsh_home_"))
+    try:
+        wargv, wkey, wreason, wmode = nb.resume_gate(ctx, wrapper_rec, wrapper_cmd)
+    finally:
+        if saved_dsh_home is None:
+            os.environ.pop("DSH_HOME", None)
+        else:
+            os.environ["DSH_HOME"] = saved_dsh_home
+    check("the gate keeps the router's DSH session instead of using the sandbox",
+          wargv == [*wrapper_cmd, "--session-id", SID] and wkey == SID
+          and bool(wreason) and wmode == "cli", str(wargv))
+    # The wrapper's temp-home fallback deletes its sessions at process exit;
+    # a CLI continuation of that id can only fail as an unknown session.
+    os.environ["DSH_HOME"] = str(root / "no-persisted-dsh-home")
+    try:
+        nargv, _nk, _nr, nmode = nb.resume_gate(ctx, wrapper_rec, wrapper_cmd)
+    finally:
+        if saved_dsh_home is None:
+            os.environ.pop("DSH_HOME", None)
+        else:
+            os.environ["DSH_HOME"] = saved_dsh_home
+    check("an unwritable/non-persistent DSH home keeps the sandbox continuation",
+          nargv == wrapper_cmd and nmode == "sandbox", (nargv, nmode))
     rec["resume_attempts"] = {SID: nb.RESUME_ATTEMPT_LIMIT}
     argv2, _k, reason2, mode2 = nb.resume_gate(ctx, rec, cmd)
     check("after the limit the gate refuses (a fresh attempt follows)",

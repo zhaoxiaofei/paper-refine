@@ -318,6 +318,43 @@ def test_router_configs():
           and got.get("id") == "gpt-6.1-terra", str(got))
 
 
+def test_dsh_session_id():
+    print()
+    print("== the model router forwards one exact DSH session id ==")
+    sid = "session-01234567-89ab-cdef-0123-456789abcdef"
+    home = Path(tempfile.mkdtemp(prefix="model_harness_dsh_"))
+    original_home = router.ensure_dsh_home
+    original_run = router.run_dsh_streaming
+    captured = []
+    router.ensure_dsh_home = lambda: (str(home), "")
+    router.run_dsh_streaming = lambda cmd, env: (captured.append(cmd) or (0, False))
+    try:
+        c = router.config(type("A", (), {"harness": "dsh",
+                                         "model": "deepseek-flash"})())
+        c["session_id"] = sid
+        argv, _env, err = router.dsh_argv(c)
+        check("the dsh runner argv adopts the exact session id",
+              not err and argv[-3:] == ["--session-id", sid, "-"],
+              (err, argv[-5:]))
+        check("the router CLI forwards --session-id into the dsh argv",
+              router.main(["--harness", "dsh", "--model", "deepseek-flash",
+                           "--session-id", sid]) == 0
+              and bool(captured)
+              and captured[0][-3:] == ["--session-id", sid, "-"],
+              str(captured[-1][-5:] if captured else []))
+    finally:
+        router.ensure_dsh_home = original_home
+        router.run_dsh_streaming = original_run
+        router._cleanup()
+        shutil.rmtree(home, ignore_errors=True)
+    check("the router refuses --session-id on a non-dsh harness",
+          router.main(["--harness", "gpt-codex", "--model", "gpt-sol",
+                       "--session-id", sid]) == 2)
+    check("the router refuses an empty --session-id",
+          router.main(["--harness", "dsh", "--model", "deepseek-flash",
+                       "--session-id", ""]) == 2)
+
+
 def test_prep_proxy():
     print()
     print("== the prep-json proxy deep-merges every request ==")
@@ -424,7 +461,8 @@ def test_help():
 def main():
     for fn in (test_parser, test_reasoning_effort, test_resolution,
                test_registry_agreement,
-               test_router_configs, test_prep_proxy, test_run_policy, test_help):
+               test_router_configs, test_dsh_session_id, test_prep_proxy,
+               test_run_policy, test_help):
         try:
             fn()
         except Exception as e:                                        # noqa: BLE001
