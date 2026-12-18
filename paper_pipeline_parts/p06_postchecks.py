@@ -5740,14 +5740,14 @@ def _candidate_corpus_files(sb: Path, out_dir: str = REVISED_DIR) -> list:
         if not d.is_dir():
             continue
         for p in _iter_tree_files(d, follow_dir_links=True):
-            if not p.is_file() or _is_aux_doc(p.name) or is_word_owner_name(p.name):
+            if not p.is_file() or _is_aux_doc(p.name) or is_word_owner_name(p.name) \
+                    or is_bookkeeping_name(p.name) or is_non_shippable_name(p.name):
                 continue
             rel = p.relative_to(d).as_posix()
-            if is_package and rel.split("/", 1)[0] in CORPUS_EXCLUDE_TOP:
+            if is_package and excluded_corpus_component(rel, CORPUS_EXCLUDE_TOP):
                 continue
             key = rel if is_package else ("code/" + rel)
-            if key in seen:
-                continue
+            if key in seen or is_disabled_evidence_rel(key): continue
             seen.add(key)
             out.append((key, p))
     return out
@@ -6668,8 +6668,7 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
     restored, survived_other_name, stale_pdf_left, errors, deliberately_removed = [], [], [], [], []
     out_dir = output_dir_of(rec); removed_declared = declared_removed_files(sb / out_dir)
     cand_files = _candidate_corpus_files(sb, out_dir)
-    cand_digests = set()
-    empty_cand = set()
+    cand_keys = {key for key, _p in cand_files}; cand_digests = set(); empty_cand = set()
     for key, p in cand_files:
         try:
             dig = sha256_file(p)
@@ -6697,9 +6696,9 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
                     or is_bookkeeping_name(q.name) or is_word_owner_name(q.name):
                 continue
             brel = q.relative_to(bsrc).as_posix()
-            if (bexcluded and brel.split("/", 1)[0] in bexcluded) \
-                    or brel.split("/", 1)[0] in CORPUS_EXCLUDE_TOP \
-                    or _candidate_dest(sb, bprefix + brel, out_dir) is None:
+            if (excluded_corpus_component(brel, bexcluded)
+                    or excluded_corpus_component(brel, CORPUS_EXCLUDE_TOP)
+                    or _candidate_dest(sb, bprefix + brel, out_dir) is None):
                 continue
             if q.suffix.lower() in EDITABLE_DOC_EXTS:
                 base_doc_names.add(bprefix + brel)
@@ -6758,15 +6757,15 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
             if rel in removed_declared:
                 deliberately_removed.append(rel)
                 continue                      # recorded intentional removal (revision_report.json)
-            if rel.split("/", 1)[0] in CORPUS_EXCLUDE_TOP:
+            if excluded_corpus_component(rel, CORPUS_EXCLUDE_TOP):
                 continue
             if _is_derived_name(p.name):
                 continue                      # prompts prescribe leaving these out
             if is_bookkeeping_name(p.name):
                 continue                      # the agent regenerates its own reports
             dest = _candidate_dest(sb, rel, out_dir)
-            if dest is None:
-                continue
+            if dest is None or (not dest.exists() and not dest.is_symlink()
+                                and rel in cand_keys): continue  # present in package code/ (F04)
             # `exists()` is FALSE for a broken symlink, and TRUE for the two shapes
             # below, which are not "the file survived": a directory where the base
             # had a file, and a symlink (sound or broken). Both silently hid the

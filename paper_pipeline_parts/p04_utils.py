@@ -2572,6 +2572,8 @@ def count_manual_steps(path: Path):
             continue
         if in_fence:
             continue
+        if not line.strip():
+            in_table = _table_continues_after_blank(lines, i) if in_table else False; continue
         if bullet.match(line):
             n += 1
             in_table = False

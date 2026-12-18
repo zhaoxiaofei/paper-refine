@@ -33,7 +33,7 @@ author-owned fact, or a deliberate policy decision left to the operator.
 - The round-2+ redline path for a repaired candidate is now covered end to end
   (`from-prerepair` + `from-base` + `from-original`); the descriptive baseline text had
   been landing in the failure-note slot and silently skipped `from-prerepair`.
-- `README-REVISION-GUIDELINE.md` (top level of the source package, beside `raw_data/`; setup creates the default template in `non-revised/` only when no guideline exists, and the file is READ-ONLY afterwards; the old `PAPER-REFINE-GUIDELINE.md` spelling is accepted as a read-only legacy alias) is parsed at setup/decide. `ignore:`/`tolerate:`
+- `README-AUTHOR-PROVIDED-INSTRUCTION.md` (top level of the source package, beside `raw-data/`; setup creates the default template in `non-revised/` only when no guideline exists, and the file is READ-ONLY afterwards; the older `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`, `README-REVISION-GUIDELINE.md` and `PAPER-REFINE-GUIDELINE.md` spellings are accepted as read-only legacy aliases) is parsed at setup/decide. `ignore:`/`tolerate:`
   directives suppress or downgrade gated findings; malformed lines are recorded, never
   silently dropped.
 

@@ -511,7 +511,7 @@ def duplicate_submission_role_rows(root: Path, limit: int = 20) -> list:
             continue
         if not is_submitted(rel):
             continue
-        if rel.split("/", 1)[0].lower() in CORPUS_EXCLUDE_TOP:
+        if excluded_corpus_component(rel.lower(), CORPUS_EXCLUDE_TOP):
             # `work/` is documented process scratch: it is never submitted and
             # must not be reported as a duplicate of a submitted document.
             continue
@@ -1762,6 +1762,9 @@ FORM_STOP_TOKENS = {
     # used to contribute the bogus token "following".
     "following", "tools", "tool", "programs", "program", "packages", "package",
     "libraries", "library", "we", "applied", "employed", "listed",
+    # Prose nouns around a repository/versions sentence are not tool names
+    # (F06): "... versions are recorded ... and installation scripts at ...".
+    "installation", "installations", "script", "scripts", "frozen", "files", "file",
 }
 
 
@@ -3284,7 +3287,7 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
             # A file inside a non-carried area is part of that area, never a
             # submission document: its own internal pointers are not findings.
             continue
-        if rel.split("/", 1)[0].lower() in CORPUS_EXCLUDE_TOP:
+        if excluded_corpus_component(rel.lower(), CORPUS_EXCLUDE_TOP):
             # The stage's process scratch is never submitted; a reference in a
             # working note is not a shipped dangling pointer.
             continue
@@ -4132,7 +4135,7 @@ def strip_dangling_references_in_dir(dirp: Path, areas, label: str,
             # submitted: editing it would rewrite a file the submission never
             # carries, while the re-scan ignores it and reports clean (F226).
             continue
-        if rel.split("/", 1)[0].lower() in CORPUS_EXCLUDE_TOP:
+        if excluded_corpus_component(rel.lower(), CORPUS_EXCLUDE_TOP):
             # `work/` is the stage's own process scratch (the same exclusion
             # every delivered-content scan and corpus manifest uses). Editing it
             # destroyed working notes and reported scratch references as author
@@ -6613,8 +6616,16 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) 
     # EVERY mode, not only under `author_to_complete: readme` (where the
     # publisher's `write_final_manual_csv` ran and rewrote the same sibling).
     delivered_rows = manual_todo_csv_rows(csv_rows, findings or {})
+    delivered_ids = {str(r.get(MANUAL_TODO_CSV_COLUMNS[0]) or "").strip()
+                     for r in delivered_rows}
     body_ids = {r.get(MANUAL_TODO_COLUMNS[0]) for r in body_dicts}
-    extra_rows = [r for r in csv_rows if r.get(MANUAL_TODO_COLUMNS[0]) not in body_ids]
+    # Use ONE row set for the header count, the CSV and the Markdown table:
+    # filter the raw rows by the delivered inventory (F09). Counting raw rows
+    # here while deduplicating the CSV made the header, table and sibling CSV
+    # disagree.
+    extra_rows = [r for r in csv_rows
+                  if str(r.get(MANUAL_TODO_COLUMNS[0]) or "").strip() in delivered_ids
+                  and r.get(MANUAL_TODO_COLUMNS[0]) not in body_ids]
     if extra_rows:
         # The carried text may hold only MANUAL_STEPS.md while the package CSV
         # also holds the hand-off README table. Keep the detail and append only
@@ -6622,6 +6633,11 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) 
         # the table.
         heading = ("## Classified TODO table" if not body_ids
                    else "## Additional classified TODO rows")
+        if not body_ids:
+            body = re.sub(
+                r"(?i)\b(?:deliberately\s+)?has\s+no\s+(?:classified\s+)?table"
+                r"(?:\s+and\s+no\s+TODO\s+item\s+identifiers)?",
+                "carries its classified TODO table below", body)
         body = (body.rstrip() + f"\n\n{heading}\n\n"
                 + manual_todo_markdown_table(extra_rows)).strip() + "\n"
     if not body.strip():
@@ -6712,7 +6728,15 @@ def _handoff_readme_items(final_clean: dict) -> dict:
     for p in sorted(base.iterdir()):
         if not p.is_file() or not is_author_to_complete_readme_name(p.name):
             continue
-        n = count_manual_steps(p)
+        # The classified table is the inventory; prose notes below it are not
+        # items. Use the same rule as the sibling branch (F35) and fall back
+        # to the bullet/table heuristic only for a legacy README with no table.
+        _text = read_text_bounded(p)
+        _tbl = manual_todo_rows_from_text(_text or "")[0] if _text else []
+        if _tbl:
+            n = len(_tbl)
+        else:
+            n = count_manual_steps(p)
         if n is None or n < 0:
             continue          # absent, or an unreadable checklist whose count is unknown
         out[p.relative_to(base).as_posix()] = n
@@ -6900,6 +6924,7 @@ def package_readiness(final_clean: dict, residuals: dict = None,
         findings.append({
             "rule": "AUTH-3", "document": _doc, "advisory": True,
             "detail": f"hand-off marker coverage is UNVERIFIED in this file: {_detail}"})
+    findings.extend(handoff_todo_readiness_findings(hyg, final_clean, _atc, bool(handoff)))
     for r in hyg.get("internal_artifacts") or []:
         findings.append({"rule": r.get("rule") or "PKG-1",
                          "document": r.get("file"), "detail": r.get("detail"),
@@ -7166,6 +7191,20 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                            f"{_n - _have} open author item(s) would otherwise vanish, "
                            f"so the package cannot be treated as submission-ready "
                            f"until the ledger's rows are complete")})
+    # The same coverage-gap row can arrive from two hygiene lists (the
+    # dangling-reference leftovers and the publish-time non-submitted scan);
+    # readiness.findings must not carry the same finding twice (F05).
+    _seen_rows, _unique_findings = {}, []
+    for _f in findings:
+        _k = (_f.get("rule"), _f.get("document"), _f.get("detail"),
+              _f.get("item"), _f.get("status"))
+        if _k in _seen_rows:
+            if _seen_rows[_k].get("advisory") and not _f.get("advisory"):
+                _seen_rows[_k].pop("advisory", None)
+            continue
+        _seen_rows[_k] = _f
+        _unique_findings.append(_f)
+    findings = _unique_findings
     # An evidence-area finding is real but does not gate "submission-ready":
     # nothing in `raw-data/` is uploaded (p05 explains the downgrade).
     _evidence_only = mark_evidence_only_advisory(findings)
@@ -7502,14 +7541,19 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
     L.append("")
     if final_clean and final_clean.get("path"):
         _pin_digest = final_clean.get("pin_digest")
-        _identity = (f"the copy is byte-identical to the pin `{str(_pin_digest)[:16]}…`"
+        _identity = (f"the judged payload is digest-identical to the pin `{str(_pin_digest)[:16]}…`"
                      if _pin_digest else
-                     "the pin record carries no digest, so byte-identity to a pin was NOT "
+                     "the pin record carries no digest, so digest-identity to a pin was NOT "
                      "verified")
+        _judged_n, _book_n, _total_n = _final_clean_file_counts(final_clean)
+        _count_text = f"{_judged_n} judged file(s)"
+        if _book_n:
+            _count_text += (f" plus {_book_n} pipeline bookkeeping file(s) "
+                            f"({_total_n} file(s) in the directory)")
         L.append(f"**Clean version for a new round:** `{final_clean['path']}` "
-                 f"({final_clean['files']} file(s), digest `{str(final_clean['digest'])[:16]}…`; "
+                 f"({_count_text}, digest `{str(final_clean['digest'])[:16]}…`; "
                  f"{_identity}). "
-                 f"It is the champion corpus with no scratch, no auxiliaries and no self-written "
+                 f"Its judged payload is the champion corpus with no scratch, no auxiliaries and no self-written "
                  f"reports, so it can seed the next pipeline run directly. Its certification "
                  f"status and provenance are in the SIBLING `{FINAL_CLEAN_README_NAME}` "
                  f"(the directory itself stays byte-clean manuscript content).")
@@ -9502,8 +9546,10 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     if not guided_review_enabled(ctx):
         # The operator chose `--no-guided-review`: the decision is honest only
         # if the report/certification names the class that was never reviewed
-        # (F07). A note, not a blocker: the operator asked for this mode.
-        certification["guided_review_gap"] = GUIDED_REVIEW_GAP
+        # (F07). A note, not a blocker: the operator asked for this mode. When
+        # the cold-start review is ALSO off, do not claim it is the only
+        # discovery source: record the both-reviews-off gap instead (F03).
+        certification["guided_review_gap"] = certification_guided_review_gap(ctx)
         certification["notes"] = list(certification.get("notes") or []) + [
             "guided review: OFF -- the general checklist pass did not run; its classes "
             "are a named gap, not a clean result"]
@@ -9829,8 +9875,11 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     for w in length_warnings:
         print(f"[decide] LENGTH NOTE (advisory, nothing is enforced): {w}")
     if final_clean.get("path"):
+        _jn, _bn, _tn = _final_clean_file_counts(final_clean)
         print(f"[decide] final clean version: {final_clean['path']} "
-              f"({final_clean['files']} file(s), {final_clean.get('action')}, "
+              f"({_jn} judged file(s)"
+              + (f" + {_bn} bookkeeping file(s) = {_tn} total" if _bn else "")
+              + f", {final_clean.get('action')}, "
               f"digest {str(final_clean['digest'])[:12]}"
               + f") -- "
               + ("ready as " if certification["certified"]

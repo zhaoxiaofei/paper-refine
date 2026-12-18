@@ -1362,7 +1362,13 @@ def format_note(info) -> str:
     rows = info.get("rows") or []
     if not rows:
         return "OOXML formatting: clean (no structural/typographic findings)"
-    top = ", ".join(f"{k} x{v}" for k, v in sorted((info.get("by_rule") or {}).items())[:5])
+    _rules = sorted((info.get("by_rule") or {}).items(),
+                    key=lambda kv: (-int(kv[1]), str(kv[0])))
+    top = ", ".join(f"{k} x{v}" for k, v in _rules[:5])
+    if len(_rules) > 5:
+        _more = sum(int(v) for _k, v in _rules[5:])
+        top += (f", … (+{len(_rules) - 5} more rule code(s), "
+                f"{_more} more finding(s))")
     # A caller that passes only {"rows": ...} (the figure scan) has no severity
     # counters: derive them from the rows instead of printing zeros.
     def _count(level):

@@ -5889,24 +5889,28 @@ def manual_todo_csv_rows(rows: list, findings: dict = None) -> list:
     carried in the description exactly as the README prints it.
     """
     out = []
-    covered = set()
+    seen_rows = set()
     for r in rows or []:
         if not isinstance(r, dict):
             continue
         desc = str(r.get(MANUAL_TODO_COLUMNS[3]) or r.get("description") or "").strip()
-        ids = row_finding_ids(desc)
-        if ids and set(ids) <= covered:
-            # The markdown merge already drops these; the CSV is derived from
-            # the same rows, so it must apply the same one-row-per-finding rule
-            # or the two delivered files disagree (2026-12-13).
+        action = str(r.get(MANUAL_TODO_COLUMNS[2]) or r.get("action") or "").strip()
+        # De-duplicate only truly identical rows (same action and description):
+        # a finding id can legitimately cover several distinct author items
+        # (a "Current ..." row and an "Applied ... CONFIRM/REJECT" row, or one
+        # finding spanning several sections). Dropping every row that reuses
+        # a finding id deleted distinct author work from the delivered CSV
+        # (F10).
+        _row_key = (re.sub(r"\s+", " ", action).strip().lower(),
+                    re.sub(r"\s+", " ", desc).strip().lower())
+        if _row_key in seen_rows:
             continue
-        covered.update(ids)
+        seen_rows.add(_row_key)
         fid = row_finding_id(desc)
         finding = (findings or {}).get(fid) if fid else None
         importance = str(r.get(MANUAL_TODO_COLUMNS[1]) or r.get("importance") or "").strip()
         sev = str((finding or {}).get("severity") or importance).strip()
         sev = sev.lower() if sev.lower() in MANUAL_IMPORTANCES else "major"
-        action = str(r.get(MANUAL_TODO_COLUMNS[2]) or r.get("action") or "").strip()
         out.append({
             MANUAL_TODO_CSV_COLUMNS[0]: str(
                 r.get(MANUAL_TODO_COLUMNS[0]) or r.get("id") or "").strip(),
@@ -5955,6 +5959,16 @@ def _manual_md_separator(line: str) -> bool:
         return False
     body = text.strip("|").strip()
     return bool(re.fullmatch(r"[\s:|\-]+", body)) and "-" in body
+
+
+def _table_continues_after_blank(lines: list, i: int) -> bool:
+    """True when the next non-blank line after blank line i continues a table."""
+    k = i + 1
+    while k < len(lines) and not lines[k].strip():
+        k += 1
+    nxt = lines[k] if k < len(lines) else ""
+    return bool(nxt and "|" in nxt and not _manual_md_separator(nxt)
+                and not (k + 1 < len(lines) and _manual_md_separator(lines[k + 1])))
 
 
 def _manual_header_columns(cells: list) -> dict:
@@ -6015,7 +6029,25 @@ def manual_todo_rows_from_text(text: str) -> tuple:
             continue
         j = i + 2
         row_no = 0
-        while j < len(lines) and "|" in lines[j]:
+        while j < len(lines):
+            if lines[j].strip() == "":
+                # A blank line inside a table does not close it: the row after
+                # the gap still belongs to this classified table unless the next
+                # pipe-bearing block is a new header (followed by a separator)
+                # (F07). The old loop stopped at the blank and lost T-065.
+                k = j + 1
+                while k < len(lines) and lines[k].strip() == "":
+                    k += 1
+                if (k < len(lines) and "|" in lines[k]
+                        and not _manual_md_separator(lines[k])
+                        and not _manual_header_columns(_manual_md_cells(lines[k]))
+                        and not (k + 1 < len(lines)
+                                 and _manual_md_separator(lines[k + 1]))):
+                    j = k
+                    continue
+                break
+            if "|" not in lines[j]:
+                break
             if _manual_md_separator(lines[j]):
                 j += 1
                 continue
@@ -6670,8 +6702,6 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
     # a live sibling whose merged text equals the stage text was skipped as
     # "unchanged" and the sibling was never created (the overloaded `existing`).
     target_was_there = target.is_file()
-    if not target_was_there and not rows and not problems:
-        return {}
     existing = ""
     stage_text = ""
     if target.is_file():
@@ -6693,6 +6723,11 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
         # sibling. Start the sibling from the stage's rows so the two cannot
         # disagree about what the author owes (F68).
         existing = read_text_bounded(Path(existing_from)) or ""
+    # Only skip the write when there is genuinely nothing to publish: a
+    # stage-written checklist (existing_from) must still be copied to the
+    # sibling even when the ledger added no rows and raised no problems (F12).
+    if not target_was_there and not rows and not problems and not existing.strip():
+        return {}
     external, _managed_rows, had_block = _split_managed_handoff_readme(existing)
     _prev_generated = AUTHOR_TO_COMPLETE_GENERATED_RE.search(external)
     if _prev_generated:

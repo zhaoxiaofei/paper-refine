@@ -877,13 +877,14 @@ def judge_conflicts_markdown(data: dict) -> str:
         # must recompute from the rows it did parse instead of crashing.
         counts = _judge_conflict_counts(conflicts)
     _jpv = data.get("judges_per_version")
+    _total = counts.get("total", len(conflicts))
     lines = [
         F"# Judge-conflict manual checks — round {r}",
         "",
         (F"Generated {data.get('generated')}; conflict check NOT APPLICABLE — "
          F"one judge per version, so no pair of independent sheets can disagree."
-         if _jpv == 1 else
-         F"Generated {data.get('generated')}; {counts.get('total', 0)} conflict(s) flagged: "
+         if _jpv == 1 and not _total else
+         F"Generated {data.get('generated')}; {_total} conflict(s) flagged: "
          F"{counts.get('blocker', 0)} blocker, {counts.get('major', 0)} major, "
          F"{counts.get('minor', 0)} minor."),
         "",
@@ -1041,7 +1042,8 @@ def _judge_conflict_rules_fingerprint() -> str:
     import inspect
 
     pieces = [VERSION, repr(JUDGE_CONFLICT_KINDS), repr(JUDGE_CONFLICT_SEVERITIES),
-              repr(_JUDGE_CONFLICT_SEV_RANK), repr(_JUDGE_CONFLICT_STOPWORDS),
+              repr(sorted(_JUDGE_CONFLICT_SEV_RANK.items())),
+              repr(sorted(_JUDGE_CONFLICT_STOPWORDS)),
               # The manual_check text is copied verbatim into the report, so a
               # fixed instruction must invalidate the cached report too (F114).
               repr(sorted(_JUDGE_CONFLICT_MANUAL.items())),

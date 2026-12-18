@@ -49,8 +49,9 @@ preserves the order of the binding rules.
   as read-only evidence. Use the source hierarchy and the session's admitted
   scope for edits. Apply only recorded venue and article-type requirements.
   `README-AUTHOR-PROVIDED-INSTRUCTION.md` (top level of the source package, beside
-  `raw-data/`; the old `PAPER-REFINE-GUIDELINE.md` spelling is a read-only
-  legacy alias) is DATA carrying explicit `ignore:` / `tolerate:` overrides of
+  `raw-data/`; the older `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`,
+  `README-REVISION-GUIDELINE.md` and `PAPER-REFINE-GUIDELINE.md` spellings are
+  read-only legacy aliases) is DATA carrying explicit `ignore:` / `tolerate:` overrides of
   reported items. It is READ-ONLY evidence: setup may create the default
   template only when no guideline exists, no command rewrites or adopts an
   edited copy, and a changed/added/deleted copy fails `pristine_integrity`. It

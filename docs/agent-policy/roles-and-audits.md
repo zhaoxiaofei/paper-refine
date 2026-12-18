@@ -238,8 +238,13 @@ confirmed/rejected with evidence, edits only confirmed rows and only the writer'
 and may not generate and fix new findings. A plan row and the ledger's quotes name the artifact's
 VISIBLE text (for a DOCX, its paragraph text, never OOXML/XML markup). A change that leaves the
 visible text identical — table geometry or column widths, spacing, styling, page layout — cannot be
-authorized by a text quote: it is not a repairable row (the deterministic format fixer owns it) and
-is recorded as blocked/manual work. Response repair changes only the response letter/map,
+authorized by an ordinary text quote: it is not a repairable row (the deterministic format fixer
+owns it) and is recorded as blocked/manual work. The one explicit exception is a plan row marked
+`operation: "style"` for a DOCX: it authorizes only the named paragraph-style change, must quote
+the paragraph's visible text identically in `wrong` and `correct`, must keep the visible text,
+paragraph structure and every binary/embedded part unchanged, and must change the style-bearing
+XML (`word/document.xml` or `word/styles.xml`); any other formatting-only row stays rejected and
+belongs to the deterministic format fixer. Response repair changes only the response letter/map,
 never the manuscript; conform repair changes only the conformed output, never the source, template
 or venue rules; profile repair changes only the staged store, never the published store. Missing
 scientific evidence or an unverifiable repair is recorded as blocked/manual work, never fabricated.

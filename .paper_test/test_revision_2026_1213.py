@@ -82,8 +82,14 @@ def test_checklist_dedupe():
           nb.row_finding_ids("F-004 and F-010 -- x") == ["F-004", "F-010"])
     csv_rows = nb.manual_todo_csv_rows(
         [{"TODO item ID": "T-004", "description": "F-004 and F-010 -- first"},
-         {"TODO item ID": "T-032", "description": "F-010 -- duplicate"}])
-    check("R15 the CSV drops the duplicate", len(csv_rows) == 1, json.dumps(csv_rows))
+         {"TODO item ID": "T-032", "description": "F-010 -- a distinct author action"}])
+    check("R15 the CSV keeps distinct rows that share a finding id",
+          len(csv_rows) == 2, json.dumps(csv_rows))
+    dup_rows = nb.manual_todo_csv_rows(
+        [{"TODO item ID": "T-004", "author_action": "X", "description": "same row"},
+         {"TODO item ID": "T-032", "author_action": "X", "description": "same row"}])
+    check("R15 the CSV drops a truly identical duplicate row",
+          len(dup_rows) == 1, json.dumps(dup_rows))
 
 
 def test_conflicts_single_judge():

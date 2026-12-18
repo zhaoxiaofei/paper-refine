@@ -747,7 +747,7 @@ def _reference_entry_keys(package: Path) -> set:
         if not _is_submitted(rel):
             continue
         top = rel.split("/", 1)[0].lower()
-        if top in CORPUS_EXCLUDE_TOP or top in EVIDENCE_DIRNAMES or top == CODE_DIR:
+        if excluded_corpus_component(rel.lower(), CORPUS_EXCLUDE_TOP) or top in EVIDENCE_DIRNAMES or top == CODE_DIR:
             continue
         if (is_bookkeeping_name(p.name) or _is_aux_doc(p.name)
                 or is_non_submitted_readme_name(p.name)

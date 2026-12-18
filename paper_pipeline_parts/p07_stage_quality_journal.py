@@ -5687,7 +5687,7 @@ def _submitted_prose_rel(rel: str, is_submitted) -> bool:
     except Exception:                                           # noqa: BLE001
         return False
     top = rel.split("/", 1)[0].lower()
-    if top in CORPUS_EXCLUDE_TOP or top in EVIDENCE_DIRNAMES or top == CODE_DIR:
+    if excluded_corpus_component(rel.lower(), CORPUS_EXCLUDE_TOP) or top in EVIDENCE_DIRNAMES or top == CODE_DIR:
         return False
     name = rel.rsplit("/", 1)[-1]
     return not (is_bookkeeping_name(name) or _is_aux_doc(name)
@@ -6650,7 +6650,7 @@ def _citation_keys(package: Path, include_bibliography: bool = True) -> set:
         if not _is_submitted(rel):
             continue
         top = rel.split("/", 1)[0].lower()
-        if top in CORPUS_EXCLUDE_TOP or top in EVIDENCE_DIRNAMES or top == CODE_DIR:
+        if excluded_corpus_component(rel.lower(), CORPUS_EXCLUDE_TOP) or top in EVIDENCE_DIRNAMES or top == CODE_DIR:
             continue
         if (is_bookkeeping_name(p.name) or _is_aux_doc(p.name)
                 or is_non_submitted_readme_name(p.name)
@@ -6705,7 +6705,7 @@ def _bibliography_keys(package: Path) -> set:
         if not _is_submitted(rel) or ext not in _BIBLIOGRAPHY_SURFACES:
             continue
         top = rel.split("/", 1)[0].lower()
-        if top in CORPUS_EXCLUDE_TOP or top in EVIDENCE_DIRNAMES or top == CODE_DIR:
+        if excluded_corpus_component(rel.lower(), CORPUS_EXCLUDE_TOP) or top in EVIDENCE_DIRNAMES or top == CODE_DIR:
             continue
         if (is_bookkeeping_name(p.name) or _is_aux_doc(p.name)
                 or is_non_submitted_readme_name(p.name)

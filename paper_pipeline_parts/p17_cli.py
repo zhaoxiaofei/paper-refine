@@ -42,8 +42,10 @@ USAGE_EXAMPLES = """usage:
           record its SHA-256 manifest, and
           create pipeline_config.json + state.json (no sandboxes are built yet).
           --venue selects the VENUE PROFILE whose submission rules every stage
-          enforces (default: nature-biotechnology, this pipeline's pre-venue
-          behaviour). A venue is a RULE SET, not a journal: `--journal NAME`
+          enforces (no built-in default: auto-infer from the source package's
+          config/author guideline/LLM, else the `generic` profile with a warning;
+          a legacy root with no recorded venue keeps the nature-biotechnology
+          fallback, with a note). A venue is a RULE SET, not a journal: `--journal NAME`
           names the publication the manuscript goes to, as free text. Both are
           recorded in pipeline_config.json (with a snapshot of the resolved
           profile), can be changed later with `set-venue <id>` /
@@ -52,7 +54,7 @@ USAGE_EXAMPLES = """usage:
           document under <root>/venue_profiles/ (or venue_profiles/ next to
           the script), installed with `set-venue <id> --profile FILE`. A root
           created before this feature keeps working: no `venue` key means the
-          default venue, with a note. `--strict-venue` refuses to start when
+          legacy nature-biotechnology fallback, with a note. `--strict-venue` refuses to start when
           the venue is unknown, the journal is missing, or the journal does not
           belong to the selected venue.
           --article-type selects WHICH of the venue's content types this

@@ -104,15 +104,18 @@ The champion decision applies retention before the order key: when the field has
 order key's leader is not that incumbent, and their (median, mean, IQR) are exactly equal, the
 incumbent is kept; when they differ, the leader wins; with no incumbent, the key stands.
 
-The order key, applied to every candidate including the incumbent, is the panel's defect census at
-the adaptive prefix: counted per severity, tier and source (peer, then own), the prefix being the
-shortest leading run of that ordered census at which the smallest cumulative defect count carried by
-any ranked candidate reaches the operator's recorded floor, or the whole census when no run reaches
-it. Severities compare fatal, critical, major, minor; within a severity the tier order above; within
-a tier peer before own; a smaller count in the first position that differs is better; and the census
-is never collapsed to one total, which would tie one fatal defect with one minor one. Then the
+The order key, applied to every candidate including the incumbent, is the v2 pairwise `defects@k`
+comparator over the panel's canonical 48-cell defect census (severity, tier and source: severities
+fatal, critical, major, minor; within a severity the tier order above; within a tier peer before
+own). For each pair (A, B): when both defect totals are at least the operator's recorded floor k
+(default 10), compare the ordered per-cell prefix up to K = max(kth(A, k), kth(B, k)), where
+kth(V, k) is the canonical cell where V accumulates its k-th defect; if that prefix ties, compare
+the full defect totals. When either version has fewer than k defects, compare the full defect
+totals; missing census evidence is worse than measured evidence, never a zero; and the census is
+never collapsed to one total, which would tie one fatal defect with one minor one. Then the
 panel's median, mean and IQR of its per-version scores (median and mean higher better, IQR lower
-better), then the digest (lexicographic).
+better), then the digest (lexicographic). The legacy adaptive-prefix `defects@K` column remains a
+diagnostic, not the ranking key.
 
 A comparison's `introduced` row names the TARGET version's defect and its `resolved` row names the
 OPPONENT version's defect. Every row is counted against the version whose defect it names, never
@@ -159,8 +162,8 @@ default template ONLY when no guideline exists (new or legacy spelling, at the
 package root or in `raw-data/`), and it sets the file 0444. No command ever
 rewrites an existing file, adopts an edited digest, or replaces a symlink; a
 changed, added, deleted or oversized copy is refused with its bytes intact and
-fails `pristine_integrity`. The legacy spelling `PAPER-REFINE-GUIDELINE.md` is
-accepted as a read-only alias. The file is read as DATA and applied only to the
+fails `pristine_integrity`. The legacy spellings `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`,
+`README-REVISION-GUIDELINE.md` and `PAPER-REFINE-GUIDELINE.md` are accepted as read-only aliases. The file is read as DATA and applied only to the
 residual, readiness and gate-blocker lists (and to the resulting decision
 report/record). It never edits the source, raw data, a judge view or a recorded
 finding; it never changes the ranking key, a corpus digest, a pin or a past
