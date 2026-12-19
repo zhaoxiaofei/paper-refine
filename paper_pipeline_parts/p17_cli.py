@@ -1072,6 +1072,33 @@ def build_parser() -> argparse.ArgumentParser:
                          "invented.")
     ps.add_argument("--no-response-audit", dest="response_audit", action="store_const",
                     const="off", help="same as --response-audit off")
+    audit_help = {
+        "config_audit": ("config-fill", "the setup inference writer that fills "
+                         "config/venue.json (venue, journal, article type, document roles)"),
+        "add_venue_audit": ("add-venue", "the venue-profile author (profile, README and "
+                            "downloaded exemplars)"),
+        "template_audit": ("template-first", "the conform/template writer that builds out/"),
+        "response_writer_audit": ("response writer", "the response-to-reviewers writer's "
+                                  "generic write audit"),
+        "response_draft_audit": ("response draft", "the pre-revision response plan writer"),
+        "feedback_audit": ("feedback", "the non-scoped concern-ledger enumeration writer"),
+        "rewrite_audit": ("rewrite", "each rewritten candidate"),
+        "integrate_audit": ("integrate", "each integrated candidate"),
+    }
+    for _dest, (_agent, _what) in audit_help.items():
+        _flag = "--" + _dest.replace("_", "-")
+        ps.add_argument(_flag, dest=_dest, choices=("on", "off"), default="on",
+                        help=f"audit/repair {_what} ({_agent}); ON by default; off records "
+                             f"the unaudited output as a named gap")
+        ps.add_argument("--no-" + _dest.replace("_", "-"), dest=_dest,
+                        action="store_const", const="off", default=argparse.SUPPRESS,
+                        help=f"same as {_flag} off")
+    ps.add_argument("--infer-audit", dest="config_audit", choices=("on", "off"),
+                    default=argparse.SUPPRESS,
+                    help="alias for --config-audit (the config-fill writer)")
+    ps.add_argument("--no-infer-audit", dest="config_audit", action="store_const",
+                    const="off", default=argparse.SUPPRESS,
+                    help="alias for --no-config-audit")
     ps.add_argument("--guided-review",
                     dest="guided_review", choices=list(GUIDED_REVIEW_MODES),
                     default=GUIDED_REVIEW_DEFAULT,
@@ -1825,6 +1852,12 @@ def build_parser() -> argparse.ArgumentParser:
                           "Frontier_In_Genetics ... all mean one venue). Without this flag a "
                           "matching profile is reused read-only: nothing is downloaded, "
                           "rewritten or staged, and the command prints the id to select")
+    pav.add_argument("--add-venue-audit", dest="add_venue_audit",
+                     choices=("on", "off"), default=None,
+                     help="audit/repair the staged venue profile author (ON by default)")
+    pav.add_argument("--no-add-venue-audit", dest="add_venue_audit",
+                     action="store_const", const="off", default=argparse.SUPPRESS,
+                     help="same as --add-venue-audit off")
     pav.add_argument("--publish-only", action="store_true",
                      help="skip the agent: publish a COMPLETED sandbox's staged `store/` tree "
                           "into the shared store, then validate and derive the pack (use after "
@@ -1937,6 +1970,13 @@ def build_parser() -> argparse.ArgumentParser:
                      help="JSON argv for the agent command, e.g. '[\"codex\",\"exec\"]'")
     # The template-first stage now runs under rule 13's ONE retry contract, so
     # its budget is the same operator knob every other stage has.
+    pat.add_argument("--template-audit", dest="template_audit",
+                     choices=("on", "off"), default=None,
+                     help="audit/repair the template-first writer (ON by default; off "
+                          "records the conformed output as unaudited)")
+    pat.add_argument("--no-template-audit", dest="template_audit", action="store_const",
+                     const="off", default=argparse.SUPPRESS,
+                     help="same as --template-audit off")
     pat.add_argument("--retries", type=int, default=DEFAULTS["retries"],
                      help=f"automatic retries for a failed conform session (default: "
                           f"{DEFAULTS['retries']} -> three attempts)")

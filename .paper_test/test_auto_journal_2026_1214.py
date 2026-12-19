@@ -157,15 +157,16 @@ def test_deferred_auto_journal_keeps_provenance(td: Path) -> None:
     out = proc.stdout + proc.stderr
     check("setup succeeds", proc.returncode == 0, out[-400:])
     pending = cfg.get("venue_pending") or {}
-    check("the inferred article-type source survives the pending record",
+    check("the deferred article-type fill is recorded as pending",
           pending.get("id") == "journal-of-nowhere"
-          and pending.get("article_type") == "article"
+          and pending.get("article_type") == ""
           and pending.get("article_type_source") == "auto-infer", pending)
     ctx = pp.Ctx(root)
     ctx.load(allow_legacy_pristine=True)
     pp._ensure_pending_venue_built(ctx, SimpleNamespace(
-        profile_agent_cmd=profile_agent, profile_timeout=60, infer_agent_cmd=None))
-    check("the run-time build keeps the recorded provenance",
+        profile_agent_cmd=profile_agent, profile_timeout=60,
+        infer_agent_cmd=json.dumps([sys.executable, str(stub)]), infer_timeout=60))
+    check("the run-time build runs the separate article-type fill stage",
           ctx.cfg.get("venue") == "journal-of-nowhere"
           and ctx.cfg.get("article_type") == "article"
           and ctx.cfg.get("article_type_source") == "auto-infer", ctx.cfg)

@@ -1054,14 +1054,15 @@ def resolve_document_items(args, embedded=None) -> tuple:
 
 
 def documents_fill_required(args, venue, journal, article_type, have_roles) -> bool:
-    """Whether the inference session must also be asked for the document roles.
+    """Whether a post-venue document-role config-fill stage is needed.
 
-    One session fills every still-missing value, so the roles ride along
-    whenever a selection field already needs the session. When the operator has
-    decided the venue, journal and article type, a session ONLY for the roles is
-    a new unattended agent call at `setup` time: it is opt-in
-    (`--infer-documents`, `PAPER_INFER_DOCUMENTS`) and the run otherwise warns
-    that the name heuristics decide which files are measured.
+    Document roles are never inferred before the venue/journal profile is
+    resolved. After that resolution, missing roles are filled by a separate
+    config-fill mode; when the operator has already decided the venue, journal
+    and article type, that session is opt-in (`--infer-documents`,
+    `PAPER_INFER_DOCUMENTS`) and the run otherwise warns that the name
+    heuristics decide which files are measured. Roles already specified by a
+    higher level are never re-asked.
     """
     if have_roles:
         return False
@@ -1076,20 +1077,27 @@ def documents_fill_required(args, venue, journal, article_type, have_roles) -> b
 
 def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed_venue=None,
                           guideline_text: str = "", want_documents: bool = False,
-                          auto_journal: bool = True) -> dict:
-    """Let ONE LLM session fill what the higher levels left missing.
+                          auto_journal: bool = True, write_audit: str = "on",
+                          want_article_type: bool = True,
+                          article_type_only: bool = False,
+                          documents_only: bool = False,
+                          fixed_journal: str = "") -> dict:
+    """Run ONE config-fill mode of the three-stage configuration workflow.
 
-    It answers the venue, the journal, the article type AND -- when the run has
-    no declared document roles -- which file is the manuscript, which is the
-    cover letter, which is the supplement and which are attachments. One session
-    for every missing value: separate sessions would each re-read the package
-    and could disagree about which file is the manuscript.
+    The modes are separate so each decision is made against the evidence that
+    exists when it is made:
+      * venue mode (``want_article_type=False``, ``want_documents=False``):
+        venue and journal only;
+      * article-type mode (``article_type_only=True`` after the final profile
+        exists): the best type among that profile's real types;
+      * document mode (``documents_only=True``): file roles only, after the
+        profile exists and only when roles are not already all configured.
 
     Every answer is validated before it is used: an invented venue id, an
-    article type the profile does not carry, an unparseable answer, or a role
-    map the validator refuses is a FAILED (or partial) inference, never a silent
-    default. With `fixed_venue` the venue is already decided by a
-    higher-precedence level and is not asked for.
+    article type the final profile does not carry, an unparseable answer, or a
+    role map the validator refuses is a FAILED inference, never a silent default.
+    With `fixed_venue` the venue is already decided by a higher-precedence
+    level and is not asked for.
     """
     if not cmd:
         return {"error": "no inference agent command configured"}
@@ -1102,15 +1110,44 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
         except VenueProfileError:
             fixed = None
     if fixed is not None:
-        head = (
-            "# Target journal and article type\n\n"
-            f"The venue is ALREADY decided: `{fixed.id}` ({fixed.label}). Choose the\n"
-            "journal and the article type for that venue from the manuscript excerpt.\n"
-            "Do not change the venue.\n\n"
-            "## The fixed venue\n\n"
-            f"- id: {fixed.id}  label: {fixed.label}\n"
-            f"  journals: {', '.join(fixed.known_journals()[:8]) or '(none listed)'}\n"
-            f"  article types: {', '.join(fixed.article_type_ids() or ['(none)'])}\n\n")
+        if article_type_only:
+            _fj = f"`{fixed_journal}`" if str(fixed_journal or "").strip() else "(none yet)"
+            head = (
+                "# Article type selection\n\n"
+                f"The venue is ALREADY decided: `{fixed.id}` ({fixed.label}); the journal\n"
+                f"is {_fj}. Select ONLY the best article type for that venue from the\n"
+                "manuscript excerpt; do not change the venue or the journal.\n\n"
+                "## The venue's real article types\n\n"
+                f"- id: {fixed.id}  label: {fixed.label}\n"
+                f"  article types: {', '.join(fixed.article_type_ids() or ['(none)'])}\n\n")
+        elif documents_only:
+            _fj = f"`{fixed_journal}`" if str(fixed_journal or "").strip() else "(none yet)"
+            head = (
+                "# Document role assignment\n\n"
+                f"The venue is ALREADY decided: `{fixed.id}` ({fixed.label}); the journal\n"
+                f"is {_fj}. Do not change the venue or the journal and do not select an\n"
+                "article type. Assign the package documents their roles from the file\n"
+                "excerpts and the manuscript excerpt below.\n\n")
+        elif want_article_type:
+            head = (
+                "# Target journal and article type\n\n"
+                f"The venue is ALREADY decided: `{fixed.id}` ({fixed.label}). Choose the\n"
+                "journal and the article type for that venue from the manuscript excerpt.\n"
+                "Do not change the venue.\n\n"
+                "## The fixed venue\n\n"
+                f"- id: {fixed.id}  label: {fixed.label}\n"
+                f"  journals: {', '.join(fixed.known_journals()[:8]) or '(none listed)'}\n"
+                f"  article types: {', '.join(fixed.article_type_ids() or ['(none)'])}\n\n")
+        else:
+            head = (
+                "# Target journal selection\n\n"
+                f"The venue is ALREADY decided: `{fixed.id}` ({fixed.label}). Choose the\n"
+                "journal for that venue from the manuscript excerpt. Do not change the\n"
+                "venue or select an article type yet.\n\n"
+                "## The fixed venue\n\n"
+                f"- id: {fixed.id}  label: {fixed.label}\n"
+                f"  journals: {', '.join(fixed.known_journals()[:8]) or '(none listed)'}\n"
+                f"  article types: {', '.join(fixed.article_type_ids() or ['(none)'])}\n\n")
     else:
         head = (
             "# Target venue selection\n\n"
@@ -1124,9 +1161,13 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
             + ("The operator enabled `--auto-journal`: when the journal you report has no\n"
                "installed profile, setup will author and install that journal's venue\n"
                "profile. Still report the journal name in `journal`, choose `generic` for\n"
-               "`venue`, and name one of `generic`'s article types; that article type is\n"
-               "PROVISIONAL (the generic vocabulary is not the journal's), and setup will\n"
-               "re-resolve it against the newly authored profile's real article types.\n\n"
+               "`venue`"
+               + (", and name one of `generic`'s article types; that article type is\n"
+                  "PROVISIONAL (the generic vocabulary is not the journal's), and setup\n"
+                  "will re-resolve it against the newly authored profile's real article\n"
+                  "types.\n\n" if want_article_type else
+                  ". The article type is selected in a later stage, after the venue\n"
+                  "profile is known.\n\n")
                if auto_journal else "")
             + "## Installed profiles\n\n" + _venue_catalogue() + "\n\n")
     role_block = ""
@@ -1178,8 +1219,9 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
         "Write `config/venue.json` with exactly this shape and nothing else:\n"
         '{"venue": "<profile id from the list>", '
         '"journal": "<journal name>", '
-        '"article_type": "<one of that profile\'s article types>", '
-        '"confidence": "high|medium|low", '
+        + ('"article_type": "<one of that profile\'s article types>", '
+           if want_article_type else "")
+        + '"confidence": "high|medium|low", '
         '"reason": "<one sentence citing the manuscript evidence>"'
         + answer_docs + "}\n")
     sb = Path(tempfile.mkdtemp(prefix="paper-venue-infer-"))
@@ -1215,7 +1257,7 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
         if not isinstance(data, dict):
             return False
         if not all(str(data.get(key) or "").strip()
-                   for key in ("venue", "article_type")):
+                   for key in (("venue", "article_type") if want_article_type else ("venue",))):
             return False
         # A journal can legitimately be unset ("no journal discerned"); the
         # key must be present so a partial write is not mistaken for the answer.
@@ -1251,19 +1293,27 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
     # from the audit's confirmed rows, and re-verified before it is used
     # (AGENTS rule 1B/1C). The fill session is a writer like any other: an
     # unchecked role map silently decides which files the whole run measures.
-    try:
-        # `retries: 0`: this audit is best-effort enrichment, not a stage. A
-        # failed audit must fall back to "no declared roles" immediately rather
-        # than spend the stage retry budget (and its minutes of backoff) before
-        # `setup` is allowed to continue.
-        audit_write_output(sb, {"id": "venue_infer", "kind": "config-fill", "round": 0,
-                                "write_retry_policy": {"retries": 0,
-                                                       "retry_backoff": 5,
-                                                       "retry_backoff_max": 5}},
-                           [str(x) for x in cmd], int(timeout), output_rel="config")
-    except (OSError, ValueError, TypeError) as exc:
-        return _fail("the config fill failed its mandatory independent audit: "
-                     + str(exc)[:400])
+    if write_audit_off_value(write_audit):
+        print(f"[setup] WARNING: the config-fill writer's audit/repair is OFF "
+              f"(--config-audit off); config/venue.json is accepted unaudited "
+              f"(transcript at {sb})")
+    else:
+        try:
+            # `retries: 0`: this audit is best-effort enrichment, not a stage. A
+            # failed audit must fall back to "no declared roles" immediately rather
+            # than spend the stage retry budget (and its minutes of backoff) before
+            # `setup` is allowed to continue.
+            audit_write_output(sb, {"id": "venue_infer", "kind": "config-fill", "round": 0,
+                                    "config_fill_mode": (
+                                        "article-type" if want_article_type else
+                                        ("documents" if want_documents else "venue")),
+                                    "write_retry_policy": {"retries": 0,
+                                                           "retry_backoff": 5,
+                                                           "retry_backoff_max": 5}},
+                               [str(x) for x in cmd], int(timeout), output_rel="config")
+        except (OSError, ValueError, TypeError) as exc:
+            return _fail("the config fill failed its mandatory independent audit: "
+                         + str(exc)[:400])
     data = read_json(sb / "config" / "venue.json", revive=False, lenient=True)
     if not isinstance(data, dict):
         return _fail("the inference agent wrote no parseable config/venue.json"
@@ -1276,7 +1326,10 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
             prof = load_venue_profile(vid)
         except VenueProfileError as e:
             return _fail(f"the inferred venue {vid!r} is not installed ({e})")
-    at = str(data.get("article_type") or "").strip().lower()
+    at = (str(data.get("article_type") or "").strip().lower()
+          if want_article_type else "")
+    if want_article_type and not at:
+        return _fail("the inference agent named no article type")
     _article_prof = prof
     # When the inference reports the generic placeholder with a journal that
     # matches a shipped profile, setup's --auto-journal remap will select that
@@ -1284,7 +1337,7 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
     # that will actually be used, so a type valid only there (e.g. `review` in
     # frontiers-in-immunology) is not erased while a truly unknown type is a
     # failed inference (F05/F31).
-    if (not fixed and auto_journal and str(prof.id) == "generic"):
+    if (at and not fixed and auto_journal and str(prof.id) == "generic"):
         _jname = str(data.get("journal") or "").strip()
         if _jname:
             _jmatches = matching_venue_profiles("", journal=_jname, include_builtin=False)
@@ -1496,6 +1549,8 @@ def build_venue_profile(target_id: str, journal: str, args, timeout=None,
         cmd += ["--journal", str(journal)]
     if article_type:
         cmd += ["--article-type", str(article_type)]
+    if write_audit_policy(None, args, "add_venue_audit") == "off":
+        cmd += ["--add-venue-audit", "off"]
     print(f"[profile-build] {target_id}: authoring the JSON profile with "
           f"{' '.join(redact_argv(agent_cmd))} (no exemplar download); this can take a while")
     try:
@@ -1637,18 +1692,97 @@ def _ensure_pending_venue_built(ctx, args) -> None:
         infer_agent_cmd=(getattr(args, "infer_agent_cmd", None)
                          or pending.get("infer_agent_cmd")),
         profile_timeout=(getattr(args, "profile_timeout", None)
-                         or pending.get("profile_timeout")))
+                         or pending.get("profile_timeout")),
+        add_venue_audit=write_audit_policy(ctx, args, "add_venue_audit"))
     build = build_venue_profile(target, str(pending.get("journal") or ""),
                                 _build_args, article_type=wanted)
     installed = _install_built_venue_profile(ctx.root, build)
     profile = build["profile"]
     wanted_source = (str(pending.get("article_type_source") or "").strip() or "operator")
-    if wanted and wanted not in profile.article_type_ids():
+    _pending_source = getattr(args, "source", None) or str(ctx.pristine)
+    _pending_journal = (str(pending.get("journal") or "").strip()
+                        or profile.default_journal)
+    if wanted_source == "auto-infer" or not wanted:
+        # Stage 3 of the deferred three-stage workflow: the profile now exists,
+        # so select the article type from its real types and independently audit
+        # the config record. The provisional generic answer is never accepted.
+        _follow_source = _pending_source
+        _follow_cmd = _inference_agent_cmd(_build_args)
+        if _follow_cmd:
+            _follow = infer_venue_selection(
+                _follow_source, _follow_cmd,
+                int(getattr(args, "infer_timeout", None)
+                    if getattr(args, "infer_timeout", None) is not None
+                    else DEFAULTS["timeout"]),
+                fixed_venue=profile,
+                fixed_journal=_pending_journal,
+                guideline_text=read_guideline_text_from_source(_follow_source),
+                want_documents=False, auto_journal=False, article_type_only=True,
+                write_audit=write_audit_policy(ctx, args, "config_audit"))
+            _follow_at = str(_follow.get("article_type") or "").strip().lower()
+            if _follow.get("ok") and _follow_at in profile.article_type_ids():
+                wanted, wanted_source = _follow_at, "auto-infer"
+            else:
+                _why = ("returned no valid article type"
+                        + (f" ({_follow.get('error')})" if _follow.get("error") else "")
+                        if not _follow.get("ok") else
+                        f"returned {_follow_at!r}, which is not one of the profile's types")
+                if wanted_source == "auto-infer":
+                    die(f"the postponed venue profile {profile.id!r} was built, but its "
+                        f"article-type decision could not be established: the "
+                        f"article-type fill stage {_why} (available: "
+                        f"{', '.join(profile.article_type_ids())}). No unaudited profile "
+                        f"default is used. Pass `--article-type <id>` explicitly or "
+                        f"re-run setup.", code=2)
+                print(f"[run] WARNING: the article-type fill stage {_why} "
+                      f"(available: {', '.join(profile.article_type_ids())}); using the "
+                      f"profile default {profile.article_type_id!r}")
+        else:
+            if wanted_source == "auto-infer":
+                die(f"the postponed venue profile {profile.id!r} needs an article-type "
+                    f"selection, but no inference agent command is configured. Pass "
+                    f"`--article-type <id>` explicitly or configure an inference agent.",
+                    code=2)
+            print("[run] WARNING: no inference agent command is configured for the "
+                  "article-type fill stage; using the profile default "
+                  f"{profile.article_type_id!r}")
+    elif wanted and wanted not in profile.article_type_ids():
         print(f"[run] WARNING: the built profile {profile.id!r} has no article type "
               f"{wanted!r}; using its default {profile.article_type_id!r}")
         wanted = ""
     if wanted:
         profile = profile.with_article_type(wanted)
+    # Deferred document-role inference runs AFTER the deferred profile build.
+    _pending_doc_items = None
+    _pending_doc_source = ""
+    _pending_markers = []
+    _cfg_docs = ctx.cfg.get("documents") if isinstance(ctx.cfg, dict) else None
+    _existing_docs = (_cfg_docs.get("items") if isinstance(_cfg_docs, dict) else None)
+    if pending.get("fill_documents") and not _existing_docs:
+        _doc_cmd = _inference_agent_cmd(_build_args)
+        if _doc_cmd:
+            _docs = infer_venue_selection(
+                _pending_source, _doc_cmd,
+                int(getattr(args, "infer_timeout", None)
+                    if getattr(args, "infer_timeout", None) is not None
+                    else DEFAULTS["timeout"]),
+                fixed_venue=profile, fixed_journal=_pending_journal,
+                guideline_text=read_guideline_text_from_source(_pending_source),
+                want_documents=True, auto_journal=False,
+                want_article_type=False, documents_only=True,
+                write_audit=write_audit_policy(ctx, args, "config_audit"))
+            if _docs.get("ok") and _docs.get("documents"):
+                _pending_doc_items = list(_docs["documents"])
+                _pending_doc_source = "auto-infer"
+                _pending_markers = list(_docs.get("marker_variants") or [])
+                print(f"[run] documents:                LLM assigned "
+                      f"{len(_pending_doc_items)} role(s) -> using them")
+            else:
+                print("[run] WARNING: the document-role fill stage failed: "
+                      + str(_docs.get("error") or "no valid role map"))
+        else:
+            print("[run] WARNING: no document roles are declared and no inference "
+                  "agent command is configured for the document-role fill stage")
     snapshot = profile.to_dict()
     snapshot["origin"] = profile.describe_origin()
     snapshot["recorded"] = utcnow()
@@ -1660,6 +1794,15 @@ def _ensure_pending_venue_built(ctx, args) -> None:
                     "article_type_source": (wanted_source if wanted else "profile-default")})
     if not pending.get("journal") and journal:
         ctx.cfg["journal_source"] = "profile-default"
+    if _pending_doc_items:
+        ctx.cfg["documents"] = {
+            "manifest_version": 1,
+            "source": _pending_doc_source or "auto-infer",
+            "items": [dict(item, path=document_path_without_token(item.get("path")))
+                      for item in _pending_doc_items],
+        }
+        ctx.cfg["documents_source"] = _pending_doc_source or "auto-infer"
+        ctx.cfg["marker_variants"] = _pending_markers
     ctx.cfg.pop(PROFILE_BUILD_PENDING_KEY, None)
     ctx.state["config"] = ctx.cfg
     write_json_atomic(ctx.cfg_path, ctx.cfg)
@@ -1968,14 +2111,14 @@ def cmd_setup(args) -> None:
     _selection_missing = not venue_arg or not journal_arg or not article_arg
     _fill_documents = documents_fill_required(args, venue_arg, journal_arg, article_arg,
                                               bool(_doc_items))
+    if _pending_profile is not None:
+        _pending_profile["fill_documents"] = bool(_fill_documents)
     _inferred = {}
     _marker_variants = []
     _venue_was_undecided = not venue_arg
-    if (_pending_profile is None or _fill_documents) and (
-            not venue_arg or not journal_arg or not article_arg or _fill_documents):
-        _need = [f for f, v in (("venue", venue_arg), ("journal", journal_arg),
-                                ("article type", article_arg),
-                                ("document roles", _doc_items)) if not v]
+    if not venue_arg or not journal_arg:
+        _need = [f for f, v in (("venue", venue_arg), ("journal", journal_arg))
+                 if not v]
         _say("llm", "no higher level decided " + ", ".join(_need)
              + " -> asking the inference agent"
              + (f" (venue fixed to {venue_arg!r})" if venue_arg else ""))
@@ -1988,8 +2131,13 @@ def cmd_setup(args) -> None:
                          else (venue_arg or None)),
             guideline_text=read_guideline_text_from_source(
                 getattr(args, "source", None)),
-            want_documents=_fill_documents,
-            auto_journal=(auto_journal and _venue_was_undecided and not journal_arg))
+            # Document roles are NOT inferred here: the order is venue ->
+            # add-venue -> every other agent. They are filled by a separate
+            # config-fill stage after the final venue profile is known.
+            want_documents=False,
+            auto_journal=(auto_journal and _venue_was_undecided and not journal_arg),
+            write_audit=write_audit_policy(None, args, "config_audit"),
+            want_article_type=False)
         if not _inferred.get("ok"):
             _say("llm", "inference failed ("
                  + str(_inferred.get("error") or "no answer") + ") -> next level")
@@ -2000,17 +2148,7 @@ def cmd_setup(args) -> None:
             if not journal_arg and _inferred.get("journal"):
                 journal_arg, _journal_source = _inferred["journal"], "auto-infer"
                 _say("journal", f"LLM chose {journal_arg!r} -> using it")
-            if not article_arg and _inferred.get("article_type"):
-                article_arg, _article_source = _inferred["article_type"], "auto-infer"
-                _say("article type", f"LLM chose {article_arg!r} -> using it")
         _marker_variants = list(_inferred.get("marker_variants") or [])
-        if not _doc_items and _inferred.get("documents"):
-            _doc_items, _doc_source = list(_inferred["documents"]), "auto-infer"
-            _say("documents", f"LLM assigned {len(_doc_items)} role(s) -> using them")
-        elif not _doc_items and _inferred.get("documents_problems"):
-            _say("documents", "the LLM's role map was refused ("
-                 + "; ".join(str(p) for p in _inferred["documents_problems"][:3])
-                 + ") -> no role map")
     # A journal name is validated before any profile-build subprocess is
     # launched: a malformed inferred name must fail here, not after add-venue
     # was started with it (F06). This is the one validation point; a second
@@ -2067,10 +2205,14 @@ def cmd_setup(args) -> None:
                                     "venue": "",
                                     "journal": str(journal_arg),
                                     "article_type": str(article_arg or ""),
-                                    "article_type_source": str(_article_source or ""),
+                                    # The article type is selected in a later
+                                    # config-fill stage, after this deferred
+                                    # profile exists in the root.
+                                    "article_type_source": str(_article_source or "auto-infer"),
                                     "profile_agent_cmd": getattr(args, "profile_agent_cmd", None),
                                     "profile_timeout": getattr(args, "profile_timeout", None),
-                                    "infer_agent_cmd": getattr(args, "infer_agent_cmd", None)}
+                                    "infer_agent_cmd": getattr(args, "infer_agent_cmd", None),
+                                    "fill_documents": bool(_fill_documents)}
                 venue_arg, _venue_source = _target, "pending-build"
                 _say("venue", f"no shipped profile matches the inferred journal "
                               f"{journal_arg!r} -> the profile build is POSTPONED to "
@@ -2134,48 +2276,108 @@ def cmd_setup(args) -> None:
             if e.unknown:
                 die(unknown_venue_message(venue_arg), code=2)
             die(str(e), code=2)
-    # An article type that came from LLM inference was chosen from the GENERIC
-    # placeholder vocabulary before an auto-journal profile existed. The
-    # authored profile carries the journal's real types and may not include
-    # that placeholder (`generic` has only `article`), so re-resolve the
-    # provisional answer against the FINAL profile before validating it; a
-    # hard refusal here would blame the inference for the contract that forced
-    # the placeholder. Operator-provided values are never reconciled.
-    if (_pending_profile is None and _venue_source == "setup-build"
-            and _article_source == "auto-infer"
-            and article_arg and article_arg not in venue_profile.article_type_ids()):
-        _provisional = article_arg
-        _follow_cmd = _inference_agent_cmd(args)
-        _follow_timeout = int(getattr(args, "infer_timeout", None)
-                              if getattr(args, "infer_timeout", None) is not None
-                              else DEFAULTS["timeout"])
-        _follow = infer_venue_selection(
-            getattr(args, "source", None), _follow_cmd, _follow_timeout,
-            fixed_venue=venue_profile,
-            guideline_text=read_guideline_text_from_source(
-                getattr(args, "source", None)),
-            want_documents=False, auto_journal=False)
-        _follow_at = str(_follow.get("article_type") or "").strip().lower()
-        if _follow.get("ok") and _follow_at in venue_profile.article_type_ids():
-            article_arg, _article_source = _follow_at, "auto-infer"
-            _say("article type", f"LLM chose {article_arg!r} for the authored profile "
-                                 f"{venue_profile.id!r} -> using it")
-        else:
-            print(f"[setup] WARNING: the provisional inferred article type "
-                  f"{_provisional!r} is not one of the authored profile "
-                  f"{venue_profile.id!r}'s types "
-                  f"({', '.join(venue_profile.article_type_ids())}); the follow-up "
-                  f"inference "
-                  + ("returned no valid article type"
-                     + (f" ({_follow.get('error')})" if _follow.get("error") else "")
-                     if not _follow.get("ok") else
-                     f"returned {_follow_at!r}, which is not one of them")
-                  + f". Using the authored profile's default "
-                    f"{venue_profile.article_type_id!r} "
-                    f"(article_type_source=profile-default). Pass `--article-type` "
-                    f"to choose the type explicitly.")
-            article_arg = venue_profile.article_type_id
+    # THREE-STAGE WORKFLOW (separation of concerns):
+    #   1. fill-config (venue/journal) -- never chooses the article type;
+    #   2. add-venue (match a shipped profile, author/install a new one, or
+    #      postpone the build);
+    #   3. config-fill in article-type mode -- selects the best type from the
+    #      FINAL venue profile's real article types.
+    # Stage 3 runs for every LLM-inferred flow whose article type is still
+    # undecided, and its whole config record is independently audited. For an
+    # auto-authored profile a failed/invalid stage-3 answer is a hard refusal
+    # (never an unaudited profile-default such as research-article for a
+    # review); other profiles keep the documented profile-default fallback,
+    # recorded with its warning and provenance.
+    if _pending_profile is None and not article_arg:
+        _stage3_source = getattr(args, "source", None)
+        _stage3_cmd = _inference_agent_cmd(args)
+        if (not _inferred.get("ok")
+                and len(venue_profile.article_type_ids()) == 1):
+            # No higher level and no successful venue inference decided this
+            # flow (the deterministic generic fallback): a one-type profile
+            # leaves exactly one possible article type, not a choice an LLM
+            # must make or an audit could contradict.
+            article_arg = venue_profile.article_type_ids()[0]
             _article_source = "profile-default"
+            print(f"[setup] note: the venue {venue_profile.id!r} has only one article "
+                  f"type {article_arg!r}; it is selected without an LLM decision")
+        elif _stage3_cmd:
+            _stage3_journal = (journal_arg or venue_profile.default_journal)
+            _stage3 = infer_venue_selection(
+                _stage3_source, _stage3_cmd,
+                int(getattr(args, "infer_timeout", None)
+                    if getattr(args, "infer_timeout", None) is not None
+                    else DEFAULTS["timeout"]),
+                fixed_venue=venue_profile,
+                fixed_journal=_stage3_journal,
+                guideline_text=read_guideline_text_from_source(_stage3_source),
+                want_documents=False, auto_journal=False,
+                article_type_only=True,
+                write_audit=write_audit_policy(None, args, "config_audit"))
+            _stage3_at = str(_stage3.get("article_type") or "").strip().lower()
+            if _stage3.get("ok") and _stage3_at in venue_profile.article_type_ids():
+                article_arg, _article_source = _stage3_at, "auto-infer"
+                _say("article type", f"LLM chose {article_arg!r} from venue "
+                                     f"{venue_profile.id!r}'s real types -> using it")
+            else:
+                _why = ("returned no valid article type"
+                        + (f" ({_stage3.get('error')})" if _stage3.get("error") else "")
+                        if not _stage3.get("ok") else
+                        f"returned {_stage3_at!r}, which is not one of the venue's types")
+                die(f"the article-type decision for venue {venue_profile.id!r} could "
+                    f"not be established: the article-type fill stage {_why} "
+                    f"(available: {', '.join(venue_profile.article_type_ids())}). No "
+                    f"unaudited profile default is used. Pass `--article-type <id>` "
+                    f"explicitly or re-run setup.", code=2)
+        else:
+            if len(venue_profile.article_type_ids()) == 1:
+                article_arg = venue_profile.article_type_ids()[0]
+                _article_source = "profile-default"
+                print(f"[setup] note: no inference agent command is configured; the venue "
+                      f"{venue_profile.id!r} has only one article type "
+                      f"{article_arg!r}, so it is selected without an LLM decision")
+            else:
+                die(f"the venue {venue_profile.id!r} has no decided article type and no "
+                    f"inference agent command is configured for the article-type fill "
+                    f"stage (available: {', '.join(venue_profile.article_type_ids())}). "
+                    f"Pass `--article-type <id>` explicitly or configure an inference "
+                    f"agent.", code=2)
+    # Stage 4 (still after add-venue): document-role inference is a separate
+    # config-fill mode. It must never run before a profile that is being
+    # authored exists; a deferred profile runs it at run/run-decide after its
+    # build.
+    if (_pending_profile is None and _fill_documents and not _doc_items):
+        _doc_cmd = _inference_agent_cmd(args)
+        if _doc_cmd:
+            _doc_journal = journal_arg or venue_profile.default_journal
+            _docs = infer_venue_selection(
+                getattr(args, "source", None), _doc_cmd,
+                int(getattr(args, "infer_timeout", None)
+                    if getattr(args, "infer_timeout", None) is not None
+                    else DEFAULTS["timeout"]),
+                fixed_venue=venue_profile,
+                fixed_journal=_doc_journal,
+                guideline_text=read_guideline_text_from_source(
+                    getattr(args, "source", None)),
+                want_documents=True, auto_journal=False,
+                want_article_type=False, documents_only=True,
+                write_audit=write_audit_policy(None, args, "config_audit"))
+            if _docs.get("ok") and _docs.get("documents"):
+                _doc_items = list(_docs["documents"])
+                _doc_source = "auto-infer"
+                _marker_variants = list(_docs.get("marker_variants") or [])
+                _say("documents", f"LLM assigned {len(_doc_items)} role(s) -> using them")
+            elif _docs.get("documents_problems"):
+                _say("documents", "the LLM's role map was refused ("
+                     + "; ".join(str(p) for p in _docs["documents_problems"][:3])
+                     + ") -> no role map")
+            else:
+                _say("documents", "inference failed ("
+                     + str(_docs.get("error") or "no answer")
+                     + ") -> no declared roles")
+        else:
+            print("[setup] WARNING: no document roles are declared and no inference "
+                  "agent command is configured for the document-role fill stage")
     if (_pending_profile is None and article_arg
             and article_arg not in venue_profile.article_type_ids()):
         if _article_source == "operator":
@@ -3404,6 +3606,17 @@ def cmd_setup(args) -> None:
                # deliverable is then reported as unaudited.
                "concern_audit": str(getattr(args, "concern_audit", "on") or "on").lower(),
                "response_audit": str(getattr(args, "response_audit", "on") or "on").lower(),
+               # Every auditable writer stage has its own recorded on/off policy
+               # and CLI option. Each default is ON; an explicit off is a named
+               # gap and the affected output is reported unaudited.
+               "config_audit": write_audit_policy(None, args, "config_audit"),
+               "add_venue_audit": write_audit_policy(None, args, "add_venue_audit"),
+               "template_audit": write_audit_policy(None, args, "template_audit"),
+               "response_writer_audit": write_audit_policy(None, args, "response_writer_audit"),
+               "response_draft_audit": write_audit_policy(None, args, "response_draft_audit"),
+               "feedback_audit": write_audit_policy(None, args, "feedback_audit"),
+               "rewrite_audit": write_audit_policy(None, args, "rewrite_audit"),
+               "integrate_audit": write_audit_policy(None, args, "integrate_audit"),
                # The COLD-START REVIEW's recorded policy: "on" (default) plans one
                # extra independent session per full-scope round; "off" is the
                # documented off switch (`set-cold-start-review` flips it on an
@@ -3989,6 +4202,19 @@ def cmd_setup(args) -> None:
               "repair -> verification) is DISABLED. Every revision arm is accepted unaudited "
               "and only the revised candidate competes; the round is recorded as a NAMED GAP "
               "and is never reported clean.")
+    for _audit_key, _audit_flag, _audit_what in (
+            ("config_audit", "--config-audit", "config-fill writer"),
+            ("add_venue_audit", "--add-venue-audit", "add-venue writer"),
+            ("template_audit", "--template-audit", "template-first writer"),
+            ("response_writer_audit", "--response-writer-audit", "response writer"),
+            ("response_draft_audit", "--response-draft-audit", "response-draft writer"),
+            ("feedback_audit", "--feedback-audit", "feedback concern-ledger writer"),
+            ("rewrite_audit", "--rewrite-audit", "rewrite candidates"),
+            ("integrate_audit", "--integrate-audit", "integrated candidates")):
+        if write_audit_policy(None, args, _audit_key) == "off":
+            print(f"[setup] WARNING: {_audit_flag} off: the {_audit_what} audit/repair is "
+                  f"DISABLED; its output is accepted unaudited and the decision records a "
+                  f"named gap")
     print(f"[setup] next: python {shlex.quote(str(root / script.name))} run --root "
           f"{shlex.quote(str(root))}")
     # The resolution trace is written HERE: `reports/` does not exist while the
@@ -5197,6 +5423,7 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
     """
     rid = TEMPLATE_REWRITE_DIRNAME
     rec = ctx.register(rid, "template-rewrite", 0, rid, stage="template-rewrite")
+    rec["write_audit"] = write_audit_policy(ctx, args, "template_audit")
     _content_retries, _harness_retries = retry_limits(
         getattr(args, "retries", DEFAULTS["retries"]))
     max_attempts = max(1, _content_retries + 1)
@@ -5421,9 +5648,10 @@ def _ensure_template_stage_for_run(ctx: Ctx, args, *, agent_command=None,
         if res.get("error") or res.get("rc") != 0:
             return False, ["conform writer/audit failed: "
                            + str(res.get("error") or res.get("rc"))]
-        quality_problem = write_quality_problem(sb, "template-rewrite", rec)
-        if quality_problem:
-            return False, ["conform acceptance blocked: " + quality_problem]
+        if rec.get("write_audit") != "off":
+            quality_problem = write_quality_problem(sb, "template-rewrite", rec)
+            if quality_problem:
+                return False, ["conform acceptance blocked: " + quality_problem]
         report = template_rewrite_postcheck(sb, ctx.pristine, templates,
                                             policy=format_policy_of(ctx))
         report.update({"venue": venue_id_of(ctx), "source": str(ctx.pristine), "sandbox": str(sb),
@@ -5600,9 +5828,10 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
         if res.get("error") or res.get("rc") != 0:
             return False, ["conform writer/audit failed: "
                            + str(res.get("error") or res.get("rc"))]
-        quality_problem = write_quality_problem(session, "template-rewrite", rec)
-        if quality_problem:
-            return False, ["conform acceptance blocked: " + quality_problem]
+        if rec.get("write_audit") != "off":
+            quality_problem = write_quality_problem(session, "template-rewrite", rec)
+            if quality_problem:
+                return False, ["conform acceptance blocked: " + quality_problem]
         post = template_rewrite_postcheck(session, src, templates,
                                           policy=format_policy_of(ctx))
         if not post.get("ok"):
@@ -5946,7 +6175,8 @@ def cmd_add_venue(args) -> None:
             return
         cmd = resolve_agent_cmd(agent, getattr(args, "agent_cmd", None))
         rec = {"id": f"add-venue_{vid}", "kind": "add-venue", "status": "running",
-               "sandbox": str(sb), "round": 0}
+               "sandbox": str(sb), "round": 0,
+               "write_audit": write_audit_policy(None, args, "add_venue_audit")}
         _content_retries, _harness_retries = retry_limits(
             getattr(args, "retries", DEFAULTS["retries"]))
         max_attempts = max(1, _content_retries + 1)
@@ -6045,19 +6275,23 @@ def cmd_add_venue(args) -> None:
     # layout) or at the sandbox root (the legacy layout the publisher still
     # reads). Audit the bytes the publisher will actually install.
     _art_root = "store" if (sb / "store").is_dir() else "."
-    quality_problem = write_quality_problem(sb, "add-venue", output=_art_root)
-    if quality_problem:
-        agent = str(getattr(args, "agent", None) or DEFAULTS.get("agent", "codex"))
-        if agent == "manual":
-            die("add-venue publication requires --agent/--agent-cmd for its independent audit")
-        quality_rec = {"id": f"add-venue_{vid}", "kind": "add-venue", "round": 0}
-        try:
-            audit_write_output(sb, quality_rec,
-                               resolve_agent_cmd(agent, getattr(args, "agent_cmd", None)),
-                               _timeout_seconds(args, 3600), output_rel=_art_root)
-            _art_root = "store"
-        except (OSError, ValueError, TypeError) as exc:
-            die("add-venue publication blocked: " + str(exc))
+    if write_audit_policy(None, args, "add_venue_audit") == "off":
+        print("[add-venue] WARNING: the venue-profile writer's audit/repair is OFF "
+              "(--add-venue-audit off); the staged profile is published unaudited")
+    else:
+        quality_problem = write_quality_problem(sb, "add-venue", output=_art_root)
+        if quality_problem:
+            agent = str(getattr(args, "agent", None) or DEFAULTS.get("agent", "codex"))
+            if agent == "manual":
+                die("add-venue publication requires --agent/--agent-cmd for its independent audit")
+            quality_rec = {"id": f"add-venue_{vid}", "kind": "add-venue", "round": 0}
+            try:
+                audit_write_output(sb, quality_rec,
+                                   resolve_agent_cmd(agent, getattr(args, "agent_cmd", None)),
+                                   _timeout_seconds(args, 3600), output_rel=_art_root)
+                _art_root = "store"
+            except (OSError, ValueError, TypeError) as exc:
+                die("add-venue publication blocked: " + str(exc))
     # Bounded repair may have changed the profile: revalidate final bytes
     # before replacing any file in the shared store.
     final_profile = sb / _art_root / f"{vid}{VENUE_PROFILE_SUFFIX}"

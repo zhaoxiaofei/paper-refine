@@ -11,7 +11,8 @@ role that owns it.
   conclusions, reorganized and rewritten. It is not the correction surface: a source-hierarchy
   conflict is recorded in its problems-surfaced report for the operator's round record, never
   resolved in the rewrite and never treated as a finding. It edits no input and is judged like any
-  other candidate.
+  other candidate. Its output is audited and bounded-repaired by default; `--rewrite-audit off`
+  records the unaudited candidate as a named gap.
 * GUIDED REVIEW (the checklist pass; run kind `guided_review`, directory `guided_review/`) — runs
   the adopted sweeps and judgment passes (M1–M36, J1–J5) and the discovery round (D0–D5) over the
   round's base. When a prior round exists it reconciles that round's frozen findings and discovery
@@ -97,8 +98,9 @@ role that owns it.
   `concerns/JF_concerns.json|md`, regenerates the `JF` finding list and `SEED_COVERAGE.md`, and
   updates its repair ledger and report. It never adds a concern, never edits the manuscript.
 * RESPONSE writes the final letter and response map from the admitted ledger and delivered package.
-  Its generic writer audit is mandatory. A repairable row in that audit fails the writer attempt.
-  `--response-audit off` skips the additional response audit/repair stages only.
+  Its generic writer audit is mandatory and repair-enabled: a repairable row opens ONE bounded
+  repair and independent verification, unless the operator records `--response-writer-audit off`
+  as a named gap. `--response-audit off` skips the additional response audit/repair stages only.
 * RESPONSE AUDIT — the independent check of the RESPONSE-TO-REVIEWERS deliverable and the letter's
   claims, against the admitted ledger (as repaired when applicable), the final package, the revision ledger and the feedback:
   every quote, citation and status supported, only admitted concerns answered. It generates no finding
@@ -113,11 +115,13 @@ role that owns it.
   merges a donor item only after the independent re-verification rule 1B requires and only where the
   source hierarchy allows it. It reconciles every frozen X-* id in its difference ledger, a dropped
   id included; it authors no discovery hunt, generates no new finding, invents no third reading and
-  judges nothing. Its exception from the audit-and-repair gate does not exempt its output from the
-  downstream checks and judging.
-* DIVERSITY CANDIDATES ARE JUDGED, NOT AUDITED — REWRITE and INTEGRATE supply diversity and donor
+  judges nothing. Its output is audited and bounded-repaired by default; `--integrate-audit off`
+  records the unaudited candidate as a named gap.
+* DIVERSITY CANDIDATES ARE AUDITED AND JUDGED — REWRITE and INTEGRATE supply diversity and donor
   material. REWRITE consumes no findings. INTEGRATE consumes donor items under rules 1A and 1B.
-  Both bypass the post-write audit chain. In a judged round the panel scores their eligible bytes.
+  Both use the mandatory post-write audit/repair chain by default (`--rewrite-audit off` and
+  `--integrate-audit off` are the recorded opt-outs), and the panel still scores their eligible
+  bytes in a judged round.
 * JUDGE OUTPUT IS CHECKED BY THE PANEL, NOT BY A SEPARATE AUDIT — a judge is read-only and writes
   only its score sheet; each configured judge scores independently. Where multiple judges run,
   their sheets can be checked for conflicts. The orchestrator selects the champion under rule 6. No separate audit or repair stage is added for a score sheet.
@@ -211,17 +215,20 @@ candidate-source exception in rule 1A does not relax this rule.
 ## Rule 1C.
 
 **Independently audit the output of every covered authoring role.** The audit applies in both
-execution profiles. Rewriters, integrators and bounded repairers have the separate checks in
-rule 1. A repairable finding triggers bounded repair for a repair-enabled audit. For the generic
-response-writer audit it fails that attempt. The additional response audit/repair pair has its own
-switch. The recorded `--no-revision-audit` setup opt-out disables only the revision chain and
-creates a named gap. Here an authoring role owns a deliverable, such as a revised package, final response,
+execution profiles. Bounded repairers have the separate checks in rule 1; REWRITE and INTEGRATE
+also use this writer audit/repair chain and remain judged candidates. A repairable finding
+triggers bounded repair for a repair-enabled audit. The generic response-writer audit is
+mandatory and repair-enabled; the additional response audit/repair pair has its own switch.
+The recorded `--no-revision-audit` setup opt-out disables only the revision chain and creates a
+named gap. Here an authoring role owns a deliverable, such as a revised package, final response,
 conformed submission or staged venue profile. Covered roles include every
-REVISE arm (general, major and minor), the RESPONSE writer, the CONFORM/template author, and the
-ADD-VENUE/profile author. A scoped bookkeeping repair is a bounded-repair role, not a new authoring
-role. Read/report-only reviewer, auditor, concern-enumeration and judge sessions are not LLM-WRITE
-agents merely because they write reports. Any future authoring role must register its owned output
-and use the same mandatory gate before it can be accepted or published.
+REVISE arm (general, major and minor), the RESPONSE writer, the RESPONSE-DRAFT writer, the
+CONFORM/template author, the ADD-VENUE/profile author, the config-fill writer (all three
+config-fill modes), the feedback concern-ledger writer, and the REWRITE and INTEGRATE authors.
+A scoped bookkeeping repair is a bounded-repair role, not a new authoring role. Read/report-only
+reviewer, auditor, concern-enumeration and judge sessions are not LLM-WRITE agents merely
+because they write reports. Any future authoring role must register its owned output and use the
+same mandatory gate before it can be accepted or published.
 
 CONFORM runs before round 1 in `init` and `transfer` (unless the operator opts out with
 `--no-template-stage`). It uses an applicable official Word template first; otherwise it conforms
@@ -254,12 +261,27 @@ records the tolerated markers as a named gap. Without that record the strict ref
 
 There is at most ONE bounded-repair PASS per accepted writer attempt: one bounded plan, re-executed
 against the same confirmed rows at most a fixed number of times, never re-planned by the repairer.
-The session that fills the run's configuration record (`config/venue.json`: venue, journal,
-article type and document roles) is a WRITER and is audited on the same terms as the other
-write roles: an independent auditor checks every role against the package evidence and the
-installed venue catalogue, a bounded repair applies only the auditor's confirmed rows, and a
-verification pass re-checks the repaired record before `setup` reads it. A refused audit fails
-the fill; the run then proceeds with no declared roles and says so.
+**Every write-stage agent is audited by default, with its own `--<stage>-audit on|off` option**
+(`--config-audit`, `--add-venue-audit`, `--template-audit`, `--response-writer-audit`,
+`--response-audit`, `--response-draft-audit`, `--feedback-audit`, `--rewrite-audit`,
+`--integrate-audit`, `--revision-audit`, `--concern-audit`, `--review-audit`). An `off` value
+records a named gap and the affected output is reported unaudited; every default is `on`.
+
+The session that fills the run's configuration record (`config/venue.json`) is a WRITER and is
+audited on the same terms as the other write roles. **Configuration filling is three stages**:
+(1) fill-config in venue mode infers the venue and journal ONLY (never the article type or
+document roles); (2) add-venue resolves a shipped profile or authors and installs the new
+profile (or postpones the build); (3) fill-config in article-type mode selects the best article
+type from the FINAL profile's real types, and a separate fill-config in document mode assigns
+file roles only when roles are not already all specified by a higher level. Both post-venue
+fills run after add-venue, never before it. For a deferred build they run at `run`/`run-decide`
+after the profile is built. Each fill is independently audited: the auditor checks the venue id
+against the catalogue, the article type's suitability against the manuscript evidence and the
+final profile's real types (never a placeholder from another profile's vocabulary), and every
+document role against that file's own content. A refused audit or a failed article-type fill
+for an authored profile refuses setup with an actionable error; it never accepts an unaudited
+profile-default type such as `research-article` for a review. A refused document-role fill
+proceeds with no declared roles and says so.
 
 In the linear chain the revision review, the bounded repair and the independent verification are
 separate runs; the arm's revised bytes stay frozen at its own postcheck and remain one candidate

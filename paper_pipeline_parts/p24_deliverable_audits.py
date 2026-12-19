@@ -109,6 +109,17 @@ def deliverable_audit_gaps(ctx) -> list:
     if journal_needs_response(ctx) and response_audit_of(ctx) != "on":
         gaps.append("the response letter was not independently audited "
                     "(--response-audit off or its recorded policy)")
+    for _key, _flag, _what in (
+            ("config_audit", "--config-audit", "the setup config-fill writer"),
+            ("add_venue_audit", "--add-venue-audit", "the venue-profile writer"),
+            ("template_audit", "--template-audit", "the template-first writer"),
+            ("response_writer_audit", "--response-writer-audit", "the response writer"),
+            ("response_draft_audit", "--response-draft-audit", "the response-draft writer"),
+            ("feedback_audit", "--feedback-audit", "the feedback concern-ledger writer"),
+            ("rewrite_audit", "--rewrite-audit", "the rewrite candidates"),
+            ("integrate_audit", "--integrate-audit", "the integrated candidates")):
+        if write_audit_policy(ctx, None, _key) != "on":
+            gaps.append(f"{_what} audit/repair was disabled at setup ({_flag} off)")
     return gaps
 
 
@@ -1422,6 +1433,7 @@ def materialize_response_draft(ctx: Ctx, r: int) -> dict:
                               + note + shared_blocks()))
     rec = ctx.register(rid, "response_draft", r, f"runs/{rid}",
                        upstream_run_id=_concern_source_rid(ctx, r))
+    rec["write_audit"] = write_audit_policy(ctx, None, "response_draft_audit")
     rec["inputs_manifest"] = {"base": hash_manifest(sb / "base"),
                               PRISTINE_DIR: hash_manifest(sb / PRISTINE_DIR,
                                                           follow_dir_links=True),

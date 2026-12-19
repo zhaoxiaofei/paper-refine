@@ -8,10 +8,73 @@
 
 from __future__ import annotations
 
-WRITE_ARTIFACTS = {"response": "response", "template-rewrite": "out",
-                   "add-venue": "store", "config-fill": "config"}
+WRITE_ARTIFACTS = {"response": "response", "response_draft": "response",
+                   "template-rewrite": "out", "add-venue": "store",
+                   "config-fill": "config", "feedback": "concerns",
+                   "rewrite": "rewritten", "integrate": "integrated"}
 WRITE_QUALITY_DIR = "write_quality"
 WRITE_QUALITY_STAGES = ("audit", "repair", "verification")
+
+#: The setup config key that records whether each writer's mandatory
+#: audit/repair chain is ON. Every auditable stage has a matching
+#: `--<name>-audit on|off` CLI option; the writer's run record carries the
+#: resolved value in `write_audit` so the executor and every acceptance gate
+#: read the same decision.
+WRITE_AUDIT_CONFIG_KEYS = {
+    "response": "response_writer_audit",
+    "response_draft": "response_draft_audit",
+    "template-rewrite": "template_audit",
+    "add-venue": "add_venue_audit",
+    "config-fill": "config_audit",
+    "feedback": "feedback_audit",
+    "rewrite": "rewrite_audit",
+    "integrate": "integrate_audit",
+}
+_WRITE_AUDIT_OFF = {"off", "0", "no", "false", "none"}
+
+
+def write_audit_off_value(value) -> bool:
+    """The one parser for an audit-policy value (absent/None means ON)."""
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return not value
+    return str(value).strip().lower() in _WRITE_AUDIT_OFF
+
+
+def write_audit_policy(ctx=None, args=None, setting: str = None, cfg=None) -> str:
+    """Resolve one writer-audit policy: explicit invocation > root config > ON.
+
+    `ctx` may be a Ctx, a config dict, or a sandbox/root Path. An invocation
+    option that was not supplied must defer to the root's setup choice (an
+    argparse default of `on` would otherwise silently override `--*-audit off`
+    recorded on the root).
+    """
+    if args is not None and setting and hasattr(args, setting):
+        value = getattr(args, setting)
+        if value is not None:
+            return "off" if write_audit_off_value(value) else "on"
+    if cfg is None:
+        if isinstance(ctx, dict):
+            cfg = ctx
+        else:
+            cfg = getattr(ctx, "cfg", None) if ctx is not None else None
+    if not isinstance(cfg, dict) and ctx is not None:
+        try:
+            root = _enclosing_run_root(Path(str(ctx)))
+            if root is not None:
+                data = read_json(root / "pipeline_config.json", revive=False, lenient=True)
+                if isinstance(data, dict):
+                    cfg = data
+        except (OSError, TypeError, ValueError):
+            cfg = None
+    if isinstance(cfg, dict) and setting and setting in cfg:
+        return "off" if write_audit_off_value(cfg.get(setting)) else "on"
+    return "on"
+
+
+def write_audit_policy_for_kind(ctx=None, args=None, kind: str = "") -> str:
+    return write_audit_policy(ctx, args, WRITE_AUDIT_CONFIG_KEYS.get(kind))
 
 
 def _write_manifest(root: Path) -> dict:
@@ -164,7 +227,28 @@ def _write_plan(path: Path, artifact: Path) -> list:
     return data["rows"]
 
 
-def _write_mandate(kind: str) -> str:
+def _write_mandate(kind: str, parent=None) -> str:
+    if kind == "config-fill" and isinstance(parent, dict) \
+            and str(parent.get("config_fill_mode") or "") in ("venue", "documents"):
+        if str(parent.get("config_fill_mode") or "") == "documents":
+            return ("Check the document-role config record against the package file "
+                    "list and each file's own excerpt/evidence under inputs/. The venue "
+                    "and journal are already decided; do not change them and ignore any "
+                    "stray article_type value. Every declared role must be supported by "
+                    "that file's own content; a file the evidence cannot place is "
+                    "`other`, never a guessed role. Repair ONLY the config record; never "
+                    "invent a role, a venue requirement or a journal fact.")
+        return ("Check the venue/journal config record against the package evidence "
+                "and the installed venue catalogue under inputs/. The venue id must be "
+                "one the catalogue lists; the journal must be supported by the "
+                "manuscript evidence. This stage selects the venue and journal ONLY: "
+                "an `article_type` is selected by a later config-fill stage against the "
+                "final venue profile's real types, so a record carrying no article_type "
+                "is correct; ignore any stray article_type value. IF the record also "
+                "carries `documents`, every role must be supported by that file's own "
+                "content; a record without `documents` is not a defect. Repair ONLY the "
+                "config record; never invent a role, a venue requirement or a journal "
+                "fact.")
     return {
         "response": "Check every concern against the final manuscript, original feedback, "
                     "revision ledger and response map. Verify verbatim quotations, exact change "
@@ -181,13 +265,41 @@ def _write_mandate(kind: str) -> str:
                      "modify the published venue store. Missing evidence is blocked/manual.",
         "config-fill": "Check the filled venue/journal/article-type record against the package "
                        "evidence and the installed venue catalogue under inputs/. The venue id "
-                       "must be one the catalogue lists and the article type must belong to that "
-                       "venue. IF the record also carries `documents`, every role must be "
-                       "supported by that file's own content; a record without `documents` is "
-                       "not a defect (the write session asks for roles only when the run has "
-                       "none). Repair ONLY the config record; never invent a role, a venue "
-                       "requirement or a journal fact. A value the evidence cannot support is "
-                       "blocked/manual, never guessed.",
+                       "must be one the catalogue lists. IF the record carries `article_type`, "
+                       "it must belong to that venue and be the best type the manuscript "
+                       "evidence supports (a narrative review cannot be recorded as a research "
+                       "article when the venue carries a review type; it must not be a "
+                       "placeholder chosen from another profile's vocabulary). A venue/journal-"
+                       "only fill without `article_type` is not a defect: the later config-fill "
+                       "mode selects the article type from the final venue's real types. "
+                       "IF the record also carries `documents`, "
+                       "every role must be supported by that file's own content; a record "
+                       "without `documents` is not a defect (the write session asks for roles "
+                       "only when the run has none). Repair ONLY the config record; never "
+                       "invent a role, a venue requirement or a journal fact. A value the "
+                       "evidence cannot support is blocked/manual, never guessed.",
+        "response_draft": "Check the point-by-point response DRAFT plan against the admitted "
+                          "concern ledger, the staged feedback and the base: exactly one block "
+                          "per concern id, the Comment quote verbatim from the feedback text/"
+                          "ledger, the intended answer supported by the base and evidence, "
+                          "planned-change paths real, and no completed-work claim. Repair ONLY "
+                          "the draft letter/map; never the manuscript, ledger, feedback or base.",
+        "feedback": "Check the enumerated concern ledger against the staged feedback files/text, "
+                    "the seed and the base: every seed covered, every concern quote verbatim "
+                    "from a named source, the attribution supported, no invented, omitted or "
+                    "merged demand, and every disposition supported. Repair ONLY the concern "
+                    "ledger; never the manuscript, base or feedback.",
+        "rewrite": "Check the rewritten candidate against the base and the rewrite mandate: the "
+                   "same documents, claims, data and conclusions; no new finding, fact or "
+                   "citation invented; no source-hierarchy conflict silently resolved; every "
+                   "problems-surfaced item recorded. Repair ONLY the rewritten package; never "
+                   "the base, source or pristine evidence.",
+        "integrate": "Check the integrated candidate against the base, the named donor packages "
+                     "and the integration ledger: only confirmed donor items are ported or "
+                     "mechanically merged under the source hierarchy, no third reading is "
+                     "invented, every frozen X-* id is reconciled (a dropped id included), and "
+                     "base content is preserved. Repair ONLY the integrated package; never the "
+                     "base or donors.",
         "revise": "Check the final revised package against base, findings, dispositions and "
                   "revision/repair ledgers. Verify fixes, factual preservation, edit scope and "
                   "introduced regressions. In major/minor modes stay inside admitted concerns "
@@ -484,7 +596,7 @@ def _write_audit(sb: Path, parent: dict, artifact: Path, cmd: list, timeout: int
     prompt = (
         "INDEPENDENT WRITE AUDITOR — a NEW read/report-only session.\n"
         f"Original writer role: {parent['kind']}. Stage: {stage}.\n"
-        + _write_mandate(parent["kind"]) + "\n"
+        + _write_mandate(parent["kind"], parent) + "\n"
         "Read all of artifact/ and the relevant original mandate/evidence under inputs/. "
         "Neither directory may change. Write only AUDIT.json and optional AUDIT.md. "
         "Every confirmed repairable defect must have one row; no silently omitted defects. "
@@ -694,11 +806,12 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
     author's prompt/session identity. An interrupted chain has no passing
     digest and therefore cannot be adopted as an accepted output.
 
-    ``repair=False`` makes the audit report-only: a non-empty plan fails the
-    attempt for the author to fix instead of opening a bounded-repair pass.
-    The response writer uses it because the response has its own single
-    semantic audit+repair chain (p24); a write-quality repair here would be a
-    second bounded-repair pass on the same accepted attempt (F06-20261126).
+    ``repair=False`` remains available for callers that need a report-only
+    audit: a non-empty plan then fails the attempt instead of opening a
+    bounded-repair pass. Every registered write-stage writer uses the default
+    repair-enabled gate; the response chain's extra audit/repair pair (p24) is
+    an additional semantic check, not a substitute for repairing the writer's
+    own generic audit plan.
     """
     output_rel = output_rel or WRITE_ARTIFACTS[rec["kind"]]
     artifact = sb / output_rel
@@ -793,7 +906,7 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
 
             prompt = (
                 "BOUNDED WRITE REPAIR — one separate session, never a new authoring pass.\n"
-                + _write_mandate(rec["kind"]) + "\n"
+                + _write_mandate(rec["kind"], rec) + "\n"
                 "Read PLAN.json, artifact/ and inputs/. Re-open locations and independently "
                 "reverify EVERY row using its evidence. Edit ONLY artifact/ and ONLY confirmed "
                 "plan rows. Write LEDGER.json outside artifact/ with {\"rows\": [{\"id\": "
@@ -1075,6 +1188,10 @@ def _run_selected_quality(ctx: Ctx, args, selection) -> None:
 
 
 def ensure_conform_quality(sb: Path, args, verify_only: bool = False, command=None) -> None:
+    if write_audit_policy(sb, args, "template_audit") == "off":
+        print("[conform] WARNING: the template writer's audit/repair is OFF "
+              "(--template-audit off); the conformed output is accepted unaudited")
+        return
     problem = write_quality_problem(sb, "template-rewrite")
     quality = sb / WRITE_QUALITY_DIR
     chain = read_json(quality / "CHAIN.json", revive=False, lenient=True) or {}
@@ -1126,7 +1243,9 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
                         prompt_name: str = PROMPT_FILE, log_name: str = "_agent.log",
                         archive_marker: bool = True, attempt: int = None,
                         early_stop=None) -> dict:
-    author = rec.get("kind") in WRITE_ARTIFACTS and prompt_name in (PROMPT_FILE, RESUME_PROMPT_FILE)
+    author = (rec.get("kind") in WRITE_ARTIFACTS
+              and prompt_name in (PROMPT_FILE, RESUME_PROMPT_FILE)
+              and not write_audit_off_value(rec.get("write_audit")))
     if author:
         rec.pop("write_quality", None)
         rec.pop("blocked_author_work", None)
@@ -1142,11 +1261,11 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
                                    archive_marker, attempt=attempt, early_stop=early_stop)
     if author and result.get("rc") == 0 and not result.get("error"):
         try:
-            # The response writer's single bounded repair is the semantic
-            # response_audit/response_repair chain in p24; this generic audit
-            # must not open a second pass on the same accepted attempt.
-            audit_write_output(sb, rec, cmd, timeout,
-                               repair=(rec.get("kind") != "response"))
+            # Every audited writer gets the same audit -> one bounded repair ->
+            # independent verification gate. The optional response_audit/repair
+            # pair in p24 is an ADDITIONAL semantic check of the letter, not a
+            # substitute for repairing the writer's own generic audit plan.
+            audit_write_output(sb, rec, cmd, timeout, repair=True)
         except (OSError, ValueError, TypeError) as exc:
             result.update(rc=1, error=str(exc), failure_kind="write_quality")
             _blocked = (rec.get("write_quality") or {}).get("blocked_author_work")

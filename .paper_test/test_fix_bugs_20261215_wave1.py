@@ -124,17 +124,20 @@ def test_setup_inference_profiles():
           (cfg.get("article_type"), cfg.get("article_type_source")))
 
     # F31: an unknown inferred article type is a failed inference, not a default.
+    # In the three-stage flow the article type is selected by the second
+    # config-fill against the venue's real types; an invalid answer is refused
+    # and no root/default is accepted from it.
     tmp = scratch("fb1215_f31_")
     stub = tmp / "infer.py"
     _infer_stub(stub, "generic", "Journal of Nowhere", "made-up")
     proc = _setup(tmp, stub, "--auto-journal", "off")
-    cfg = _cfg(tmp)
+    cfg = _cfg(tmp) if (tmp / "root" / "pipeline_config.json").is_file() else {}
     out = proc.stdout + proc.stderr
-    check("F31 unknown inferred article type fails the inference",
-          "inference failed" in out and "made-up" in out
-          and "not one of" in out, out[-500:])
-    check("F31 does not record the failed inference as auto-infer",
-          cfg.get("venue_source") == "generic-fallback", cfg.get("venue_source"))
+    check("F31 unknown inferred article type fails the article-type fill",
+          proc.returncode != 0 and "article-type decision" in out and "made-up" in out
+          and "not one of" in out and "No unaudited profile default" in out, out[-600:])
+    check("F31 does not accept an article-type default from the failed fill",
+          not cfg and not (tmp / "root" / "pipeline_config.json").is_file(), cfg)
 
     # F06: a malformed inferred journal is validated before any profile build.
     tmp = scratch("fb1215_f06_")

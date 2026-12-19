@@ -228,7 +228,8 @@ def setup_round_root(tmp: Path, name: str = "round-root", src_name: str = "round
     src = make_source(tmp, name=src_name, with_docx_trap=False)
     root = tmp / name
     proc = cli("setup", "--source", src, "--root", root, "--rounds", "1",
-               "--rewrites", "0", "--revises", "1", "--judges", "1")
+               "--rewrites", "0", "--revises", "1", "--judges", "1",
+               "--integrate-audit", "off")
     check("RO3 setup succeeds for the round fixture", proc.returncode == 0,
           (proc.stdout + proc.stderr)[-200:])
     return root, src

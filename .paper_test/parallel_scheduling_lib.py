@@ -75,7 +75,8 @@ def run_round(tmp: Path, *, rewrites: str, revises: str, jobs: int, sleeps: dict
     log = tmp / "timing.log"
     subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                     "--source", str(source), "--root", str(root), "--rounds", "1",
-                    "--judges", "2", "--rewrites", rewrites, "--revises", revises],
+                    "--judges", "2", "--rewrites", rewrites, "--revises", revises,
+                   "--rewrite-audit", "off", "--integrate-audit", "off"],
                    capture_output=True, text=True, check=True)
     env = dict(os.environ)
     env["PAPER_TIMING_LOG"] = str(log)

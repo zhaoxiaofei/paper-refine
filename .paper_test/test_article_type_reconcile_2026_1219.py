@@ -76,6 +76,9 @@ def _write_infer_stub(path: Path, journal: str, first_article: str = "article") 
         "import json, os, pathlib, re, sys\n"
         "sb = pathlib.Path.cwd()\n"
         "prompt = (sb / 'PROMPT.md').read_text() if (sb / 'PROMPT.md').is_file() else ''\n"
+        "if os.environ.get('PROMPT_LOG'):\n"
+        "    with open(os.environ['PROMPT_LOG'], 'a', encoding='utf-8') as _fh:\n"
+        "        _fh.write(prompt + '\\n===END===\\n')\n"
         "if 'AUDITOR' in prompt:\n"
         "    venue = json.loads((sb / 'artifact' / 'venue.json').read_text())\n"
         "    venue = venue.get('venue')\n"
@@ -137,8 +140,9 @@ def test_reinference_succeeds(td: Path) -> None:
           cfg.get("article_type") in ids and "article" not in ids, ids)
 
 
-def test_fallback_provenance(td: Path) -> None:
-    print("\n== a failed/invalid follow-up falls back with explicit provenance ==")
+def test_failed_article_fill_refuses(td: Path) -> None:
+    print("\n== a failed/invalid article-type fill refuses instead of using an "
+          "unaudited profile default ==")
     for label, env_extra in (("invalid", {"FOLLOW_ARTICLE": "nonsense"}),
                              ("no-answer", {"FAIL_FOLLOW": "no-answer"})):
         stub = td / f"infer_fallback_{label}.py"
@@ -150,14 +154,13 @@ def test_fallback_provenance(td: Path) -> None:
                       extra=("--profile-agent-cmd", _profile_agent()))
         cfg = _cfg(root)
         out = proc.stdout + proc.stderr
-        check(f"setup succeeds on {label} follow-up", proc.returncode == 0, out[-500:])
-        check(f"{label} follow-up uses the authored profile default with warning",
-              cfg.get("article_type") == "research-article"
-              and cfg.get("article_type_source") == "profile-default"
-              and "provisional inferred article type 'article'" in out
-              and "profile-default" in out, cfg)
-        check(f"{label} fallback does not claim auto-infer",
-              cfg.get("article_type_source") != "auto-infer", cfg.get("article_type_source"))
+        check(f"setup refuses on {label} article-type fill",
+              proc.returncode != 0
+              and "article-type decision for venue" in out
+              and "No unaudited profile default is used" in out, out[-700:])
+        check(f"{label} refusal never records research-article",
+              cfg.get("article_type") != "research-article"
+              and not (root / "pipeline_config.json").is_file(), cfg)
 
 
 def test_operator_stays_strict(td: Path) -> None:
@@ -196,13 +199,38 @@ def test_shipped_profile_remap_unchanged(td: Path) -> None:
           and cfg.get("article_type_source") == "auto-infer", cfg)
 
 
+def test_document_roles_configured_skip_document_fill(td: Path) -> None:
+    print("\n== configured document roles skip the document-role fill stage ==")
+    stub = td / "infer_roles.py"
+    _write_infer_stub(stub, "Journal of Nowhere")
+    src = _source(td / "roles")
+    (src / "paper-refine.config.json").write_text(json.dumps({
+        "documents": [{"path": "main.md", "role": "main_manuscript",
+                       "submission": True}]}), encoding="utf-8")
+    root = td / "roles" / "root"
+    log = td / "roles" / "prompts.log"
+    proc = _setup(src, root,
+                  _env(json.dumps([sys.executable, str(stub)]),
+                       PROMPT_LOG=str(log), FOLLOW_ARTICLE="article"),
+                  extra=("--auto-journal", "off"))
+    cfg = _cfg(root)
+    prompts = log.read_text(encoding="utf-8") if log.is_file() else ""
+    check("setup succeeds with configured roles",
+          proc.returncode == 0, (proc.stdout + proc.stderr)[-400:])
+    check("the configured roles are kept and no role-fill session ran",
+          cfg.get("documents_source") == "corpus-config"
+          and "Package documents and their roles" not in prompts,
+          (cfg.get("documents_source"), prompts.count("===END===")))
+
+
 def main() -> int:
     td = Path(tempfile.mkdtemp(prefix="paper-article-reconcile-"))
     try:
         test_reinference_succeeds(td)
-        test_fallback_provenance(td)
+        test_failed_article_fill_refuses(td)
         test_operator_stays_strict(td)
         test_shipped_profile_remap_unchanged(td)
+        test_document_roles_configured_skip_document_fill(td)
     finally:
         shutil.rmtree(td, ignore_errors=True)
     print("\n" + ("PASS" if not FAILS else "FAILED: " + ", ".join(FAILS)))

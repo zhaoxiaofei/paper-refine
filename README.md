@@ -739,24 +739,34 @@ next level"; an empty value is simply unset. The levels:
    model's to derive from the profiles and the manuscript.
 5. **an LLM** — the installed profiles plus a manuscript excerpt
    (`--infer-agent-cmd`, else `PAPER_INFER_AGENT_CMD`, else
-   `PAPER_AGENT_CMD`, else the default preset). The answer must name an
-   installed profile and one of its article types, or it is a failed
-   inference. When only the journal or the article type is still undecided,
-   the chosen venue is passed as a constraint. The inference session uses the
+   `PAPER_AGENT_CMD`, else the default preset). The inference session uses the
    same default timeout as the stage sessions (`--infer-timeout`, default 4h)
-   and ends early once it has written a complete `config/venue.json`. If the
-   manuscript names a journal that no installed profile covers, the session
-   reports the journal name with the `generic` profile. With `--auto-journal on`
-   (the default) `setup` then authors and installs that journal's venue
-   profile; `--auto-journal off` records the journal and leaves the venue at
-   `generic`. The article type in that inferred answer is provisional — it was
-   chosen from `generic`'s placeholder vocabulary before the real profile
-   existed — so after the build `setup` re-resolves it against the authored
-   profile's article types. A valid answer keeps `article_type_source:
-   "auto-infer"`; if the follow-up fails or returns no valid type, the
-   authored profile's default is used with a warning and
-   `article_type_source: "profile-default"`. An operator-supplied
-   `--article-type` is never reconciled and an invalid one is still refused.
+   and ends early once it has written a complete `config/venue.json`.
+
+   Configuration filling is **three separate stages**, so the article type is
+   never guessed from another profile's vocabulary:
+
+   1. **config-fill (venue mode)** infers the venue and journal only — never
+      the article type or document roles. The answer must name an installed
+      profile (or `generic` with the journal name when no profile covers it),
+      or it is a failed inference.
+   2. **add-venue** resolves a shipped profile, authors and installs the
+      inferred journal's profile (`--auto-journal on`, the default), or
+      postpones the build (`--no-build-profile`). `--auto-journal off` records
+      the journal and leaves the venue at `generic`.
+   3. **config-fill (article-type mode)** selects the best article type from
+      the FINAL profile's real `article_types`, using the manuscript excerpt.
+      A separate **config-fill (document mode)** assigns file roles only when
+      roles are missing; it is skipped when the configuration already specifies
+      them all. Both run after add-venue; with `--no-build-profile` they run at
+      `run`/`run-decide` after the profile is built.
+
+   Each config-fill answer is independently audited (see *Mandatory write
+   audits*). A valid article-type answer keeps `article_type_source:
+   "auto-infer"`; an invalid or failed article-type fill refuses setup for an
+   authored profile rather than accepting an unaudited profile default such as
+   `research-article` for a review. An operator-supplied `--article-type` is
+   never reconciled and an invalid one is still refused.
 
 Every level is traced to stdout, to `reports/resolution.log`, and appended to
 the `reports/setup-<stamp>.log` console mirror, so the decision is auditable
@@ -948,9 +958,15 @@ manuscript stays the root's read-only evidence (`non-revised/`). `--no-template-
 fallback, so non-Word sources are conformed in their own format; the stage is skipped only by
 `--no-template-stage` (or when the mode does not stage it).
 
-**The bounded write repair corrects visible text only.** Every producing stage (conform,
-add-venue, response) runs an independent write audit; a non-empty plan opens ONE repair session,
-then an independent verification. A plan row must be a visible-text correction: its `wrong`
+**The bounded write repair corrects visible text only.** Every write-stage agent is audited by
+default — conform/template, add-venue, config-fill, revise, response, response-draft, feedback,
+rewrite, integrate and the concern/response deliverable writers — and each has its own
+`--<stage>-audit on|off` option (`--template-audit`, `--add-venue-audit`, `--config-audit`,
+`--revision-audit`, `--response-writer-audit`, `--response-draft-audit`, `--feedback-audit`,
+`--rewrite-audit`, `--integrate-audit`, `--concern-audit`, `--response-audit`, `--review-audit`;
+the default is `on`, an `off` is recorded as a named gap). A non-empty audit plan opens ONE
+bounded repair session, then an independent verification. A plan row must be a visible-text
+correction: its `wrong`
 quote has to occur in the artifact, and the repair ledger quotes the **visible paragraph text**
 (a DOCX quote is what a reader sees, never OOXML/XML markup). A formatting-only change — table
 column widths or geometry, spacing, styling, page layout — leaves the visible text identical and
@@ -1066,9 +1082,12 @@ than one file is refused with the candidates rather than guessed.
 
 `--auto-journal` (default `on`; switch it off with `--auto-journal off`) extends
 the same authoring to an INFERRED journal: when no venue was decided by a higher
-level and the inference session reports a journal that no shipped profile
+level and the venue-fill inference reports a journal that no shipped profile
 covers, `setup` authors and installs that journal's profile before creating the
-root. `--no-build-profile` still postpones that build. A journal that already
+root. Only after that profile exists does the separate article-type fill select
+from its real types (and the document-role fill assign file roles when they are
+not already configured). `--no-build-profile` still postpones that build, and
+the post-venue fills then run at `run`/`run-decide`. A journal that already
 matches a shipped profile is reused, not rebuilt.
 
 **An existing profile is reused, not rebuilt.** Before staging a download,
@@ -2696,14 +2715,19 @@ not classified as writers merely because they produce reports.
 |---|---|---|
 | Reviser, including major/minor | Original base, findings/concerns, revised files and edit ledger; resolution, preservation, scope and introduced regressions | The revised package within the admitted scope |
 | Response writer | Every concern, exact manuscript changes, quoted feedback, response claims, citations and response map | Response letter/map only; never the manuscript |
+| Response-draft writer | The point-by-point plan against the admitted ledger, feedback and base | The draft letter/map only; never the manuscript or ledger |
 | Conforming/template agent | Original source, actual venue/template requirements, conformed files and preserved scientific meaning | Conformed output only; never source/templates |
 | Venue-profile author (`add-venue`) | Staged profile/README/downloads, original mandate and authoritative journal evidence | Staged store only; never the published store |
+| Config-fill writer | The venue/journal, article-type and document-role record against package evidence and the final venue catalogue | The config record only |
+| Feedback/concern-ledger writer | Every enumerated concern against the staged feedback, seed, sources and ledger contract | The concern ledger only |
+| Rewrite and integration writers | The candidate against the base, donors, hierarchy and mandate | The candidate package only |
 
 A **new independent session** audits the writer's exact bytes and writes an
 evidenced repair plan. In repair-enabled audits, a non-empty plan triggers **one
 separate bounded-repair session** that revalidates each row and edits only confirmed items.
-The generic response audit rejects the writer attempt if its plan contains a repairable item.
-The additional response audit and repair stages act on the letter and map when enabled. The repaired artifact must pass the role's code-side checks. In the linear revision chain,
+The generic response audit is repair-enabled like the other writer audits; the additional
+response audit and repair stages act on the letter and map when enabled (`--response-audit`).
+The repaired artifact must pass the role's code-side checks. In the linear revision chain,
 completed independent verification reports unresolved items as author warnings. There is no recursive repair chain:
 a failed required gate blocks the affected output. A skipped optional chain step leaves
 other eligible candidates available.
@@ -2725,8 +2749,12 @@ agent options. The check reuses its verified upstream data. Resume the owning
 workflow to accept the output after all required checks pass.
 
 Setup accepts `--revision-audit off` or `--no-revision-audit` and records the gap.
-Legacy settings and environment opt-outs do not select this mode. `--audit off`
-still skips only the earlier review-disposition auditor.
+The other per-stage switches follow the same `--<stage>-audit on|off` form and default to `on`:
+`--config-audit`, `--add-venue-audit`, `--template-audit`, `--response-writer-audit`,
+`--response-audit`, `--response-draft-audit`, `--feedback-audit`, `--rewrite-audit`,
+`--integrate-audit`, `--concern-audit` and `--review-audit`. Legacy settings and environment
+opt-outs do not select these modes. `--audit off` still skips only the earlier
+review-disposition auditor; it is not a write-stage audit switch.
 
 The revision chain's audit writes ONE product, `revision_review/REPAIR_PLAN.json`
 (plus a readable `REPAIR_PLAN.md`): one row per defect it confirms in the

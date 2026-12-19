@@ -265,8 +265,28 @@ class WriteAuditTests(unittest.TestCase):
         (out / "raw-data" / "data.csv").write_text("n\n99\n")
         self.assertFalse(pp.guideline_conform_postcheck(self.sb, source)["ok"])
 
-    def test_non_writer_and_three_exceptions_do_not_start_audit_chain(self):
-        for kind in ("rewrite", "integrate", "bounded-repair", "write-repair", "guided_review", "judge"):
+    def test_every_write_stage_has_an_on_off_audit_option(self):
+        parser = pp.build_parser()
+        setup_flags = ("config_audit", "add_venue_audit", "template_audit",
+                       "response_writer_audit", "response_draft_audit", "feedback_audit",
+                       "rewrite_audit", "integrate_audit")
+        for attr in setup_flags:
+            flag = "--" + attr.replace("_", "-")
+            with self.subTest(flag=flag):
+                on = parser.parse_args(["setup", "--source", "x"])
+                off = parser.parse_args(["setup", "--source", "x", flag, "off"])
+                self.assertEqual(getattr(on, attr), "on")
+                self.assertEqual(getattr(off, attr), "off")
+                self.assertEqual(pp.write_audit_policy(None, off, attr), "off")
+                self.assertEqual(pp.write_audit_policy(None, on, attr), "on")
+        # Every registered write artifact has a policy key, so a future writer
+        # cannot register an owned output without a switch.
+        for kind in pp.WRITE_ARTIFACTS:
+            self.assertIn(kind, pp.WRITE_AUDIT_CONFIG_KEYS, kind)
+
+    def test_non_writer_and_bounded_repair_do_not_start_audit_chain(self):
+        for kind in ("bounded-repair", "write-repair", "guided_review",
+                     "cold_start_review", "review_audit", "judge"):
             rec = {"id": "exempt", "kind": kind}
             with patch.object(pp, "_execute_attempt_raw", return_value={"rc": 0, "error": None}) as raw:
                 pp._execute_attempt_in(self.sb, rec, ["stub"], 10)

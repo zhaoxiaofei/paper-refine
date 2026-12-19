@@ -6506,6 +6506,7 @@ def materialize_rewrite(ctx: Ctx, r: int, k: int) -> dict:
                                                 soft_deletions=_rem_ok))
     rec = ctx.register(rid, "rewrite", r, f"runs/{rid}", upstream_run_id=rid_a1(r),
                        source_id=A1_ID, produces=vid)
+    rec["write_audit"] = write_audit_policy(ctx, None, "rewrite_audit")
     _policy_rec = content_edit_policy_record(ctx, _ins_ok, _del_ok, _prefer_ok, _rem_ok,
                                              _retention_ok)
     if _policy_rec is None:
@@ -8275,6 +8276,7 @@ def materialize_integrate(ctx: Ctx, r: int, k: int) -> dict:
     rec = ctx.register(rid, "integrate", r, f"runs/{rid}", self_id=self_id,
                        other_ids=other_ids, pool_ids=pool, produces=vid,
                        field_ids=other_ids, discovery_ids=list(disc["ids"]))
+    rec["write_audit"] = write_audit_policy(ctx, None, "integrate_audit")
     _policy_rec = content_edit_policy_record(ctx, _ins_ok, _del_ok, _prefer_ok, _rem_ok,
                                              _retention_ok)
     if _policy_rec is None:

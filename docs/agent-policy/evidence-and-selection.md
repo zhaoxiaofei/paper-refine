@@ -48,19 +48,23 @@ journal, borrows another type's numbers, copies exemplar prose or lets an agent 
 requirement. A class a prompt does not name is not thereby excluded, and an invented rule is a
 defect in the pipeline, not in the paper.
 
-At `setup`, when no venue was decided by a higher level and the inference reports a journal that
-no installed profile covers, `--auto-journal on` (the default) authors and installs that
-journal's venue profile through the audited add-venue flow; `--auto-journal off` records the
-journal and leaves the venue at `generic`. A journal that already matches a shipped profile is
-reused rather than rebuilt unless the operator explicitly passes `--force-rebuild-profile`, and
-`--no-build-profile` postpones the build instead of guessing rules. The article type the
-inference reports for an auto-authored journal is provisional: it was chosen from the `generic`
-placeholder vocabulary before the real profile existed, so after the build `setup` re-resolves it
-against the authored profile's article types and keeps the `auto-infer` provenance when that
-answer is valid. If the follow-up inference fails or returns no valid type, the authored
-profile's default article type is used with a warning and `profile-default` provenance, never a
-silently mislabelled `auto-infer`; an operator-supplied article type is never reconciled and an
-invalid one remains refused.
+At `setup`, configuration filling is three separate stages and never selects the article
+type from the `generic` placeholder vocabulary. Stage 1 (`config-fill` in venue mode) infers
+the venue and journal only. Stage 2 resolves the venue profile: a journal that already matches
+a shipped profile is reused rather than rebuilt (unless the operator passes
+`--force-rebuild-profile`), a journal that no installed profile covers is authored and installed
+through the audited add-venue flow with `--auto-journal on` (the default), `--auto-journal off`
+leaves the venue at `generic`, and `--no-build-profile` postpones the build instead of guessing
+rules. Stage 3 (`config-fill` in article-type mode) selects the best article type from the FINAL
+profile's real `article_types` using the manuscript excerpt. A separate document-role config-fill
+runs only when roles are not all already specified; it also runs after add-venue, and with
+`--no-build-profile` both post-venue fills run at `run`/`run-decide` after the build. Each fill
+has an independent audit/repair gate, including its article-type suitability against the
+manuscript evidence. A failed or invalid article-type fill for an authored profile refuses setup
+with an actionable error rather than accepting an unaudited `profile-default` such as
+`research-article` for a review; an operator-supplied article type is never reconciled and an
+invalid one remains refused. Every write-stage audit defaults to `on` and has its own
+`--<stage>-audit on|off` option; an explicit `off` is a named gap.
 
 ## Rule 4.
 

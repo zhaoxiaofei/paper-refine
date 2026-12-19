@@ -431,7 +431,7 @@ def make_root(tmp: Path) -> Path:
     proc = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                            "--source", str(src), "--root", str(root), "--rounds", "1",
                            "--rewrites", "1", "--revises", "0", "--judges", "1",
-                           "--integrators", "0x0"],
+                           "--integrators", "0x0", "--rewrite-audit", "off"],
                           capture_output=True, text=True, timeout=600)
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
     return root

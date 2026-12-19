@@ -144,7 +144,6 @@ def check_language_pass(ctx: Ctx, rec: dict, pkg: Path, label: str,
         (errs if strict_dispositions(ctx) else warns).append(msg)
     return rec["language_pass"]
 
-
 def scan_regression_problems(ctx: Ctx, before_sources: list, after_sources: list,
                              label: str, fixer_reclassified=None,
                              policy: dict = None) -> tuple:
@@ -243,7 +242,6 @@ def scan_regression_problems(ctx: Ctx, before_sources: list, after_sources: list
                          f"input and the delivered package")
     errs.extend(display_rule_errors(after_info, label))
     return errs, warns
-
 
 # The code-side rule ids of the venue's DISPLAY rules (paper_docx_format): the
 # rows a profile-declared table/figure rule produces, and the only rows the
@@ -3641,6 +3639,7 @@ def materialize_feedback(ctx: Ctx, r: int) -> dict:
                           ensure_external_content_rule(
                               feedback_prompt(ctx, sb, r, seed) + note + shared_blocks()))
     rec = ctx.register(rid, "feedback", r, f"runs/{rid}", produces=rid)
+    rec["write_audit"] = write_audit_policy(ctx, None, "feedback_audit")
     rec["inputs_manifest"] = {"base": hash_manifest(sb / "base"),
                               PRISTINE_DIR: hash_manifest(sb / PRISTINE_DIR, follow_dir_links=True),
                               "feedback": hash_manifest(sb / "feedback",
@@ -4213,6 +4212,7 @@ def materialize_response(ctx: Ctx, r: int, target: Path = None,
                        package_run_id=package_rid,
                        target_dir=target.relative_to(ctx.root).as_posix()
                        if is_within(target, ctx.root) else str(target))
+    rec["write_audit"] = write_audit_policy(ctx, None, "response_writer_audit")
     rec["inputs_manifest"] = {"target": hash_manifest(sb / "target"),
                               "concerns": hash_manifest(sb / "concerns")}
     if (sb / "feedback").is_dir():

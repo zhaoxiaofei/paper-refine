@@ -112,7 +112,8 @@ def test_invocation_trace(P) -> None:
     sb = Path(tempfile.mkdtemp(prefix="paper_trace_")) / "r1_trace"
     sb.mkdir(parents=True)
     (sb / "PROMPT.md").write_text("the exact prompt bytes\n", encoding="utf-8")
-    rec = {"id": "r1_trace", "kind": "rewrite", "round": 1}
+    rec = {"id": "r1_trace", "kind": "rewrite", "round": 1,
+           "write_audit": "off"}
     res = P._execute_attempt_in(
         sb, rec, [sys.executable, "-c", "print('ok')"], 30,
         prompt_name="PROMPT.md", log_name="_agent.log", archive_marker=False,

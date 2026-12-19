@@ -43,8 +43,10 @@ preserves the order of the binding rules.
   detection and disposition separate from repair. Consumers independently
   re-verify every finding or donor item and record their verdict and evidence
   before editing. Apply only confirmed items. Follow the writer-specific audit,
-  bounded repair, and final verification requirements. Record the setup
-  revision-audit opt-out as a named gap.
+  bounded repair, and final verification requirements. Every write-stage agent
+  is audited by default with its own `--<stage>-audit on|off` option; an explicit
+  `off` is recorded as a named gap. Record the setup revision-audit opt-out as a
+  named gap.
 - Preserve the source and pristine copy, raw data, and external review feedback
   as read-only evidence. Use the source hierarchy and the session's admitted
   scope for edits. Apply only recorded venue and article-type requirements.
