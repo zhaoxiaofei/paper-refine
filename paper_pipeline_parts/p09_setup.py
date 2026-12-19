@@ -807,14 +807,29 @@ def embedded_pipeline_config(source) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _venue_catalogue() -> str:
-    """One block per visible profile, for the inference prompt."""
+def _venue_catalogue(profiles=()) -> str:
+    """One block per visible profile, for the inference prompt and its audit.
+
+    `profiles` lets the caller show a FIXED profile that is not in the shipped
+    store: an inference whose venue is already decided (in particular the
+    re-resolution after `--auto-journal` authors a profile) must validate both
+    the venue id and the article type against that profile, and the
+    independent config-fill audit reads this catalogue as its authority. A
+    profile passed here overrides the shipped entry with the same id, so a
+    rebuilt profile's real article types are the ones shown.
+    """
+    overrides = {}
+    for prof in profiles or ():
+        if isinstance(prof, VenueProfile):
+            overrides[str(prof.id)] = prof
     lines = []
-    for vid in sorted(available_venue_profiles()):
-        try:
-            prof = load_venue_profile(vid)
-        except VenueProfileError:
-            continue
+    for vid in sorted(set(available_venue_profiles()) | set(overrides)):
+        prof = overrides.get(vid)
+        if prof is None:
+            try:
+                prof = load_venue_profile(vid)
+            except VenueProfileError:
+                continue
         lines.append(f"- id: {vid}  label: {prof.label}")
         desc = str(prof.description or "").strip()
         if desc:
@@ -1173,7 +1188,13 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
     # plus the excerpt, so the audit can re-derive every claimed role without a
     # second copy of the whole package.
     write_text_atomic(sb / "PACKAGE.md", package_evidence)
-    write_text_atomic(sb / "VENUE_CATALOGUE.md", _venue_catalogue() + "\n")
+    # The config-fill audit validates the venue id against this catalogue. A
+    # fixed profile may be a just-authored auto-journal profile (or a rebuilt
+    # one) and is not in the shipped store yet: it must still be the profile
+    # the writer and auditor check against, or the audit blocks the valid
+    # answer and setup falls back to the profile default.
+    write_text_atomic(sb / "VENUE_CATALOGUE.md",
+                      _venue_catalogue([fixed] if fixed is not None else ()) + "\n")
     (sb / "config").mkdir()
     rec = {"id": "venue_infer", "kind": "venue_infer", "attempts_done": 0}
     # End the session as soon as the answer is on disk: the long safety cap
