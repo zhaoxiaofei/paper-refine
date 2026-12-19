@@ -53,7 +53,14 @@ no installed profile covers, `--auto-journal on` (the default) authors and insta
 journal's venue profile through the audited add-venue flow; `--auto-journal off` records the
 journal and leaves the venue at `generic`. A journal that already matches a shipped profile is
 reused rather than rebuilt unless the operator explicitly passes `--force-rebuild-profile`, and
-`--no-build-profile` postpones the build instead of guessing rules.
+`--no-build-profile` postpones the build instead of guessing rules. The article type the
+inference reports for an auto-authored journal is provisional: it was chosen from the `generic`
+placeholder vocabulary before the real profile existed, so after the build `setup` re-resolves it
+against the authored profile's article types and keeps the `auto-infer` provenance when that
+answer is valid. If the follow-up inference fails or returns no valid type, the authored
+profile's default article type is used with a warning and `profile-default` provenance, never a
+silently mislabelled `auto-infer`; an operator-supplied article type is never reconciled and an
+invalid one remains refused.
 
 ## Rule 4.
 

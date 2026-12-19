@@ -1109,7 +1109,9 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
             + ("The operator enabled `--auto-journal`: when the journal you report has no\n"
                "installed profile, setup will author and install that journal's venue\n"
                "profile. Still report the journal name in `journal`, choose `generic` for\n"
-               "`venue`, and name one of `generic`'s article types.\n\n"
+               "`venue`, and name one of `generic`'s article types; that article type is\n"
+               "PROVISIONAL (the generic vocabulary is not the journal's), and setup will\n"
+               "re-resolve it against the newly authored profile's real article types.\n\n"
                if auto_journal else "")
             + "## Installed profiles\n\n" + _venue_catalogue() + "\n\n")
     role_block = ""
@@ -2111,6 +2113,48 @@ def cmd_setup(args) -> None:
             if e.unknown:
                 die(unknown_venue_message(venue_arg), code=2)
             die(str(e), code=2)
+    # An article type that came from LLM inference was chosen from the GENERIC
+    # placeholder vocabulary before an auto-journal profile existed. The
+    # authored profile carries the journal's real types and may not include
+    # that placeholder (`generic` has only `article`), so re-resolve the
+    # provisional answer against the FINAL profile before validating it; a
+    # hard refusal here would blame the inference for the contract that forced
+    # the placeholder. Operator-provided values are never reconciled.
+    if (_pending_profile is None and _venue_source == "setup-build"
+            and _article_source == "auto-infer"
+            and article_arg and article_arg not in venue_profile.article_type_ids()):
+        _provisional = article_arg
+        _follow_cmd = _inference_agent_cmd(args)
+        _follow_timeout = int(getattr(args, "infer_timeout", None)
+                              if getattr(args, "infer_timeout", None) is not None
+                              else DEFAULTS["timeout"])
+        _follow = infer_venue_selection(
+            getattr(args, "source", None), _follow_cmd, _follow_timeout,
+            fixed_venue=venue_profile,
+            guideline_text=read_guideline_text_from_source(
+                getattr(args, "source", None)),
+            want_documents=False, auto_journal=False)
+        _follow_at = str(_follow.get("article_type") or "").strip().lower()
+        if _follow.get("ok") and _follow_at in venue_profile.article_type_ids():
+            article_arg, _article_source = _follow_at, "auto-infer"
+            _say("article type", f"LLM chose {article_arg!r} for the authored profile "
+                                 f"{venue_profile.id!r} -> using it")
+        else:
+            print(f"[setup] WARNING: the provisional inferred article type "
+                  f"{_provisional!r} is not one of the authored profile "
+                  f"{venue_profile.id!r}'s types "
+                  f"({', '.join(venue_profile.article_type_ids())}); the follow-up "
+                  f"inference "
+                  + ("returned no valid article type"
+                     + (f" ({_follow.get('error')})" if _follow.get("error") else "")
+                     if not _follow.get("ok") else
+                     f"returned {_follow_at!r}, which is not one of them")
+                  + f". Using the authored profile's default "
+                    f"{venue_profile.article_type_id!r} "
+                    f"(article_type_source=profile-default). Pass `--article-type` "
+                    f"to choose the type explicitly.")
+            article_arg = venue_profile.article_type_id
+            _article_source = "profile-default"
     if (_pending_profile is None and article_arg
             and article_arg not in venue_profile.article_type_ids()):
         if _article_source == "operator":

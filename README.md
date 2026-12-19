@@ -749,7 +749,14 @@ next level"; an empty value is simply unset. The levels:
    reports the journal name with the `generic` profile. With `--auto-journal on`
    (the default) `setup` then authors and installs that journal's venue
    profile; `--auto-journal off` records the journal and leaves the venue at
-   `generic`.
+   `generic`. The article type in that inferred answer is provisional — it was
+   chosen from `generic`'s placeholder vocabulary before the real profile
+   existed — so after the build `setup` re-resolves it against the authored
+   profile's article types. A valid answer keeps `article_type_source:
+   "auto-infer"`; if the follow-up fails or returns no valid type, the
+   authored profile's default is used with a warning and
+   `article_type_source: "profile-default"`. An operator-supplied
+   `--article-type` is never reconciled and an invalid one is still refused.
 
 Every level is traced to stdout, to `reports/resolution.log`, and appended to
 the `reports/setup-<stamp>.log` console mirror, so the decision is auditable
@@ -4247,7 +4254,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 386 suites (a few
+any failure. They are independent, so run them in parallel — 387 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash
