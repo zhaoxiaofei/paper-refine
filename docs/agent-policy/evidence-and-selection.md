@@ -60,9 +60,10 @@ profile's real `article_types` using the manuscript excerpt. A separate document
 runs only when roles are not all already specified; it also runs after add-venue, and with
 `--no-build-profile` both post-venue fills run at `run`/`run-decide` after the build. Each fill
 has an independent audit/repair gate, including its article-type suitability against the
-manuscript evidence. A failed or invalid article-type fill for an authored profile refuses setup
-with an actionable error rather than accepting an unaudited `profile-default` such as
-`research-article` for a review; an operator-supplied article type is never reconciled and an
+manuscript evidence. A failed or invalid article-type fill refuses setup with an actionable error
+rather than accepting an unaudited `profile-default` such as `research-article` for a review; a
+single-type profile with no successful venue inference (or no inference command) may select its
+sole type deterministically. An operator-supplied article type is never reconciled and an
 invalid one remains refused. Every write-stage audit defaults to `on` and has its own
 `--<stage>-audit on|off` option; an explicit `off` is a named gap.
 

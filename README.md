@@ -763,10 +763,12 @@ next level"; an empty value is simply unset. The levels:
 
    Each config-fill answer is independently audited (see *Mandatory write
    audits*). A valid article-type answer keeps `article_type_source:
-   "auto-infer"`; an invalid or failed article-type fill refuses setup for an
-   authored profile rather than accepting an unaudited profile default such as
-   `research-article` for a review. An operator-supplied `--article-type` is
-   never reconciled and an invalid one is still refused.
+   "auto-infer"`; an invalid or failed article-type fill refuses setup rather
+   than accepting an unaudited profile default such as `research-article` for
+   a review. Only a single-type profile with no successful venue inference (or
+   no inference command) selects its sole type deterministically. An
+   operator-supplied `--article-type` is never reconciled and an invalid one is
+   still refused.
 
 Every level is traced to stdout, to `reports/resolution.log`, and appended to
 the `reports/setup-<stamp>.log` console mirror, so the decision is auditable

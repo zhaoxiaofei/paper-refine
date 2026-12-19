@@ -171,6 +171,41 @@ def test_deferred_auto_journal_keeps_provenance(td: Path) -> None:
           and ctx.cfg.get("article_type") == "article"
           and ctx.cfg.get("article_type_source") == "auto-infer", ctx.cfg)
 
+    # A failed article-type fill at run-time is refused like setup; no
+    # unaudited profile default is accepted for the postponed profile.
+    bad_stub = td / "infer_defer_bad.py"
+    bad_stub.write_text(
+        "import json, pathlib\n"
+        "sb = pathlib.Path.cwd()\n"
+        "prompt = (sb / 'PROMPT.md').read_text() if (sb / 'PROMPT.md').is_file() else ''\n"
+        "if 'AUDITOR' in prompt:\n"
+        "    (sb / 'AUDIT.json').write_text(json.dumps({'rows': [], 'blocked': []}))\n"
+        "    raise SystemExit(0)\n"
+        "(sb / 'config').mkdir(exist_ok=True)\n"
+        "(sb / 'config' / 'venue.json').write_text(json.dumps({\n"
+        "  'venue': 'generic', 'journal': 'Journal of Nowhere',\n"
+        "  'article_type': 'made-up', 'confidence': 'high',\n"
+        "  'reason': 'stub', 'documents': [], 'markers': []}))\n",
+        encoding="utf-8")
+    bad_src = _source(td / "defer_bad")
+    bad_root = td / "defer_bad" / "root"
+    bad_setup = _setup(bad_src, bad_root,
+                       _env(json.dumps([sys.executable, str(bad_stub)])),
+                       extra=("--no-build-profile", "--profile-agent-cmd", profile_agent))
+    bad_ctx = pp.Ctx(bad_root)
+    bad_ctx.load(allow_legacy_pristine=True)
+    bad_code = None
+    try:
+        pp._ensure_pending_venue_built(bad_ctx, SimpleNamespace(
+            profile_agent_cmd=profile_agent, profile_timeout=60,
+            infer_agent_cmd=json.dumps([sys.executable, str(bad_stub)]),
+            infer_timeout=60))
+    except SystemExit as exc:
+        bad_code = exc.code
+    check("a failed deferred article-type fill refuses with no default",
+          bad_setup.returncode == 0 and bad_code == 2
+          and bool(bad_ctx.cfg.get("venue_pending")), bad_code)
+
 
 def test_off_skips_profile_build(td: Path) -> None:
     print("\n== --auto-journal off leaves the profile at generic ==")

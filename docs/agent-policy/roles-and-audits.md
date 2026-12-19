@@ -282,8 +282,9 @@ after the profile is built. Each fill is independently audited: the auditor chec
 against the catalogue, the article type's suitability against the manuscript evidence and the
 final profile's real types (never a placeholder from another profile's vocabulary), and every
 document role against that file's own content. A refused audit or a failed article-type fill
-for an authored profile refuses setup with an actionable error; it never accepts an unaudited
-profile-default type such as `research-article` for a review. A refused document-role fill
+refuses setup with an actionable error; it never accepts an unaudited profile-default type such
+as `research-article` for a review (a single-type profile with no successful venue inference or
+no inference command may select its sole type deterministically). A refused document-role fill
 proceeds with no declared roles and says so.
 
 In the linear chain the revision review, the bounded repair and the independent verification are

@@ -1702,7 +1702,15 @@ def _ensure_pending_venue_built(ctx, args) -> None:
     _pending_source = getattr(args, "source", None) or str(ctx.pristine)
     _pending_journal = (str(pending.get("journal") or "").strip()
                         or profile.default_journal)
-    if wanted_source == "auto-infer" or not wanted:
+    if (not wanted and wanted_source != "auto-infer"
+            and len(profile.article_type_ids()) == 1):
+        # A single-type profile with no LLM-inferred article decision leaves
+        # exactly one possible type; selecting it is deterministic, not an
+        # unaudited choice. Mirrors the setup-stage single-type rule.
+        wanted, wanted_source = profile.article_type_ids()[0], "profile-default"
+        print(f"[run] note: the venue {profile.id!r} has only one article type "
+              f"{wanted!r}; it is selected without an LLM decision")
+    elif wanted_source == "auto-infer" or not wanted:
         # Stage 3 of the deferred three-stage workflow: the profile now exists,
         # so select the article type from its real types and independently audit
         # the config record. The provisional generic answer is never accepted.
@@ -1727,25 +1735,24 @@ def _ensure_pending_venue_built(ctx, args) -> None:
                         + (f" ({_follow.get('error')})" if _follow.get("error") else "")
                         if not _follow.get("ok") else
                         f"returned {_follow_at!r}, which is not one of the profile's types")
-                if wanted_source == "auto-infer":
-                    die(f"the postponed venue profile {profile.id!r} was built, but its "
-                        f"article-type decision could not be established: the "
-                        f"article-type fill stage {_why} (available: "
-                        f"{', '.join(profile.article_type_ids())}). No unaudited profile "
-                        f"default is used. Pass `--article-type <id>` explicitly or "
-                        f"re-run setup.", code=2)
-                print(f"[run] WARNING: the article-type fill stage {_why} "
-                      f"(available: {', '.join(profile.article_type_ids())}); using the "
-                      f"profile default {profile.article_type_id!r}")
+                die(f"the postponed venue profile {profile.id!r} was built, but its "
+                    f"article-type decision could not be established: the article-type "
+                    f"fill stage {_why} (available: "
+                    f"{', '.join(profile.article_type_ids())}). No unaudited profile "
+                    f"default is used. Pass `--article-type <id>` explicitly or "
+                    f"re-run setup.", code=2)
         else:
-            if wanted_source == "auto-infer":
+            if len(profile.article_type_ids()) == 1:
+                wanted, wanted_source = profile.article_type_ids()[0], "profile-default"
+                print(f"[run] note: no inference agent command is configured; the venue "
+                      f"{profile.id!r} has only one article type {wanted!r}, so it is "
+                      f"selected without an LLM decision")
+            else:
                 die(f"the postponed venue profile {profile.id!r} needs an article-type "
-                    f"selection, but no inference agent command is configured. Pass "
+                    f"selection, but no inference agent command is configured "
+                    f"(available: {', '.join(profile.article_type_ids())}). Pass "
                     f"`--article-type <id>` explicitly or configure an inference agent.",
                     code=2)
-            print("[run] WARNING: no inference agent command is configured for the "
-                  "article-type fill stage; using the profile default "
-                  f"{profile.article_type_id!r}")
     elif wanted and wanted not in profile.article_type_ids():
         print(f"[run] WARNING: the built profile {profile.id!r} has no article type "
               f"{wanted!r}; using its default {profile.article_type_id!r}")
@@ -2283,11 +2290,13 @@ def cmd_setup(args) -> None:
     #   3. config-fill in article-type mode -- selects the best type from the
     #      FINAL venue profile's real article types.
     # Stage 3 runs for every LLM-inferred flow whose article type is still
-    # undecided, and its whole config record is independently audited. For an
-    # auto-authored profile a failed/invalid stage-3 answer is a hard refusal
-    # (never an unaudited profile-default such as research-article for a
-    # review); other profiles keep the documented profile-default fallback,
-    # recorded with its warning and provenance.
+    # undecided, and its whole config record is independently audited. A
+    # failed or invalid stage-3 answer is refused (never an unaudited
+    # profile-default such as research-article for a review). The only
+    # non-LLM path is a deterministic ONE-type profile with no successful
+    # venue inference (or no inference command), where there is no choice to
+    # make; every multi-type profile requires an explicit `--article-type` or
+    # a successful audited fill.
     if _pending_profile is None and not article_arg:
         _stage3_source = getattr(args, "source", None)
         _stage3_cmd = _inference_agent_cmd(args)
