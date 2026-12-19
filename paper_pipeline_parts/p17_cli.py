@@ -1463,9 +1463,10 @@ def build_parser() -> argparse.ArgumentParser:
     prd.add_argument("--compact", choices=list(COMPACT_MODES), default="auto",
                      help="reclaim `runs/` space after the run-decide finishes: auto "
                           "(default) = reflink when the filesystem supports copy-on-write, "
-                          "else hardlink; prune-only deletes failed-attempt sandboxes; off "
-                          "disables. The exact command is printed and logged to "
-                          "reports/compaction.json")
+                          "else a full copy (hardlink is a deprecated alias for copy: the "
+                          "integrity checks reject multiply-linked files); prune-only "
+                          "deletes failed-attempt sandboxes; off disables. The exact "
+                          "command is printed and logged to reports/compaction.json")
     prd.add_argument("--compact-keep-latest", type=int, default=None, metavar="N",
                      help="prune the failed-attempt sandboxes, keeping only the N newest "
                           "(0 prunes them all). Not given: nothing is pruned unless "

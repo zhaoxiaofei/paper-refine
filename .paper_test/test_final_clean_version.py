@@ -200,8 +200,19 @@ def main() -> int:
     check("FCV the repeat decide leaves the zip byte-identical (no churn)",
           nb.sha256_file(zpath) == zip_before and zpath.is_file())
     _dec2 = json.loads((root / "reports" / "decision.json").read_text())
+    # `clean_version.published`/`action` describe THIS invocation (p20): a
+    # second decide reports `unchanged`, not `created`. Everything else in the
+    # decision must be byte-stable across two decides.
+    def _decision_cert(cert):
+        cert = dict(cert or {})
+        cv = dict(cert.get("clean_version") or {})
+        cv.pop("published", None)
+        cv.pop("action", None)
+        cert["clean_version"] = cv
+        return cert
     check("FCV the decision record is idempotent across two decides",
-          _dec2.get("certification") == _cert_before
+          _decision_cert(_dec2.get("certification"))
+          == _decision_cert(_cert_before)
           and _dec2.get("readiness") == _ready_before,
           "certification/readiness changed on the repeat decide")
     # The published name carries the digest token, so a `.<stamp>` glob would

@@ -583,12 +583,34 @@ def record_recovery(code, operation, message, *, tier=None, fail_tier=None, **fi
 
 def recover_stage_incident(code: str, operation: str, detail, *,
                            action: str, effect: str, attempt=1, max_attempts=1,
-                           outcome="degraded"):
-    """Record a handled failure at the point where the caller chooses its fallback."""
+                           outcome="degraded", omissions=None,
+                           affected_outputs=None, validation=None,
+                           remaining_uncertainty=None, human_review=None):
+    """Record a handled failure at the point where the caller chooses its fallback.
+
+    A degraded/exhausted/failed record must carry the audit fields the shared
+    renderer checks (F19): without omissions, affected outputs, a validation
+    line and human_review=True, RECOVERY.md flagged the orchestrator's own
+    records as review gaps. Callers may override any of them; the defaults
+    state what this fallback could not do and what remains uncertain.
+    """
+    if omissions is None:
+        omissions = [f"{operation}: {detail}"]
+    if affected_outputs is None:
+        affected_outputs = [str(operation)]
+    if validation is None:
+        validation = ("recorded at the fallback site by the orchestrator; "
+                      "the fallback output was not independently re-verified")
+    if remaining_uncertainty is None:
+        remaining_uncertainty = str(effect)
+    if human_review is None:
+        human_review = bool(_shared.review_required(outcome))
     return record_recovery(
         code, operation, str(detail), recovery_action=action,
         outcome=outcome, attempt=attempt, max_attempts=max_attempts,
-        output_effects=effect,
+        omissions=list(omissions), affected_outputs=list(affected_outputs),
+        validation=validation, remaining_uncertainty=remaining_uncertainty,
+        human_review=human_review, output_effects=effect,
     )
 
 

@@ -4,7 +4,6 @@
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
 from __future__ import annotations
-
 # =====================================================================
 # STAGE-QUALITY CHECKS: the language pass, the integration ledger and the
 # "did the fix introduce a NEW class of defect" comparison.
@@ -1462,6 +1461,7 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
     rec["raw_data"] = verify_readonly_raw_data(ctx, out, warns)
     errs.extend(rec["raw_data"].get("legacy_input_areas") or [])
     errs.extend(rec["raw_data"].get("readonly_failures") or [])
+    integrate_manual_donor_collisions(ctx, rec, sb, out, warns)
     _retokenize_after_format_fix(rec, out, warns, errs)
     _record_revision_token(rec, out, warns, errs=errs)
     _caption_and_document_checks(ctx, rec, freshness_vid(rec), [(sb / "self", "", CORPUS_EXCLUDE_TOP)],
@@ -1829,7 +1829,7 @@ def _issue_row_key(tier, severity, evidence, check) -> tuple:
     return (str(tier), str(severity), str(check or ""),
             " ".join(str(evidence or "").split()).lower())
 
-# ---- the OPT-IN structured-location dedup (default OFF) --------------------
+# ---- structured-location dedup (default `location`; `off` is opt-in) --------
 # Cross-sheet matching by free-text evidence was removed because it is a noise
 # source. This optional mode instead matches on a STRUCTURED key the judge rows
 # already carry in prose: the defect CLASS -- the NORMALIZED CHECK ID the sheet
@@ -1989,10 +1989,9 @@ def dedup_excerpts_match(loc_a: tuple, loc_b: tuple, threshold: float = None) ->
     return dedup_fuzzy_similarity(words_a, words_b) >= thr
 
 
-# The judge-side instruction the OPT-IN `dedup_mode` "location" adds to the
-# prompt (never concatenated in the default mode, so the historical prompt is
-# byte-identical): the machine reader needs `line N` and a long enough quote to
-# find the same defect across two sessions' sheets.
+# The judge-side instruction the DEFAULT `dedup_mode` "location" adds to the
+# prompt (`off` omits it): the machine reader needs `line N` and a long enough
+# quote to find the same defect across two sessions' sheets.
 DEDUP_LOCATION_JUDGE_RULE = """
 === ISSUE-LOCATION RULE (this pipeline merges duplicate issue rows by location) ===
 
@@ -2026,18 +2025,18 @@ def build_issue_census(observations, field_ids, sessions_expected=None,
     have mentioned a version (the round's total); without it the rate falls back
     to the sessions that actually contributed.
 
-    Cross-sheet dedup is OFF by default (`dedup="off"`): the counts are the
-    mentions each sheet filed, collapsed only per (session, version) -- a judge
-    sheet that repeats the same row for several opponent comparisons counts it
-    once. The OPT-IN `dedup="location"` mode merges rows ACROSS sheets when the
-    structured key matches: the same defect CLASS (the NORMALIZED CHECK ID --
-    `M01`/`M02`/... are examples, never a closed set; `J1`-`J5`, `FMT-*` ->
-    `M20`, the writing-rubric `Q` ids -> `J3`, and any other id is its own
-    class), the SAME exact line number, and evidence excerpts of
-    at least DEDUP_MIN_WORDS words whose token-set Jaccard is >=
+    Cross-sheet dedup uses the DEFAULT `dedup="location"` mode: rows are merged
+    ACROSS sheets when the structured key matches -- the same defect CLASS (the
+    NORMALIZED CHECK ID -- `M01`/`M02`/... are examples, never a closed set;
+    `J1`-`J5`, `FMT-*` -> `M20`, the writing-rubric `Q` ids -> `J3`, and any
+    other id is its own class), the SAME exact line number, and evidence excerpts
+    of at least DEDUP_MIN_WORDS words whose token-set Jaccard is >=
     dedup_threshold (DEDUP_FUZZY_THRESHOLD when None). Rows without a parseable
     line number or with a shorter excerpt are never merged; every merge is
-    recorded under the version's `dedup_audit` for inspection.
+    recorded under the version's `dedup_audit` for inspection. The opt-in
+    `dedup="off"` mode counts the mentions each sheet filed, collapsed only per
+    (session, version) -- a judge sheet that repeats the same row for several
+    opponent comparisons counts it once.
 
     Per (version, tier, severity): `own`/`peer`/`total` are the EFFECTIVE counts
     (deduplicated when the mode is on), `raw_own`/`raw_peer` the pre-dedup
@@ -2194,9 +2193,10 @@ def build_issue_ledger_rows(observations, field_ids, dedup: str = "off",
         `peer` when it was the comparison's opponent;
       * a row repeated inside ONE session for the same version is kept ONCE (the
         per-(session, version, tier, severity, check, normalized evidence) key),
-        and with the OPT-IN `dedup="location"` mode a row matching an earlier
+        and with the DEFAULT `dedup="location"` mode a row matching an earlier
         accepted row (same defect class, same line number, >= 7-word excerpt with
-        token-set Jaccard >= threshold) is kept but marked `counted: false`, so
+        token-set Jaccard >= threshold) is kept but marked `counted: false` (the
+        opt-in `dedup="off"` mode counts every mention), so
         the file lists every mention while the `counted` column still adds up to
         the census (`counted="yes"` rows == the census's `total`).
 

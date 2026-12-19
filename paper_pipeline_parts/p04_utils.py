@@ -5525,7 +5525,7 @@ def email_address_change_problems(before_sources, after_sources, pkg: Path,
     records, record_problems = _email_verification_rows(Path(pkg))
     errs = list(record_problems)
     warns = [f"{label}: e-mail address coverage gap -- {g}"
-             for g in (before_gaps + after_gaps + evidence_gaps)]
+             for g in dict.fromkeys(before_gaps + after_gaps + evidence_gaps)]
     verified_after = {r["after_key"] for r in records}
     verified_before = {r["before_key"] for r in records
                        if r["before_key"] and r["after_key"] in after}

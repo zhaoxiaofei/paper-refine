@@ -54,7 +54,7 @@ def test_c02_scheduler_order():
     print("\n== C02: capacity check before prepare ==")
     src = (WS / "paper_pipeline_parts/p08_selection_driver.py").read_text("utf-8")
     body = src[src.index("def run_round_runs"):]
-    loop = body[body.index("with ThreadPoolExecutor"):]
+    loop = body[body.index("ex = ThreadPoolExecutor"):]
     # The examine-and-launch loop only: stop at the wait phase.
     loop = loop[:loop.index("# 2. wait for a completion")]
     cap = loop.find("if len(running) >= max(1, int(jobs))")

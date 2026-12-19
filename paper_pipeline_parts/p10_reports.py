@@ -505,10 +505,12 @@ def write_round_raw_scores(ctx: Ctx, r: int, agg: dict = None, name: str = None)
 # the pipeline root's name so rows from several runs can be told apart.
 ISSUE_CENSUS_FIELDS = ("run", "round", "version", "tier", "severity", "own", "peer",
                        "total", "per_session",
-                       # The counts are per-session mentions; the rates divide them
-                       # by the opportunities (no cross-session matching).
+                       # The counts are per-session mentions (the default
+                       # `dedup_mode` location merges structured-location rows
+                       # across sheets); the rates divide them by the
+                       # opportunities.
                        "own_rate", "peer_rate",
-                       # `own`/`peer` are the EFFECTIVE counts. With the opt-in
+                       # `own`/`peer` are the EFFECTIVE counts. With the default
                        # `dedup_mode` "location" the *_raw columns are what the
                        # sheets filed and *_merged how many rows were merged
                        # away; both equal their effective counterparts when off.
@@ -1103,9 +1105,16 @@ def write_final_manual_csv(ctx: Ctx, readme_path: Path, findings: dict = None) -
                         + (f"; {n_items - len(out)} open item(s) have no classified TODO "
                            f"row -- add them to the table/MANUAL_TODO.csv"
                            if n_items > len(out) else ""))
+                # Rebuild the Markdown table from the SAME final README rows
+                # the CSV was just written from (F37): updating only the header
+                # left corpus.manual_steps.md showing fewer rows than its own
+                # header, the README and the sibling CSV.
+                updated = _replace_manual_todo_table(current, rows)
                 new_text, n = re.subn(
-                    r"(?m)^Classified TODO row\(s\):.*$", line, current, count=1)
-                if n and new_text != current:
+                    r"(?m)^Classified TODO row\(s\):.*$", line, updated, count=1)
+                if not n:
+                    new_text = updated
+                if new_text != current:
                     write_text_atomic(steps, new_text)
     except (OSError, ValueError):
         pass

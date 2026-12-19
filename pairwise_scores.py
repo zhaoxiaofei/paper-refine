@@ -484,14 +484,17 @@ def _is_ascii_uint(value) -> bool:
 
 def _round_sort_key(label):
     """Numeric round labels sort before opaque ones; Unicode digits stay text."""
-    if _is_ascii_uint(label):
+    # A digit run over CPython's 4300-digit int() limit aborted workbook
+    # generation (F22); real round labels are short -- treat an over-long one
+    # as opaque text, exactly like version_sort_key's <=18 bound.
+    if _is_ascii_uint(label) and len(str(label)) <= 18:
         return (0, int(str(label)))
     return (1, str(label))
 
 
 def sheet_tab(stem: str, round_id: str, used: set[str]) -> str:
     """``{stem}_rN``, shortened only if Excel's 31-character limit requires it."""
-    if _is_ascii_uint(round_id):
+    if _is_ascii_uint(round_id) and len(str(round_id)) <= 18:
         suffix = f"_r{int(str(round_id))}"
     elif round_id == "all":
         suffix = "_all"

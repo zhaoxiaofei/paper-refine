@@ -512,8 +512,10 @@ def test_state_and_attempts() -> None:
           and p11.count("_remove_audited_defect_reports(ctx, r)") >= 2)
     check("F114 a dangling prior_audit symlink is removed",
           "prior_audit_dir.exists() or prior_audit_dir.is_symlink()" in p05)
+    p29 = (ROOT / "paper_pipeline_parts" / "p29_overflow_helpers.py").read_text(
+        encoding="utf-8")
     check("F115 a partial copy fallback is removed",
-          "rmtree_force(dest, ignore_errors=True)" in p05)
+          "rmtree_force(dest, ignore_errors=True)" in (p05 + p29))
     check("F135 the READ-ONLY failure warning is emitted once",
           p06.count('warns.append("READ-ONLY input failure in the package: "') == 1)
     check("F147 compaction contains the state-supplied sandbox path",

@@ -37,7 +37,8 @@ coverage you must guarantee on top of the full workflow.
 ATTACHED_PHASE1 = """## Phase 1 — $paper-review (identification only; never modify any file in "non-revised/")
 
 Run the complete review workflow as specified by the skill: Phase 0 setup (corpus conversion and
-inventory via convert_corpus.py), the EXHAUSTIVE MANDATORY mechanical sweeps M1–M36, the judgment
+inventory via convert_corpus.py), the EXHAUSTIVE MANDATORY mechanical sweeps M1–M36 plus any
+adopted sweep IDs M37+, the judgment
 passes J1–J5, and the discovery round D0–D5 — including its proposal of new sweeps for issue
 classes the checklist itself misses. Adhere to the skill's core discipline throughout:
 ENUMERATE → ARTIFACT → AUDIT → REPORT for every mechanical check; every instance gets a row in
@@ -879,7 +880,7 @@ Skill discipline that the orchestrator will check for:
     the short form first and the expansion after it (`MALBAC-sequenced (multiple annealing ...)`)
     has used the token before defining it. When the sentence itself prints the expansion, the
     token IS an abbreviation being defined, so "it is a tool/proper name" is not a disposition.
-  * No silent skips: every check ID M1-M36 and J1-J5 appears in the coverage table with a real
+  * No silent skips: every check ID M1-M36 and J1-J5, plus any adopted sweep IDs M37+, appears in the coverage table with a real
      disposition (N findings / clean — basis: <artifact> / unable — <reason>); THE VERDICT GOES IN
      THE ROW'S `disposition` CELL -- `detail` is free text and is read only to accept a BARE
      verdict whose `Basis:`/`Reason:` is spelled out there, so a zero-finding row is
@@ -1839,7 +1840,7 @@ sandbox root with exactly this structure:
                "critical_remaining": <int>, "writing_remaining": <int>, "manual_items": <int>}}
 IMPROVEMENT ROWS: the ONLY edit the frozen review did NOT name that is permitted here is the
 in-role mechanical language/format pass -- record each as an `I-xxx` row in
-revised/revision_report.json with its check id (M1-M36 / J1-J5), tier, severity and one line of
+revised/revision_report.json with its check id (M1-M36 / J1-J5 / adopted M37+), tier, severity and one line of
 evidence with a location; ONE row per instance (five fixed instances are five rows). That pass may
 not change a claim, fact, number, citation, identifier or other externally assigned value. A
 SUBSTANTIVE defect the frozen review did not name is a NEW OBSERVATION, not an improvement row:
@@ -4806,8 +4807,8 @@ def judge_prompt(sandbox: Path, run_id: str, r: int, target_id: str, judge_index
     text = text.replace("@@JUDGE_SELFCHECK@@", judge_selfcheck_block(run_id))
     text = apply_m18(text, caption_limit).replace("@@CAPTION_LIMIT@@", str(int(caption_limit)))
     if str(dedup_mode or "off").strip().lower() == "location":
-        # The OPT-IN structured-location dedup needs machine-locatable evidence
-        # rows; in the default mode this block is never concatenated.
+        # The structured-location dedup (the DEFAULT mode) needs
+        # machine-locatable evidence rows; `off` omits this block.
         text += DEDUP_LOCATION_JUDGE_RULE
     text = text.replace(_LITERAL_SANDBOX, str(sandbox.resolve()))
     text = page_stage_prompt(sandbox, text + shared_blocks() + venue_norm,

@@ -3549,7 +3549,7 @@ def prior_proposal_dispositioned(pid: str, probe_blob: str, note_blob: str) -> b
     # old ±80-character window read its "no" as "did not probe". Require the
     # negation to govern a probe/check verb.
     _denial_re = re.compile(
-        r"\b(?:not|never|without)\b[^.;\n]{0,25}\b(?:re-?probe[ds]?|probed|probing|"
+        r"\b(?:not|never|without)\b[^.;\n]{0,25}\b(?:(?:re-?)?probe[ds]?|probing|"
         r"check(?:ed|s|ing)?|examin(?:e|ed|es|ing)|test(?:ed|s|ing)?|re-?run|"
         r"revisit(?:ed|ing)?|address(?:ed|ing)?|disposition(?:ed)?)\b"
         r"|\bno\s+(?:new\s+)?(?:re-?probe|probe|check|re-?run|examination|test)\b",
@@ -5642,7 +5642,7 @@ def fact_token_change_problems(before_sources, after_sources, pkg: Path,
     records, record_problems = _fact_verification_rows(Path(pkg))
     errs = list(record_problems)
     warns = [f"{label}: identifier coverage gap -- {g}"
-             for g in (before_gaps + after_gaps + evidence_gaps)]
+             for g in dict.fromkeys(before_gaps + after_gaps + evidence_gaps)]
     for cls in FACT_CLASSES:
         bmap, amap = before.get(cls, {}), after.get(cls, {})
         added = set(amap) - set(bmap)

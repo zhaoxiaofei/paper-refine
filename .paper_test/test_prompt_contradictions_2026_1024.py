@@ -164,8 +164,9 @@ check("C20 integration rescan names its own frozen set, not the revise V3",
 
 # ---------------------------------------------------------------- C21
 check("C21 improvement rows accept the full check-id range",
-      "(M1-M36 / J1-J5)" in pipeline_src
-      and "(M1-M20 / J1-J4)" not in pipeline_src)
+      "(M1-M36 / J1-J5" in pipeline_src
+      and "(M1-M20 / J1-J4)" not in pipeline_src
+      and "adopted M37+" in pipeline_src)
 
 # ---------------------------------------------------------------- C22
 check("C22 revise directives use E1-E13",

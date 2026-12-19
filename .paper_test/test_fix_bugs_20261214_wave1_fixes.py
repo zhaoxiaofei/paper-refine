@@ -326,9 +326,10 @@ def test_f21_compaction_bytes() -> None:
     check("F21 one tree was relinked", rep.get("relinked") == 1, rep.get("relinked"))
     check("F21 bytes_before is measured", rep.get("bytes_before", 0) >= 8192,
           rep.get("bytes_before"))
-    check("F21 bytes_after is smaller after a hardlink pass",
-          rep.get("bytes_after", 10**9) < rep.get("bytes_before", 0),
-          (rep.get("bytes_before"), rep.get("bytes_after")))
+    check("F21 bytes_after is measured after the safe copy pass (F02)",
+          rep.get("bytes_after") == rep.get("bytes_before") == 8192
+          and rep.get("errors") == [],
+          (rep.get("bytes_before"), rep.get("bytes_after"), rep.get("errors")))
 
 
 # ---------------------------------------------------------------------------

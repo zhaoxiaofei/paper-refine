@@ -623,25 +623,40 @@ def synthesize_frozen_review(ctx, r: int, sb) -> dict:
         rows = []
     target = safe_mkdir(sb / GUIDED_REVIEW_DIR)
     safe_mkdir(target / "round2")
-    # The gap text describes what actually ran: a both-reviews-off root must not
-    # claim the cold-start review is its discovery source (F25).
-    gap = (BOTH_REVIEWS_OFF_GAP if cold_start_review_of(ctx) == "off"
-           else GUIDED_REVIEW_GAP)
+    # The gap text and the provenance labels describe what actually ran: a
+    # both-reviews-off root has NO review source and must not claim the
+    # cold-start review produced its rows (F25/F05).
+    cs_off = cold_start_review_of(ctx) == "off"
+    gap = BOTH_REVIEWS_OFF_GAP if cs_off else GUIDED_REVIEW_GAP
     write_json_atomic(sb / FINDINGS_REL, _frozen_review_doc(r, gap))
     rows_md = _cold_start_findings_md(rows, level=1)
+    if cs_off:
+        md_title = "# Frozen finding list — no review source (both reviews off)"
+        md_provenance = (
+            f"No review ran for this round, so none of the {len(rows)} X-9xx row(s) "
+            f"below comes from cold_start_review; the same rows (if any) are in "
+            f"`guided_review/round2/findings_extra.json`.")
+        discovery_source = "no_review"
+        discovery_title = "# Discovery list (no review source)"
+    else:
+        md_title = "# Frozen finding list — cold-start review only"
+        md_provenance = (
+            f"The {len(rows)} X-9xx row(s) below are the cold-start review's "
+            f"findings (the same rows are in "
+            f"`guided_review/round2/findings_extra.json`).")
+        discovery_source = "cold_start_review"
+        discovery_title = "# Discovery list (cold-start review)"
     write_text_atomic(sb / GUIDED_REVIEW_DIR / "findings.md",
-                      "# Frozen finding list — cold-start review only\n\n"
+                      f"{md_title}\n\n"
                       f"{gap}\n\n"
-                      f"The {len(rows)} X-9xx row(s) below are the cold-start review's "
-                      f"findings (the same rows are in "
-                      f"`guided_review/round2/findings_extra.json`).\n\n"
+                      f"{md_provenance}\n\n"
                       f"{rows_md}\n")
     discovery_json = f"{GUIDED_REVIEW_DIR}/round2/findings_extra.json"
     write_json_atomic(sb / discovery_json,
-                      {"findings": rows, "source": "cold_start_review",
+                      {"findings": rows, "source": discovery_source,
                        "guided_review": "off", "named_gap": gap})
     write_text_atomic(sb / f"{GUIDED_REVIEW_DIR}/round2/findings_extra.md",
-                      "# Discovery list (cold-start review)\n\n" + gap
+                      f"{discovery_title}\n\n" + gap
                       + "\n\n" + rows_md + "\n")
     return {"rows": len(rows), "named_gap": gap}
 

@@ -39,10 +39,10 @@ VS_ORIGINAL_TOLERANCE = 0.0
 #     The cells are counts, not rates -- every ranked version's opportunities
 #     are the same in a complete panel, so the exposure normalization
 #     (own/peer) is carried by the cell ORDER (peer before own);
-#   * the counts are the mentions each judge sheet filed (collapsed only per
-#     session+version, never matched across sheets by default), with the opt-in
-#     `dedup_mode` "location" available when the operator wants the
-#     structured-key merge;
+#   * the counts are the mentions each judge sheet filed; the DEFAULT
+#     `dedup_mode` "location" merges rows across sheets on the structured key
+#     (check id + location line + excerpt), while the opt-in "off" mode counts
+#     every sheet's mention separately;
 #   * the median, then the mean, break a tie ONLY when the whole ordered census
 #     is equal (the panel statistics are coarse on small integer scores);
 #     IQR/digest stay below it as the deterministic fallbacks, and the

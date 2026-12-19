@@ -2410,7 +2410,8 @@ def judges_enabled_note(ctx, r: int) -> str:
     return f"{spec} ({len(sel)} session(s) enabled)" if sel else spec
 
 
-def single_judge_resolution_gap(judges_list, chain_on: bool) -> str:
+def single_judge_resolution_gap(judges_list, chain_on: bool,
+                                revise_counts=None) -> str:
     """Why a 1-judge round cannot resolve the repaired candidate, or ''.
 
     The revision-audit chain (rule 1) puts the repaired package `a{k}r` into the
@@ -2427,11 +2428,22 @@ def single_judge_resolution_gap(judges_list, chain_on: bool) -> str:
     `panel_resolution_gap`; the round is not refused and the value is not
     silently raised.
 
+    When `revise_counts` is given, only rounds with at least one revise arm are
+    considered: no revise arm means no revision-audit chain and no `a{k}r`
+    candidate in the field (F18). Without it the historical all-round check is
+    kept for callers that only pass the judges list.
+
     Pure so the message is testable without a setup tree.
     """
     if not chain_on:
         return ""
-    low = [i + 1 for i, n in enumerate(judges_list or ()) if int(n) < 2]
+    if revise_counts is not None:
+        counts = list(revise_counts or ())
+        low = [i + 1 for i, n in enumerate(judges_list or ())
+               if int(n) < 2
+               and (i >= len(counts) or int(counts[i] or 0) > 0)]
+    else:
+        low = [i + 1 for i, n in enumerate(judges_list or ()) if int(n) < 2]
     if not low:
         return ""
     return (f"--judges 1 in round(s) {', '.join(str(i) for i in low)} cannot resolve the "
@@ -5565,6 +5577,178 @@ def _handoff_items_from_manual_steps(text: str) -> list:
     return out
 
 
+def _manual_row_identity(action, desc) -> tuple:
+    """The identity of one classified row: normalized (author action, description).
+
+    A finding id is NOT the row's identity: one finding can legitimately need
+    several distinct author actions (a CONFIRM/REJECT row and a separate
+    recommendation row), and two parallel arms can assign the same T-id to
+    different items (F10/F09).
+    """
+    return (re.sub(r"\s+", " ", str(action or "")).strip().lower(),
+            re.sub(r"\s+", " ", str(desc or "")).strip().lower())
+
+
+def _manual_row_action_desc(row: dict) -> tuple:
+    """(action, description) of a row given either column or short keys."""
+    return (str(row.get(MANUAL_TODO_COLUMNS[2]) or row.get("author_action")
+                or row.get("author action") or row.get("action") or ""),
+            str(row.get(MANUAL_TODO_COLUMNS[3]) or row.get("description") or ""))
+
+
+def _manual_row_id(row: dict) -> str:
+    return str(row.get(MANUAL_TODO_COLUMNS[0]) or row.get("id") or "").strip()
+
+
+def _manual_row_with_id(row: dict, ident: str) -> dict:
+    out = dict(row)
+    if MANUAL_TODO_COLUMNS[0] in out:
+        out[MANUAL_TODO_COLUMNS[0]] = ident
+    else:
+        out["id"] = ident
+    return out
+
+
+def _manual_table_row_indexes(lines: list, start: int) -> tuple:
+    """(data row line indexes, end index) for the table beginning at `start`.
+
+    A blank line inside the table does not close it: the row after the gap still
+    belongs to the table unless the next pipe-bearing block is a new header.
+    """
+    rows, j = [], start
+    while j < len(lines):
+        if lines[j].strip() == "":
+            if _table_continues_after_blank(lines, j):
+                j += 1
+                continue
+            break
+        if "|" not in lines[j]:
+            break
+        if _manual_md_separator(lines[j]):
+            j += 1
+            continue
+        rows.append(j)
+        j += 1
+    return rows, j
+
+
+def manual_todo_rows_from_dir(dirp, mode=None) -> list:
+    """Classified TODO rows carried by one package directory.
+
+    Reads the policy's manual-list file first (under `readme` that is
+    `README-AUTHOR-TO-COMPLETE.md`) and also accepts the other file if it
+    carries a classified table, de-duplicating identical (id, description)
+    rows. Used by the integration donor-collision reconciliation (F09).
+    """
+    dirp = Path(dirp)
+    names = [handoff_target(mode), "MANUAL_STEPS.md", AUTHOR_TO_COMPLETE_README]
+    out, seen = [], set()
+    for name in dict.fromkeys(names):
+        p = dirp / name
+        if not p.is_file() or p.is_symlink():
+            continue
+        try:
+            text = read_text_bounded(p)
+        except OSError:
+            continue
+        if not text:
+            continue
+        rows, _ = manual_todo_rows_from_text(text)
+        for r in rows:
+            key = (str(r.get("id") or ""),
+                   re.sub(r"\s+", " ", str(r.get("description") or "")).strip().lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(r)
+    return out
+
+
+def reconcile_donor_manual_collisions(pkg_dir, donor_dirs: dict, base_rows: list,
+                                      mode=None) -> dict:
+    """Keep distinct donor TODO rows that share a newly-allocated T-id (F09).
+
+    A round's parallel arms allocate `T-###` independently, so two arms can
+    assign the same new id to different author actions. The integrator's
+    checklist can keep one and lose the other. For every id NOT present in the
+    round base whose donors describe >= 2 distinct items, any donor description
+    missing from the integrated manual list is appended under a fresh T-id.
+    Returns {"collisions", "added", "errors"}.
+    """
+    pkg_dir = Path(pkg_dir)
+    target = pkg_dir / handoff_target(mode)
+    result = {"collisions": [], "added": [], "errors": []}
+    if not target.is_file() or target.is_symlink():
+        return result
+    base_ids = {str(r.get("id") or "").strip() for r in (base_rows or [])
+                if str(r.get("id") or "").strip()}
+    if not base_ids:
+        return result
+    donor_rows = {}
+    for vid, d in (donor_dirs or {}).items():
+        try:
+            donor_rows[str(vid)] = manual_todo_rows_from_dir(d, mode=mode)
+        except OSError:
+            donor_rows[str(vid)] = []
+    by_id = {}
+    for vid, rows in donor_rows.items():
+        for r in rows:
+            rid = str(r.get("id") or "").strip()
+            if rid:
+                by_id.setdefault(rid, []).append((vid, r))
+    target_text = read_text_bounded(target) or ""
+    integrated = manual_todo_rows_from_dir(pkg_dir, mode=mode)
+    integrated_ids = {str(r.get("id") or "").strip() for r in integrated}
+    integrated_desc = {re.sub(r"\s+", " ", str(r.get("description") or "")).strip().lower()
+                       for r in integrated}
+    used_ids = set(integrated_ids) | set(base_ids)
+    for _entries in by_id.values():
+        used_ids.update(str(r.get("id") or "").strip() for _vid, r in _entries)
+    next_n = max(_manual_todo_ids(target_text), default=0) + 1
+    to_add = []
+    for tid, entries in sorted(by_id.items()):
+        if tid in base_ids:
+            continue
+        distinct = {}
+        for vid, r in entries:
+            key = re.sub(r"\s+", " ", str(r.get("description") or "")).strip().lower()
+            if key and key not in distinct:
+                distinct[key] = (vid, r)
+        if len(distinct) < 2:
+            continue
+        missing = [(k, v) for k, v in distinct.items() if k not in integrated_desc]
+        if not missing:
+            continue
+        result["collisions"].append({
+            "id": tid,
+            "donors": sorted({vid for vid, _r in entries}),
+            "missing_descriptions": [v[1].get("description") for _k, v in missing],
+        })
+        for idx, (key, (vid, row)) in enumerate(missing):
+            if idx == 0 and tid not in integrated_ids and tid not in base_ids:
+                # The integrated package dropped the colliding id entirely: the
+                # first restored item keeps it, any further one gets a fresh id.
+                new_id = tid
+            else:
+                while f"T-{next_n:03d}" in used_ids:
+                    next_n += 1
+                new_id = f"T-{next_n:03d}"
+                next_n += 1
+            used_ids.add(new_id)
+            integrated_desc.add(key)
+            new_row = dict(row)
+            new_row["id"] = new_id
+            to_add.append(new_row)
+            result["added"].append({
+                "id": new_id, "from_id": tid, "donor": vid,
+                "description": row.get("description")})
+    if to_add:
+        new_text = _merge_manual_todo_rows(target_text, to_add)
+        if new_text != target_text:
+            write_text_atomic(target, new_text)
+    return result
+
+
 def _merge_manual_todo_rows(text: str, rows: list) -> str:
     """Append classified rows to the classified TODO table in `text`.
 
@@ -5581,29 +5765,39 @@ def _merge_manual_todo_rows(text: str, rows: list) -> str:
             header_at = i
     if header_at is None:
         return str(text or "").rstrip("\n") + "\n\n" + manual_todo_markdown_table(rows)
-    j = header_at + 2
-    while j < len(lines) and lines[j].strip().startswith("|"):
-        j += 1
-    # DE-DUPLICATE BY FINDING ID (2026-12-13). The table already covers rows
-    # the stage wrote; appending the publisher's ledger row for the SAME finding
-    # produced two items for one defect (F-010 as T-004 and T-032, N-001 as
-    # T-017 and T-033). The rule the manual list states is one row per item,
-    # de-duplicated by finding id, so a row whose ids are all covered is
-    # dropped rather than re-appended.
     _idx = _manual_header_columns(_manual_md_cells(lines[header_at]))
-    _desc_i = _idx.get("description")
-    covered = set()
-    for line in lines[header_at + 2:j]:
-        cells = _manual_md_cells(line)
-        covered.update(row_finding_ids(
-            cells[_desc_i] if _desc_i is not None and len(cells) > _desc_i else line))
+    row_idxs, j = _manual_table_row_indexes(lines, header_at + 2)
+    covered_rows, covered_ids = set(), set()
+    for li in row_idxs:
+        cells = _manual_md_cells(lines[li])
+        ident = cells[_idx["id"]].strip() if len(cells) > _idx["id"] else ""
+        if ident:
+            covered_ids.add(ident)
+        action = cells[_idx["action"]] if len(cells) > _idx["action"] else ""
+        desc = cells[_idx["description"]] if len(cells) > _idx["description"] else ""
+        covered_rows.add(_manual_row_identity(action, desc))
+    # DE-DUPLICATE BY NORMALIZED (action, description), not by finding id: one
+    # finding can need several distinct author rows (F10). A same-id row with a
+    # DIFFERENT description is a collision, not the same item (F09): keep both
+    # by renumbering the incoming row to the next free T-id.
+    next_n = max(_manual_todo_ids("\n".join(lines)), default=0) + 1
     kept = []
     for r in rows:
-        ids = row_finding_ids(str(r.get("description") or r.get(MANUAL_TODO_COLUMNS[3]) or ""))
-        if ids and set(ids) <= covered:
+        action, desc = _manual_row_action_desc(r)
+        key = _manual_row_identity(action, desc)
+        if key in covered_rows:
             continue
+        ident = _manual_row_id(r)
+        if ident and ident in covered_ids:
+            while f"T-{next_n:03d}" in covered_ids:
+                next_n += 1
+            ident = f"T-{next_n:03d}"
+            next_n += 1
+            r = _manual_row_with_id(r, ident)
+        if ident:
+            covered_ids.add(ident)
+        covered_rows.add(key)
         kept.append(r)
-        covered.update(ids)
     if not kept:
         return "\n".join(lines).rstrip("\n") + "\n"
     rendered = manual_todo_markdown_table(kept).splitlines()[2:]
@@ -5611,13 +5805,44 @@ def _merge_manual_todo_rows(text: str, rows: list) -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-def _drop_manual_todo_rows(text: str, ids: set) -> str:
-    """Remove every classified TODO row whose item id is in `ids`.
+def _replace_manual_todo_table(text: str, rows: list) -> str:
+    """Replace the classified TODO table's data rows with `rows` (one table)."""
+    lines = str(text or "").splitlines()
+    header_at = None
+    for i in range(max(0, len(lines) - 1)):
+        if "|" not in lines[i] or not _manual_header_columns(_manual_md_cells(lines[i])):
+            continue
+        if _manual_md_separator(lines[i + 1]):
+            header_at = i
+            break
+    if header_at is None:
+        return str(text or "").rstrip("\n") + "\n\n" + manual_todo_markdown_table(rows)
+    _row_idxs, end = _manual_table_row_indexes(lines, header_at + 2)
+    rendered = manual_todo_markdown_table(rows).splitlines()[2:]
+    new_lines = lines[:header_at + 2] + rendered + lines[end:]
+    return "\n".join(new_lines).rstrip("\n") + "\n"
 
-    The re-publication merge keeps the stage's CURRENT row in place of the
-    sibling's stale row with the same T-id, so the two files cannot disagree and
-    no id appears twice (R03). Tables that carry no such id are untouched.
+
+def _drop_manual_todo_rows(text: str, ids: set, rows: list = None) -> str:
+    """Remove classified TODO rows whose item id is in `ids`.
+
+    When `rows` is supplied, a row is dropped only when its id is in `ids` AND
+    its normalized description matches one of those rows: a different item that
+    merely reuses the same T-id is kept, so parallel-arm id collisions cannot
+    silently discard author work (F09). Without `rows` the historical id-only
+    removal applies (used for regenerated-row markers whose ids the publisher
+    generated itself).
     """
+    _drop_descs = None
+    if rows is not None:
+        _drop_descs = {}
+        for r in rows:
+            rid = _manual_row_id(r)
+            if not rid:
+                continue
+            _action, desc = _manual_row_action_desc(r)
+            _drop_descs.setdefault(rid, set()).add(
+                re.sub(r"\s+", " ", desc).strip().lower())
     lines = str(text or "").splitlines()
     out, i = [], 0
     while i < len(lines):
@@ -5629,12 +5854,24 @@ def _drop_manual_todo_rows(text: str, ids: set) -> str:
             continue
         out.extend(lines[i:i + 2])
         i += 2
-        while i < len(lines) and "|" in lines[i] and not _manual_md_separator(lines[i]):
-            cells = _manual_md_cells(lines[i])
+        row_idxs, end = _manual_table_row_indexes(lines, i)
+        _drop_line = set()
+        for li in row_idxs:
+            cells = _manual_md_cells(lines[li])
             ident = cells[idx["id"]].strip() if len(cells) > idx["id"] else ""
             if ident not in ids:
-                out.append(lines[i])
-            i += 1
+                continue
+            if _drop_descs is not None:
+                desc = (cells[idx["description"]] if len(cells) > idx["description"]
+                        else "")
+                desc_key = re.sub(r"\s+", " ", desc).strip().lower()
+                if desc_key not in _drop_descs.get(ident, set()):
+                    continue
+            _drop_line.add(li)
+        for k in range(i, end):
+            if k not in _drop_line:
+                out.append(lines[k])
+        i = end
     return ("\n".join(out).rstrip("\n") + "\n") if out else ""
 
 
@@ -6094,7 +6331,7 @@ def _manual_todo_all_descriptions(text: str) -> list:
     `manual_todo_rows_from_text` drops a row whose id/importance/action is
     malformed, but its DESCRIPTION still names the same author item. The
     hand-off merge reads this list so it cannot append that item again under a
-    new T-id (F185/F193).
+    new T-id (F185/F193). A blank line inside the table does not end it.
     """
     lines = str(text or "").splitlines()
     out, i = [], 0
@@ -6104,16 +6341,14 @@ def _manual_todo_all_descriptions(text: str) -> list:
         if not idx or not _manual_md_separator(lines[i + 1]):
             i += 1
             continue
-        j = i + 2
-        while j < len(lines) and "|" in lines[j]:
-            if not _manual_md_separator(lines[j]):
-                cells = _manual_md_cells(lines[j])
-                if len(cells) == max(idx.values()) + 1:
-                    desc = re.sub(r"\s+", " ", cells[idx["description"]]).strip().lower()
-                    if desc and desc not in out:
-                        out.append(desc)
-            j += 1
-        i = max(j, i + 1)
+        row_idxs, end = _manual_table_row_indexes(lines, i + 2)
+        for li in row_idxs:
+            cells = _manual_md_cells(lines[li])
+            if len(cells) == max(idx.values()) + 1:
+                desc = re.sub(r"\s+", " ", cells[idx["description"]]).strip().lower()
+                if desc and desc not in out:
+                    out.append(desc)
+        i = max(end, i + 1)
     return out
 
 
@@ -6344,6 +6579,8 @@ def manual_todo_markdown_table(rows: list) -> str:
     for row in rows or []:
         if MANUAL_TODO_COLUMNS[0] in row:
             values = [row.get(c, "") for c in MANUAL_TODO_COLUMNS]
+            if not values[2]:
+                values[2] = row.get("author action", "")
         else:
             values = [row.get("id", ""), row.get("importance", ""),
                       row.get("action", ""), row.get("description", "")]
@@ -6748,6 +6985,8 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
         if stage_rows:
             stage_ids = {str(r.get("id") or "").strip() for r in stage_rows}
             if external.strip():
+                # Re-publication: the stage's CURRENT row replaces the stale
+                # sibling row with the same T-id (R03).
                 external = _drop_manual_todo_rows(external, stage_ids)
                 external = _merge_manual_todo_rows(external, stage_rows)
             else:
@@ -6908,6 +7147,45 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
     if problems:
         result["problems"] = problems
     return result
+
+
+def integrate_manual_donor_collisions(ctx, rec, sb, out, warns) -> dict:
+    """Keep colliding donor manual rows under fresh T-ids in an integration.
+
+    Called by postcheck_integrate; returns the reconciliation report (empty on
+    a non-colliding or unavailable root). Never raises: an unavailable base or
+    damaged donor degrades to a named warning.
+    """
+    try:
+        _a1 = ctx.run(rid_a1(int(rec["round"])))
+        _a1_dir = (ctx.sandbox_of(_a1) / "base") if _a1 else None
+        _base_rows = (manual_todo_rows_from_dir(_a1_dir,
+                                               mode=author_to_complete_mode_of(ctx))
+                      if _a1_dir is not None and _a1_dir.is_dir() else [])
+        _donor_dirs = {v: sb / "others" / v
+                       for v in (rec.get("other_ids") or [])
+                       if (sb / "others" / v).is_dir()}
+        _col = reconcile_donor_manual_collisions(
+            out, _donor_dirs, _base_rows, mode=author_to_complete_mode_of(ctx))
+        if _col.get("collisions"):
+            rec["manual_todo_donor_collisions"] = _col
+            _added_by_from = {}
+            for _a in _col.get("added") or []:
+                _added_by_from.setdefault(_a.get("from_id"), []).append(_a)
+            for _c in _col["collisions"]:
+                _new = ", ".join(
+                    f"{a['id']} (from {a['donor']} {a['from_id']})"
+                    for a in _added_by_from.get(_c["id"], []))
+                warns.append(
+                    f"integrate: donor manual TODO id collision {_c['id']} "
+                    f"({', '.join(_c['donors'])} describe different items); kept the "
+                    f"missing donor row(s) as {_new} -- record the collision in "
+                    f"{INTEGRATION_LEDGER_REL}")
+        return _col
+    except Exception as e:                                        # noqa: BLE001
+        warns.append(f"integrate: donor manual TODO collision check could not run "
+                     f"({type(e).__name__}: {e})")
+        return {}
 
 
 PLACEHOLDER_RULE_OFF = """PIPELINE HAND-OFF ITEMS — the operator turned the marker convention OFF
@@ -7210,6 +7488,23 @@ HANDOFF_PROMPT_REWRITES = (
      'revised/MANUAL_STEPS.md,\n     grouped by issue type, with precise step-by-step manual '
      'instructions (which file, which\n     section/paragraph/field, what to check, exact tool '
      'steps) and any follow-ups.'),
+    # The completion-marker definition of `manual_items` named MANUAL_STEPS.md
+    # under every mode, contradicting the default readme handoff policy (F34):
+    # under `readme` the classified inventory is the README's table.
+    ('`manual_items` (entries you left in integrated/MANUAL_STEPS.md) is reported but is deliberately\n'
+     'never ranked on',
+     '`manual_items` (rows in the classified TODO table of '
+     '`integrated/README-AUTHOR-TO-COMPLETE.md`) is reported but is deliberately\n'
+     'never ranked on',
+     '`manual_items` (entries you left in integrated/MANUAL_STEPS.md) is reported but is deliberately\n'
+     'never ranked on'),
+    ('`manual_items` (entries in rewritten/MANUAL_STEPS.md) is reported but is deliberately never ranked\n'
+     'on',
+     '`manual_items` (rows in the classified TODO table of '
+     '`rewritten/README-AUTHOR-TO-COMPLETE.md`) is reported but is deliberately never ranked\n'
+     'on',
+     '`manual_items` (entries in rewritten/MANUAL_STEPS.md) is reported but is deliberately never ranked\n'
+     'on'),
     # The INTEGRATE prompt was not covered by any row above: its directives still
     # sent hand-off items, recompile steps and new observations to
     # `integrated/MANUAL_STEPS.md` under every mode, while the readme rule made

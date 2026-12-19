@@ -1774,11 +1774,18 @@ def _cell_own_text(cell: str) -> str:
     `text_of(cell)` reads every `w:t` below the cell, so a nested table's cells
     were glued into the outer cell's header string ("outerinner1inner2") --
     words that appear nowhere in the document, and a `special` header pattern
-    then matched (or missed) a concatenation no reader sees.
+    then matched (or missed) a concatenation no reader sees. Separate `w:p`
+    paragraphs inside one cell are joined with a space, not glued: "Outer" and
+    "Line2" rendered as "OuterLine2" (F32).
     """
     own = cell
     for s, e in sorted(_element_spans_by_name(cell, "tbl"), key=lambda sp: -sp[0]):
         own = own[:s] + own[e:]
+    parts = [" ".join(text_of(p[2]).split())
+             for p in paragraphs(own, include_empty_hosts=True)]
+    parts = [p for p in parts if p]
+    if parts:
+        return " ".join(parts)
     return " ".join(text_of(own).split())
 
 
@@ -5790,9 +5797,14 @@ def zotero_refresh_document(xml: str, para_texts: list = None,
         if not instr_pieces:
             out["skip"] = "a citation field carries no instruction"
             return out
-        instr_text = "".join(
-            unesc(re.sub(r"^<w:instrText[^>]*>|</w:instrText\s*>$", "",
-                         pm.group(0), flags=re.S)) for pm in instr_pieces)
+        _instr_parts = []
+        for _pm in instr_pieces:
+            _tok = _pm.group(0)
+            _open_end = _tag_end(_tok, 0)
+            _close_at = _tok.rfind("</w:instrText")
+            if _open_end >= 0 and _close_at > _open_end:
+                _instr_parts.append(unesc(_tok[_open_end + 1:_close_at]))
+        instr_text = "".join(_instr_parts)
         js_span = _zotero_json_span(instr_text)
         if js_span is None:
             out["skip"] = "a citation field's JSON does not parse"
@@ -5864,11 +5876,17 @@ def zotero_refresh_document(xml: str, para_texts: list = None,
         # carries the whole instruction, the others are emptied. That keeps
         # every run/property wrapper (and any markup between the pieces) in
         # place, and the joined instruction text is exactly `new_instr`.
-        first_open = instr_pieces[0].group(0)[:instr_pieces[0].group(0).find(">") + 1]
+        # The open tag ends at the quote-aware `>`: XML allows `>` inside a
+        # quoted attribute value, and the old `.find(">")` cut a legal open tag
+        # inside the attribute, emitting malformed OOXML (F36).
+        def _open_tag(frag: str) -> str:
+            end = _tag_end(frag, 0)
+            return frag[:end + 1] if end >= 0 else ""
+        first_open = _open_tag(instr_pieces[0].group(0))
         edits.append((instr_pieces[0].start(), instr_pieces[0].end(),
                       first_open + esc(new_instr) + "</w:instrText>"))
         for pm in instr_pieces[1:]:
-            open_tag = pm.group(0)[:pm.group(0).find(">") + 1]
+            open_tag = _open_tag(pm.group(0))
             edits.append((pm.start(), pm.end(), open_tag + "</w:instrText>"))
         r_s, r_e, _runs, template = region
         edits.append((r_s, r_e, _zotero_result_run(template, new_cluster)))

@@ -145,8 +145,10 @@ runaway, context overflow) says the same approach may still work. Outside the ju
   in-place write into corruption of the canonical copy and every sibling
   sandbox, which rule 14 forbids and cannot detect. After the decide phase has
   finished, `run-decide` may therefore reclaim `runs/` by reflink (default when
-  the filesystem supports copy-on-write), by hardlink only as its fallback, or
-  by pruning failed-attempt sandboxes; the identical `base/`/`non-revised/`
+  the filesystem supports copy-on-write), by copy (`cp -a`, its fallback and the
+  selectable `--compact copy` mode; `hardlink` is a deprecated alias for `copy`
+  because the integrity checks reject multiply-linked files), or by pruning
+  failed-attempt sandboxes; the identical `base/`/`non-revised/`
   subtrees are grouped by content digest and re-materialized from the first
   copy. Every command is printed and written to `reports/compaction.json` and
   `reports/compaction.log`, the canonical trees keep their bytes, and `retry`

@@ -2773,3 +2773,118 @@ def handoff_todo_readiness_findings(hyg, final_clean, atc, handoff_recorded) -> 
                            "(no handoff_readme in publication hygiene)")})
     return out
 
+
+def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
+    """Rename a failed attempt's WHOLE sandbox to `runs/<run>_try<N>_failed/`.
+
+    Called before a retry (and when a run fails for good): the retry then builds a
+    fresh `runs/<run>/`, and the failed attempt keeps everything it produced --
+    the deliverables exactly as the postcheck judged them, the seeded tables, the
+    corpus copies, the transcript and a self-describing `record.json`. A rename is
+    O(1) on one filesystem and costs no second copy. A cross-device or busy
+    target falls back to a copy; if that also fails an OSError is raised (the
+    caller refuses the retry rather than building over an attempt it could not
+    archive). The attempt's diagnostics live in state.json -> attempts_log
+    either way.
+    """
+    n = attempt_number(rec)
+    sb = ctx.sandbox_of(rec)
+    # `sandbox_of()` returns a RESOLVED path while `ctx.root` keeps the raw
+    # `--root` spelling: a root reached through a symlink made every
+    # `relative_to(ctx.root)` below raise ValueError (not an OSError, so the
+    # callers' handlers missed it) before the attempt could be archived.
+    root = ctx.root.resolve()
+    inside = sandbox_attempts(rec) or [n]
+    dest = failed_sandbox_dir(ctx, rec)
+    # `attempts_log` is schema-accepted as any JSON value (F04): normalize the
+    # container before `reversed`/`.append`, and skip a malformed member so a
+    # failed sandbox is still archived instead of aborting the retry (F05).
+    history = rec.get("attempts_log")
+    if not isinstance(history, list):
+        history = []
+        rec["attempts_log"] = history
+    entry = next((e for e in reversed(history)
+                  if isinstance(e, dict) and e.get("attempt") == n), None)
+    record = dict(entry or {"attempt": n, "ok": False, "errors": [], "warnings": []})
+    record.update({"run_id": rec.get("id"), "kind": rec.get("kind"), "round": rec.get("round"),
+                   "sandbox": str(sb.relative_to(root)) if sb.is_dir() else None,
+                   "attempts_in_sandbox": inside,
+                   "inputs_generation": _inputs_generation(rec),
+                   "moved_at": utcnow(), "moved_to": str(dest.resolve().relative_to(root))})
+    # The attempt may ALREADY have a full archive from an earlier move (a retry
+    # whose rebuild failed left an empty sandbox directory behind). A second
+    # call must not create an empty try2 archive or overwrite the attempts_log
+    # pointers from the full try1 archive (F04).
+    existing_archive = None
+    if entry is not None:
+        for _key in ("archive", "sandbox_moved_to"):
+            _rel = entry.get(_key)
+            if not _rel:
+                continue
+            _cand = Path(str(_rel))
+            if not _cand.is_absolute():
+                _cand = root / _cand
+            try:
+                _cand = _cand.resolve()
+                _cand.relative_to(root)
+            except (OSError, ValueError):
+                continue
+            if _cand.is_dir() and _cand != sb.resolve():
+                existing_archive = _cand
+                break
+    if not sb.is_dir():
+        # A missing sandbox is not something to archive: do not create an empty
+        # record-only destination. If this attempt already has an archive, it
+        # remains the authoritative one.
+        return existing_archive if existing_archive is not None else dest
+    if existing_archive is not None and not any(sb.iterdir()):
+        # An empty directory left by a failed rebuild carries no evidence; keep
+        # the existing full archive and its pointers untouched.
+        return existing_archive
+    if dest.exists():
+        dest = unique_path(dest)
+    # Record the path the rename will ACTUALLY use before writing
+    # record.json: unique_path() may have renamed it, and the post-write
+    # update below used to reach only the in-memory dict, leaving the
+    # archived record pointing at the pre-collision name.
+    record["moved_to"] = str(dest.resolve().relative_to(root))
+    try:
+        sb.rename(dest)
+    except OSError as exc:
+        # Copy the TREE, not the files its links point at: the default
+        # symlinks=False materialized every link (legitimate evidence areas
+        # and agent-planted links alike) as its target (F065). Remove a
+        # PARTIAL destination on failure: a tree with no record.json was
+        # later scored as an unknown archive (F115).
+        #
+        # A rename that fails (a mount point inside the tree, a filesystem
+        # boundary) is NOT a licence to DELETE the attempt: nothing inside a
+        # sandbox is ever removed. The tree is copied so the archive exists,
+        # the original is left INTACT, and the caller refuses the retry
+        # rather than building over an attempt it could not archive.
+        try:
+            shutil.copytree(sb, dest, symlinks=True)
+        except OSError:
+            rmtree_force(dest, ignore_errors=True)
+            raise
+        write_json_atomic(dest / "record.json", record)
+        raise OSError(
+            f"could not rename the sandbox to {dest} ({exc}); the attempt was COPIED "
+            f"there and the original {sb} was left intact -- nothing inside a "
+            f"sandbox is deleted") from exc
+    write_json_atomic(dest / "record.json", record)
+    if entry is not None:
+        entry["archived"] = True
+        entry["archive"] = str(dest.resolve().relative_to(root))
+        entry["sandbox_moved_to"] = str(dest.resolve().relative_to(root))
+        log = dest / "_agent.log"
+        if log.is_file():
+            entry["agent_log"] = str(log.resolve().relative_to(root))
+    else:
+        rec.setdefault("attempts_log", []).append(record)
+    ctx.log("failed-sandbox-moved", rec.get("id"),
+            f"attempt {n}: {dest.resolve().relative_to(root)}")
+    print(f"  [keep] {rec['id']}: failed try {dest.name.rsplit('_try', 1)[-1].split('_')[0]}'s "
+          f"sandbox (attempt(s) {', '.join(str(a) for a in inside)}) is kept at "
+          f"{dest.resolve().relative_to(root)}/ -- deliverables, transcript and record.json")
+    return dest

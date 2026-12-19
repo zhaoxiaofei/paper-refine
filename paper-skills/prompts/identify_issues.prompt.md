@@ -105,9 +105,9 @@ Truncation silently drops exactly the tail-end mechanical findings, so append ea
 `OUT/findings.md`:
 1. File inventory (from Phase 1).
 2. All sweep artifacts as titled appendix tables (or pointers to `OUT/artifacts/`).
-3. Findings grouped by category 0–5, each entry: ID (`F-001`…), location (document/section/paragraph/line/figure/table; a J5 architecture finding names its paragraph-range scope instead and records it in a `scope` key), category, check ID (M1–M36, J1–J5), severity, short verbatim evidence quote (J5: the current → proposed outline), concise explanation, status (`resolvable` / `unresolvable` / `guideline-dependent`).
+3. Findings grouped by category 0–5, each entry: ID (`F-001`…), location (document/section/paragraph/line/figure/table; a J5 architecture finding names its paragraph-range scope instead and records it in a `scope` key), category, check ID (M1–M36, J1–J5, and any adopted sweep IDs M37+), severity, short verbatim evidence quote (J5: the current → proposed outline), concise explanation, status (`resolvable` / `unresolvable` / `guideline-dependent`).
 4. Per-document index of finding IDs.
-5. Coverage table: every check ID (M1–M17, J1–J5, M18 (legend counts), M19 (abstract/main-text/cover-letter lengths), M20 (OOXML style/formatting rows from the pipeline's scan), M21–M24 (the earlier adopted sweeps), M25–M29 (the rewrite-parity checks), M30 (the source-hierarchy reconciliation) and M31–M36 (the evidence-integrity sweeps, including M36's Zotero live-field refresh parity)) → `N findings` / `clean — basis` / `unable — <reason>`.
+5. Coverage table: every check ID (M1–M17, J1–J5, M18 (legend counts), M19 (abstract/main-text/cover-letter lengths), M20 (OOXML style/formatting rows from the pipeline's scan), M21–M24 (the earlier adopted sweeps), M25–M29 (the rewrite-parity checks), M30 (the source-hierarchy reconciliation), M31–M36 (the evidence-integrity sweeps, including M36's Zotero live-field refresh parity) and any further adopted sweep IDs M37+) → `N findings` / `clean — basis` / `unable — <reason>`.
 6. Summary note: counts by category/severity; unresolved gaps; missing-citation issues; ambiguous context; unresolvable contradictions; the manual-verification list (incl. Zotero fields); guidelines source/version; items to re-check against the current author guide.
 
 `OUT/findings.json` (machine-readable, consumed by paper-revise):
@@ -131,7 +131,7 @@ Truncation silently drops exactly the tail-end mechanical findings, so append ea
 
 ## Acceptance checks (for the human, after the run)
 
-1. `findings.md` coverage table lists every defined check ID: M1–M17, J1–J5, M18 (legend counts), M19 (abstract/main-text/cover-letter lengths), M20 (OOXML style/formatting rows), M21–M24 (the earlier adopted sweeps), M25–M29 (the rewrite-parity checks), M30 (the source-hierarchy reconciliation) and M31–M36 (the evidence-integrity sweeps, including M36's Zotero live-field refresh parity).
+1. `findings.md` coverage table lists every defined check ID: M1–M17, J1–J5, M18 (legend counts), M19 (abstract/main-text/cover-letter lengths), M20 (OOXML style/formatting rows), M21–M24 (the earlier adopted sweeps), M25–M29 (the rewrite-parity checks), M30 (the source-hierarchy reconciliation), M31–M36 (the evidence-integrity sweeps, including M36's Zotero live-field refresh parity) and any further adopted sweep IDs from M37 upward.
 2. Every sweep with findings has a matching artifact file in `guided_review/artifacts/` (for M8, the consolidated `guided_review/artifacts/M8_terms.md` is the artifact; its raw occurrence enumerations live in `guided_review/work/occurrences_*.md`). A sweep with findings but no artifact means it worked from impression — re-run that sweep.
 3. Each finding points to a specific word/number/phrase with a verbatim quote, not a whole passage.
 4. `findings.json` exists and every finding has all eight fields.
@@ -346,6 +346,9 @@ check: <M1–M36|J1–J5> | severity: <Fatal|Critical|Major|Minor> | status: <..
 evidence: "<short verbatim quote of the exact word/number/phrase>"
 problem: <1–2 sentence explanation>
 ```
+
+`check:` is M1–M36 or J1–J5, plus any adopted sweep IDs beyond M36
+(M37, M38, …; see the accepted `guided_review/round2/new_sweeps.md`).
 
 Point to the specific erroneous word, number, or phrase — never the whole
 passage. If a Zotero live field cannot be read properly, ignore that field and
@@ -1354,7 +1357,8 @@ no basis and is REJECTED. "Not checked" is not an allowed value. "Unable —
 <reason>" rows repeat in the summary note with their reasons.
 
 The coverage table carries every check ID this skill defines: M1–M36 and
-J1–J5 (M18, M19 and M20 are always active). J5's row names
+J1–J5 (M18, M19 and M20 are always active), plus every adopted sweep ID
+beyond M36 (M37+) that this round ran. J5's row names
 `guided_review/ARCHITECTURE.md` as its basis.
 
 ---

@@ -556,8 +556,29 @@ def candidate_tiebreak_inputs(ctx: Ctx, r: int, vid: str) -> tuple:
         manual = _valid_count(summ["manual_items"])
     elif rec and rec.get("sandbox"):
         sb = ctx.sandbox_of(rec)
-        for rel in MANUAL_STEPS_RELS:
-            n = count_manual_steps(sb / rel)
+        # Under the default `readme` policy the classified inventory is
+        # README-AUTHOR-TO-COMPLETE.md (a1 keeps it under base/), not
+        # MANUAL_STEPS.md; ignoring it reported Infinity for a1 with 49 rows
+        # (F15). Parse the classified table first, as the publisher does, and
+        # fall back to the bullet/table heuristic for a legacy MANUAL_STEPS.
+        _mode = author_to_complete_mode_of(ctx)
+        _target = handoff_target(_mode)
+        _rels = []
+        if _mode == "readme":
+            _rels += [f"revised/{_target}", f"rewritten/{_target}",
+                      f"integrated/{_target}", f"base/{_target}", _target]
+        _rels += list(MANUAL_STEPS_RELS)
+        for rel in _rels:
+            cand = sb / rel
+            if not cand.is_file() or cand.is_symlink():
+                continue
+            text = read_text_bounded(cand)
+            if text:
+                _rows, _ = manual_todo_rows_from_text(text)
+                if _rows:
+                    manual = _valid_count(len(_rows))
+                    break
+            n = count_manual_steps(cand)
             if n is not None:
                 manual = _valid_count(n)
                 break
@@ -2872,6 +2893,15 @@ def _attempt_history_timing(rec: dict) -> dict:
         except (TypeError, ValueError):
             duration = None
     return {"started": started, "finished": finished, "duration": duration}
+
+
+class _FatalMaterializeError(Exception):
+    """A non-dependency materialization failure that aborts the scheduler."""
+
+    def __init__(self, message: str, code: int = 1):
+        super().__init__(message)
+        self.message = message
+        self.code = int(code)
 
 
 def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int,
@@ -5995,11 +6025,12 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
             return "blocked"
         except Exception as exc:                            # noqa: BLE001
             # A non-dependency materialization error (a missing pin, a corrupt
-            # upstream tree) is a root-integrity failure. Report it as a
-            # pipeline error instead of a raw traceback from inside the
-            # scheduling loop.
-            die(f"cannot materialize {rid}: {exc}. No agent was launched for it; repair the "
-                f"upstream output the message names and re-run.")
+            # upstream tree) is a root-integrity failure. Raise it to the
+            # scheduler so it shuts down without waiting for in-flight sibling
+            # agents and persists the siblings that already finished (F03).
+            raise _FatalMaterializeError(
+                f"cannot materialize {rid}: {exc}. No agent was launched for it; repair the "
+                f"upstream output the message names and re-run.") from exc
         rec = ctx.run(rid)
         if rec is None:
             return "blocked"
@@ -6015,7 +6046,10 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
     # ---- manual mode: dependency order, operator-paced ---------------------
     if manual:
         for e in plan:
-            state = prepare(e)
+            try:
+                state = prepare(e)
+            except _FatalMaterializeError as exc:
+                die(exc.message, code=exc.code)
             if state == "done":
                 # The linear chain runs as its own planned entries in manual
                 # mode too; recording `revision_audit: skipped` on the revise was
@@ -6188,7 +6222,9 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 return
             failed_hard.append(rid)
 
-    with ThreadPoolExecutor(max_workers=max(1, int(jobs))) as ex:
+    ex = ThreadPoolExecutor(max_workers=max(1, int(jobs)))
+    _fatal_prepare = None
+    try:
         while True:
             now = time.time()
             # 1. materialize whatever became ready, then submit up to `jobs`
@@ -6384,6 +6420,49 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                                                  cmd, timeout):
                     continue
                 register_failure(rid, rec)
+    except _FatalMaterializeError as exc:
+        _fatal_prepare = exc
+        # Persist every sibling that already completed before the fatal error
+        # (the old context-manager exit waited for RUNNING siblings instead and
+        # never recorded a completed one; F03).
+        for fut in list(running):
+            if not fut.done():
+                continue
+            rid = running.pop(fut)
+            repair = repair_flight.pop(fut, None)
+            resume = resume_flight.pop(fut, None)
+            try:
+                res = fut.result()
+            except Exception as exc2:                        # noqa: BLE001
+                res = {"rc": None, "dur": 0.0,
+                       "error": f"executor error: {exc2}", "log": None}
+            try:
+                if u_rec := ctx.run(rid):
+                    if repair is not None:
+                        finish_repair_session(ctx, u_rec, repair, res)
+                    elif resume is not None:
+                        finish_resume_session(ctx, u_rec, resume, res)
+                    else:
+                        apply_results(ctx, {rid: res})
+            except Exception:                                # noqa: BLE001
+                pass
+        try:
+            ctx.save_state()
+        except Exception:                                    # noqa: BLE001
+            pass
+    finally:
+        if _fatal_prepare is not None:
+            # Cancel queued work and terminate in-flight agent process trees so
+            # interpreter exit does not block on unrelated sibling sessions.
+            try:
+                terminate_active_agents(grace=0.5)
+            except Exception:                                # noqa: BLE001
+                pass
+            ex.shutdown(wait=False, cancel_futures=True)
+        else:
+            ex.shutdown(wait=True)
+    if _fatal_prepare is not None:
+        die(_fatal_prepare.message, code=_fatal_prepare.code)
     remaining = [e["id"] for e in plan if not finished(e["id"])]
     if remaining:
         paused = [rid for rid in remaining if rid in blocked_dirty]

@@ -340,17 +340,87 @@ _DEL_EMPTY_RE = re.compile(r"<w:del\b[^>]*/>")
 
 # `mc:AlternateContent` carries the same content twice (Choice + Fallback);
 # Word renders ONE of them. Splitting the raw XML read both and doubled every
-# text-box / DrawingML fallback in the review corpus. Substituting the visible
-# branch first is the same rule the pipeline's text_of applies.
-_MC_ALTERNATE_RE = re.compile(r"<mc:AlternateContent\b.*?</mc:AlternateContent\s*>", re.S)
-_MC_CHOICE_RE = re.compile(r"<mc:Choice\b.*?</mc:Choice\s*>", re.S)
-_MC_FALLBACK_RE = re.compile(r"<mc:Fallback\b.*?</mc:Fallback\s*>", re.S)
+# text-box / DrawingML fallback in the review corpus. The span walk is BALANCED
+# and recursive (F35): the old lazy regex stopped at a nested AlternateContent's
+# close and left the outer Fallback visible too.
+_MC_TAG_RE = re.compile(
+    r"<!--(?:[^-]|-(?!->))*-->|<\?(?:[^?]|\?(?!>))*\?>"
+    r"|<(/?)([A-Za-z0-9:_.-]+)(?=[\s/>])((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>",
+    re.S)
 
 
-def _mc_visible_branch(m) -> str:
-    block = m.group(0)
-    branch = _MC_CHOICE_RE.search(block) or _MC_FALLBACK_RE.search(block)
-    return branch.group(0) if branch else ""
+def _element_spans_by_local(xml: str, local_name: str) -> list:
+    spans, stack = [], []
+    for m in _MC_TAG_RE.finditer(xml):
+        closing, name, rest = m.group(1), m.group(2), m.group(3)
+        if name is None or name.split(":")[-1] != local_name:
+            continue
+        self_closing = (closing == "") and (rest or "").rstrip().endswith("/")
+        if closing:
+            if stack:
+                spans.append((stack.pop(), m.end()))
+        elif self_closing:
+            spans.append((m.start(), m.end()))
+        else:
+            stack.append(m.start())
+    spans.sort()
+    return spans
+
+
+def _direct_child_spans(frag: str, local_name: str) -> list:
+    out, stack = [], []
+    for m in _MC_TAG_RE.finditer(frag):
+        closing, name, rest = m.group(1), m.group(2), m.group(3)
+        if name is None:
+            continue
+        short = name.split(":")[-1]
+        self_closing = (closing == "") and (rest or "").rstrip().endswith("/")
+        depth = len(stack)
+        if closing:
+            if stack:
+                start, opened_at = stack.pop()
+                if opened_at == 1 and short == local_name:
+                    out.append((start, m.end()))
+            continue
+        if depth == 1 and short == local_name:
+            if self_closing:
+                out.append((m.start(), m.end()))
+                continue
+            stack.append((m.start(), depth))
+            continue
+        if not self_closing:
+            stack.append((m.start(), depth))
+    return out
+
+
+def _resolve_alternate_content(xml: str) -> str:
+    """Replace every AlternateContent with its FIRST direct Choice (else Fallback).
+
+    Recursive so a nested AlternateContent inside the chosen branch resolves to
+    its own visible branch; an outer Fallback is never emitted.
+    """
+    spans = _element_spans_by_local(xml, "AlternateContent")
+    if not spans:
+        return xml
+    top, last_end = [], -1
+    for s, e in spans:
+        if s >= last_end:
+            top.append((s, e))
+            last_end = e
+    if not top:
+        return xml
+    out, pos = [], 0
+    for s, e in top:
+        out.append(xml[pos:s])
+        block = xml[s:e]
+        choices = _direct_child_spans(block, "Choice")
+        branches = choices or _direct_child_spans(block, "Fallback")
+        if branches:
+            cs, ce = branches[0]
+            out.append(_resolve_alternate_content(block[cs:ce]))
+        pos = e
+    out.append(xml[pos:])
+    return "".join(out)
 
 
 # Untrusted DOCX parts: cap the DECOMPRESSED size before reading and refuse an
@@ -578,7 +648,7 @@ def docx_part_to_lines(xml: str):
     if _visible != xml:
         notes.append("hidden text omitted (w:vanish)")
         xml = _visible
-    for para in re.split(r"</w:p\s*>", _MC_ALTERNATE_RE.sub(_mc_visible_branch, xml)):
+    for para in re.split(r"</w:p\s*>", _resolve_alternate_content(xml)):
         if "<w:ins " in para:
             notes.append("tracked-insertion present in a paragraph")
         if re.search(r"<w:del\b", para):

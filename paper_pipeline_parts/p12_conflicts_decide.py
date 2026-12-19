@@ -6492,28 +6492,35 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
         info["manual_steps"] = steps.relative_to(ctx.root).as_posix()
         info["manual_steps_text"] = text
         m = MANUAL_STEPS_COUNT_RE.search(text)
-        if m and len(m.group(1)) <= 18:
+        # The classified table IS the inventory: its data rows are the items,
+        # and it wins over a stale header count (F31). Prose bullets (a
+        # "Detail notes" section) are notes, not extra items -- counting them
+        # made a 56-row checklist report 59.
+        _tbl, _ = manual_todo_rows_from_text(text)
+        if m and len(m.group(1)) > 18:
+            # A 5000-digit hand-off count passes the regex and raised
+            # ValueError out of the open-review report; treat the header as
+            # malformed and fall back to the classified table.
+            info["manual_steps_malformed"] = (
+                f"the hand-off count has {len(m.group(1))} digits")
+        if _tbl:
+            info["manual_steps_items"] = len(_tbl)
+            if m and len(m.group(1)) <= 18:
+                _hdr = int(m.group(1))
+                if _hdr != len(_tbl):
+                    info["manual_steps_header_mismatch"] = (
+                        f"the header says {_hdr} hand-off item(s) but the "
+                        f"classified table has {len(_tbl)} row(s); the parsed "
+                        f"table is authoritative")
+        elif m and len(m.group(1)) <= 18:
             info["manual_steps_items"] = int(m.group(1))
         else:
-            if m:
-                # A 5000-digit hand-off count passes the regex and raised
-                # ValueError out of the open-review report; treat the header
-                # as malformed and fall back to the classified table.
-                info["manual_steps_malformed"] = (
-                    f"the hand-off count has {len(m.group(1))} digits")
-            # The classified table IS the inventory: its data rows are the
-            # items. Prose bullets (a "Detail notes" section) are notes, not
-            # extra items -- counting them made a 56-row checklist report 59.
-            _tbl, _ = manual_todo_rows_from_text(text)
-            if _tbl:
-                info["manual_steps_items"] = len(_tbl)
+            _n = count_manual_steps(steps)
+            if _n is None or _n < 0:
+                info["manual_steps_unreadable"] = True
+                info["manual_steps_items"] = 0
             else:
-                _n = count_manual_steps(steps)
-                if _n is None or _n < 0:
-                    info["manual_steps_unreadable"] = True
-                    info["manual_steps_items"] = 0
-                else:
-                    info["manual_steps_items"] = int(_n)
+                info["manual_steps_items"] = int(_n)
     csvp = outdir / MANUAL_TODO_CSV_NAME
     # A planted symlink must not be parsed/republished as the agent's TODO
     # inventory (F23).
@@ -8024,8 +8031,10 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
              "that prefix ties, compare the full defect totals. If either version has fewer "
              "than k defects, compare the full defect totals. If those tie, use -median, "
              "-mean, IQR and the content digest. Missing census is missing evidence, never a "
-             "zero. Counts are the mentions each judge sheet filed (collapsed only per "
-             "session+version; no cross-session matching). The incumbent-retention rule still "
+             "zero. Counts are the mentions each judge sheet filed; the DEFAULT `dedup_mode` "
+             "is `location`, which merges rows across sheets on the structured key (check id + "
+             "location line + excerpt), while the opt-in `off` mode counts every sheet's "
+             "mention separately (see the round's dedup audit). The incumbent-retention rule still "
              "fires on an exact (median, mean, IQR) tie and KEEPS the base even when a "
              "challenger has fewer defects (a better defect count separates challengers, it "
              "does not retire an incumbent the panel cannot distinguish from them). The "

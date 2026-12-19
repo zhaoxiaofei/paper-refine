@@ -3269,7 +3269,7 @@ def cmd_setup(args) -> None:
     # so the warning never names a round the plan dropped.
     _chain_on = (str(getattr(args, "revision_audit_chain", "on") or "on")
                  .strip().lower() != "off")
-    _judge_gap = single_judge_resolution_gap(judges_list, _chain_on)
+    _judge_gap = single_judge_resolution_gap(judges_list, _chain_on, revise_counts=revises)
     if _judge_gap:
         print(f"[setup] WARNING: {_judge_gap}")
     ctx.cfg = {"rounds": rounds, "judges": judges_list, "source": str(source),
@@ -3585,7 +3585,7 @@ def cmd_setup(args) -> None:
         [(ctx.pristine, "", CORPUS_EXCLUDE_TOP)],
         author_tokens=(getattr(ctx, "cfg", None) or {}).get("author_tokens"))
     ctx.state["original_format"] = scan_format_in_sources(
-        [(ctx.pristine, "", CORPUS_EXCLUDE_TOP)], policy=ctx.cfg.get("format_policy"))
+        [(ctx.pristine, "", CORPUS_EXCLUDE_TOP)], policy=pre_judge_format_policy(ctx))
     # The optional manual-override file at the source root is DATA: record that
     # setup saw it (path, digest, parsed directives and any refused line) so every
     # later command reads the SAME instructions the root was created with, and
@@ -8183,24 +8183,31 @@ def summarize(ctx: Ctx) -> None:
         print("[summary] " + " | ".join(rlines))
 
 
-COMPACT_MODES = ("auto", "reflink", "hardlink", "prune-only", "off")
+COMPACT_MODES = ("auto", "reflink", "copy", "hardlink", "prune-only", "off")
 COMPACT_SUBTREES = ("base", "non-revised")
 
 
 def _compact_cp(src: Path, dst: Path, mode: str) -> list:
-    """The exact argv list that materializes `dst` from `src` (logged verbatim)."""
-    if mode == "hardlink":
-        return ["cp", "-al", str(src) + "/.", str(dst) + "/"]
-    return ["cp", "-a", "--reflink=always", str(src) + "/.", str(dst) + "/"]
+    """The exact argv list that materializes `dst` from `src` (logged verbatim).
+
+    `hardlink` is accepted as a deprecated alias for `copy`: the pipeline's own
+    read/hash guards reject multiply-linked files (F02), so a hardlinked
+    compaction tree broke the next status/retry/run freshness check. A full
+    `cp -a` copy keeps independent inodes and is always safe; `reflink` is used
+    only when the filesystem supports copy-on-write.
+    """
+    if mode == "reflink":
+        return ["cp", "-a", "--reflink=always", str(src) + "/.", str(dst) + "/"]
+    return ["cp", "-a", str(src) + "/.", str(dst) + "/"]
 
 
 def _compact_sha256(p: Path) -> str:
-    """SHA-256 of a regular file, ALLOWING nlink>1 (compaction creates links).
+    """SHA-256 of a regular file, ALLOWING nlink>1 (legacy compacted trees).
 
     `sha256_file` refuses a multiply-linked file on purpose (staging
-    evidence); a post-run compaction tree is the one place where a hardlink is
-    the expected state, so the digest is recomputed here with the same
-    O_NOFOLLOW read and no link-count gate.
+    evidence); compaction now copies with independent inodes (F02), but a tree
+    compacted by an older hardlink run may still have nlink>1, so the digest is
+    recomputed here with the same O_NOFOLLOW read and no link-count gate.
     """
     fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
                  | getattr(os, "O_NONBLOCK", 0))
@@ -8221,8 +8228,8 @@ def _compact_tree_digest(dirp: Path) -> str:
     """Content digest that does NOT refuse multiply-linked files.
 
     `hash_manifest` deliberately rejects a tree with hardlinks (staging
-    evidence), but compaction CREATES exactly that tree, so verification needs
-    the same walk without the link-count guard.
+    evidence), but a legacy compacted tree may still contain them, so
+    verification needs the same walk without the link-count guard.
     """
     files = {}
     for p in sorted(Path(dirp).rglob("*")):
@@ -8278,13 +8285,15 @@ def compact_runs(root: Path, mode: str = "auto", keep_latest: int | None = None)
     sandbox -- but at the very end no stage will write again, so the identical
     `base/`/`non-revised/` trees can share storage:
 
-    * `reflink` (default when the filesystem supports it) keeps INDEPENDENT
+    * `reflink` (preferred when the filesystem supports it) keeps INDEPENDENT
       inodes with copy-on-write, so a later `retry` cannot corrupt the source;
-    * `hardlink` shares the inode; it is only used when reflink is unavailable,
-      and `retry` re-materializes the sandbox before writing;
+    * `copy` (auto's fallback when reflink is unavailable) copies with `cp -a`,
+      keeping independent inodes. `hardlink` is a deprecated alias for `copy`:
+      the pipeline's integrity readers refuse multiply-linked files, so a
+      hardlinked tree failed the next verification pass (F02);
     * `prune-only` deletes the failed-attempt sandboxes beyond `keep_latest`.
-      A plain `auto`/`reflink`/`hardlink` compact does NOT delete them: an
-      explicit `--compact-keep-latest N` is the operator's request to prune.
+      A plain `auto`/`reflink`/`copy`/`hardlink` compact does NOT delete them:
+      an explicit `--compact-keep-latest N` is the operator's request to prune.
 
     Every command is printed and logged verbatim, because the operator must be
     able to reproduce (or undo) exactly what happened.
@@ -8303,9 +8312,9 @@ def compact_runs(root: Path, mode: str = "auto", keep_latest: int | None = None)
             tmp = runs_dir / ".compact-probe-copy"
             rc = subprocess.run(["cp", "-a", "--reflink=always", str(probe), str(tmp)],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            mode = "reflink" if rc.returncode == 0 else "hardlink"
+            mode = "reflink" if rc.returncode == 0 else "copy"
         except OSError:
-            mode = "hardlink"
+            mode = "copy"
         finally:
             for q in (runs_dir / ".compact-probe", runs_dir / ".compact-probe-copy"):
                 try:

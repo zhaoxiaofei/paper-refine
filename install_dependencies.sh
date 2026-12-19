@@ -219,13 +219,6 @@ MCP_TOOLS_DIR=$(abspath_dir "${MCP_TOOLS_DIR:-$HOME/mcp-servers}")
 # it by absolute path -- and install_agent_tooling.sh writes the `zotero` MCP
 # row that points at exactly this copy.
 ZOTERO_BRIDGE_DIR=$(abspath_dir "${ZOTERO_BRIDGE_DIR:-$MCP_TOOLS_DIR/zotero-bridge}")
-if [ "$DRY_RUN" = 0 ] && [ "$DO_EXTERNAL" = 1 ]; then
-    mkdir -p -- "$DEPS_DIR"
-    # The bridge's own directory is never pre-created: install_repo treats an
-    # existing non-git directory as a foreign install and leaves it untouched.
-    mkdir -p -- "$(dirname -- "$ZOTERO_BRIDGE_DIR")"
-fi
-
 # ---- prerequisite probes ---------------------------------------------------
 step "prerequisite probes"
 have bash || MISSING_TOOLS+=("bash")
@@ -267,6 +260,15 @@ if [ "$DO_NODE" = 1 ] && have node; then
             fi
             ;;
     esac
+fi
+
+# Create the external install roots only AFTER every prerequisite/version probe
+# passed (F40): a preflight refusal must leave the filesystem unchanged.
+if [ "$DRY_RUN" = 0 ] && [ "$DO_EXTERNAL" = 1 ]; then
+    mkdir -p -- "$DEPS_DIR"
+    # The bridge's own directory is never pre-created: install_repo treats an
+    # existing non-git directory as a foreign install and leaves it untouched.
+    mkdir -p -- "$(dirname -- "$ZOTERO_BRIDGE_DIR")"
 fi
 
 # ---- required agent-common submodule --------------------------------------

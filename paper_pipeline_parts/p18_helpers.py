@@ -2146,6 +2146,72 @@ def _retokenize_after_format_fix(rec: dict, dirp: Path, warns: list,
         errs.append("revision token could not be re-applied after the orchestrator's "
                     "format normalization: "
                     + str(result.get("error") or "unknown error"))
+        return
+    _remap_retokenized_paths(rec, dirp, result.get("renames") or {})
+
+
+def _remap_retokenized_paths(rec: dict, dirp: Path, renames: dict) -> None:
+    """Remap path-bearing records after `apply_revision_token_to_dir` renames files.
+
+    The field-continuity report (`rec["zotero_fields"]`), the format-fix summary
+    (`rec["format_fix"]`) and its `FORMAT_FIX_<id>.json` artifact were written
+    BEFORE the content token was re-applied, so they still named the deleted
+    pre-rename documents (F06). Map both the package-relative path and its
+    basename through the old->new rename map, recursively through dict keys and
+    string values.
+    """
+    if not renames:
+        return
+    mapping = {}
+    for old, new in renames.items():
+        if not old or not new or old == new:
+            continue
+        mapping[str(old)] = str(new)
+        old_name, new_name = Path(old).name, Path(new).name
+        if old_name and old_name != new_name:
+            mapping.setdefault(old_name, new_name)
+    if not mapping:
+        return
+    ordered = sorted(mapping.items(), key=lambda kv: -len(kv[0]))
+
+    def _remap(obj):
+        if isinstance(obj, str):
+            out = obj
+            for old, new in ordered:
+                if old in out:
+                    out = out.replace(old, new)
+            return out
+        if isinstance(obj, list):
+            return [_remap(v) for v in obj]
+        if isinstance(obj, dict):
+            return {_remap(k): _remap(v) for k, v in obj.items()}
+        return obj
+
+    if rec.get("zotero_fields") is not None:
+        rec["zotero_fields"] = _remap(rec["zotero_fields"])
+    if rec.get("format_fix") is not None:
+        rec["format_fix"] = _remap(rec["format_fix"])
+    labels = {str(rec.get("id") or ""),
+              str((rec.get("format_fix") or {}).get("label") or "")}
+    parent = dirp.parent
+    for label in labels:
+        safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", label) or "format"
+        art = parent / f"FORMAT_FIX_{safe}.json"
+        if not art.is_file() or art.is_symlink():
+            continue
+        try:
+            text = read_text_bounded(art)
+            if not text:
+                continue
+            data = json.loads(text)
+        except (OSError, ValueError):
+            continue
+        remapped = _remap(data)
+        if remapped != data:
+            try:
+                write_json_atomic(art, remapped)
+            except OSError:
+                pass
 
 
 def _non_editable_entries(sources: list) -> dict:

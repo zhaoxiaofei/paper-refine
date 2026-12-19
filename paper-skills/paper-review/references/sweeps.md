@@ -206,6 +206,9 @@ evidence: "<short verbatim quote of the exact word/number/phrase>"
 problem: <1–2 sentence explanation>
 ```
 
+`check:` is M1–M36 or J1–J5, plus any adopted sweep IDs beyond M36
+(M37, M38, …; see the accepted `guided_review/round2/new_sweeps.md`).
+
 Point to the specific erroneous word, number, or phrase — never the whole
 passage. If a Zotero live field cannot be read properly, ignore that field and
 tell the user to verify it manually.
@@ -1213,7 +1216,8 @@ no basis and is REJECTED. "Not checked" is not an allowed value. "Unable —
 <reason>" rows repeat in the summary note with their reasons.
 
 The coverage table carries every check ID this skill defines: M1–M36 and
-J1–J5 (M18, M19 and M20 are always active). J5's row names
+J1–J5 (M18, M19 and M20 are always active), plus every adopted sweep ID
+beyond M36 (M37+) that this round ran. J5's row names
 `guided_review/ARCHITECTURE.md` as its basis.
 
 ---

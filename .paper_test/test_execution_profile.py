@@ -84,12 +84,16 @@ GOLDEN = {
     # physical line; added rows are expected, merged or dropped ones are not):
     # the guided-review/cold-start review prompts carry the evidence-pack block,
     # so their three hashes moved with it.
+    # Regenerated 2026-12-19 for the F33 adopted-M37+ coverage/finding wording
+    # (review prompts and the revise improvement-row check-id range) and the
+    # F34 manual_items definition under the readme handoff policy
+    # (rewrite/integrate prompts).
     # Regenerated 2026-12-15 after merging the lookup-closure prompt update:
     # the review prompts now state that a non-answer lookup row may close only
     # with a recorded re-derivation method and concrete result.
-    "review": "61904ccb12d50d4f",
-    "review_split_a": "90eae383f5e1ead8",
-    "review_scoped": "7f6a47f85c0b3047",
+    "review": "21ad0c2d4d7c80fb",
+    "review_split_a": "264c08d08c208393",
+    "review_scoped": "4be28b0d353af7f2",
     # Regenerated 2026-12-13 for the path-prefix submission rule: the
     # cold-start obligation seed now names a `submi*` file or any file under
     # a `submi*` directory, not only `submi*` files.
@@ -110,13 +114,13 @@ GOLDEN = {
     # Regenerated 2026-12-15 for the zero-field Zotero baseline guidance: the
     # revise/rewrite/integrate continuity blocks now record the expected
     # `baseline contains no valid Zotero citation fields` result as N/A.
-    "revise": "1d30716ae030e43a",
+    "revise": "f5800bc0476ae253",
     # Regenerated 2026-12-17 for the split-rewrite prompt change: the
     # integration ledger now speaks at the size level(s) the pool carries and
     # requires both classes only when both structural (large) and sentence-level
     # (small) arms are in the pool.
-    "integrate": "52ae28028b809c40",
-    "rewrite": "a14a039177974e45",
+    "integrate": "7ec05d08f5422ee6",
+    "rewrite": "bde1c8e1d341c097",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses

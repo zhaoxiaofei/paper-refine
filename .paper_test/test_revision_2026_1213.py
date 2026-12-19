@@ -75,9 +75,16 @@ def test_checklist_dedupe():
             {"TODO item ID": "T-033", "importance": "minor", "author action": "X",
              "description": "F-011 another finding"}]
     merged = nb._merge_manual_todo_rows(text, rows)
-    check("R15 the duplicate F-010 row is not appended", "T-032" not in merged, merged)
+    check("R15 a distinct author row for F-010 IS appended (F10)",
+          "T-032" in merged, merged)
     check("R15 the new F-011 row IS appended", "T-033" in merged, merged)
     check("R15 the original row survives once", merged.count("T-004") == 1, merged)
+    duplicate = nb._merge_manual_todo_rows(text, [{
+        "TODO item ID": "T-099", "importance": "major",
+        "author action": "MANUALLY DO/DO_NOT",
+        "description": "F-004 and F-010 -- first"}])
+    check("R15 a truly identical row is not appended",
+          "T-099" not in duplicate, duplicate)
     check("R15 ids extracted from a multi-id description",
           nb.row_finding_ids("F-004 and F-010 -- x") == ["F-004", "F-010"])
     csv_rows = nb.manual_todo_csv_rows(
@@ -128,15 +135,17 @@ def test_compaction():
         check("R21 one tree relinked", rep["relinked"] == 1, rep["relinked"])
         check("R21 the failed sandbox was pruned",
               "r1_a2_audit_try1_failed" in rep["pruned"], rep["pruned"])
-        check("R21 the command names cp -al", rep["commands"][0]["command"].startswith("cp -al"),
+        check("R21 the command copies with cp -a (no hardlinks, F02)",
+              rep["commands"][0]["command"].startswith("cp -a ")
+              and "cp -al" not in rep["commands"][0]["command"],
               rep["commands"][0]["command"])
         a = (runs / "r1_a2_revise" / "base" / "main.docx").stat().st_ino
         b = (runs / "r1_a2r_repair" / "base" / "main.docx").stat().st_ino
-        check("R21 the trees now share an inode", a == b, (a, b))
+        check("R21 the trees keep independent inodes", a != b, (a, b))
         check("R21 the bytes survive",
               (runs / "r1_a2r_repair" / "base" / "main.docx").read_bytes() == b"same bytes")
         log = root / "reports" / "compaction.json"
-        check("R21 the record is written", log.is_file() and "cp -al" in log.read_text())
+        check("R21 the record is written", log.is_file() and "cp -a " in log.read_text())
         # prune-only must still leave the audit record of what it deleted
         d2 = root / "runs" / "r9_dead_try1_failed"
         d2.mkdir(parents=True)

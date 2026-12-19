@@ -402,8 +402,11 @@ def _is_submitted_rel(rel: str) -> bool:
             return False
     name = parts[-1]
     low = name.strip().lower()
-    if (BOOKKEEPING_NAME_RE.match(name) or AUX_NAME_RE.search(name)
-            or _NON_SUBMITTED_README_RE.match(name)
+    # Match the STRIPPED basename, like the pipeline's
+    # `is_non_submitted_readme_name` / `is_bookkeeping_name` (F20): a leading
+    # space (" README.md") is still a README, never a submitted file.
+    if (BOOKKEEPING_NAME_RE.match(name.strip()) or AUX_NAME_RE.search(name)
+            or _NON_SUBMITTED_README_RE.match(name.strip())
             or name.startswith("~$")
             or low.endswith((".pyc", ".pyo", ":zone.identifier", ":zone.identifier:$data"))
             or low in (".ds_store", "thumbs.db", "ehthumbs.db", "desktop.ini")):
