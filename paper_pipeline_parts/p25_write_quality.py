@@ -809,9 +809,10 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
     ``repair=False`` remains available for callers that need a report-only
     audit: a non-empty plan then fails the attempt instead of opening a
     bounded-repair pass. Every registered write-stage writer uses the default
-    repair-enabled gate; the response chain's extra audit/repair pair (p24) is
-    an additional semantic check, not a substitute for repairing the writer's
-    own generic audit plan.
+    repair-enabled gate EXCEPT the response writer: its internal self audit is
+    advisory (it flags and repairs what it safely can, but an unresolved plan
+    never fails the writer). The next response-audit/response-repair chain
+    re-audits the letter and owns its mandatory repair path.
     """
     output_rel = output_rel or WRITE_ARTIFACTS[rec["kind"]]
     artifact = sb / output_rel
@@ -1026,7 +1027,14 @@ def write_quality_problem(sb: Path, kind: str, rec: dict = None, output: str = N
 
 
 def required_writer_problem(ctx, rec: dict) -> str:
-    if rec.get("kind") not in ("revise", "response"):
+    # The response writer's internal self audit is advisory: its unresolved plan is
+    # flagged for the downstream response-audit/response-repair chain, never a
+    # publication/certification blocker by itself. The response-audit stage is
+    # the mandatory gate when enabled (its own --response-audit off is the
+    # recorded opt-out).
+    if rec.get("kind") == "response":
+        return ""
+    if rec.get("kind") != "revise":
         return ""
     sb = ctx.sandbox_of(rec)
     if rec.get("kind") == "revise":
@@ -1262,10 +1270,26 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
     if author and result.get("rc") == 0 and not result.get("error"):
         try:
             # Every audited writer gets the same audit -> one bounded repair ->
-            # independent verification gate. The optional response_audit/repair
-            # pair in p24 is an ADDITIONAL semantic check of the letter, not a
-            # substitute for repairing the writer's own generic audit plan.
-            audit_write_output(sb, rec, cmd, timeout, repair=True)
+            # independent verification gate. The response writer is the one
+            # exception: its internal self audit is ADVISORY. It still audits and
+            # repairs as much as it safely can, but an unresolved plan or a
+            # failed repair is only flagged, never a failed writer attempt; the
+            # next response-audit/response-repair chain re-audits the letter and
+            # owns the mandatory repair path.
+            _advisory = rec.get("kind") == "response"
+            if _advisory:
+                try:
+                    audit_write_output(sb, rec, cmd, timeout, repair=True)
+                    result["write_audit_advisory"] = {"status": "clean-or-repaired"}
+                except (OSError, ValueError, TypeError) as exc:
+                    rec["write_audit_advisory"] = {
+                        "status": "flagged", "error": str(exc)[:600]}
+                    result["write_audit_advisory"] = dict(rec["write_audit_advisory"])
+                    print("[response] WARNING: the internal self audit flagged an issue; "
+                          "the response-audit stage will re-audit and repair it: "
+                          + str(exc)[:400])
+            else:
+                audit_write_output(sb, rec, cmd, timeout, repair=True)
         except (OSError, ValueError, TypeError) as exc:
             result.update(rc=1, error=str(exc), failure_kind="write_quality")
             _blocked = (rec.get("write_quality") or {}).get("blocked_author_work")

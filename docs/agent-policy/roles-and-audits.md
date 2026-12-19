@@ -98,9 +98,11 @@ role that owns it.
   `concerns/JF_concerns.json|md`, regenerates the `JF` finding list and `SEED_COVERAGE.md`, and
   updates its repair ledger and report. It never adds a concern, never edits the manuscript.
 * RESPONSE writes the final letter and response map from the admitted ledger and delivered package.
-  Its generic writer audit is mandatory and repair-enabled: a repairable row opens ONE bounded
-  repair and independent verification, unless the operator records `--response-writer-audit off`
-  as a named gap. `--response-audit off` skips the additional response audit/repair stages only.
+  Its internal self audit is ADVISORY: it flags and repairs as much as it safely can under
+  `--response-writer-audit` (default on), but an unresolved plan, blocked item or failed repair
+  never fails the response writer. The mandatory response-audit/response-repair chain re-audits
+  the letter and owns its repair path; `--response-audit off` skips that chain and records the
+  named gap.
 * RESPONSE AUDIT — the independent check of the RESPONSE-TO-REVIEWERS deliverable and the letter's
   claims, against the admitted ledger (as repaired when applicable), the final package, the revision ledger and the feedback:
   every quote, citation and status supported, only admitted concerns answered. It generates no finding
@@ -217,8 +219,9 @@ candidate-source exception in rule 1A does not relax this rule.
 **Independently audit the output of every covered authoring role.** The audit applies in both
 execution profiles. Bounded repairers have the separate checks in rule 1; REWRITE and INTEGRATE
 also use this writer audit/repair chain and remain judged candidates. A repairable finding
-triggers bounded repair for a repair-enabled audit. The generic response-writer audit is
-mandatory and repair-enabled; the additional response audit/repair pair has its own switch.
+triggers bounded repair for a repair-enabled audit. The response writer's internal self audit is
+advisory (it flags and repairs safely repairable items but never fails the writer); the
+response-audit/response-repair chain has its own switch and owns the mandatory response repair.
 The recorded `--no-revision-audit` setup opt-out disables only the revision chain and creates a
 named gap. Here an authoring role owns a deliverable, such as a revised package, final response,
 conformed submission or staged venue profile. Covered roles include every

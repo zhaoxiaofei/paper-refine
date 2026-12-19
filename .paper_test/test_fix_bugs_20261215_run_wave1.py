@@ -61,10 +61,10 @@ def test_f01_blocked_only_audit():
     sb = tmp / "writer"
     sb.mkdir()
     (sb / "PROMPT.md").write_text("mandate")
-    out = sb / "response"
+    out = sb / "rewritten"
     out.mkdir()
     (out / "letter.md").write_text("n = 10\n")
-    rec = {"id": "author", "kind": "response", "write_retry_policy": {
+    rec = {"id": "author", "kind": "rewrite", "write_retry_policy": {
         "retries": 1, "retry_backoff": 0, "retry_backoff_max": 0}}
     blocked = [{"id": f"B-{i:02d}", "file": "letter.md",
                 "issue": "author must confirm scientific wording " + "x" * 80}
@@ -101,10 +101,10 @@ def test_f01_blocked_stage_does_not_retry():
         return {"rc": 0, "dur": 0, "error": None}
 
     sb = tmp / "writer"
-    (sb / "response").mkdir(parents=True)
+    (sb / "rewritten").mkdir(parents=True)
     (sb / "PROMPT.md").write_text("mandate")
-    (sb / "response" / "letter.md").write_text("n = 10\n")
-    rec = {"id": "author", "kind": "response", "status": "pending",
+    (sb / "rewritten" / "letter.md").write_text("n = 10\n")
+    rec = {"id": "author", "kind": "rewrite", "status": "pending",
            "round": 1, "attempts": 0, "stage_attempts": 0,
            "started": None, "attempts_log": []}
     with patch.object(pp, "_execute_attempt_raw", side_effect=fake_raw):
@@ -119,7 +119,7 @@ def test_f01_blocked_stage_does_not_retry():
     sb2 = tmp / "scheduler"
     sb2.mkdir()
     (sb2 / "PROMPT.md").write_text("mandate")
-    rec2 = {"id": "author2", "kind": "response", "status": "pending",
+    rec2 = {"id": "author2", "kind": "rewrite", "status": "pending",
             "round": 1, "attempts": 0, "stage_attempts": 0,
             "started": None, "attempts_log": []}
 

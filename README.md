@@ -965,7 +965,10 @@ rewrite, integrate and the concern/response deliverable writers — and each has
 `--revision-audit`, `--response-writer-audit`, `--response-draft-audit`, `--feedback-audit`,
 `--rewrite-audit`, `--integrate-audit`, `--concern-audit`, `--response-audit`, `--review-audit`;
 the default is `on`, an `off` is recorded as a named gap). A non-empty audit plan opens ONE
-bounded repair session, then an independent verification. A plan row must be a visible-text
+bounded repair session, then an independent verification. The one exception is the response
+writer's internal self audit: it is ADVISORY — it flags and repairs what it safely can, but an
+unresolved plan never fails the response; the response-audit/response-repair chain re-audits
+and owns that repair. A plan row must be a visible-text
 correction: its `wrong`
 quote has to occur in the artifact, and the repair ledger quotes the **visible paragraph text**
 (a DOCX quote is what a reader sees, never OOXML/XML markup). A formatting-only change — table
@@ -2725,9 +2728,10 @@ not classified as writers merely because they produce reports.
 A **new independent session** audits the writer's exact bytes and writes an
 evidenced repair plan. In repair-enabled audits, a non-empty plan triggers **one
 separate bounded-repair session** that revalidates each row and edits only confirmed items.
-The generic response audit is repair-enabled like the other writer audits; the additional
-response audit and repair stages act on the letter and map when enabled (`--response-audit`).
-The repaired artifact must pass the role's code-side checks. In the linear revision chain,
+The response writer's internal self audit is advisory (flag and repair what it safely can, never
+fail the writer); the response-audit and response-repair stages re-audit the letter and own its
+repair when enabled (`--response-audit`). The repaired artifact must pass the role's code-side
+checks. In the linear revision chain,
 completed independent verification reports unresolved items as author warnings. There is no recursive repair chain:
 a failed required gate blocks the affected output. A skipped optional chain step leaves
 other eligible candidates available.

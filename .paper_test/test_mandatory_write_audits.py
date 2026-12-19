@@ -265,6 +265,17 @@ class WriteAuditTests(unittest.TestCase):
         (out / "raw-data" / "data.csv").write_text("n\n99\n")
         self.assertFalse(pp.guideline_conform_postcheck(self.sb, source)["ok"])
 
+    def test_response_internal_audit_flags_without_failing_the_writer(self):
+        rec = {"id": "rid_response", "kind": "response", "round": 1}
+        with patch.object(pp, "_execute_attempt_raw",
+                          return_value={"rc": 0, "error": None}), \
+             patch.object(pp, "audit_write_output",
+                          side_effect=ValueError("write audit reports blocked author work")):
+            result = pp._execute_attempt_in(self.sb, rec, ["stub"], 10)
+        self.assertEqual(result.get("rc"), 0, result)
+        self.assertIsNone(result.get("error"), result)
+        self.assertEqual(rec.get("write_audit_advisory", {}).get("status"), "flagged", rec)
+
     def test_every_write_stage_has_an_on_off_audit_option(self):
         parser = pp.build_parser()
         setup_flags = ("config_audit", "add_venue_audit", "template_audit",

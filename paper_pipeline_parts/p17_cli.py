@@ -1093,6 +1093,13 @@ def build_parser() -> argparse.ArgumentParser:
         ps.add_argument("--no-" + _dest.replace("_", "-"), dest=_dest,
                         action="store_const", const="off", default=argparse.SUPPRESS,
                         help=f"same as {_flag} off")
+    ps.add_argument("--response-self-audit", dest="response_writer_audit",
+                    choices=("on", "off"), default=argparse.SUPPRESS,
+                    help="alias for --response-writer-audit (the response writer's "
+                         "internal self audit; advisory, never a writer failure)")
+    ps.add_argument("--no-response-self-audit", dest="response_writer_audit",
+                    action="store_const", const="off", default=argparse.SUPPRESS,
+                    help="alias for --no-response-writer-audit")
     ps.add_argument("--infer-audit", dest="config_audit", choices=("on", "off"),
                     default=argparse.SUPPRESS,
                     help="alias for --config-audit (the config-fill writer)")
