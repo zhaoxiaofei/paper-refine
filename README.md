@@ -962,7 +962,7 @@ fallback, so non-Word sources are conformed in their own format; the stage is sk
 default — conform/template, add-venue, config-fill, revise, response, response-draft, feedback,
 rewrite, integrate and the concern/response deliverable writers — and each has its own
 `--<stage>-audit on|off` option (`--template-audit`, `--add-venue-audit`, `--config-audit`,
-`--revision-audit`, `--response-writer-audit`, `--response-draft-audit`, `--feedback-audit`,
+`--revision-audit`, `--response-writer-audit` (alias `--response-self-audit`), `--response-draft-audit`, `--feedback-audit`,
 `--rewrite-audit`, `--integrate-audit`, `--concern-audit`, `--response-audit`, `--review-audit`;
 the default is `on`, an `off` is recorded as a named gap). A non-empty audit plan opens ONE
 bounded repair session, then an independent verification. The one exception is the response

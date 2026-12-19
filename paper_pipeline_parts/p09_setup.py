@@ -4213,9 +4213,12 @@ def cmd_setup(args) -> None:
             ("rewrite_audit", "--rewrite-audit", "rewrite candidates"),
             ("integrate_audit", "--integrate-audit", "integrated candidates")):
         if write_audit_policy(None, args, _audit_key) == "off":
+            _effect = ("the separate response-audit/response-repair chain remains the "
+                       "response audit/repair gate when it is on"
+                       if _audit_key == "response_writer_audit" else
+                       "its output is accepted unaudited")
             print(f"[setup] WARNING: {_audit_flag} off: the {_audit_what} audit/repair is "
-                  f"DISABLED; its output is accepted unaudited and the decision records a "
-                  f"named gap")
+                  f"DISABLED; {_effect}; the decision records a named gap")
     print(f"[setup] next: python {shlex.quote(str(root / script.name))} run --root "
           f"{shlex.quote(str(root))}")
     # The resolution trace is written HERE: `reports/` does not exist while the

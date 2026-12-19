@@ -99,7 +99,7 @@ role that owns it.
   updates its repair ledger and report. It never adds a concern, never edits the manuscript.
 * RESPONSE writes the final letter and response map from the admitted ledger and delivered package.
   Its internal self audit is ADVISORY: it flags and repairs as much as it safely can under
-  `--response-writer-audit` (default on), but an unresolved plan, blocked item or failed repair
+  `--response-writer-audit` (alias `--response-self-audit`; default on), but an unresolved plan, blocked item or failed repair
   never fails the response writer. The mandatory response-audit/response-repair chain re-audits
   the letter and owns its repair path; `--response-audit off` skips that chain and records the
   named gap.
