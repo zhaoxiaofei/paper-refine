@@ -222,21 +222,21 @@ def test_pipeline_fixes():
                 "--revision-audit", "on"])
     check("F13 the setup root is created", proc.returncode == 0, proc.stderr[-300:])
     cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
-    check("F13 the mandatory revision_audit=on is stored", cfg.get("revision_review") == "on")
+    check("F13 the mandatory revision_audit=on is stored", cfg.get("revision_audit_chain") == "on")
     proc = run([WS / "paper_refine_pipeline.py", "set-revision-mode", "--root", root, "major",
                 "--force"])
     cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
     check("F59 a scoped mode turns the probe off",
           proc.returncode == 0 and cfg.get("cold_start_review") == "off"
-          and cfg.get("revision_review") == "on",
-          json.dumps({k: cfg.get(k) for k in ("cold_start_review", "revision_review")}))
+          and cfg.get("revision_audit_chain") == "on",
+          json.dumps({k: cfg.get(k) for k in ("cold_start_review", "revision_audit_chain")}))
     proc = run([WS / "paper_refine_pipeline.py", "set-revision-mode", "--root", root, "continue",
                 "--force"])
     cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
     check("F13/F59 leaving a scoped mode restores the operator's audit and probe policies",
-          proc.returncode == 0 and cfg.get("revision_review") == "on"
+          proc.returncode == 0 and cfg.get("revision_audit_chain") == "on"
           and cfg.get("cold_start_review") == "on",
-          json.dumps({k: cfg.get(k) for k in ("cold_start_review", "revision_review")}))
+          json.dumps({k: cfg.get(k) for k in ("cold_start_review", "revision_audit_chain")}))
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
     check("F52 setup records the operator source manifest before normalization",
           isinstance(state.get("source_manifest_raw"), dict) and state["source_manifest_raw"])

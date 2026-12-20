@@ -367,21 +367,12 @@ def test_record_invariants():
 
 
 def test_regressions_round():
-    print("\n== review fixes: verdict label, legacy kind, oversized table, zip count ==")
+    print("\n== review fixes: verdict label, oversized table, zip count ==")
     check("a provisional WITH a blocker is BLOCKED, not PROVISIONAL",
           nb.decision_label({"provisional": True, "blockers": ["x"]}) == "BLOCKED",
           nb.decision_label({"provisional": True, "blockers": ["x"]}))
     check("a clean provisional stays PROVISIONAL",
           nb.decision_label({"provisional": True, "blockers": []}) == "PROVISIONAL")
-    state = {"runs": {"r1_a2_audit": {"kind": "revision_audit"},
-                      "r1_a2_revise": {"kind": "revise",
-                                       "revision_audit": {"status": "done"}}}}
-    nb.migrate_legacy_revision_records(state)
-    check("the legacy kind is normalised on load",
-          state["runs"]["r1_a2_audit"]["kind"] == "revision_review")
-    check("the legacy sub-record key is moved",
-          state["runs"]["r1_a2_revise"].get("revision_review") == {"status": "done"}
-          and "revision_audit" not in state["runs"]["r1_a2_revise"])
     with tempfile.TemporaryDirectory() as td:
         sb = Path(td)
         art = sb / "guided_review" / "artifacts"

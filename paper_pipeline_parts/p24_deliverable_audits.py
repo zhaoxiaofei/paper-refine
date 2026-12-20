@@ -59,7 +59,7 @@ def _deliverable_audit_policy(ctx, key: str) -> str:
     """`on` unless the ROOT'S CONFIG turned it off.
 
     The gate is mandatory (rule 1C): the operator's recorded setup choice is the
-    only switch -- `--concern-audit off` / `--response-audit off`, which setup
+    only switch -- `--concerns-audit off` / `--response-audit off`, which setup
     writes into `pipeline_config.json` (rule 1 requires the skip to be
     recorded). The environment used to override it here, which let
     `PAPER_CONCERN_AUDIT=off` disable a mandatory audit while the recorded
@@ -97,7 +97,7 @@ def response_audit_of(ctx) -> str:
 def deliverable_audit_gaps(ctx) -> list:
     """Named gaps for each deliverable audit the operator switched OFF (rule 1).
 
-    `--concern-audit off` / `--response-audit off` are recorded setup choices,
+    `--concerns-audit off` / `--response-audit off` are recorded setup choices,
     but a decision derived from that root may not look audited when it is not:
     the skip travels with the decision as a named gap, exactly like the
     revision-audit opt-out (rule 10: a verdict may not claim more than it has).
@@ -105,15 +105,15 @@ def deliverable_audit_gaps(ctx) -> list:
     gaps = []
     if journal_is_scoped(ctx) and concern_audit_of(ctx) != "on":
         gaps.append("the concern ledger was not independently audited "
-                    "(--concern-audit off): the scoped revision consumed an unaudited ledger")
+                    "(--concerns-audit off): the scoped revision consumed an unaudited ledger")
     if journal_needs_response(ctx) and response_audit_of(ctx) != "on":
         gaps.append("the response letter was not independently audited "
                     "(--response-audit off or its recorded policy)")
     for _key, _flag, _what in (
-            ("config_audit", "--config-audit", "the setup config-fill writer"),
+            ("config_audit", "--config-fill-audit", "the setup config-fill writer"),
             ("add_venue_audit", "--add-venue-audit", "the venue-profile writer"),
-            ("template_audit", "--template-audit", "the template-first writer"),
-            ("response_writer_audit", "--response-writer-audit",
+            ("template_audit", "--conform-audit", "the template-first writer"),
+            ("response_writer_audit", "--response-self-audit",
              "the response writer internal self audit"),
             ("response_draft_audit", "--response-draft-audit", "the response-draft writer"),
             ("feedback_audit", "--feedback-audit", "the feedback concern-ledger writer"),
@@ -2343,13 +2343,13 @@ def postcheck_response_repair(ctx: Ctx, rec: dict):
 
 
 # ---------------------------------------------------------------------
-# PROMPT BLOCK: the revision review's scoped variant
+# PROMPT BLOCK: the revision audit's scoped variant
 # ---------------------------------------------------------------------
 
 def journal_revision_audit_block(ctx: Ctx) -> str:
     """The block appended to REVISION AUDIT in a major/minor revision.
 
-    The revision review keeps its own object (the revision's delta); this block
+    The revision audit keeps its own object (the revision's delta); this block
     tells it that the frozen findings are the REPAIRED human concerns and that
     the scope guard, not a general review, defines the allowed edits.
     """

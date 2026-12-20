@@ -17,7 +17,11 @@ Run:  python3 .paper_test/test_writer_self_gates.py
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
+import re
+import shutil
 import sys
 import tempfile
 import types
@@ -76,7 +80,7 @@ def test_rendered_writers():
 
     read_only = (
         "review", "review_split_a", "review_scoped", "cold_start_review", "audit",
-        "judge", "revision_review", "repair_verify", "concern_audit", "response_audit",
+        "judge", "revision_audit", "repair_verify", "concern_audit", "response_audit",
     )
     for name in read_only:
         check(f"{name}: read/report-only session does not carry the writer self-audit",
@@ -165,10 +169,83 @@ def test_role_map_and_policy():
           and "these writer-side gates stay on for every write role" in flat(agents))
 
 
+def test_stage_map_and_audit_flags():
+    parser = pp.build_parser()
+    help_out = io.StringIO()
+    exited = None
+    try:
+        with contextlib.redirect_stdout(help_out):
+            parser.parse_args(["setup", "--help"])
+    except SystemExit as exc:
+        exited = exc.code
+    help_text = help_out.getvalue()
+    check("setup --help exits cleanly", exited == 0, str(exited))
+    canonical = (
+        "--config-fill-audit", "--conform-audit",
+        "--response-self-audit", "--concerns-audit", "--revision-audit",
+        "--champion-audit", "--add-venue-audit", "--response-audit",
+        "--response-draft-audit", "--feedback-audit", "--rewrite-audit",
+        "--integrate-audit",
+    )
+    for flag in canonical:
+        check(f"setup help advertises canonical audit flag {flag}", flag in help_text)
+    for flag in ("--config-audit", "--template-audit", "--response-writer-audit",
+                 "--concern-audit", "--audit", "--review-audit"):
+        check(f"legacy audit flag {flag} is not advertised", flag not in help_text)
+    for argv, dest in (
+        (["--config-fill-audit", "on"], "config_audit"),
+        (["--conform-audit", "on"], "template_audit"),
+        (["--response-self-audit", "on"], "response_writer_audit"),
+        (["--concerns-audit", "on"], "concern_audit"),
+    ):
+        parsed = parser.parse_args(["setup", "--source", "x", *argv])
+        check(f"{argv[0]} sets {dest}", getattr(parsed, dest) == "on",
+              f"{getattr(parsed, dest)!r}")
+
+    stage_map = (WS / "docs/agent-stages.html").read_text(encoding="utf-8")
+    check("the stage map uses the revision audit name",
+          "Revision audit" in stage_map and "revision_audit/REPAIR_PLAN.json" in stage_map
+          and "revision_review" not in stage_map)
+    for flag in canonical:
+        check(f"the stage map shows canonical audit flag {flag}", flag in stage_map)
+    for flag in ("--config-audit", "--template-audit", "--response-writer-audit",
+                 "--concern-audit", "--audit", "--review-audit"):
+        check(f"the stage map does not advertise legacy flag {flag}", flag not in stage_map)
+    default_cells = re.findall(
+        r'<td([^>]*)>([^<]*default on[^<]*)</td>', stage_map)
+    check("the stage map has default-on gate cells",
+          len(default_cells) >= 3, str(len(default_cells)))
+    check("every default-on gate cell is highlighted",
+          all("gate-on" in attrs for attrs, _text in default_cells),
+          str([(attrs, text) for attrs, text in default_cells
+               if "gate-on" not in attrs][:3]))
+    agents = (WS / "AGENTS.md").read_text(encoding="utf-8")
+    check("AGENTS.md makes an out-of-sync stage map a bug",
+          "Any inconsistency between that page and code behavior is a bug" in agents)
+
+    texts = render.render(WS, "high")
+    check("the revision audit prompt names the auditor and the audit directory",
+          "REVISION AUDITOR" in texts["revision_audit"]
+          and "REVISION REVIEWER" not in texts["revision_audit"]
+          and "revision_audit/" in texts["revision_audit"]
+          and "revision_review/" not in texts["revision_audit"])
+    tmp = Path(tempfile.mkdtemp(prefix="pr-revision-audit-dir-"))
+    try:
+        (tmp / "revision_audit").mkdir()
+        (tmp / "revision_review").mkdir()
+        check("the canonical revision_audit directory is the only accepted one",
+              pp.revision_audit_dir(tmp).name == "revision_audit"
+              and pp.is_revision_audit_kind("revision_audit")
+              and not pp.is_revision_audit_kind("revision_review"))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     test_rendered_writers()
     test_direct_writers()
     test_role_map_and_policy()
+    test_stage_map_and_audit_flags()
     if FAILS:
         print(f"\nFAILED {len(FAILS)} check(s):")
         for f in FAILS:

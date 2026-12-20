@@ -45,7 +45,7 @@ role that owns it.
   input. An observation is not a finding: it carries no tier and is not on the shared scale, never
   enters the frozen list, and no reviser acts on it; only the next review may re-derive an
   observation and file the underlying defect as a finding, and one it does not re-derive stays out.
-  The filter edits nothing. `--review-finding-filtering off` (legacy `--audit off`) skips it,
+  The filter edits nothing. `--review-finding-filtering off` skips it,
   and the frozen findings then reach the revisers unfiltered.
 * REVISE — applies the filtered (or, when filtering is skipped, the frozen) findings to the
   round's base and writes its revised package plus its own change and manual report. In a
@@ -56,16 +56,15 @@ role that owns it.
   review and pristine copies it reads stay byte-identical. The frozen list includes the guided
   review's open-ended free-form-class X-* findings: every id is a first-class finding under the
   same ledger and re-validation bar, never skipped because its label matches no recorded check.
-* REVISION REVIEW (after each revise arm, before integration/judge/round decision; in the linear
+* REVISION AUDIT (after each revise arm, before integration/judge/round decision; in the linear
   chain a run of its own) — reviews that arm's revised version for the revision's own classes and
   proposes one repair row per defect it confirms, with the location, the wrong
   text or value, the correct value, the basis another session can re-run, and the exact proposed
   repair. It GENERATES NO REVISED FILE and edits nothing (no manuscript, package, ledger or manual
   report); it does not re-review the submission and runs no discovery hunt; it neither scores nor
   selects (rule 7). It is mandatory in every revision mode unless the operator disables it at setup
-  with `--no-revision-audit` (`revision_audit_chain: off`); that opt-out disables the revision review, its bounded repair and its verification, is recorded as a NAMED GAP in the round, the config and the decision, and no
-  output may call such a round clean. The legacy `revision_audit: off` key and the environment
-  opt-outs are ignored. In concern-scoped modes its object is concern resolution, authorized edits
+  with `--no-revision-audit` (`revision_audit_chain: off`); that opt-out disables the revision audit, its bounded repair and its verification, is recorded as a NAMED GAP in the round, the config and the decision, and no
+  output may call such a round clean. Environment opt-outs are ignored. In concern-scoped modes its object is concern resolution, authorized edits
   and the regressions those edits caused; it never expands the admitted concerns. In the linear chain the independent
   read-only verification is a further RUN (rule 13) that reports the unresolved reasons for the
   author to fix by hand; its failure is an author WARNING recorded with the round's decision (rule
@@ -98,7 +97,7 @@ role that owns it.
   source, attribution, disposition, location and finding mapping, GENERATES NO NEW CONCERN (no
   `CA-*` row), and puts a defect outside the ledger in `concern_audit/UNRESOLVED.md`. In a
   major/minor revision only HUMAN feedback may be a concern source. It edits nothing.
-  `--concern-audit off` skips the pair and records the skip; the scoped revision then consumes the
+  `--concerns-audit off` skips the pair and records the skip; the scoped revision then consumes the
   ledger unaudited.
 * RESPONSE DRAFT — the point-by-point response PLAN, written BEFORE the manuscript revision. It
   copies the reviewer's own words verbatim from the repaired ledger and the human feedback (typos,
@@ -111,7 +110,7 @@ role that owns it.
   updates its repair ledger and report. It never adds a concern, never edits the manuscript.
 * RESPONSE writes the final letter and response map from the admitted ledger and delivered package.
   Its internal self audit is ADVISORY: it flags and repairs as much as it safely can under
-  `--response-writer-audit` (alias `--response-self-audit`; default on), but an unresolved plan, blocked item or failed repair
+  `--response-self-audit` (default off), but an unresolved plan, blocked item or failed repair
   never fails the response writer. The mandatory response-audit/response-repair chain re-audits
   the letter and owns its repair path; `--response-audit off` skips that chain and records the
   named gap.
@@ -195,7 +194,7 @@ not a new finding.
 The roles are classified by what they consume and produce, not by whether they write a file:
 
 * finding-generating or disposition-only: REVIEW, COLD-START REVIEW, REVIEW FINDING FILTERING (dispositions
-  only), REVISION REVIEW (the repair proposal), CONCERN AUDIT, RESPONSE AUDIT, JUDGE, and the journal
+  only), REVISION AUDIT (the repair proposal), CONCERN AUDIT, RESPONSE AUDIT, JUDGE, and the journal
   feedback/concerns sessions (the concern ledger). A REWRITE writes a candidate but is not a finding
   consumer: it applies no finding list, and a source-hierarchy conflict goes to its
   problems-surfaced report.
@@ -292,9 +291,10 @@ There is at most ONE bounded-repair PASS per accepted writer attempt: one bounde
 against the same confirmed rows at most a fixed number of times, never re-planned by the repairer.
 **The champion audit, the revision audit and review-finding filtering are ON by default;
 every other write-stage audit is OFF by default with its own `--<stage>-audit on|off` option**
-(`--config-audit`, `--add-venue-audit`, `--template-audit`, `--response-writer-audit`,
-`--response-audit`, `--response-draft-audit`, `--feedback-audit`, `--rewrite-audit`,
-`--integrate-audit`, `--concern-audit`). `--champion-audit` and `--revision-audit` are on by
+(`--config-fill-audit`, `--add-venue-audit`, `--conform-audit`,
+`--response-self-audit`, `--response-audit`, `--response-draft-audit`, `--feedback-audit`,
+`--rewrite-audit`, `--integrate-audit`, `--concerns-audit`). `--champion-audit` and
+`--revision-audit` are on by
 default; `--review-finding-filtering` is the review-disposition stage. An `off` value records
 a named gap and the affected output is reported unaudited.
 
@@ -315,7 +315,7 @@ as `research-article` for a review (a single-type profile with no successful ven
 no inference command may select its sole type deterministically). A refused document-role fill
 proceeds with no declared roles and says so.
 
-In the linear chain the revision review, the bounded repair and the independent verification are
+In the linear chain the revision audit, the bounded repair and the independent verification are
 separate runs; the arm's revised bytes stay frozen at its own postcheck and remain one candidate
 (`a{k}`), and the repaired bytes are a second candidate (`a{k}r`). The repaired output must pass the
 original code-side checks (the stage postchecks) before it is consumed, published, pinned or

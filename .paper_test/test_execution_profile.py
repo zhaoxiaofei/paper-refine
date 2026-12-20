@@ -122,7 +122,7 @@ GOLDEN = {
     # Regenerated 2026-12-20 for AGENTS rule 1D: every LLM-WRITE prompt now
     # carries its writer-side pre-write verification/grounding block and its
     # scoped post-write self-audit block before the deterministic self-check.
-    "revise": "3a9e4d6bea29827f",
+    "revise": "798ad21daa53ec6e",
     # Regenerated 2026-12-17 for the split-rewrite prompt change: the
     # integration ledger now speaks at the size level(s) the pool carries and
     # requires both classes only when both structural (large) and sentence-level
@@ -144,9 +144,9 @@ GOLDEN = {
     # FORMAT-CLEAN `correct` and the repair applies a paraphrase that keeps the
     # plan's words instead of nesting parentheses (FMT-T8b).
         # Regenerated 2026-12-13 for the deliberate renames: the stage is the
-    # REVISION REVIEWER (it generates the proposed repair rows; the deterministic
-    # disposition audits them), and its sandbox directory is `revision_review/`.
-    "revision_review": "c44bd8b897ffd3fa",
+    # REVISION AUDITOR (it generates the proposed repair rows; the deterministic
+    # disposition audits them), and its sandbox directory is `revision_audit/`.
+    "revision_audit": "fd20f3ceea4566d7",
     # Regenerated for the bounded-repair marker/token contract (2026-11-29):
     # the marker names the repair run explicitly and a token rename is
     # documented as bookkeeping, not an unplanned edit. Regenerated again for
@@ -156,8 +156,8 @@ GOLDEN = {
     # (the stage's role name is part of its contract text). Regenerated
     # 2026-12-14: a DOCX quote is the VISIBLE paragraph text (never OOXML) and a
     # formatting-only row must be rejected, not applied.
-    "revision_repair": "fc0867d31fea5cd9",
-    "repair_verify": "f8935e7b46896236",
+    "revision_repair": "1dc8ed55656ba3d1",
+    "repair_verify": "35020c2183531aa2",
     "feedback": "20f6c7fbd96e1658",
     "concerns": "899b397805065d65",
     "response": "5b25d1650962dc95",

@@ -135,9 +135,9 @@ def test_cold_start_verifier_budget_is_stated() -> None:
 # 4. A bounded-repair plan can represent a pure deletion.
 # ---------------------------------------------------------------------------
 def _plan(sb: Path, rows: list) -> None:
-    (sb / "revision_review").mkdir(parents=True, exist_ok=True)
+    (sb / "revision_audit").mkdir(parents=True, exist_ok=True)
     (sb / "revised").mkdir(parents=True, exist_ok=True)
-    (sb / "revision_review" / "REPAIR_PLAN.json").write_text(
+    (sb / "revision_audit" / "REPAIR_PLAN.json").write_text(
         json.dumps({"rows": rows}), encoding="utf-8")
 
 
@@ -240,10 +240,10 @@ def test_medium_auxiliary_sidecar_does_not_overwrite_reviser() -> None:
           reviser_file.is_file() and "_Stage: revise_" in before)
     sections = before.count("\n## ")
 
-    audit = pp.revision_audit_prompt(sb, "r1_revision_review", 1,
+    audit = pp.revision_audit_prompt(sb, "r1_revision_audit", 1,
                                      execution_profile="medium")
     after = reviser_file.read_text(encoding="utf-8")
-    audit_sidecar = sb / "INSTRUCTIONS" / "PROFILE_RULES_revision_review.md"
+    audit_sidecar = sb / "INSTRUCTIONS" / "PROFILE_RULES_revision_audit.md"
     check("sidecar: the audit does not shorten the reviser's file",
           re.sub(r"\s+", " ", after) == re.sub(r"\s+", " ", before)
           and after.count("\n## ") == sections, f"{sections} -> {after.count(chr(10)+'## ')}")
@@ -251,7 +251,7 @@ def test_medium_auxiliary_sidecar_does_not_overwrite_reviser() -> None:
           audit_sidecar.is_file() and "`medium`" in
           audit_sidecar.read_text(encoding="utf-8"))
     check("sidecar: the audit prompt points at its own file",
-          "PROFILE_RULES_revision_review.md" in audit
+          "PROFILE_RULES_revision_audit.md" in audit
           and "INSTRUCTIONS/PROFILE_RULES.md" not in audit)
 
     pp.revision_repair_prompt(sb, "r1_revision_repair", 1, 1,

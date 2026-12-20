@@ -194,7 +194,7 @@ def setup_root(tmp: Path) -> Path:
     subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
                     "--source", str(source), "--root", str(root), "--rounds", "1",
                     "--judges", "1", "--rewrites", "0", "--revises", "1",
-                    "--integrators", "0x0", "--audit", "off"],
+                    "--integrators", "0x0", "--review-finding-filtering", "off"],
                    capture_output=True, text=True, check=True, timeout=600)
     return root
 

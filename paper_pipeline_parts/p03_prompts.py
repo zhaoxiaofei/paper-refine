@@ -644,7 +644,7 @@ pristine copies, the input freshness, the content-edit/caption policy, the code-
 a judge's M20 and the journal ledger a response is checked against) still run at postcheck time only,
 """ + _verdict_tail.replace("{alternate}", alternate).replace("{contract}", contract).replace("{state}", state))
     # A stage whose contract does NOT write a completion marker (the linear
-    # revision review: the postcheck judges its plan, and a root marker would be
+    # revision audit: the postcheck judges its plan, and a root marker would be
     # another stage's signal) still gets the pre-flight, but its prompt must not
     # claim a marker it is not asked to write (PR151-013).
     return (f"""
@@ -4461,7 +4461,7 @@ def revise_prompt(sandbox: Path, run_id: str, r: int,
     prof = _as_profile(venue)
     audit_block = ("""
   audit/        — the AUDITOR's record for this round (present because the operator enabled
-                  `--audit on`): audit/audit.json disposes every frozen finding (confirm, or drop
+                  `--review-finding-filtering on`): audit/audit.json disposes every frozen finding (confirm, or drop
                   WITH its evidence) and adds no new findings; audit/AUDIT.md is the human-readable
                   form. Act on the AUDITED list: a dropped finding is NOT yours to re-litigate:
                   if new evidence shows the reviewer was right, record that evidence in your
@@ -5143,19 +5143,19 @@ JUDGE_PROMPT = judge_prompt
 
 REVISION_AUDIT_DIRECTIVES = ORCHESTRATION_DIRECTIVES_HEADER + """
 
-You are the REVISION REVIEWER — run @@RUN_ID@@, round @@ROUND@@ — inside an orchestrated
+You are the REVISION AUDITOR — run @@RUN_ID@@, round @@ROUND@@ — inside an orchestrated
 manuscript-revision pipeline. Your sandbox is:
   @@SANDBOX@@
 @@PRIOR_FAILURE@@
 @@CONTENT_EDIT_POLICY@@
-Write ONLY inside this sandbox, and only under `revision_review/`. Keep your working directory at
+Write ONLY inside this sandbox, and only under `revision_audit/`. Keep your working directory at
 the sandbox root. Nothing else is required: what follows is the whole task.
 
 WHAT THIS STAGE IS — AND IS NOT. You review the REVISION that the reviser just wrote. You are not
 the reviewer, not the review auditor, and not the reviser:
   * you do NOT re-review the submission and you run no discovery hunt over it;
   * you do NOT edit the manuscript, the package, the ledger, MANUAL_STEPS.md or any file outside
-    `revision_review/`;
+    `revision_audit/`;
   * you do NOT write a revised version and you do not propose a rewrite: your products are the
     BOUNDED-REPAIR PLAN (data) and the disposed deletion audit, one row per defect you confirm IN
     THE REVISION.
@@ -5171,7 +5171,7 @@ Inputs (paths relative to the sandbox root):
   revised/MANUAL_STEPS.md
   revised/README-AUTHOR-TO-COMPLETE.md   when the readme hand-off policy is in force, the manual
                            items live there instead of revised/MANUAL_STEPS.md
-  revision_review/DELETED_PARAGRAPHS.md   the seeded deletion audit (base -> revised); its last
+  revision_audit/DELETED_PARAGRAPHS.md   the seeded deletion audit (base -> revised); its last
                            column is YOUR disposition, editable in place
   raw-data/, code/         the read-only sources the hierarchy names
 
@@ -5219,7 +5219,7 @@ the revision happened to touch:
 @@HIERARCHY_RECONCILE@@
 
 DELETED-PARAGRAPH AUDIT — mandatory, and it is not satisfied by the plan alone:
-`revision_review/DELETED_PARAGRAPHS.md` lists every base prose paragraph whose normalised text is
+`revision_audit/DELETED_PARAGRAPHS.md` lists every base prose paragraph whose normalised text is
 absent from that SAME document in `revised/` (each revised file carries its own content token, so a
 renamed counterpart is still the same document; a paragraph that merely moved to a different
 document is listed too). A moved, merged or lightly reworded paragraph appears there too: decide
@@ -5267,7 +5267,7 @@ leave `correct` as the empty string `""`, and state the deletion in `edit` (`del
 sentence`); the applied-change audit proves every deleted character lies inside `wrong`, so `edit`
 must not describe a wider deletion (there is one source of truth for the span: `wrong`). At least one
 of `wrong`/`correct` must be non-empty. If you cannot decide a candidate row, do not guess: put it in
-`revision_review/NEEDS_EVIDENCE.md` with what is missing. A confirmation with no quotable basis is not
+`revision_audit/NEEDS_EVIDENCE.md` with what is missing. A confirmation with no quotable basis is not
 a confirmation.
 
 A STYLE-ONLY correction (a frozen or CORRECTION-MISSING finding whose repair is a paragraph style
@@ -5277,7 +5277,7 @@ change with byte-identical visible text, for example F-008) is represented expli
 example `set paragraph style of paragraph 1 to Normal`) in `location`/`edit`. A row with
 `wrong == correct` and NO `"operation": "style"` is still dropped as a formatting-only change.
 
-Write `revision_review/REPAIR_PLAN.json` (and a readable `revision_review/REPAIR_PLAN.md`):
+Write `revision_audit/REPAIR_PLAN.json` (and a readable `revision_audit/REPAIR_PLAN.md`):
   {"rows": [{"id": "RP-001", "finding": "F-012|X-901|none", "file": "manuscript.md",
              "location": "Results, paragraph 3", "wrong": "...", "correct": "...",
              "basis": "...", "edit": "...", "evidence": "..."}]}
@@ -5285,7 +5285,7 @@ A pure-deletion row is the same shape with `"correct": ""`. An empty plan is `{"
 a valid, complete audit. Do NOT put a row in the plan that you have not confirmed; a false row makes
 the bounded repair write a new error.
 
-Write only under `revision_review/`. Never touch `base/`, `revised/`, `guided_review/`, `audit/`, `raw-data/`
+Write only under `revision_audit/`. Never touch `base/`, `revised/`, `guided_review/`, `audit/`, `raw-data/`
 or `code/`.
 
 @@SELFCHECK@@
@@ -5302,7 +5302,7 @@ def revision_audit_prompt(sandbox: Path, run_id: str, r: int,
                           author_to_complete: str = DEFAULT_AUTHOR_TO_COMPLETE,
                           journal_block: str = "",
                           prior_failure: str = "") -> str:
-    """The REVISION REVIEWER prompt: find the revision's defects, write the repair plan only.
+    """The REVISION AUDITOR prompt: find the revision's defects, write the repair plan only.
 
     The audit's REPAIR_PLAN drives the bounded repair, and the repair prompt
     carries the content-edit policy; the auditor must therefore see the SAME
@@ -5310,7 +5310,7 @@ def revision_audit_prompt(sandbox: Path, run_id: str, r: int,
     forbidden (and must reject).
 
     `prior_failure` carries the previous attempt's postcheck message. Every
-    other stage prompt already receives it; the revision review did not, so a
+    other stage prompt already receives it; the revision audit did not, so a
     retry re-audited the same package with no knowledge of what the previous
     attempt was rejected FOR (the templated-disposition and dropped-row
     messages are exactly the feedback that fixes them) and reproduced the same
@@ -5336,11 +5336,11 @@ def revision_audit_prompt(sandbox: Path, run_id: str, r: int,
     # M1-M36/J1-J5 worklist is a conflicting second mandate rather than useful
     # shared vocabulary (PR151-081).
     shared = shared_blocks(include_checks=False)
-    text = apply_hierarchy_reconcile(text + shared, "revision_review")
+    text = apply_hierarchy_reconcile(text + shared, "revision_audit")
     text = with_context_budget(text)
     text = apply_author_to_complete_prompt(text, author_to_complete)
     text = text.replace("@@SELFCHECK@@", selfcheck_block(
-        "revision_review", run_id, r, sandbox, text,
+        "revision_audit", run_id, r, sandbox, text,
         author_to_complete=author_to_complete, marker=False))
     text = text.replace(_LITERAL_SANDBOX, str(sandbox.resolve()))
     if journal_block:
@@ -5349,7 +5349,7 @@ def revision_audit_prompt(sandbox: Path, run_id: str, r: int,
         sandbox, text,
         [("SHARED DECISION RULES", shared),
          ("PLACEHOLDER RULE", placeholder_rule_text(author_to_complete))],
-        "revision_review", execution_profile)
+        "revision_audit", execution_profile)
 
 
 REVISION_REPAIR_DIRECTIVES = ORCHESTRATION_DIRECTIVES_HEADER + """
@@ -5359,9 +5359,9 @@ an orchestrated manuscript-revision pipeline. Your sandbox is:
   @@SANDBOX@@
 @@PRIOR_FAILURE@@
 Write inside this sandbox: `revised/` and your own `revised/REPAIR_LEDGER.*`; never touch `base/`,
-`guided_review/`, `audit/`, `revision_review/`, `raw-data/` or `code/`.
+`guided_review/`, `audit/`, `revision_audit/`, `raw-data/` or `code/`.
 
-WHAT THIS STAGE IS. The revision reviewer wrote `revision_review/REPAIR_PLAN.json` with @@ROWS@@
+WHAT THIS STAGE IS. The revision auditor wrote `revision_audit/REPAIR_PLAN.json` with @@ROWS@@
 confirmed row(s). You apply that plan to `revised/` and produce the arm's revised version, final
 for the arm before integration. You do not re-review the submission, do not run a discovery hunt,
 and do not re-audit.
@@ -5506,7 +5506,7 @@ def revision_verify_prompt(sandbox: Path, run_id: str, r: int, rows: int,
         f"Run: {run_id}   round: {int(r)}\n"
         + (prior_failure or PRIOR_FAILURE_NONE) + "\n"
         "The bounded repair derived from this arm has been applied. Verify EXACTLY the "
-        f"{int(rows)} confirmed row(s) of `revision_review/REPAIR_PLAN.json` against "
+        f"{int(rows)} confirmed row(s) of `revision_audit/REPAIR_PLAN.json` against "
         f"`{artifact_rel}/` and `base/`:\n"
         "  * for each planned row, re-open the cited location and decide whether the defect "
         f"it describes is now FIXED in `{artifact_rel}/` (compare with the plan's evidence);\n"

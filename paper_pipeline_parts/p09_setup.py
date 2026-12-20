@@ -1297,7 +1297,7 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
     # unchecked role map silently decides which files the whole run measures.
     if write_audit_off_value(write_audit):
         print(f"[setup] WARNING: the config-fill writer's audit/repair is OFF "
-              f"(--config-audit off); config/venue.json is accepted unaudited "
+              f"(--config-fill-audit off); config/venue.json is accepted unaudited "
               f"(transcript at {sb})")
     else:
         try:
@@ -2654,7 +2654,7 @@ def cmd_setup(args) -> None:
     # A scoped (major/minor) mode overrides three operator policies. Remember
     # what the operator actually chose so `set-revision-mode` can restore it
     # when the root leaves the scoped mode instead of silently turning the
-    # revision review (and the probe) back on.
+    # revision audit (and the probe) back on.
     scoped_mode_restore = None
     journal_feedback = [str(x) for x in (getattr(args, "journal_feedback", None) or [])
                         if str(x).strip()]
@@ -2742,7 +2742,6 @@ def cmd_setup(args) -> None:
                             or DEFAULT_REVIEW_FINDING_FILTERING),
                "champion_audit": str(getattr(args, "champion_audit", "on")
                                      or "on").lower(),
-                "revision_review": str(getattr(args, "revision_audit_chain", "on") or "on").lower(),
                 "revision_audit_chain": str(getattr(args, "revision_audit_chain", "on")
                                             or "on").lower(),
                 "cold_start_review": str(getattr(args, "cold_start_review", COLD_START_REVIEW_DEFAULT)
@@ -2768,10 +2767,10 @@ def cmd_setup(args) -> None:
             args.revision_audit = _scoped_chain
             args.revision_audit_chain = _scoped_chain
             if _scoped_chain == "on":
-                forced.append("revision review on (mandatory concern-scoped post-write "
+                forced.append("revision audit on (mandatory concern-scoped post-write "
                               "verification)")
             else:
-                forced.append("revision review OFF (operator --no-revision-audit; the scoped "
+                forced.append("revision audit OFF (operator --no-revision-audit; the scoped "
                               "round is recorded as a named gap)")
             # The scoped review is formatting/writing only: a full discovery
             # probe would freeze X-9xx rows the reviser is asked to resolve,
@@ -3637,7 +3636,6 @@ def cmd_setup(args) -> None:
                # non-empty; "off" (--no-revision-audit) disables the audit and
                # every run after it. The legacy `revision_audit` key and the
                # environment opt-outs are deliberately ignored.
-               "revision_review": str(getattr(args, "revision_audit_chain", "on") or "on").lower(),
                "revision_audit_chain": str(getattr(args, "revision_audit_chain", "on")
                                            or "on").lower(),
                # The concern ledger and the response-to-reviewers letter are
@@ -4243,10 +4241,10 @@ def cmd_setup(args) -> None:
               "and only the revised candidate competes; the round is recorded as a NAMED GAP "
               "and is never reported clean.")
     for _audit_key, _audit_flag, _audit_what in (
-            ("config_audit", "--config-audit", "config-fill writer"),
+            ("config_audit", "--config-fill-audit", "config-fill writer"),
             ("add_venue_audit", "--add-venue-audit", "add-venue writer"),
-            ("template_audit", "--template-audit", "template-first writer"),
-            ("response_writer_audit", "--response-writer-audit",
+            ("template_audit", "--conform-audit", "template-first writer"),
+            ("response_writer_audit", "--response-self-audit",
              "response writer internal self audit"),
             ("response_draft_audit", "--response-draft-audit", "response-draft writer"),
             ("feedback_audit", "--feedback-audit", "feedback concern-ledger writer"),
@@ -7143,7 +7141,6 @@ def cmd_set_revision_mode(args) -> None:
                     ctx.cfg, config_rounds(cfg=ctx.cfg))
                 ctx.cfg.setdefault("scoped_mode_restore", {
                     "audit": str(ctx.cfg.get("audit", DEFAULT_AUDIT) or DEFAULT_AUDIT),
-                    "revision_review": str(ctx.cfg.get("revision_review", "on") or "on").lower(),
                     # The chain reader uses this key, and an explicit `off` is
                     # the operator's opt-out. Omitting it from the snapshot made
                     # the restore branch re-enable the chain with its `or "on"`
@@ -7241,7 +7238,6 @@ def cmd_set_revision_mode(args) -> None:
             _chain_key = str(ctx.cfg.get("revision_audit_chain", "on") or "on").lower()
             _mode_chain = "off" if _chain_key == "off" else "on"
             ctx.cfg["revision_audit_chain"] = _mode_chain
-            ctx.cfg["revision_review"] = _mode_chain
             forced.append(f"revision_audit_chain={_mode_chain} (mandatory concern-scoped "
                           f"post-write audit)")
             if str(ctx.cfg.get("cold_start_review", COLD_START_REVIEW_DEFAULT)).lower() != "off":
@@ -7294,8 +7290,6 @@ def cmd_set_revision_mode(args) -> None:
                                    or DEFAULT_REVIEW_FINDING_FILTERING)
             ctx.cfg["review_finding_filtering"] = ctx.cfg["audit"]
             forced.append(f"audit={ctx.cfg['audit']} (restored)")
-            ctx.cfg["revision_review"] = str(saved.get("revision_review")
-                                                or saved.get("revision_audit") or "on").lower()
             # Restore ONLY the key the chain reader uses. The legacy
             # `revision_audit` spelling is documented as ignored; falling back
             # to it let a pre-key restore record resurrect an opt-out and

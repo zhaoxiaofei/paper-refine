@@ -335,8 +335,8 @@ def test_token_reapplication_and_postdir() -> None:
           after.get("consistent") and after.get("doc_hex_tokens") == [new_token], after)
 
     # The verifier's plan must name the post-repair files.
-    (pkg / "revision_review").mkdir()
-    (pkg / "revision_review" / "REPAIR_PLAN.json").write_text(json.dumps({"rows": [{
+    (pkg / "revision_audit").mkdir()
+    (pkg / "revision_audit" / "REPAIR_PLAN.json").write_text(json.dumps({"rows": [{
         "id": "RP-001", "file": "revised/main-0x0123456789ab.md",
         "location": "p1", "wrong": "alpha", "correct": "gamma",
         "basis": "fixture", "edit": "replace", "evidence": "fixture",
@@ -344,7 +344,7 @@ def test_token_reapplication_and_postdir() -> None:
     # The retarget consumes the renames the token pass actually made (its scope can be the
     # submitted payload only), not a recomputed token.
     err = nb._retarget_repair_plan(pkg, dict(res.get("renames") or {}))
-    plan = json.loads((pkg / "revision_review" / "REPAIR_PLAN.json").read_text())
+    plan = json.loads((pkg / "revision_audit" / "REPAIR_PLAN.json").read_text())
     check("the repair plan is retargeted to the post-repair name",
           not err and plan["rows"][0]["file"] == f"main-{new_token}.md",
           (err, plan["rows"][0]["file"]))
@@ -359,8 +359,8 @@ def test_token_reapplication_and_postdir() -> None:
     (sb / "revised" / "REPAIR_LEDGER.json").write_text(json.dumps({"rows": []}),
                                                        encoding="utf-8")
     shutil.copytree(sb / "revised", sb / "revised_prerepair")
-    (sb / "revision_review").mkdir()
-    (sb / "revision_review" / "REPAIR_PLAN.json").write_text(json.dumps({"rows": [{
+    (sb / "revision_audit").mkdir()
+    (sb / "revision_audit" / "REPAIR_PLAN.json").write_text(json.dumps({"rows": [{
         "id": "RP-001", "file": "revised/main-0x0123456789ab.md",
         "location": "p1", "wrong": "alpha", "correct": "gamma",
         "basis": "fixture", "edit": "replace", "evidence": "fixture",
@@ -394,7 +394,7 @@ def test_token_reapplication_and_postdir() -> None:
           and nb.output_dir_of(rep) == nb.REPAIR_POST_DIR
           and nb.output_dir_for_vid("a2r") == nb.REPAIR_POST_DIR,
           (rep.get("repair_package"), nb.output_dir_of(rep)))
-    retargeted = json.loads((sb / "revision_review" / "REPAIR_PLAN.json").read_text())
+    retargeted = json.loads((sb / "revision_audit" / "REPAIR_PLAN.json").read_text())
     check("the verifier plan names the post-repair token",
           "-0x0123456789ab" not in retargeted["rows"][0]["file"],
           retargeted["rows"][0]["file"])

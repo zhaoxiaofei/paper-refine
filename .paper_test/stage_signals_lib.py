@@ -105,7 +105,7 @@ def make_root(tmp: Path) -> Path:
     # `--integrators 0x1` keeps the suite's rounds small (one integration arm
     # instead of one per pool member): the scheduling tests own the mask.
     proc = cli("setup", "--source", str(src), "--root", str(root), "--rounds", "1",
-               "--rewrites", "1", "--revises", "1", "--judges", "1", "--audit", "on",
+               "--rewrites", "1", "--revises", "1", "--judges", "1", "--review-finding-filtering", "on",
                "--integrators", "0x1")
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
     return root

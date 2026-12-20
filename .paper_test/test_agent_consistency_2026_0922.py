@@ -406,7 +406,7 @@ def test_defaults_and_flags():
     check("DEFAULT_STRICT_ARTIFACTS is True", nb.DEFAULT_STRICT_ARTIFACTS is True)
     check("DEFAULT_RESIDUAL_GATE is True", nb.DEFAULT_RESIDUAL_GATE is True)
     setup_help = cli("setup", "--help").stdout
-    for flag in ("--no-audit", "--no-placeholder-lookup", "--strict-artifacts"):
+    for flag in ("--no-review-finding-filtering", "--no-placeholder-lookup", "--strict-artifacts"):
         check(f"setup documents {flag}", flag in setup_help)
     check("setup no longer documents the removed --non-strict-artifacts",
           "--non-strict-artifacts" not in setup_help)
@@ -431,7 +431,7 @@ def test_defaults_and_flags():
     # The `--no-…` flags must actually switch the policy off.
     r2 = cli("setup", "--source", str(src), "--root", str(tmp / "root2"), "--rounds", "1",
              "--judges", "1", "--rewrites", "0", "--revises", "1",
-             "--no-audit", "--no-placeholder-lookup", "--strict-artifacts", "off")
+             "--no-review-finding-filtering", "--no-placeholder-lookup", "--strict-artifacts", "off")
     cfg2 = json.loads((tmp / "root2" / "pipeline_config.json").read_text(encoding="utf-8"))
     ctx2 = type("C", (), {"cfg": cfg2})()
     check("the --no-... flags restore the advisory, two-step plan",
@@ -501,7 +501,7 @@ def test_detection_repair_separation():
           and "UNRESOLVED.md" in P["audit"])
     rev_audit = nb.revision_audit_prompt(Path("/tmp/x"), "r1_revision_audit", 1)
     check("the revision audit writes only its repair plan, never a package",
-          "Write only under `revision_review/`" in rev_audit
+          "Write only under `revision_audit/`" in rev_audit
           and "REPAIR_PLAN.json" in rev_audit
           and "Never touch `base/`, `revised/`" in rev_audit)
     check("the judge reads a read-only target and does not apply findings",

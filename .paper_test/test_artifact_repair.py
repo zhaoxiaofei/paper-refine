@@ -121,7 +121,7 @@ def setup_root(tmp: Path, policy: str = None, *, rounds: int = 1, judges: str = 
            "--root", str(root), "--rounds", str(rounds), "--judges", str(judges),
            "--rewrites", str(rewrites), "--revises", str(revises)]
     if audit is not None:
-        cmd += ["--audit", audit]
+        cmd += ["--review-finding-filtering", audit]
     if integrators is not None:
         cmd += ["--integrators", integrators]
     if policy:

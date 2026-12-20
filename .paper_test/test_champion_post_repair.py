@@ -183,7 +183,7 @@ class ChampionAuditTests(unittest.TestCase):
         self.assertEqual(global_upper.revision_audit_chain, "off")
         self.assertEqual(global_upper.champion_audit, "off")
         specific_upper = parser.parse_args(["setup", "--source", "x", "--all-audit", "on",
-                                            "--template-audit", "OFF"])
+                                            "--conform-audit", "OFF"])
         self.assertEqual(specific_upper.template_audit, "off")
         self.assertEqual(specific_upper.champion_audit, "on")
         auto = parser.parse_args(["setup", "--source", "x", "--all-audit", "auto"])

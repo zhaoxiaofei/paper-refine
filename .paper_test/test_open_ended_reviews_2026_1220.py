@@ -37,7 +37,7 @@ def main() -> int:
     audit = nb.audit_prompt(Path("/tmp/sb"), "r1_audit", 1)
     cold = nb.cold_start_review_prompt(Path("/tmp/sb"), "r1_cold_start_review", 1)
     revise = nb.revise_prompt(Path("/tmp/sb"), "r1_a2_revise", 1)
-    revision_audit = nb.revision_audit_prompt(Path("/tmp/sb"), "r1_revision_review", 1)
+    revision_audit = nb.revision_audit_prompt(Path("/tmp/sb"), "r1_revision_audit", 1)
     integrate_x = nb.discovery_parity_integrate_block(["X-001"])
     champion_mandate = nb._write_mandate("champion")
     rewrite_mandate = nb._write_mandate("rewrite")

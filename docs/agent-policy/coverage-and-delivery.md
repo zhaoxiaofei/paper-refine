@@ -37,7 +37,7 @@ selected review surface and preserve the recorded exclusions.
   or scope restriction and files any problem on its own judgment. An audit that disposes those
   findings judges them against the producing role's mandate and never drops one merely because no
   recorded rule or check id names it. Every downstream consumer (review-finding filtering,
-  revise, integrate, the revision reviews and the champion audit) treats a free-form-class X-*
+  revise, integrate, the revision audits and the champion audit) treats a free-form-class X-*
   finding as a first-class finding and reconciles it by id.
 * No rule may make a defect invisible by construction: a scan that reaches only part of the package
   while instances of the class live outside its reach, a check whose reach is trimmed so the class

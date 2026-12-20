@@ -200,9 +200,9 @@ def test_integrate_mode():
 
 
 def test_audit_off():
-    print("\n== --no-audit composes with the no-judge modes ==")
+    print("\n== --no-review-finding-filtering composes with the no-judge modes ==")
     tmp = scratch("csel_noaudit_")
-    root = setup_root(tmp, "revise", extra=["--no-audit"])
+    root = setup_root(tmp, "revise", extra=["--no-review-finding-filtering"])
     r = run_round(root)
     check("the round completes without the audit stage", r.returncode == 0,
           (r.stdout or r.stderr)[-300:])

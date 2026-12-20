@@ -415,11 +415,17 @@ class WriteAuditTests(unittest.TestCase):
 
     def test_every_write_stage_has_an_on_off_audit_option(self):
         parser = pp.build_parser()
-        setup_flags = ("config_audit", "add_venue_audit", "template_audit",
-                       "response_writer_audit", "response_draft_audit", "feedback_audit",
-                       "rewrite_audit", "integrate_audit")
-        for attr in setup_flags:
-            flag = "--" + attr.replace("_", "-")
+        setup_flags = (
+            ("config_audit", "--config-fill-audit"),
+            ("add_venue_audit", "--add-venue-audit"),
+            ("template_audit", "--conform-audit"),
+            ("response_writer_audit", "--response-self-audit"),
+            ("response_draft_audit", "--response-draft-audit"),
+            ("feedback_audit", "--feedback-audit"),
+            ("rewrite_audit", "--rewrite-audit"),
+            ("integrate_audit", "--integrate-audit"),
+        )
+        for attr, flag in setup_flags:
             with self.subTest(flag=flag):
                 default = parser.parse_args(["setup", "--source", "x"])
                 on = parser.parse_args(["setup", "--source", "x", flag, "on"])
@@ -445,9 +451,9 @@ class WriteAuditTests(unittest.TestCase):
 
     def test_optouts_and_legacy_skip_records_do_not_disable_revision_audits(self):
         with patch.dict(os.environ, {"PAPER_REVISION_AUDIT": "off"}):
-            self.assertEqual(pp.revision_audit_of(type("Ctx", (), {"cfg": {"revision_review": "off"}})()), "on")
+            self.assertEqual(pp.revision_audit_of(type("Ctx", (), {"cfg": {"revision_audit": "off"}})()), "on")
         self.assertTrue(pp.revision_chain_pending({"kind": "revise", "status": "done",
-                                                  "revision_review": {"status": "skipped", "reason": "audit off"}}))
+                                                  "revision_audit": {"status": "skipped", "reason": "audit off"}}))
 
 
 class ScopedWorkflowTests(unittest.TestCase):
@@ -482,7 +488,7 @@ class ScopedWorkflowTests(unittest.TestCase):
                     command = [sys.executable, str(WS / "paper_refine_pipeline.py")]
                     setup = subprocess.run(command + ["setup", "--source", str(source), "--root", str(root),
                         "--revision-mode", mode, "--venue", "generic", "--rounds", "1",
-                        "--template-audit", "on"],
+                        "--conform-audit", "on"],
                         capture_output=True, text=True, timeout=60)
                     self.assertEqual(setup.returncode, 0, setup.stdout + setup.stderr)
                     result = subprocess.run(command + ["run", "--root", str(root), "--only", "conform",
@@ -604,7 +610,7 @@ class ScopedWorkflowTests(unittest.TestCase):
                     return r
                 cli("setup", "--source", src, "--root", root, "--revision-mode", mode,
                     "--venue", "generic", "--rounds", "1", "--rewrites", "0",
-                    "--integrators", "0", "--response-writer-audit", "on",
+                    "--integrators", "0", "--response-self-audit", "on",
                     "--response-audit", "on")
                 cli("run", "--root", root, "--agent-cmd",
                     json.dumps([sys.executable, str(WS / ".paper_test" / "stub_agent.py")]), "--retries", "0",
@@ -617,7 +623,7 @@ class ScopedWorkflowTests(unittest.TestCase):
                         # The linear chain's independent checks are separate runs;
                         # the arm itself carries no generic write-quality record.
                         self.assertEqual(
-                            state["runs"]["r1_a2_audit"]["revision_review"]["status"], "done")
+                            state["runs"]["r1_a2_audit"]["revision_audit"]["status"], "done")
                         # This fixture's audit plan is empty, so the repair and
                         # its verification are skipped, not failed.
                         self.assertEqual(state["runs"]["r1_a2r_repair"]["status"], "skipped")

@@ -993,7 +993,7 @@ def review_finding_index(ctx: Ctx, r) -> dict:
 def carried_repair_items(ctx: Ctx, r, champion: str, frozen: dict = None) -> list:
     """Bounded-repair plan rows the pre-repair CHAMPION still carries.
 
-    When `a{k}` wins and `a{k}r` is the repaired arm, a row the revision review
+    When `a{k}` wins and `a{k}r` is the repaired arm, a row the revision audit
     confirmed (and the repair applied only to `a{k}r`) is a defect the delivered
     package still has. `collect_open_review_items` reads only the champion's own
     ledger, so that row vanished from the author list -- the 2026-12-01 champion
@@ -1017,7 +1017,7 @@ def carried_repair_items(ctx: Ctx, r, champion: str, frozen: dict = None) -> lis
         return []
     audit_sb = ctx.runs_dir / rid_revision_audit(rn, j)
     repair_sb = ctx.runs_dir / rid_revision_repair(rn, j)
-    plan = read_json(revision_review_dir(audit_sb) / "REPAIR_PLAN.json",
+    plan = read_json(revision_audit_dir(audit_sb) / "REPAIR_PLAN.json",
                      revive=False, lenient=True)
     ledger = None
     for rel in (REPAIR_POST_DIR, REVISED_DIR):
@@ -1051,7 +1051,7 @@ def carried_repair_items(ctx: Ctx, r, champion: str, frozen: dict = None) -> lis
             "check": f"confirmed repair row ({', '.join(fids) or 'no finding id'})",
             "severity": sev or None,
             "category": None, "location": rel,
-            "evidence": (f"the revision review confirmed this row and the bounded repair "
+            "evidence": (f"the revision audit confirmed this row and the bounded repair "
                          f"applied it only in `{repaired}`; the champion `{champion}` "
                          f"still carries the pre-repair text: "
                          f"{str(row.get('wrong') or '')!r} -> "
@@ -1698,29 +1698,6 @@ def manifest_record_problems(doc) -> list:
                 and not row.get("sha256"):
             problems.append(f"submitted_set[{i}] has bytes but no sha256")
     return problems
-
-
-def migrate_legacy_revision_records(state) -> int:
-    """Accept the 2026-12-12 `revision_audit` spelling in memory.
-
-    The stage is `revision_review` now; a root created before the rename keeps
-    `kind: revision_audit` and the sub-record key of the same name. Normalising
-    on load means every later tuple/dict lookup (postcheck handlers, stage
-    deliverables, structured output, upstream deps) sees the current kind,
-    without rewriting a read-only command's state.json.
-    """
-    n = 0
-    for rec in (state.get("runs") or {}).values():
-        if not isinstance(rec, dict):
-            continue
-        if rec.get("kind") == "revision_audit":
-            rec["kind"] = "revision_review"
-            n += 1
-        legacy = rec.pop("revision_audit", None)
-        if legacy is not None:
-            rec.setdefault("revision_review", legacy)
-            n += 1
-    return n
 
 
 def _write_seed_lookup_snapshot(ctx: Ctx, sb: Path, where: str, ident_rows: list,

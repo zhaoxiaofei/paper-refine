@@ -76,13 +76,13 @@ def test_aux_stage_sidecar():
     old = pp.read_text_bounded
     pp.read_text_bounded = lambda _p: None
     try:
-        got = pp._stage_rules_rel(sb, "revision_review")
+        got = pp._stage_rules_rel(sb, "revision_audit")
         got_repair = pp._stage_rules_rel(sb, "revision_repair")
         got_revise = pp._stage_rules_rel(sb, "revise")
     finally:
         pp.read_text_bounded = old
-    check("F119 revision_review gets its own sidecar when the paged file is unreadable",
-          got == "INSTRUCTIONS/PROFILE_RULES_revision_review.md", got)
+    check("F119 revision_audit gets its own sidecar when the paged file is unreadable",
+          got == "INSTRUCTIONS/PROFILE_RULES_revision_audit.md", got)
     check("F119 revision_repair gets its own sidecar",
           got_repair == "INSTRUCTIONS/PROFILE_RULES_revision_repair.md", got_repair)
     check("F119 revise keeps the documented path",

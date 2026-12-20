@@ -214,7 +214,7 @@ def test_sigint_e2e(P) -> None:
         [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
          "--source", str(src), "--root", str(root), "--venue", "generic",
          "--rounds", "1", "--rewrites", "0", "--revises", "1", "--judges", "1",
-         "--no-cold-start-review", "--no-audit"],
+         "--no-cold-start-review", "--no-review-finding-filtering"],
         capture_output=True, text=True, timeout=300,
     )
     check("setup succeeds for the cancellation test", setup.returncode == 0,

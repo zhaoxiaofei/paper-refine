@@ -218,7 +218,7 @@ def test_dag_scheduling():
           f"review end {rev['end']:.2f} vs rewrite ends {w1['end']:.2f}/{w2['end']:.2f}")
     a2 = spans["r1_a2_revise"]
     # 2026-09-22: the auditor sits between the review and the revisers (default
-    # `--audit on`), so the revise starts after the AUDIT -- still without waiting
+    # `--review-finding-filtering on`), so the revise starts after the AUDIT -- still without waiting
     # for the slow rewrites, which is what this case is about. The auditor's own
     # session is part of the wave and is asserted to run in parallel.
     aud = spans.get("r1_review_finding_filtering")

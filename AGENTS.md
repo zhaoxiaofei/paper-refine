@@ -84,7 +84,7 @@ preserves the order of the binding rules.
   disposes findings against the mandate of the producer that generated them and
   never drops a finding merely because no recorded rule or check id names it.
   Every downstream consumer (review-finding filtering, revise, integrate, the
-  revision reviews and the champion audit) treats a free-form-class X-* finding
+  revision audits and the champion audit) treats a free-form-class X-* finding
   as a first-class finding and reconciles it by id, never by the recorded check
   range.
   Keep submitted paths resolvable within the journal submission. Report
@@ -105,6 +105,12 @@ preserves the order of the binding rules.
 - Respect the read-only boundary and its filesystem protections for the designated evidence
   paths, their sandbox links, and staged original submissions. Preserve the
   root directory entry.
+- `docs/agent-stages.html` maps every LLM agent/stage, its read/write properties, its
+  writer-side gates, its independent audit/gate and the stage relationships. It must stay in
+  sync with the code's current stage names, canonical `<stage>-audit` switches, default states
+  and relationships. Any inconsistency between that page and code behavior is a bug, and this
+  guide governs how it is resolved; a change to any of those properties updates the page in the
+  same change.
 
 ## Setup and verification
 

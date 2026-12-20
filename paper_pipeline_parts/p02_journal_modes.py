@@ -1148,8 +1148,8 @@ ONLY_STAGE_GROUPS = {"review": ("guided_review", "cold_start_review")}
 # Review-finding filtering is ON by default: the review's disposition layer was
 # the pipeline's single largest source of shipped leftovers, and one extra session
 # per round is cheaper than a second round. `setup --review-finding-filtering off`
-# (or its legacy --audit alias) restores the two-step plan; a root created before
-# this default keeps the policy recorded in its own pipeline_config.json.
+# restores the two-step plan; a root created before this default keeps the policy
+# recorded in its own pipeline_config.json.
 AUDIT_MODES = ("off", "on")
 # `review_finding_filtering` is the 2026-12-20 name for the review-disposition
 # session. It filters and disposes frozen findings; it does NOT audit the
@@ -2992,7 +2992,7 @@ def prefer_repair_over_manual(ctx=None) -> bool:
     ON by default since 3.11.8 (the production policy): a defect whose correct
     form follows from the package, common knowledge or a public source is
     corrected IN PLACE in every EDITING stage that can defer it -- revise,
-    rewrite, integrate and bounded repair; the revision review reports a
+    rewrite, integrate and bounded repair; the revision audit reports a
     deferral rather than editing. `manual-required` is reserved for a value
     only the author can supply: an identifier or address the package does not
     carry and no public record verifies, a date, a consent/funding statement,
@@ -3347,23 +3347,17 @@ def placeholder_lookup_of(ctx) -> str:
 # The review-disposition audit's canonical name is `review_audit` (CLI
 # `review-audit`); `audit` is accepted for roots/records created before the
 # rename, and the old on-disk `audit/` artifact keeps its name.
-# The revision stage is a REVIEW (it generates the findings/proposed repairs);
-# the disposition is the recorded audit of those rows. `revision_audit` is the
-# 2026-12-12 spelling, still accepted when reading a pre-rename root.
-REVISION_REVIEW_KINDS = ("revision_review", "revision_audit")
+# The post-revise stage is the REVISION AUDIT.
+REVISION_AUDIT_KINDS = ("revision_audit",)
 
 
-def is_revision_review_kind(kind) -> bool:
-    return str(kind) in REVISION_REVIEW_KINDS
+def is_revision_audit_kind(kind) -> bool:
+    return str(kind) in REVISION_AUDIT_KINDS
 
 
-def revision_review_dir(sb):
-    """The stage's directory, preferring the current name over the legacy one."""
-    for name in ("revision_review", "revision_audit"):
-        d = Path(sb) / name
-        if d.is_dir():
-            return d
-    return Path(sb) / "revision_review"
+def revision_audit_dir(sb):
+    """The revision audit stage's directory."""
+    return Path(sb) / "revision_audit"
 
 REVIEW_AUDIT_KINDS = ("review_finding_filtering", "review_audit", "audit")
 
@@ -3372,7 +3366,7 @@ def is_review_audit_kind(kind) -> bool:
     return str(kind) in REVIEW_AUDIT_KINDS
 
 
-# The post-revise chain has ONE shape: three separate runs (revision_review,
+# The post-revise chain has ONE shape: three separate runs (revision_audit,
 # revision_repair, repair_verify). The old in-place `nested` escape was removed:
 # it shared the revise attempt's sandbox and budget, so its audit/repair were
 # not independent runs and the repaired bytes could not form a second `a{k}r`
@@ -3396,7 +3390,7 @@ def revision_chain_enabled(ctx) -> bool:
 def revision_chain_of(ctx) -> str:
     """Where the post-revise chain runs: always the linear chain.
 
-    `linear` is the ONLY supported shape: `revision_review`, `revision_repair`
+    `linear` is the ONLY supported shape: `revision_audit`, `revision_repair`
     and `repair_verify` are RUNS of their own, each with a sandbox and its own
     retry, and the repaired package is a second candidate (`a{k}r`). The old
     `nested` mode (the chain ran inside the revise attempt and replaced
@@ -5019,7 +5013,7 @@ def apply_hierarchy_reconcile(text: str, where: str) -> str:
              "revise": HIERARCHY_RECONCILE_REVISE,
              "rewrite": HIERARCHY_RECONCILE_REWRITE,
              "integrate": HIERARCHY_RECONCILE_INTEGRATE,
-             "revision_review": HIERARCHY_RECONCILE_REVISION_AUDIT,
+             "revision_audit": HIERARCHY_RECONCILE_REVISION_AUDIT,
              "revision_repair": HIERARCHY_RECONCILE_REVISION_REPAIR}.get(where, "")
     # The block spells the hierarchy itself: the guided-review/audit/rewrite builders
     # fill @@SOURCE_HIERARCHY@@ only inside the attached master prose, so a

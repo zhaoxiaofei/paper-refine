@@ -115,7 +115,7 @@ def setup_and_run(tmp: Path, mode: str, *, rewrites: int = 0, judges: int = 1,
                 "--integrators", "0x0", "--judges", str(judges),
                 "--revision-mode", mode,
                 "--journal-feedback-from", source_journal, "--journal", target,
-                    "--concern-audit", "on", "--response-audit", "on")
+                    "--concerns-audit", "on", "--response-audit", "on")
     finally:
         if _saved_profile_env is None:
             os.environ.pop("PAPER_PROFILE_AGENT_CMD", None)
@@ -377,7 +377,7 @@ def test_init_manual_conform_stage_reentry():
         r = run_cli("setup", "--source", str(src), "--root", str(root), "--rounds", "1",
                     "--rewrites", "0", "--revises", "1", "--judges", "1", "--venue", "generic",
                     "--journal", "Journal of Tests", "--revision-mode", "init",
-                    "--template-audit", "on")
+                    "--conform-audit", "on")
         check("C01 init setup succeeds", r.returncode == 0, (r.stdout + r.stderr)[-200:])
         return root
 

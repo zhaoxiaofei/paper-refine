@@ -93,7 +93,7 @@ def test_retarget_plan_uses_actual_renames():
     print("\n== REV-06: the repair plan names the files the token pass wrote ==")
     with tempfile.TemporaryDirectory() as td:
         sb = Path(td)
-        review = nb.revision_review_dir(sb)
+        review = nb.revision_audit_dir(sb)
         review.mkdir(parents=True)
         plan = {
             "rows": [

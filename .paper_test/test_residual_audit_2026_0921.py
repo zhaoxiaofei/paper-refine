@@ -489,7 +489,7 @@ def test_audit_contract():
 
 def test_audit_plan_wiring():
     print()
-    print("== `--audit on` inserts the stage between the review and the revisers ==")
+    print("== `--review-finding-filtering on` inserts the stage between the review and the revisers ==")
     check("the mode vocabulary is off|on with ON as the default (2026-09-22)",
           nb.AUDIT_MODES == ("off", "on") and nb.DEFAULT_AUDIT == "on")
     check("`--only audit` is an accepted alias of the renamed stage",
@@ -551,7 +551,7 @@ def test_stub_round_with_audit():
     root = tmp / "root"
     r = cli("setup", "--source", str(src), "--root", str(root), "--rounds", "1",
             "--judges", "1", "--rewrites", "0", "--revises", "1",
-            "--audit", "on", "--placeholder-lookup", "off")
+            "--review-finding-filtering", "on", "--placeholder-lookup", "off")
     check("setup succeeds", r.returncode == 0, (r.stderr or r.stdout)[-300:])
     cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
     check("setup persists audit + placeholder lookup + the strict default",

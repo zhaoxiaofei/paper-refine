@@ -1288,7 +1288,7 @@ def _run_selected_quality(ctx: Ctx, args, selection) -> None:
 def ensure_conform_quality(sb: Path, args, verify_only: bool = False, command=None) -> None:
     if write_audit_policy(sb, args, "template_audit") == "off":
         print("[conform] WARNING: the template writer's audit/repair is OFF "
-              "(--template-audit off); the conformed output is accepted unaudited")
+              "(--conform-audit off); the conformed output is accepted unaudited")
         return
     problem = write_quality_problem(sb, "template-rewrite")
     quality = sb / WRITE_QUALITY_DIR

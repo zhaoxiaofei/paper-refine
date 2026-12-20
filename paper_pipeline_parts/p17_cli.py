@@ -538,7 +538,7 @@ def add_content_edit_policy_opts(parser: argparse.ArgumentParser,
                              "(the default)")
     # A GRANULARITY policy, not a stage switch: the deferral decision is made in
     # every stage that can record a finding `manual-required` (revise, rewrite,
-    # integrate, revision review and bounded repair), so the rule is carried by
+    # integrate, revision audit and bounded repair), so the rule is carried by
     # the shared content-edit policy block those stages already get. The name
     # deliberately does not mention `bounded repair`: that stage is only one of
     # the places the rule applies.
@@ -1110,8 +1110,9 @@ def build_parser() -> argparse.ArgumentParser:
     ps.add_argument("--all-audit", action=_AuditSwitchAction,
                     choices=list(ALL_AUDIT_CHOICES), default="auto",
                     help="set EVERY stage-audit switch together (champion, revision, "
-                         "concern, response, config-fill, add-venue, template, response "
-                         "writer/draft, feedback, rewrite and integrate). This does not "
+                         "concerns, response, config-fill, add-venue, conform/template-first, "
+                         "response self-audit/draft, feedback, rewrite and integrate). Each "
+                         "canonical switch is the stage name plus -audit. This does not "
                          "toggle review-finding filtering (it is finding disposition, not "
                          "an audit) or the separate diagnostic defect/conflict passes. A "
                          "specific --*-audit flag after this option overrides it for that stage. "
@@ -1132,19 +1133,6 @@ def build_parser() -> argparse.ArgumentParser:
                     action="store_const", const="off",
                     help="skip the review-finding filter (same as "
                          "--review-finding-filtering off)")
-    # Old names remain accepted so existing commands keep working.
-    ps.add_argument("--audit", dest="audit", choices=list(AUDIT_MODES),
-                    default=argparse.SUPPRESS,
-                    help="legacy alias for --review-finding-filtering")
-    ps.add_argument("--no-audit", dest="audit", action="store_const", const="off",
-                    default=argparse.SUPPRESS,
-                    help="legacy alias for --no-review-finding-filtering")
-    ps.add_argument("--review-audit", dest="audit", choices=list(AUDIT_MODES),
-                    default=argparse.SUPPRESS,
-                    help="legacy alias for --review-finding-filtering")
-    ps.add_argument("--no-review-audit", dest="audit", action="store_const", const="off",
-                    default=argparse.SUPPRESS,
-                    help="legacy alias for --no-review-finding-filtering")
     ps.add_argument("--champion-audit", dest="champion_audit",
                     action=_AuditSwitchAction,
                     choices=list(AUDIT_SWITCH_CHOICES), default="on",
@@ -1162,12 +1150,12 @@ def build_parser() -> argparse.ArgumentParser:
                          "verification) in every mode, including major/minor. ON by default; "
                          "--no-revision-audit disables the audit AND every run after it, so "
                          "only the revised candidate competes (the skip is recorded and the "
-                         "round is never reported clean). --no-audit/--no-review-audit control "
-                         "only the earlier review-disposition audit")
+                         "round is never reported clean). --no-review-finding-filtering "
+                         "controls only the earlier review-disposition stage")
     ps.add_argument("--no-revision-audit", dest="revision_audit_chain",
                     action=_AuditOffAction,
                     help="disable the post-revise audit and all subsequent runs")
-    ps.add_argument("--concern-audit", action=_AuditSwitchAction,
+    ps.add_argument("--concerns-audit", dest="concern_audit", action=_AuditSwitchAction,
                     choices=list(AUDIT_SWITCH_CHOICES), default="off",
                     help="audit the GENERATED concern ledger (and its JF finding list) with an "
                          "independent session, then apply its dispositions in ONE repair pass. "
@@ -1176,8 +1164,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "the repair corrects/removes only confirmed rows and regenerates the "
                          "finding list. OFF records the skip and the scoped revision consumes "
                          "the generated ledger unaudited.")
-    ps.add_argument("--no-concern-audit", dest="concern_audit",
-                    action=_AuditOffAction, help="same as --concern-audit off")
+    ps.add_argument("--no-concerns-audit", dest="concern_audit",
+                    action=_AuditOffAction, help="same as --concerns-audit off")
     ps.add_argument("--response-audit", action=_AuditSwitchAction,
                     choices=list(AUDIT_SWITCH_CHOICES), default="off",
                     help="audit the RESPONSE-TO-REVIEWERS letter + response_map.json with an "
@@ -1190,41 +1178,29 @@ def build_parser() -> argparse.ArgumentParser:
                     action=_AuditOffAction, help="same as --response-audit off")
     audit_help = {
         "config_audit": ("config-fill", "the setup inference writer that fills "
-                         "config/venue.json (venue, journal, article type, document roles)"),
+                         "config/venue.json (venue, journal, article type, document roles)",
+                         "--config-fill-audit"),
         "add_venue_audit": ("add-venue", "the venue-profile author (profile, README and "
-                            "downloaded exemplars)"),
-        "template_audit": ("template-first", "the conform/template writer that builds out/"),
+                            "downloaded exemplars)", "--add-venue-audit"),
+        "template_audit": ("conform", "the conform/template writer that builds out/",
+                           "--conform-audit"),
         "response_writer_audit": ("response writer", "the response-to-reviewers writer's "
-                                  "generic write audit"),
-        "response_draft_audit": ("response draft", "the pre-revision response plan writer"),
-        "feedback_audit": ("feedback", "the non-scoped concern-ledger enumeration writer"),
-        "rewrite_audit": ("rewrite", "each rewritten candidate"),
-        "integrate_audit": ("integrate", "each integrated candidate"),
+                                  "generic write audit", "--response-self-audit"),
+        "response_draft_audit": ("response draft", "the pre-revision response plan writer",
+                                 "--response-draft-audit"),
+        "feedback_audit": ("feedback", "the non-scoped concern-ledger enumeration writer",
+                           "--feedback-audit"),
+        "rewrite_audit": ("rewrite", "each rewritten candidate", "--rewrite-audit"),
+        "integrate_audit": ("integrate", "each integrated candidate", "--integrate-audit"),
     }
-    for _dest, (_agent, _what) in audit_help.items():
-        _flag = "--" + _dest.replace("_", "-")
+    for _dest, (_agent, _what, _flag) in audit_help.items():
         ps.add_argument(_flag, dest=_dest, action=_AuditSwitchAction,
                         choices=list(AUDIT_SWITCH_CHOICES), default="off",
                         help=f"audit/repair {_what} ({_agent}); OFF by default; on enables "
                              f"the independent write audit/repair chain")
-        ps.add_argument("--no-" + _dest.replace("_", "-"), dest=_dest,
+        ps.add_argument("--no-" + _flag[2:], dest=_dest,
                         action=_AuditOffAction, default=argparse.SUPPRESS,
                         help=f"same as {_flag} off")
-    ps.add_argument("--response-self-audit", dest="response_writer_audit",
-                    action=_AuditSwitchAction,
-                    choices=list(AUDIT_SWITCH_CHOICES), default=argparse.SUPPRESS,
-                    help="alias for --response-writer-audit (the response writer's "
-                         "internal self audit; advisory, never a writer failure)")
-    ps.add_argument("--no-response-self-audit", dest="response_writer_audit",
-                    action=_AuditOffAction, default=argparse.SUPPRESS,
-                    help="alias for --no-response-writer-audit")
-    ps.add_argument("--infer-audit", dest="config_audit",
-                    action=_AuditSwitchAction,
-                    choices=list(AUDIT_SWITCH_CHOICES), default=argparse.SUPPRESS,
-                    help="alias for --config-audit (the config-fill writer)")
-    ps.add_argument("--no-infer-audit", dest="config_audit",
-                    action=_AuditOffAction, default=argparse.SUPPRESS,
-                    help="alias for --no-config-audit")
     ps.add_argument("--guided-review",
                     dest="guided_review", choices=list(GUIDED_REVIEW_MODES),
                     default=GUIDED_REVIEW_DEFAULT,
@@ -2098,14 +2074,14 @@ def build_parser() -> argparse.ArgumentParser:
                      help="JSON argv for the agent command, e.g. '[\"codex\",\"exec\"]'")
     # The template-first stage now runs under rule 13's ONE retry contract, so
     # its budget is the same operator knob every other stage has.
-    pat.add_argument("--template-audit", dest="template_audit",
+    pat.add_argument("--conform-audit", dest="template_audit",
                      action=_AuditSwitchAction,
                      choices=list(AUDIT_SWITCH_CHOICES), default=None,
-                     help="audit/repair the template-first writer (OFF by default; uppercase "
-                          "ON/OFF overrides lowercase conflicts)")
-    pat.add_argument("--no-template-audit", dest="template_audit",
+                     help="audit/repair the conform/template-first writer (OFF by default; "
+                          "uppercase ON/OFF overrides lowercase conflicts).")
+    pat.add_argument("--no-conform-audit", dest="template_audit",
                      action=_AuditOffAction, default=argparse.SUPPRESS,
-                     help="same as --template-audit off")
+                     help="same as --conform-audit off")
     pat.add_argument("--retries", type=int, default=DEFAULTS["retries"],
                      help=f"automatic retries for a failed conform session (default: "
                           f"{DEFAULTS['retries']} -> three attempts)")

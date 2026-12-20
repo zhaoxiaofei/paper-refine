@@ -74,7 +74,7 @@ def setup_root(tmp: Path, mode: str) -> Path:
     root = tmp / "root"
     r = run_cli("setup", "--source", str(src), "--root", str(root),
                 "--rounds", "1", "--rewrites", "0", "--revises", "1",
-                "--integrators", "0x0", "--judges", "1", "--audit", "off",
+                "--integrators", "0x0", "--judges", "1", "--review-finding-filtering", "off",
                 "--revision-mode", mode,
                 "--journal-feedback-from", "iScience", "--journal", "Frontiers in Immunology")
     if r.returncode != 0:
