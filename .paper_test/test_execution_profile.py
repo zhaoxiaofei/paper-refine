@@ -119,16 +119,16 @@ GOLDEN = {
     # Regenerated 2026-12-15 for the zero-field Zotero baseline guidance: the
     # revise/rewrite/integrate continuity blocks now record the expected
     # `baseline contains no valid Zotero citation fields` result as N/A.
-    # Regenerated 2026-12-20 for the open-ended review follow-up: the revision
-    # prompt's improvement-row check cell now also accepts the free-form class
-    # label of an open-ended X-* finding (the skill ledger already does).
-    "revise": "fffbfb695d64d6eb",
+    # Regenerated 2026-12-20 for AGENTS rule 1D: every LLM-WRITE prompt now
+    # carries its writer-side pre-write verification/grounding block and its
+    # scoped post-write self-audit block before the deterministic self-check.
+    "revise": "3a9e4d6bea29827f",
     # Regenerated 2026-12-17 for the split-rewrite prompt change: the
     # integration ledger now speaks at the size level(s) the pool carries and
     # requires both classes only when both structural (large) and sentence-level
     # (small) arms are in the pool.
-    "integrate": "7ec05d08f5422ee6",
-    "rewrite": "bde1c8e1d341c097",
+    "integrate": "f7d4265c81b84fd4",
+    "rewrite": "b9307dd41244b941",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses
@@ -156,18 +156,18 @@ GOLDEN = {
     # (the stage's role name is part of its contract text). Regenerated
     # 2026-12-14: a DOCX quote is the VISIBLE paragraph text (never OOXML) and a
     # formatting-only row must be rejected, not applied.
-    "revision_repair": "6edd4bf94ee40b7f",
+    "revision_repair": "fc0867d31fea5cd9",
     "repair_verify": "f8935e7b46896236",
-    "feedback": "683ca6286a443318",
-    "concerns": "c0dd87c27ac85b9f",
-    "response": "b22cac2d9fbc4e26",
+    "feedback": "20f6c7fbd96e1658",
+    "concerns": "899b397805065d65",
+    "response": "5b25d1650962dc95",
     # The five journal audit/repair/draft prompts joined the render set when
     # rule 12's equivalence check was extended to them (F042).
     "concern_audit": "295d376969a38f6a",
-    "concern_repair": "bc34873b10539686",
-    "response_draft": "e4041770743e8fa7",
+    "concern_repair": "bb62aa3a6f9c536d",
+    "response_draft": "dc14f58d9f276823",
     "response_audit": "89eee9b40b0ad48a",
-    "response_repair": "95f3a4de06764c5c",
+    "response_repair": "8ed2d0b463143f28",
 }
 
 

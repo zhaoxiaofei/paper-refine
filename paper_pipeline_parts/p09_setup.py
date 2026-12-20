@@ -1225,6 +1225,8 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
         '"reason": "<one sentence citing the manuscript evidence>"'
         + answer_docs + "}\n")
     sb = Path(tempfile.mkdtemp(prefix="paper-venue-infer-"))
+    prompt = (write_pre_verification_block("config-fill") + "\n" + prompt
+              + "\n" + write_post_self_audit_block("config-fill"))
     write_text_atomic(sb / "PROMPT.md", prompt)
     # The evidence the auditor reads and the writer's prompt reads: a file list
     # plus the excerpt, so the audit can re-derive every claimed role without a
@@ -5032,7 +5034,15 @@ def add_venue_prompt(venue_id: str, dest: Path, journal: str = "",
                     "@@VENUE@@", venue_id)
     if journal:
         text += f"\n\nTarget journal (for `journals` and the prompts): {journal}.\n"
-    return with_context_budget(CONTRADICTION_RULE + text)
+    finish = "## 4. Finish"
+    self_audit = write_post_self_audit_block("add-venue")
+    if finish in text:
+        text = text.replace(finish, self_audit + "\n\n" + finish, 1)
+    else:
+        text = text.rstrip() + "\n\n" + self_audit + "\n"
+    return with_context_budget(
+        CONTRADICTION_RULE + "\n" + write_pre_verification_block("add-venue")
+        + "\n" + text)
 
 
 def _merge_tree(src: Path, dst: Path, notes: list = None) -> int:

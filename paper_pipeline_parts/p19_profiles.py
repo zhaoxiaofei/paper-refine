@@ -335,6 +335,13 @@ def pageable_rule_blocks(venue_profile, author_to_complete: str) -> list:
         ("RE-VALIDATION BEFORE EDITING", REVALIDATION_RULE),
         ("AUDIT ADDS NO FINDINGS", AUDIT_NO_NEW_FINDINGS),
     ]
+    # Rule 1D's writer-side gates: they are role-scoped, so add each rendered
+    # variant; page_stage_prompt moves only the body that actually occurs.
+    for kind in sorted(WRITE_SELF_CHECK_ROLE_NAMES):
+        blocks.append(("WRITER PRE-WRITE SELF-VERIFICATION",
+                       write_pre_verification_block(kind)))
+        blocks.append(("WRITER POST-WRITE SELF-AUDIT",
+                       write_post_self_audit_block(kind)))
     return blocks
 
 

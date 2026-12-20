@@ -883,7 +883,8 @@ def postcheck_concern_audit(ctx: Ctx, rec: dict):
 
 def concern_repair_prompt(ctx: Ctx, sb: Path, r: int, execution_profile: str = EXECUTION_PROFILE_DEFAULT) -> str:
     ids = _concern_ids(sb)
-    return page_stage_prompt(sb, f"""CONCERN REPAIR — apply the independent concern audit (one pass,
+    return page_stage_prompt(sb, write_pre_verification_block("concern_repair") + "\n"
+                            + f"""CONCERN REPAIR — apply the independent concern audit (one pass,
 round {int(r)}; you do NOT revise the manuscript)
 
 Your sandbox:
@@ -951,6 +952,8 @@ WRITE:
 Write `_pipeline_done.json` (JSON: stage "concerns", run_id "{sb.name}",
 round {int(r)}, status "complete") as the very LAST step (stage "concerns" is the
 deliverable's contract; this run is its repair), AFTER the pre-flight below.
+{write_post_self_audit_block("concern_repair")}
+
 {selfcheck_block("concern_repair", sb.name, int(r), sb)}
 """, [], "concern_repair", execution_profile)
 
@@ -1352,7 +1355,8 @@ def response_draft_prompt(ctx: Ctx, sb: Path, r: int, execution_profile: str = E
     ledger = journal_concern_ledger(_journal_concern_source(ctx, r))
     ids = [str(c.get("id") or "") for c in (ledger.get("concerns") or [])
            if isinstance(c, dict)]
-    return page_stage_prompt(sb, f"""POINT-BY-POINT RESPONSE — DRAFT PLAN (written BEFORE the manuscript is revised)
+    return page_stage_prompt(sb, write_pre_verification_block("response_draft") + "\n"
+                            + f"""POINT-BY-POINT RESPONSE — DRAFT PLAN (written BEFORE the manuscript is revised)
 
 Your sandbox:
   base/                    the manuscript the concerns are about (read-only)
@@ -1405,6 +1409,8 @@ RULES:
 {marker_root_rule()}
 Write `_pipeline_done.json` (JSON: stage "response_draft", run_id "{sb.name}",
 round {int(r)}, status "complete") as the very LAST step, AFTER the pre-flight below.
+{write_post_self_audit_block("response_draft")}
+
 {selfcheck_block("response_draft", sb.name, int(r), sb)}
 """, [], "response_draft", execution_profile)
 
@@ -1875,7 +1881,8 @@ def response_repair_prompt(ctx: Ctx, sb: Path, r: int, target_label: str, execut
     ledger = journal_concern_ledger(_journal_concern_source(ctx, r))
     ids = [str(c.get("id") or "") for c in (ledger.get("concerns") or [])
            if isinstance(c, dict)]
-    return page_stage_prompt(sb, f"""RESPONSE REPAIR — apply the independent response audit (one pass,
+    return page_stage_prompt(sb, write_pre_verification_block("response_repair") + "\n"
+                            + f"""RESPONSE REPAIR — apply the independent response audit (one pass,
 round {int(r)}; you do NOT edit the manuscript)
 
 Your sandbox:
@@ -1942,6 +1949,8 @@ WRITE:
 Write `_pipeline_done.json` (JSON: stage "response", run_id "{sb.name}",
 round {int(r)}, status "complete") as the very LAST step (stage "response" is the
 deliverable's contract; this run is its repair), AFTER the pre-flight below.
+{write_post_self_audit_block("response_repair")}
+
 {selfcheck_block("response_repair", sb.name, int(r), sb)}
 """, [], "response_repair", execution_profile)
 

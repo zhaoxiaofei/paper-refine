@@ -9391,7 +9391,7 @@ Everything else must stay BYTE-IDENTICAL, above all:
     return common_head + REPAIR_TAIL
 def repair_prompt(ctx: Ctx, rec: dict, problems: list) -> str:
     """The scoped repair prompt, with the shared context-budget rule."""
-    return with_context_budget(CONTRADICTION_RULE + _repair_prompt_body(ctx, rec, problems))
+    return with_context_budget(CONTRADICTION_RULE + "\n" + writer_self_checked_prompt("scoped-repair", _repair_prompt_body(ctx, rec, problems), post_before="\n--- IF YOU CANNOT DO IT HONESTLY ---"))
 REPAIR_TAIL = """
 --- IF YOU CANNOT DO IT HONESTLY ---
 Write the pipeline's escape instead of a claim: `unable — manual verification required: <what the

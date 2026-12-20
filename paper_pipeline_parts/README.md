@@ -12,7 +12,7 @@ it executes is a real Python file (each carries
 | `p00_prelude.py` | imports, version, defaults, round schedule, run-log primitives |
 | `p01_venues.py` | venue profiles, templates, exemplars, input-area names |
 | `p02_journal_modes.py` | revision modes, round counts/IDs, length/caption policy, the classified manual-TODO table and its CSV |
-| `p03_prompts.py` | the embedded master prompt, stage prompt builders, and shared prompt blocks |
+| `p03_prompts.py` | the embedded master prompt, stage prompt builders, shared prompt blocks, and the writer-side pre-write verification/grounding and post-write self-audit gates (rule 1D) |
 | `p04_utils.py` | hashing, atomic JSON/CSV/text writers, state helpers, hashes, permissions (the `--only` grammar lives in p18) |
 | `p05_state_corpus.py` | `Ctx`, integrity, version corpora, judge views, sandbox materialization |
 | `p06_postchecks.py` | completion signals, postchecks, discovery contract, raw-data/artifact checks, opaque-identifier evidence gates |

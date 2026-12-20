@@ -962,7 +962,8 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                                     attempt_dir / "LEDGER.json")
 
             prompt = (
-                "BOUNDED WRITE REPAIR — one separate session, never a new authoring pass.\n"
+                write_pre_verification_block("write-repair") + "\n"
+                + "BOUNDED WRITE REPAIR — one separate session, never a new authoring pass.\n"
                 + _write_mandate(rec["kind"], rec) + "\n"
                 "Read PLAN.json, artifact/ and inputs/. Re-open locations and independently "
                 "reverify EVERY row using its evidence. Edit ONLY artifact/ and ONLY confirmed "
@@ -979,6 +980,7 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 "Account for each id exactly once. Reject unverifiable corrections with evidence; "
                 "do not invent a replacement. Never edit inputs/, PLAN.json, parent files or "
                 "any unplanned item. Do not conduct another review or repair loop.\n"
+                + write_post_self_audit_block("write-repair") + "\n"
                 + ("\n" + author_placeholder_rule(_author_tokens_in_root(sb)) + "\n"
                    if _author_tokens_in_root(sb) else ""))
             _, repair_metadata = _write_session(

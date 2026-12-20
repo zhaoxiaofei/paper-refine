@@ -4272,7 +4272,7 @@ def feedback_prompt(ctx: Ctx, sb: Path, r: int, seed_rows: list) -> str:
     labels = _journal_feedback_labels(ctx)
     llm_labels = _journal_llm_feedback_labels(ctx)
     from_j = journal_feedback_origin(ctx)
-    return CONTRADICTION_RULE + f"""JOURNAL FEEDBACK — CONCERN ENUMERATION (one session; you do NOT edit any manuscript)
+    return writer_self_checked_prompt("feedback", CONTRADICTION_RULE + f"""JOURNAL FEEDBACK — CONCERN ENUMERATION (one session; you do NOT edit any manuscript)
 
 This run is "{mode}" (option {info['option']}: {info['label']}). The review
 feedback from {from_j} — the human editors'/reviewers' comments and/or the
@@ -4374,7 +4374,7 @@ WRITE:
 Write `_pipeline_done.json` (JSON: stage "feedback", run_id "{sb.name}",
 round {int(r)}, status "complete") as the very LAST step, AFTER the pre-flight below.
 {selfcheck_block("feedback", sb.name, int(r), sb)}
-"""
+""")
 
 
 def concerns_prompt(ctx: Ctx, sb: Path, r: int, seed_rows: list) -> str:
@@ -4384,7 +4384,7 @@ def concerns_prompt(ctx: Ctx, sb: Path, r: int, seed_rows: list) -> str:
     labels = _journal_feedback_labels(ctx)
     llm_labels = _journal_llm_feedback_labels(ctx)
     from_j = journal_feedback_origin(ctx)
-    return CONTRADICTION_RULE + f"""JOURNAL FEEDBACK — {mode.upper()} REVISION RECONCILIATION (one session; NO edits)
+    return writer_self_checked_prompt("concerns", CONTRADICTION_RULE + f"""JOURNAL FEEDBACK — {mode.upper()} REVISION RECONCILIATION (one session; NO edits)
 
 This run REPLACES the general review of a {mode} revision (option
 {info['option']}: {info['label']}). The review feedback of
@@ -4489,7 +4489,7 @@ THE FINDING LIST (the revision session consumes it):
 Write `_pipeline_done.json` (JSON: stage "concerns", run_id "{sb.name}",
 round {int(r)}, status "complete") as the very LAST step, AFTER the pre-flight below.
 {selfcheck_block("concerns", sb.name, int(r), sb)}
-"""
+""")
 
 
 def response_prompt(ctx: Ctx, sb: Path, r: int, target_label: str,
@@ -4513,7 +4513,7 @@ def response_prompt(ctx: Ctx, sb: Path, r: int, target_label: str,
                  + f"  * `README*.md` / `README*.txt` files are NEVER submitted (the author's "
                    f"own documentation, dropped from the package like `{CODE_DIR}/`): never "
                    f"cite one in `changes`/`new_data`;\n")
-    return CONTRADICTION_RULE + f"""RESPONSE TO REVIEWERS (the point-by-point letter; you do NOT edit the manuscript)
+    return writer_self_checked_prompt("response", CONTRADICTION_RULE + f"""RESPONSE TO REVIEWERS (the point-by-point letter; you do NOT edit the manuscript)
 
 Revision mode: {mode} (option {info['option']}: {info['label']}).
 Feedback from: {(from_j or '(the source journal)')}. Target journal:
@@ -4591,7 +4591,7 @@ ABSOLUTE RULES:
 Write `_pipeline_done.json` (JSON: stage "response", run_id "{sb.name}",
 round {int(r)}, status "complete") as the very LAST step, AFTER the pre-flight below.
 {selfcheck_block("response", sb.name, int(r), sb)}
-"""
+""")
 
 
 def journal_review_block(ctx: Ctx, sb: Path) -> str:

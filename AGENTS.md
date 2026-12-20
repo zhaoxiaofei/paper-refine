@@ -30,7 +30,7 @@ preserves the order of the binding rules.
 
 | Rules | Read when changing |
 | --- | --- |
-| [1, 1A–1C · Session roles and audits](docs/agent-policy/roles-and-audits.md) | Stage scheduling, journal modes, finding inputs and outputs, re-verification, or independent audit and repair |
+| [1, 1A–1D · Session roles and audits](docs/agent-policy/roles-and-audits.md) | Stage scheduling, journal modes, finding inputs and outputs, re-verification, or independent audit and repair |
 | [2–7 · Evidence and champion selection](docs/agent-policy/evidence-and-selection.md) | Source hierarchy, venue requirements, judge blinding, candidate identity, ranking, or the bytes eligible for judging |
 | [8–10 · Review coverage and delivery](docs/agent-policy/coverage-and-delivery.md) | Discovery scope, named coverage gaps, submission paths, publication, or certification |
 | [11–13 · Frozen runtime, execution profiles, and stage scheduling](docs/agent-policy/runtime-and-profiles.md) | Setup or runtime assets, prompt rendering and paging, stage isolation, retries, or dependencies |
@@ -42,7 +42,13 @@ preserves the order of the binding rules.
 - Keep each pipeline session within its assigned role and owned outputs. Keep
   detection and disposition separate from repair. Consumers independently
   re-verify every finding or donor item and record their verdict and evidence
-  before editing. Apply only confirmed items. Follow the writer-specific audit,
+  before editing. Apply only confirmed items. Every LLM-WRITE session also performs
+  its own pre-write verification/grounding and its own scoped post-write self-audit
+  before it finishes (before its completion marker where one is used); these
+  writer-side gates stay on for every write role, are not controlled by the
+  independent-audit switches, and never replace the independent audit. Finding
+  re-verification is not applicable only where no finding/donor/repair list is
+  handed over; grounding still applies. Follow the writer-specific audit,
   bounded repair, and final verification requirements. By default the champion
   audit, the revision audit and review-finding filtering run; every other
   writer audit is opt-in through its own `--<stage>-audit on|off` option. An

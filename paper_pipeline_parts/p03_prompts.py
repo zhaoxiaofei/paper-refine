@@ -4215,6 +4215,235 @@ where it mentions adding findings, this override wins.
 
 """
 
+
+# =====================================================================
+# WRITER-SIDE SELF-VERIFICATION AND SELF-AUDIT (AGENTS rule 1D)
+#
+# Rules 1B/1C require the re-verification of findings and an INDEPENDENT
+# audit of the writer's output.  They do not make the writer's own gate
+# optional: every write role states, before writing, what it had to check
+# (re-validate an issue list, or ground the work in its inputs) and, after
+# writing, performs its own scoped self-audit before the completion marker.
+# The independent audit remains the acceptance gate; the writer self-audit is
+# an advisory pre-flight and is never evidence that certification may be
+# skipped.  The two blocks below are deliberately the same across roles
+# except for the role-specific focus/inputs line, so a prompt cannot claim a
+# weaker or broader self-check than its mandate.
+# =====================================================================
+
+WRITE_PRE_FINDING_VERIFICATION_RULE = """=== PRE-WRITE SELF-VERIFICATION / GROUNDING ===
+This writer consumes findings, donor items, or a repair plan. The re-validation rule in this
+prompt is the pre-write gate and is mandatory: re-open every cited location in the artifact where
+it occurs, re-run or re-observe its evidence, compare it with the source hierarchy, and record
+`confirmed` or `rejected` with a concrete reason BEFORE editing. Apply only confirmed items; an
+item you cannot confirm is recorded and not applied. The review, audit, or disposition you received
+is evidence to re-check, never proof. Do not generate a new finding, re-plan a repair, or silently
+skip an item.
+"""
+
+WRITE_PRE_GROUNDING_RULE = """=== PRE-WRITE SELF-VERIFICATION / GROUNDING ===
+No frozen finding list, donor-item list, or repair plan is handed to this role for adjudication:
+finding re-verification is NOT APPLICABLE here. The applicable pre-write check is grounding: before
+writing, re-read the inputs this role names (@@INPUTS@@) and verify every fact, quote, path,
+identifier, limit, role, and selection you are about to write against them. Do not act from memory
+or inherit another session's claim as proof. If an input cannot support a value, record it as
+manual/unresolved instead of inventing it. Grounding is not a review: do not generate a new finding.
+"""
+
+WRITE_POST_SELF_AUDIT_RULE = """=== POST-WRITE SELF-AUDIT ===
+After writing the deliverable, and before you finish (before the completion marker when this prompt
+uses one), audit the output you just produced against the items and mandate you were given. This
+is a self-audit inside the writer session, not the independent audit: it is advisory, it never
+certifies the output, and it never replaces the independent audit.
+
+Re-open the output itself and check that:
+  * every changed file, hunk, row, or claim is authorized by an item you confirmed or by this
+    role's own mandate, and no unplanned change, invented fact, omitted required item, or
+    unsupported claim was introduced;
+  * @@FOCUS@@;
+  * the self-check and validation commands this prompt names were run and are clean (or their
+    residual is recorded exactly as this prompt requires).
+
+If this is a repair session, the self-audit is consistency-only: it checks that only the authorized
+confirmed rows or rejected records were changed and that any repair ledger accurately records the
+applied change; a scoped bookkeeping repair additionally checks that no new deliverable or marker
+was created. In either case it does not re-review the package, re-audit the plan, or re-plan the
+repair. If the self-audit finds a defect within this role's mandate, fix it and run the check again.
+A defect outside the mandate is recorded for the role that owns it (manual item, report, or
+observation), never patched here.
+
+Record the result in your final message (one line: what you re-checked and any residual); do not
+add a new file or a new schema field for it.
+"""
+
+WRITE_SELF_CHECK_ROLES = {
+    "revise": {
+        "pre": "findings",
+        "focus": "every edit maps to a confirmed finding (or an edit this role's own mandate "
+                 "expressly permits); propagation is complete across the corpus; no dropped "
+                 "finding was re-litigated; no new defect was introduced; and the required "
+                 "revision report/ledger, checksums, and artifacts are coherent",
+    },
+    "revision_repair": {
+        "pre": "findings",
+        "focus": "only confirmed plan rows were applied; the repair ledger's before/after quotes "
+                 "match the applied text exactly; no unplanned edit, new finding, or re-planned "
+                 "repair was introduced; and the package still names every frozen finding id",
+    },
+    "rewrite": {
+        "pre": "grounding",
+        "inputs": "the base package, the source hierarchy, the rewrite mandate, and any staged concern ledger or journal feedback block",
+        "focus": "the candidate has the same documents, claims, data, and conclusions as the base; "
+                 "no fact, citation, number, or identifier was invented; source-hierarchy "
+                 "conflicts were recorded, not resolved; and the rewrite report is present",
+    },
+    "integrate": {
+        "pre": "findings",
+        "focus": "only confirmed donor items were ported; every frozen X-* id is reconciled in the "
+                 "ledger (a dropped id included); all named donors were read; no third reading, "
+                 "new finding, or invented fact was introduced; and the integration ledger is "
+                 "present",
+    },
+    "feedback": {
+        "pre": "grounding",
+        "inputs": "the staged feedback files/text, the seed, the base, and any prior-round "
+                  "findings or audit observations the prompt stages",
+        "focus": "every concern quote is verbatim from the named feedback; every seed id is "
+                 "disposed; no demand was invented, merged, or dropped; and the ledger and "
+                 "derived finding list agree",
+    },
+    "concerns": {
+        "pre": "grounding",
+        "inputs": "the staged feedback files/text, the seed, the base, and any prior-round "
+                  "findings or audit observations the prompt stages",
+        "focus": "every concern quote is verbatim from the named feedback; every seed id is "
+                 "disposed; no demand was invented, merged, or dropped; and the ledger and "
+                 "derived finding list agree",
+    },
+    "response": {
+        "pre": "grounding",
+        "inputs": "the final package, the previous package when staged, the admitted concern "
+                  "ledger, the feedback, the revision ledger, and the response-draft plan when "
+                  "staged",
+        "focus": "every concern id appears exactly once; every Comment quote is verbatim; every "
+                 "status, change, and new-data claim is supported by the final package and the "
+                 "admitted ledger; and every cited path exists",
+    },
+    "response_draft": {
+        "pre": "grounding",
+        "inputs": "the base, the admitted concern ledger, the feedback, and the base locations "
+                  "the plan cites",
+        "focus": "one block/row per concern; every Comment quote is verbatim; planned changes "
+                 "name real locations; and no completed-work claim appears",
+    },
+    "concern_repair": {
+        "pre": "findings",
+        "focus": "only confirmed concern-audit rows changed; quotes remain verbatim in the named "
+                 "human source; no concern was added or merged; and the JF finding list and "
+                 "SEED_COVERAGE still match the repaired ledger",
+    },
+    "response_repair": {
+        "pre": "findings",
+        "focus": "only confirmed response-audit rows changed; the letter and map agree; no new "
+                 "claim, reviewer sentence, new-data file, or concern was added; and every audit "
+                 "row is accounted for",
+    },
+    "template-rewrite": {
+        "pre": "grounding",
+        "inputs": "the source package, the selected journal template/guidelines, and the venue "
+                  "rules",
+        "focus": "the source content is carried completely (every required paragraph/field is "
+                 "present and no content was invented); the template's styles, furniture, "
+                 "protected parts, and live fields are preserved; no template sample prose "
+                 "remains; and `out/REPLACEMENT_LEDGER.md` matches the outputs",
+    },
+    "add-venue": {
+        "pre": "grounding",
+        "inputs": "the journal identity, the authoritative journal evidence, and the shared "
+                  "store's schema/README",
+        "focus": "the profile and README conform to the store schema; every value is supported by "
+                 "authoritative journal evidence; no requirement, template, or exemplar was "
+                 "invented; and the staged store contains exactly what your final message claims",
+    },
+    "config-fill": {
+        "pre": "grounding",
+        "inputs": "the package evidence, the installed venue catalogue, the final venue profile, "
+                  "and the document-role excerpts",
+        "focus": "the venue id is in the catalogue; any article type belongs to the final "
+                 "profile's real types; every document role is supported by that file's own "
+                 "content; and the record's shape is valid",
+    },
+    "scoped-repair": {
+        "pre": "grounding",
+        "inputs": "the failed postcheck's problem list and the evidence already in this sandbox",
+        "focus": "only the rejected bookkeeping problems were repaired from evidence already in "
+                 "the sandbox; no deliverable, marker, or missing record was created or "
+                 "fabricated; and the same postcheck is now clear",
+    },
+    "write-repair": {
+        "pre": "findings",
+        "focus": "only confirmed plan rows were applied; `LEDGER.json` quotes the applied text; "
+                 "no unplanned edit or new finding was introduced; and the repair did not "
+                 "re-plan or re-audit the plan",
+    },
+}
+
+# Prompt kinds that are aliases of a role above.
+WRITE_SELF_CHECK_ROLES["conform"] = WRITE_SELF_CHECK_ROLES["template-rewrite"]
+WRITE_SELF_CHECK_ROLES["venue_infer"] = WRITE_SELF_CHECK_ROLES["config-fill"]
+WRITE_SELF_CHECK_ROLES["config_fill"] = WRITE_SELF_CHECK_ROLES["config-fill"]
+WRITE_SELF_CHECK_ROLES["scoped_repair"] = WRITE_SELF_CHECK_ROLES["scoped-repair"]
+WRITE_SELF_CHECK_ROLES["write_repair"] = WRITE_SELF_CHECK_ROLES["write-repair"]
+WRITE_SELF_CHECK_ROLES["champion_repair"] = WRITE_SELF_CHECK_ROLES["write-repair"]
+
+#: The roles that must carry both writer-side gates.  Kept as data so a test and
+#: a future stage registration can enumerate the same contract.
+WRITE_SELF_CHECK_ROLE_NAMES = tuple(WRITE_SELF_CHECK_ROLES)
+
+
+def write_pre_verification_block(kind: str) -> str:
+    """The pre-write gate for one write role (re-validation or grounding)."""
+    cfg = WRITE_SELF_CHECK_ROLES.get(str(kind))
+    if cfg is None:
+        cfg = {"pre": "grounding", "inputs": "the inputs this prompt names"}
+    if cfg.get("pre") == "findings":
+        return WRITE_PRE_FINDING_VERIFICATION_RULE
+    return WRITE_PRE_GROUNDING_RULE.replace(
+        "@@INPUTS@@", str(cfg.get("inputs") or "the inputs this prompt names"))
+
+
+def write_post_self_audit_block(kind: str) -> str:
+    """The writer's own scoped post-write audit for one write role."""
+    cfg = WRITE_SELF_CHECK_ROLES.get(str(kind)) or {}
+    focus = str(cfg.get("focus") or
+                "every change and claim is authorized by this role's mandate and supported by "
+                "the inputs, and all required deliverables are present")
+    return WRITE_POST_SELF_AUDIT_RULE.replace("@@FOCUS@@", focus)
+
+
+def write_self_check_block(kind: str) -> str:
+    """Both writer-side blocks, in prompt order, for callers that want one string."""
+    return (write_pre_verification_block(kind) + "\n"
+            + write_post_self_audit_block(kind))
+
+
+def writer_self_checked_prompt(kind: str, prompt: str, post_before: str = None) -> str:
+    """Wrap an assembled writer prompt with rule 1D's two writer-side gates."""
+    pre = write_pre_verification_block(kind)
+    post = write_post_self_audit_block(kind)
+    if prompt.startswith(CONTRADICTION_RULE):
+        prompt = CONTRADICTION_RULE + "\n" + pre + "\n" + prompt[len(CONTRADICTION_RULE):]
+    else:
+        prompt = pre + "\n" + prompt
+    if post_before is None:
+        post_before = "SELF-CHECK BEFORE THE MARKER"
+    if post_before and post_before in prompt:
+        prompt = prompt.replace(post_before, post + "\n\n" + post_before, 1)
+    else:
+        prompt = prompt.rstrip() + "\n\n" + post + "\n"
+    return prompt
+
+
 def revise_prompt(sandbox: Path, run_id: str, r: int,
                   index: int = 1, total: int = 1,
                   caption_limit: int = DEFAULT_CAPTION_LIMIT,
@@ -4273,12 +4502,16 @@ def revise_prompt(sandbox: Path, run_id: str, r: int,
                         LANGUAGE_PASS_RULE.replace("@@R6_PATH@@", "revised/work/R6_language.md"))
     text = apply_m18(text, caption_limit).replace("@@CAPTION_LIMIT@@", str(int(caption_limit)))
     text = text.replace("@@MARKER_ROOT@@", marker_root_rule(REVISED_DIR))
-    text = text.replace("@@SELFCHECK@@", selfcheck_block("revise", run_id, r, sandbox, text,
-                                       author_to_complete=author_to_complete))
+    text = text.replace("@@SELFCHECK@@",
+                        write_post_self_audit_block("revise") + "\n\n"
+                        + selfcheck_block("revise", run_id, r, sandbox, text,
+                                          author_to_complete=author_to_complete))
     text = text.replace(_LITERAL_SANDBOX, str(sandbox.resolve()))
     text = text.replace(_LITERAL_PRIOR_FAILURE, prior_failure or PRIOR_FAILURE_NONE)
     shared = shared_blocks()
-    text = page_stage_prompt(sandbox, REVALIDATION_RULE + text + shared
+    text = page_stage_prompt(sandbox,
+                             write_pre_verification_block("revise") + "\n"
+                             + REVALIDATION_RULE + text + shared
                              + attached_head(prof) + "\n" + ATTACHED_PHASE2
                              + REVISE_TAIL + journal_block + venue_norm,
                              pageable_rule_blocks(prof, author_to_complete),
@@ -4714,7 +4947,9 @@ def integrate_prompt(sandbox: Path, run_id: str, r: int,
     text = text.replace("@@DIFF_LEDGER_RULE@@", DIFF_LEDGER_RULE)
     text = apply_m18(text, caption_limit).replace("@@CAPTION_LIMIT@@", str(int(caption_limit)))
     text = text.replace("@@MARKER_ROOT@@", marker_root_rule(INTEGRATED_DIR))
-    text = text.replace("@@SELFCHECK@@", selfcheck_block("integrate", run_id, r, sandbox, text,
+    text = text.replace("@@SELFCHECK@@",
+                        write_post_self_audit_block("integrate") + "\n\n"
+                        + selfcheck_block("integrate", run_id, r, sandbox, text,
                                           author_to_complete=author_to_complete))
     text = apply_hierarchy_reconcile(text, "integrate")
     text = apply_evidence_integrity(text, "integrate")
@@ -4728,7 +4963,8 @@ def integrate_prompt(sandbox: Path, run_id: str, r: int,
     # file. Transform the assembled text AND the block bodies the page step will
     # match, so both sides stay identical.
     text = apply_author_to_complete_prompt(
-        text + shared_blocks() + "\n" + attached_write_stage_brief("integrate", prof)
+        write_pre_verification_block("integrate") + "\n"
+        + text + shared_blocks() + "\n" + attached_write_stage_brief("integrate", prof)
         + INTEGRATE_TAIL + venue_norm,
         author_to_complete)
     pageable = [(title, apply_author_to_complete_prompt(block, author_to_complete))
@@ -4790,14 +5026,18 @@ def rewrite_prompt(sandbox: Path, run_id: str, r: int,
     text = text.replace("@@EVIDENCE_PACK_RULE@@", evidence_pack_block("stage"))
     text = apply_m18(text, caption_limit).replace("@@CAPTION_LIMIT@@", str(int(caption_limit)))
     text = text.replace("@@MARKER_ROOT@@", marker_root_rule(REWRITTEN_DIR))
-    text = text.replace("@@SELFCHECK@@", selfcheck_block("rewrite", run_id, r, sandbox, text,
-                                        author_to_complete=author_to_complete))
+    text = text.replace("@@SELFCHECK@@",
+                        write_post_self_audit_block("rewrite") + "\n\n"
+                        + selfcheck_block("rewrite", run_id, r, sandbox, text,
+                                          author_to_complete=author_to_complete))
     text = apply_hierarchy_reconcile(text, "rewrite")
     text = apply_evidence_integrity(text, "rewrite")
     # Restore the operator-supplied values only after every @@...@@ pass (F80).
     text = text.replace(_LITERAL_SANDBOX, str(sandbox.resolve()))
     text = text.replace(_LITERAL_PRIOR_FAILURE, prior_failure or PRIOR_FAILURE_NONE)
-    text = page_stage_prompt(sandbox, text + shared_blocks() + "\n"
+    text = page_stage_prompt(sandbox,
+                             write_pre_verification_block("rewrite") + "\n"
+                             + text + shared_blocks() + "\n"
                              + attached_write_stage_brief("rewrite", prof)
                              + REWRITE_TAIL + journal_block + venue_norm,
                              pageable_rule_blocks(prof, author_to_complete),
@@ -5237,12 +5477,14 @@ def revision_repair_prompt(sandbox: Path, run_id: str, r: int, rows: int,
     text = apply_hierarchy_reconcile(text + shared, "revision_repair")
     text = with_context_budget(text)
     text = apply_author_to_complete_prompt(text, author_to_complete)
-    text = text.replace("@@SELFCHECK@@", selfcheck_block(
-        "revision_repair", run_id, r, sandbox, text,
-        author_to_complete=author_to_complete))
+    text = text.replace("@@SELFCHECK@@",
+                        write_post_self_audit_block("revision_repair") + "\n\n"
+                        + selfcheck_block("revision_repair", run_id, r, sandbox, text,
+                                          author_to_complete=author_to_complete))
     text = text.replace(_LITERAL_SANDBOX, str(sandbox.resolve()))
     return page_stage_prompt(
-        sandbox, text,
+        sandbox,
+        write_pre_verification_block("revision_repair") + "\n" + text,
         [("SHARED DECISION RULES", shared),
          ("PLACEHOLDER RULE", placeholder_rule_text(author_to_complete))],
         "revision_repair", execution_profile)

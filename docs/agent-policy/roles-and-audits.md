@@ -344,3 +344,31 @@ journal rules, so changing either requires a new conformance stage. A valid regi
 still owes journal finalization and its audited response where the mode requires one. Bounded repair
 never spawns another repair chain; unresolved post-repair defects stay blocked/manual rather than
 looping.
+
+## Rule 1D.
+
+**Every LLM-WRITE session verifies its own inputs before writing and audits its own output after
+writing.** This writer-side gate is ON for every LLM-WRITE agent; the independent audits in rule 1C
+do not replace it, and their `--<stage>-audit` switches do not control it. It applies to every
+authoring role listed in rule 1C and to every bounded or scoped repair session that writes an
+artifact or record.
+
+- **Before writing.** A finding-consuming session re-verifies every finding, donor item, or repair
+  row under rule 1B and records its confirmed/rejected verdict before editing. A session with no
+  such list grounds every fact, quote, path, identifier, role, limit, or selection in the inputs its
+  prompt names. Finding re-verification is NOT APPLICABLE where no finding/donor/repair list is an
+  input; the prompt says so and the grounding check still applies. Neither form authorizes a new
+  finding, a re-review, or a re-planned repair.
+- **After writing, before finishing (and before the completion marker where the stage uses one).**
+  The session re-opens its owned output and checks
+  that only authorized items were applied, that the role's preservation/claim/ledger obligations
+  hold, and that the self-check and validation commands its prompt names are clean. It records the
+  result. A defect within its mandate is fixed and re-checked; a defect outside the mandate is
+  recorded for the owning role and never patched. For a repair session the self-audit is
+  consistency-only: it checks that only confirmed rows were applied and that the ledger quotes the
+  applied text; it does not re-review the package, re-audit the plan, or re-plan the repair.
+- **Advisory, not certification.** The writer self-audit never certifies the output and never
+  replaces the independent audit. The independent audit remains the acceptance gate and binds to
+  the exact artifact bytes. An independent-audit `off` value is a named gap and does not turn the
+  writer-side gate off. The deterministic `selfcheck`/validation commands remain mandatory; these
+  writer-side gates add the scoped semantic check and do not weaken the postcheck.

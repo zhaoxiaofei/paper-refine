@@ -2720,6 +2720,16 @@ candidate.
 ## Mandatory independent audits after LLM writing
 
 Rule 1C specifies the independent checks for revision, response, conform and profile writers.
+**Writer-side gates are always on (rule 1D).** Every LLM-WRITE session — the authoring
+roles below and every bounded or scoped repair session — re-verifies its finding/donor/repair
+list before editing, or grounds every fact, quote, path, identifier, role and selection in its
+inputs when no such list is handed to it. After writing, it performs its own scoped post-write
+self-audit of the produced artifact before it finishes (before its completion marker where one
+is used). These gates are not controlled
+by the independent-audit switches: an `off` audit records a named gap, not permission to skip the
+writer's own check. The writer self-audit is advisory and never replaces the independent audit.
+See [docs/agent-stages.html](docs/agent-stages.html) for the agent/stage map, their
+read/write properties, writer-side gates and relationships.
 The default linear revision chain schedules its audit after the original arm passes its own
 postcheck. Its repaired candidate has additional acceptance checks.
 Read/report-only reviewer, concern-enumeration, auditor and judge sessions are
@@ -2764,12 +2774,14 @@ agent options. The check reuses its verified upstream data. Resume the owning
 workflow to accept the output after all required checks pass.
 
 Setup accepts `--revision-audit off` or `--no-revision-audit` and records the gap.
-The other per-stage switches follow the same `--<stage>-audit on|off` form and default to `on`:
+The revision audit, the champion audit and review-finding filtering are on by default. The
+other writer-audit switches follow the same `--<stage>-audit on|off` form and default to `off`:
 `--config-audit`, `--add-venue-audit`, `--template-audit`, `--response-writer-audit`,
 `--response-audit`, `--response-draft-audit`, `--feedback-audit`, `--rewrite-audit`,
-`--integrate-audit`, `--concern-audit` and `--review-audit`. Legacy settings and environment
-opt-outs do not select these modes. `--audit off` still skips only the earlier
-review-disposition auditor; it is not a write-stage audit switch.
+`--integrate-audit` and `--concern-audit`. `--review-audit` is a legacy alias for
+review-finding filtering, not a writer audit. Legacy settings and environment opt-outs do not
+select these modes. `--audit off` still skips only the earlier review-disposition auditor; it
+is not a write-stage audit switch.
 
 The revision chain's audit writes ONE product, `revision_review/REPAIR_PLAN.json`
 (plus a readable `REPAIR_PLAN.md`): one row per defect it confirms in the
@@ -2970,12 +2982,12 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 | review | 130 KB | 57 KB | 56% |
 | cold_start_review | 63 KB | 28 KB | 56% |
 | audit | 94 KB | 50 KB | 46% |
-| revise | 126 KB | 71 KB | 43% |
-| integrate | 116 KB | 62 KB | 46% |
-| rewrite | 106 KB | 61 KB | 42% |
+| revise | 129 KB | 72 KB | 44% |
+| integrate | 118 KB | 63 KB | 46% |
+| rewrite | 108 KB | 62 KB | 42% |
 | judge | 105 KB | 74 KB | 29% |
 | revision_review | 43 KB | 21 KB | 51% |
-| revision_repair | 44 KB | 18 KB | 58% |
+| revision_repair | 47 KB | 20 KB | 55% |
 
 The profile is recorded at `setup` and frozen into the root (rule 11): a `medium` root's
 `pipeline_config.json` carries `execution_profile: medium`, and the parts directory that rendered
@@ -4297,7 +4309,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 389 suites (a few
+any failure. They are independent, so run them in parallel — 390 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash
