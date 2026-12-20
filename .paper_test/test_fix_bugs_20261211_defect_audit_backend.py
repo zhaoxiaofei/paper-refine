@@ -166,9 +166,9 @@ def main() -> int:
               pd.default_defect_audit_cmd(routed))
         plain = types.SimpleNamespace(no_defect_audit=False, defect_audit=None,
                                       defect_audit_cmd=None)
-        check("the round's default source is the judge backend",
+        check("the round's default source is off",
               pd.resolve_defect_audit_cmd(plain, routed, False, {})
-              == (routed, "same-as-judge"),
+              == (None, "disabled"),
               pd.resolve_defect_audit_cmd(plain, routed, False, {}))
     finally:
         if saved is not None:

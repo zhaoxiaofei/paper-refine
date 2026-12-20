@@ -42,7 +42,7 @@ def stage_dir(name: str) -> str:
         return "cold_start_review"
     if name.endswith("_guided_review") or name.endswith("_review"):
         return "guided_review"
-    if name.endswith("_audit"):
+    if name.endswith("_audit") or name.endswith("_review_finding_filtering"):
         return "audit"
     if re.search(r"_a\d+_revise$", name):
         return "revised"

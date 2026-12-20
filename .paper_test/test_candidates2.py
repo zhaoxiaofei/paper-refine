@@ -320,7 +320,7 @@ def test_stale_downstream_inputs_are_reset():
     # This case is about STALE DOWNSTREAM INPUTS, not about the auditor: turn the
     # auditor off so the revise materializes straight after the review (the
     # auditor's own dependency is covered by test_stage_subset).
-    ctx.cfg["audit"] = "off"
+    ctx.cfg["audit"] = "off"; ctx.cfg["review_finding_filtering"] = "off"
     ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, w1, a2
     r = 1
     np.materialize_a1(ctx, r)
@@ -395,7 +395,7 @@ def test_healthy_round_is_not_reset():
     ctx.load()
     # same as R6: this case tests the revalidation of a HEALTHY round, not the
     # auditor's dependency, so the auditor is off here.
-    ctx.cfg["audit"] = "off"
+    ctx.cfg["audit"] = "off"; ctx.cfg["review_finding_filtering"] = "off"
     ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, w1, a2
     r = 1
     np.materialize_a1(ctx, r)
@@ -442,7 +442,7 @@ def test_audit_is_revalidated():
     ctx.load()
     r = 1
     np.materialize_a1(ctx, r)
-    ctx.cfg["audit"] = "on"
+    ctx.cfg["audit"] = "on"; ctx.cfg["review_finding_filtering"] = "on"
     ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, w1, a2
     np.materialize_rewrite(ctx, r, 1)
     w1 = ctx.run(np.rid_for_fresh(r, "w1"))
@@ -481,7 +481,7 @@ def test_judge_inputs_are_revalidated():
     root = setup_root(tmp)
     ctx = np.Ctx(root)
     ctx.load()
-    ctx.cfg["audit"] = "off"      # the auditor's dependency is not this case's subject
+    ctx.cfg["audit"] = "off"; ctx.cfg["review_finding_filtering"] = "off"      # the auditor's dependency is not this case's subject
     ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, w1, a2
     r = 1
     np.materialize_a1(ctx, r)
@@ -545,7 +545,7 @@ def test_response_depends_on_every_pool_member():
     root = setup_root(tmp)
     ctx = np.Ctx(root)
     ctx.load()
-    ctx.cfg["audit"] = "off"
+    ctx.cfg["audit"] = "off"; ctx.cfg["review_finding_filtering"] = "off"
     ctx.cfg["revision_mode"] = "resubmit"          # a response letter is required
     ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]
     r = 1
@@ -591,7 +591,7 @@ def test_integrator_reset_reaches_the_response_letter():
     root = setup_root(tmp)
     ctx = np.Ctx(root)
     ctx.load()
-    ctx.cfg["audit"] = "off"
+    ctx.cfg["audit"] = "off"; ctx.cfg["review_finding_filtering"] = "off"
     ctx.cfg["revision_mode"] = "resubmit"          # a response letter is required
     ctx.cfg["rewrites"], ctx.cfg["revises"] = [0], [1]
     ctx.cfg["integrators"] = [0x1]                 # select i1 (base a1)
@@ -699,7 +699,7 @@ def test_split_review_uses_session_b_and_merges_in_review():
     root = setup_root(tmp)
     ctx = np.Ctx(root)
     ctx.load()
-    ctx.cfg["audit"] = "off"
+    ctx.cfg["audit"] = "off"; ctx.cfg["review_finding_filtering"] = "off"
     ctx.cfg["review_split"] = "phases"
     ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]
     r = 1

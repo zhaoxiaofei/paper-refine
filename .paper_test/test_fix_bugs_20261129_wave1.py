@@ -55,8 +55,9 @@ def cli(*args):
 def test_only_selection():
     print("\n== F01/F02 `--only` selects the renamed audit and the chain run ids ==")
     check("F01 the audit alias resolves to the renamed stage",
-          pp.parse_only_spec("audit").stages == {"review_audit"})
-    audit = {"id": "r1_review_audit", "kind": "review_audit", "stage": "review_audit",
+          pp.parse_only_spec("audit").stages == {"review_finding_filtering"})
+    audit = {"id": "r1_review_finding_filtering", "kind": "review_finding_filtering",
+             "stage": "review_finding_filtering",
              "vid": None}
     check("F01 `--only audit` selects the plan's review_audit entry",
           pp.parse_only_spec("audit").entry_selected(1, audit))
@@ -64,7 +65,7 @@ def test_only_selection():
           pp.parse_only_spec("audit").entry_selected(
               1, {"id": "r1_audit", "kind": "audit", "stage": "audit", "vid": None}))
     check("F02 the canonical run id is accepted",
-          pp.parse_only_spec("r1_review_audit").entry_selected(1, audit))
+          pp.parse_only_spec("r1_review_finding_filtering").entry_selected(1, audit))
     chain = {
         "audit": {"id": "r1_a2_audit", "kind": "revision_review",
                   "stage": "revision_audit 1/1", "vid": None},
@@ -299,7 +300,7 @@ def test_legacy_audit():
           rec.get("id") == "r1_audit" and (root / "runs" / "r1_audit" / "audit").is_dir(),
           str(rec.get("id")))
     check("F13 no second canonical audit run is created",
-          not (root / "runs" / "r1_review_audit").exists())
+          not (root / "runs" / "r1_review_finding_filtering").exists())
 
 
 # ---------------------------------------------------------------------------
@@ -602,7 +603,7 @@ def test_repair_round_findings():
     check("R02 the legacy r1_audit token selects the legacy plan entry",
           legacy.entry_selected(1, {"id": "r1_audit", "stage": "audit"}))
     check("R02 the legacy token also selects the canonical rename",
-          legacy.entry_selected(1, {"id": "r1_review_audit", "stage": "review_audit"}))
+          legacy.entry_selected(1, {"id": "r1_review_finding_filtering", "stage": "review_audit"}))
 
     # R03: ordinary code-paper prose is not the pipeline's bookkeeping.
     pkg = scratch("w1_pkg_repair_")

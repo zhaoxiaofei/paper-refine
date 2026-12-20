@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 16/31 of the pipeline -- executed by the
+# Part 16/32 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -111,12 +111,20 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
             keep_champion_ids.add(rid)
 
     def has_protected_evidence(sandbox):
-        return any(
-            p.is_dir() and not p.is_symlink()
-            and ((p.parent.name == PRISTINE_DIR and p.name in EVIDENCE_DIRNAMES)
-                 or (p.parent.name == "feedback" and p.name == ORIGINAL_SUBMISSION_DIRNAME))
-            for p in sandbox.rglob("*")
-        )
+        # Only the sandbox's OWN top-level evidence areas are the designated
+        # protected copies. Nested copies inside write-audit inputs or a
+        # candidate artifact are derived scratch: the canonical copy still
+        # lives at the root, so protecting them would make prune retain every
+        # write-audited sandbox (and the new champion-audit container).
+        for p in sandbox.rglob("*"):
+            if not p.is_dir() or p.is_symlink():
+                continue
+            rel = p.relative_to(sandbox)
+            if rel == Path(PRISTINE_DIR) / p.name and p.name in EVIDENCE_DIRNAMES:
+                return True
+            if rel == Path("feedback") / ORIGINAL_SUBMISSION_DIRNAME:
+                return True
+        return False
 
     protected = []
     missing_archive = []
@@ -298,12 +306,23 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
         if rmtree_force(sb, ignore_errors=True):
             freed += size
             removed_sandboxes += 1
+            quality_index = ctx.runs_dir / ".write-quality"
+            if quality_index.is_dir() and not quality_index.is_symlink():
+                for qfile in quality_index.glob(
+                        f"{glob.escape(str(rid))}_write-*.json"):
+                    qfile.unlink(missing_ok=True)
             print(f"[prune] removed {sb} ({rid})")
         else:
             if rec:
                 rec.pop("write_quality_pruned", None)
             failed.append(str(sb))
             print(f"[prune] FAILED to remove {sb} ({rid}); it still exists")
+    quality_index = ctx.runs_dir / ".write-quality"
+    if quality_index.is_dir() and not quality_index.is_symlink():
+        try:
+            quality_index.rmdir()          # only succeeds when empty
+        except OSError:
+            pass
     archive_seen, archive_failed = set(), set()
     try:
         for rid, _r, arch, size in archives:

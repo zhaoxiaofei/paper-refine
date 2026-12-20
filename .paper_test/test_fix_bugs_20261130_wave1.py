@@ -203,7 +203,7 @@ def test_writability_probe_does_not_follow_a_symlink():
 def test_review_audit_alias():
     print("\n== C54: `review-audit` resolves to the renamed stage ==")
     check("the hyphen spelling is accepted",
-          pp.parse_only_stages_for("review-audit", "review-audit") == ("review_audit",))
+          pp.parse_only_stages_for("review-audit", "review-audit") == ("review_finding_filtering",))
 
 
 def test_feedback_path_stays_in_root():

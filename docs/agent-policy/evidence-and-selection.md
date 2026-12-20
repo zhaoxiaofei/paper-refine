@@ -64,8 +64,9 @@ manuscript evidence. A failed or invalid article-type fill refuses setup with an
 rather than accepting an unaudited `profile-default` such as `research-article` for a review; a
 single-type profile with no successful venue inference (or no inference command) may select its
 sole type deterministically. An operator-supplied article type is never reconciled and an
-invalid one remains refused. Every write-stage audit defaults to `on` and has its own
-`--<stage>-audit on|off` option; an explicit `off` is a named gap.
+invalid one remains refused. The champion audit, revision audit and review-finding filtering are `on` by default; every
+other write-stage audit is opt-in with its own `--<stage>-audit on|off` option. An explicit
+`off` is a named gap.
 
 ## Rule 4.
 

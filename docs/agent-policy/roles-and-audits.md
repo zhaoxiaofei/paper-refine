@@ -23,7 +23,7 @@ role that owns it.
   review artifact) and files any defensible defect class under the recorded rules (rule 3) as X-9xx.
   Its X-9xx rows join the reviewer's in the frozen list for the auditor's disposition; its
   independence from the checklist is the point.
-* REVIEW AUDIT (the stage `review_audit`, the value `selfcheck --stage` accepts; formerly `audit`) — disposes every frozen finding
+* REVIEW FINDING FILTERING (the stage `review_finding_filtering`; legacy `review_audit` / `audit` spellings are aliases) — disposes every frozen finding
   (confirm, or drop with evidence: silence is not allowed) and attacks boilerplate closures and
   coverage gaps. It GENERATES NO NEW FINDINGS. A gap record (`unable — <gap>`, rule 1's
   guided-review-off case) is a coverage row, not a finding: the auditor does not confirm or drop it,
@@ -35,9 +35,9 @@ role that owns it.
   input. An observation is not a finding: it carries no tier and is not on the shared scale, never
   enters the frozen list, and no reviser acts on it; only the next review may re-derive an
   observation and file the underlying defect as a finding, and one it does not re-derive stays out.
-  The audit edits nothing. `--audit off` / `--no-audit` skips it, and the frozen findings then reach
-  the revisers unaudited.
-* REVISE — applies the audited (or, when the review audit is skipped, the frozen) findings to the
+  The filter edits nothing. `--review-finding-filtering off` (legacy `--audit off`) skips it,
+  and the frozen findings then reach the revisers unfiltered.
+* REVISE — applies the filtered (or, when filtering is skipped, the frozen) findings to the
   round's base and writes its revised package plus its own change and manual report. In a
   concern-scoped mode it works only inside the admitted concerns and records a conflict outside them
   as `unable — outside admitted concerns`. Before applying each finding it RE-VALIDATES that finding
@@ -124,6 +124,13 @@ role that owns it.
   Both use the mandatory post-write audit/repair chain by default (`--rewrite-audit off` and
   `--integrate-audit off` are the recorded opt-outs), and the panel still scores their eligible
   bytes in a judged round.
+* CHAMPION AUDIT AND BOUNDED REPAIR — after the round selects its champion, an independent
+  champion audit inspects that package, its base, the frozen findings and dispositions, and the
+  source hierarchy. A non-empty repairable plan opens ONE bounded repair session; the accepted
+  repaired package is a new candidate (`cr`), while the pre-repair champion stays intact. The
+  pre-repaired and post-repaired champions are then compared by `--post-repair-judge` judges per
+  side (default: the round's `--judges` value), and the round's final champion is the winner of
+  that comparison. The audit and repair edit no base, evidence or prior candidate.
 * JUDGE OUTPUT IS CHECKED BY THE PANEL, NOT BY A SEPARATE AUDIT — a judge is read-only and writes
   only its score sheet; each configured judge scores independently. Where multiple judges run,
   their sheets can be checked for conflicts. The orchestrator selects the champion under rule 6. No separate audit or repair stage is added for a score sheet.
@@ -174,7 +181,7 @@ not a new finding.
 
 The roles are classified by what they consume and produce, not by whether they write a file:
 
-* finding-generating or disposition-only: REVIEW, COLD-START REVIEW, REVIEW AUDIT (dispositions
+* finding-generating or disposition-only: REVIEW, COLD-START REVIEW, REVIEW FINDING FILTERING (dispositions
   only), REVISION REVIEW (the repair proposal), CONCERN AUDIT, RESPONSE AUDIT, JUDGE, and the journal
   feedback/concerns sessions (the concern ledger). A REWRITE writes a candidate but is not a finding
   consumer: it applies no finding list, and a source-hierarchy conflict goes to its
@@ -261,7 +268,7 @@ scientific evidence or an unverifiable repair is recorded as blocked/manual work
 For a REWRITE or INTEGRATE candidate the audit checks the candidate's own mandate: a pre-existing
 author decision, missing external evidence or unrepairable scientific defect that the candidate
 correctly records in its problems-surfaced report/ledger is carried as author work, not as a failed
-candidate. They are the author's or the review-audit-revise chain's to resolve, never a diversity
+candidate. They are the author's or the review-finding-filtering-revise chain's to resolve, never a diversity
 arm's (rule 2). The candidate still fails on its own mandate violation or an unresolved repairable
 row.
 An operator-recorded author marker (`--tolerate-author-tokens`) is ACCEPTED for an author-only
@@ -270,11 +277,13 @@ records the tolerated markers as a named gap. Without that record the strict ref
 
 There is at most ONE bounded-repair PASS per accepted writer attempt: one bounded plan, re-executed
 against the same confirmed rows at most a fixed number of times, never re-planned by the repairer.
-**Every write-stage agent is audited by default, with its own `--<stage>-audit on|off` option**
+**The champion audit, the revision audit and review-finding filtering are ON by default;
+every other write-stage audit is OFF by default with its own `--<stage>-audit on|off` option**
 (`--config-audit`, `--add-venue-audit`, `--template-audit`, `--response-writer-audit`,
 `--response-audit`, `--response-draft-audit`, `--feedback-audit`, `--rewrite-audit`,
-`--integrate-audit`, `--revision-audit`, `--concern-audit`, `--review-audit`). An `off` value
-records a named gap and the affected output is reported unaudited; every default is `on`.
+`--integrate-audit`, `--concern-audit`). `--champion-audit` and `--revision-audit` are on by
+default; `--review-finding-filtering` is the review-disposition stage. An `off` value records
+a named gap and the affected output is reported unaudited.
 
 The session that fills the run's configuration record (`config/venue.json`) is a WRITER and is
 audited on the same terms as the other write roles. **Configuration filling is three stages**:

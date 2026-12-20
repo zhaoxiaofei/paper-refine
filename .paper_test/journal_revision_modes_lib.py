@@ -105,11 +105,22 @@ def setup_and_run(tmp: Path, mode: str, *, rewrites: int = 0, judges: int = 1,
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
     root = tmp / "root"
-    r = run_cli("setup", "--source", str(src), "--root", str(root),
+    _profile_stub = [sys.executable, str(WS / ".paper_test" / "profile_build_stub.py"),
+                     str(WS / "venue_profiles" / "generic.json")]
+    _saved_profile_env = os.environ.get("PAPER_PROFILE_AGENT_CMD")
+    os.environ["PAPER_PROFILE_AGENT_CMD"] = json.dumps(_profile_stub)
+    try:
+        r = run_cli("setup", "--source", str(src), "--root", str(root),
                 "--rounds", "1", "--rewrites", str(rewrites), "--revises", "1",
                 "--integrators", "0x0", "--judges", str(judges),
                 "--revision-mode", mode,
-                "--journal-feedback-from", source_journal, "--journal", target)
+                "--journal-feedback-from", source_journal, "--journal", target,
+                    "--concern-audit", "on", "--response-audit", "on")
+    finally:
+        if _saved_profile_env is None:
+            os.environ.pop("PAPER_PROFILE_AGENT_CMD", None)
+        else:
+            os.environ["PAPER_PROFILE_AGENT_CMD"] = _saved_profile_env
     if r.returncode != 0:
         raise RuntimeError(f"setup failed: {r.stdout[-500:]}{r.stderr[-500:]}")
     argv = ["run", "--root", str(root),
@@ -276,11 +287,21 @@ def test_review_split_keeps_journal_stages_fresh():
     tmp = scratch("paper_jr_split_")
     src = build_source(tmp)
     root = tmp / "root"
-    r = run_cli("setup", "--source", str(src), "--root", str(root),
-                "--rounds", "1", "--rewrites", "1", "--revises", "1",
-                "--integrators", "0x0", "--judges", "1",
-                "--revision-mode", "resubmit", "--journal", "iScience",
-                "--review-split", "phases")
+    _profile_stub = [sys.executable, str(WS / ".paper_test" / "profile_build_stub.py"),
+                     str(WS / "venue_profiles" / "generic.json")]
+    _saved_profile_env = os.environ.get("PAPER_PROFILE_AGENT_CMD")
+    os.environ["PAPER_PROFILE_AGENT_CMD"] = json.dumps(_profile_stub)
+    try:
+        r = run_cli("setup", "--source", str(src), "--root", str(root),
+                    "--rounds", "1", "--rewrites", "1", "--revises", "1",
+                    "--integrators", "0x0", "--judges", "1",
+                    "--revision-mode", "resubmit", "--journal", "iScience",
+                    "--review-split", "phases")
+    finally:
+        if _saved_profile_env is None:
+            os.environ.pop("PAPER_PROFILE_AGENT_CMD", None)
+        else:
+            os.environ["PAPER_PROFILE_AGENT_CMD"] = _saved_profile_env
     check("J11 setup succeeds", r.returncode == 0, r.stderr[-200:])
     ctx = nb.Ctx(root)
     ctx.load()
@@ -355,7 +376,8 @@ def test_init_manual_conform_stage_reentry():
         root = base / "root"
         r = run_cli("setup", "--source", str(src), "--root", str(root), "--rounds", "1",
                     "--rewrites", "0", "--revises", "1", "--judges", "1", "--venue", "generic",
-                    "--journal", "Journal of Tests", "--revision-mode", "init")
+                    "--journal", "Journal of Tests", "--revision-mode", "init",
+                    "--template-audit", "on")
         check("C01 init setup succeeds", r.returncode == 0, (r.stdout + r.stderr)[-200:])
         return root
 
@@ -757,7 +779,7 @@ def test_j6b_narrative():
     # The init revise sandbox must get the historical prompt, never the journal one.
     ctx = nb.Ctx(root)
     ctx.load()
-    ctx.cfg["audit"] = "off"
+    ctx.cfg["audit"] = "off"; ctx.cfg["review_finding_filtering"] = "off"
     nb.materialize_a1(ctx, 1)
     nb.materialize_review(ctx, 1)
     rev = ctx.run(nb.rid_guided_review(1))

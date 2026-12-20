@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 17/31 of the pipeline -- executed by the
+# Part 17/32 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -621,6 +621,82 @@ def _agent_model_arg(value):
         raise argparse.ArgumentTypeError(str(exc)) from None
 
 
+AUDIT_SWITCH_CHOICES = ("on", "off", "ON", "OFF")
+ALL_AUDIT_CHOICES = AUDIT_SWITCH_CHOICES + ("auto",)
+_AUDIT_SWITCH_DESTS = ("champion_audit", "revision_audit_chain", "concern_audit",
+                       "response_audit", "config_audit", "add_venue_audit",
+                       "template_audit", "response_writer_audit",
+                       "response_draft_audit", "feedback_audit", "rewrite_audit",
+                       "integrate_audit")
+
+
+def _record_audit_switch(namespace, dest, value):
+    """Record one audit switch and re-resolve the final values.
+
+    Lowercase values are applied in argument order first; uppercase values are
+    applied afterwards, also in argument order. Thus an uppercase choice wins
+    over any lowercase conflict, including a stage flag over --all-audit (or an
+    uppercase --all-audit over a lowercase stage flag).
+    """
+    if not hasattr(namespace, "_audit_switch_base"):
+        setattr(namespace, "_audit_switch_base",
+                {d: getattr(namespace, d, None) for d in _AUDIT_SWITCH_DESTS})
+        setattr(namespace, "_audit_switch_log", [])
+    if dest == "all_audit" and value == "auto":
+        # Back to the stage-specific decisions: forget every earlier global
+        # value but keep the explicit per-stage choices already recorded.
+        setattr(namespace, "_audit_switch_log",
+                [(d, v) for d, v in namespace._audit_switch_log
+                 if d != "all_audit"])
+        log = namespace._audit_switch_log
+        for d, v in namespace._audit_switch_base.items():
+            setattr(namespace, d, v)
+        for phase in ("lower", "upper"):
+            for d, raw in log:
+                upper = raw in ("ON", "OFF")
+                if (phase == "upper") != upper:
+                    continue
+                resolved = "on" if raw in ("on", "ON") else "off"
+                setattr(namespace, d, resolved)
+        setattr(namespace, "all_audit", "auto")
+        return
+    namespace._audit_switch_log.append((dest, value))
+    for d, v in namespace._audit_switch_base.items():
+        setattr(namespace, d, v)
+    log = namespace._audit_switch_log
+    for phase in ("lower", "upper"):
+        for d, raw in log:
+            upper = raw in ("ON", "OFF")
+            if (phase == "upper") != upper:
+                continue
+            resolved = "on" if raw in ("on", "ON") else "off"
+            if d == "all_audit":
+                for dest in _AUDIT_SWITCH_DESTS:
+                    setattr(namespace, dest, resolved)
+            else:
+                setattr(namespace, d, resolved)
+    globals_ = [v for d, v in log if d == "all_audit"]
+    if globals_:
+        setattr(namespace, "all_audit", globals_[-1])
+
+
+class _AuditSwitchAction(argparse.Action):
+    """Capture an audit switch so ON/OFF can override lowercase choices."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        _record_audit_switch(namespace, self.dest, values)
+
+
+class _AuditOffAction(argparse.Action):
+    """A --no-*-audit alias: equivalent to the lowercase ``off`` value."""
+
+    def __init__(self, option_strings, dest, **kwargs):
+        super().__init__(option_strings, dest, nargs=0, **kwargs)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        _record_audit_switch(namespace, self.dest, "off")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="paper_refine_pipeline.py",
@@ -816,6 +892,12 @@ def build_parser() -> argparse.ArgumentParser:
                          f"the repaired candidate joins the field, so every round needs >= 2 "
                          f"judges: one session cannot resolve a package that differs by a "
                          f"handful of characters; setup records the resolution gap")
+    ps.add_argument("--post-repair-judge", dest="post_repair_judges", default=None,
+                    metavar="N[,N…]",
+                    help="independent judges per side for the pre-repaired vs post-repaired "
+                         "champion comparison: an integer or a per-round list with the same "
+                         "rules as --judges. Default: the round's --judges value (for every "
+                         "round); each side receives this many judges.")
     ps.add_argument("--integrators", default=None, metavar="MASK[,MASK…]",
                     help=f"which agents of each round run an INTEGRATION session, as a bitmask "
                          f"per round: an integer (--integrators 0x5 applies it to every round) "
@@ -1025,25 +1107,57 @@ def build_parser() -> argparse.ArgumentParser:
                     help="run TWO review sessions per round on complementary scopes and merge "
                          "their findings ('phases': mechanical sweeps vs judgment+discovery; "
                          "'aspects': content/scientific vs packaging/compliance); off by default")
-    ps.add_argument("--audit", choices=list(AUDIT_MODES), default=DEFAULT_AUDIT,
-                    help="run an INDEPENDENT AUDITOR between the reviewer and the revisers: one "
-                         "session that disposes every frozen finding (confirm, or drop WITH "
+    ps.add_argument("--all-audit", action=_AuditSwitchAction,
+                    choices=list(ALL_AUDIT_CHOICES), default="auto",
+                    help="set EVERY stage-audit switch together (champion, revision, "
+                         "concern, response, config-fill, add-venue, template, response "
+                         "writer/draft, feedback, rewrite and integrate). This does not "
+                         "toggle review-finding filtering (it is finding disposition, not "
+                         "an audit) or the separate diagnostic defect/conflict passes. A "
+                         "specific --*-audit flag after this option overrides it for that stage. "
+                         "Uppercase ON/OFF overrides lowercase on/off in a conflict: for example "
+                         "`--all-audit off --revision-audit ON` leaves every other audit off and "
+                         "turns the revision audit on; `auto` (the default) leaves each "
+                         "stage-specific decision in force")
+    ps.add_argument("--review-finding-filtering", dest="audit",
+                    choices=list(REVIEW_FINDING_FILTERING_MODES),
+                    default=DEFAULT_REVIEW_FINDING_FILTERING,
+                    help="run the REVIEW-FINDING FILTER between the reviewer and the revisers: "
+                         "one session that disposes every frozen finding (confirm, or drop WITH "
                          "evidence), attacks the reviewer's boilerplate 'OK' closures WITHOUT "
-                         "filing new findings (a newly noticed defect goes to "
-                         "audit/UNRESOLVED.md for the next review), and hands the audited list "
-                         "to the revision arms. ON by default (`--no-audit` restores the "
-                         "review -> revise plan shape); it adds `r<r>_review_audit` between "
-                         "them, and "
-                         "the revisers wait for it")
+                         "filing new findings, and hands the filtered list to the revision arms. "
+                         "This is finding disposition, not an audit of the champion. ON by "
+                         "default; `--no-review-finding-filtering` skips it.")
+    ps.add_argument("--no-review-finding-filtering", dest="audit",
+                    action="store_const", const="off",
+                    help="skip the review-finding filter (same as "
+                         "--review-finding-filtering off)")
+    # Old names remain accepted so existing commands keep working.
+    ps.add_argument("--audit", dest="audit", choices=list(AUDIT_MODES),
+                    default=argparse.SUPPRESS,
+                    help="legacy alias for --review-finding-filtering")
     ps.add_argument("--no-audit", dest="audit", action="store_const", const="off",
-                    help="turn the auditor off (same as --audit off)")
+                    default=argparse.SUPPRESS,
+                    help="legacy alias for --no-review-finding-filtering")
     ps.add_argument("--review-audit", dest="audit", choices=list(AUDIT_MODES),
                     default=argparse.SUPPRESS,
-                    help="alias for --audit (the review-disposition audit)")
+                    help="legacy alias for --review-finding-filtering")
     ps.add_argument("--no-review-audit", dest="audit", action="store_const", const="off",
-                    default=argparse.SUPPRESS, help="alias for --no-audit")
+                    default=argparse.SUPPRESS,
+                    help="legacy alias for --no-review-finding-filtering")
+    ps.add_argument("--champion-audit", dest="champion_audit",
+                    action=_AuditSwitchAction,
+                    choices=list(AUDIT_SWITCH_CHOICES), default="on",
+                    help="audit and bounded-repair each round's selected champion before the "
+                         "pre/post comparison. ON by default. The champion audit uses the "
+                         "producer-side agent command and writes the repaired champion as a new "
+                         "candidate; `--no-champion-audit` records the omitted check.")
+    ps.add_argument("--no-champion-audit", dest="champion_audit",
+                    action=_AuditOffAction,
+                    help="disable the champion audit and its bounded repair")
     ps.add_argument("--revision-audit", dest="revision_audit_chain",
-                    choices=("on", "off"), default="on",
+                    action=_AuditSwitchAction,
+                    choices=list(AUDIT_SWITCH_CHOICES), default="on",
                     help="the independent post-revise chain (audit -> one bounded repair -> "
                          "verification) in every mode, including major/minor. ON by default; "
                          "--no-revision-audit disables the audit AND every run after it, so "
@@ -1051,27 +1165,29 @@ def build_parser() -> argparse.ArgumentParser:
                          "round is never reported clean). --no-audit/--no-review-audit control "
                          "only the earlier review-disposition audit")
     ps.add_argument("--no-revision-audit", dest="revision_audit_chain",
-                    action="store_const", const="off",
+                    action=_AuditOffAction,
                     help="disable the post-revise audit and all subsequent runs")
-    ps.add_argument("--concern-audit", choices=("on", "off"), default="on",
+    ps.add_argument("--concern-audit", action=_AuditSwitchAction,
+                    choices=list(AUDIT_SWITCH_CHOICES), default="off",
                     help="audit the GENERATED concern ledger (and its JF finding list) with an "
                          "independent session, then apply its dispositions in ONE repair pass. "
-                         "ON by default for major/minor revisions. The audit disposes every "
+                         "OFF by default for major/minor revisions. The audit disposes every "
                          "concern (confirmed / defective / dropped) against the HUMAN feedback; "
                          "the repair corrects/removes only confirmed rows and regenerates the "
                          "finding list. OFF records the skip and the scoped revision consumes "
                          "the generated ledger unaudited.")
-    ps.add_argument("--no-concern-audit", dest="concern_audit", action="store_const",
-                    const="off", help="same as --concern-audit off")
-    ps.add_argument("--response-audit", choices=("on", "off"), default="on",
+    ps.add_argument("--no-concern-audit", dest="concern_audit",
+                    action=_AuditOffAction, help="same as --concern-audit off")
+    ps.add_argument("--response-audit", action=_AuditSwitchAction,
+                    choices=list(AUDIT_SWITCH_CHOICES), default="off",
                     help="audit the RESPONSE-TO-REVIEWERS letter + response_map.json with an "
                          "independent session, then repair only confirmed defects in a second "
-                         "session. ON by default in every mode that writes a response. The "
+                         "session. OFF by default in every mode that writes a response. The "
                          "repair edits only response/ and never the manuscript; a claim the "
                          "final package does not support is corrected or downgraded, never "
                          "invented.")
-    ps.add_argument("--no-response-audit", dest="response_audit", action="store_const",
-                    const="off", help="same as --response-audit off")
+    ps.add_argument("--no-response-audit", dest="response_audit",
+                    action=_AuditOffAction, help="same as --response-audit off")
     audit_help = {
         "config_audit": ("config-fill", "the setup inference writer that fills "
                          "config/venue.json (venue, journal, article type, document roles)"),
@@ -1087,24 +1203,27 @@ def build_parser() -> argparse.ArgumentParser:
     }
     for _dest, (_agent, _what) in audit_help.items():
         _flag = "--" + _dest.replace("_", "-")
-        ps.add_argument(_flag, dest=_dest, choices=("on", "off"), default="on",
-                        help=f"audit/repair {_what} ({_agent}); ON by default; off records "
-                             f"the unaudited output as a named gap")
+        ps.add_argument(_flag, dest=_dest, action=_AuditSwitchAction,
+                        choices=list(AUDIT_SWITCH_CHOICES), default="off",
+                        help=f"audit/repair {_what} ({_agent}); OFF by default; on enables "
+                             f"the independent write audit/repair chain")
         ps.add_argument("--no-" + _dest.replace("_", "-"), dest=_dest,
-                        action="store_const", const="off", default=argparse.SUPPRESS,
+                        action=_AuditOffAction, default=argparse.SUPPRESS,
                         help=f"same as {_flag} off")
     ps.add_argument("--response-self-audit", dest="response_writer_audit",
-                    choices=("on", "off"), default=argparse.SUPPRESS,
+                    action=_AuditSwitchAction,
+                    choices=list(AUDIT_SWITCH_CHOICES), default=argparse.SUPPRESS,
                     help="alias for --response-writer-audit (the response writer's "
                          "internal self audit; advisory, never a writer failure)")
     ps.add_argument("--no-response-self-audit", dest="response_writer_audit",
-                    action="store_const", const="off", default=argparse.SUPPRESS,
+                    action=_AuditOffAction, default=argparse.SUPPRESS,
                     help="alias for --no-response-writer-audit")
-    ps.add_argument("--infer-audit", dest="config_audit", choices=("on", "off"),
-                    default=argparse.SUPPRESS,
+    ps.add_argument("--infer-audit", dest="config_audit",
+                    action=_AuditSwitchAction,
+                    choices=list(AUDIT_SWITCH_CHOICES), default=argparse.SUPPRESS,
                     help="alias for --config-audit (the config-fill writer)")
-    ps.add_argument("--no-infer-audit", dest="config_audit", action="store_const",
-                    const="off", default=argparse.SUPPRESS,
+    ps.add_argument("--no-infer-audit", dest="config_audit",
+                    action=_AuditOffAction, default=argparse.SUPPRESS,
                     help="alias for --no-config-audit")
     ps.add_argument("--guided-review",
                     dest="guided_review", choices=list(GUIDED_REVIEW_MODES),
@@ -1286,8 +1405,8 @@ def build_parser() -> argparse.ArgumentParser:
     defect_audit_opts = argparse.ArgumentParser(add_help=False)
     defect_audit_opts.add_argument("--defect-audit", choices=list(CONFLICT_AGENT_CHOICES),
                                    default=None,
-                                   help="backend for the LLM defect audit (ON by default with "
-                                        "the judge's agent backend; 'manual' skips it)")
+                                   help="backend for the diagnostic LLM defect audit (OFF by "
+                                        "default; 'manual' skips it)")
     defect_audit_opts.add_argument("--defect-audit-cmd", default=None,
                                    help="JSON argv list for the defect audit only (wins over "
                                         "--defect-audit)")
@@ -1860,10 +1979,12 @@ def build_parser() -> argparse.ArgumentParser:
                           "matching profile is reused read-only: nothing is downloaded, "
                           "rewritten or staged, and the command prints the id to select")
     pav.add_argument("--add-venue-audit", dest="add_venue_audit",
-                     choices=("on", "off"), default=None,
-                     help="audit/repair the staged venue profile author (ON by default)")
+                     action=_AuditSwitchAction,
+                     choices=list(AUDIT_SWITCH_CHOICES), default=None,
+                     help="audit/repair the staged venue profile author (OFF by default; "
+                          "uppercase ON/OFF overrides lowercase conflicts)")
     pav.add_argument("--no-add-venue-audit", dest="add_venue_audit",
-                     action="store_const", const="off", default=argparse.SUPPRESS,
+                     action=_AuditOffAction, default=argparse.SUPPRESS,
                      help="same as --add-venue-audit off")
     pav.add_argument("--publish-only", action="store_true",
                      help="skip the agent: publish a COMPLETED sandbox's staged `store/` tree "
@@ -1978,11 +2099,12 @@ def build_parser() -> argparse.ArgumentParser:
     # The template-first stage now runs under rule 13's ONE retry contract, so
     # its budget is the same operator knob every other stage has.
     pat.add_argument("--template-audit", dest="template_audit",
-                     choices=("on", "off"), default=None,
-                     help="audit/repair the template-first writer (ON by default; off "
-                          "records the conformed output as unaudited)")
-    pat.add_argument("--no-template-audit", dest="template_audit", action="store_const",
-                     const="off", default=argparse.SUPPRESS,
+                     action=_AuditSwitchAction,
+                     choices=list(AUDIT_SWITCH_CHOICES), default=None,
+                     help="audit/repair the template-first writer (OFF by default; uppercase "
+                          "ON/OFF overrides lowercase conflicts)")
+    pat.add_argument("--no-template-audit", dest="template_audit",
+                     action=_AuditOffAction, default=argparse.SUPPRESS,
                      help="same as --template-audit off")
     pat.add_argument("--retries", type=int, default=DEFAULTS["retries"],
                      help=f"automatic retries for a failed conform session (default: "

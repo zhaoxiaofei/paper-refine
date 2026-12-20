@@ -267,7 +267,7 @@ def test_docs():
     import re as _re
     check("C44 test docstrings name the current run id",
           "r<r>_probe" not in cold
-          and not _re.search(r"r1_review(?!_audit)", prof))
+          and not _re.search(r"r1_review(?!_audit|_finding_filtering)", prof))
     check("C45 comments no longer call r1_review a run id",
           "r1_review._agent.log" not in (WS / "paper_pipeline_parts/p05_state_corpus.py").read_text(encoding="utf-8")
           and "r<r>_review_b" not in (WS / "paper_pipeline_parts/p07_stage_quality_journal.py").read_text(encoding="utf-8"))

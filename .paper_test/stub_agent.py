@@ -1399,7 +1399,7 @@ def main(prompt_text: str = None) -> int:
         return do_cold_start_review(sb, name, round_no)
     if name.endswith("_review") or name.endswith("_guided_review"):
         return do_review(sb, name, round_no)
-    if name.endswith("_audit"):
+    if name.endswith("_audit") or name.endswith("_review_finding_filtering"):
         return do_audit(sb, name, round_no)
     if re.search(r"_w\d+$", name):
         return do_rewrite(sb, name, round_no, prompt)

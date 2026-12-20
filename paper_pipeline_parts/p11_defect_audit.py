@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 11/31 of the pipeline -- executed by the
+# Part 11/32 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -443,9 +443,9 @@ DEFECT_AUDIT_EXPLICIT_SOURCES = ("defect-audit-cmd", "defect-audit",
 def default_defect_audit_cmd(judge_cmd=None):
     """The default backend for the defect audit (None when unusable).
 
-    The audit runs on the JUDGE PANEL's backend by default: the same harness and
-    model as every other session in the run.  A separate `codex-lite` default
-    made an audit that is ON by default depend on a SECOND CLI being installed
+    The audit, when explicitly enabled, uses the JUDGE PANEL's backend: the
+    same harness and model as every other session in the run.  A separate
+    `codex-lite` default made an optional audit depend on a SECOND CLI being installed
     and logged in; on 2026-12-11 a logged-out codex spent the full 4 h stage
     budget on an authentication retry (twice, on two roots) and the round could
     only finish after its timeout.  PAPER_DEFECT_AUDIT_CMD still wins; the
@@ -474,14 +474,10 @@ def resolve_defect_audit_cmd(args, judge_cmd, judge_manual: bool,
                              recorded: dict = None) -> tuple:
     """(cmd, source) for ONE round's LLM defect audit (None = skip).
 
-    The audit is ON by default and, by default, on the run's OWN backend: the
-    judge panel's harness and model (see `same_backend_cmd`), so every agent
-    session in one run is one configuration.  An explicit --defect-audit[-cmd] /
-    PAPER_DEFECT_AUDIT_CMD wins and is remembered across commands; a manual
-    judge wave and a custom/stub judge backend stay off unless the operator asks
-    for the audit explicitly.  A recorded backend is DIAGNOSTIC: it never turns
-    the audit back on for a backend that must not run it, and an AUTOMATIC one is
-    re-derived rather than reused, so it cannot pin a broken default forever.
+    The diagnostic LLM defect audit is OFF by default. An explicit
+    --defect-audit[-cmd] / PAPER_DEFECT_AUDIT_CMD enables it and is remembered
+    across commands. A recorded explicit backend is replayed; an even older
+    automatic default is not resurrected by this invocation.
 
     An unusable-but-installed CLI (a logged-out codex) is refused when the
     session is launched, not here: resolution stays a pure function of the
@@ -524,25 +520,9 @@ def resolve_defect_audit_cmd(args, judge_cmd, judge_manual: bool,
     if recorded_source in DEFECT_AUDIT_EXPLICIT_SOURCES \
             and isinstance(recorded_cmd, list) and recorded_cmd:
         return [str(x) for x in recorded_cmd], "recorded"
-    if judge_manual:
-        return None, "manual"
-    if judge_cmd is None:
-        # The judge argv was not replayable (a legacy/redacted root): refuse
-        # rather than launching a lone binary as if it were a full backend.
-        return None, "unavailable"
-    if not _looks_like_preset_cmd(judge_cmd):
-        # A custom/stub judge backend is usually a test harness or a foreign CLI:
-        # do not spawn a second protocol on it unless the operator opts in.
-        return None, "custom-backend"
-    # ... and everything else is the run's own backend, at the same harness and
-    # model, unless the judge is not a shipped agent CLI.
-    same = same_backend_cmd(judge_cmd)
-    if same:
-        return same, "same-as-judge"
-    light = default_defect_audit_cmd(judge_cmd)
-    if light is not None:
-        return light, "lightweight-default"
-    return None, "unavailable"
+    # No explicit request: the diagnostic defect audit stays off. It must not
+    # silently run merely because a judge backend exists.
+    return None, "disabled"
 
 
 def defect_audit_record(cmd, source, previous: dict = None) -> dict:

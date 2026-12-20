@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 05/31 of the pipeline -- executed by the
+# Part 05/32 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -89,30 +89,34 @@ def rid_response_repair(r: int) -> str:
 
 
 def rid_audit_legacy(r: int) -> str:
-    """The pre-rename review-audit run id (kept for roots already on disk)."""
+    """The original pre-rename review-audit run id (kept for old roots)."""
     return f"r{r}_audit"
 
 
+def rid_review_audit_legacy(r: int) -> str:
+    """The intermediate review_audit spelling kept for roots on disk."""
+    return f"r{r}_review_audit"
+
+
 def review_audit_run(ctx, r: int) -> dict:
-    """The review-audit run record, preferring the canonical id."""
-    rec = ctx.run(rid_audit(r))
-    if rec is None:
-        rec = ctx.run(rid_audit_legacy(r))
-    return rec or {}
+    """The review-finding-filtering run record, preferring the canonical id."""
+    for rid in (rid_audit(r), rid_review_audit_legacy(r), rid_audit_legacy(r)):
+        rec = ctx.run(rid)
+        if rec is not None:
+            return rec
+    return {}
 
 
 def rid_audit(r: int) -> str:
-    """The round's REVIEW-AUDIT run (review-audit -> revise), when enabled.
+    """The round's review-finding-filtering run, when enabled.
 
-    The auditor is an independent session that never edits the corpus: it
-    disposes the frozen review's findings (confirm / drop-with-evidence), turns
-    the reviewer's boilerplate "OK" rows into findings when they are real
-    defects, and hands the AUDITED list to the revisers. It exists because the
-    reviewer's dispositions were the pipeline's largest source of shipped
-    leftovers: a row the reviewer closed as "no journal rule" never reached any
-    revision arm.
+    It is an independent session that never edits the corpus: it disposes the
+    frozen review's findings (confirm / drop-with-evidence), attacks the
+    reviewer's boilerplate "OK" closures without inventing defects, and hands
+    the filtered list to the revisers. It is a finding filter, not an audit of
+    the champion or revision.
     """
-    return f"r{r}_review_audit"
+    return f"r{r}_review_finding_filtering"
 
 
 def rid_cold_start_review(r: int) -> str:
@@ -300,6 +304,8 @@ def rid_for_fresh(r: int, vid: str) -> str:
     """The run that produces round-local version `vid` ("a1"/"w*"/"a>=2"/"i*")."""
     if vid == A1_ID:
         return rid_a1(r)
+    if vid == CHAMPION_REPAIRED_ID:
+        return rid_champion_repair(r)
     _rep = REPAIRED_VID_RE.match(str(vid))
     if _rep:
         return rid_revision_repair(r, int(_rep.group(1)) - 1)
@@ -432,7 +438,7 @@ def upstream_deps(rec: dict, ctx=None) -> list:
         if kind == "revision_repair":
             return [rid_revision_audit(r, j)]
         return [rid_revision_repair(r, j)]
-    if kind == "judge":
+    if kind in ("judge", "post_repair_judge"):
         ids = [rec.get("target_id")] + list(rec.get("field_ids") or [])
         if ctx is not None:
             # `materialize_judges` requires EVERY round arm to be done (it
@@ -1711,6 +1717,10 @@ def corpus_sources(ctx: Ctx, r: int, vid: str) -> list:
     """
     if vid == ORIGINAL_ID:
         return [(working_original_dir(ctx), "", CORPUS_EXCLUDE_TOP)]
+    if vid == CHAMPION_REPAIRED_ID:
+        rec = ctx.run(rid_champion_repair(r))
+        return ([(ctx.sandbox_of(rec) / CHAMPION_POST_DIR, "", CORPUS_EXCLUDE_TOP)]
+                if rec is not None else [])
     if is_fresh_vid(vid):
         rec = ctx.run(rid_for_fresh(r, vid))
         if rec is None:
@@ -1737,6 +1747,8 @@ def corpus_sources(ctx: Ctx, r: int, vid: str) -> list:
 
 def output_dir_for_vid(vid: str) -> str:
     """The sandbox directory a fresh arm writes its candidate package into."""
+    if vid == CHAMPION_REPAIRED_ID:
+        return CHAMPION_POST_DIR
     if is_repaired_vid(vid):
         # The repaired candidate is the linear repair stage's post-repair
         # package, kept apart from the pre-repair snapshot.
@@ -2698,6 +2710,8 @@ def recorded_version_digest(ctx: Ctx, r: int, vid: str):
     """
     if vid == ORIGINAL_ID:
         return working_original_digest(ctx)
+    if vid == CHAMPION_REPAIRED_ID:
+        return (ctx.run(rid_champion_repair(r)) or {}).get("corpus_digest")
     if is_fresh_vid(vid):
         rec = ctx.run(rid_for_fresh(r, vid))
         return _resolved_fresh_digest(ctx, r, vid, (rec or {}).get("corpus_digest"))
@@ -6826,7 +6840,7 @@ def materialize_audit(ctx: Ctx, r: int, rid: str = None) -> dict:
                                               venue_norm=venue_norm_for(ctx),
                                               execution_profile=execution_profile_of(ctx),
                                               guided_review_off=not guided_review_enabled(ctx)))
-    rec = ctx.register(rid, "review_audit", r, f"runs/{rid}",
+    rec = ctx.register(rid, "review_finding_filtering", r, f"runs/{rid}",
                        upstream_run_id=merge_rid, source_id=a1.get("source_id"))
     rec["cold_start_merge"] = cold_start_merge
     rec["inputs_manifest"] = {"base": hash_manifest(sb / "base"),
@@ -8080,7 +8094,7 @@ def materialize_revise(ctx: Ctx, r: int, vid: str) -> dict:
         # The reviser acts on the AUDITED list: the auditor's drops (with their
         # evidence) and its `AU-` additions travel beside the frozen guided_review/.
         aud_rec = _require_done(
-            ctx, rid_audit(r) if ctx.run(rid_audit(r)) is not None else rid_audit_legacy(r),
+            ctx, (review_audit_run(ctx, r) or {}).get("id") or rid_audit(r),
             "the reviser consumes the AUDITED finding list (--review-audit on)")
         ensure_copy(ctx.sandbox_of(aud_rec) / "audit", sb / "audit")
         aud_manifest = hash_manifest(sb / "audit")
@@ -8297,6 +8311,8 @@ def materialize_integrate(ctx: Ctx, r: int, k: int) -> dict:
 def producing_run_id(r: int, vid: str):
     if vid == ORIGINAL_ID:
         return None
+    if vid == CHAMPION_REPAIRED_ID:
+        return rid_champion_repair(r)
     if is_fresh_vid(vid):
         return rid_for_fresh(r, vid)
     return None   # a pinned champion's provenance lives in its pin record
@@ -8869,6 +8885,8 @@ def _rebuild_template_stage(ctx: Ctx, rec: dict) -> None:
 
 REBUILD_HANDLERS = {
     "a1": lambda ctx, rec: materialize_a1(ctx, int(rec["round"])),
+    "review_finding_filtering": lambda ctx, rec: materialize_audit(
+        ctx, int(rec["round"]), str(rec["id"])),
     "review_audit": lambda ctx, rec: materialize_audit(ctx, int(rec["round"]),
                                                        str(rec["id"])),
     "revision_review": lambda ctx, rec: materialize_revision_audit(
@@ -9493,7 +9511,7 @@ def _input_freshness_problems(ctx: Ctx, rec: dict) -> list:
             if hash_manifest(others_dir).get("files") != expected:
                 probs.append("others/ no longer matches the current pool corpora")
         probs.extend(_discovery_seed_problems(ctx, r, rec, sb))
-    elif kind == "judge":
+    elif kind in ("judge", "post_repair_judge"):
         if rec.get("judge_index") is None:
             # Ctx.load accepts a judge record without judge_index, but the seed
             # (and therefore the view freshness check) cannot be reconstructed;
@@ -9570,8 +9588,8 @@ def revalidate_round_inputs(ctx: Ctx, r: int) -> list:
     # every reviser consumes the auditor's disposition, so a reset upstream must
     # reach the audit sandbox too (it is not an arm of the pool, so nothing else
     # in this function would ever look at it).
-    audit_ids = ([rid_audit(r)] if ctx.run(rid_audit(r)) is not None
-                 else ([rid_audit_legacy(r)] if ctx.run(rid_audit_legacy(r)) is not None else []))
+    audit_ids = ([review_audit_run(ctx, r).get("id")]
+                 if review_audit_run(ctx, r) else [])
     cold_start_ids = ([rid_cold_start_review(r)]
                        if ctx.run(rid_cold_start_review(r)) is not None else [])
     # The linear chain's three runs per revise arm are ordinary runs with their

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 02/31 of the pipeline -- executed by the
+# Part 02/32 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -1103,7 +1103,8 @@ DEFAULT_PUBLISH_FLATTEN_ZOTERO = False
 # `run --only`: run a subset of the round's stages. `merge` is an alias for the
 # integration stage (the pipeline's "merge from the other versions" step), and
 # `a`/`w`/`i` are the short spellings used in the round plan.
-ONLY_STAGES = ("rewrite", "guided_review", "cold_start_review", "review_audit", "revise",
+ONLY_STAGES = ("rewrite", "guided_review", "cold_start_review",
+               "review_finding_filtering", "review_audit", "revise",
                "integrate",
                "judge", "feedback", "concerns", "concern_audit", "concern_repair",
                "response_draft", "response", "response_audit", "response_repair",
@@ -1114,9 +1115,14 @@ ONLY_STAGES = ("rewrite", "guided_review", "cold_start_review", "review_audit", 
 ONLY_ALIASES = {"w": "rewrite", "rewrites": "rewrite",
                 # The pre-rename spellings select the renamed stage; the plan
                 # entry and its run id are `review_audit`.
-                "aud": "review_audit", "audits": "review_audit",
-                "auditor": "review_audit", "verify": "review_audit",
-                "audit": "review_audit", "review-audit": "review_audit",
+                "rff": "review_finding_filtering",
+                "review-finding-filtering": "review_finding_filtering",
+                "aud": "review_finding_filtering",
+                "audits": "review_finding_filtering",
+                "auditor": "review_finding_filtering",
+                "verify": "review_finding_filtering",
+                "audit": "review_finding_filtering",
+                "review-audit": "review_finding_filtering",
                 "a": "revise", "a2": "revise", "revises": "revise", "revision": "revise",
                 "i": "integrate", "integrations": "integrate", "integration": "integrate",
                 "merge": "integrate", "merges": "integrate",
@@ -1139,13 +1145,19 @@ ONLY_STAGE_GROUPS = {"review": ("guided_review", "cold_start_review")}
 # review's findings (confirm / drop-with-evidence) and attacks the reviewer's
 # boilerplate dispositions, and the reviser consumes the AUDITED list. `off`
 # keeps the previous plan shape (review -> revise) for comparability.
-# The auditor is ON by default: the review's disposition layer was the pipeline's
-# single largest source of shipped leftovers, and one extra session per round is
-# cheaper than a second round. `setup --audit off` (or `--no-audit`) restores the
-# two-step plan; a root created before this default keeps the policy recorded in
-# its own pipeline_config.json.
+# Review-finding filtering is ON by default: the review's disposition layer was
+# the pipeline's single largest source of shipped leftovers, and one extra session
+# per round is cheaper than a second round. `setup --review-finding-filtering off`
+# (or its legacy --audit alias) restores the two-step plan; a root created before
+# this default keeps the policy recorded in its own pipeline_config.json.
 AUDIT_MODES = ("off", "on")
-DEFAULT_AUDIT = "on"
+# `review_finding_filtering` is the 2026-12-20 name for the review-disposition
+# session. It filters and disposes frozen findings; it does NOT audit the
+# manuscript. The legacy `review_audit`/`audit` config keys remain readable.
+REVIEW_FINDING_FILTERING_MODES = AUDIT_MODES
+DEFAULT_REVIEW_FINDING_FILTERING = "on"
+# Backwards-compatible spelling for callers that still import it.
+DEFAULT_AUDIT = DEFAULT_REVIEW_FINDING_FILTERING
 # HOW A ROUND'S CHAMPION IS CHOSEN (`setup/run --champion-select`).
 #   judge     (default) the relative-judgment panel scores the field and
 #             `select_champion` ranks it exactly as documented in Section D;
@@ -1618,6 +1630,11 @@ FRESH_VID_RE = re.compile(r"^(?:w(\d+)|a(\d+)|i(\d+))$")
 # CANDIDATE (judged, integratable) but not a pool member: it is produced by the
 # linear chain's repair run from a{k}, never by a new authoring session.
 REPAIRED_VID_RE = re.compile(r"^a(\d+)r$")
+# The later champion-audit chain registers its accepted repaired package under
+# this version id. It is not a round-plan arm, but it uses the same corpus,
+# pin and judge-view machinery.
+CHAMPION_REPAIRED_ID = "cr"
+CHAMPION_POST_DIR = "champion_postrepair"
 
 
 def rewrite_vid(k) -> str:
@@ -1707,9 +1724,10 @@ def integrate_vid(k) -> str:
 
 
 def is_fresh_vid(vid) -> bool:
-    """True for a round-local version id (a1/w*/a>=2/a>=2r/i*), False for pins/orig."""
+    """True for a round-local version id (a1/w*/a>=2/a>=2r/i*/cr), not pins/orig."""
     return bool(isinstance(vid, str)
-                and (FRESH_VID_RE.match(vid) or REPAIRED_VID_RE.match(vid)))
+                and (FRESH_VID_RE.match(vid) or REPAIRED_VID_RE.match(vid)
+                     or vid == CHAMPION_REPAIRED_ID))
 
 
 def is_integrated_vid(vid) -> bool:
@@ -1725,6 +1743,8 @@ def arm_of_vid(vid) -> str:
         # The repaired package is the revise arm's own lineage: same corpus
         # rules, same output directory, its own run.
         return "revise"
+    if vid == CHAMPION_REPAIRED_ID:
+        return "champion"
     m = FRESH_VID_RE.match(str(vid))
     if not m:
         return "pinned"
@@ -2468,6 +2488,26 @@ def round_judges(ctx, r: int) -> int:
     rounds = config_rounds(ctx)
     return int(counts_of(getattr(ctx, "cfg", None), "judges",
                          rounds)[round_index(r, rounds)])
+
+
+def round_post_repair_judges(ctx, r: int) -> int:
+    """Judges per pre/post champion side for the champion repair comparison.
+
+    An explicit `--post-repair-judge` wins; without one the count equals that
+    round's `--judges` value. A decided round's recorded plan wins.
+    """
+    plan = _recorded_round_plan(ctx, r)
+    if is_int(plan.get("post_repair_judges")):
+        return max(1, int(plan["post_repair_judges"]))
+    raw = (getattr(ctx, "cfg", None) or {}).get("post_repair_judges")
+    if raw is None:
+        return max(1, int(round_judges(ctx, r)))
+    rounds = config_rounds(ctx)
+    try:
+        return max(1, int(counts_of(getattr(ctx, "cfg", None),
+                                    "post_repair_judges", rounds)[round_index(r, rounds)]))
+    except (IndexError, TypeError, ValueError):
+        return max(1, int(round_judges(ctx, r)))
 
 
 def round_integrators(ctx, r: int) -> int:
@@ -3325,7 +3365,7 @@ def revision_review_dir(sb):
             return d
     return Path(sb) / "revision_review"
 
-REVIEW_AUDIT_KINDS = ("review_audit", "audit")
+REVIEW_AUDIT_KINDS = ("review_finding_filtering", "review_audit", "audit")
 
 
 def is_review_audit_kind(kind) -> bool:
@@ -3374,11 +3414,19 @@ def revision_chain_of(ctx) -> str:
 
 
 def audit_enabled(ctx) -> bool:
-    """Is the round's auditor stage part of the plan?"""
+    """Is the review-finding-filtering stage part of the plan?"""
     _cfg = getattr(ctx, "cfg", None) or {}
-    v = str(_cfg.get("review_audit", _cfg.get("audit", DEFAULT_AUDIT))
+    v = str(_cfg.get("review_finding_filtering",
+                     _cfg.get("review_audit", _cfg.get("audit",
+                                                      DEFAULT_REVIEW_FINDING_FILTERING)))
             or "").strip().lower()
-    return (v if v in AUDIT_MODES else DEFAULT_AUDIT) == "on"
+    return (v if v in REVIEW_FINDING_FILTERING_MODES
+            else DEFAULT_REVIEW_FINDING_FILTERING) == "on"
+
+
+# The old function name is retained for API compatibility. The stage is a
+# finding disposition/filter, not an independent audit of the champion.
+review_finding_filtering_enabled = audit_enabled
 
 
 def artifact_policy_of(ctx) -> str:

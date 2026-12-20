@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The review-audit rename and the two chain opt-outs.
 
-  * the review-disposition audit is `review_audit` in the plan (id
-    `r<r>_review_audit`, stage `review_audit`); `audit` remains a legacy alias;
+  * the review-disposition stage is `review_finding_filtering` in the plan;
+    legacy `review_audit`/`audit` spellings remain aliases;
   * `--no-revision-audit` plans NO chain run and records the named gap;
   * `--no-guided-review --no-cold-start-review` stages NO review, NO review
     audit and NO revision arm; rewrites/integrations still compete.
@@ -57,12 +57,14 @@ def main() -> int:
         root, r = setup(tmp, "--rewrites", "0", "--revises", "1")
         check("setup succeeds", r.returncode == 0, r.stderr[-300:])
         entries = {e["id"]: e for e in plan(root)}
-        check("the review audit is planned under its new id", "r1_review_audit" in entries,
-              str(sorted(entries)))
-        check("its kind is review_audit",
-              entries.get("r1_review_audit", {}).get("kind") == "review_audit")
-        check("its stage is review_audit",
-              entries.get("r1_review_audit", {}).get("stage") == "review_audit")
+        check("review finding filtering is planned under its new id",
+              "r1_review_finding_filtering" in entries, str(sorted(entries)))
+        check("its kind is review_finding_filtering",
+              entries.get("r1_review_finding_filtering", {}).get("kind")
+              == "review_finding_filtering")
+        check("its stage is review_finding_filtering",
+              entries.get("r1_review_finding_filtering", {}).get("stage")
+              == "review_finding_filtering")
         shutil.rmtree(tmp, ignore_errors=True)
 
         # 2. --no-revision-audit

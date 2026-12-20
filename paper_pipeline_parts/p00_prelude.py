@@ -1,4 +1,4 @@
-# Part 00/31 of the pipeline -- the shared prelude, executed by the loader
+# Part 00/32 of the pipeline -- the shared prelude, executed by the loader
 # before every other part.
 from __future__ import annotations
 
@@ -465,7 +465,7 @@ def _style_id_is_heading(style) -> bool:
 # `paper-revise/scripts/revision_token.py`, the document matchers, the rename
 # pass, the reference repointing and `--verify` use the same format.
 # 3.11.9 also makes the auxiliary LLM sessions share the run's ONE backend. The
-# LLM defect audit (ON by default) defaults to the judge panel's own harness and
+# LLM defect audit (opt-in) defaults to the judge panel's own harness and
 # model (`same_backend_cmd`) instead of a second `codex-lite` CLI; only an
 # operator's explicit --defect-audit[-cmd] / PAPER_DEFECT_AUDIT_CMD (which is
 # remembered across commands) or, failing an agent-preset judge, the old
@@ -601,6 +601,9 @@ PIPELINE_REQUIRED_PARTS = (
     # p04/p05 (which sit at the 10,000-line ceiling) and loaded last so
     # `is_non_manuscript_rel` resolves `declared_document_role` at call time.
     "paper_pipeline_parts/p30_document_roles.py",
+    # Champion audit -> bounded repair -> pre/post judge, loaded last so it can
+    # register its new run kinds against the existing dispatch tables.
+    "paper_pipeline_parts/p31_champion_audit.py",
     # The FORMATTER's ordered parts are a separate tree with the same
     # all-or-nothing requirement: `paper_docx_format.py` executes whatever
     # `p[0-9][0-9]_*.py` it finds and has no completeness check of its own, so a

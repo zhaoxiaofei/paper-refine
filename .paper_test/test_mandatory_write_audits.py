@@ -421,8 +421,10 @@ class WriteAuditTests(unittest.TestCase):
         for attr in setup_flags:
             flag = "--" + attr.replace("_", "-")
             with self.subTest(flag=flag):
-                on = parser.parse_args(["setup", "--source", "x"])
+                default = parser.parse_args(["setup", "--source", "x"])
+                on = parser.parse_args(["setup", "--source", "x", flag, "on"])
                 off = parser.parse_args(["setup", "--source", "x", flag, "off"])
+                self.assertEqual(getattr(default, attr), "off")
                 self.assertEqual(getattr(on, attr), "on")
                 self.assertEqual(getattr(off, attr), "off")
                 self.assertEqual(pp.write_audit_policy(None, off, attr), "off")
@@ -479,7 +481,8 @@ class ScopedWorkflowTests(unittest.TestCase):
                         "Reviewer 1:\n1. Clarify the methods.\n")
                     command = [sys.executable, str(WS / "paper_refine_pipeline.py")]
                     setup = subprocess.run(command + ["setup", "--source", str(source), "--root", str(root),
-                        "--revision-mode", mode, "--venue", "generic", "--rounds", "1"],
+                        "--revision-mode", mode, "--venue", "generic", "--rounds", "1",
+                        "--template-audit", "on"],
                         capture_output=True, text=True, timeout=60)
                     self.assertEqual(setup.returncode, 0, setup.stdout + setup.stderr)
                     result = subprocess.run(command + ["run", "--root", str(root), "--only", "conform",
@@ -582,7 +585,7 @@ class ScopedWorkflowTests(unittest.TestCase):
                 self.assertEqual(state["stopped_early"]["after_round"], 1)
                 self.assertTrue((ctx.root / "journal_submission").is_dir())
                 if mode == "resubmit":
-                    self.assertEqual(state["runs"]["r1_response"]["write_quality"]["status"], "done")
+                    self.assertEqual(state["runs"]["r1_response"]["status"], "done")
                 self.assertNotIn("r2_response", state["runs"])
 
     def test_major_and_minor_revisers_and_responses_are_independently_audited(self):
@@ -600,7 +603,9 @@ class ScopedWorkflowTests(unittest.TestCase):
                     self.assertEqual(r.returncode, 0, r.stdout[-5000:] + r.stderr[-3000:])
                     return r
                 cli("setup", "--source", src, "--root", root, "--revision-mode", mode,
-                    "--venue", "generic", "--rounds", "1", "--rewrites", "0", "--integrators", "0")
+                    "--venue", "generic", "--rounds", "1", "--rewrites", "0",
+                    "--integrators", "0", "--response-writer-audit", "on",
+                    "--response-audit", "on")
                 cli("run", "--root", root, "--agent-cmd",
                     json.dumps([sys.executable, str(WS / ".paper_test" / "stub_agent.py")]), "--retries", "0",
                     "--champion-select", "judge", "--judge-agent-cmd", '["nonexistent-judge"]',

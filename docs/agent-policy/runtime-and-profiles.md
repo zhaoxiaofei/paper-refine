@@ -135,9 +135,11 @@ runaway, context overflow) says the same approach may still work. Outside the ju
   session's findings (the prior round's
   frozen list is rule 8's reconciliation input), and no stage rescues another: an ancestor's success
   never satisfies a descendant's postcheck. The order is base -> rewrites, guided review A/B and
-  cold-start review -> review audit -> revise -> revision review -> bounded repair -> verification ->
-  integration of the whole pool -> judge wave -> round decision -> the next round's base from this
-  round's pin; the `deps_settled` edge into integration lets integration use available repaired donors once the chain settles. There is
+  cold-start review -> review-finding filtering -> revise -> revision review -> bounded repair ->
+  verification -> integration of the whole pool -> judge wave -> champion audit -> champion
+  bounded repair -> pre/post-repair champion judge -> round decision -> the next round's base from
+  this round's pin; the `deps_settled` edge into integration lets integration use available
+  repaired donors once the chain settles. There is
   no in-place (nested) chain: `revision_chain` accepts only `linear`, and any other value is
   refused at startup.
 * **Compaction is the last step of `run-decide`, never a stage setting.**

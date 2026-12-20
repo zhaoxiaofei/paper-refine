@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 18/31 of the pipeline -- executed by the loader AFTER the command
+# Part 18/32 of the pipeline -- executed by the loader AFTER the command
 # functions, in the loader's own module globals. These are pure helpers
 # (no module-level side effects): the lower-numbered parts call them at
 # runtime, so they may live after the CLI definitions. Split out of
@@ -1418,8 +1418,9 @@ class OnlySpec:
             return "cold_start_review"
         if vid == "audit":
             # The pre-rename spelling selects the renamed stage.
-            return "review_audit"
-        if vid in ("review_audit", "feedback", "concerns", "concern_audit",
+            return "review_finding_filtering"
+        if vid in ("review_finding_filtering", "review_audit", "feedback",
+                   "concerns", "concern_audit",
                    "concern_repair", "response_draft", "response",
                    "response_audit", "response_repair"):
             return vid
@@ -1479,10 +1480,10 @@ class OnlySpec:
                     or rid in (self.run_ids.get(int(r)) or ())):
             return True
         stage = plan_stage_of(entry)
-        if stage == "audit":
+        if stage in ("audit", "review_audit"):
             # A legacy round plan written before the rename carries the old
             # stage label; the class it belongs to is the canonical one.
-            stage = "review_audit"
+            stage = "review_finding_filtering"
         tokens = self.session_tokens_for(r)
         if tokens:
             sid = session_id_of_entry(entry)
@@ -1490,7 +1491,8 @@ class OnlySpec:
             # the current spelling; a pre-rename plan entry must stay selectable
             # through the documented legacy token (F12/F13).
             def _same_session(tok: str) -> bool:
-                return tok == sid or {tok, sid} == {"audit", "review_audit"}
+                aliases = ("audit", "review_audit", "review_finding_filtering")
+                return tok == sid or (tok in aliases and sid in aliases)
             if any(_same_session(tok) for tok in tokens):
                 return True
             return stage in self.classes_for(r)
@@ -1633,7 +1635,8 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
         # `r1_w2` / `r1_guided_review` / `r1_audit`: ONE session of one round (a
         # `_j<k>` tail makes it a judge session); the old spellings still work.
         sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(w\d+|a\d+|i\d+|guided_review|"
-                           r"cold_start_review|review_audit|audit|feedback|concerns|"
+                           r"cold_start_review|review_finding_filtering|"
+                           r"review_audit|audit|feedback|concerns|"
                            r"concern_audit|"
                            r"concern_repair|response_draft|response|response_audit|"
                            r"response_repair|"
@@ -1641,10 +1644,17 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
                            r"review_b)((?:[_:/.-](?:b|j\d+))?)",
                            token)
         if sel:
+            # The old exact run ids (`r1_audit`, `r1_review_audit`) name the
+            # same session as the canonical id.
+            if sel.group(2) in ("audit", "review_audit") and not sel.group(3):
+                _add_session_id(
+                    spec, _only_ordinal(sel.group(1), part, flag, "round"),
+                    "review_finding_filtering", part, flag)
+                continue
             session = sel.group(2) + sel.group(3)
-            if session == "audit":
+            if session in ("audit", "review_audit"):
                 # The pre-rename run id selects the renamed session.
-                session = "review_audit"
+                session = "review_finding_filtering"
             if re.fullmatch(r"[_:/.-]j\d+", sel.group(3)):
                 _add_judge_selector(
                     spec, _only_ordinal(sel.group(1), part, flag, "round"),
@@ -1875,7 +1885,8 @@ def _add_session_id(spec: "OnlySpec", r, session_id: str, part: str,
         die(f"{flag}: {part!r} names a1, the round base COPY -- it has no agent session "
             f"(use `reviser1` for the first reviser, which edits a1 into a2)", code=2)
     if not re.fullmatch(r"(?:w\d+|a\d+|i\d+|guided_review|guided_review_b|"
-                        r"cold_start_review|review_audit|audit|feedback|concerns|"
+                        r"cold_start_review|review_finding_filtering|review_audit|"
+                        r"audit|feedback|concerns|"
                         r"concern_audit|concern_repair|response_draft|response|"
                         r"response_audit|response_repair)", sid):
         die(f"{flag}: {part!r} is not a session this pipeline knows (use a stage name, or a "
@@ -1970,7 +1981,8 @@ def _session_token(raw: str, part: str, flag: str = "--only") -> str:
     if m:
         return "guided_review_b" if m.group(2) else "guided_review"
     if re.fullmatch(r"(?:a1|w\d+|a\d+|i\d+|orig|guided_review|guided_review_b|"
-                    r"cold_start_review|review_audit|audit|feedback|concerns|"
+                    r"cold_start_review|review_finding_filtering|review_audit|"
+                    r"audit|feedback|concerns|"
                     r"concern_audit|concern_repair|response_draft|response|"
                     r"response_audit|response_repair)", tok):
         if tok == "a1":

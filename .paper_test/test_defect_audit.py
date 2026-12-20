@@ -136,10 +136,10 @@ def main() -> int:
                                   defect_audit_cmd=None)
     stub_judge = [sys.executable, "stub_judge.py"]
     got = pd.resolve_defect_audit_cmd(plain, stub_judge, False, {})
-    check("a custom/stub judge backend stays off unless asked",
-          got == (None, "custom-backend"), got)
+    check("the audit is off by default even with a shipped judge backend",
+          got == (None, "disabled"), got)
     got = pd.resolve_defect_audit_cmd(plain, None, True, {})
-    check("a manual judge wave stays off", got == (None, "manual"), got)
+    check("a manual judge wave stays off", got == (None, "disabled"), got)
     got = pd.resolve_defect_audit_cmd(plain, ["codex"], False,
                                       {"cmd": None, "source": "disabled"})
     check("a recorded --no-defect-audit stays off", got == (None, "disabled"), got)
@@ -149,17 +149,16 @@ def main() -> int:
     recorded_cmd = ["codex", "exec", "-"]
     got = pd.resolve_defect_audit_cmd(plain, None, True,
                                       {"cmd": recorded_cmd, "source": "lightweight-default"})
-    check("a recorded backend does not re-enable the audit on a manual wave",
-          got == (None, "manual"), got)
+    check("a recorded automatic backend does not re-enable the audit on a manual wave",
+          got == (None, "disabled"), got)
     got = pd.resolve_defect_audit_cmd(plain, stub_judge, False,
                                       {"cmd": recorded_cmd, "source": "lightweight-default"})
-    check("a recorded backend does not re-enable the audit on a custom/stub backend",
-          got == (None, "custom-backend"), got)
+    check("a recorded automatic backend does not re-enable the audit on a custom backend",
+          got == (None, "disabled"), got)
     got = pd.resolve_defect_audit_cmd(plain, ["codex", "exec", "-"], False,
                                       {"cmd": recorded_cmd, "source": "lightweight-default"})
-    check("an AUTOMATIC recorded backend no longer pins the audit: the run's own "
-          "judge backend wins",
-          got == (["codex", "exec", "-"], "same-as-judge"), got)
+    check("an AUTOMATIC recorded backend no longer pins the audit",
+          got == (None, "disabled"), got)
     got = pd.resolve_defect_audit_cmd(plain, ["dsh", "--profile", "headless", "-"],
                                       False,
                                       {"cmd": recorded_cmd, "source": "defect-audit"})
@@ -176,22 +175,22 @@ def main() -> int:
         if saved is not None:
             os.environ["PAPER_DEFECT_AUDIT_CMD"] = saved
     got = pd.resolve_defect_audit_cmd(plain, ["codex", "exec", "-"], False, {})
-    check("an agent-preset judge backend turns the audit on, on THAT backend",
-          got == (["codex", "exec", "-"], "same-as-judge"), got)
+    check("an agent-preset judge backend does not turn the audit on",
+          got == (None, "disabled"), got)
     # The same model and harness everywhere: the audit reuses the judge argv
     # verbatim, including the model the operator selected.
     routed = [str(WS / "paper_model_agent.py"), "--harness", "dsh",
               "--model", "deepseek-flash"]
-    check("the audit reuses the judge's own harness/model argv verbatim",
+    check("the audit stays off without an explicit request",
           pd.resolve_defect_audit_cmd(plain, routed, False, {})
-          == (routed, "same-as-judge"),
+          == (None, "disabled"),
           pd.resolve_defect_audit_cmd(plain, routed, False, {}))
     # ... and a continuation flag is stripped: the audit is never a continuation
     # of a judge session.
-    check("the audit's argv is a FRESH session",
+    check("the audit stays off with a routed judge argv",
           pd.resolve_defect_audit_cmd(
               plain, [*routed, "--session-id", "abc"], False, {})
-          == (routed, "same-as-judge"))
+          == (None, "disabled"))
 
     # ---- 3. census filtering + the champion invariant -----------------------
     agg = synthetic_agg()

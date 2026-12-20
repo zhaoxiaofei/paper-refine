@@ -960,17 +960,22 @@ manuscript stays the root's read-only evidence (`non-revised/`). `--no-template-
 fallback, so non-Word sources are conformed in their own format; the stage is skipped only by
 `--no-template-stage` (or when the mode does not stage it).
 
-**The bounded write repair corrects visible text only.** Every write-stage agent is audited by
-default — conform/template, add-venue, config-fill, revise, response, response-draft, feedback,
-rewrite, integrate and the concern/response deliverable writers — and each has its own
-`--<stage>-audit on|off` option (`--template-audit`, `--add-venue-audit`, `--config-audit`,
-`--revision-audit`, `--response-writer-audit` (alias `--response-self-audit`), `--response-draft-audit`, `--feedback-audit`,
-`--rewrite-audit`, `--integrate-audit`, `--concern-audit`, `--response-audit`, `--review-audit`;
-the default is `on`, an `off` is recorded as a named gap). A non-empty audit plan opens ONE
-bounded repair session, then an independent verification. The one exception is the response
-writer's internal self audit: it is ADVISORY — it flags and repairs what it safely can, but an
-unresolved plan never fails the response; the response-audit/response-repair chain re-audits
-and owns that repair. A plan row must be a visible-text
+**The bounded write repair corrects visible text only.** The champion audit, the revision audit
+and review-finding filtering are **on by default**; every other write-stage audit is **off by
+default** and enabled by its own `--<stage>-audit on|off` option (`--template-audit`,
+`--add-venue-audit`, `--config-audit`, `--response-writer-audit` (alias
+`--response-self-audit`), `--response-draft-audit`, `--feedback-audit`, `--rewrite-audit`,
+`--integrate-audit`, `--concern-audit`, `--response-audit`). `--all-audit on|off|auto` sets
+every stage-audit switch together; `auto` (the default) leaves each stage-specific option in
+force. Both lowercase
+`on`/`off` and uppercase `ON`/`OFF` are accepted, and an uppercase choice overrides any lowercase
+conflict across flags — for example, `--all-audit off --revision-audit ON` turns every audit off
+except the revision audit. It does not toggle review-finding filtering, which is not an audit.
+An `off` is recorded as a named gap. A non-empty audit plan opens ONE bounded repair session,
+then an independent verification.
+The one exception is the response writer's internal self audit: it is ADVISORY — it flags and
+repairs what it safely can, but an unresolved plan never fails the response; the
+response-audit/response-repair chain re-audits and owns that repair. A plan row must be a visible-text
 correction: its `wrong`
 quote has to occur in the artifact, and the repair ledger quotes the **visible paragraph text**
 (a DOCX quote is what a reader sees, never OOXML/XML markup). A formatting-only change — table
@@ -1246,10 +1251,12 @@ exceeds it, so a long-horizon stage still has a bound),
 2; see *Running only some of the steps*). Opt-in audits:
 `--defect-audit {codex-lite,codex,claude,dsh,qwen,dots,manual}`, `--defect-audit-cmd JSON`,
 `--no-defect-audit` and `--conflict-agent {…}`, `--conflict-agent-cmd JSON`,
-`--no-conflict-agent` select the two optional LLM audits (the defect audit is
-on by default with an agent backend; the conflict LLM pass is off by default).
+`--no-conflict-agent` select the two optional diagnostic LLM audits; both are off by default.
 Setup-time policy flags:
-`--audit {off,on}` controls the earlier review-disposition auditor.
+`--review-finding-filtering {off,on}` controls the earlier finding-disposition stage;
+`--audit` remains a legacy alias. `--champion-audit` is on by default, and
+`--post-repair-judge N` sets the pre/post champion comparison panel (default: the round's
+`--judges` value).
 The setup option below also applies to major/minor revisions. Legacy `revision_audit: off`
 and `PAPER_REVISION_AUDIT=off` do not select the setup opt-out.
 `--revision-audit {on,off}` / `--no-revision-audit` (the post-revise
@@ -1334,15 +1341,17 @@ boxes.
 | `rewrite` | `r<r>_w1…wM` | full alternative versions with a **declared level**. `--small-rewrites S` stages `sentence` arms (same organization, prose-level); `--large-rewrites L` stages `structural` arms (organization-level, reported in `## ORGANIZATION MAP`). Arms interleave structural then sentence, filling the remainder with the level left. When the plan requests both, the pool carries BOTH kinds of difference for the integration stage to weigh. `--rewrites M` is the compatibility alias: small=floor(M/2), large=ceil(M/2), preserving the pre-split odd=structural/even=sentence order |
 | `guided_review` | `r<r>_guided_review` | ONE frozen identification pass (`$paper-review`) — the GUIDED review (M1–M36 / J1–J5 + D0–D5) that feeds every revise session. **on by default**; `setup --no-guided-review` runs the cold-start review alone and records the guided classes as a named gap (see "The GUIDED review and `--no-guided-review`"). Recorded as the run kind `guided_review`, the id `r<r>_guided_review` and the area `guided_review/` |
 | `cold_start_review` | `r<r>_cold_start_review` | **on by default** for every full-scope round **with at least one revision arm** (`--revises 0` plans no review, so no cold-start session either) (`setup --cold-start-review off` / `--no-cold-start-review` / `set-cold-start-review off` disables): an INDEPENDENT, cold-context discovery session launched IN PARALLEL with the review and given the corpus only (no review, no finding list). It is GENERIC — any defect class may be filed — and wherever a defect can be shown by a computation the finding declares a re-runnable verifier; the orchestrator re-runs every declared verifier (a non-reproducing computation FAILS the attempt) and the findings ride in the frozen discovery list as `X-9xx` rows (reviser resolves, auditor disposes, integrator reconciles) |
-| `review_audit` | `r<r>_review_audit` | **on by default** (`setup --review-audit off` / `--no-review-audit` disables; `--audit`/`--no-audit` remain aliases, and pre-rename `r<r>_audit` records are still read): an INDEPENDENT REVIEW AUDITOR between the reviewer and the revisers — it disposes every frozen finding (confirm, or drop WITH evidence), attacks the reviewer's boilerplate `OK` closures without filing new findings (an observation goes to `audit/UNRESOLVED.md`), and hands the AUDITED list to the revision arms |
+| `review_finding_filtering` | `r<r>_review_finding_filtering` | **on by default** (`setup --review-finding-filtering off` / `--no-review-finding-filtering` disables; legacy `--review-audit`/`--audit` spellings and old run ids are still read): the finding-disposition stage between the reviewer and the revisers — it disposes every frozen finding (confirm, or drop WITH evidence), attacks the reviewer's boilerplate `OK` closures without filing new findings, and hands the filtered list to the revision arms |
 | `revise` | `r<r>_a2…a{1+N}` | reviewed-and-revised versions that consume the frozen review (or the audited list, when the auditor ran). **After its postcheck**, an independent REVISION REVIEWOR writes `revision_review/REPAIR_PLAN.json` (no edits), and a non-empty plan runs ONE bounded-repair session that re-validates and applies only confirmed rows, records `revised/REPAIR_LEDGER.json`, and re-passes the revise postcheck (scheduled by default in general and concern-scoped major/minor revisions) |
 | `integrate` | `r<r>_i1…iK` | "merge from the other versions": every pool member SELECTED by the round's `--integrators` mask reworked with the WHOLE pool as donors (the default mask 0xFFFFFFFF selects all K = 1+M+N members). It reconciles every frozen X-* id in its difference ledger — a dropped id is accounted for, never applied |
 | `revision_audit` | `r<r>_a<k>_audit` | (linear chain) the independent audit of revise arm `a<k>`; own sandbox; **not optional** — an audit that exhausts its attempts leaves the round `failed_hard` (only `repair_verify` may be skipped) |
 | `revision_repair` | `r<r>_a<k>r_repair` | (linear chain) the one bounded repair; produces the repaired candidate `a<k>r` in `revised_postrepair/`, re-tokenized to the post-repair content token; **not optional** — a repair that exhausts its attempts leaves the round `failed_hard` |
 | `repair_verify` | `r<r>_a<k>r_verify` | (linear chain) the plan-scoped verification of `a<k>r`; its findings are AUTHOR WARNINGS (`reports/REVISION_VERIFY_WARNINGS.md`), never a loopback; optional |
 | `judge` | `judge_t…_j…` | blind pairwise panels over the round's field (the id is an opaque token: it carries no round and no arm) |
+| `champion_audit` / `champion_repair` | `r<r>_champion_audit` / `r<r>_champion_repair` | after the round selects its champion, an independent audit + ONE bounded repair produces `cr`; the pre-repair champion stays intact. **On by default** (`--no-champion-audit` skips it) |
+| `post_repair_judge` | `judge_t…_j…` | blinded comparison of the pre-repaired and post-repaired champions, `--post-repair-judge` judges per side (default: the round's `--judges`); it chooses the round's final champion |
 | `concerns` | `r<r>_concerns` | (major/minor) the scoped reconciliation: one session writes the concern ledger and the only `JF` finding list the revise arm consumes. It sees HUMAN feedback only |
-| `concern_audit` | `r<r>_concern_audit` | **on by default** (`--concern-audit off` skips the pair and records the skip): an INDEPENDENT session disposes every generated concern — `confirmed`, `defective` (with the exact current value, the replacement and a re-runnable basis) or `dropped` — against the HUMAN feedback and the base. It adds no concern; its observations go to `concern_audit/UNRESOLVED.md` |
+| `concern_audit` | `r<r>_concern_audit` | **off by default** (`--concern-audit on` enables the pair; an explicit skip is recorded): an INDEPENDENT session disposes every generated concern — `confirmed`, `defective` (with the exact current value, the replacement and a re-runnable basis) or `dropped` — against the HUMAN feedback and the base. It adds no concern; its observations go to `concern_audit/UNRESOLVED.md` |
 | `concern_repair` | `r<r>_concern_repair` | the ONE repair pass over the ledger + `JF` finding list: it re-validates every audit row (Rule 1B), applies only confirmed corrections/merges/removals, regenerates `SEED_COVERAGE.md` and the finding list, and records `concern_repair/REPAIR_LEDGER.json`. It never edits the manuscript |
 | `response_draft` | `r<r>_response_draft` | (resubmit/major/minor) the point-by-point response PLAN, written BEFORE the revision: the reviewer's verbatim quotation (typos/punctuation preserved) + the authors' intended answer + planned changes; `changes`/`new_data` stay empty. The reviser implements it |
 | `response` | `r<r>_response` | (resubmit/major/minor) the FINAL point-by-point response letter + `response_map.json`, reconciled with the final package after the revision: one block/row per repaired concern, every cited file/span verified, the reviewer's text verbatim |
@@ -2673,7 +2682,7 @@ the author's own README stays. `publish_final_clean` reports any residue that a
 package from an older orchestrator still carries, and preserves the judged
 bytes instead of changing the package after the pin.
 
-## The auditor (`setup --audit on`): review → **audit** → revise
+## Review finding filtering (`setup --review-finding-filtering on`): review → **filter** → revise
 
 The review is one session that reads a whole corpus and then disposes hundreds
 of code-side rows. Its two documented failure modes are (1) closing a row with a
@@ -2682,7 +2691,7 @@ preference only") and (2) closing MANY rows with the SAME sentence. In a real
 run, 96 scan rows were closed with one identical sentence — and the sentences
 the operator later flagged were inside that pile.
 
-`--audit on` inserts one independent session between the reviewer and the
+`--review-finding-filtering on` inserts one independent session between the reviewer and the
 revisers. It never edits a package; its product is the decision record
 (`audit/audit.json` + `audit/AUDIT.md`):
 
@@ -2704,7 +2713,7 @@ revisers. It never edits a package; its product is the decision record
 
 The stage is **on by default** (`DEFAULT_AUDIT = "on"`): the review's disposition layer was the
 pipeline's single largest source of shipped leftovers, and one extra session per round is cheaper
-than a second round. `setup --audit off` (or `--no-audit`) restores the two-step review → revise
+than a second round. `setup --review-finding-filtering off` (or the legacy `--no-audit`) restores the two-step review → revise
 plan and keeps an existing root's recorded policy; it costs one session per round, not per
 candidate.
 
@@ -4037,7 +4046,7 @@ which files may change, and which evidence is pinned:
 | stage | repairable (examples) | may write | pinned evidence |
 |---|---|---|---|
 | `review` | the decision-artifact quality problems (empty cells, boilerplate closures, echoed OUTLINE summaries), the M1b long-form gate (undisposed residue rows — the class that failed the 2026-09-22 roots), a missing visual record | `guided_review/artifacts/` (the seeded tables **including `M1_acronyms.md`**), `guided_review/work/` | every table's row identity, all headers and column orders; `findings.json`/`md`, `round2/`, the other artifact files |
-| `review_audit` | `audit.json` missing/unparseable/duplicated/missing dispositions | `audit/` | every existing disposition and every `adds` row; **new dispositions must be `confirm`** (a drop hides a finding from the revisers and needs the auditor's own evidence) |
+| `review_finding_filtering` | `audit.json` missing/unparseable/duplicated/missing dispositions | `audit/` | every existing disposition and every `adds` row; **new dispositions must be `confirm`** (a drop hides a finding from the revisers and needs the filtering session's own evidence) |
 | `rewrite` / `revise` / `integrate` | an EMPTY/thin report or ledger the stage wrote (`REWRITE_REPORT.md`, `revision_report.json`, `DIFF_LEDGER.md`: blank cells, wrong level, missing `artifact` rows), the seeded revise ledger's empty verdict cells and the language-pass coverage cells, the visual record, the marker | the package's bookkeeping files the stage wrote (by name) and its existing `work/` files | every manuscript file of the package; the frozen review; the corpus inputs; every seeded row's identity |
 | `judge` | a missing `checks` coverage map, `score`/`basis` that contradict the sheet's own ledger, bookkeeping ids, a missing grounding record | `scores.json`, `judge_review/` | `resolved`/`introduced` (the ledger IS the judgement), the comparison set, existing coverage entries; new coverage entries must be `unable` |
 
@@ -4148,7 +4157,7 @@ marker or to the review:
 |---|---|
 | `rewrite` | `rewritten/REWRITE_REPORT.md` written into the sandbox root (adopted); the report's declared `Level:` checked against the arm the prompt states; the L1-L11 language pass and the visual record |
 | `review` | `guided_review/findings.json` in the wrong place (adopted); the whole review contract (the corpus pointer, every check id's coverage row, the M1b long-form gate) and the decision tables |
-| `review_audit` | `audit/audit.json` / `audit/AUDIT.md` in the wrong place (adopted); the disposition sheet's own contract; `audit/audit.json` joins the structured-output PARSE gate; a crashed process with a complete sheet is re-verified instead of re-run (the on-disk `audit/` area keeps its name) |
+| `review_finding_filtering` | `audit/audit.json` / `audit/AUDIT.md` in the wrong place (adopted); the disposition sheet's own contract; `audit/audit.json` joins the structured-output PARSE gate; a crashed process with a complete sheet is re-verified instead of re-run (the on-disk `audit/` area keeps its name) |
 | `revise` | `revised/revision_report.json` written into the root or into `revised/work/` (adopted); the ledger's finding coverage measured against the AUDITED list the sandbox itself carries; the language pass and the visual record |
 | `integrate` | `integrated/DIFF_LEDGER.md` in the wrong place (adopted); every ledger row's `artifact` cell (the strict rule) and the language pass |
 | `judge` | `scores.json` inside `judge_review/` (adopted); the sheet's schema, its score-vs-ledger arithmetic, its per-opponent `checks` map and its coverage of every issued label |
@@ -4288,7 +4297,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 387 suites (a few
+any failure. They are independent, so run them in parallel — 388 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

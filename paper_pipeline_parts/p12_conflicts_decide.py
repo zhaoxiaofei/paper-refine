@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 12/31 of the pipeline -- executed by the
+# Part 12/32 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -9069,16 +9069,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                 print(f"[decide] round {r}: SEVERE WARNING (non-fatal): {_w['note']}")
         elif rrec.pop("ranking_warnings", None) is not None:
             _panel_gaps_dirty = True
-        mismatch = None
-        if sel["champion"] != rrec.get("champion"):
-            mismatch = (f"recomputed champion {sel['champion']!r} != stored champion "
-                        f"{rrec.get('champion')!r}")
-            decided_by = rrec.get("pipeline_version")
-            if decided_by and decided_by != VERSION:
-                mismatch += (f" [the round was decided by pipeline v{decided_by}; this is "
-                             f"v{VERSION}, whose eligibility/ranking rules may differ -- "
-                             f"re-deciding requires re-running the round, because a later "
-                             f"round's inputs were produced from the stored champion]")
+        sel, mismatch = decision_champion_selection(ctx, r, agg, sel, rrec)
+        if mismatch:
             problems.append(f"round {r}: {mismatch}; the pinned chain is NOT re-derived "
                             f"silently -- inspect the judge sheets or `retry` the round")
         rounds_data.append({"round": r, "agg": agg, "sel": sel,

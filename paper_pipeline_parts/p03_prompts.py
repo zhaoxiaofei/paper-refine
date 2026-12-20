@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 03/31 of the pipeline -- executed by the
+# Part 03/32 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -1891,8 +1891,8 @@ to "clean up" by guessing.
 
 AUDIT_DIRECTIVES = ORCHESTRATION_DIRECTIVES_HEADER + """
 
-You are AUDIT run @@RUN_ID@@ — round @@ROUND@@ — the INDEPENDENT AUDITOR between the reviewer and
-the revisers, inside an isolated orchestration pipeline. Your sandbox is:
+You are REVIEW-FINDING FILTERING run @@RUN_ID@@ — round @@ROUND@@ — the INDEPENDENT REVIEW-FINDING
+FILTER between the reviewer and the revisers, inside an isolated orchestration pipeline. Your sandbox is:
   @@SANDBOX@@
 @@PRIOR_FAILURE@@
 Write ONLY inside this sandbox and never touch sibling sandboxes or parent directories. Reading is
@@ -2090,13 +2090,13 @@ AUDIT_TAIL = """
 
 === END-OF-PROMPT REMINDER ===
 
-You are the auditor, not the reviewer and not the reviser: dispose every frozen finding (confirm or
+You are the review-finding filter, not the reviewer and not the reviser: dispose every frozen finding (confirm or
 drop-with-evidence), record any defect you notice outside the frozen list as an OBSERVATION in
 `audit/UNRESOLVED.md` (never as an `AU-` finding: `audit.json`'s `adds` stays `[]`), keep base/,
 non-revised/ and guided_review/ byte-identical, write every record
-inside `audit/`, and finish with `_pipeline_done.json` (stage="audit") IN THE SANDBOX ROOT --
+inside `audit/`, and finish with `_pipeline_done.json` (stage="review_finding_filtering") IN THE SANDBOX ROOT --
 next to PROMPT.md, NOT inside `audit/` -- carrying
-`{"stage": "audit", "status": "complete", "error": null,
+`{"stage": "review_finding_filtering", "status": "complete", "error": null,
   "findings_total": N, "confirmed": N, "dropped": N, "added": 0,
   "finding_tier_rows_examined": N, "promoted": 0}`.
 """
@@ -4239,7 +4239,7 @@ def audit_prompt(sandbox: Path, run_id: str, r: int, prior_failure: str = "",
                  venue_norm: str = "", author_to_complete: str = DEFAULT_AUTHOR_TO_COMPLETE,
                  execution_profile: str = EXECUTION_PROFILE_DEFAULT,
                  guided_review_off: bool = False) -> str:
-    """The AUDITOR prompt: review -> AUDIT -> revise.
+    """The review-finding-filtering prompt: review -> filter -> revise.
 
     The auditor consumes the round's FROZEN review (read-only) and produces the
     audited list the revisers act on: every frozen finding is confirmed or
@@ -4272,7 +4272,7 @@ def audit_prompt(sandbox: Path, run_id: str, r: int, prior_failure: str = "",
     text = apply_evidence_integrity(text, "audit")
     text = render_venue_tokens(text, prof)
     text = text.replace("@@MARKER_ROOT@@", marker_root_rule("audit"))
-    text = text.replace("@@SELFCHECK@@", selfcheck_block("audit", run_id, r, sandbox, text,
+    text = text.replace("@@SELFCHECK@@", selfcheck_block("review_finding_filtering", run_id, r, sandbox, text,
                                       author_to_complete=author_to_complete))
     # Restore the operator-supplied values only after every @@...@@ pass: a retry
     # diagnostic that quotes a token must stay verbatim data, not become a rule.

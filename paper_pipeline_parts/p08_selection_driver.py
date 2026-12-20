@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 08/31 of the pipeline -- executed by the
+# Part 08/32 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -21,7 +21,9 @@ from agent_common.dsh_events import (
 # =====================================================================
 
 def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
-                    rule: str = None) -> dict:
+                    rule: str = None, judge_kind: str = "judge",
+                    judges_override: int = None,
+                    base_rep_override: str = None) -> dict:
     """Collect the round's directed scores into each version's own frame.
 
     D1  V's own judges contribute score(V vs W) to V["own"][W]; W's judges
@@ -64,10 +66,12 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
     # re-ranked it (F-027). A caller that has the round record passes it in.
     if rule is None:
         rule = vs_original_rule_of(ctx)
-    judges = round_judges(ctx, r)
-    selection = judge_selection(ctx, r)          # empty = every session runs
+    judges = (int(judges_override) if judges_override is not None
+              else round_judges(ctx, r))
+    selection = ([] if base_rep_override is not None
+                 else judge_selection(ctx, r))          # empty = every session runs
     # Which judges run for each version (`--only` may select only some).
-    per_judges = {vid: (int(round_judges(ctx, r)) if not selection
+    per_judges = {vid: (judges if not selection
                         else len({k for v, k in selection if v == str(vid)}))
                   for vid in field_ids}
     # A selected session whose TARGET was deduplicated out of the field has no
@@ -104,8 +108,10 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
     # configured 1..judges range (a stale `--judges` value) are recorded and
     # skipped for exactly the same reason.
     sheets = []
-    for rec in ctx.runs(kind="judge", round_no=r):
+    for rec in ctx.runs(kind=judge_kind, round_no=r):
         if rec.get("status") != "done":
+            continue
+        if judge_kind == "judge" and bool(rec.get("post_repair")):
             continue
         j = rec.get("judge_index")
         if selection and (str(rec.get("target_id") or ""), int(j) if is_int(j) else 0) \
@@ -265,14 +271,15 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
     # A root with no recorded digest for either side keeps no base row (the
     # selection then competes the fresh arms only, with the trace below saying
     # why), exactly as `derive_ranking` documents.
-    base_rep = None
-    base_digest = recorded_version_digest(ctx, r, A1_ID)
-    if base_digest:
+    base_rep = base_rep_override
+    base_digest = (None if base_rep_override is not None
+                   else recorded_version_digest(ctx, r, A1_ID))
+    if base_rep is None and base_digest:
         for vid in field_ids:
             if recorded_version_digest(ctx, r, vid) == base_digest:
                 base_rep = vid
                 break
-    if base_rep is None and base_digest is None:
+    if base_rep is None and base_digest is None and base_rep_override is None:
         # No digest recorded AT ALL (a legacy/pruned root): fall back to the
         # fingerprint to keep such a root decidable, and say so in the console so
         # the substitution is never silent.
@@ -385,8 +392,9 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
     # Missing-sheet diagnostics, driven by the RECORDED sessions (a recomputed
     # token would miss legacy/unsalted ids and misreport whole panels as absent).
     for vid in field_ids:
-        recs = [rec for rec in ctx.runs(kind="judge", round_no=r)
-                if rec.get("target_id") == vid]
+        recs = [rec for rec in ctx.runs(kind=judge_kind, round_no=r)
+                if rec.get("target_id") == vid
+                and not (judge_kind == "judge" and rec.get("post_repair"))]
         done = {rec.get("judge_index") for rec in recs if rec.get("status") == "done"}
         enabled = (sorted(k for v, k in selection if str(v) == str(vid))
                    if selection else list(range(1, judges + 1)))
@@ -1201,6 +1209,7 @@ def finalize_round(ctx: Ctx, r: int, field: list, dropped: list, agg: dict,
                  "integrated": integrated, "integrators": mask,
                  "review_scope": round_review_scope(ctx, r),
                  "judges": round_judges(ctx, r),
+                 "post_repair_judges": round_post_repair_judges(ctx, r),
                  "champion_select": csel,
                  "judges_enabled": judges_enabled_spec(ctx, r) or JUDGES_ENABLED_ALL},
         "field": [e["id"] for e in field],
@@ -3369,9 +3378,10 @@ def round_run_plan(ctx: Ctx, r: int) -> list:
             # before any reviser sees it, so a boilerplate closure or a
             # mis-located finding is caught while it is still one finding, not
             # after N revisers have acted on it.
-            entries.append({"id": rid_audit(r), "kind": "review_audit", "vid": None,
+            entries.append({"id": rid_audit(r), "kind": "review_finding_filtering",
+                            "vid": None,
                             "deps": [rid_a1(r)] + list(review_deps),
-                            "stage": "review_audit",
+                            "stage": "review_finding_filtering",
                             "materialize": (lambda c: materialize_audit(c, r))})
             review_deps.append(rid_audit(r))
         if (not scoped and n and journal_has_feedback(ctx) and journal_needs_response(ctx)):
@@ -7167,14 +7177,53 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
         return False, False
 
     sel = select_champion(ctx, r, agg)
-    _tb = sel.get("tiebreak") or {}
+    _pre_sel = dict(sel)
+    _pre_champion = str(sel.get("champion"))
+    post_repair = {"used": False, "pre_champion": _pre_champion,
+                   "post_champion": None, "final_champion": _pre_champion}
+    if champion_audit_of(ctx) == "on" and len(field) >= 2:
+        _ok, sel, post_repair = run_champion_post_repair_chain(
+            ctx, r, sel, field, agg, cmd=cmd, timeout=timeout,
+            retries=retries, retry_backoff=retry_backoff,
+            retry_backoff_max=retry_backoff_max, judge_cmd=judge_cmd,
+            judge_timeout=judge_timeout, judge_manual=judge_manual,
+            manual=manual, nowait=nowait, poll=poll, jobs=jobs)
+        if not _ok:
+            rrec = ctx.round_rec(r)
+            rrec["post_repair"] = post_repair
+            rrec["pre_repair_champion"] = _pre_champion
+            rrec["status"] = "pending"
+            ctx.save_state()
+            print(f"[run] r{r}: the champion audit chain did not complete; nothing was "
+                  f"pinned and the round is not decided")
+            return False, False
+    else:
+        post_repair["reason"] = ("champion audit off" if champion_audit_of(ctx) != "on"
+                                 else "no judged champion field")
+    rrec = ctx.round_rec(r)
+    rrec["pre_repair_champion"] = _pre_champion
+    rrec["post_repair"] = post_repair
+    ctx.save_state()
+    if sel.get("champion") == CHAMPION_REPAIRED_ID:
+        _pd = ((post_repair.get("aggregate") or {}).get("stats") or {}).get(
+            CHAMPION_REPAIRED_ID, {}).get("digest")
+        if _pd and recorded_version_digest(ctx, r, CHAMPION_REPAIRED_ID) != _pd:
+            die("champion repair: the post-repair package digest does not match the "
+                "bytes the pre/post panel scored; refusing to pin a different artifact")
+    _tb = sel.get("tiebreak") or (sel.get("post_repair_selection") or {}).get("tiebreak") or {}
     print(f"[run] r{r} defect-prefix tie-break: floor {_tb.get('floor', '?')}, used "
           f"{_tb.get('cells_used', '?')} of {_tb.get('cells_total', '?')} "
           f"severity_tier_category cell(s)"
           + (f" (last: {_tb.get('cell_order', [])[-1]})"
              if _tb.get("cell_order") else ""))
-    pin = pin_champion(ctx, r, sel["champion"], agg, sel)
-    winner = publish_winner(ctx, r, sel["champion"], pin, agg)
+    _pin_agg = agg
+    if (sel.get("champion") == CHAMPION_REPAIRED_ID
+            and isinstance((post_repair.get("aggregate") or {}).get("stats"), dict)):
+        _pin_agg = dict(agg, stats={**(agg.get("stats") or {}),
+                                    CHAMPION_REPAIRED_ID:
+                                    post_repair["aggregate"]["stats"][CHAMPION_REPAIRED_ID]})
+    pin = pin_champion(ctx, r, sel["champion"], _pin_agg, sel)
+    winner = publish_winner(ctx, r, sel["champion"], pin, _pin_agg)
     finalize_round(ctx, r, field, dropped, agg, sel, pin)
     ctx.save_state()
     champ_rep = sel.get("champion_rep") or sel["champion"]

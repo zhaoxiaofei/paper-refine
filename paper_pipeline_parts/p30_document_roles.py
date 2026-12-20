@@ -1,4 +1,4 @@
-# Part 30/31 of the pipeline -- executed by the loader, in order, in the
+# Part 30/32 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals.
 # This part carries NO module docstring on purpose: the loader executes every
 # part in the paper_refine_pipeline module's own globals, and a module-level

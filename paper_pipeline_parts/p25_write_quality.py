@@ -1,4 +1,4 @@
-# Part 25/31 of the pipeline -- executed by the loader in its own globals.
+# Part 25/32 of the pipeline -- executed by the loader in its own globals.
 # Mandatory independent quality gates for non-revision LLM authors.
 #
 # Revision arms use the existing, separately enforced revision-audit chain.
@@ -11,7 +11,10 @@ from __future__ import annotations
 WRITE_ARTIFACTS = {"response": "response", "response_draft": "response",
                    "template-rewrite": "out", "add-venue": "store",
                    "config-fill": "config", "feedback": "concerns",
-                   "rewrite": "rewritten", "integrate": "integrated"}
+                   "rewrite": "rewritten", "integrate": "integrated",
+                   # The selected champion is audited as a package before the
+                   # pre-repaired/post-repaired comparison.
+                   "champion": "champion", "champion_audit": "champion"}
 WRITE_QUALITY_DIR = "write_quality"
 WRITE_QUALITY_STAGES = ("audit", "repair", "verification")
 
@@ -38,6 +41,8 @@ WRITE_AUDIT_CONFIG_KEYS = {
     "feedback": "feedback_audit",
     "rewrite": "rewrite_audit",
     "integrate": "integrate_audit",
+    "champion": "champion_audit",
+    "champion_audit": "champion_audit",
 }
 _WRITE_AUDIT_OFF = {"off", "0", "no", "false", "none"}
 
@@ -52,7 +57,11 @@ def write_audit_off_value(value) -> bool:
 
 
 def write_audit_policy(ctx=None, args=None, setting: str = None, cfg=None) -> str:
-    """Resolve one writer-audit policy: explicit invocation > root config > ON.
+    """Resolve one writer-audit policy: explicit invocation > root config > OFF.
+
+    The default flipped on 2026-12-20: the champion audit, the revision audit
+    and review-finding filtering are the only default diagnostics. The other
+    writer-audit gates remain available through their explicit switches.
 
     `ctx` may be a Ctx, a config dict, or a sandbox/root Path. An invocation
     option that was not supplied must defer to the root's setup choice (an
@@ -79,7 +88,7 @@ def write_audit_policy(ctx=None, args=None, setting: str = None, cfg=None) -> st
             cfg = None
     if isinstance(cfg, dict) and setting and setting in cfg:
         return "off" if write_audit_off_value(cfg.get(setting)) else "on"
-    return "on"
+    return "off"
 
 
 def write_audit_policy_for_kind(ctx=None, args=None, kind: str = "") -> str:
@@ -260,6 +269,19 @@ def _write_mandate(kind: str, parent=None) -> str:
                 "config record; never invent a role, a venue requirement or a journal "
                 "fact.")
     return {
+        "champion_audit": "Check the selected champion package against the round base, the "
+                           "frozen review findings and dispositions, and the source hierarchy. "
+                           "Verify that the champion preserves facts, values and scope, that "
+                           "every claimed repair is actually present and supportable, and that "
+                           "no new defect was introduced. Repair ONLY the champion package; "
+                           "never edit the base, evidence, a prior candidate or any published "
+                           "pin/winner.",
+        "champion": "Check the selected champion package against the round base, the frozen "
+                    "review findings and dispositions, and the source hierarchy. Verify that "
+                    "the champion preserves facts, values and scope, that every claimed repair "
+                    "is actually present and supportable, and that no new defect was introduced. "
+                    "Repair ONLY the champion package; never edit the base, evidence, a prior "
+                    "candidate or any published pin/winner.",
         "response": "Check every concern against the final manuscript, original feedback, "
                     "revision ledger and response map. Verify verbatim quotations, exact change "
                     "locations, truthful resolution claims and new-data citations. Repair ONLY "

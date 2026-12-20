@@ -481,7 +481,8 @@ def test_add_venue_cli(tmp: Path):
     out2 = r2.stdout + r2.stderr
     check("a session that writes no profile is reported as a PROBLEM with exit 1",
           r2.returncode == 1 and ("broken-venue.json was not written" in out2
-                                    or "not a regular artifact directory" in out2), out2[-300:])
+                                    or "not a regular artifact directory" in out2
+                                    or "staged store has no profile" in out2), out2[-300:])
     # No exemplars at all: the deterministic command reports it and writes nothing.
     r3 = subprocess.run(cli + ["build-venue-templates", "--venue", "empty-venue",
                                "--profiles-dir", str(store)],

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 27/31 of the pipeline -- executed by the loader, in order, in the
+# Part 27/32 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals. Imports and names defined by earlier parts are
 # therefore in scope exactly as they were before the source-layout split.
 #
@@ -236,8 +236,10 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                      # run kind is `review_audit`. The selfcheck must expect the
                      # SAME value the postcheck does, or a compliant attempt is
                      # told to write a marker the postcheck then rejects.
-                     "review_audit": "audit"}.get(kind, kind)
-    if kind == "judge" and not isinstance(marker, dict):
+                     "review_audit": "audit",
+                     "review_finding_filtering": "audit",
+                     "post_repair_judge": "judge"}.get(kind, kind)
+    if kind in ("judge", "post_repair_judge") and not isinstance(marker, dict):
         # `postcheck_judge` treats scores.json as the judge's completion signal
         # and only WARNS about a missing marker; the pre-flight must not fail a
         # judge whose sheet the postcheck accepts (F187).
@@ -845,7 +847,7 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
         if visual and d.is_dir() and word_docs_present([d]):
             check_visual_artifact(sb / visual, f"the visual-inspection record {visual}",
                                   errs, warns, sandbox=sb, render_roots=[d])
-    elif kind == "judge":
+    elif kind in ("judge", "post_repair_judge"):
         sj = scores_json_of(sb, kind)
         jr = sb / "judge_review"
         if not (jr.is_dir() and any(p.is_file() for p in jr.rglob("*"))):

@@ -681,7 +681,7 @@ def test_agents_command():
     check("G1 the dry plan lists every producing session of every round",
           p.returncode == 0
           and all(s in out for s in ("r1_a1", "r1_w1", "r1_w2", "r1_guided_review",
-                                     "r1_review_audit",
+                                     "r1_review_finding_filtering",
                                      "r1_a2_revise", "r1_i1", "r1_i3",
                                      "r2_w1", "r2_guided_review", "r2_a2_revise", "r2_i1", "r2_i3"))
           and "r2_w2" not in out and "r1_i2" not in out,
@@ -718,9 +718,11 @@ def test_agents_command():
     # it (the arm itself stays a candidate), so "skipped" is a finished state
     # for a listed chain step -- it is not an unfinished session.
     _optional = {"r1_a2r_repair", "r1_a2r_verify", "r2_a2r_repair", "r2_a2r_verify"}
+    _dynamic = {"champion_audit", "champion_repair", "post_repair_judge"}
     check("G6 the listed producing ids are the round plan's runs",
           planned_prod == {rid for rid, rec in st["runs"].items()
-                           if rec.get("kind") != "judge"}
+                           if rec.get("kind") not in _dynamic
+                           and rec.get("kind") != "judge"}
           and all(s["status"] == "done"
                   or (s["id"] in _optional and s["status"] == "skipped")
                   for row in q["rounds"] for s in row["producing"]),

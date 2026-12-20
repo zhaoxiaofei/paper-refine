@@ -43,10 +43,11 @@ preserves the order of the binding rules.
   detection and disposition separate from repair. Consumers independently
   re-verify every finding or donor item and record their verdict and evidence
   before editing. Apply only confirmed items. Follow the writer-specific audit,
-  bounded repair, and final verification requirements. Every write-stage agent
-  is audited by default with its own `--<stage>-audit on|off` option; an explicit
-  `off` is recorded as a named gap. Record the setup revision-audit opt-out as a
-  named gap.
+  bounded repair, and final verification requirements. By default the champion
+  audit, the revision audit and review-finding filtering run; every other
+  writer audit is opt-in through its own `--<stage>-audit on|off` option. An
+  explicit `off` is recorded as a named gap. Record the setup revision-audit
+  opt-out as a named gap.
 - Preserve the source and pristine copy, raw data, and external review feedback
   as read-only evidence. Use the source hierarchy and the session's admitted
   scope for edits. Apply only recorded venue and article-type requirements.
@@ -102,7 +103,7 @@ covers the full suite and the fallback for a read-only Conda environment. The
 
 | Change | Start with these suites in `.paper_test/` |
 | --- | --- |
-| Role boundaries, writer audits, or repair | `test_agent_consistency_2026_0922`, `test_mandatory_write_audits`, `test_deliverable_audits` |
+| Role boundaries, writer audits, or repair | `test_agent_consistency_2026_0922`, `test_mandatory_write_audits`, `test_champion_post_repair`, `test_deliverable_audits` |
 | Blinding, ranking, or final corpus | `test_anonymized_judging`, `test_ranking_core`, `test_final_clean_version` |
 | Coverage, publication gates, or submission paths | `test_cold_start_review_2026_1012`, `test_pkg2_submission_surface_2026_1015`, `test_decide_antiregression` |
 | Frozen assets, execution profiles, or stage scheduling | `test_source_layout_2026_1025`, `test_execution_profile`, `test_linear_chain_ids`, `test_linear_chain_steps` |

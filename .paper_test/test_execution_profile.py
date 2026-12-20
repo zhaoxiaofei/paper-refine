@@ -98,7 +98,7 @@ GOLDEN = {
     # cold-start obligation seed now names a `submi*` file or any file under
     # a `submi*` directory, not only `submi*` files.
     "cold_start_review": "c33be6ac2bdf320b",
-    "audit": "36afed643186e13e",
+    "audit": "0765737183484c67",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
     # no longer names revised/DIFF_LEDGER.md.
     # Regenerated 2026-12-01: a rebuilt derived PDF must carry the package
@@ -627,8 +627,8 @@ def test_plan_drops_the_guided_review() -> None:
     check("plan: the probe IS planned", "r1_cold_start_review" in ids, str(ids))
     deps = {e["id"]: e["deps"] for e in P.round_run_plan(ctx, 1)}
     check("plan: the auditor consumes the probe",
-          "r1_cold_start_review" in deps.get("r1_review_audit", []),
-          str(deps.get("r1_review_audit")))
+          "r1_cold_start_review" in deps.get("r1_review_finding_filtering", []),
+          str(deps.get("r1_review_finding_filtering")))
     check("plan: the reviser consumes the probe, never a review",
           "r1_cold_start_review" in deps.get("r1_a2_revise", [])
           and "r1_guided_review" not in deps.get("r1_a2_revise", []),
@@ -685,12 +685,12 @@ def test_end_to_end_without_guided_review() -> None:
     check("e2e: no review run was recorded",
           not ({"guided_review", "guided_review_b", "review"} & set(kinds)),
           str(sorted(set(kinds))))
-    check("e2e: the cold-start review, review_audit and revise runs exist",
-          {"cold_start_review", "review_audit", "revise"} <= set(kinds),
+    check("e2e: the cold-start review, review_finding_filtering and revise runs exist",
+          {"cold_start_review", "review_finding_filtering", "revise"} <= set(kinds),
           str(sorted(set(kinds))))
     for sandbox in sorted(root.glob("runs/*")):
         rel = sandbox / "guided_review" / "findings.json"
-        if sandbox.name in ("r1_review_audit", "r1_a2_revise"):
+        if sandbox.name in ("r1_review_finding_filtering", "r1_a2_revise"):
             check(f"e2e: {sandbox.name} received the synthesized frozen review", rel.is_file())
             if rel.is_file():
                 doc = json.loads(rel.read_text(encoding="utf-8"))
@@ -705,7 +705,7 @@ def test_end_to_end_without_guided_review() -> None:
                       and json.loads(extra.read_text(encoding="utf-8")).get("source")
                       == "cold_start_review")
     check("e2e: the audit prompt states that no guided review ran",
-          "NO GUIDED REVIEW" in (root / "runs" / "r1_review_audit" / "PROMPT.md")
+          "NO GUIDED REVIEW" in (root / "runs" / "r1_review_finding_filtering" / "PROMPT.md")
           .read_text(encoding="utf-8"))
     check("e2e: the revise prompt states that no guided review ran",
           "NO GUIDED REVIEW" in (root / "runs" / "r1_a2_revise" / "PROMPT.md")

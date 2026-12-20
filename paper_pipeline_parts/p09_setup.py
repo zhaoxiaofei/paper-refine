@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 09/31 of the pipeline -- executed by the
+# Part 09/32 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -2553,6 +2553,14 @@ def cmd_setup(args) -> None:
                                      rounds, "--judges")
     if any(j < 1 for j in judges_list):
         die(f"--judges must be >= 1 per round, got {judges_list}", code=2)
+    # The pre/post champion comparison defaults to the round's judge count.
+    _post_raw = getattr(args, "post_repair_judges", None)
+    post_repair_judges = (list(judges_list) if _post_raw is None else
+                          parse_round_counts(_post_raw, rounds,
+                                             "--post-repair-judge"))
+    if any(j < 1 for j in post_repair_judges):
+        die(f"--post-repair-judge must be >= 1 per round, got {post_repair_judges}",
+            code=2)
     # The sign rule's decision rule is "the exact one-sided sign test is
     # significant": with 2 judges the vs_original pair carries 2*2 = 4 directed
     # scores, and the smallest attainable p (4/4 losses) is 1/16 = 0.0625,
@@ -2674,6 +2682,7 @@ def cmd_setup(args) -> None:
             _saved_plan = {
                 "rounds": rounds,
                 "judges": list(judges_list),
+                "post_repair_judges": list(post_repair_judges),
                 "rewrites": list(rewrites),
                 "small_rewrites": list(small_rewrites),
                 "large_rewrites": list(large_rewrites),
@@ -2705,6 +2714,9 @@ def cmd_setup(args) -> None:
                 # single-round plan (F182).
                 judges_list = judges_list[:1]
                 forced.append(f"judges={judges_list[0]} (one round)")
+            if post_repair_judges != [post_repair_judges[0]]:
+                post_repair_judges = post_repair_judges[:1]
+                forced.append(f"post_repair_judges={post_repair_judges[0]} (one round)")
             if (rewrites != [0] * rounds
                     or small_rewrites != [0] * rounds
                     or large_rewrites != [0] * rounds):
@@ -2719,7 +2731,15 @@ def cmd_setup(args) -> None:
                 integrators = [0] * rounds
                 forced.append("integrators=0 (nothing to integrate without rewrite arms)")
             scoped_mode_restore = {
-                "audit": str(getattr(args, "audit", DEFAULT_AUDIT) or DEFAULT_AUDIT),
+                # `review_finding_filtering` is the canonical name; the
+               # historical `audit` key is kept in step for readers of old roots.
+               "review_finding_filtering": str(
+                   getattr(args, "audit", DEFAULT_REVIEW_FINDING_FILTERING)
+                   or DEFAULT_REVIEW_FINDING_FILTERING),
+               "audit": str(getattr(args, "audit", DEFAULT_REVIEW_FINDING_FILTERING)
+                            or DEFAULT_REVIEW_FINDING_FILTERING),
+               "champion_audit": str(getattr(args, "champion_audit", "on")
+                                     or "on").lower(),
                 "revision_review": str(getattr(args, "revision_audit_chain", "on") or "on").lower(),
                 "revision_audit_chain": str(getattr(args, "revision_audit_chain", "on")
                                             or "on").lower(),
@@ -3548,7 +3568,9 @@ def cmd_setup(args) -> None:
     _judge_gap = single_judge_resolution_gap(judges_list, _chain_on, revise_counts=revises)
     if _judge_gap:
         print(f"[setup] WARNING: {_judge_gap}")
-    ctx.cfg = {"rounds": rounds, "judges": judges_list, "source": str(source),
+    ctx.cfg = {"rounds": rounds, "judges": judges_list,
+               "post_repair_judges": post_repair_judges,
+               "source": str(source),
                # HOW the round champion is chosen: `judge` (the panel, default) or
                # the no-judge `revise`/`integrate` auto-promotion. A decided round
                # records the mode it actually used, so this key only plans future
@@ -3600,7 +3622,14 @@ def cmd_setup(args) -> None:
                "panel_resolution_gap": bool(_judge_gap),
                "stop_after_no_progress": _stop_k,
                "review_split": str(getattr(args, "review_split", "off") or "off"),
-               "audit": str(getattr(args, "audit", DEFAULT_AUDIT) or DEFAULT_AUDIT),
+               "review_finding_filtering": str(
+                   getattr(args, "audit", DEFAULT_REVIEW_FINDING_FILTERING)
+                   or DEFAULT_REVIEW_FINDING_FILTERING),
+               # The historical key is kept in step for readers of old roots.
+               "audit": str(getattr(args, "audit", DEFAULT_REVIEW_FINDING_FILTERING)
+                            or DEFAULT_REVIEW_FINDING_FILTERING),
+               "champion_audit": str(getattr(args, "champion_audit", "on")
+                                     or "on").lower(),
                # The REVISION AUDIT's recorded policy: "on" (default) audits the
                # revised package and runs one bounded repair when the plan is
                # non-empty; "off" (--no-revision-audit) disables the audit and
@@ -3613,8 +3642,8 @@ def cmd_setup(args) -> None:
                # LLM-written deliverables: each gets an independent audit and a
                # one-pass repair. ON by default; `off` records the skip and the
                # deliverable is then reported as unaudited.
-               "concern_audit": str(getattr(args, "concern_audit", "on") or "on").lower(),
-               "response_audit": str(getattr(args, "response_audit", "on") or "on").lower(),
+               "concern_audit": str(getattr(args, "concern_audit", "off") or "off").lower(),
+               "response_audit": str(getattr(args, "response_audit", "off") or "off").lower(),
                # Every auditable writer stage has its own recorded on/off policy
                # and CLI option. Each default is ON; an explicit off is a named
                # gap and the affected output is reported unaudited.
@@ -6309,7 +6338,7 @@ def cmd_add_venue(args) -> None:
     # before replacing any file in the shared store.
     final_profile = sb / _art_root / f"{vid}{VENUE_PROFILE_SUFFIX}"
     if not final_profile.is_file():
-        die("add-venue: audited staged store has no profile; nothing was published")
+        die("add-venue: staged store has no profile; nothing was published")
     _final_data = read_json(final_profile, revive=False)
     if not isinstance(_final_data, (dict, list)):
         die("add-venue: repaired profile is not a readable JSON file within the byte "
@@ -7123,6 +7152,11 @@ def cmd_set_revision_mode(args) -> None:
                     # readers accept (judges=2); `list(2)` crashed the mode
                     # change (F088). Normalize through the same helpers.
                     "judges": counts_of(ctx.cfg, "judges", config_rounds(cfg=ctx.cfg)),
+                    "post_repair_judges": (
+                        list(ctx.cfg.get("post_repair_judges"))
+                        if isinstance(ctx.cfg.get("post_repair_judges"), (list, tuple))
+                        else (None if ctx.cfg.get("post_repair_judges") is None
+                              else [ctx.cfg.get("post_repair_judges")])),
                     "rewrites": config_rewrite_totals(ctx.cfg,
                                                       config_rounds(cfg=ctx.cfg)),
                     "small_rewrites": _plan_small,
@@ -7156,6 +7190,12 @@ def cmd_set_revision_mode(args) -> None:
                 # plan, and keep the pre-truncation plan in the restore record.
                 ctx.cfg["judges"] = _judges
                 forced.append(f"judges={_judges} (one round)")
+            _post = ctx.cfg.get("post_repair_judges")
+            if _post is not None:
+                _post_list = (_post if isinstance(_post, (list, tuple)) else [_post])
+                if len(_post_list) != 1:
+                    ctx.cfg["post_repair_judges"] = list(_post_list[:1])
+                    forced.append("post_repair_judges (one round)")
             _scope = list(ctx.cfg.get("review_scope") or DEFAULTS["review_scope"])
             if len(_scope) != 1:
                 ctx.cfg["review_scope"] = _scope[:1]
@@ -7179,7 +7219,8 @@ def cmd_set_revision_mode(args) -> None:
                 ctx.cfg["champion_select"] = "revise"
                 forced.append("champion_select=revise (a scoped revision has no integration arm)")
             ctx.cfg["audit"] = "off"
-            forced.append("audit=off")
+            ctx.cfg["review_finding_filtering"] = "off"
+            forced.append("review_finding_filtering=off")
             # Keep the operator's revision-audit policy: the scoped variant
             # audits the revision's own delta against the repaired concerns.
 
@@ -7203,9 +7244,13 @@ def cmd_set_revision_mode(args) -> None:
             # `audit=off` while `journal_is_scoped` was already false -- neither
             # the documented default three-round workflow nor a scoped revision.
             saved = ctx.cfg.pop("scoped_mode_restore", None) or {}
-            for _key in ("rounds", "judges", "rewrites", "revises", "review_scope",
+            for _key in ("rounds", "judges", "post_repair_judges", "rewrites", "revises", "review_scope",
                          "integrators"):
-                _value = saved.get(_key, DEFAULTS[_key])
+                _value = saved.get(_key, DEFAULTS.get(_key))
+                if _key == "post_repair_judges" and _value is None:
+                    _value = ctx.cfg.get("judges")
+                if _value is None:
+                    continue
                 ctx.cfg[_key] = list(_value) if isinstance(_value, list) else _value
                 forced.append(f"{_key}={ctx.cfg[_key]} (restored)")
             if "small_rewrites" in saved or "large_rewrites" in saved:
@@ -7235,7 +7280,9 @@ def cmd_set_revision_mode(args) -> None:
             if isinstance(saved.get("review_scope"), list) and saved["review_scope"]:
                 ctx.cfg["review_scope"] = [str(x) for x in saved["review_scope"]]
                 forced.append(f"review_scope={ctx.cfg['review_scope']} (restored)")
-            ctx.cfg["audit"] = str(saved.get("audit") or DEFAULT_AUDIT)
+            ctx.cfg["audit"] = str(saved.get("audit")
+                                   or DEFAULT_REVIEW_FINDING_FILTERING)
+            ctx.cfg["review_finding_filtering"] = ctx.cfg["audit"]
             forced.append(f"audit={ctx.cfg['audit']} (restored)")
             ctx.cfg["revision_review"] = str(saved.get("revision_review")
                                                 or saved.get("revision_audit") or "on").lower()
@@ -7943,9 +7990,8 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
         die(f"conflict-audit agent executable not found on PATH: {conflict_cmd[0]!r}\n"
             f"       fix --conflict-agent-cmd/--conflict-agent or pass --no-conflict-agent"
             + agent_install_hint(conflict_cmd))
-    # The LLM defect audit (diagnostic; see write_round_defect_audit): ON by
-    # default when the judge backend is a real agent, off for manual/custom
-    # backends unless --defect-audit[-cmd] / PAPER_DEFECT_AUDIT_CMD asks for it.
+    # The LLM defect audit (diagnostic; see write_round_defect_audit) is OFF by
+    # default. --defect-audit[-cmd] / PAPER_DEFECT_AUDIT_CMD opts in explicitly.
     if _no_panel:
         defect_cmd, defect_src = None, "skipped (no judge panel to audit)"
     else:

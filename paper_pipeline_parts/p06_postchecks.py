@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 06/31 of the pipeline -- executed by the
+# Part 06/32 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -46,7 +46,8 @@ SIGNAL_ALT_DIRS = {
 
 def signal_names_of(kind: str) -> tuple:
     """The completion-signal file names this run may deliver (root-relative)."""
-    return (SCORES_FILE, MARKER_FILE) if kind == "judge" else (MARKER_FILE,)
+    return ((SCORES_FILE, MARKER_FILE)
+            if kind in ("judge", "post_repair_judge") else (MARKER_FILE,))
 
 
 def signal_search_dirs(sb: Path, kind: str) -> list:
@@ -8766,7 +8767,7 @@ def _repair_path_writable(rel: Path, kind: str) -> bool:
         return rel.as_posix() in {f"{GUIDED_REVIEW_DIR}/{r}" for r in REVIEW_REPAIR_TABLES}
     if is_review_audit_kind(kind):
         return parts[0] == "audit"
-    if kind == "judge":
+    if kind in ("judge", "post_repair_judge"):
         return parts[0] == "judge_review" or rel.as_posix() == SCORES_FILE
     if kind in ("rewrite", "revise", "integrate"):
         pkg = output_dir_for_kind(kind)
@@ -8789,7 +8790,7 @@ def _repair_path_creatable(rel: Path, kind: str) -> bool:
         return parts[:2] in ((GUIDED_REVIEW_DIR, "artifacts"), (GUIDED_REVIEW_DIR, "work"))
     if is_review_audit_kind(kind):
         return parts[0] == "audit"
-    if kind == "judge":
+    if kind in ("judge", "post_repair_judge"):
         return parts[0] == "judge_review"
     if kind in ("rewrite", "revise", "integrate"):
         pkg = output_dir_for_kind(kind)
@@ -9254,7 +9255,7 @@ def repair_guard_problems(sb: Path, guard: dict, rec: dict = None) -> list:
         problems.extend(_repair_row_identity_problems(sb, guard))
     if is_review_audit_kind(kind):
         problems.extend(_repair_audit_problems(sb, guard))
-    if kind == "judge":
+    if kind in ("judge", "post_repair_judge"):
         problems.extend(_repair_judge_problems(sb, guard))
     return problems
 def _repair_prompt_body(ctx: Ctx, rec: dict, problems: list) -> str:
@@ -9365,7 +9366,7 @@ Everything else must stay BYTE-IDENTICAL, above all:
   * You may NOT add `AU-` findings, only complete the disposition of ids that are already there.
   * audit/AUDIT.md is the human-readable record of the same sheet; keep it consistent with it.
 """ + REPAIR_TAIL
-    if kind == "judge":
+    if kind in ("judge", "post_repair_judge"):
         return common_head + f"""
 --- WHAT TO FILL (the sheet must be consistent WITH ITSELF) ---
   * The integer `score` is a FUNCTION of the sheet's own resolved/introduced ledger, derived

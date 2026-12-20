@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 07/31 of the pipeline -- executed by the
+# Part 07/32 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -9763,7 +9763,7 @@ def postcheck(ctx: Ctx, rec: dict, source: str = "postcheck") -> bool:
 # self-check says so. Everything it prints comes from the same function the
 # postcheck calls, so the two can never disagree.
 # =====================================================================
-SELFCHECK_STAGES = ("rewrite", "guided_review", "cold_start_review", "review_audit", "audit", "revise",
+SELFCHECK_STAGES = ("rewrite", "guided_review", "cold_start_review", "review_finding_filtering", "post_repair_judge", "review_audit", "audit", "revise",
                     "integrate", "judge",
                     # The linear post-revise chain's three agent sessions.
                     "revision_review", "revision_repair", "repair_verify",
@@ -9793,8 +9793,8 @@ STAGE_DELIVERABLES = {
     "audit": {"required": ("audit/audit.json",),
               "expected": ("audit/AUDIT.md", "audit/DISPOSITION_AUDIT.md",
                            "audit/PROBE_AUDIT.md")},
-    # The renamed stage shares the auditor's on-disk deliverables (`audit/`
-    # keeps its name for existing roots and for the revision review's inputs).
+    # Machine-readable products: the rescue rules are the same as every other
+    # stage's -- a stray one is adopted, a missing required one fails.
     "review_audit": {"required": ("audit/audit.json",),
                      "expected": ("audit/AUDIT.md", "audit/DISPOSITION_AUDIT.md",
                                   "audit/PROBE_AUDIT.md")},
