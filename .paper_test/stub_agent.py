@@ -1334,7 +1334,7 @@ def revision_aux_session(prompt_text: str) -> str:
     variables otherwise trigger for the same run id -- otherwise the audit
     session would re-run the revise stage or move the stage's marker again.
     """
-    if "REVISION REVIEWER" in (prompt_text or "") or "REVISION AUDITOR" in (prompt_text or ""):
+    if "REVISION AUDITOR" in (prompt_text or ""):
         return "revision_audit"
     if "BOUNDED REPAIR" in (prompt_text or ""):
         return "revision_repair"

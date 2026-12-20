@@ -315,7 +315,7 @@ def test_failed_audit_is_skipped():
         # A TRUE failure: exit BEFORE writing the plan. A process that wrote a
         # complete plan is re-verified instead of failed (the recovery
         # contract), so it would not exercise this path.
-        "if 'REVISION REVIEWER' in prompt or 'REVISION AUDITOR' in prompt:\n"
+        "if 'REVISION AUDITOR' in prompt:\n"
         "    sys.exit(1)\n"
         "sys.exit(stub_agent.main(prompt))\n", encoding="utf-8")
     r = run(["setup", "--source", str(src), "--root", str(root), "--rounds", "1",

@@ -1114,7 +1114,7 @@ ONLY_STAGES = ("rewrite", "guided_review", "cold_start_review",
 # ONLY_STAGE_GROUPS below.
 ONLY_ALIASES = {"w": "rewrite", "rewrites": "rewrite",
                 # The pre-rename spellings select the renamed stage; the plan
-                # entry and its run id are `review_audit`.
+                # entry and its run id are `review_finding_filtering`.
                 "rff": "review_finding_filtering",
                 "review-finding-filtering": "review_finding_filtering",
                 "aud": "review_finding_filtering",
@@ -3344,9 +3344,10 @@ def placeholder_lookup_of(ctx) -> str:
     return v or DEFAULT_PLACEHOLDER_LOOKUP
 
 
-# The review-disposition audit's canonical name is `review_audit` (CLI
-# `review-audit`); `audit` is accepted for roots/records created before the
-# rename, and the old on-disk `audit/` artifact keeps its name.
+# The review-disposition stage's canonical name is `review_finding_filtering`
+# (CLI `--review-finding-filtering`); the legacy `review_audit` / `audit` stage
+# and config spellings are accepted, and the on-disk `audit/` artifact keeps
+# its name.
 # The post-revise stage is the REVISION AUDIT.
 REVISION_AUDIT_KINDS = ("revision_audit",)
 
