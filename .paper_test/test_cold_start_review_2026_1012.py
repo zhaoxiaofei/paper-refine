@@ -260,6 +260,11 @@ def test_sandbox():
           and "re-runs" in prompt and "coverage.md" in prompt)
     check("P2g a freshly materialized sandbox is not 'dirty'",
           not nb.leftovers_present(ctx, rec))
+    legacy_seed = sb / nb.COLD_START_SURFACES_REL
+    write(legacy_seed, "# legacy seed\n")
+    check("P2g2 a legacy seeded candidate list is still read as an INPUT, not agent work",
+          not nb.leftovers_present(ctx, rec))
+    legacy_seed.unlink()
     write(sb / "cold_start_review" / "findings_cold_start_review.json", {"checked": [], "findings": []})
     check("P2h agent work under cold_start_review/ is detected",
           nb.leftovers_present(ctx, rec))

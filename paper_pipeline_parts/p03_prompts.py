@@ -1869,7 +1869,7 @@ sandbox root with exactly this structure:
                "critical_remaining": <int>, "writing_remaining": <int>, "manual_items": <int>}}
 IMPROVEMENT ROWS: the ONLY edit the frozen review did NOT name that is permitted here is the
 in-role mechanical language/format pass -- record each as an `I-xxx` row in
-revised/revision_report.json with its check id (M1-M36 / J1-J5 / adopted M37+), tier, severity and one line of
+revised/revision_report.json with its check id (M1-M36 / J1-J5 / adopted M37+) or the free-form class label of an open-ended X-* finding, tier, severity and one line of
 evidence with a location; ONE row per instance (five fixed instances are five rows). That pass may
 not change a claim, fact, number, citation, identifier or other externally assigned value. A
 SUBSTANTIVE defect the frozen review did not name is a NEW OBSERVATION, not an improvement row:

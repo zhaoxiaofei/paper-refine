@@ -6884,13 +6884,17 @@ def materialize_audit(ctx: Ctx, r: int, rid: str = None) -> dict:
 
 
 def seeded_cold_start_paths(sb: Path) -> set:
-    """Files the cold-start-review materializer writes before the agent starts.
+    """Files a cold-start materializer wrote before the agent starts.
 
-    The review is open-ended, so the materializer seeds no candidate inventory:
-    the sandbox holds the corpus and the pristine reference only. The helper is
-    retained for callers that still inspect older roots.
+    Current materializations seed no candidate inventory (the review is
+    open-ended), so on a fresh sandbox this is empty. Older roots may still
+    carry the three legacy candidate lists: report the ones that actually
+    exist so `leftovers_present` keeps treating them as INPUTS rather than
+    agent work.
     """
-    return set()
+    legacy = (sb / COLD_START_SURFACES_REL, sb / COLD_START_PRODUCERS_REL,
+              sb / COLD_START_OBLIGATIONS_REL)
+    return {p for p in legacy if p.is_file()}
 
 
 def cold_start_obligation_rows(root: Path, limit: int = 200, area_names=None) -> list:

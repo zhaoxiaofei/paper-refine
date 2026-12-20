@@ -2967,10 +2967,10 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 
 | stage | `high` | `medium` | cut |
 |---|---|---|---|
-| review | 128 KB | 55 KB | 57% |
-| cold_start_review | 63 KB | 27 KB | 56% |
-| audit | 92 KB | 48 KB | 47% |
-| revise | 126 KB | 71 KB | 44% |
+| review | 130 KB | 57 KB | 56% |
+| cold_start_review | 63 KB | 28 KB | 56% |
+| audit | 94 KB | 50 KB | 46% |
+| revise | 126 KB | 71 KB | 43% |
 | integrate | 116 KB | 62 KB | 46% |
 | rewrite | 106 KB | 61 KB | 42% |
 | judge | 105 KB | 74 KB | 29% |
@@ -4297,7 +4297,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 388 suites (a few
+any failure. They are independent, so run them in parallel — 389 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

@@ -119,7 +119,10 @@ GOLDEN = {
     # Regenerated 2026-12-15 for the zero-field Zotero baseline guidance: the
     # revise/rewrite/integrate continuity blocks now record the expected
     # `baseline contains no valid Zotero citation fields` result as N/A.
-    "revise": "be96337e484bebfc",
+    # Regenerated 2026-12-20 for the open-ended review follow-up: the revision
+    # prompt's improvement-row check cell now also accepts the free-form class
+    # label of an open-ended X-* finding (the skill ledger already does).
+    "revise": "fffbfb695d64d6eb",
     # Regenerated 2026-12-17 for the split-rewrite prompt change: the
     # integration ledger now speaks at the size level(s) the pool carries and
     # requires both classes only when both structural (large) and sentence-level

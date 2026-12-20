@@ -75,7 +75,8 @@ def main() -> int:
     check("the revise arm treats open-ended X findings as first-class",
           "OPEN-ENDED findings" in revise
           and "free-form `check` label is valid" in revise
-          and "never skipped because it matches no" in revise)
+          and "never skipped because it matches no" in revise
+          and "or the free-form class label of an open-ended X-* finding" in revise)
     check("the integration arm treats free-form X findings as first-class",
           "OPEN-ENDED findings" in integrate_x
           and "free-form class label is a" in integrate_x
