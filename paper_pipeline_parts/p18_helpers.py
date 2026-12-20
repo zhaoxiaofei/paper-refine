@@ -4975,6 +4975,7 @@ EVIDENCE_CACHE_FILES = EVIDENCE_CACHE_SESSION_FILES | EVIDENCE_CACHE_ORCHESTRATO
 # the layout, so their absence proves the entry partial.
 EVIDENCE_CACHE_REQUIRED_WORK = frozenset({
     "CODE_SCANS.json", "FORMAT_SCAN.json", "EVIDENCE_PACK.md",
+    "OFFICIAL_TEMPLATE.json",
 })
 EVIDENCE_CACHE_REQUIRED_ARTIFACTS = frozenset({
     "M18_caption_words.md", "M19_length.md", "M4_numbers.md", "M8_terms.md",
@@ -5230,12 +5231,39 @@ def _evidence_implementation_digest() -> dict:
             "modules": ident.get("modules") or {}}
 
 
+def _evidence_official_template_state(ctx: Ctx) -> dict:
+    """The venue's current official-template pack/requirements inputs.
+
+    The evidence pack writes `OFFICIAL_TEMPLATE.json` and template conformance
+    rows from these inputs, so the cache key and restore completeness check
+    must include them: editing a venue template pack previously left the key
+    unchanged and served stale template-derived evidence (F20).
+    """
+    root = getattr(ctx, "root", None)
+    try:
+        vid = venue_id_of(ctx)
+    except Exception as exc:                                     # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}"}
+    try:
+        requirements = official_template_requirements(vid, root)
+    except Exception as exc:                                     # noqa: BLE001
+        requirements = {"error": f"{type(exc).__name__}: {exc}"}
+    try:
+        official = official_template_files(vid, root)
+        files = dict(official.get("sha256") or {})
+    except Exception as exc:                                     # noqa: BLE001
+        files = {"error": f"{type(exc).__name__}: {exc}"}
+    return {"requirements": requirements, "files": files}
+
+
 def _evidence_cache_key(ctx: Ctx, corpus_dir: Path, where: str):
     """The content-addressed cache key for one evidence-pack layout.
 
     The key intentionally includes the whole effective config: the pack embeds
     venue policy, caption caps, placeholder globs, submission rules and the
-    lookup mode, so a cached pack is reusable only under the same inputs.
+    lookup mode, so a cached pack is reusable only under the same inputs. The
+    official-template pack/requirements are hashed too because they seed
+    `OFFICIAL_TEMPLATE.json` and the template-conformance evidence.
     """
     try:
         digest = manifest_digest(manifest_for_sources(
@@ -5257,6 +5285,7 @@ def _evidence_cache_key(ctx: Ctx, corpus_dir: Path, where: str):
             "placeholder_lookup": placeholder_lookup_of(ctx),
             "format": format_policy_of(ctx),
         },
+        "official_template": _evidence_official_template_state(ctx),
     }, sort_keys=True, default=str)
     key = hashlib.sha256(blob.encode("utf-8")).hexdigest()[:24]
     return key, digest
@@ -5329,7 +5358,19 @@ def _evidence_cache_restore(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
         # Directory existence is not completeness: an empty `artifacts/` is a
         # valid directory that seeds no decision table. Require the members the
         # build path always writes for this layout (F05).
-        if EVIDENCE_CACHE_REQUIRED_WORK - _evidence_cache_members(cache_work):
+        cache_work_members = _evidence_cache_members(cache_work)
+        # A venue with official-template requirements seeds OFFICIAL_TEMPLATE.json
+        # in the build; an entry at this key that lost it is partial (F20). A
+        # venue with NO requirements never writes that file, so it is required
+        # only when the current venue actually has template requirements.
+        _official_state = _evidence_official_template_state(ctx)
+        _required_work = set(EVIDENCE_CACHE_REQUIRED_WORK)
+        if not _official_state.get("requirements"):
+            _required_work.discard("OFFICIAL_TEMPLATE.json")
+        if _required_work - cache_work_members:
+            return None
+        if _official_state.get("requirements") \
+                and "OFFICIAL_TEMPLATE.json" not in cache_work_members:
             return None
         if art is not None:
             if EVIDENCE_CACHE_REQUIRED_ARTIFACTS - _evidence_cache_members(cache_art):

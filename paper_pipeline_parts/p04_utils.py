@@ -150,13 +150,14 @@ class RunLogStream:
 # so their retry, backoff and advisory lines must land in the root too instead
 # of only in a disposable sandbox log.
 LOGGING_COMMANDS = ("setup", "run", "run-decide", "decide", "retry", "prune", "redline",
-                    "conflicts", "conform", "add-venue", "track")
+                    "conflicts", "conform", "add-venue", "fetch-venue-templates", "track")
 # Every command that can change a root, its package, or its bookkeeping. The
 # read-only audit commands are deliberately absent. Keeping the list here makes
 # the stale-driver fence independent of which command function was extended.
 FOREIGN_GUARD_COMMANDS = (
     "run", "run-decide", "decide", "redline", "track", "conflicts", "conform",
-    "retry", "prune", "add-venue", "build-venue-templates", "adopt-sweep",
+    "retry", "prune", "add-venue", "build-venue-templates", "fetch-venue-templates",
+    "adopt-sweep",
     "set-venue", "set-journal", "set-article-type", "set-revision-mode",
     "set-author-to-complete", "set-placeholder-file",
     "set-tiebreak-defect-floor", "set-dedup-mode", "set-cold-start-review",
@@ -443,7 +444,40 @@ def pipeline_identity() -> dict:
             "modules": module_manifest(p.parent)}
 
 
-def asset_dir_digest(base_dir: Path, name: str):
+def _asset_dir_paths(dirp: Path, name: str) -> list:
+    """The sorted file paths an asset-directory digest covers.
+
+    Raises OSError for an unreadable subtree: `Path.rglob` SWALLOWS a
+    PermissionError while listing a subtree, so an unreadable subdirectory
+    produced a complete-looking digest over the rest of the tree (N-g8-2/F136).
+    Probe completeness with os.walk, whose onerror runs; a readable tree is
+    unchanged, so recorded digests stay identical.
+    """
+    _walk_errors: list = []
+    for _root, _dirs, _files in os.walk(dirp, onerror=_walk_errors.append):
+        pass
+    if _walk_errors:
+        raise OSError(f"unreadable asset subtree under {dirp}")
+    _dev = set(PIPELINE_SKILL_DEV_NAMES) if name in PIPELINE_SKILL_ASSET_DIRS else set()
+
+    def _venue_local_data(p: Path) -> bool:
+        if name != "venue_profiles":
+            return False
+        parts = p.relative_to(dirp).parts
+        return bool(parts) and parts[0].endswith(
+            (".official", ".manuscripts", ".templates",
+             ".manually-created-official"))
+    return sorted(p for p in dirp.rglob("*")
+                  if p.is_file()
+                  and "__pycache__" not in p.parts
+                  and ".git" not in p.parts
+                  and ".add-venue" not in p.parts
+                  and not _venue_local_data(p)
+                  and not (_dev & set(p.relative_to(dirp).parts))
+                  and p.suffix.lower() not in (".pyc", ".pyo"))
+
+
+def asset_dir_digest(base_dir: Path, name: str, managed_from: Path = None):
     """One digest for a frozen asset directory.
 
     None means ABSENT; the distinct `<unreadable>` sentinel means the directory
@@ -459,36 +493,25 @@ def asset_dir_digest(base_dir: Path, name: str):
     checkout that ran and a fresh copy and must never make a frozen bundle look
     edited -- plus the `.git` metadata of a submodule asset directory, which is
     not runtime code.
+
+    `managed_from` (another tree carrying the maintained copy of `name`) limits
+    the digest to the relative files that tree manages. Root-local additions in
+    `venue_profiles/` (documented custom profiles, `*.bak` backups) are not
+    part of the maintained bundle and must not make a root look edited or stale
+    (F04).
     """
     dirp = Path(base_dir) / name
     if not dirp.is_dir():
         return None
-    # `Path.rglob` SWALLOWS a PermissionError while listing a subtree, so an
-    # unreadable subdirectory produced a complete-looking digest over the rest
-    # of the tree (N-g8-2/F136). Probe completeness with os.walk, whose onerror
-    # runs; a readable tree is unchanged, so recorded digests stay identical.
-    _walk_errors: list = []
-    for _root, _dirs, _files in os.walk(dirp, onerror=_walk_errors.append):
-        pass
-    if _walk_errors:
-        return "<unreadable>"
-    _dev = set(PIPELINE_SKILL_DEV_NAMES) if name in PIPELINE_SKILL_ASSET_DIRS else set()
     try:
-        def _venue_local_data(p: Path) -> bool:
-            if name != "venue_profiles":
-                return False
-            parts = p.relative_to(dirp).parts
-            return bool(parts) and parts[0].endswith(
-                (".official", ".manuscripts", ".templates",
-                 ".manually-created-official"))
-        paths = sorted(p for p in dirp.rglob("*")
-                       if p.is_file()
-                       and "__pycache__" not in p.parts
-                       and ".git" not in p.parts
-                       and ".add-venue" not in p.parts
-                       and not _venue_local_data(p)
-                       and not (_dev & set(p.relative_to(dirp).parts))
-                       and p.suffix.lower() not in (".pyc", ".pyo"))
+        paths = _asset_dir_paths(dirp, name)
+        if managed_from is not None:
+            refp = Path(managed_from) / name
+            if refp.is_dir():
+                ref_rels = {p.relative_to(refp).as_posix()
+                            for p in _asset_dir_paths(refp, name)}
+                paths = [p for p in paths
+                         if p.relative_to(dirp).as_posix() in ref_rels]
         digest = hashlib.sha256()
         for p in paths:
             digest.update(p.relative_to(dirp).as_posix().encode("utf-8"))
@@ -496,6 +519,18 @@ def asset_dir_digest(base_dir: Path, name: str):
         return digest.hexdigest()
     except OSError:
         return "<unreadable>"
+
+def asset_dirs_match(src_base: Path, root_base: Path, name: str) -> bool:
+    """Compare a frozen asset directory while ignoring root-only venue entries.
+
+    `venue_profiles/` preserves documented root-local files (custom profiles,
+    backups) that the maintained tree does not carry; only the maintained file
+    set decides whether a sync is needed (F04).
+    """
+    src_digest = asset_dir_digest(src_base, name)
+    if name in PIPELINE_VENUE_ASSET_DIRS:
+        return src_digest == asset_dir_digest(root_base, name, managed_from=src_base)
+    return src_digest == asset_dir_digest(root_base, name)
 
 
 def copy_asset_dirs(src_dir, dst_dir, names=None) -> list:
@@ -554,13 +589,34 @@ def copy_asset_dirs(src_dir, dst_dir, names=None) -> list:
             # every root-only entry.
             if (name in PIPELINE_VENUE_ASSET_DIRS and dst.is_dir()
                     and not dst.is_symlink()):
+                # Root-local venue entries are preserved, but the same refusal
+                # policy as the maintained tree applies: a root-only symlink
+                # (or a symlink nested in a root-only directory) must not be
+                # recreated or followed into the frozen bundle (F14).
+                _root_links = []
                 for entry in sorted(dst.iterdir()):
                     target = tmp / entry.name
                     if target.exists() or target.is_symlink():
                         continue
                     if entry.is_symlink():
-                        os.symlink(os.readlink(entry), target)
+                        _root_links.append(entry.name)
                     elif entry.is_dir():
+                        try:
+                            _root_links.extend(
+                                q.relative_to(dst).as_posix()
+                                for q in entry.rglob("*") if q.is_symlink())
+                        except OSError:
+                            _root_links.append(entry.name)
+                if _root_links:
+                    raise RuntimeError(
+                        f"refusing to freeze asset directory {name!r}: root-local "
+                        f"entr(y/ies) carry {len(_root_links)} symlink(s) "
+                        f"({', '.join(sorted(_root_links)[:5])})")
+                for entry in sorted(dst.iterdir()):
+                    target = tmp / entry.name
+                    if target.exists() or target.is_symlink():
+                        continue
+                    if entry.is_dir():
                         shutil.copytree(entry, target)
                     elif entry.is_file():
                         shutil.copy2(entry, target)
@@ -827,7 +883,24 @@ def root_pipeline_staleness(ctx: Ctx, *, compare_origin: bool = True) -> dict:
     # chain names one. The skills pack is part of the frozen bundle too (setup
     # copies and records it), so a stale skills copy must be visible here.
     if out.get("maintained_path"):
-        out["maintained_modules"] = module_manifest(Path(out["maintained_path"]).parent)
+        _maintained_root = Path(out["maintained_path"]).parent
+        out["maintained_modules"] = module_manifest(_maintained_root)
+        # venue_profiles/ is root-local BY CONTRACT: a root-only custom profile
+        # or backup is not code drift. Its module comparison therefore hashes
+        # the root over the maintained file set (F04), and a recorded digest
+        # that matched either the full root or the managed subset is accepted.
+        for _vname in PIPELINE_VENUE_ASSET_DIRS:
+            if not (_maintained_root / _vname).is_dir():
+                continue
+            _rec = out["recorded_modules"].get(_vname)
+            if (_rec and _rec != "<unreadable>"
+                    and _vname in out["recorded_module_diffs"]):
+                _full = out["frozen_modules"].get(_vname)
+                _managed = asset_dir_digest(ctx.root, _vname,
+                                            managed_from=_maintained_root)
+                if _rec in (_full, _managed):
+                    out["recorded_module_diffs"] = [
+                        n for n in out["recorded_module_diffs"] if n != _vname]
         for name in (PIPELINE_MODULE_FILES + PIPELINE_ASSET_DIRS
                      + PIPELINE_VENUE_ASSET_DIRS + PIPELINE_SKILL_ASSET_DIRS):
             # The driver has its own, stronger check (`running_pipeline_mismatch`
@@ -836,7 +909,10 @@ def root_pipeline_staleness(ctx: Ctx, *, compare_origin: bool = True) -> dict:
             # actionable "DIFFERENT paper_refine_pipeline.py" one.
             if name in (DRIVER_BASENAME, LEGACY_DRIVER_BASENAME):
                 continue
-            a = out["frozen_modules"].get(name)
+            if name in PIPELINE_VENUE_ASSET_DIRS and (_maintained_root / name).is_dir():
+                a = asset_dir_digest(ctx.root, name, managed_from=_maintained_root)
+            else:
+                a = out["frozen_modules"].get(name)
             b = out["maintained_modules"].get(name)
             if a and b and a != b:
                 out["module_diffs"].append(name)

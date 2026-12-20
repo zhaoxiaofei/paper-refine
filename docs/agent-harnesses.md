@@ -133,21 +133,18 @@ complete a pipeline stage that must write artifacts. Set
 probe a hard preflight for a production run. The platform applies per-key RPM
 and TPM limits; keep `--jobs` modest when the key is rate-limited (the
 pipeline's normal retry/backoff policy applies to a 429). The optional LLM
-audits have their own backends, and by default they use the run's OWN one: every
-agent session in one run is one harness and one model. The defect audit is ON by
-default and resolves its backend in this order: an explicit `--defect-audit` /
-`--defect-audit-cmd`, then `PAPER_DEFECT_AUDIT_CMD` (both are remembered across
-`run`/`decide`), then the judge panel's own harness and model (the judge already
-defaults to the producer's harness/model pair); the lightweight `codex-lite`
-preset and `PAPER_AGENT_CMD` are a last resort only if that judge argv cannot be
-reused at all. A manual judge wave, or a custom/stub judge backend with no
-explicit choice, leaves the audit OFF: it never borrows a second CLI uninvited.
+audits are OFF by default and use an explicitly selected backend: the defect
+audit runs only when enabled with `--defect-audit <backend>`,
+`--defect-audit-cmd JSON`, or `PAPER_DEFECT_AUDIT_CMD` (an explicit choice is
+remembered across `run`/`decide`); the conflict audit runs only with
+`--conflict-agent`, its `-cmd` form, or `PAPER_CONFLICT_AGENT_CMD`. A manual
+judge wave, or a custom/stub judge backend with no explicit choice, leaves both
+audits OFF: they never borrow a second CLI uninvited.
 An installed but unauthenticated CLI is refused before the stage starts -- the
 audit probes `codex login status` and skips the session with the reason recorded,
 instead of spending its stage timeout -- and it prints its backend, row count and
-timeout before the session plus a heartbeat line while it runs. The conflict
-audit is off by default; pass `--defect-audit dots` / `--conflict-agent dots` to
-keep those passes on Dots too.
+timeout before the session plus a heartbeat line while it runs. Pass
+`--defect-audit dots` / `--conflict-agent dots` to keep those passes on Dots too.
 
 ## Choosing the model and harness (`--agent-harness` / `--agent-model`)
 
@@ -255,8 +252,8 @@ The "latest" ids above were read from Codex 0.167.0 and the DSH catalog on
 registry in `paper_model_agent.py` / `paper_pipeline_parts/p01_venues.py`.
 The optional `--defect-audit` and `--conflict-agent` passes accept the same
 backend names (`codex-lite`, `codex`, `claude`, `dsh`, `qwen`, `dots`,
-`manual`), but no pass silently falls back to a different family any more: the
-defect audit defaults to the run's own harness and model, and the legacy
+`manual`), but no pass silently falls back to a different family any more: both
+are off by default and use only an explicitly selected backend; the legacy
 `--agent` commands (`conform`, `adopt-sweep`, `add-venue`,
 `build-venue-templates`) and their write-quality audits default to `dsh` instead
 of `codex`.

@@ -928,7 +928,7 @@ check("F8 the README states the auditor default the code records",
       np.DEFAULT_AUDIT == "on"
       and "The stage is **on by default**" in readme_text
       and "The LLM conflict auditor is OFF by default" in readme_flat
-      and "The audit is ON by default with a real agent backend" in readme_flat,
+      and "The audit is OFF by default: enable it explicitly" in readme_flat,
       F"DEFAULT_AUDIT={np.DEFAULT_AUDIT}")
 
 print()

@@ -126,7 +126,31 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
                 return True
         return False
 
+    # The accepted template-first stage (`state.template_stage.dir`, normally
+    # `template_rewrite/out`) is round 1's working original and is referenced
+    # directly by state.json. Pruning its sandbox at `--keep-latest 0` deleted
+    # the accepted package and left `template_stage` dangling, so later
+    # commands silently fell back to another base (F10). Pin the sandbox that
+    # contains the recorded stage directory.
+    _template_stage_dir = None
+    _template_stage = (getattr(ctx, "state", None) or {}).get("template_stage")
+    if isinstance(_template_stage, dict) and _template_stage.get("ok") \
+            and str(_template_stage.get("dir") or "").strip():
+        _template_stage_dir = contained_under_or_none(
+            ctx.root, _template_stage.get("dir"))
+
+    def pins_template_stage(sandbox):
+        if _template_stage_dir is None:
+            return False
+        try:
+            sb_resolved = Path(sandbox).resolve()
+        except (OSError, RuntimeError):
+            sb_resolved = Path(sandbox)
+        return (_template_stage_dir == sb_resolved
+                or sb_resolved in _template_stage_dir.parents)
+
     protected = []
+    template_protected = []
     missing_archive = []
     targets, skipped_open, archives = [], [], []
     for rec in ctx.runs():
@@ -155,7 +179,9 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
             missing_archive.append(sb)
             continue
         if sb.is_dir():
-            if has_protected_evidence(sb):
+            if pins_template_stage(sb):
+                template_protected.append(sb)
+            elif has_protected_evidence(sb):
                 protected.append(sb)
             else:
                 targets.append((rec["id"], r, sb, dir_size(sb)))
@@ -172,7 +198,9 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
         _archives |= set(ctx.runs_dir.glob(f"{_arch_glob}_try*_failed-[0-9]*"))
         for arch in sorted(_archives):
             if arch.is_dir() and not arch.is_symlink():
-                if has_protected_evidence(arch):
+                if pins_template_stage(arch):
+                    template_protected.append(arch)
+                elif has_protected_evidence(arch):
                     protected.append(arch)
                 else:
                     archives.append((rec["id"], r, arch, dir_size(arch)))
@@ -214,6 +242,8 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
               + ("..." if len(skipped_open) > 6 else ""))
     for path in protected:
         print(f"[prune] kept {path}: contains a protected evidence copy")
+    for path in template_protected:
+        print(f"[prune] kept {path}: contains the recorded template-first stage")
     for path in missing_archive:
         print(f"[prune] kept {path}: review evidence was not fully archived")
     if cache_entries:

@@ -355,13 +355,37 @@ def _shipped_default_venue_profile() -> dict:
     a stripped deployment runs the legacy rule set, not a mirrored copy of the
     curated one.
     """
+    error = None
     try:
         p = (Path(__file__).resolve().parent / VENUE_PROFILES_DIRNAME
              / f"{DEFAULT_VENUE}{VENUE_PROFILE_SUFFIX}")
-        data = json.loads(p.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            error = f"{p}: {type(exc).__name__}: {exc}"
+            data = None
         if isinstance(data, dict) \
                 and str(data.get("id") or "").strip().lower() == DEFAULT_VENUE:
             return data
+        if error is None:
+            error = f"{p}: JSON does not declare id {DEFAULT_VENUE!r}"
+        # A stripped deployment (script only, no venue_profiles/) legitimately
+        # uses the embedded legacy rule set. When the store IS present, a
+        # missing or malformed shipped default silently downgraded the root to
+        # the 8-type legacy profile (F07): name the fallback so the operator can
+        # repair the file instead of discovering a different rule set later.
+        store = p.parent
+        try:
+            populated = store.is_dir() and any(store.iterdir())
+            fallback_len = len(_DEFAULT_VENUE_PROFILE.get("article_types") or ())
+        except OSError:
+            populated = False
+            fallback_len = 0
+        if populated:
+            print(f"[venue] WARNING: the shipped default venue profile is unavailable "
+                  f"({error}); using the embedded legacy {fallback_len}-type fallback. "
+                  f"Restore {p} or install a profile with `set-venue`.",
+                  file=sys.stderr)
     except (OSError, ValueError, NameError):
         pass
     return copy.deepcopy(_DEFAULT_VENUE_PROFILE)
@@ -684,8 +708,7 @@ BUILTIN_COVER_LETTER_PREFERENCE = {
 }
 
 EMPTY_LENGTH_LIMITS = {"source": "", "abstract": {"base": None, "relaxation": None},
-                       "main_text": {"base": None, "relaxation": None},
-                       "cover_letter": {"min": None, "max": None, "total_max": None, "source": ""}}
+                       "main_text": {"base": None, "relaxation": None}}
 
 
 def _clean_page_budget(raw, prefix: str, problems: list):
@@ -2009,7 +2032,7 @@ def venue_exemplar_dirs(venue_id, root=None) -> list:
     out = []
     for d in venue_profile_search_dirs(root):
         p = Path(d) / f"{vid}{VENUE_EXEMPLAR_SUFFIX}"
-        if p.is_dir():
+        if p.is_dir() and not p.is_symlink():
             out.append(p)
     return out
 
@@ -2019,7 +2042,7 @@ def venue_pack_dir(venue_id, root=None):
     vid = _validated_artifact_venue_id(venue_id, "the template pack")
     for d in venue_profile_search_dirs(root):
         p = Path(d) / f"{vid}{VENUE_TEMPLATE_SUFFIX}"
-        if (p / VENUE_NORM_FILE).is_file():
+        if not p.is_symlink() and (p / VENUE_NORM_FILE).is_file():
             return p
     return None
 
@@ -2030,11 +2053,11 @@ def venue_official_dirs(venue_id, root=None, profiles_dir=None) -> list:
     out = []
     if profiles_dir:
         p = Path(profiles_dir) / f"{vid}{VENUE_OFFICIAL_SUFFIX}"
-        if p.is_dir():
+        if p.is_dir() and not p.is_symlink():
             out.append(p)
     for d in venue_profile_search_dirs(root):
         p = Path(d) / f"{vid}{VENUE_OFFICIAL_SUFFIX}"
-        if p.is_dir() and p not in out:
+        if p.is_dir() and not p.is_symlink() and p not in out:
             out.append(p)
     return out
 
@@ -2108,7 +2131,9 @@ def _name_is_article_type_manuscript(name, type_names=()) -> bool:
                 return True
             if re.fullmatch(r"0x[0-9a-f]{12}", rest.replace(" ", "")):
                 return True
-            if re.fullmatch(r"(?:final|draft|revised) ?0x[0-9a-f]{12}", rest):
+            if re.fullmatch(
+                    r"(?:final|draft|revised|revision|accepted|camera ready) "
+                    r"?0x[0-9a-f]{12}", rest):
                 return True
     return False
 
@@ -2178,9 +2203,13 @@ def _profile_for_template_names(venue_id, root=None, profiles_dir=None):
     if profiles_dir:
         p = Path(profiles_dir) / f"{vid}{VENUE_PROFILE_SUFFIX}"
         if p.is_file():
+            # Bounded, no-follow JSON read: a symlinked/FIFO/oversized profile
+            # in profiles_dir must be refused, not followed/read whole (F16).
+            data = read_json(p, revive=False)
+            if not isinstance(data, dict):
+                return None
             try:
-                return VenueProfile(json.loads(p.read_text(encoding="utf-8")),
-                                    origin=str(p), path=p)
+                return VenueProfile(data, origin=str(p), path=p)
             except (OSError, ValueError, VenueProfileError):
                 return None
     try:
@@ -2216,6 +2245,8 @@ def official_template_files(venue_id, root=None, profiles_dir=None,
     if not dirs:
         return {}
     d = Path(dirs[0])
+    if d.is_symlink():
+        return {}
     word, latex = {}, {}
     for p in sorted(d.rglob("*")):
         # A symlink is not an official template: `is_file()` follows it while
@@ -2709,17 +2740,18 @@ def venue_templates_enabled() -> bool:
 def extract_official_template(path: Path) -> dict:
     """Structure of ONE journal-provided template file (never prose)."""
     suffix = path.suffix.lower()
-    out = {"file": path.name, "format": suffix.lstrip("."), "sha256": sha256_file(path),
-           "documentclass": "", "sections": [], "abstract": False, "statements": []}
-    if suffix in (".cls", ".sty", ".bst"):
-        # A class/style file carries no skeleton; its hash pins it and the
-        # documentclass is taken from the sample .tex beside it.
-        return out
     if suffix in VENUE_EXEMPLAR_TEXT_SUFFIXES:
+        # Read under the byte budget FIRST: an over-budget/symlinked template
+        # must not even be hashed whole (F17).
+        text = read_text_bounded(path, errors="replace")
+        if text is None:
+            return {"skipped": "unreadable"}
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            _sha = sha256_file(path)
         except OSError:
             return {"skipped": "unreadable"}
+        out = {"file": path.name, "format": suffix.lstrip("."), "sha256": _sha,
+               "documentclass": "", "sections": [], "abstract": False, "statements": []}
         # A commented-out declaration or a fenced example is not authoritative
         # structure: run every discovery on the SAME comment/fence-stripped
         # text the section reader uses.
@@ -2731,6 +2763,16 @@ def extract_official_template(path: Path) -> dict:
         out["abstract"] = bool(TEX_ABSTRACT_RE.search(text) if suffix == ".tex"
                                else MD_ABSTRACT_RE.search(text))
         out["statements"] = [label for label, pat in VENUE_STATEMENT_PATTERNS if pat.search(text)]
+        return out
+    try:
+        _sha = sha256_file(path)
+    except OSError:
+        return {"skipped": "unreadable"}
+    out = {"file": path.name, "format": suffix.lstrip("."), "sha256": _sha,
+           "documentclass": "", "sections": [], "abstract": False, "statements": []}
+    if suffix in (".cls", ".sty", ".bst"):
+        # A class/style file carries no skeleton; its hash pins it and the
+        # documentclass is taken from the sample .tex beside it.
         return out
     # A .dotx is the same OOXML package as .docx: the official-support
     # discovery admits it, so the extractor must parse it too -- otherwise a
@@ -3450,8 +3492,11 @@ def _exemplar_files(dirp: Path, include_official_support: bool = False) -> list:
     `include_official_support` admits the journal's own template/class files
     (`.dotx`, `.cls`, `.sty`, `.bst`) from a `<venue>.official/` dir: without
     them the authoritative skeleton was never derived from the very files
-    README calls authoritative (F047).
+    README calls authoritative (F047). A symlinked corpus root is refused here
+    too, so a caller that passes one cannot enumerate outside files.
     """
+    if Path(dirp).is_symlink() or not Path(dirp).is_dir():
+        return []
     out = []
     for p in sorted(dirp.rglob("*")):
         if p.is_symlink() or not p.is_file():
@@ -3579,9 +3624,8 @@ def extract_manuscript_structure(path: Path) -> dict:
     suffix = path.suffix.lower()
     sections, text = [], ""
     if suffix in VENUE_EXEMPLAR_TEXT_SUFFIXES:
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        text = read_text_bounded(path, errors="replace")
+        if text is None:
             return {"skipped": "unreadable"}
         text = _strip_source_markup(text, suffix)
         sections = _sections_from_text(text, suffix)
@@ -3601,7 +3645,11 @@ def extract_manuscript_structure(path: Path) -> dict:
     else:
         return {"skipped": f"unsupported suffix {suffix!r}"}
     statements = [label for label, pat in VENUE_STATEMENT_PATTERNS if pat.search(text)]
-    return {"file": path.name, "format": suffix.lstrip("."), "sha256": sha256_file(path),
+    try:
+        _sha = sha256_file(path)
+    except OSError:
+        return {"skipped": "unreadable"}
+    return {"file": path.name, "format": suffix.lstrip("."), "sha256": _sha,
             "sections": [{"level": lvl, "title": title} for lvl, title in sections],
             "abstract": bool(abstract), "statements": statements}
 
@@ -4412,10 +4460,13 @@ def _inherited_display_rules(venue_id: str, root, missing: tuple,
         # references and legends) must travel too: the venue-level block is
         # the default type's, so a Brief root that inherited only that would
         # silently count like an Article. This is collected even when the
-        # snapshot already carries a venue-level `counting` block: a root
-        # recorded after article-type support but before per-type counting
-        # carries the Article block at the top and `counting: null` on every
-        # type, so the type's own rule could never reach it (F06).
+        # snapshot already carries a venue-level `counting` block: a legacy
+        # root recorded after article-type support but before per-type counting
+        # (it lacks newer schema keys) carries the Article block at the top and
+        # `counting: null` on every type, so the type's own rule could never
+        # reach it (F06). `_snapshot_profile` applies it only to such legacy
+        # snapshots; a complete modern snapshot's explicit null stays
+        # authoritative (F01).
         type_counting = {str(t.get("id")): copy.deepcopy(t["counting"])
                          for t in (fresh.data.get("article_types") or [])
                          if isinstance(t, dict) and t.get("counting")}
@@ -4465,9 +4516,33 @@ def _snapshot_profile(cfg: dict, venue_id: str, root=None, problems: list = None
     # missing. A complete snapshot with a readable profile must not be reported
     # as an inheritance failure just because the file was removed (F020).
     _article_types = snapshot.get("article_types")
-    _needs_type_counting = isinstance(_article_types, list) and any(
-        isinstance(entry, dict) and entry.get("counting") is None
-        for entry in _article_types)
+    # A per-type counting block is inherited only for a genuinely LEGACY
+    # snapshot: one that lacks core schema keys and records no per-type block
+    # at all (`counting: null` on every type), the shape written before
+    # per-type counting existed (F06). A complete modern snapshot's explicit
+    # null is authoritative: normalize_venue_profile records `"counting": null`
+    # on a type that states no convention, and treating that as missing let a
+    # later profile-file edit change the recorded snapshot's counting rules
+    # (F01). An entry that does not CARRY the key is legacy in either shape.
+    _type_entries = ([entry for entry in _article_types
+                      if isinstance(entry, dict)]
+                     if isinstance(_article_types, list) else [])
+    _core_schema_keys = ("tables", "figures", "references", "numbering",
+                         "leftover_phrases", "counting", "style_limits",
+                         "foreign_container_headings", "page_budget")
+    _legacy_type_counting = (
+        any(k not in snapshot for k in _core_schema_keys)
+        and not any(entry.get("counting") for entry in _type_entries))
+
+    def _inherits_type_counting(entry) -> bool:
+        if not isinstance(entry, dict):
+            return False
+        if "counting" not in entry:
+            return True
+        return _legacy_type_counting and entry.get("counting") is None
+
+    _needs_type_counting = any(_inherits_type_counting(entry)
+                               for entry in _type_entries)
     # Inheritance from the profile FILE is a best effort for an older snapshot.
     # A file that was deleted/moved later must not turn a usable recorded
     # snapshot into a --strict-venue failure: the README promises the snapshot
@@ -4496,7 +4571,7 @@ def _snapshot_profile(cfg: dict, venue_id: str, root=None, problems: list = None
             snapshot["article_types"] = [
                 dict(entry,
                      counting=copy.deepcopy(type_counting[str(entry.get("id"))]))
-                if (isinstance(entry, dict) and entry.get("counting") is None
+                if (_inherits_type_counting(entry)
                     and str(entry.get("id")) in type_counting) else entry
                 for entry in snapshot["article_types"]]
     try:

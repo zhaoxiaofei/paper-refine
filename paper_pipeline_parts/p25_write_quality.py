@@ -242,6 +242,32 @@ def _write_plan(path: Path, artifact: Path) -> list:
         target = artifact / rel
         if target.is_symlink() or (target.exists() and not target.is_file()):
             raise ValueError("audit row must name one regular file")
+        # Optional bookkeeping companions this correction also updates. They
+        # must be explicit artifact-relative regular files; the repair pass
+        # authorizes only these (never an unlisted free-text path) (F05).
+        companions = row.get("companion_files")
+        if companions is not None:
+            if not isinstance(companions, list) or any(
+                    not isinstance(c, str) for c in companions):
+                raise ValueError("audit row companion_files must be a list of "
+                                 "artifact-relative paths")
+            seen_comp = set()
+            for comp in companions:
+                if (not comp.strip() or _unsafe_package_rel(comp)
+                        or "\\" in comp or strip_leading_dot_slash(comp) != comp):
+                    raise ValueError("audit row companion_files holds an unsafe path")
+                if comp == rel:
+                    raise ValueError("audit row companion_files must not repeat its own file")
+                if comp in seen_comp:
+                    raise ValueError("audit row companion_files has a duplicate path")
+                ctarget = artifact / comp
+                if ctarget.is_symlink() or not ctarget.is_file():
+                    raise ValueError("audit row companion_files must name an existing "
+                                     "regular file")
+                if not is_bookkeeping_name(Path(comp).name):
+                    raise ValueError("audit row companion_files may name only bookkeeping "
+                                     "files")
+                seen_comp.add(comp)
         seen.add(rid)
     return data["rows"]
 
@@ -652,7 +678,12 @@ def _write_audit(sb: Path, parent: dict, artifact: Path, cmd: list, timeout: int
         "Every confirmed repairable defect must have one row; no silently omitted defects. "
         "Use {\"rows\": [], \"blocked\": []} for a checked artifact needing no repairs. "
         "Each nonempty row has string fields id, file (relative to artifact/), location, "
-        "wrong, correct, basis, edit, evidence. Quote the localized wrong/correct text "
+        "wrong, correct, basis, edit, evidence. One row edits exactly ONE file (`file`). "
+        "When a correction also requires updating existing companion bookkeeping files "
+        "(for example CHANGELOG.md or REWRITE_REPORT.md), list those artifact-relative "
+        "paths in an optional string list `companion_files` on that row; never hide an "
+        "edit to another file inside the free-text `edit` field. A quoted correction in "
+        "a companion file should instead have its own row. Quote the localized wrong/correct text "
         "where possible; an insertion has wrong=\"\", a deletion has correct=\"\". "
         "A row is a VISIBLE-TEXT correction: wrong must be text that actually occurs in "
         "the artifact and correct its replacement. Quote the artifact's own visible text "
@@ -772,7 +803,49 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
     def _group_for(post_rel: str) -> list:
         return [r for r in confirmed if _post_rel(r["file"]) == post_rel]
 
+    def _row_companion_rels(row) -> set:
+        """Confirmed-row bookkeeping companion paths (explicit or named in edit).
+
+        A row may list existing bookkeeping files in `companion_files`; a legacy
+        plan row whose free-text `edit` names an existing bookkeeping artifact
+        file is accepted the same way (the archived F05 failure). Only
+        bookkeeping-named files from the artifact tree are authorized.
+        """
+        own = _post_rel(row["file"])
+        bookkeeping = {rel for rel in new
+                       if is_bookkeeping_name(Path(rel).name)}
+        out = set()
+        listed = row.get("companion_files")
+        if isinstance(listed, list):
+            for comp in listed:
+                if isinstance(comp, str):
+                    rc = _post_rel(comp)
+                    if rc in bookkeeping and rc != own:
+                        out.add(rc)
+        edit = str(row.get("edit") or "")
+        if edit:
+            for rel in bookkeeping:
+                if rel == own:
+                    continue
+                base = Path(rel).name
+                for token in (rel, base):
+                    if re.search(r"(?<![A-Za-z0-9_./-])" + re.escape(token)
+                                 + r"(?![A-Za-z0-9_./-])", edit):
+                        out.add(rel)
+                        break
+        return out
+
     allowed = {_post_rel(r["file"]) for r in confirmed}
+    # Bookkeeping files authorized as COMpanions by a confirmed row, tracked
+    # per (row, target): a companion file may also carry confirmed rows of its
+    # own (REWRITE_REPORT.md has AUD-033..038 while AUD-042 mandates updating
+    # its counts), so the companion exemption must not stop at `not group`
+    # (F05/R02).
+    _companion_by_target: dict = {}
+    for _r in confirmed:
+        for _crel in _row_companion_rels(_r):
+            _companion_by_target.setdefault(_crel, set()).add(_r["id"])
+    allowed |= set(_companion_by_target)
     changed = set()
     for rel in new:
         if _repair_identity_rel(rel) in ambiguous:
@@ -811,6 +884,15 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
     for rel in sorted(allowed):
         group = _group_for(rel)
         pre_rel = pre_for_post.get(rel, rel)
+        if not group:
+            # A confirmed row's companion bookkeeping file: it has no row of
+            # its own (no per-row quotes), but creation/deletion is still not
+            # authorized by a companion reference (F05).
+            if rel not in new or pre_rel not in old:
+                raise ValueError(
+                    "bounded repair may not create or remove a companion file without "
+                    f"its own confirmed row: {rel}")
+            continue
         if group and all(_repair_style_only_row(r) for r in group):
             if pre_rel not in old or rel not in new:
                 raise ValueError(
@@ -858,6 +940,55 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
                         f"repair ledger row {r['id']} quotes raw OOXML/markup, not the "
                         f"artifact's visible text ({rel}); quote the exact visible paragraph "
                         f"text the repair changed")
+        if rel in _companion_by_target:
+            # This bookkeeping file is a companion of another confirmed row
+            # (whose row-level quotes bind to ITS own document), so changes it
+            # mandates are not quotable here. Validate the file's OWN confirmed
+            # rows separately (each must still be applied and quote-consistent)
+            # instead of requiring every changed byte to lie in an own-row
+            # quote. Creation/removal above remains refused for companions.
+            pairs = [(_repair_text_norm(rel, r["wrong"]),
+                      _repair_text_norm(rel, r["correct"]), r.get("location"))
+                     for r in group if r.get("wrong") and r.get("correct")]
+            if pairs and _repair_plan_pairs_cover(pre, after, rel, pairs, pre_rel=pre_rel):
+                raise ValueError(
+                    f"repair did not apply the described wrong/correct changes: {rel}")
+            pre_text = _repair_file_text(pre / pre_rel)
+            cur_text = _repair_file_text(after / rel)
+            if pre_text is not None and cur_text is not None:
+                pre_n = _repair_text_norm(rel, pre_text)
+                cur_n = _repair_text_norm(rel, cur_text)
+                for r in group:
+                    _w = str(r.get("wrong") or "")
+                    _c = str(r.get("correct") or "")
+                    _wn = _repair_text_norm(rel, _w) if _repair_norm(_w) else ""
+                    _cn = _repair_text_norm(rel, _c) if _repair_norm(_c) else ""
+                    if not _wn and _cn:
+                        if (len(_repair_occurrences(cur_n, _cn))
+                                <= len(_repair_occurrences(pre_n, _cn))):
+                            raise ValueError(f"confirmed repair was not applied: {r['id']}")
+                    elif _wn and not _cn:
+                        if (len(_repair_occurrences(pre_n, _wn))
+                                <= len(_repair_occurrences(cur_n, _wn))):
+                            raise ValueError(f"confirmed repair was not applied: {r['id']}")
+            for r in group:
+                item = ledger[r["id"]]
+                _before_q = _repair_norm(item.get("before") or "")
+                _after_q = _repair_norm(item.get("after") or "")
+                _plan_wrong = _repair_norm(r.get("wrong") or "")
+                _plan_correct = _repair_norm(r.get("correct") or "")
+                if _repair_plan_quote_problem(_before_q, _after_q,
+                                              _plan_wrong, _plan_correct):
+                    raise ValueError(
+                        "repair quotes do not describe their planned correction")
+                if old.get(pre_rel) == new.get(rel):
+                    if _plan_wrong == _plan_correct:
+                        raise ValueError(
+                            f"confirmed repair row {r['id']} is a no-op: `correct` is "
+                            f"identical to `wrong` and the file is byte-identical to the "
+                            f"pre-repair copy")
+                    raise ValueError(f"confirmed repair was not applied: {r['id']}")
+            continue
         reason = _repair_spans_cover(pre, after, rel, quotes, pre_rel=pre_rel)
         if reason:
             # NAME the failed rule (and the side it failed on): the bare
@@ -1106,8 +1237,9 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 + "BOUNDED WRITE REPAIR — one separate session, never a new authoring pass.\n"
                 + _write_mandate(rec["kind"], rec) + "\n"
                 "Read PLAN.json, artifact/ and inputs/. Re-open locations and independently "
-                "reverify EVERY row using its evidence. Edit ONLY artifact/ and ONLY confirmed "
-                "plan rows. Write LEDGER.json outside artifact/ with {\"rows\": [{\"id\": "
+                "reverify EVERY row using its evidence. Edit ONLY artifact/ and ONLY files "
+                "named by confirmed rows' `file` fields (plus any existing bookkeeping "
+                "`companion_files` those rows list). Write LEDGER.json outside artifact/ with {\"rows\": [{\"id\": "
                 "\"...\", \"verdict\": \"confirmed|rejected\", \"reason\": \"re-runnable evidence\", "
                 "\"before\": \"exact applied quote\", \"after\": \"exact applied quote\"}]}. "
                 "Include adjacent unchanged context in before/after quotes for insertions "
@@ -1670,8 +1802,10 @@ def require_conform_context(ctx, sb: Path, source: Path) -> None:
     except (OSError, ValueError, TypeError):
         pass
     die("conform stage is stale: its source or destination rules differ (or the legacy "
-        "stage has no provenance). Rebuild with `conform --force --source "
-        + str(source) + "` before continuing; existing output has been preserved.")
+        "stage has no provenance). Rebuild the template-first stage with `conform --force "
+        "--source " + str(source) + " --agent` (use `--agent manual` to fill the session "
+        "by hand; a venue with no official Word template still requires `--agent`), then "
+        "re-run; the prior out/ is archived under `_superseded/` before the rebuild.")
 
 
 def journal_finalization_round(ctx) -> int:

@@ -1423,7 +1423,7 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
 
 
 
-def _write_component_manifest(root: Path) -> None:
+def _write_component_manifest(root: Path, prefix: str = "setup") -> None:
     """Record the commits this root was frozen from (top-level repo-commits.json).
 
     The frozen copy has no history of its own, so the manifest is collected from
@@ -1445,12 +1445,18 @@ def _write_component_manifest(root: Path) -> None:
             Path(root), components.collect_components(source),
             extra={"pipeline_version": VERSION},
         )
-        print(f"[setup] component manifest: {components.MANIFEST_NAME} "
+        print(f"[{prefix}] component manifest: {components.MANIFEST_NAME} "
               f"(copy_id {document['copy_id'][:12]}, {len(document['repos'])} repositor(ies))")
     except Exception as exc:  # a provenance file must not fail a usable root
-        print(f"[setup] component manifest: not written "
+        print(f"[{prefix}] component manifest: not written "
               f"({type(exc).__name__}: {exc})")
 
+
+
+def _refresh_sync_code_provenance(ctx, root: Path) -> None:
+    """Refresh repo-commits.json and state.agent_common after sync-code (F09)."""
+    ctx.state["agent_common"] = _agent_common_identity()
+    _write_component_manifest(root, prefix="sync-code")
 
 
 def _agent_common_identity() -> dict:
@@ -1536,6 +1542,8 @@ def build_venue_profile(target_id: str, journal: str, args, timeout=None,
             "Pass --profile-agent-cmd '[\"dsh\"]', set PAPER_PROFILE_AGENT_CMD, or "
             "install a profile with `add-venue` and use --no-build-profile", code=2)
     seconds = int(timeout or getattr(args, "profile_timeout", 3600) or 3600)
+    if seconds < 0:
+        die("--profile-timeout must be a non-negative number of seconds", code=2)
     store = Path(tempfile.mkdtemp(prefix=f"paper-profile-build-{target_id}-"))
     driver = Path(__file__).resolve()
     cmd = [sys.executable, str(driver), "add-venue", target_id,
@@ -1639,10 +1647,33 @@ def _install_built_venue_profile(root: Path, build: dict) -> list:
         name = entry.name
         if name != f"{vid}{VENUE_PROFILE_SUFFIX}" and not name.startswith(vid + "."):
             continue
+        if entry.is_symlink() or (dest / name).is_symlink():
+            # The build store is written by an agent: preserve the same symlink
+            # refusal the profile-file branch and publish_add_venue_staging use,
+            # instead of copying/following outside content into the root (F23).
+            # A skipped entry is a named gap, never a silent drop (R06).
+            if entry.is_symlink():
+                print(f"[setup] WARNING: refused a symlinked built venue-profile entry "
+                      f"{name}: not installed", file=sys.stderr)
+            else:
+                print(f"[setup] WARNING: refused venue-profile entry {name}: the "
+                      f"destination is a symlink; not installed", file=sys.stderr)
+            continue
         target = dest / name
         if entry.is_dir():
+            try:
+                _nested_links = [q.relative_to(entry).as_posix()
+                                 for q in entry.rglob("*") if q.is_symlink()]
+            except OSError:
+                _nested_links = ["(unreadable directory)"]
+            if _nested_links:
+                print(f"[setup] WARNING: refused built venue-profile directory {name}: "
+                      f"contains symlinked entry(ies) "
+                      f"({', '.join(sorted(_nested_links)[:5])}); not installed",
+                      file=sys.stderr)
+                continue
             shutil.copytree(entry, target, dirs_exist_ok=True)
-        elif entry.is_file() and not entry.is_symlink():
+        elif entry.is_file():
             shutil.copy2(entry, target)
         else:
             continue
@@ -1923,6 +1954,9 @@ def cmd_setup(args) -> None:
     _raw_infer_timeout = getattr(args, "infer_timeout", None)
     if _raw_infer_timeout is not None and int(_raw_infer_timeout) < 0:
         die("--infer-timeout must be a non-negative number of seconds", code=2)
+    _raw_profile_timeout = getattr(args, "profile_timeout", None)
+    if _raw_profile_timeout is not None and int(_raw_profile_timeout) < 0:
+        die("--profile-timeout must be a non-negative number of seconds", code=2)
     strict_venue = bool(getattr(args, "strict_venue", False))
     # REFUSE AN EMPTY `--source` BEFORE ANY VENUE WORK (2026-12-13). The guard
     # used to sit after venue resolution; when a venue was already decided (env
@@ -4610,10 +4644,11 @@ def cmd_set_venue(args) -> None:
                     f"that can change between validation and installation", code=2)
             if not src.is_file():
                 die(f"--profile {profile_file!r} is not a readable file", code=2)
-            try:
-                data = json.loads(src.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as e:
-                die(f"--profile {profile_file!r} is not readable JSON: {e}", code=2)
+            data = read_json(src, revive=False)
+            if data is None:
+                die(f"--profile {profile_file!r} is not readable JSON within the byte "
+                    f"budget (missing, a symlink/FIFO/device, oversized, or malformed)",
+                    code=2)
         declared = str((data or {}).get("id") or "").strip().lower() \
             if isinstance(data, dict) else ""
         if declared and declared != venue_arg:
@@ -4719,10 +4754,13 @@ def cmd_set_venue(args) -> None:
             _profile_existed = _profile_dest.exists()
             if _profile_existed:
                 try:
-                    _profile_prior = _profile_dest.read_bytes()
+                    _profile_prior = read_regular_file(
+                        _profile_dest, max_bytes=MAX_JSON_BYTES)
                 except OSError as e:
                     # Without the prior bytes the rollback below cannot restore
-                    # the file it overwrites, so refuse before installing.
+                    # the file it overwrites, so refuse before installing. The
+                    # bounded no-follow reader also refuses a symlinked/oversized
+                    # existing profile instead of copying outside bytes (F22).
                     die(f"cannot read the existing profile {_profile_dest}: {e}; "
                         f"refusing to overwrite bytes that cannot be restored")
             write_json_atomic(_profile_dest, profile.to_dict())
@@ -4772,7 +4810,7 @@ def cmd_set_venue(args) -> None:
                         if not _profile_existed:
                             _profile_dest.unlink()
                         elif _profile_prior is not None:
-                            _profile_dest.write_bytes(_profile_prior)
+                            write_bytes_atomic(_profile_dest, _profile_prior)
                     except OSError:
                         pass
             raise
@@ -5458,6 +5496,57 @@ def working_original_fingerprint(ctx: Ctx):
     return recorded
 
 
+def _archive_template_stage_out(ctx: Ctx, sb: Path):
+    """Move an existing non-empty template-stage out/ under _superseded/.
+
+    `conform --force` / a retried stage deletes the sandbox; the accepted output
+    is round 1's working original, so preserve it instead of destroying its
+    provenance (F03).
+    """
+    out = Path(sb) / "out"
+    if not out.is_dir() or out.is_symlink():
+        return None
+    try:
+        if not any(out.iterdir()):
+            return None
+    except OSError:
+        return None
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    aside = unique_path(superseded_dir_of(ctx) / f"template_rewrite_out.{stamp}")
+    try:
+        aside.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(out), str(aside))
+    except OSError as e:
+        die(f"cannot archive the existing template-first output {out} before rebuilding "
+            f"({e}); nothing was deleted. Fix the archive destination and re-run.")
+    print(f"[conform] archived previous template-stage output -> "
+          f"{aside.relative_to(ctx.root)}/")
+    # If this out/ WAS the recorded template-first stage, its record now
+    # describes bytes that were moved to _superseded/: invalidate it before
+    # the rebuild (ok false, no digest/fingerprint) so a failed or manual
+    # rebuild never leaves state.template_stage claiming the old digest for a
+    # fresh empty/partial out/ (F03/R05). The successful agent rebuild below
+    # re-records it; the marker keeps its dir so that refresh can recognise it.
+    recorded = (ctx.state or {}).get("template_stage")
+    recorded_dir = (contained_under_or_none(ctx.root, recorded.get("dir"))
+                    if isinstance(recorded, dict) else None)
+    if (isinstance(recorded, dict) and recorded.get("ok")
+            and recorded_dir == out.resolve()):
+        ctx.state["template_stage"] = {
+            "ok": False,
+            "dir": out.relative_to(ctx.root).as_posix(),
+            "superseded": aside.relative_to(ctx.root).as_posix(),
+            "superseded_at": utcnow(),
+        }
+        _save = getattr(ctx, "save_state", None)
+        if callable(_save):
+            _save()
+        print(f"[conform] invalidated the recorded template-first stage (bytes moved "
+              f"to {aside.relative_to(ctx.root).as_posix()}/); it will be re-recorded "
+              f"only after a successful rebuild")
+    return aside
+
+
 def _stage_template_rewrite_sandbox(ctx: Ctx, src: Path, templates: dict,
                                     force: bool = False) -> Path:
     """Create/refresh the template-first session sandbox (templates + source read-only)."""
@@ -5465,6 +5554,7 @@ def _stage_template_rewrite_sandbox(ctx: Ctx, src: Path, templates: dict,
     if sb.exists() and any(sb.iterdir()):
         if not force:
             return sb
+        _archive_template_stage_out(ctx, sb)
         rmtree_force(sb)
     sb.mkdir(parents=True, exist_ok=True)
     stage_venue_template(ctx, sb)
@@ -5855,8 +5945,12 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
         # records it so the next `run` starts round 1 from out/ instead of
         # rebuilding (and losing) the session. The standalone `continue`-mode
         # session stays a staging aid: nothing is recorded there.
+        _current_stage = template_stage_record(ctx)
+        _current_stage_dir = contained_under_or_none(
+            ctx.root, (_current_stage or {}).get("dir"))
         if journal_mode_of(ctx) in (JOURNAL_MODE_TRANSFER, JOURNAL_MODE_INIT) \
-                and not template_stage_record(ctx):
+                and (not _current_stage
+                     or _current_stage_dir == (sb / "out").resolve()):
             # The check above ran against THIS session's `source/`, which a
             # `conform --source X` may have staged from ANY package. The RUN's
             # gate is defined against the root's own submission, so re-verify
@@ -5893,6 +5987,7 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
                 print(f"[conform] note: --force rebuilds {sb} and the source {src} lives inside "
                       f"it; re-staging from the root's input {ctx.pristine} instead")
                 src = ctx.pristine
+            _archive_template_stage_out(ctx, sb)
             rmtree_force(sb)
         sb.mkdir(parents=True, exist_ok=True)
         stage_venue_template(ctx, sb)
@@ -5980,6 +6075,25 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
     ensure_conform_quality(sb, args, verify_only=True)
     print("[conform] the package in out/ passed the code-side postcheck; it is NOT yet "
           "judged: run the guided-review/revise stages (or a full `run`) when you want it in the round.")
+    # A forced rebuild of a root that ALREADY recorded its template-first stage
+    # must refresh that record (digest/fingerprint) once the rebuilt out/ passes
+    # against the root's own submission; otherwise state.template_stage keeps
+    # the old digest beside the new bytes (F03).
+    _current_raw = (ctx.state or {}).get("template_stage")
+    _current_stage_dir = (contained_under_or_none(ctx.root, _current_raw.get("dir"))
+                          if isinstance(_current_raw, dict) else None)
+    if isinstance(_current_raw, dict) and _current_stage_dir == (sb / "out").resolve():
+        _run_report = template_rewrite_postcheck(sb, ctx.pristine, templates,
+                                                 policy=format_policy_of(ctx))
+        if _run_report.get("ok"):
+            rec_stage = _record_template_stage(ctx, sb, agent)
+            print(f"[conform] refreshed the recorded template-first stage: round 1 now "
+                  f"starts from {rec_stage['dir']} (digest {str(rec_stage['digest'])[:12]})")
+        else:
+            print(f"[conform] NOT refreshing the recorded template-first stage: the session "
+                  f"conforms its own source/, not the root's submission ({ctx.pristine}); "
+                  f"its postcheck against the root reports: "
+                  + "; ".join(_run_report.get("errors") or [])[:300])
     maybe_track_template_stage(ctx, sb)
 
 def cmd_apply_template(args) -> None:
@@ -6125,13 +6239,8 @@ def _refresh_venue_module_digest(root, dest) -> bool:
     state_path = root / "state.json"
     if not os.path.lexists(state_path):
         return False
-    # Take the ROOT LOCK around load->mutate->write. Without it a concurrent
-    # run/prune/retry that holds the lock could save its own state.json copy
-    # between this read and write, and this stale snapshot then silently
-    # discarded its run records (F080). Every other root-mutating command
-    # already serializes on this lock.
-    ctx = Ctx(root, strict_venue=False)
-    with ctx.lock("venue-module-digest"):
+
+    def _apply() -> bool:
         st, _problem = load_state_file(state_path)
         if not isinstance(st, dict):
             return False
@@ -6143,7 +6252,20 @@ def _refresh_venue_module_digest(root, dest) -> bool:
         pipeline["modules"] = modules
         st["updated"] = utcnow()
         write_json_atomic(state_path, st)
-    return True
+        return True
+
+    # Take the ROOT LOCK around load->mutate->write. Without it a concurrent
+    # run/prune/retry that holds the lock could save its own state.json copy
+    # between this read and write, and this stale snapshot then silently
+    # discarded its run records (F080). When the CURRENT process already holds
+    # the root lock (fetch-venue-templates holds it across its template writes),
+    # apply under that held lock instead of re-acquiring it.
+    _holder = _root_lock_holder(root)
+    if _holder and _holder[0] == os.getpid():
+        return _apply()
+    ctx = Ctx(root, strict_venue=False)
+    with ctx.lock("venue-module-digest"):
+        return _apply()
 
 
 def _report_existing_venue(vid: str, matches: list) -> None:
@@ -6523,46 +6645,59 @@ def cmd_fetch_venue_templates(args) -> None:
     except OSError as e:
         die(f"fetch-venue-templates: {e}", code=1)
     dest = dest_arg.resolve()
-    profile_path = dest / f"{vid}{VENUE_PROFILE_SUFFIX}"
-    try:
-        if profile_path.is_file():
-            data = read_json(profile_path, revive=False)
-            if not isinstance(data, dict):
-                die(f"fetch-venue-templates: profile {profile_path} is not readable JSON",
-                    code=1)
-            profile = VenueProfile(data, origin=str(profile_path), path=profile_path)
-        else:
-            profile = load_venue_profile(vid, root=root)
-    except (OSError, ValueError, VenueProfileError) as e:
-        die(f"fetch-venue-templates: cannot read profile for {vid!r}: {e}", code=1)
-    cache_dir = None
-    if not bool(getattr(args, "no_cache", False)):
-        cache_dir = Path(os.environ.get("XDG_CACHE_HOME")
-                         or (Path.home() / ".cache")) / "paper-refine" / "venue-templates"
-    result = fetch_official_templates(
-        vid, dest, profile, refresh=bool(getattr(args, "refresh", False)),
-        timeout=int(getattr(args, "timeout", 40) or 40),
-        cache_dir=cache_dir,
-        download=not bool(getattr(args, "offline", False)))
-    print(f"[fetch-venue-templates] venue: {vid}")
-    print(f"[fetch-venue-templates] status: {result.get('status')}")
-    if result.get("official_dir"):
-        print(f"[fetch-venue-templates] official: {result['official_dir']} "
-              f"({result.get('official_files', 0)} file(s))")
-    if result.get("pack"):
-        print(f"[fetch-venue-templates] pack: {result['pack']}")
-    for err in result.get("errors") or []:
-        print(f"[fetch-venue-templates] error: {err}")
-    if result.get("status") == "no_urls":
-        print("[fetch-venue-templates] the profile declares no sources.word_templates / "
-              "sources.latex_templates URL; add the journal's template URL(s) first")
-    if root:
-        with contextlib.suppress(Exception):
-            _refresh_venue_module_digest(root, dest)
-    if result.get("errors") or result.get("status") in (
-            "failed", "partial", "partial-failed", "disabled"):
-        raise SystemExit(1)
-
+    # A root-mutating `--root` invocation must hold the root lock across the
+    # template downloads/swap and the manifest refresh; otherwise a concurrent
+    # run/prune can observe a half-replaced official template store, and the
+    # manifest refresh took the lock only after the writes already happened
+    # (F34). `--profiles-dir` without an existing root has no root lock.
+    _root_path = Path(root) if root else None
+    _lock_ctx = contextlib.nullcontext()
+    _locked_root = False
+    if _root_path is not None and _root_path.is_dir():
+        _lock_ctx = Ctx(_root_path,
+                        strict_venue=bool(getattr(args, "strict_venue", False))
+                        ).lock("fetch-venue-templates")
+        _locked_root = True
+    with _lock_ctx:
+        profile_path = dest / f"{vid}{VENUE_PROFILE_SUFFIX}"
+        try:
+            if profile_path.is_file():
+                data = read_json(profile_path, revive=False)
+                if not isinstance(data, dict):
+                    die(f"fetch-venue-templates: profile {profile_path} is not readable JSON",
+                        code=1)
+                profile = VenueProfile(data, origin=str(profile_path), path=profile_path)
+            else:
+                profile = load_venue_profile(vid, root=root)
+        except (OSError, ValueError, VenueProfileError) as e:
+            die(f"fetch-venue-templates: cannot read profile for {vid!r}: {e}", code=1)
+        cache_dir = None
+        if not bool(getattr(args, "no_cache", False)):
+            cache_dir = Path(os.environ.get("XDG_CACHE_HOME")
+                             or (Path.home() / ".cache")) / "paper-refine" / "venue-templates"
+        result = fetch_official_templates(
+            vid, dest, profile, refresh=bool(getattr(args, "refresh", False)),
+            timeout=int(getattr(args, "timeout", 40) or 40),
+            cache_dir=cache_dir,
+            download=not bool(getattr(args, "offline", False)))
+        print(f"[fetch-venue-templates] venue: {vid}")
+        print(f"[fetch-venue-templates] status: {result.get('status')}")
+        if result.get("official_dir"):
+            print(f"[fetch-venue-templates] official: {result['official_dir']} "
+                  f"({result.get('official_files', 0)} file(s))")
+        if result.get("pack"):
+            print(f"[fetch-venue-templates] pack: {result['pack']}")
+        for err in result.get("errors") or []:
+            print(f"[fetch-venue-templates] error: {err}")
+        if result.get("status") == "no_urls":
+            print("[fetch-venue-templates] the profile declares no sources.word_templates / "
+                  "sources.latex_templates URL; add the journal's template URL(s) first")
+        if root:
+            with contextlib.suppress(Exception):
+                _refresh_venue_module_digest(root, dest)
+        if result.get("errors") or result.get("status") in (
+                "failed", "partial", "partial-failed", "disabled"):
+            raise SystemExit(1)
 
 def cmd_set_tiebreak_defect_floor(args) -> None:
     """Set (or show) the k threshold of the v2 pairwise defects@k comparator.
@@ -7654,6 +7789,9 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
     # error (exit 2), not be masked by "agent executable not found" (exit 1).
     if args.timeout is not None and args.timeout < 0:
         die("--timeout must be a non-negative number of seconds", code=2)
+    if getattr(args, "profile_timeout", None) is not None \
+            and int(args.profile_timeout) < 0:
+        die("--profile-timeout must be a non-negative number of seconds", code=2)
     # The per-session model-turn cap. It is a RUN property (like --timeout), not
     # a root property: the same root can be re-run with a different bound, and
     # the value this invocation used is recorded on every attempt record.

@@ -92,10 +92,10 @@ def check_f065() -> None:
     print("\n== F065: the harness docs state the defect audit's real precedence ==")
     docs = (WS / "docs" / "agent-harnesses.md").read_text(encoding="utf-8")
     flat = " ".join(docs.split())
-    check("F065 docs name the run's-own-backend precedence instead of a flat codex-lite default",
-          "then the judge panel's own harness and model" in flat
-          and "only if that judge argv cannot be reused at all" in flat
-          and "leaves the audit OFF" in flat)
+    check("F065 docs state the opt-in defect-audit backend policy",
+          "audits are OFF by default" in flat
+          and "PAPER_DEFECT_AUDIT_CMD" in flat
+          and "leaves both audits OFF" in flat)
 
 
 def check_f066() -> None:

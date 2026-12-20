@@ -122,7 +122,9 @@ GOLDEN = {
     # Regenerated 2026-12-20 for AGENTS rule 1D: every LLM-WRITE prompt now
     # carries its writer-side pre-write verification/grounding block and its
     # scoped post-write self-audit block before the deterministic self-check.
-    "revise": "92000c578aac6afd",
+    # Regenerated 2026-12-21 for the REREAD_<finding-id>.md whole-paragraph
+    # re-read requirement in the revise prompt (F08).
+    "revise": "b85e37de6884a6f9",
     # Regenerated 2026-12-17 for the split-rewrite prompt change: the
     # integration ledger now speaks at the size level(s) the pool carries and
     # requires both classes only when both structural (large) and sentence-level

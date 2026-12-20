@@ -1252,7 +1252,8 @@ exceeds it, so a long-horizon stage still has a bound),
 2; see *Running only some of the steps*). Opt-in audits:
 `--defect-audit {codex-lite,codex,claude,dsh,qwen,dots,manual}`, `--defect-audit-cmd JSON`,
 `--no-defect-audit` and `--conflict-agent {…}`, `--conflict-agent-cmd JSON`,
-`--no-conflict-agent` select the two optional diagnostic LLM audits; both are off by default.
+`--no-conflict-agent` select the two optional diagnostic LLM audits; both are off by default
+(enable the defect audit with `--defect-audit <backend>` or `--defect-audit-cmd JSON`).
 Setup-time policy flags:
 `--review-finding-filtering {off,on}` controls the earlier finding-disposition stage;
 `--champion-audit` is on by default, and
@@ -3819,8 +3820,8 @@ are written, and every row keeps `origin: mechanical`. `--conflict-agent
 `PAPER_CONFLICT_AGENT_CMD`) turn the LLM pass on for that invocation; its
 semantic candidates are schema-checked and merged, never trusted blindly
 (`--no-conflict-agent` and `--conflict-agent manual` keep it off). The separate
-LLM defect audit below is the default LLM pass -- it audits the same sheets from
-the defect side (TP/FP) without touching the conflicts. Conflicts are advisory:
+LLM defect audit below is an OPT-IN diagnostic pass -- it audits the same sheets
+from the defect side (TP/FP) without touching the conflicts. Conflicts are advisory:
 they do not block
 the decision, but the affected comparisons' numbers must not be cited until a
 human has resolved the listed checks and re-judged the unsupported session
@@ -3846,14 +3847,11 @@ before, and a SECOND table then shows the same scores with `defects@K` and the
 severity totals re-counted over the TP rows only. **The champion selection
 still reads the non-audited aggregation**: the audited dict is a copy, `sel` is
 computed before it, and neither the pin nor the winner is touched. The audit is
-ON by default with a real agent backend, and it runs on the SAME backend as the
-judge panel -- the run's own harness and model -- so one run never depends on a
-second CLI being installed and logged in. `--defect-audit
+OFF by default: enable it explicitly with `--defect-audit
 {codex-lite|codex|claude|dsh|qwen|dots}`, `--defect-audit-cmd JSON`
-or `PAPER_DEFECT_AUDIT_CMD` choose/force a different backend (an explicit choice
-is remembered across `run`/`decide`; an automatic one is re-derived each
-command), and `--no-defect-audit`
-(or `--defect-audit manual`) writes only the non-audited reports. An
+or `PAPER_DEFECT_AUDIT_CMD` (an explicit choice is remembered across
+`run`/`decide`), and `--no-defect-audit`
+(or `--defect-audit manual`) keeps it off/writes only the non-audited reports. An
 installed-but-unauthenticated CLI (a logged-out `codex`) is refused before the
 session starts instead of spending the stage timeout on it, and the audit prints
 its backend, row count and timeout up front plus a heartbeat while it runs, so a
@@ -4074,6 +4072,12 @@ package's own evidence), while the completion marker is deliberately NOT seeded 
 a stage that stopped before it is UNFINISHED and is continued, not repaired. The
 reason is the 2026-11-13 arm that wrote the revised brief and stopped three
 bookkeeping files short: the failure was a one-line omission, not a missing review.
+
+For every finding the revision marks fixed (or fixed-with-caveat), the revise session
+also writes `revised/work/REREAD_<finding-id>.md` (for example `REREAD_F-003.md`)
+recording the whole-paragraph re-read of the edited sentence's containing paragraph
+and its neighbour; the revision postcheck warns when a fixed finding has no matching
+note. The revise prompt states this requirement.
 
 **Variant B — a repair finishes the paperwork of work that happened, it never
 substitutes for the work.** A repair may only CHANGE files the stage itself
@@ -4311,7 +4315,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 392 suites (a few
+any failure. They are independent, so run them in parallel — 393 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

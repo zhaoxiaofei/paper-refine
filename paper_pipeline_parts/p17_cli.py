@@ -1375,9 +1375,9 @@ def build_parser() -> argparse.ArgumentParser:
                                help="skip the LLM cross-judge conflict audit; the deterministic "
                                     "conflict check and the manual TODO files are still written")
     # Shared by run / run-decide / decide: the LLM defect audit (diagnostic).
-    # ON by default when the judge backend is a real agent; it labels every
-    # round<N>_defects.csv row TP/FP and writes the auditedTP_* report family.
-    # It never feeds the champion selection.
+    # OFF by default; explicit --defect-audit[-cmd] / PAPER_DEFECT_AUDIT_CMD
+    # enables it. It labels every round<N>_defects.csv row TP/FP and writes the
+    # auditedTP_* report family. It never feeds the champion selection.
     defect_audit_opts = argparse.ArgumentParser(add_help=False)
     defect_audit_opts.add_argument("--defect-audit", choices=list(CONFLICT_AGENT_CHOICES),
                                    default=None,
@@ -2343,6 +2343,20 @@ def main() -> None:
         else:
             recovery_status = "completed"
         raise
+    except BrokenPipeError:
+        # A closed stdout consumer (`... | head`) is a normal consumer
+        # termination, not an unexpected pipeline failure. Do not record a
+        # TIER-CRITICAL UNEXPECTED_EXCEPTION / human-review incident, print a
+        # traceback, or let Python's shutdown flush raise BrokenPipeError again.
+        try:
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(devnull, sys.stdout.fileno())
+            os.close(devnull)
+        except (OSError, ValueError, AttributeError):
+            pass
+        recovery_status = "completed"
+        recovery_code = 0
+        sys.exit(0)
     except Exception as exc:
         # Unexpected exception at the command boundary: preserve intermediate
         # work and the journal, mark the run failed, and report the traceback.

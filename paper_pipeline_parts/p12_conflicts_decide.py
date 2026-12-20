@@ -8312,13 +8312,13 @@ def cmd_sync_code(args) -> None:
     `setup` freezes the driver and its sibling modules for reproducibility. When
     the maintained tree gains a rule (the 2026-10-19 layout scans), an existing
     root keeps running the old bundle until the operator deliberately replaces
-    it. That replacement copies the `PIPELINE_MODULE_FILES` bundle --
+    it. That replacement copies `PIPELINE_MODULE_FILES` (authoritative) --
     `paper_refine_pipeline.py`, `paper_docx_format.py`, `paper_redlines_adapter.py`,
     `paper_qwen_agent.py`, `paper_dots_agent.py`, `paper_model_agent.py`,
-    `docx2pdf.sh` and `docxcompare.sh` -- plus the `agent-common/agent_common/` runtime asset
-    directory (`model_runtime.py`, `llm_retry.py`, `llm_policy.json`,
-    `model_catalog.json`) into the root, preserving each mode and recording the
-    new digests; it never touches the package or pinned bytes.
+    `paper_dsh_runtime.py`, `docx2pdf.sh`, `docxcompare.sh` -- plus the
+    `agent-common/agent_common/` runtime asset directory (`model_runtime.py`,
+    `llm_retry.py`, `llm_policy.json`, `model_catalog.json`), preserving each mode
+    and recording new digests; it never touches the package or pinned bytes.
     """
     root = Path(args.root).resolve()
     if not (root / "state.json").is_file():
@@ -8425,7 +8425,7 @@ def cmd_sync_code(args) -> None:
                     unmanaged_assets.append(name)
                 continue
             try:
-                same = asset_dir_digest(src, name) == asset_dir_digest(root, name)
+                same = asset_dirs_match(src, root, name)
             except OSError:
                 same = False
             if same:
@@ -8451,6 +8451,7 @@ def cmd_sync_code(args) -> None:
             ident["unmanaged_assets"] = list(unmanaged_assets)
         ident["synced_at"] = utcnow()
         ctx.state["pipeline"] = ident
+        _refresh_sync_code_provenance(ctx, root)
         ctx.save_state()
     print(f"[sync-code] root: {root}")
     print(f"[sync-code] source tree: {src}")
@@ -9527,9 +9528,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                                        named_gaps=_gaps)
     final_clean["certified"] = not _clean_reason
     final_clean["certification_note"] = _clean_reason or None
-    # `action` (created/unchanged) describes THIS invocation, not the decision:
-    # keeping it out of decision.json/report keeps two consecutive `decide` runs
-    # byte-identical (apart from their generation timestamp).
+    # `action` is invocation-specific and excluded here, but certification's
+    # clean_version (p20) still embeds it and `published`: bytes are not stable.
     final_clean_json = {k: v for k, v in final_clean.items() if k != "action"}
     integrity = {"pristine_ok": pok, "pristine_detail": pdetail, "pinned_errors": perrs,
                  "evidence_not_verifiable": list(evid_missing),

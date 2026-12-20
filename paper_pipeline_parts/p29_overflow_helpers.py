@@ -3146,8 +3146,10 @@ def data_table_texts(sources: list, limit: int = TABLE_INVENTORY_LIMIT,
                         text = fh.read(MAX_JSON_BYTES + 1)
                 except (OSError, EOFError, zlib.error):
                     # A corrupt deflate block raises zlib.error, which is not
-                    # an OSError: the bad table must be skipped like any other
-                    # unreadable source instead of aborting the whole scan.
+                    # an OSError: record the table as unreadable (so coverage
+                    # marks the inventory truncated) instead of silently
+                    # dropping it like a complete scan.
+                    unreadable_files.append(prefix + rel)
                     continue
                 if len(text) > MAX_JSON_BYTES:
                     text = None

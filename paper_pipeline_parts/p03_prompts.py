@@ -1693,6 +1693,12 @@ the artifacts landing in ./revised. Read the skill's SKILL.md and its references
       authoritative (github code > data in raw-data/ > main figures > supplementary figures > main
       tables > supplementary tables > main text > supplementary text; the raw-data directory is
       the canonical name).
+      WHOLE-PARAGRAPH RE-READ: for EVERY finding you mark fixed or fixed-with-caveat in
+      revised/revision_report.json, write one note at revised/work/REREAD_<finding-id>.md
+      (for example revised/work/REREAD_F-003.md) naming that finding id and recording that you
+      re-read the edited sentence's containing paragraph AND its neighbouring paragraph. A
+      sentence-local edit can leave the rest of the paragraph contradicting it; the postcheck
+      warns for every fixed finding that has no matching REREAD note.
 
 DELIBERATE WHOLE-FILE REMOVALS: a finding that requires deleting a duplicate or obsolete
      submission file (never a mandatory document or a read-only evidence file) must leave that file
