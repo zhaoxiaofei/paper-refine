@@ -2,7 +2,12 @@
 
 Purpose: the standard review runs fixed sweeps M1–M36 and judgment passes
 J1–J5. Those are finite lists — the checklist itself can be incomplete. This
-round hunts for issue CLASSES the checklist does not cover.
+round is the guided review's OPEN-ENDED second sweep: it reads the review's own
+findings and artifacts (so it is NOT the cold-start review) and hunts for ANY
+problem the first pass missed, including prose quality, clarity, register,
+structure and every issue a rewrite could fix, not only issue CLASSES the
+checklist does not cover. File every such problem as an X-* finding with its own
+free-form class label.
 
 It cannot prove completeness; its deliverables are (a) executed checks for
 uncovered classes, (b) new findings with IDs `X-*`, and (c) proposed new
@@ -108,15 +113,17 @@ their coverage is still enumerated.
 
 ## D4 — New findings (outputs: `OUT2/findings_extra.md` + `findings_extra.json`)
 
-A discovery finding is still a defect under the corpus's recorded rules, not a preference:
-do not invent a structural requirement. A sentence that reports a fact, number, definition,
-method or limitation is content; it is not an orphan merely because it has no subheading or
-reads like a table row. A genuine cohesion/placement finding must name the reader-facing break
-and propose a CONNECT or RELOCATE fix -- never deletion of the fact (shared rule D8).
+A discovery finding needs a locatable text or artifact, evidence and a reader cost, but it is
+NOT required to match a recorded class or rule: file prose-quality, clarity, register,
+structure and rewrite-fixable issues too. Do not invent a structural requirement: a sentence
+that reports a fact, number, definition, method or limitation is content; it is not an orphan
+merely because it has no subheading or reads like a table row. A genuine cohesion/placement
+finding names the reader-facing break and proposes a CONNECT or RELOCATE fix -- never deletion
+of the fact (shared rule D8). The `check` label may be any free-form class name.
 
 Every new issue found gets an `X-001`… ID (separate namespace from `F-*`, so
 paper-revise can merge both without collisions), formatted exactly like a
-standard finding (location, category, check = the gap-row class label,
+standard finding (location, category, check = your own free-form class label,
 severity, evidence quote, explanation, status). Dedup per D0. Related prior
 findings get the "related to F-xxx" note.
 
@@ -185,7 +192,7 @@ disposition stays the auditor's and the revisers' job:
   (the locations are required); an `unable` probe states why it could not be
   executed.
 - `OUT2/findings_extra.json` — the standard finding shape for every `X-*` row
-  (unique id, location, category 0–5, check = the gap-row class label,
+  (unique id, location, category 0–5, check = your own free-form class label,
   severity, evidence quote, explanation). D0's dedup rule is also checked
   mechanically: an X row whose line and excerpt match a frozen `F-*` row is
   reported as a likely duplicate (same class+location+substance is not

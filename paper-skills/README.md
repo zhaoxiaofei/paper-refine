@@ -207,7 +207,10 @@ statistic versus the correction the paper states, availability-locator
 finality, figure-source-data coverage, disclosure/provenance completeness, and
 Zotero refresh parity). Judgment
 passes J1–J5 (scope fit, statistical rigor, overclaiming, plagiarism/AI policy,
-and the J5 architecture/rewrite-class pass) are deep and prioritized: J3 is
+and the J5 architecture/rewrite-class pass) are deep and prioritized — and the review
+is OPEN-ENDED, so it also surfaces every prose-quality, clarity, structure and
+rewrite-fixable problem the checklist does not name (anything no check owns is an
+X-* finding with its own free-form class label): J3 is
 claim CALIBRATION, so an overclaim and an underclaim are both findings, and the
 same both-directions rule runs through the paired classes (M5 items missing or
 unneeded, M21/M22 claims stronger or weaker than the evidence and the verified
@@ -270,7 +273,7 @@ paper-skills/
 ├── paper-review/
 │   ├── SKILL.md                     # phases, hard rules, output spec
 │   ├── references/sweeps.md         # M1–M36 + J1–J5 (source of truth)
-│   ├── references/discovery.md      # D0–D5 discovery round
+│   ├── references/discovery.md      # D0–D5 open-ended second sweep
 │   └── scripts/                     # convert_corpus, extract_{acronyms,
 │                                    #   citations,numbers,occurrences},
 │                                    #   count_words, evidence_names,

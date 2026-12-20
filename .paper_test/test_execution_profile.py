@@ -91,14 +91,19 @@ GOLDEN = {
     # Regenerated 2026-12-15 after merging the lookup-closure prompt update:
     # the review prompts now state that a non-answer lookup row may close only
     # with a recorded re-derivation method and concrete result.
-    "review": "21ad0c2d4d7c80fb",
-    "review_split_a": "264c08d08c208393",
-    "review_scoped": "4be28b0d353af7f2",
+    # Regenerated 2026-12-20 for the OPEN-ENDED review change: the guided review
+    # and its discovery second sweep surface every problem (prose quality and
+    # every rewrite-fixable issue included), the cold-start review is given no
+    # checklist, class list, seed inventory or scope restriction, and the audit
+    # judges findings against the producing role's mandate.
+    "review": "5942d0de9aff94ea",
+    "review_split_a": "eba0c08bda984844",
+    "review_scoped": "28b1576fad86cfdc",
     # Regenerated 2026-12-13 for the path-prefix submission rule: the
     # cold-start obligation seed now names a `submi*` file or any file under
     # a `submi*` directory, not only `submi*` files.
-    "cold_start_review": "c33be6ac2bdf320b",
-    "audit": "0765737183484c67",
+    "cold_start_review": "b0bad52104db12eb",
+    "audit": "66e5aa2ef866655f",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
     # no longer names revised/DIFF_LEDGER.md.
     # Regenerated 2026-12-01: a rebuilt derived PDF must carry the package
@@ -114,7 +119,7 @@ GOLDEN = {
     # Regenerated 2026-12-15 for the zero-field Zotero baseline guidance: the
     # revise/rewrite/integrate continuity blocks now record the expected
     # `baseline contains no valid Zotero citation fields` result as N/A.
-    "revise": "f5800bc0476ae253",
+    "revise": "be96337e484bebfc",
     # Regenerated 2026-12-17 for the split-rewrite prompt change: the
     # integration ledger now speaks at the size level(s) the pool carries and
     # requires both classes only when both structural (large) and sentence-level
@@ -138,7 +143,7 @@ GOLDEN = {
         # Regenerated 2026-12-13 for the deliberate renames: the stage is the
     # REVISION REVIEWER (it generates the proposed repair rows; the deterministic
     # disposition audits them), and its sandbox directory is `revision_review/`.
-    "revision_review": "74c359c46d2ade88",
+    "revision_review": "c44bd8b897ffd3fa",
     # Regenerated for the bounded-repair marker/token contract (2026-11-29):
     # the marker names the repair run explicitly and a token rename is
     # documented as bookkeeping, not an unplanned edit. Regenerated again for

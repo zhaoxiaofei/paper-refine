@@ -1339,8 +1339,8 @@ boxes.
 |---|---|---|
 | `a1` | `r<r>_a1` | the round's base: round 1 is the pristine copy, later rounds the previous champion (no agent) |
 | `rewrite` | `r<r>_w1…wM` | full alternative versions with a **declared level**. `--small-rewrites S` stages `sentence` arms (same organization, prose-level); `--large-rewrites L` stages `structural` arms (organization-level, reported in `## ORGANIZATION MAP`). Arms interleave structural then sentence, filling the remainder with the level left. When the plan requests both, the pool carries BOTH kinds of difference for the integration stage to weigh. `--rewrites M` is the compatibility alias: small=floor(M/2), large=ceil(M/2), preserving the pre-split odd=structural/even=sentence order |
-| `guided_review` | `r<r>_guided_review` | ONE frozen identification pass (`$paper-review`) — the GUIDED review (M1–M36 / J1–J5 + D0–D5) that feeds every revise session. **on by default**; `setup --no-guided-review` runs the cold-start review alone and records the guided classes as a named gap (see "The GUIDED review and `--no-guided-review`"). Recorded as the run kind `guided_review`, the id `r<r>_guided_review` and the area `guided_review/` |
-| `cold_start_review` | `r<r>_cold_start_review` | **on by default** for every full-scope round **with at least one revision arm** (`--revises 0` plans no review, so no cold-start session either) (`setup --cold-start-review off` / `--no-cold-start-review` / `set-cold-start-review off` disables): an INDEPENDENT, cold-context discovery session launched IN PARALLEL with the review and given the corpus only (no review, no finding list). It is GENERIC — any defect class may be filed — and wherever a defect can be shown by a computation the finding declares a re-runnable verifier; the orchestrator re-runs every declared verifier (a non-reproducing computation FAILS the attempt) and the findings ride in the frozen discovery list as `X-9xx` rows (reviser resolves, auditor disposes, integrator reconciles) |
+| `guided_review` | `r<r>_guided_review` | ONE frozen identification pass (`$paper-review`) — the GUIDED review (M1–M36 / J1–J5 + D0–D5) that feeds every revise session. The review is OPEN-ENDED: the checklist is a floor, not a ceiling, and it must surface every problem, including prose quality and every rewrite-fixable issue; anything no recorded check owns is filed as an X-* finding, and its discovery round is an open-ended second sweep that reads the review's own artifacts as well as the corpus. **on by default**; `setup --no-guided-review` runs the cold-start review alone and records the guided classes as a named gap (see "The GUIDED review and `--no-guided-review`"). Recorded as the run kind `guided_review`, the id `r<r>_guided_review` and the area `guided_review/` |
+| `cold_start_review` | `r<r>_cold_start_review` | **on by default** for every full-scope round **with at least one revision arm** (`--revises 0` plans no review, so no cold-start session either) (`setup --cold-start-review off` / `--no-cold-start-review` / `set-cold-start-review off` disables): an OPEN-ENDED, INDEPENDENT, cold-context discovery session launched IN PARALLEL with the review and given the corpus only (no checklist, no class list, no finding list, no seed inventory, no scope restriction). It is GENERIC — any problem may be filed on its own judgment — and wherever a defect can be shown by a computation the finding declares a re-runnable verifier; the orchestrator re-runs every declared verifier (a non-reproducing computation FAILS the attempt) and the findings ride in the frozen discovery list as `X-9xx` rows (reviser resolves, auditor disposes, integrator reconciles) |
 | `review_finding_filtering` | `r<r>_review_finding_filtering` | **on by default** (`setup --review-finding-filtering off` / `--no-review-finding-filtering` disables; legacy `--review-audit`/`--audit` spellings and old run ids are still read): the finding-disposition stage between the reviewer and the revisers — it disposes every frozen finding (confirm, or drop WITH evidence), attacks the reviewer's boilerplate `OK` closures without filing new findings, and hands the filtered list to the revision arms |
 | `revise` | `r<r>_a2…a{1+N}` | reviewed-and-revised versions that consume the frozen review (or the audited list, when the auditor ran). **After its postcheck**, an independent REVISION REVIEWOR writes `revision_review/REPAIR_PLAN.json` (no edits), and a non-empty plan runs ONE bounded-repair session that re-validates and applies only confirmed rows, records `revised/REPAIR_LEDGER.json`, and re-passes the revise postcheck (scheduled by default in general and concern-scoped major/minor revisions) |
 | `integrate` | `r<r>_i1…iK` | "merge from the other versions": every pool member SELECTED by the round's `--integrators` mask reworked with the WHOLE pool as donors (the default mask 0xFFFFFFFF selects all K = 1+M+N members). It reconciles every frozen X-* id in its difference ledger — a dropped id is accounted for, never applied |
@@ -2804,21 +2804,18 @@ did not support it — and the reviewer's own discovery probes had read that ver
 
 The **cold-start review** is one extra independent session per full-scope round (`r<r>_cold_start_review`,
 planned in parallel with `r<r>_guided_review`; the auditor and the revision arms WAIT for it). It is deliberately
-cold-context and GENERIC — any defect class may be reported. It belongs to the review STEP: the
+OPEN-ENDED, cold-context and GENERIC — any problem may be reported on its own judgment. It belongs to the review STEP: the
 auditor and the revisers consume its findings, so `run --only review` (or `2:review`) drives the
 cold-start review with the guided review. `retry --runs 1:review` selects both planned review
 runs for that round. A specific run ID selects just that session.
 
-* it is given the corpus and NOTHING else — no `guided_review/`, no finding list, no sweeps; its sandbox
-  carries only `base/`, `non-revised/` and three seeded CANDIDATE inventories
-  (`cold_start_review/CLAIM_SURFACES.md`, `cold_start_review/PRODUCERS.md` and — since 2026-10-16 —
-  `cold_start_review/OBLIGATIONS.md`, what THIS submission promises: the `submi*` filename
-  submission set, the display items the documents cite, the file names they write, and where each one
-  resolves), which it is told are starting points, not a scope;
+* it is given the corpus and NOTHING else — no `guided_review/`, no checklist, no class list, no
+  finding list, no seed inventory and no scope restriction; its sandbox carries only `base/` and
+  `non-revised/` (plus the venue template). It may use any method it chooses and may file any
+  problem it judges real;
 * it surveys the submission documents, the evidence areas (`raw-data/`, `code/`), the relations
-  between them and the packaging itself (the checklist's discovery discipline: expected-but-absent,
-  present-but-unexpected, boundary, sibling asymmetry, claim/pointer mismatch, stale or unusable
-  shipped sources, …) and disposes every candidate into a finding or a recorded clean row;
+  between them and the packaging itself on its own judgment, and disposes every candidate into a
+  finding or a recorded clean row;
 * wherever a defect can be SHOWN BY A COMPUTATION, the finding declares a small script under
   `cold_start_review/scripts/` and the exact value it prints
   (`"verifier": {script, computed, shows}`); findings without a computation are evidence rows like
@@ -2858,7 +2855,10 @@ content-level pass).
 
 The round's two discovery roles are the **guided review** and the **cold-start review**. The guided
 review is the checklist pass — the M1–M36 mechanical sweeps, the J1–J5 judgment passes and the
-D0–D5 discovery round. Its recorded names are `guided_review` (the run kind),
+D0–D5 discovery round — and it is OPEN-ENDED: the checklist is a floor, not a ceiling, so it must
+surface every problem (including prose quality and every rewrite-fixable issue), filing anything no
+recorded check owns as an X-* finding, and its discovery round is an open-ended second sweep that
+reads the review's own artifacts as well as the corpus. Its recorded names are `guided_review` (the run kind),
 `r<r>_guided_review` (the run id) and `guided_review/` (its output area); they were
 `review` / `r<r>_review` / `review/` before the 2026-10 guided-review rename. The cold-start
 review is the independent, cold, unanchored pass documented above.

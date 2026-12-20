@@ -68,9 +68,22 @@ preserves the order of the binding rules.
   eligible bytes. Apply the explicit provisional rules when an operator requests
   auto-promotion.
 - Keep each review within its defined object and record coverage gaps with the
-  prerequisites for inspecting them. Keep submitted paths resolvable within the
-  journal submission. Report publication and certification independently, with
-  gaps, skipped checks, and blockers visible.
+  prerequisites for inspecting them. The two review roles are OPEN-ENDED: the
+  guided review surfaces every problem (including prose quality and every issue
+  a rewrite can fix), its checklist is a floor rather than a ceiling, and its
+  discovery round is an open-ended second sweep that may read the review's own
+  artifacts and file any remaining defect under a free-form class. The
+  cold-start review receives no checklist, class list, seeded candidate
+  inventory or scope and files any problem on its own judgment. An audit
+  disposes findings against the mandate of the producer that generated them and
+  never drops a finding merely because no recorded rule or check id names it.
+  Every downstream consumer (review-finding filtering, revise, integrate, the
+  revision reviews and the champion audit) treats a free-form-class X-* finding
+  as a first-class finding and reconciles it by id, never by the recorded check
+  range.
+  Keep submitted paths resolvable within the journal submission. Report
+  publication and certification independently, with gaps, skipped checks, and
+  blockers visible.
 - Freeze every maintained runtime asset a root executes or reads during
   `setup`. An explicit `sync-code` replaces the installed bundle. Preserve the same obligations and conflict resolution in the
   `high` and `medium` execution profiles. Give each stage its own sandbox and

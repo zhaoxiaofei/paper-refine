@@ -214,7 +214,7 @@ COLD_START_COVERAGE_REL = f"{COLD_START_DIR}/coverage.md"
 COLD_START_REPRO_REL = f"{COLD_START_DIR}/REPRODUCTION.md"
 COLD_START_SURFACES_REL = f"{COLD_START_DIR}/CLAIM_SURFACES.md"
 COLD_START_PRODUCERS_REL = f"{COLD_START_DIR}/PRODUCERS.md"
-# The third seeded CANDIDATE list (2026-10-16): what THIS submission promises,
+# The legacy third CANDIDATE list (2026-10-16), no longer seeded: what THIS submission promises,
 # and whether each promise resolves. The two audits of the 2026-10-15b packages
 # both found "the supplement the documents cite is not in the declared submitted
 # set" and "the main text requires sections the manuscript does not carry" --
@@ -6858,8 +6858,7 @@ def materialize_audit(ctx: Ctx, r: int, rid: str = None) -> dict:
 # THE COLD-START REVIEW (see `rid_cold_start_review` / `COLD_START_REVIEW_MODES`)
 #
 #   cold_start_review/          — the ONLY output directory (see COLD_START_DIR)
-#     CLAIM_SURFACES.md    — seeded: claim-bearing sentences (a CANDIDATE list)
-#     PRODUCERS.md         — seeded: the corpus's own table/code inventory
+#     (no candidate inventory is seeded: the cold-start review is open-ended)
 #     findings_cold_start_review.json/md — the findings (any class; X-9xx ids) + `checked`
 #     coverage.md          — the areas examined, counts and honest limits
 #     scripts/*.py         — every declared verifier, re-runnable
@@ -6885,13 +6884,13 @@ def materialize_audit(ctx: Ctx, r: int, rid: str = None) -> dict:
 
 
 def seeded_cold_start_paths(sb: Path) -> set:
-    """Every file the cold-start-review materializer writes before the agent starts.
+    """Files the cold-start-review materializer writes before the agent starts.
 
-    `leftovers_present` treats them as INPUTS: a freshly materialized probe
-    sandbox must not read as "already worked in".
+    The review is open-ended, so the materializer seeds no candidate inventory:
+    the sandbox holds the corpus and the pristine reference only. The helper is
+    retained for callers that still inspect older roots.
     """
-    return {sb / COLD_START_SURFACES_REL, sb / COLD_START_PRODUCERS_REL,
-            sb / COLD_START_OBLIGATIONS_REL}
+    return set()
 
 
 def cold_start_obligation_rows(root: Path, limit: int = 200, area_names=None) -> list:
@@ -7076,13 +7075,12 @@ def cold_start_table_inventory(corpus: Path, limit: int = 400) -> list:
 
 
 def seed_cold_start_surfaces(ctx: Ctx, sb: Path, r: int) -> dict:
-    """Write the cold-start-review sandbox's two candidate inventories (inputs, not answers).
+    """LEGACY helper: write the old cold-start candidate inventories (no longer called).
 
-    CLAIM_SURFACES.md is the same paragraph model the review's claim-strength
-    ledger uses, so the cold-start review cannot silently miss a claim surface the pipeline
-    knows exists; PRODUCERS.md is the data/code inventory. Both are marked as
-    CANDIDATE lists: the prompt requires the session to read the surfaces and
-    the producers itself and to account for every surface in coverage.md.
+    The cold-start review is OPEN-ENDED and is handed the corpus only, with no
+    seed inventory, class list or scope restriction. This function is retained
+    for older roots and for the seed-robustness regression tests; the
+    materializer no longer invokes it.
     """
     corpus = sb / "base"
     try:
@@ -7174,8 +7172,8 @@ def materialize_cold_start_review(ctx: Ctx, r: int) -> dict:
     `prior_round/`, any finding list, any sweep artifact. The session's value
     is that it re-derives its own read of the corpus -- and its own
     computations -- in a context that has not just disposed the checklist's
-    rows. The seeds are CANDIDATE lists, not a scope: any defect class may be
-    reported.
+    rows. No checklist, class list, finding list or seed inventory is staged: the
+    session receives the corpus only and is free to find any problem.
     """
     rid = rid_cold_start_review(r)
     a1 = ctx.run(rid_a1(r))
@@ -7193,7 +7191,10 @@ def materialize_cold_start_review(ctx: Ctx, r: int) -> dict:
     # never staged `venue_template/`, so the class it was told to inspect was
     # uninspectable (and the omission was not recorded as a gap).
     stage_venue_template(ctx, sb)
-    seed_cold_start_surfaces(ctx, sb, r)
+    # The cold-start review is OPEN-ENDED: the sandbox is handed the corpus and the
+    # pristine reference only. No checklist, class list, finding list or seeded
+    # candidate inventory is staged (the seed helper below is retained for older
+    # roots/tools but no longer runs here).
     note = prior_failure_block(ctx.run(rid) or {}, sb) if ctx.run(rid) else PRIOR_FAILURE_NONE
     prompt = sb / PROMPT_FILE
     if not prompt.is_file():

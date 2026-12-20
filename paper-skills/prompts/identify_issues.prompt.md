@@ -52,6 +52,18 @@ the journal modes' concern reconciliation and response letter are built from.
 
 Diagnose, do not fix. Produce a findings report + artifacts that the revision skill (`paper-revise`) can consume mechanically. Length rule (replaces the former blanket exemption): **the venue profile's abstract/main-text limits apply, relaxed by the profile's own margins** — the numbers come from the run's venue profile (they are stated verbatim in the run's prompt and in `venue_profiles/<id>.json`; the pipeline assumes no journal) — e.g. a profile may set abstract ≤ 150 words +10% (≤ 165) and main text ≤ 3,000 words +25% (≤ 3,750, excluding abstract, Methods, references and figure legends; the profile's `counting.main_text.excludes` states its own span — the default leaves those four out, Frontiers counts Methods); another content type uses its own caps with the same margins. Words are maximal runs of non-space characters with a newline treated as space. Sweep **M19** reports over-cap sections as formatting findings; never cut content to meet a limit, never flag under-length abstract or main text (the limits are upper bounds and invent no minimum; the cover-letter preference is the one configured floor), and never strengthen or weaken a claim (in either direction) to reach one — a hedge the evidence requires is content, and stripping it is an overclaim. Sweep **M18** always enumerates every figure legend's word count (the venue profile requires legends to respect the article type's limit but publishes no number; an optional proxy cap only changes the disposition). Sweep **M20** always audits the OOXML style/formatting rows the pipeline's code-side scan seeds (break-only paragraph/blank page, running head on the title page, legend spacing, heading style drift, unintended italics incl. field-protected Zotero rows, mixed URL/email treatments, mixed quotation marks, em-dash density). The cover letter's persuading part is measured against the venue profile's own `cover_letter` bound — a range, or a one-sided `at most N words` / `at least N words`; the built-in 300-500-word preference applies only when the profile configures no cover-letter block — and is a Minor formatting item, never a journal requirement; the letter's TOTAL content (salutation, body, disclosures and signature) is compared with the profile's `cover_letter.total_max` when one is configured; the shipped profiles set none, so that count is reported without a cap (also a Minor formatting item, never a gate). All output in English.
 
+**The review is OPEN-ENDED.** The M1–M36 sweeps and J1–J5 passes are a floor, not a ceiling.
+After them, surface every problem the submission has — including prose quality (clarity,
+register, grammar, logic, cohesion, redundancy, presentation, segmentation) and every issue a
+rewrite of the text could fix — plus any defect no recorded check owns. Do not withhold a
+finding because no journal rule or recorded check names it. File each instance under the check
+that owns it (J3 for prose quality, J5 for architecture, the matching M-check for its class);
+for anything no check owns, file an X-* finding with its own free-form class label in the
+discovery round's `round2/findings_extra.json`. A review that reports only what a recorded
+check names has not met this mandate. The discovery round is the same open-ended second sweep:
+it reads the review's own artifacts as well as the corpus and files anything the first pass
+missed.
+
 Guidelines source: prefer a local copy of the author guidelines if present in the directory; otherwise the TARGET VENUE's own author guide -- the pipeline's venue profile names it
 (`venue_profiles/<id>.json`; the default profile's source is Nature Biotechnology's
 "Information for Authors" / Nature Portfolio author guide); **name the source/version you relied on in the summary.** Label every guideline-dependent finding `[required at initial submission]`, `[required at revised-submission stage — prepare now]`, or `[recommended]`. Never present convenience conventions as blocking requirements: when the venue's guide says
@@ -94,9 +106,9 @@ If a script misses a case class (e.g., a citation style it can't parse), **exten
 
 **Phase 1 — Setup.** Run `convert_corpus.py` on SUBMISSION_DIR. Review the inventory: role classification, editable vs read-only, conversion status. Every conversion failure is recorded, never skipped. Images are marked `visually unverifiable` unless OCR/VLM is available; when a renderer exists, render and LOOK. Zotero live fields: the converter marks them `[[FIELD: ...]]`; check the rendered text; an unreadable or incomplete field goes to the manual-verification list (tell the user to verify it in Word). Resolve citations READ-ONLY with `ZOT_CLI` / `$ZOTERO_SKILL` (parent bibliographic item keys, never attachment keys; confirm title, creators, year, DOI) and never write to the library: a suspected metadata error becomes a finding with the proposed correction.
 
-**Phase 2 — Sweeps.** Mechanical sweeps M1–M17 plus M18 (legend lengths, always enumerated), M19 (abstract/main-text length plus the cover-letter preference) and M20 (OOXML style/formatting uniformity; the pipeline seeds `guided_review/work/FORMAT_SCAN.json` and `guided_review/artifacts/M20_formatting.md`, and every row must be disposed), the adopted sweeps M21–M24 (correspondence policy, data/code-availability integrity, supplementary parity, concept/term families), the rewrite-parity checks M25–M29 (artwork/text parity, house-style conventions, claim→evidence coverage, sibling-definition symmetry, caption-promise parity), the source-hierarchy reconciliation M30 (the seeded `guided_review/artifacts/M30_hierarchy_reconciliation.md` rows, disposed, plus the producers the code cannot see), the evidence-integrity sweeps M31–M36 (the seeded `guided_review/artifacts/M31_artwork_legend.md` through `guided_review/artifacts/M36_zotero_parity.md` artifacts, every row disposed) and judgment passes J1–J5 (J5 writes `OUT/ARCHITECTURE.md`, one row per scope): procedures, artifact columns, finding rules, classification, and the finding format are specified in the appendix below — follow it exactly. One sweep at a time; finish one artifact before starting the next. For long documents, sweep file by file, then merge so every artifact spans the whole corpus.
+**Phase 2 — Sweeps.** Mechanical sweeps M1–M17 plus M18 (legend lengths, always enumerated), M19 (abstract/main-text length plus the cover-letter preference) and M20 (OOXML style/formatting uniformity; the pipeline seeds `guided_review/work/FORMAT_SCAN.json` and `guided_review/artifacts/M20_formatting.md`, and every row must be disposed), the adopted sweeps M21–M24 (correspondence policy, data/code-availability integrity, supplementary parity, concept/term families), the rewrite-parity checks M25–M29 (artwork/text parity, house-style conventions, claim→evidence coverage, sibling-definition symmetry, caption-promise parity), the source-hierarchy reconciliation M30 (the seeded `guided_review/artifacts/M30_hierarchy_reconciliation.md` rows, disposed, plus the producers the code cannot see), the evidence-integrity sweeps M31–M36 (the seeded `guided_review/artifacts/M31_artwork_legend.md` through `guided_review/artifacts/M36_zotero_parity.md` artifacts, every row disposed) and judgment passes J1–J5 (J5 writes `OUT/ARCHITECTURE.md`, one row per scope): procedures, artifact columns, finding rules, classification, and the finding format are specified in the appendix below — follow it exactly. One sweep at a time; finish one artifact before starting the next. For long documents, sweep file by file, then merge so every artifact spans the whole corpus. **Then run the OPEN-ENDED pass** (appendix, §OPEN-ENDED PASS): the checklist is a floor; surface every remaining problem, including prose quality and every rewrite-fixable issue, filing anything no check owns as an X-* finding with its own free-form class label.
 
-**Phase 3 — Discovery round.** D0–D5 per `references/discovery.md`: hunt issue classes OUTSIDE the checklist; outputs `OUT/round2/findings_extra.{md,json}` and `OUT/round2/new_sweeps.md`. If the user passes `discover` as the argument, run ONLY this phase against existing findings and stop.
+**Phase 3 — Discovery round.** D0–D5 per `references/discovery.md`: this is the OPEN-ENDED second sweep — it reads the review's own findings and artifacts and hunts ANY problem the first pass missed, including prose quality and every rewrite-fixable issue, not only issue classes outside the checklist; outputs `OUT/round2/findings_extra.{md,json}` and `OUT/round2/new_sweeps.md`. If the user passes `discover` as the argument, run ONLY this phase against existing findings and stop.
 
 ## Output (write incrementally — never assemble only at the end)
 
@@ -348,7 +360,9 @@ problem: <1–2 sentence explanation>
 ```
 
 `check:` is M1–M36 or J1–J5, plus any adopted sweep IDs beyond M36
-(M37, M38, …; see the accepted `guided_review/round2/new_sweeps.md`).
+(M37, M38, …; see the accepted `guided_review/round2/new_sweeps.md`). The review is
+open-ended: a problem that fits none of these check ids is not dropped — it is filed as
+an `X-*` finding in the discovery round with its own free-form class label.
 
 Point to the specific erroneous word, number, or phrase — never the whole
 passage. If a Zotero live field cannot be read properly, ignore that field and
@@ -1341,6 +1355,22 @@ a different order. A scope whose only "fix" would invent or delete content is
 
 ---
 
+## OPEN-ENDED PASS — THE CHECKLIST IS A FLOOR (no separate check id)
+
+The M1–M36 sweeps and J1–J5 passes are the floor, not the ceiling. After them, read the whole
+submission once more with the only question a careful reader, referee, editor or copyeditor
+would ask: "what is a problem here?" Surface EVERY problem you find, including prose quality
+(clarity, register, grammar, logic, cohesion, redundancy, presentation, segmentation) and every
+issue a rewrite of the text could fix. File each instance under the check that owns it (J3 for
+prose quality, J5 for architecture, the matching M-check for its class). A problem no recorded
+check owns is filed as an X-* finding with its own free-form class label in the discovery
+round's `round2/findings_extra.json`; it is not left out because no check or journal rule names
+it. The discovery round (references/discovery.md) is the same open-ended second sweep: it reads
+the review's own artifacts as well as the corpus and files anything the first pass missed. A
+review that reports only what a recorded check names has not met this mandate.
+
+---
+
 # COVERAGE TABLE (final acceptance gate)
 
 | check | disposition | basis |
@@ -2022,7 +2052,12 @@ bar above applies hardest to the `finding` tier.
 
 Purpose: the standard review runs fixed sweeps M1–M36 and judgment passes
 J1–J5. Those are finite lists — the checklist itself can be incomplete. This
-round hunts for issue CLASSES the checklist does not cover.
+round is the guided review's OPEN-ENDED second sweep: it reads the review's own
+findings and artifacts (so it is NOT the cold-start review) and hunts for ANY
+problem the first pass missed, including prose quality, clarity, register,
+structure and every issue a rewrite could fix, not only issue CLASSES the
+checklist does not cover. File every such problem as an X-* finding with its own
+free-form class label.
 
 It cannot prove completeness; its deliverables are (a) executed checks for
 uncovered classes, (b) new findings with IDs `X-*`, and (c) proposed new
@@ -2128,15 +2163,17 @@ their coverage is still enumerated.
 
 ## D4 — New findings (outputs: `OUT2/findings_extra.md` + `findings_extra.json`)
 
-A discovery finding is still a defect under the corpus's recorded rules, not a preference:
-do not invent a structural requirement. A sentence that reports a fact, number, definition,
-method or limitation is content; it is not an orphan merely because it has no subheading or
-reads like a table row. A genuine cohesion/placement finding must name the reader-facing break
-and propose a CONNECT or RELOCATE fix -- never deletion of the fact (shared rule D8).
+A discovery finding needs a locatable text or artifact, evidence and a reader cost, but it is
+NOT required to match a recorded class or rule: file prose-quality, clarity, register,
+structure and rewrite-fixable issues too. Do not invent a structural requirement: a sentence
+that reports a fact, number, definition, method or limitation is content; it is not an orphan
+merely because it has no subheading or reads like a table row. A genuine cohesion/placement
+finding names the reader-facing break and proposes a CONNECT or RELOCATE fix -- never deletion
+of the fact (shared rule D8). The `check` label may be any free-form class name.
 
 Every new issue found gets an `X-001`… ID (separate namespace from `F-*`, so
 paper-revise can merge both without collisions), formatted exactly like a
-standard finding (location, category, check = the gap-row class label,
+standard finding (location, category, check = your own free-form class label,
 severity, evidence quote, explanation, status). Dedup per D0. Related prior
 findings get the "related to F-xxx" note.
 
@@ -2205,7 +2242,7 @@ disposition stays the auditor's and the revisers' job:
   (the locations are required); an `unable` probe states why it could not be
   executed.
 - `OUT2/findings_extra.json` — the standard finding shape for every `X-*` row
-  (unique id, location, category 0–5, check = the gap-row class label,
+  (unique id, location, category 0–5, check = your own free-form class label,
   severity, evidence quote, explanation). D0's dedup rule is also checked
   mechanically: an X row whose line and excerpt match a frozen `F-*` row is
   reported as a likely duplicate (same class+location+substance is not

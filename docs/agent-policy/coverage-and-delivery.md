@@ -29,6 +29,16 @@ selected review surface and preserve the recorded exclusions.
   out of scope, exempt or permanently unreviewable beyond the object the rule assigns that role. A
   class outside one role's object is inside another's, is a recorded gap, or — when no role and no
   gap can reach it — is a defect in the PROMPTS; it is never silently hidden.
+* The two review roles are OPEN-ENDED and their object is the whole inspectable corpus, not a
+  recorded checklist. The guided review surfaces every problem, including prose quality and every
+  issue a rewrite could fix; a defect no recorded check owns is filed as an X-* finding, and its
+  discovery round is an open-ended second sweep that reads the review's own artifacts as well as
+  the corpus. The cold-start review is given no checklist, class list, seeded candidate inventory
+  or scope restriction and files any problem on its own judgment. An audit that disposes those
+  findings judges them against the producing role's mandate and never drops one merely because no
+  recorded rule or check id names it. Every downstream consumer (review-finding filtering,
+  revise, integrate, the revision reviews and the champion audit) treats a free-form-class X-*
+  finding as a first-class finding and reconciles it by id.
 * No rule may make a defect invisible by construction: a scan that reaches only part of the package
   while instances of the class live outside its reach, a check whose reach is trimmed so the class
   falls out of it, or a filter that drops a class before any reviewer sees it and does not record

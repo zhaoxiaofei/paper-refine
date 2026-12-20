@@ -171,8 +171,9 @@ def test_fact_preservation_prompts():
           and "no confirmed finding may be resolved by deleting the fact" in pp.AUDIT_DIRECTIVES)
     check("the review discovery prompt forbids invented structural findings",
           "Discovery findings obey shared rule D8" in pp.REVIEW_DIRECTIVES)
-    check("the probe prompt forbids inventing a structural requirement",
-          "Do NOT invent a structural requirement" in pp.COLD_START_DIRECTIVES)
+    check("the probe prompt is open-ended, not fenced by a structural requirement",
+          "You do NOT need a recorded rule, a structural requirement or a prior class" in pp.COLD_START_DIRECTIVES
+          and "OPEN-ENDED OVERRIDE" in pp.COLD_START_DIRECTIVES)
 
 
 def test_operational_contract():

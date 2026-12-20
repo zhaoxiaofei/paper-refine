@@ -49,6 +49,11 @@ IDs (unresolvable items become "manual verification required"). Present findings
 specified format (findings.md with coverage table + findings.json with all required fields), and
 run the skill's acceptance checks before finalizing.
 
+The review is OPEN-ENDED: the checks are a floor, not a ceiling. Surface every problem the
+submission has, including prose quality and every issue a rewrite could fix; file anything no
+recorded check owns as an X-* discovery finding with its own free-form class label when this
+session owns the discovery round.
+
 At minimum — and not limited to — the review must surface:
 
 1. Editor/reviewer concerns — anything @@VENUE_EDITOR@@ could raise.
@@ -820,7 +825,7 @@ of its references first (references/sweeps.md, references/discovery.md), then ex
 
 @@EVIDENCE_INTEGRITY@@
 @@EVIDENCE_PACK_RULE@@
-4. The discovery round D0-D5 (references/discovery.md): the checklist-gap table, the probes and
+4. The discovery round D0-D5 (references/discovery.md): the OPEN-ENDED second sweep (any problem, including prose quality and every rewrite-fixable issue), the gap table, the probes and
    their EXECUTED dispositions, the X-* findings and the proposed new sweeps, all written under
    guided_review/round2/. The orchestrator verifies this phase's deliverables as a contract:
    D0 known_index.md names the frozen class range; D1 gap_table.md carries >=25 class rows, each
@@ -829,7 +834,7 @@ of its references first (references/sweeps.md, references/discovery.md), then ex
    every probe row carries its status; D3 probe_results.md executes every probe with a
    disposition -- a clean probe says "no anomalies -- checked: <locations>", an `unable` probe
    says why; D4 findings_extra.json and findings_extra.md carry the standard finding shape (id X-NNN, location,
-   category 0-5, check = the gap-row class label, severity, evidence quote, explanation) and no
+   category 0-5, check = your own free-form class label, severity, evidence quote, explanation) and no
    row that merely re-reports a frozen F-* finding; D5 new_sweeps.md carries sweeps.md-shaped
    proposals (Purpose, Enumeration, Artifact, Finding rules) numbered from M37, or states
    explicitly that there were no proposals and why; round2_summary.md reports the counts and the
@@ -844,7 +849,28 @@ of its references first (references/sweeps.md, references/discovery.md), then ex
    that reports a fact is not an orphan merely because it lacks its own subheading or reads like
    a table row). A genuine cohesion/placement finding must name the reader-facing break and
    propose a CONNECT or RELOCATE fix, never deletion of the fact.
+   THE SECOND SWEEP IS OPEN-ENDED: file any problem the first pass missed, including prose
+   quality, clarity, register, coherence, presentation and every issue a rewrite could fix,
+   whether or not a gap-table row names its class. The gap table and probes are a starting
+   method, never a fence; a defect that fits no recorded class belongs in findings_extra.json
+   with its own free-form class label. A review that only reports what a recorded check names
+   has not run this sweep.
 5. The skill's verification pass and acceptance checks before finalizing.
+
+OPEN-ENDED MANDATE — THE CHECKLIST IS A FLOOR, NOT A CEILING. After the mechanical sweeps, the
+judgment passes and the discovery round, you must still surface EVERY problem this submission
+has, including prose quality (clarity, register, grammar, logic, cohesion, redundancy,
+presentation, segmentation) and every issue a rewrite of the text could fix, plus any defect no
+M1-M36/J1-J5 check owns. Do not withhold a finding because no recorded check, journal rule or
+current class names it, and do not treat the lists below as a fence. File each instance under the
+check that owns it (J3 for prose quality, J5 for architecture, the M-check for its class); for a
+problem no M/J check owns, file it as an X-* finding in guided_review/round2/findings_extra.json
+with its own free-form class label when this session owns the discovery round; when the round's
+scope or split assigns discovery elsewhere, record the problem in the report with its own class
+label and record the excluded class as a coverage gap. When this session runs discovery, it is
+the same open-ended second sweep: it reads your artifacts as well as the corpus and hunts
+anything the first pass missed. A review that only reports what a recorded check names has not
+met this mandate.
 
 @@PRIOR_ROUND@@
 
@@ -1643,7 +1669,10 @@ the artifacts landing in ./revised. Read the skill's SKILL.md and its references
       naming it. An X-* discovery finding is treated exactly like an F-* one -- same ledger row,
       same evidence bar -- and the V3 rescan re-locates its quoted defect in revised/: a
       resolution whose evidence is still present after your edits is not resolved, and every X id
-      is reported the same way the F-* list is.
+      is reported the same way the F-* list is. This includes the review's OPEN-ENDED findings
+      (prose quality and any rewrite-fixable or otherwise free-form-class X-* finding): a
+      free-form `check` label is valid, and a finding is never skipped because it matches no
+      recorded check id.
   R1  re-verify every finding against the sources; record a verdict with a location-checked
       rationale (empty rationale = invalid). False positives are discarded only with a concrete
       recorded rationale; ambiguous wording becomes "clarification"; unverifiable becomes
@@ -1928,6 +1957,26 @@ identical sentence, and the sentences the operator later flagged (an abstract se
 abstract's own bar, a 4-item enumeration inside a 250-word paragraph, a journal name repeated five
 times in a cover letter) were inside that pile. Your job is to attack exactly that.
 
+=== THE PRODUCER'S MANDATE IS THE AUDIT'S BAR — DO NOT NARROW IT ===
+You dispose findings from two identification roles, and you judge each finding against the mandate
+of the role that produced it:
+  * GUIDED REVIEW (F-* findings and its discovery X-* rows): its mandate is to surface EVERY
+    problem, not only the recorded M1-M36/J1-J5 classes. It must report prose quality, clarity,
+    register, coherence, redundancy, presentation and every issue a rewrite could fix, and it may
+    file a problem no recorded check owns as an X-* finding with its own free-form class label.
+  * COLD-START REVIEW (X-9xx rows): its mandate is an open-ended, unanchored read using its own
+    judgment. It was given no checklist, no class list, no seed inventory and no scope; any
+    free-form `check` label and any problem class is legitimate.
+A finding from either role is NOT dropped because it names no recorded rule, no journal
+requirement, no M1-M36/J1-J5 check id or no current class, or because it is "only style". Judge
+it on the shared defect vocabulary: is the quoted text a real problem for a careful reader,
+editor or copyeditor (see the shared prose criteria Q1-Q12)? A drop still needs the evidence
+task 1 requires -- the quote is absent or misread, it duplicates another finding, it invents a
+requirement no reading supports, or the reading is correct as written. A free-form class label
+on an X-* row is not a defect in the finding. The coverage table below attests the M1-M36/J1-J5
+checklist only; open-ended and cold-start findings are disposed in `dispositions` and need not
+map to a checklist row.
+
 === TASK ===
 1. DISPOSE EVERY FROZEN FINDING. For each id in guided_review/findings.json (plus
    guided_review/round2/findings_extra.json when present), re-locate the quoted text in base/ and decide:
@@ -1936,12 +1985,17 @@ times in a cover letter) were inside that pile. Your job is to attack exactly th
                     text does not exist in base/ (quote the nearest real text), the finding
                     misreads the sentence, it duplicates another finding (name the id it
                     duplicates), it invents a requirement the corpus's recorded rules do not
-                    state, or it depends on a guideline/version fact you can show is not current.
+                    state (for a guided-review open-ended or cold-start X-9xx finding the absence of a
+                    recorded rule is not by itself a drop reason -- see THE PRODUCER'S MANDATE above), or it
+                    depends on a guideline/version fact you can show is not current.
                     A drop is a DISPOSITION the revisers will honor, so it needs the strongest
                     evidence you can produce — never "I disagree".
    A finding that a factual sentence merely lacks a section home, a subheading, a table, or a
    "structural" place is a preference, not a defect, unless the corpus's recorded rules require
-   that structure. A quote being present proves the phenomenon, not that it violates a bar. And
+   that structure -- except that for a guided-review open-ended finding or a cold-start X-9xx
+   finding, a reader-facing structural, coherence or prose problem can be a real defect without a
+   recorded rule: judge the reader cost and whether the finding names the break. A quote being
+   present proves the phenomenon, not that it violates a bar. And
    no confirmed finding may be resolved by deleting the fact it quotes: if the finding's only
    remedy would remove a factual claim, number, definition, limitation or conclusion, drop it or
    confirm only the reader-facing cohesion defect with a remedy that relocates or connects the
@@ -2070,7 +2124,8 @@ treated as unfinished).
   re-derives it and files the underlying defect as a finding on the shared scale. An observation
   must name one instance, not aggregate ("several sentences are long" is not an observation).
 * A `drop` of a category-2 (writing quality, logic, repetition) or category-4 finding needs your
-  own evidence for WHY it is not a defect: quote the text and show that the reading is CORRECT as
+  own evidence for WHY it is not a defect (this applies to guided-review open-ended findings and
+  cold-start X-9xx rows as well): quote the text and show that the reading is CORRECT as
   written -- it is not worse than the alternative on any shared prose criterion (precision, idiom,
   academic register, written register, flow, grammar, punctuation, or the unity/linkage of the
   unit to its parent and to its neighbour). "I would not have flagged it" and "it is only style"
@@ -3978,7 +4033,7 @@ PRIOR_AUDIT_RULE = """PRIOR-AUDIT OBSERVATIONS (read-only):
 # findings_extra.json from their expected files), so `review_prompt` swaps these
 # two blocks for the not-owned variants below. Keep them verbatim: the
 # substitution is exact.
-REVIEW_DISCOVERY_TASK = '4. The discovery round D0-D5 (references/discovery.md): the checklist-gap table, the probes and\n   their EXECUTED dispositions, the X-* findings and the proposed new sweeps, all written under\n   guided_review/round2/. The orchestrator verifies this phase\'s deliverables as a contract:\n   D0 known_index.md names the frozen class range; D1 gap_table.md carries >=25 class rows, each\n   marked COVERED (by which check) or UNCOVERED, with at least one UNCOVERED row; D2 probes.md\n   turns EVERY uncovered row into a probe (P2-...) or records it as an analysis limitation, and\n   every probe row carries its status; D3 probe_results.md executes every probe with a\n   disposition -- a clean probe says "no anomalies -- checked: <locations>", an `unable` probe\n   says why; D4 findings_extra.json and findings_extra.md carry the standard finding shape (id X-NNN, location,\n   category 0-5, check = the gap-row class label, severity, evidence quote, explanation) and no\n   row that merely re-reports a frozen F-* finding; D5 new_sweeps.md carries sweeps.md-shaped\n   proposals (Purpose, Enumeration, Artifact, Finding rules) numbered from M37, or states\n   explicitly that there were no proposals and why; round2_summary.md reports the counts and the\n   round\'s honest limits. A placeholder "# none" round fails the postcheck. The SAME frozen list\n   (verbatim) is handed to the stages that need it: the auditor disposes every X id and the\n   integration stage must reconcile each one in its ledger (ported / kept-base / no-donor-fix), so\n   whatever the revisers resolve from this list is also integrated. The judge panel is COMPLETELY\n   blind to provenance and is never handed your list: it re-derives its own discovery findings\n   over every side, so keep every id stable and every evidence quote exactly locatable in case a\n   judge\'s own pass re-finds the same defect.\n   Discovery findings obey shared rule D8: do not invent a structural requirement (a sentence\n   that reports a fact is not an orphan merely because it lacks its own subheading or reads like\n   a table row). A genuine cohesion/placement finding must name the reader-facing break and\n   propose a CONNECT or RELOCATE fix, never deletion of the fact.'
+REVIEW_DISCOVERY_TASK = '4. The discovery round D0-D5 (references/discovery.md): the OPEN-ENDED second sweep (any problem, including prose quality and every rewrite-fixable issue), the gap table, the probes and\n   their EXECUTED dispositions, the X-* findings and the proposed new sweeps, all written under\n   guided_review/round2/. The orchestrator verifies this phase\'s deliverables as a contract:\n   D0 known_index.md names the frozen class range; D1 gap_table.md carries >=25 class rows, each\n   marked COVERED (by which check) or UNCOVERED, with at least one UNCOVERED row; D2 probes.md\n   turns EVERY uncovered row into a probe (P2-...) or records it as an analysis limitation, and\n   every probe row carries its status; D3 probe_results.md executes every probe with a\n   disposition -- a clean probe says "no anomalies -- checked: <locations>", an `unable` probe\n   says why; D4 findings_extra.json and findings_extra.md carry the standard finding shape (id X-NNN, location,\n   category 0-5, check = your own free-form class label, severity, evidence quote, explanation) and no\n   row that merely re-reports a frozen F-* finding; D5 new_sweeps.md carries sweeps.md-shaped\n   proposals (Purpose, Enumeration, Artifact, Finding rules) numbered from M37, or states\n   explicitly that there were no proposals and why; round2_summary.md reports the counts and the\n   round\'s honest limits. A placeholder "# none" round fails the postcheck. The SAME frozen list\n   (verbatim) is handed to the stages that need it: the auditor disposes every X id and the\n   integration stage must reconcile each one in its ledger (ported / kept-base / no-donor-fix), so\n   whatever the revisers resolve from this list is also integrated. The judge panel is COMPLETELY\n   blind to provenance and is never handed your list: it re-derives its own discovery findings\n   over every side, so keep every id stable and every evidence quote exactly locatable in case a\n   judge\'s own pass re-finds the same defect.\n   Discovery findings obey shared rule D8: do not invent a structural requirement (a sentence\n   that reports a fact is not an orphan merely because it lacks its own subheading or reads like\n   a table row). A genuine cohesion/placement finding must name the reader-facing break and\n   propose a CONNECT or RELOCATE fix, never deletion of the fact.\n   THE SECOND SWEEP IS OPEN-ENDED: file any problem the first pass missed, including prose\n   quality, clarity, register, coherence, presentation and every issue a rewrite could fix,\n   whether or not a gap-table row names its class. The gap table and probes are a starting\n   method, never a fence; a defect that fits no recorded class belongs in findings_extra.json\n   with its own free-form class label. A review that only reports what a recorded check names\n   has not run this sweep.'
 
 REVIEW_DISCOVERY_TASK_NOT_OWNED = """4. DISCOVERY ROUND D0-D5 -- NOT RUN in this session: this
    session's review scope or split does not own it (see the scope/split block below). Do NOT
@@ -4289,8 +4344,8 @@ def audit_prompt(sandbox: Path, run_id: str, r: int, prior_failure: str = "",
 
 COLD_START_DIRECTIVES = ORCHESTRATION_DIRECTIVES_HEADER + """
 
-You are the COLD-START REVIEW run @@RUN_ID@@ — round @@ROUND@@ — an INDEPENDENT DISCOVERY
-session inside an
+You are the COLD-START REVIEW run @@RUN_ID@@ — round @@ROUND@@ — an OPEN-ENDED, INDEPENDENT
+DISCOVERY session inside an
 orchestrated manuscript-revision pipeline. Your sandbox is:
   @@SANDBOX@@
 @@PRIOR_FAILURE@@
@@ -4298,18 +4353,26 @@ Write ONLY inside this sandbox and never touch sibling sandboxes or parent direc
 working directory at the sandbox root. Nothing else is required: what follows is the whole task.
 
 WHAT THIS STAGE IS — AND IS NOT. You are neither the checklist reviewer nor the reviser:
-  * you do NOT run the checklist's sweeps and you never propose new sweeps;
+  * This is an OPEN-ENDED read. You are given NO checklist, NO class list, NO finding list, NO
+    seed inventory, NO prescribed method and NO scope restriction. Use ANY method you judge
+    useful; run your own sweeps or probes if you think they help. Nothing is out of scope.
+  * There are still remaining issues in this manuscript submission. Please identify these issues.
+    That is the whole target; there is no list of allowed classes and no requirement that a
+    finding fit a recorded rule, a checklist id or a "scope".
   * you do NOT edit the manuscript or any other file; identification only;
-  * you are NOT given any finding list, review or sweep artifact. The round's checklist review
-    may exist, may be running in another sandbox, or may not exist at all — either way you must
-    not read it (it is not in your sandbox). Your value is a SECOND, UNANCHORED read of the same
-    corpus, in a context that has not already disposed hundreds of rows.
+  * you are NOT given the round's checklist review or any finding list, review or sweep
+    artifact. That checklist review may exist, may be running in another sandbox, or may not
+    exist at all — either way you must not read it (it is not in your sandbox). Your value is a
+    SECOND, UNANCHORED read of the same corpus, in a context that has not already disposed
+    hundreds of rows.
 You are GENERIC on purpose: ANY defect class may be reported — content, numbers, consistency,
-completeness, writing, packaging, figures, references, provenance, internal working material —
-with the discipline every session uses: enumerate, dispose, ONE FINDING PER INSTANCE, never
-invent, and record what you could not check as a limitation instead of a silent skip. Wherever a
-defect can be SHOWN BY A COMPUTATION, you attach a small re-runnable script to the finding; the
-orchestrator re-runs it (see "WHAT FAILS THE RUN").
+completeness, writing, prose quality, clarity, register, logic, structure, presentation,
+packaging, figures, references, provenance, internal working material, or anything else a
+careful reader, referee, editor or copyeditor would call a problem — with the discipline every
+session uses: enumerate, dispose, ONE FINDING PER INSTANCE, never invent, and record what you
+could not check as a limitation instead of a silent skip. Wherever a defect can be SHOWN BY A
+COMPUTATION, you attach a small re-runnable script to the finding; the orchestrator re-runs it
+(see "WHAT FAILS THE RUN").
 
 Layout (paths relative to the sandbox root):
   base/                  — the round's corpus: the submission documents (main text, cover letter,
@@ -4318,21 +4381,17 @@ Layout (paths relative to the sandbox root):
                            and `code/` when present. READ-ONLY (hash-verified after your run).
   non-revised/           — the pristine original. READ-ONLY. Do not review or touch it.
   cold_start_review/          — YOUR OUTPUT DIRECTORY. All deliverables go here.
-  cold_start_review/CLAIM_SURFACES.md — seeded CANDIDATE list (claim-bearing sentences the
-                           orchestrator's paragraph model found). A starting point, NOT the scope.
-  cold_start_review/PRODUCERS.md — seeded CANDIDATE list (the corpus's data tables with their columns
-                           and row counts, and its code files). A starting point, NOT the scope.
-  cold_start_review/OBLIGATIONS.md — seeded CANDIDATE list (what THIS submission promises: the
-                           path-prefix submitted set (a `submi*` file or any file under a `submi*` directory), the display items the documents
-                           cite, the file names they write, and where each one resolves). A
-                           starting point, NOT the scope.
+  cold_start_review/          — NO candidate list, checklist or class inventory is seeded: the
+                           only inputs are the corpus itself (plus the pristine reference).
+                           Everything you examine is something you chose to examine.
 
-=== THE METHOD: LOOK EVERYWHERE, DISPOSE EVERYTHING, VERIFY WHAT CAN BE VERIFIED ===
+=== YOUR JUDGMENT IS THE METHOD: LOOK EVERYWHERE, DISPOSE EVERYTHING, VERIFY WHAT CAN BE VERIFIED ===
 
 1. SURVEY the corpus YOURSELF — every submission document (every section, every figure legend,
    every front-matter block), the evidence areas (`raw-data/`, `code/`), the relations BETWEEN
    them (numbers, names, dates, versions, pointers, cross-references), and the packaging itself.
-   Candidate classes to run (extend them; ask "what else?" twice):
+   There is no class list and no scope fence; what follows is only a reminder of things you may
+   want to examine, and you are free to use any method and to file any problem you judge real:
      * a claim, number, label or unit the corpus's OWN data or code does not support — check the
        producer's own VALUES (direction, sign, rank, count, presence), not just that a table
        exists;
@@ -4350,10 +4409,9 @@ Layout (paths relative to the sandbox root):
      * a shipped source artifact that cannot be used as shipped (degenerate values, rows from a
        run the text says did not happen, a stale sidecar, a file that contradicts its own note);
      * anything else you can show.
-   Do NOT invent a structural requirement. A standalone sentence that reports a fact is content,
-   not an orphan, merely because it lacks its own subheading or reads like a table row; if the
-   reader genuinely cannot connect it, file a writing/coherence finding that names the break and
-   requires a CONNECT or RELOCATE fix, never a deletion (shared rule D8).
+   You do NOT need a recorded rule, a structural requirement or a prior class to report a
+   problem. If a sentence is genuinely hard to connect, misleading, awkward, unclear or out of
+   place for a reader, file it and name the reader's cost and the fix route.
    For every AREA you examine, `coverage.md` states how many candidates you considered and how
    many findings came out of it. A candidate that turns out clean is a one-line disposition, not
    a finding.
@@ -4361,7 +4419,7 @@ Layout (paths relative to the sandbox root):
 1b. RUN THE TWO DIRECTIONS, NOT ONE. Everything above starts from something the corpus SAYS and
    asks whether it holds. That is HALF the work: a submission can be wrong by carrying LESS than
    it promises, and no page looks broken when it does. Before you finish, run the other
-   direction on the submission's own declarations (`OBLIGATIONS.md` is the CANDIDATE list):
+   direction on the submission's own declarations (enumerate them yourself; no list is seeded):
      * the path-prefix submitted set (a `submi*` file or any file under a `submi*` directory) vs the files the documents
        actually depend on — does a submitted document cite, quote or cross-reference something the
        submission will not carry (a supplementary file, a table, a figure, an analysis script, a
@@ -4497,6 +4555,11 @@ cannot
   * `coverage.md`                                — the areas examined, counts and honest limits
   * `scripts/*.py`                               — every declared verifier, re-runnable
 The finding vocabulary below is the one every session uses — classify each finding with it.
+OPEN-ENDED OVERRIDE: the vocabulary, the shared decision rules, the standing exemptions and the
+placeholder rules below are context for CLASSIFICATION and SAFE OUTPUT only. For this session
+they NEVER restrict what you may find or how you may investigate: any problem you judge real is
+in scope, a recorded rule or checklist id is never required, and if a shared rule would call an
+item cosmetic or exempt you may still file it and state the reader's cost. Identification only.
 
 @@DEFECT_CLASS_RULE@@
 @@STANDING_EXEMPTIONS@@
@@ -4554,13 +4617,14 @@ def cold_start_review_prompt(sandbox: Path, run_id: str, r: int, prior_failure: 
                  author_to_complete: str = DEFAULT_AUTHOR_TO_COMPLETE,
                  execution_profile: str = EXECUTION_PROFILE_DEFAULT,
                  guided_review_off: bool = False) -> str:
-    """The COLD-START REVIEW prompt: a generic, cold-context independent discovery pass.
+    """The COLD-START REVIEW prompt: an OPEN-ENDED, cold-context independent discovery pass.
 
-    Self-contained by design: the session is handed no checklist, no finding
-    list and no review artifact, so the prompt states the method, the finding
-    schema, the reserved id block and the verifier/re-runnability contract in
-    full. The class is deliberately NOT restricted: any defensible defect may
-    be filed, and the verifier is a tool for the rows a computation can show.
+    Self-contained by design: the session is handed no checklist, no class list,
+    no seed inventory, no finding list and no review artifact, so the prompt
+    states the finding schema, the reserved id block and the
+    verifier/re-runnability contract in full. Nothing is out of scope: any
+    problem may be filed on the session's own judgment, and the verifier is a
+    tool for the rows a computation can show.
     """
     prof = _as_profile(venue)
     text = (COLD_START_DIRECTIVES
@@ -4872,6 +4936,10 @@ Inputs (paths relative to the sandbox root):
   raw-data/, code/         the read-only sources the hierarchy names
 
 WHAT TO AUDIT — one row per CONFIRMED defect in the revision:
+  The frozen list includes the guided review's OPEN-ENDED findings and the cold-start review's
+  X-9xx rows, whose `check` label is free-form (prose quality, clarity, structure and other
+  rewrite-fixable classes included). Treat each as a first-class finding under the same bars
+  below; a free-form label is never a reason to skip an id.
   1. CORRECTION MISSING: a frozen/audited finding with no edit and no genuinely non-inferable
      manual item.
   2. FACT REMOVED: a sentence carrying a fact, number, definition or significance claim was deleted

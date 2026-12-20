@@ -270,14 +270,17 @@ def _write_mandate(kind: str, parent=None) -> str:
                 "fact.")
     return {
         "champion_audit": "Check the selected champion package against the round base, the "
-                           "frozen review findings and dispositions, and the source hierarchy. "
+                           "frozen review findings and dispositions (including the guided "
+                           "review's open-ended X-* findings with free-form class labels), and "
+                           "the source hierarchy. "
                            "Verify that the champion preserves facts, values and scope, that "
                            "every claimed repair is actually present and supportable, and that "
                            "no new defect was introduced. Repair ONLY the champion package; "
                            "never edit the base, evidence, a prior candidate or any published "
                            "pin/winner.",
         "champion": "Check the selected champion package against the round base, the frozen "
-                    "review findings and dispositions, and the source hierarchy. Verify that "
+                    "review findings and dispositions (including the guided review's open-ended "
+                    "X-* findings with free-form class labels), and the source hierarchy. Verify that "
                     "the champion preserves facts, values and scope, that every claimed repair "
                     "is actually present and supportable, and that no new defect was introduced. "
                     "Repair ONLY the champion package; never edit the base, evidence, a prior "
@@ -324,10 +327,13 @@ def _write_mandate(kind: str, parent=None) -> str:
         "rewrite": "Check the rewritten candidate against the base and the rewrite mandate: the "
                    "same documents, claims, data and conclusions; no new finding, fact or "
                    "citation invented; no source-hierarchy conflict silently resolved; every "
-                   "problems-surfaced item recorded. Repair ONLY the rewritten package; never "
-                   "the base, source or pristine evidence.",
+                   "problems-surfaced item recorded. The rewrite consumes no finding list: "
+                   "audit it against its own rewrite mandate, not against the review's "
+                   "open-ended findings. Repair ONLY the rewritten package; never the base, "
+                   "source or pristine evidence.",
         "integrate": "Check the integrated candidate against the base, the named donor packages "
-                     "and the integration ledger: only confirmed donor items are ported or "
+                     "and the integration ledger (including the guided review's open-ended X-* "
+                     "findings with free-form class labels): only confirmed donor items are ported or "
                      "mechanically merged under the source hierarchy, no third reading is "
                      "invented, every frozen X-* id is reconciled (a dropped id included), and "
                      "base content is preserved. Repair ONLY the integrated package; never the "

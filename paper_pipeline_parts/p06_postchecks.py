@@ -3837,7 +3837,7 @@ def discovery_contract_problems(sb: Path) -> tuple:
                     "guided_review/round2/findings_extra.json carries malformed X-finding(s): "
                     + "; ".join(bad[:6]) + (" ..." if len(bad) > 6 else "")
                     + " (an X-* finding has the standard finding shape: id X-NNN, location, "
-                      "category 0-5, check = the gap-row class label, severity, evidence quote, "
+                      "category 0-5, check = your own free-form class label, severity, evidence quote, "
                       "explanation)")
     # D5 -- proposals are sweeps.md-shaped, numbered from M37, or the file
     # states explicitly that there were none (and why).

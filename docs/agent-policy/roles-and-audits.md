@@ -15,21 +15,31 @@ role that owns it.
   records the unaudited candidate as a named gap.
 * GUIDED REVIEW (the checklist pass; run kind `guided_review`, directory `guided_review/`) — runs
   the adopted sweeps and judgment passes (M1–M36, J1–J5) and the discovery round (D0–D5) over the
-  round's base. When a prior round exists it reconciles that round's frozen findings and discovery
+  round's base. The review is OPEN-ENDED: the checklist is a floor, not a ceiling. It must surface
+  every problem the submission has, including prose quality, clarity, register, structure and every
+  issue a rewrite could fix; a problem no recorded check owns is filed as an X-* finding with its
+  own free-form class label. Its discovery round (D0–D5) is an open-ended second sweep that reads
+  the review's own artifacts as well as the corpus and files anything the first pass missed. When a
+  prior round exists it reconciles that round's frozen findings and discovery
   list and reads the prior audit's `prior_audit/UNRESOLVED.md` observations (rule 8). It supplies F-* and X-* rows. The orchestrator freezes the combined list after
   collecting the enabled reviews, reserving X-9xx for cold-start findings;
   identification only, nothing edited, nothing scored.
-* COLD-START REVIEW — reads the same corpus cold and unanchored (no checklist, no finding list, no
-  review artifact) and files any defensible defect class under the recorded rules (rule 3) as X-9xx.
-  Its X-9xx rows join the reviewer's in the frozen list for the auditor's disposition; its
-  independence from the checklist is the point.
+* COLD-START REVIEW — reads the same corpus cold and unanchored (no checklist, no class list, no
+  finding list, no review artifact, no seeded candidate inventory and no scope restriction) and
+  files ANY problem it judges defensible, on its own judgment and by any method it chooses, as
+  X-9xx with a free-form class label. Its X-9xx rows join the reviewer's in the frozen list for
+  the auditor's disposition; its independence from the checklist is the point.
 * REVIEW FINDING FILTERING (the stage `review_finding_filtering`; legacy `review_audit` / `audit` spellings are aliases) — disposes every frozen finding
   (confirm, or drop with evidence: silence is not allowed) and attacks boilerplate closures and
   coverage gaps. It GENERATES NO NEW FINDINGS. A gap record (`unable — <gap>`, rule 1's
   guided-review-off case) is a coverage row, not a finding: the auditor does not confirm or drop it,
   and it does not enter the frozen list the revisers act on; the auditor's own coverage table
   re-derives or records each check. Its product is one disposition per frozen finding with the
-  evidence that decides it. A defect it notices outside the frozen list is written to
+  evidence that decides it. The filter judges each finding against the mandate of the role that
+  produced it (the guided review's checklist plus open-ended pass; the cold-start review's
+  unrestricted read) and does not narrow that mandate: a finding is not dropped merely because no
+  recorded rule or check id names it, and an X-* row's free-form class label is legitimate. A
+  defect it notices outside the frozen list is written to
   `audit/UNRESOLVED.md` as an observation (one line, with its location and re-runnable evidence),
   which the orchestrator carries into the next review as the read-only `prior_audit/UNRESOLVED.md`
   input. An observation is not a finding: it carries no tier and is not on the shared scale, never
@@ -43,7 +53,9 @@ role that owns it.
   as `unable — outside admitted concerns`. Before applying each finding it RE-VALIDATES that finding
   against the base and the source hierarchy (rule 1B) and records `confirmed` / `rejected` with the
   reason in its ledger; a rejected finding is carried as `unable — <reason>` and is not edited. The
-  review and pristine copies it reads stay byte-identical.
+  review and pristine copies it reads stay byte-identical. The frozen list includes the guided
+  review's open-ended free-form-class X-* findings: every id is a first-class finding under the
+  same ledger and re-validation bar, never skipped because its label matches no recorded check.
 * REVISION REVIEW (after each revise arm, before integration/judge/round decision; in the linear
   chain a run of its own) — reviews that arm's revised version for the revision's own classes and
   proposes one repair row per defect it confirms, with the location, the wrong
@@ -115,8 +127,9 @@ role that owns it.
 * INTEGRATE — one run per selected pool member, reworking its own copy with every other member as donor. Its
   donor set is the caller-supplied candidate source under rule 1A, and it ports or mechanically
   merges a donor item only after the independent re-verification rule 1B requires and only where the
-  source hierarchy allows it. It reconciles every frozen X-* id in its difference ledger, a dropped
-  id included; it authors no discovery hunt, generates no new finding, invents no third reading and
+  source hierarchy allows it. It reconciles every frozen X-* id in its difference ledger (including
+  the guided review's open-ended findings with free-form class labels), a dropped id included; it
+  authors no discovery hunt, generates no new finding, invents no third reading and
   judges nothing. Its output is audited and bounded-repaired by default; `--integrate-audit off`
   records the unaudited candidate as a named gap.
 * DIVERSITY CANDIDATES ARE AUDITED AND JUDGED — REWRITE and INTEGRATE supply diversity and donor

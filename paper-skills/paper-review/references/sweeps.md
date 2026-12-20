@@ -207,7 +207,9 @@ problem: <1–2 sentence explanation>
 ```
 
 `check:` is M1–M36 or J1–J5, plus any adopted sweep IDs beyond M36
-(M37, M38, …; see the accepted `guided_review/round2/new_sweeps.md`).
+(M37, M38, …; see the accepted `guided_review/round2/new_sweeps.md`). The review is
+open-ended: a problem that fits none of these check ids is not dropped — it is filed as
+an `X-*` finding in the discovery round with its own free-form class label.
 
 Point to the specific erroneous word, number, or phrase — never the whole
 passage. If a Zotero live field cannot be read properly, ignore that field and
@@ -1197,6 +1199,22 @@ order; the evidence is a short current → proposed outline. Content is never
 changed: the same claims, numbers, citations, limitations and conclusions, in
 a different order. A scope whose only "fix" would invent or delete content is
 `unable — <reason>`, never a finding.
+
+---
+
+## OPEN-ENDED PASS — THE CHECKLIST IS A FLOOR (no separate check id)
+
+The M1–M36 sweeps and J1–J5 passes are the floor, not the ceiling. After them, read the whole
+submission once more with the only question a careful reader, referee, editor or copyeditor
+would ask: "what is a problem here?" Surface EVERY problem you find, including prose quality
+(clarity, register, grammar, logic, cohesion, redundancy, presentation, segmentation) and every
+issue a rewrite of the text could fix. File each instance under the check that owns it (J3 for
+prose quality, J5 for architecture, the matching M-check for its class). A problem no recorded
+check owns is filed as an X-* finding with its own free-form class label in the discovery
+round's `round2/findings_extra.json`; it is not left out because no check or journal rule names
+it. The discovery round (references/discovery.md) is the same open-ended second sweep: it reads
+the review's own artifacts as well as the corpus and files anything the first pass missed. A
+review that reports only what a recorded check names has not met this mandate.
 
 ---
 

@@ -8262,6 +8262,9 @@ the X-* list in `frozen_discovery/findings_extra.json` (readable copy:
 resolved. This is the ONE piece of the frozen review this sandbox consumes -- there is still no
 `guided_review/` directory, no F-* finding list and no A1 ledger here.
 
+The list includes the guided review's OPEN-ENDED findings (prose quality and any rewrite-fixable
+or otherwise free-form-class X-* finding): every X id and its free-form class label is a
+first-class finding, never dropped because it matches no recorded check id.
 Why it matters: the revise arm(s) in your pool acted on this list, so a donor may carry a safe,
 evidenced fix for an X defect that self/ (or another donor) still carries. Without the list those
 edits look like unnamed/cosmetic differences and would be dropped under (e) -- silently losing the

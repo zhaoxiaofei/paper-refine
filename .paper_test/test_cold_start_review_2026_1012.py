@@ -13,9 +13,9 @@ orchestrator re-runs. This suite pins:
   P1  the plan: probe "on" adds `r1_cold_start_review` in parallel with the review and makes
       the audit/revision sessions wait for it; "off"/absent plans no session;
       both handlers (postcheck + rebuild) exist;
-  P2  the sandbox: materialized from the base only, seeded with the claim-surface
-      and producer candidates, WITHOUT any guided_review/finding artifact; the leftover
-      detector treats the seeds as inputs;
+  P2  the sandbox: materialized from the base only, with NO seeded candidate
+      inventories (the review is open-ended), WITHOUT any guided_review/finding
+      artifact; the leftover detector treats agent work as work;
   P3  the contract: a compliant finding passes; a zero-finding pass with its
       `checked` inventory passes; a declared `computed` value the verifier does
       not reproduce FAILS the attempt (the correctness blocker); an id outside
@@ -233,7 +233,7 @@ def test_plan():
 # =====================================================================
 
 def test_sandbox():
-    print("\n== P2 the sandbox: cold context, seeded candidates, no review artifact ==")
+    print("\n== P2 the sandbox: cold context, NO seeded candidates, no review artifact ==")
     ctx = build_root(scratch("probe_p2_"))
     rec = nb.materialize_cold_start_review(ctx, 1)
     sb = ctx.sandbox_of(rec)
@@ -241,18 +241,21 @@ def test_sandbox():
           rec["id"] == "r1_cold_start_review" and rec["kind"] == "cold_start_review", str(rec.get("id")))
     check("P2b it carries the corpus (base/) and the pristine reference",
           (sb / "base" / "manuscript.md").is_file() and (sb / "non-revised").is_dir())
-    check("P2c it carries the seeded claim-surface and producer candidates",
-          (sb / "cold_start_review" / "CLAIM_SURFACES.md").is_file()
-          and (sb / "cold_start_review" / "PRODUCERS.md").is_file())
-    prod = (sb / "cold_start_review" / "PRODUCERS.md").read_text(encoding="utf-8")
-    check("P2d the producer seed names the corpus's own tables and code",
-          "raw-data/grid.tsv" in prod and "code/make_fish.py" not in prod
-          and "make_fig.py" in prod, prod[:400])
+    check("P2c NO candidate inventory is seeded (the cold read is open-ended)",
+          not (sb / "cold_start_review" / "CLAIM_SURFACES.md").exists()
+          and not (sb / "cold_start_review" / "PRODUCERS.md").exists()
+          and not (sb / "cold_start_review" / "OBLIGATIONS.md").exists())
+    check("P2d the prompt surfaces no seeded list or file name",
+          "CLAIM_SURFACES.md" not in (sb / "PROMPT.md").read_text(encoding="utf-8")
+          and "PRODUCERS.md" not in (sb / "PROMPT.md").read_text(encoding="utf-8")
+          and "OBLIGATIONS.md" not in (sb / "PROMPT.md").read_text(encoding="utf-8"))
     check("P2e NO review artifact, finding list or sweep is seeded",
           not (sb / "guided_review").exists() and not (sb / "prior_round").exists())
     prompt = (sb / "PROMPT.md").read_text(encoding="utf-8")
-    check("P2f the prompt is generic and states the verifier/re-run contract",
-          "GENERIC on purpose" in prompt and "ANY defect class" in prompt
+    check("P2f the prompt is generic, open-ended and states the verifier/re-run contract",
+          "OPEN-ENDED" in prompt and "GENERIC on purpose" in prompt
+          and "ANY defect class" in prompt and "NO scope restriction" in prompt
+          and "There are still remaining issues in this manuscript submission" in prompt
           and "X-901" in prompt and "findings_cold_start_review.json" in prompt
           and "re-runs" in prompt and "coverage.md" in prompt)
     check("P2g a freshly materialized sandbox is not 'dirty'",
@@ -517,9 +520,9 @@ def test_invariants():
     # editing and scoring, and the stage never appears in a judge or decision
     # role (it only files findings for the auditor/revisers).
     prompt = (ctx.sandbox_of(prec) / "PROMPT.md").read_text(encoding="utf-8")
-    check("P6g the probe prompt is identification-only (no edit, no score)",
+    check("P6g the probe prompt is identification-only and open-ended (no edit, no scope fence)",
           "you do NOT edit" in prompt and "identification only" in prompt
-          and "do NOT run the checklist" in prompt)
+          and "NO scope restriction" in prompt and "OPEN-ENDED" in prompt)
     deps = {e["id"]: e.get("deps") for e in nb.round_run_plan(ctx, 1)}
     check("P6h the auditor and reviser depend on the probe (the AUDIT disposes its findings)",
           "r1_cold_start_review" in (deps.get("r1_a2_revise") or []), str(deps.get("r1_a2_revise")))
