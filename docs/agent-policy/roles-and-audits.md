@@ -258,6 +258,12 @@ belongs to the deterministic format fixer. Response repair changes only the resp
 never the manuscript; conform repair changes only the conformed output, never the source, template
 or venue rules; profile repair changes only the staged store, never the published store. Missing
 scientific evidence or an unverifiable repair is recorded as blocked/manual work, never fabricated.
+For a REWRITE or INTEGRATE candidate the audit checks the candidate's own mandate: a pre-existing
+author decision, missing external evidence or unrepairable scientific defect that the candidate
+correctly records in its problems-surfaced report/ledger is carried as author work, not as a failed
+candidate. They are the author's or the review-audit-revise chain's to resolve, never a diversity
+arm's (rule 2). The candidate still fails on its own mandate violation or an unresolved repairable
+row.
 An operator-recorded author marker (`--tolerate-author-tokens`) is ACCEPTED for an author-only
 item: the audit may not file it as a defect, a repair row or a blocked item, and the decision
 records the tolerated markers as a named gap. Without that record the strict refusal stands.

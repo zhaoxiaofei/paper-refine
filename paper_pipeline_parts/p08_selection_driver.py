@@ -4351,12 +4351,18 @@ def _repair_spans_cover(pre: Path, cur: Path, rel: str, quotes: list,
         pre_n, cur_n, trim_separators=_repair_collapses_whitespace(rel)))
     if _err is None:
         return None
-    if any(not before or not after for before, after in quote_ns):
-        _quotes = [q for pair in quote_ns for q in pair if q]
-        if _quotes:
-            _alt = _repair_quote_diff_opcodes(pre_n, cur_n, _quotes)
-            if _check(_alt, allow_ws_edges=True) is None:
-                return None
+    # The token diff can anchor a pure insertion at the token AFTER a quoted
+    # `before` span (the whitespace separator belongs to the preceding token),
+    # so a legitimate appended sentence reads as outside the quote. The
+    # quote-atomized pass tolerates that whitespace edge and still requires
+    # every changed run to lie inside a confirmed row's quote. It used to run
+    # only when some row was a pure insertion/deletion, which a replacement
+    # row that appends a sentence is not (2026-12-20 A-001).
+    _quotes = [q for pair in quote_ns for q in pair if q]
+    if _quotes:
+        _alt = _repair_quote_diff_opcodes(pre_n, cur_n, _quotes)
+        if _check(_alt, allow_ws_edges=True) is None:
+            return None
     return _err
 
 def _repair_plan_span_end(p_end: int, pre_n: str, cur_n: str, opcodes) -> int:

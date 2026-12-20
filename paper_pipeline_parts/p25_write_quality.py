@@ -15,6 +15,15 @@ WRITE_ARTIFACTS = {"response": "response", "response_draft": "response",
 WRITE_QUALITY_DIR = "write_quality"
 WRITE_QUALITY_STAGES = ("audit", "repair", "verification")
 
+#: Candidate producers supply diversity/donor material; they are NOT the
+#: correction surface (Rule 2). A pre-existing author-level item their audit
+#: records (an author decision, missing external evidence, an unrepairable
+#: scientific defect) is carried as advisory author work, never a failed
+#: candidate. The issue-fixing chain is review -> audit -> revise, not a
+#: diversity arm. The audit still fails on the candidate's own mandate rows and
+#: on an unresolved repairable row.
+CANDIDATE_PRODUCER_KINDS = frozenset({"rewrite", "integrate"})
+
 #: The setup config key that records whether each writer's mandatory
 #: audit/repair chain is ON. Every auditable stage has a matching
 #: `--<name>-audit on|off` CLI option; the writer's run record carries the
@@ -203,7 +212,8 @@ def _write_plan(path: Path, artifact: Path) -> list:
     # here made _write_session retry the auditor (with the list cut at 400
     # characters), and a later empty-blocked retry silently dropped the manual
     # findings. Audit validation accepts the shape; audit_write_output then
-    # reports the full blocked list as a deterministic, non-retryable outcome.
+    # reports the full blocked list as a deterministic, non-retryable outcome
+    # (or carries it as advisory author work for a diversity candidate).
     seen = set()
     for row in data["rows"]:
         if not isinstance(row, dict):
@@ -612,9 +622,15 @@ def _write_audit(sb: Path, parent: dict, artifact: Path, cmd: list, timeout: int
         "cannot be authorized by a text quote: the pipeline's deterministic format "
         "fixer owns it after this audit. Do not plan one as a row; put it in blocked "
         "only when it needs a human, with the action and prerequisite. "
-        "Record missing evidence, author decisions or unverifiable scientific repairs in "
-        "blocked with their location and prerequisite; never manufacture a correction. "
-        "Do not edit the artifact, inputs, parent sandbox or any published files. "
+        + ("A pre-existing author decision, missing external evidence or unrepairable "
+           "scientific defect is author work, not a defect of this diversity candidate: "
+           "record it in blocked as a carried author note, never require the candidate "
+           "to fix it. A missing problems-surfaced recording is still a repairable row. "
+           "Never manufacture a correction. "
+           if parent["kind"] in CANDIDATE_PRODUCER_KINDS else
+           "Record missing evidence, author decisions or unverifiable scientific repairs in "
+           "blocked with their location and prerequisite; never manufacture a correction. ")
+        + "Do not edit the artifact, inputs, parent sandbox or any published files. "
         "This is verification, not a writing or repair session.\n"
         + ("\n" + author_placeholder_rule(author_tokens) + "\n"
            if normalize_author_tokens(author_tokens) else ""))
@@ -813,6 +829,11 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
     advisory (it flags and repairs what it safely can, but an unresolved plan
     never fails the writer). The next response-audit/response-repair chain
     re-audits the letter and owns its mandatory repair path.
+
+    A candidate producer (``rewrite``/``integrate``) is not the correction
+    surface: author-level items its audit records are carried as advisory
+    author work (``author_work_advisory``), not a failed candidate. Its own
+    mandate rows still go through the bounded repair and fail when unresolved.
     """
     output_rel = output_rel or WRITE_ARTIFACTS[rec["kind"]]
     artifact = sb / output_rel
@@ -866,13 +887,20 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                                       quality / "audit", "write-audit", selected=selected,
                                       author_tokens=_author_tokens_in_root(sb))
         blocked = metadata.get("blocked", [])
+        _advisory_blocked = rec["kind"] in CANDIDATE_PRODUCER_KINDS
         if blocked and not rows:
-            # The audit COMPLETED; the remaining work needs the author. Keep the
-            # list as structured data so the scheduler can stop without making
-            # the retry decision from a 600-character error excerpt.
-            result["blocked_author_work"] = list(blocked)
-            raise ValueError("write audit reports blocked author work: "
-                             + json.dumps(blocked, ensure_ascii=False))
+            if _advisory_blocked:
+                # A diversity candidate is not the correction surface: the audit
+                # found no defect in the candidate's mandate. Keep the author's
+                # open items on the record and accept the candidate.
+                result["author_work_advisory"] = list(blocked)
+            else:
+                # The audit COMPLETED; the remaining work needs the author. Keep the
+                # list as structured data so the scheduler can stop without making
+                # the retry decision from a 600-character error excerpt.
+                result["blocked_author_work"] = list(blocked)
+                raise ValueError("write audit reports blocked author work: "
+                                 + json.dumps(blocked, ensure_ascii=False))
         if selected == "audit":
             unchanged()
             return metadata
@@ -949,10 +977,22 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
             # audit and must not be the only thing checked (a repaired artifact
             # with a new unverifiable gap was installed as done).
             _verify_blocked = metadata.get("blocked", []) if isinstance(metadata, dict) else []
-            if _verify_blocked:
+            if _verify_blocked and not _advisory_blocked:
                 raise ValueError("post-repair verification reports blocked author work: "
                                  + json.dumps(_verify_blocked, ensure_ascii=False))
-            if blocked:
+            if _advisory_blocked:
+                # A diversity candidate's author-level gaps are carried for the
+                # author, not a failed candidate. The verification audit
+                # re-derives the list for the repaired artifact, so prefer it
+                # when it ran, and combine with the initial audit's list so a
+                # later pass that only repeats some items loses none.
+                _advisory = list(blocked)
+                for _item in _verify_blocked:
+                    if _item not in _advisory:
+                        _advisory.append(_item)
+                if _advisory:
+                    result["author_work_advisory"] = _advisory
+            elif blocked:
                 raise ValueError("repairable items were bounded repaired, but author work remains: "
                                  + json.dumps(blocked, ensure_ascii=False))
             # Install only the independently verified, bounded result.
@@ -1024,6 +1064,26 @@ def write_quality_problem(sb: Path, kind: str, rec: dict = None, output: str = N
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         return "mandatory independent write audit is missing/invalid: " + str(exc)
     return ""
+
+
+def _candidate_author_work_warnings(rec: dict) -> list:
+    """Warning lines for author work a diversity candidate's audit recorded.
+
+    REWRITE/INTEGRATE are diversity candidates, not the correction surface
+    (Rule 2); their audit's pre-existing author-level items are advisory and
+    never a failed candidate. Keep them visible in the attempt's warnings and
+    point at the full structured list in write_quality/RESULT.json.
+    """
+    advisory = (rec.get("write_quality") or {}).get("author_work_advisory")
+    if not (isinstance(advisory, list) and advisory):
+        return []
+    ids = ", ".join(str(item.get("id") or "?")
+                    for item in advisory[:6] if isinstance(item, dict))
+    more = f", +{len(advisory) - 6} more" if len(advisory) > 6 else ""
+    return [
+        f"the independent write audit carried {len(advisory)} pre-existing author-level "
+        f"item(s) outside this diversity candidate's mandate (not a defect of this "
+        f"candidate; the full list is in write_quality/RESULT.json): {ids}{more}"]
 
 
 def required_writer_problem(ctx, rec: dict) -> str:
@@ -1257,6 +1317,7 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
     if author:
         rec.pop("write_quality", None)
         rec.pop("blocked_author_work", None)
+        rec.pop("write_audit_advisory", None)
         previous = sb / WRITE_QUALITY_DIR
         if previous.is_symlink() or (previous.exists() and not previous.is_dir()):
             # The sandbox is agent-writable: a regular file named
@@ -1290,6 +1351,10 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
                           + str(exc)[:400])
             else:
                 audit_write_output(sb, rec, cmd, timeout, repair=True)
+                _author_work = (rec.get("write_quality") or {}).get(
+                    "author_work_advisory")
+                if isinstance(_author_work, list) and _author_work:
+                    result["author_work_advisory"] = list(_author_work)
         except (OSError, ValueError, TypeError) as exc:
             result.update(rc=1, error=str(exc), failure_kind="write_quality")
             _blocked = (rec.get("write_quality") or {}).get("blocked_author_work")

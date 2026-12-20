@@ -244,6 +244,112 @@ class WriteAuditTests(unittest.TestCase):
                     "after": "Unrelated sentence. Added statement." if not wrong else "n = 10"}]})
                 pp._write_repair_check(pre, post, plan, ledger)
 
+    def test_repair_span_accepts_an_insertion_anchored_after_the_before_quote(self):
+        # Regression: a replacement row whose `after` appends a sentence made
+        # the token diff anchor the insertion one past the `before` span (the
+        # whitespace separator belongs to the preceding token). The primary
+        # check rejected it even though the added text was inside `after`; the
+        # whitespace-edge fallback used to run only for pure insert/delete rows.
+        pre = self.sb / "pre"
+        post = self.sb / "post"
+        pre.mkdir()
+        post.mkdir()
+        before = (
+            "and no MANUAL_STEPS.md is shipped in this package. Check: confirm the "
+            "package root has no dangling MANUAL_STEPS pointer and no MANUAL_STEPS.md "
+            "file; accept, or restore the sentence only together with a real prose-only "
+            "MANUAL_STEPS.md that has no second table and no reused T- ids.")
+        after = (
+            "and the prose-only MANUAL_STEPS.md shipped beside it carries no second "
+            "table and no reused T- ids. Check: confirm MANUAL_STEPS.md contains "
+            "long-form prose only (no classified table and no T- ids); accept the "
+            "shipped file.")
+        (pre / "README.md").write_text("Start. " + before + " | NEXT")
+        (post / "README.md").write_text("Start. " + after + " | NEXT")
+        plan = [dict(self.plan[0], file="README.md", wrong=before, correct=after)]
+        ledger = self.sb / "SPAN_LEDGER.json"
+        pp.write_json_atomic(ledger, {"rows": [{
+            "id": "RP-1", "verdict": "confirmed",
+            "reason": "re-read README.md and confirmed the replacement text",
+            "before": before, "after": after}]})
+        pp._write_repair_check(pre, post, plan, ledger)
+
+    def test_diversity_candidate_author_work_is_advisory(self):
+        for kind, output in (("rewrite", "rewritten"), ("integrate", "integrated")):
+            with self.subTest(kind=kind):
+                out = self.sb / output
+                out.mkdir(exist_ok=True)
+                (out / "letter.md").write_text("n = 10\n")
+                self.rec.update(kind=kind, id=f"w1_{kind}")
+                blocked = [{"id": "B-01", "file": "letter.md",
+                            "issue": "author must decide the scientific wording",
+                            "action": "author decides", "prerequisite": "author"}]
+                calls = []
+
+                def fake(sb, rec, cmd, timeout, *args):
+                    calls.append(rec["kind"])
+                    pp.write_json_atomic(sb / "AUDIT.json",
+                                         {"rows": [], "blocked": blocked})
+                    return {"rc": 0, "dur": 0, "error": None}
+
+                result = self.audit(fake=fake)
+                self.assertEqual(result["status"], "done")
+                self.assertEqual(result.get("author_work_advisory"), blocked)
+                self.assertNotIn("blocked_author_work", result)
+                self.assertEqual(calls, ["write-audit"])
+                self.assertEqual(pp.write_quality_problem(self.sb, kind, self.rec), "")
+
+    def test_diversity_candidate_advisory_does_not_mask_unresolved_rows(self):
+        out = self.sb / "rewritten"
+        out.mkdir()
+        (out / "letter.md").write_text("n = 10\n")
+        self.rec.update(kind="rewrite", id="w1")
+        blocked = [{"id": "B-01", "file": "letter.md",
+                    "issue": "author must decide the scientific wording",
+                    "action": "author decides", "prerequisite": "author"}]
+
+        def fake(sb, rec, cmd, timeout, *args):
+            if rec["kind"] == "write-audit":
+                pp.write_json_atomic(sb / "AUDIT.json",
+                                     {"rows": self.plan, "blocked": blocked})
+            elif rec["kind"] == "write-repair":
+                p = sb / "artifact" / "letter.md"
+                p.write_text(p.read_text().replace("n = 10", "n = 20"))
+                pp.write_json_atomic(sb / "LEDGER.json", {"rows": [{
+                    "id": "RP-1", "verdict": "confirmed",
+                    "reason": "re-read source/evidence.txt",
+                    "before": "n = 10", "after": "n = 20"}]})
+            elif rec["kind"] == "write-verification":
+                pp.write_json_atomic(sb / "AUDIT.json",
+                                     {"rows": self.plan, "blocked": blocked})
+            return {"rc": 0, "dur": 0, "error": None}
+
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            self.audit(repair=True, fake=fake)
+
+    def test_diversity_audit_prompt_keeps_author_work_outside_the_candidate_mandate(self):
+        out = self.sb / "rewritten"
+        out.mkdir()
+        (out / "letter.md").write_text("n = 10\n")
+        self.rec.update(kind="rewrite", id="w1")
+        prompts = []
+
+        def fake(sb, rec, cmd, timeout, *args):
+            prompts.append((sb / "PROMPT.md").read_text())
+            pp.write_json_atomic(sb / "AUDIT.json", {"rows": [], "blocked": []})
+            return {"rc": 0, "dur": 0, "error": None}
+
+        self.audit(fake=fake)
+        self.assertTrue(prompts)
+        self.assertIn("not a defect of this diversity candidate", prompts[0])
+
+    def test_diversity_candidate_advisory_author_work_is_reported_as_a_warning(self):
+        warns = pp._candidate_author_work_warnings({"write_quality": {
+            "author_work_advisory": [{"id": "B-01"}, {"id": "B-02"}]}})
+        self.assertEqual(len(warns), 1)
+        self.assertIn("B-01", warns[0])
+        self.assertIn("B-02", warns[0])
+
     def test_tracking_auxiliaries_do_not_invalidate_the_owned_artifact(self):
         self.audit()
         (self.output / "manuscript.tracking-original.docx").write_bytes(b"derived copy")
@@ -275,6 +381,37 @@ class WriteAuditTests(unittest.TestCase):
         self.assertEqual(result.get("rc"), 0, result)
         self.assertIsNone(result.get("error"), result)
         self.assertEqual(rec.get("write_audit_advisory", {}).get("status"), "flagged", rec)
+
+    def test_response_internal_audit_failure_is_advisory_in_the_postcheck(self):
+        sb = self.sb
+
+        class Ctx:
+            def sandbox_of(self, rec):
+                return sb
+
+            def log(self, *args, **kwargs):
+                pass
+
+        rec = {"id": "rid_response", "kind": "response", "round": 1,
+               "status": "running"}
+        with patch.object(pp, "rescue_misplaced_deliverable", return_value=[]), \
+             patch.object(pp, "relocate_stray_signal", return_value=[]), \
+             patch.dict(pp.POSTCHECK_HANDLERS,
+                        {"response": lambda ctx, rec: (True, [], [], None)}), \
+             patch.object(pp, "write_quality_problem",
+                          return_value="mandatory independent write audit is incomplete"), \
+             patch.object(pp, "capture_agent_session_id", return_value=None), \
+             patch.object(pp, "record_attempt"), \
+             patch.object(pp, "freshness_vid", return_value=None):
+            ok = pp.postcheck(Ctx(), rec)
+        self.assertTrue(ok, rec.get("postcheck"))
+        self.assertTrue(any("advisory" in w for w in
+                            rec.get("postcheck", {}).get("warnings") or []))
+
+    def test_run_reset_clears_the_advisory_audit_flag(self):
+        rec = {"write_audit_advisory": {"status": "flagged"}}
+        pp.reset_run_record(rec)
+        self.assertNotIn("write_audit_advisory", rec)
 
     def test_every_write_stage_has_an_on_off_audit_option(self):
         parser = pp.build_parser()

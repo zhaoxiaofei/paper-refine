@@ -1361,7 +1361,7 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
     marker = marker_json(sb, rec["kind"])
     _marker_checks(rec, marker, "integrate", errs, warns, sb=sb)
     errs.extend(structured_output_problems(ctx, rec))
-    warns.extend(inherited_structured_output_notes(ctx, rec))
+    warns.extend(inherited_structured_output_notes(ctx, rec) + _candidate_author_work_warnings(rec))
     out = sb / INTEGRATED_DIR
     ff = _format_fix_stage_package(ctx, rec, out, warns, errs)
     if (ff or {}).get("skipped") == "symlinked package root":
@@ -1587,7 +1587,7 @@ def postcheck_rewrite(ctx: Ctx, rec: dict):
     marker = marker_json(sb, rec["kind"])
     _marker_checks(rec, marker, "rewrite", errs, warns, sb=sb)
     errs.extend(structured_output_problems(ctx, rec))
-    warns.extend(inherited_structured_output_notes(ctx, rec))
+    warns.extend(inherited_structured_output_notes(ctx, rec) + _candidate_author_work_warnings(rec))
     out = sb / REWRITTEN_DIR
     ff = _format_fix_stage_package(ctx, rec, out, warns, errs)
     if (ff or {}).get("skipped") == "symlinked package root":
@@ -9682,8 +9682,8 @@ def postcheck(ctx: Ctx, rec: dict, source: str = "postcheck") -> bool:
     if ok and kind == "response":
         quality_error = write_quality_problem(sb=ctx.sandbox_of(rec), kind=kind, rec=rec)
         if quality_error:
-            ok = False
-            errs = list(errs) + [quality_error + "; run the stage with an agent to audit it"]
+            warns.append(quality_error + "; the response writer's internal self audit is "
+                         "advisory -- the response-audit chain owns the gate")
     warns = list(warns) + stray_notes
     rec["postcheck"] = {"ok": ok, "errors": errs, "warnings": warns, "checked_at": utcnow()}
     rec["status"] = "done" if ok else "failed"
