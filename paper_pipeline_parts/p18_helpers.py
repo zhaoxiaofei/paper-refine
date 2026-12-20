@@ -1634,7 +1634,7 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
             continue
         # `r1_w2` / `r1_guided_review` / `r1_audit`: ONE session of one round (a
         # `_j<k>` tail makes it a judge session); the old spellings still work.
-        sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(w\d+|a\d+|i\d+|guided_review|"
+        sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(w\d+|a\d+r?|i\d+|cr|guided_review|"
                            r"cold_start_review|review_finding_filtering|"
                            r"review_audit|audit|feedback|concerns|"
                            r"concern_audit|"
@@ -1713,7 +1713,7 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
                 for r in rounds:
                     _add_judge_selector(spec, r, stage_token, part, flag)
                 continue
-            elif re.fullmatch(r"(?:w\d+|a\d+|i\d+|rewriter\d+|reviser\d+|revise\d+|"
+            elif re.fullmatch(r"(?:w\d+|a\d+r?|i\d+|cr|rewriter\d+|reviser\d+|revise\d+|"
                               r"integrator\d+|integrate\d+|reviewer|reviewer_b|review_b)"
                               r"(?:[_:/.-]j\d+)?", stage_token):
                 is_judge = re.fullmatch(r".+?[_:/.-]j\d+", stage_token)
@@ -1751,7 +1751,7 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
             continue
         # `w2_j1` / `i1_j2` / `a2_j1` / `orig_j2`: a judge session named WITHOUT a
         # round applies to every round that has that version.
-        if re.fullmatch(r"(?:a\d+|w\d+|i\d+|orig)[_:/.-]j\d+", token):
+        if re.fullmatch(r"(?:a\d+r?|w\d+|i\d+|cr|orig)[_:/.-]j\d+", token):
             _add_judge_selector(spec, None, token, part, flag)
             continue
         # `w2` / `rewriter2` / `integrator1` / `reviser1` / `reviewer`: ONE
@@ -1912,6 +1912,9 @@ def _judge_selector_token(raw: str, part: str, flag: str = "--only") -> str:
         return f"j{_only_ordinal(m.group(2), part, flag, 'judge index')}"
     if re.fullmatch(r"\d+", tok):        # `r1_judge_1` / `2:judge_2` -> `j<k>`
         return f"j{_only_ordinal(tok, part, flag, 'judge index')}"
+    m = re.fullmatch(r"(a\d+r|cr)(?:[_:/.-]j(\d+))?", tok)
+    if m:
+        return m.group(1) + (f"_j{m.group(2)}" if m.group(2) else "")
     m = re.fullmatch(r"(rewriter|writer|w|reviser|revise|a|integrator|integrate|i)"
                      r"(\d+)(?:[_:/.-]j(\d+))?", tok)
     if m:
@@ -4567,6 +4570,16 @@ _RESULT_WORK_WORDS = frozenset(
     "rederived probed read compared".split())
 
 
+# Words that may follow a display-label number without turning it into a
+# measurement ("Figures 3 and 4 show ...", "Figures 3-5 for details").
+_LABEL_LIST_FOLLOW_WORDS = frozenset("""
+a an the this that these those it its they them is are was were be been being
+and or but nor for of to in on at by from with as into over under about
+show shows shown showing depict depicts depicts illustrate illustrates
+give gives list lists report reports present presents contain contains
+""".split())
+
+
 # Moved from p07_stage_quality_journal.py to keep that part under the
 # documented 10,000-line cap; every part shares one globals namespace.
 def _fact_number_is_display_marker(text, match) -> bool:
@@ -4596,6 +4609,13 @@ def _fact_number_is_display_marker(text, match) -> bool:
         # measurement, so the matched 5 must stay a fact. The connector test
         # below only accepts a label list whose number is not a unit value.
         if _fact_survival_unit_after(text, match.end()):
+            return False
+        # A number joined to a label list by a connector (`Figure 12 and 30
+        # blocks`) is only a display label when what follows is not an
+        # alphabetic content noun: `30 blocks` is an ordinary count, not a
+        # figure number.
+        _next_word = re.match(r"\s*([A-Za-z][\w-]*)", text[match.end():])
+        if _next_word and _next_word.group(1).lower() not in _LABEL_LIST_FOLLOW_WORDS:
             return False
         if (re.search(r"(?i)\b(?:and|to)\b|[&\u2013\u2014-]", _lst.group(1))
                 or not re.match(r"\s*[A-Za-z]", text[match.end():])):

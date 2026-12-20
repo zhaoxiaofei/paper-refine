@@ -279,14 +279,31 @@ def publish_author_guideline(ctx, package_dir) -> str:
     pristine = Path(str(getattr(ctx, "pristine", "") or ""))
     if not str(pristine) or not pristine.is_dir() or not pkg.is_dir():
         return ""
+    state = getattr(ctx, "state", None)
+    man = state.get("source_manifest") if isinstance(state, dict) else None
+    man_files = man.get("files") if isinstance(man, dict) else None
     for src in _guideline_candidate_paths(ctx):
         try:
             if src.is_symlink() or not src.is_file():
                 continue
+            if src.stat().st_size > PAPER_REFINE_GUIDELINE_MAX_BYTES:
+                continue
             rel = src.relative_to(pristine)
-            data = src.read_bytes()
+            data = read_regular_file(src,
+                                     max_bytes=PAPER_REFINE_GUIDELINE_MAX_BYTES)
         except (OSError, ValueError):
             continue
+        # The same setup-time integrity/size boundary the guidline readers
+        # enforce: a guideline changed after setup is READ-ONLY evidence and
+        # must not be copied into the next corpus.
+        if isinstance(man_files, dict):
+            try:
+                _rel = _guideline_rel(ctx, src)
+            except Exception:                                  # noqa: BLE001
+                _rel = rel.as_posix()
+            recorded = man_files.get(_rel) or man_files.get(src.name)
+            if recorded is None or hashlib.sha256(data).hexdigest() != recorded:
+                continue
         dst = pkg / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         # The guideline is also accepted inside `raw-data/`, and the published
@@ -315,7 +332,7 @@ def read_guideline_settings_from_source(source) -> dict:
             try:
                 if p.is_symlink() or not p.is_file():
                     continue
-                text = read_text_bounded(p)
+                text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES)
             except OSError:
                 continue
             if text is None:
@@ -333,7 +350,7 @@ def read_guideline_text_from_source(source, limit: int = 4000) -> str:
             try:
                 if p.is_symlink() or not p.is_file():
                     continue
-                text = read_text_bounded(p)
+                text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES)
             except OSError:
                 continue
             if text:

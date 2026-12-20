@@ -866,8 +866,13 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
             # an unquotable formatting change (2026-12-14).
             raise ValueError(
                 f"repair changed text outside its confirmed quotes: {rel}: {reason}")
-        pairs = [(r["wrong"], r["correct"], r["location"]) for r in group
-                 if r["wrong"] and r["correct"]]
+        # Match p08's caller: normalise the plan's wrong/correct text the same
+        # way the file text is normalised, or a quote carrying double spaces /
+        # line breaks never occurs in the normalised pre-text and a valid
+        # repair is falsely rejected.
+        pairs = [(_repair_text_norm(rel, r["wrong"]),
+                  _repair_text_norm(rel, r["correct"]), r["location"])
+                 for r in group if r["wrong"] and r["correct"]]
         if pairs and _repair_plan_pairs_cover(pre, after, rel, pairs, pre_rel=pre_rel):
             raise ValueError(f"repair did not apply the described wrong/correct changes: {rel}")
         pure_rows = [(r["wrong"], r["correct"], r.get("location")) for r in group]
@@ -1022,8 +1027,9 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
             and (quality / "before").is_dir()):
         original = quality / "before"
     original_digest = _write_digest(original)
-    chain["original"] = (existing["original"] if existing.get("accepted") == current_digest
-                         and original == artifact else original_digest)
+    chain["original"] = ((existing.get("original", original_digest)
+                          if existing.get("accepted") == current_digest
+                          and original == artifact else original_digest))
     if {k: existing.get(k) for k in chain} != chain:
         if selected is not None:
             raise DepsNotMet("the writer artifact or its inputs changed; audit the current writer attempt")
@@ -1226,6 +1232,11 @@ def write_quality_problem(sb: Path, kind: str, rec: dict = None, output: str = N
         inputs = record.get("input_digests")
         if not isinstance(inputs, dict):
             return "mandatory independent write audit has no input provenance"
+        current_names = {p.name for p in sb.iterdir()
+                         if p.name not in (WRITE_QUALITY_DIR, output)
+                         and not p.name.startswith("_")}
+        if set(inputs) != current_names:
+            return "mandatory independent write audit is stale: writer inputs changed"
         for name, digest in inputs.items():
             if _unsafe_package_rel(name) or "/" in name or "\\" in name:
                 return "invalid independent write audit input path"

@@ -2273,8 +2273,23 @@ def judgeable_ids(ctx, r: int) -> list:
     `r2_judge_i1_j1` is a valid selector.
     """
     m, n = round_counts(ctx, r)
-    return [ORIGINAL_ID] + round_pin_ids(ctx, r) + list(round_pool_ids(m, n)) \
-        + list(round_integrated_run_ids(ctx, r, m, n))
+    _run = getattr(ctx, "run", None)
+    repaired = []
+    cr_present = False
+    if callable(_run):
+        repaired = round_repaired_ids_run(ctx, r)
+        # A post-repair champion (`cr`) is a real judge-target version once its
+        # repair run finished; include it so selectors/previews match the field.
+        try:
+            _cr = _run(rid_champion_repair(r))
+        except (KeyError, AttributeError):
+            _cr = None
+        cr_present = isinstance(_cr, dict) and _cr.get("status") == "done"
+    out = ([ORIGINAL_ID] + round_pin_ids(ctx, r) + list(round_pool_ids(m, n))
+           + list(repaired) + list(round_integrated_run_ids(ctx, r, m, n)))
+    if cr_present:
+        out.append(CHAMPION_REPAIRED_ID)
+    return out
 
 
 def round_pin_ids(ctx, r: int) -> list:
@@ -2848,9 +2863,14 @@ def relaxation_note(profile=None) -> str:
         if spec.get("base") is None:
             continue
         margin = _relaxation_pct_text(spec)
-        if margin:
+        if margin and margin != "0":
             parts.append(f"+{margin}% on the {label} (<= {spec['cap']} words)")
     if not parts:
+        has_caps = any(limits[k].get("base") is not None
+                       for k in ("abstract", "main text"))
+        if has_caps:
+            return ("The venue's own limits are applied without relaxation (this pipeline "
+                    "adds no margin)")
         return ("This venue profile sets no abstract/main-text cap: the counts are recorded "
                 "for the author to compare with the target journal's own guidelines")
     return "The venue's own limits are relaxed by this pipeline (" + "; ".join(parts) + ")"
@@ -6829,16 +6849,16 @@ def _handoff_marker_occurrences(root: Path, problems: list = None) -> list:
                 or is_non_submitted_readme_name(p.name):
             continue
         ext = p.suffix.lower()
-        blocks = []
+        doc_text = ""
         try:
             if ext == ".docx":
                 paras = _docx_paragraphs(p)
                 if paras is None and problems is not None:
                     problems.append({"file": rel, "problem": "DOCX text could not be extracted"})
-                blocks = paras or []
+                doc_text = "\n".join(paras or [])
             elif ext == ".pdf":
                 _txt = _pdf_text(p)
-                blocks = _txt.splitlines() if _txt else []
+                doc_text = _txt or ""
             elif ext in (".md", ".txt", ".tex", ".ltx", ".rtf", ".html", ".htm"):
                 # Agent-written package source: bounded/no-follow. A raw
                 # `read_text()` loaded a runaway file whole (F62).
@@ -6851,7 +6871,7 @@ def _handoff_marker_occurrences(root: Path, problems: list = None) -> list:
                                        "over the byte budget); its hand-off markers were not "
                                        "scanned"})
                     continue
-                blocks = _text.splitlines()
+                doc_text = _text
             elif ext == ".doc":
                 if problems is not None:
                     problems.append({
@@ -6862,15 +6882,20 @@ def _handoff_marker_occurrences(root: Path, problems: list = None) -> list:
                 problems.append({"file": rel,
                                  "problem": f"{type(e).__name__}: {e}"})
             continue
-        for block in blocks:
-            for m in _HANDOFF_MARKER_RE.finditer(normalize_handoff_markers(block)):
-                marker = re.sub(r"\s+", " ", m.group(0)).strip()
-                key = (rel, marker.lower())
-                if key in seen:
-                    continue
-                seen.add(key)
-                out.append({"file": rel, "marker": marker,
-                            "quote": re.sub(r"\s+", " ", str(block)).strip()[:320]})
+        # Scan the WHOLE document, matching _handoff_items_from_manual_steps:
+        # a marker payload may wrap onto the next line/paragraph.
+        _whole = normalize_handoff_markers(doc_text)
+        for m in _HANDOFF_MARKER_RE.finditer(_whole):
+            marker = re.sub(r"\s+", " ", m.group(0)).strip()
+            key = (rel, marker.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            line_start = _whole.rfind("\n", 0, m.start()) + 1
+            line_end = _whole.find("\n", m.end())
+            line_end = len(_whole) if line_end < 0 else line_end
+            quote = re.sub(r"\s+", " ", _whole[line_start:line_end]).strip()[:320]
+            out.append({"file": rel, "marker": marker, "quote": quote})
     return out
 
 

@@ -4342,6 +4342,20 @@ def _blank_pdf_value(value: bytes) -> bytes:
     return value
 
 
+_XMP_IDENTITY_URIS = (
+    b"http://purl.org/dc/elements/1.1/",
+    b"http://purl.org/dc/terms/",
+    b"http://ns.adobe.com/xap/1.0/",
+    b"http://ns.adobe.com/xap/1.0/mm/",
+    b"http://ns.adobe.com/pdf/1.3/",
+    b"http://ns.adobe.com/photoshop/1.0/",
+    b"http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/",
+    b"http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+)
+_XMP_STANDARD_PREFIXES = frozenset((
+    b"rdf", b"xmp", b"pdf", b"dc", b"xmpMM", b"photoshop", b"Iptc4xmpCore"))
+
+
 def _blank_xmp_fields(stream: bytes) -> bytes:
     for tag in (b"rdf:li", b"xmp:CreateDate", b"xmp:ModifyDate", b"xmp:MetadataDate",
                 b"xmp:CreatorTool", b"pdf:Producer", b"dc:title", b"dc:description",
@@ -4384,6 +4398,38 @@ def _blank_xmp_fields(stream: bytes) -> bytes:
         stream = apat.sub(
             lambda m: m.group(1) + m.group(2) + b" " * len(m.group(3)) + m.group(2),
             stream)
+    # XML binds a property vocabulary to ANY prefix (xmlns:d=...), so a legal
+    # alias packet bypassed the literal standard-prefix patterns above. Resolve
+    # every prefix bound to an identity namespace and blank its elements/
+    # attributes too (same-length replacements keep PDF stream offsets valid).
+    aliases = {}
+    for _m in re.finditer(rb"xmlns(?::([A-Za-z_][\w.-]*))?\s*=\s*[\"']"
+                          rb"([^\"']+)[\"']", stream):
+        _prefix = _m.group(1) or b""
+        _uri = _m.group(2)
+        if _uri in _XMP_IDENTITY_URIS and _prefix not in _XMP_STANDARD_PREFIXES:
+            aliases.setdefault(_prefix, set()).add(_uri)
+    for _prefix in aliases:
+        if _prefix:
+            q = re.escape(_prefix)
+            stream = re.sub(
+                rb"(?is)<" + q + rb":[A-Za-z_][\w.-]*\b[^>]*?>.*?</" + q
+                + rb":[A-Za-z_][\w.-]*\s*>",
+                lambda m: b" " * len(m.group(0)), stream)
+            stream = re.sub(
+                rb"(?is)<" + q + rb":[A-Za-z_][\w.-]*\b[^>]*?/>",
+                lambda m: b" " * len(m.group(0)), stream)
+            stream = re.sub(
+                rb"(\b" + q + rb":[A-Za-z_][\w.-]*\s*=\s*)([\"'])(.*?)\2",
+                lambda m: m.group(1) + m.group(2) + b" " * len(m.group(3)) + m.group(2),
+                stream)
+        else:
+            stream = re.sub(
+                rb"(?is)<([A-Za-z_][\w.-]*)\b[^>]*?>.*?</\1\s*>",
+                lambda m: b" " * len(m.group(0)), stream)
+            stream = re.sub(
+                rb"(?is)<([A-Za-z_][\w.-]*)\b[^>]*?/>",
+                lambda m: b" " * len(m.group(0)), stream)
     return stream
 
 
@@ -4937,6 +4983,23 @@ def _sanitize_svg_bytes(raw: bytes) -> tuple:
             q = re.escape(prefix)
             out = re.sub(rb"(?is)<" + q + rb":RDF\b[^>]*>.*?</" + q
                          + rb":RDF\s*>", b"", out)
+    # A default-namespace binding to an identity vocabulary (e.g.
+    # `<g xmlns="http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/">`) puts every
+    # unprefixed descendant in that namespace. Remove the declaring element's
+    # whole subtree rather than only the Dublin Core local names.
+    _default_identity_uris = (_SVG_DC_NS, _SVG_DCTERMS_NS, _SVG_IPTC_NS)
+    for _uri in _default_identity_uris:
+        _q = re.escape(_uri)
+        for _ in range(8):
+            _new = re.sub(
+                rb"(?is)<([A-Za-z_][\w.-]*)\b[^>]*?\bxmlns\s*=\s*[\"']"
+                + _q + rb"[\"'][^>]*>.*?</\1\s*>", b"", out)
+            _new = re.sub(
+                rb"(?is)<([A-Za-z_][\w.-]*)\b[^>]*?\bxmlns\s*=\s*[\"']"
+                + _q + rb"[\"'][^>]*?/>", b"", _new)
+            if _new == out:
+                break
+            out = _new
     out = re.sub(rb"(?is)<(title|desc)\b[^>]*>.*?</\1\s*>", b"", out)
     # A metadata ATTRIBUTE in the same namespace (`d:creator="Alice"`) is not
     # an element and survives the element pass.
@@ -4950,6 +5013,9 @@ def _sanitize_svg_bytes(raw: bytes) -> tuple:
         out))
     for prefix in meta_prefixes + rdf_prefixes:
         if prefix and re.search(rb"(?is)<" + re.escape(prefix) + rb":[A-Za-z_]", out):
+            residual = True
+    for _uri in (_SVG_DC_NS, _SVG_DCTERMS_NS, _SVG_IPTC_NS):
+        if re.search(rb"(?is)xmlns\s*=\s*[\"']" + re.escape(_uri) + rb"[\"']", out):
             residual = True
     if residual:
         notes.append("an SVG metadata element could not be stripped; inspect the "
@@ -8112,9 +8178,7 @@ def materialize_revise(ctx: Ctx, r: int, vid: str) -> dict:
     # Copy the rejected package INTO this sandbox so the retry can inspect (and
     # repair) exactly what the postcheck judged.
     try:
-        prev_dirs = sorted(
-            (p for p in ctx.runs_dir.glob(f"{rid}_try*_failed") if p.is_dir()),
-            key=lambda p: p.stat().st_mtime, reverse=True)
+        prev_dirs = _failed_trial_archive_dirs(ctx, rid)
         if prev_dirs and (prev_dirs[0] / REVISED_DIR).is_dir():
             ensure_copy(prev_dirs[0] / REVISED_DIR,
                         sb / "previous_attempt" / REVISED_DIR)

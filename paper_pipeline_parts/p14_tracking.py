@@ -1459,9 +1459,10 @@ def compile_tracking_pdfs(ctx: Ctx, entry: dict, *, quiet: bool = False) -> None
                 c["pdf_error"] = ("the tracking .tex is non-regular, symlinked or over "
                                   "the text budget")
                 continue
-            if not re.search(r"\\documentclass\b", text):
+            if not tex_visible_has_documentclass(text):
                 # A fragment is compiled through its master; standalone it is
-                # not a document (`!\begin{document}`).
+                # not a document (`!\begin{document}`). Comments/verbatim are
+                # not compiled source, matching latex_root_documents().
                 c["pdf_skipped"] = "not a LaTeX root (a fragment compiled through its master)"
                 continue
             token_refs = {rel: path for (tok, rel), path in tracked.items() if tok == token}

@@ -608,7 +608,7 @@ WRITE:
                                "basis": "<file:line, verbatim quote, or re-runnable check>"}}],
                  "reason": "<<= 60 words>",
                  "evidence": "<<= 40 words: what you re-read or re-ran>"}}],
-      "coverage": [{{"file": "<feedback/files/...>", "examined": 0, "defects": 0,
+      "coverage": [{{"file": "<feedback/files/...>", "examined": 1, "defects": 0,
                      "note": "what you checked"}}],
       "notes": "..."}}
     ONE row per ledger id, no extras, no duplicates.
@@ -1108,6 +1108,9 @@ def concern_repair_ledger_problems(sb: Path, audit, original_rows, repaired_rows
             errs.append(f"repair row {cid!r}: `evidence` is empty")
         if verdict == "rejected" and action == "corrected":
             errs.append(f"repair row {cid!r}: a rejected audit row cannot also be corrected")
+        elif verdict == "rejected" and action not in ("kept", "no-change"):
+            errs.append(f"repair row {cid!r}: a rejected audit row cannot record action "
+                        f"{action!r}; only kept/no-change leaves the row unchanged")
         if verdict == "rejected" and new.get(cid) != orig.get(cid):
             errs.append(f"repair row {cid!r}: a rejected audit row must be left unchanged")
         if verdict == "confirmed" and action in ("kept", "no-change") \
@@ -1694,7 +1697,7 @@ WRITE:
                  "defects": [{{"type": "<above>", "location": "...",
                                "wrong": "...", "correct": "...", "basis": "..."}}],
                  "reason": "...", "evidence": "..."}}],
-      "coverage": [{{"file": "<response/... or concerns/...>", "examined": 0,
+      "coverage": [{{"file": "<response/... or concerns/...>", "examined": 1,
                      "defects": 0, "note": "..."}}],
       "notes": "..."}}
     ONE row per ledger id, no extras.
@@ -1805,6 +1808,11 @@ def response_audit_artifact_problems(audit, concern_ids, sb: Path) -> list:
                 for key in ("location", "wrong", "correct", "basis"):
                     if not str(d.get(key) or "").strip():
                         errs.append(f"response {cid} defect {i}: `{key}` is empty")
+                _wrong_d = str(d.get("wrong") or "").strip()
+                _correct_d = str(d.get("correct") or "").strip()
+                if _wrong_d and _wrong_d == _correct_d:
+                    errs.append(f"response {cid} defect {i}: `wrong` and `correct` "
+                                f"are identical; a defect must describe a change")
                 # The concern audit routes the same field through
                 # _defect_basis_ok; a one-character `basis` must not discharge
                 # the response audit either (F055).
@@ -2096,7 +2104,12 @@ def response_repair_ledger_problems(sb: Path, audit, ledger_ids) -> list:
                 _correct = str(_d.get("correct") or "").strip()
                 if not _correct:
                     continue
-                if _wrong and _wrong != _correct:
+                if _wrong and _wrong == _correct:
+                    errs.append(
+                        f"response repair row {cid!r}: the audit defect has identical "
+                        f"wrong/correct values: a defect must describe a change")
+                    break
+                if _wrong:
                     _applied = any(
                         _wrong in _before.get(_k, "")
                         and _correct in _after.get(_k, "")

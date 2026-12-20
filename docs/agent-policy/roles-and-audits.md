@@ -11,8 +11,8 @@ role that owns it.
   conclusions, reorganized and rewritten. It is not the correction surface: a source-hierarchy
   conflict is recorded in its problems-surfaced report for the operator's round record, never
   resolved in the rewrite and never treated as a finding. It edits no input and is judged like any
-  other candidate. Its output is audited and bounded-repaired by default; `--rewrite-audit off`
-  records the unaudited candidate as a named gap.
+  other candidate. Its output is optionally audited and bounded-repaired with
+  `--rewrite-audit on`; the default is off and records the unaudited candidate as a named gap.
 * GUIDED REVIEW (the checklist pass; run kind `guided_review`, directory `guided_review/`) — runs
   the adopted sweeps and judgment passes (M1–M36, J1–J5) and the discovery round (D0–D5) over the
   round's base. The review is OPEN-ENDED: the checklist is a floor, not a ceiling. It must surface
@@ -129,12 +129,14 @@ role that owns it.
   source hierarchy allows it. It reconciles every frozen X-* id in its difference ledger (including
   the guided review's open-ended findings with free-form class labels), a dropped id included; it
   authors no discovery hunt, generates no new finding, invents no third reading and
-  judges nothing. Its output is audited and bounded-repaired by default; `--integrate-audit off`
-  records the unaudited candidate as a named gap.
+  judges nothing. Its output is optionally audited and bounded-repaired with
+  `--integrate-audit on`; the default is off and records the unaudited candidate as a
+  named gap.
 * DIVERSITY CANDIDATES ARE AUDITED AND JUDGED — REWRITE and INTEGRATE supply diversity and donor
   material. REWRITE consumes no findings. INTEGRATE consumes donor items under rules 1A and 1B.
-  Both use the mandatory post-write audit/repair chain by default (`--rewrite-audit off` and
-  `--integrate-audit off` are the recorded opt-outs), and the panel still scores their eligible
+  Both use the optional post-write audit/repair chain (`--rewrite-audit on` and
+  `--integrate-audit on`; the default is off and records the unaudited candidate as a named
+  gap), and the panel still scores their eligible
   bytes in a judged round.
 * CHAMPION AUDIT AND BOUNDED REPAIR — after the round selects its champion, an independent
   champion audit inspects that package, its base, the frozen findings and dispositions, and the

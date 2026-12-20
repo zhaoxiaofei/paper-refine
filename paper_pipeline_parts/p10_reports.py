@@ -322,8 +322,8 @@ def lookup_evidence_problems(sb: Path, root=None, snapshot_stage=None) -> list:
                     if not _lookup_disposition_is_positive(disposition):
                         continue
                     state = _lookup_verdict_state(verdict)
-                    unsupported = state == "non_answer" \
-                        or (state == "absent" and spec["absent_is_finding"])
+                    unsupported = (state in ("non_answer", "empty", "unknown")
+                                   or (state == "absent" and spec["absent_is_finding"]))
                     if state == "found" or not unsupported:
                         continue
                     if _lookup_has_rederivation_evidence(disposition):

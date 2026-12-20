@@ -812,7 +812,13 @@ def root_pipeline_staleness(ctx: Ctx, *, compare_origin: bool = True) -> dict:
                 out["maintained_sha256"] = None
             break
         rec = _read_pipeline_registry(Path(cursor).parent / "state.json")
-        cursor = str((rec.get("pipeline") or {}).get("path") or "")
+        _origin_pipeline = rec.get("pipeline") if isinstance(rec, dict) else None
+        if _origin_pipeline is not None and not isinstance(_origin_pipeline, dict):
+            out["maintenance_chain_damage"] = (
+                f"an origin root's 'pipeline' has type "
+                f"{type(_origin_pipeline).__name__}, expected an object")
+            break
+        cursor = str((_origin_pipeline or {}).get("path") or "")
     out["maintained_differs"] = bool(out["maintained_sha256"] and out["frozen_sha256"]
                                      and out["maintained_sha256"] != out["frozen_sha256"])
     # The module manifest (2026-10-19): a root can run a fresh driver with
@@ -7516,7 +7522,9 @@ def code_side_evidence(ctx: Ctx, corpus_dir: Path, label: str, sources: list = N
                 "tables_read": len(tables),
                 "table_inventory_cap": table_coverage.get("cap"),
                 "table_inventory_truncated": bool(table_coverage.get("truncated")),
-                "producers_omitted": list(table_coverage.get("omitted") or [])}
+                "producers_omitted": list(table_coverage.get("omitted") or []),
+                "unreadable_dirs": list(table_coverage.get("unreadable_dirs") or []),
+                "unreadable_files": list(table_coverage.get("unreadable_files") or [])}
             evidence["code_literals"] = {"rows": code_rows, "count": len(code_rows)}
             evidence["negative_claims"] = {"rows": neg_rows, "count": len(neg_rows)}
         except Exception as e:                                        # noqa: BLE001
@@ -7628,104 +7636,6 @@ DATA_TABLE_EXTS = (".tsv", ".csv")
 # `TABLE_STATS_FILE_LIMIT` (paper_docx_format_parts/p01_text_rules.py): raising
 # only one of the two leaves the other as the silent binding cap.
 TABLE_INVENTORY_LIMIT = 200
-
-
-def data_table_texts(sources: list, limit: int = TABLE_INVENTORY_LIMIT,
-                     coverage: dict = None) -> list:
-    """[(rel, text)] for the corpus files that can PROVE a number.
-
-    Machine-readable tables (`.tsv`/`.csv`) and tabular-looking `.tex`/`.txt`
-    sources (a pipe table, an `&` table, a tab-separated header) are the only
-    files whose values the reconciliation may use: a number that also appears in
-    the *prose* proves nothing about where it came from.
-
-    `limit` is the SAME producer-inventory budget as the formatter's
-    `TABLE_STATS_FILE_LIMIT` (`table_column_stats` cannot examine more files than
-    this inventory collects): the two are kept equal so raising one does not
-    silently leave the other as the binding cap.
-    """
-    out = []
-    omitted = []
-    if isinstance(coverage, dict):
-        coverage.update({"cap": limit, "truncated": False, "omitted": omitted})
-    # Later sources override earlier ones for the same relative path (the rule
-    # corpus_manifest enforces by construction): without the filter a collided
-    # document's values were read twice, and a stale copy's numbers could be the
-    # ones a reconciliation "proves".
-    overrides = corpus_source_overrides(sources or [])
-    for i, (src, prefix, excluded) in enumerate(sources or []):
-        if not src.is_dir():
-            continue
-        for p in _iter_tree_files(src):
-            try:
-                if is_bookkeeping_name(p.name) or _is_aux_doc(p.name):
-                    continue
-            except OSError:
-                continue
-            rel = p.relative_to(src).as_posix()
-            if (prefix + rel) in overrides[i]:
-                continue                      # a later source provides this path
-            if excluded and excluded_corpus_component(rel, excluded):
-                continue
-            if "work" in rel.split("/")[:-1]:
-                continue
-            if evidence_area_of(rel) in (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR):
-                # Review feedback is an input, not evidence of a fact: its table
-                # may not "prove" a manuscript number (F082).
-                continue
-            ext = p.suffix.lower()
-            # A gzipped data table (`.tsv.gz`/`.csv.gz`) is a data table: its
-            # suffix is `.gz`, so the old test skipped it silently and numbers
-            # that live only there could never be proved.
-            gz_table = (ext == ".gz"
-                        and Path(p.stem).suffix.lower() in DATA_TABLE_EXTS)
-            inner_ext = Path(p.stem).suffix.lower() if gz_table else ext
-            if inner_ext not in DATA_TABLE_EXTS + (".tex", ".ltx", ".txt", ".md"):
-                continue
-            if gz_table:
-                import gzip
-                import zlib
-                try:
-                    with gzip.open(p, "rt", encoding="utf-8", errors="replace") as fh:
-                        text = fh.read(MAX_JSON_BYTES + 1)
-                except (OSError, EOFError, zlib.error):
-                    # A corrupt deflate block raises zlib.error, which is not
-                    # an OSError: the bad table must be skipped like any other
-                    # unreadable source instead of aborting the whole scan.
-                    continue
-                if len(text) > MAX_JSON_BYTES:
-                    text = None
-            else:
-                text = read_text_bounded(p)
-            if text is None:
-                continue
-            ext = inner_ext
-            if ext not in DATA_TABLE_EXTS:
-                # A captioned Markdown table starts with its caption and a real
-                # LaTeX table starts with \documentclass/%/\begin{table}: the
-                # old FIRST-LINE-only test recognised neither and the file was
-                # treated as prose (F127). Inspect the first few non-empty lines,
-                # and accept a LaTeX tabular environment anywhere (a manuscript
-                # .tex that carries a table is a producer).
-                head = [l for l in text.splitlines() if l.strip()][:3]
-                looks_tabular = any(
-                    l.count("|") >= 2 or l.count("&") >= 2 or l.count("\t") >= 1
-                    for l in head)
-                if not looks_tabular and ext in (".tex", ".ltx"):
-                    looks_tabular = bool(re.search(
-                        r"\\begin\{(?:tabular\*?|tabularx|longtable|tabu)\}", text))
-                if not looks_tabular:
-                    continue
-            if len(out) >= limit:
-                # The inventory cap is REAL coverage loss: enumerate the omitted
-                # eligible producers so M30 can record the gap instead of looking
-                # complete (F-006).
-                omitted.append(prefix + rel)
-                continue
-            out.append((prefix + rel, text))
-    if isinstance(coverage, dict) and omitted:
-        coverage["truncated"] = True
-    return out
 
 
 def _lookup_cache(ctx: Ctx) -> dict:
@@ -8562,15 +8472,22 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
     # complete comparison against a truncated producer set (F057).
     _h_info = ev.get("hierarchy") or {}
     _h_omitted = list(_h_info.get("producers_omitted") or [])
+    _h_unread = (list(_h_info.get("unreadable_dirs") or [])
+                 + list(_h_info.get("unreadable_files") or []))
     inventory_note = ""
-    if _h_info.get("table_inventory_truncated") or _h_omitted:
+    if _h_info.get("table_inventory_truncated") or _h_omitted or _h_unread:
         inventory_note = (
-            "PRODUCER INVENTORY IS TRUNCATED: the shipped-table inventory cap ("
-            f"{_h_info.get('table_inventory_cap') or '?'} file(s)) was reached, so Table A was "
-            f"computed against {_h_info.get('tables_read', '?')} producer file(s) and "
-            f"{len(_h_omitted)} eligible producer file(s) were NOT read: "
-            + ", ".join(str(x) for x in _h_omitted[:10])
-            + ("..." if len(_h_omitted) > 10 else "")
+            "PRODUCER INVENTORY IS TRUNCATED: "
+            + (f"the shipped-table inventory cap ({_h_info.get('table_inventory_cap') or '?'} "
+               f"file(s)) was reached, so " if _h_omitted else "")
+            + f"Table A was computed against {_h_info.get('tables_read', '?')} producer "
+              f"file(s)"
+            + (f" and {len(_h_omitted)} eligible producer file(s) were NOT read: "
+               + ", ".join(str(x) for x in _h_omitted[:10])
+               + ("..." if len(_h_omitted) > 10 else "") if _h_omitted else "")
+            + (f"; {len(_h_unread)} path(s) could not be read: "
+               + ", ".join(str(x) for x in _h_unread[:10])
+               + ("..." if len(_h_unread) > 10 else "") if _h_unread else "")
             + ". Every `unable — no shipped producer` / empty disposition is therefore PARTIAL: "
               "check those files by hand (or raise the cap and re-seed) and record the gap; do "
               "not report M30 clean.\n\n")

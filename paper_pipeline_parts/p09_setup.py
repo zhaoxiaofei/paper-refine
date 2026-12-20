@@ -8841,6 +8841,9 @@ def cmd_run_decide(args) -> bool:
     `run` (a `die()`) propagates and the decide phase is skipped -- deciding a
     root that could not even be started would only repeat the same error.
     """
+    _keep = getattr(args, "compact_keep_latest", None)
+    if _keep is not None and int(_keep) < 0:
+        die(f"--compact-keep-latest must be >= 0 (got {_keep})", code=2)
     _complete = cmd_run(args)
     if getattr(args, "_ran_quality_selection", False):
         return _complete

@@ -1579,8 +1579,8 @@ def revision_ledger_problems(pkg: Path, frozen_ids: list, frozen_total,
     # A ledger that omits a finding is the "silently dropped" case the
     # deliverable exists to prevent: the row count alone says nothing about
     # WHICH findings were addressed.
+    named = ledger_named_ids(ledger, frozen_ids)
     if frozen_ids:
-        named = ledger_named_ids(ledger, frozen_ids)
         missing = [i for i in frozen_ids if i not in named]
         if missing:
             errs.append(
@@ -1590,80 +1590,83 @@ def revision_ledger_problems(pkg: Path, frozen_ids: list, frozen_total,
                 + " -- the ledger is one row per finding id (the deliverable that proves no "
                   "finding was silently dropped); an id must appear as structured data (a row's "
                   "id field, a mapping key or an id list), not only in prose")
-        # Naming an id is not disposing it: the A1 contract is one row per finding
-        # with a verdict (and its rationale). `{"F-001": "", "F-002": "fixed"}`
-        # named every id and passed with no verdict on any of them.
-        disposed = ledger_disposed_ids(ledger, frozen_ids)
-        verdicts = _ledger_verdict_map(ledger, frozen_ids)
-        conflicts = {i: sorted(vs) for i, vs in verdicts.items() if len(vs) > 1}
-        if conflicts:
-            # `disposed` is a SET: a ledger with `fixed` AND `discarded` rows for
-            # F-001 collapsed to one id and passed. The reviser would carry two
-            # contradictory dispositions for the same finding.
-            detail = "; ".join(f"{i}: {', '.join(vs)}"
-                               for i, vs in sorted(conflicts.items())[:6])
-            errs.append(
-                f"{pkg_rel} records CONFLICTING dispositions for "
-                f"{len(conflicts)} finding id(s): {detail}"
-                + (" ..." if len(conflicts) > 6 else "")
-                + " -- one row per finding id, with one verdict; resolve the "
-                  "contradiction before the ledger can pass")
-        undisposed = [i for i in frozen_ids if i in named and i not in disposed]
-        if undisposed:
-            errs.append(
-                f"{pkg_rel} names {len(undisposed)} finding id(s) without a VERDICT: "
-                f"{', '.join(undisposed[:6])}"
-                + (" ..." if len(undisposed) > 6 else "")
-                + " -- naming an id (a bare mapping value or an id-only row) is "
-                  "not a disposal; every row must carry its documented verdict "
-                  "(`confirmed` / `false-positive` / `clarification` / `manual-required` / "
-                  "`not-found-in-source`) or final status (`fixed` / `fixed-with-caveat` / "
-                  "`placeholder-inserted` / `discarded`) and a rationale")
-        repeated = {i: c for i, c in
-                    _ledger_row_counts(ledger, frozen_ids).items() if c > 1}
-        if repeated:
-            errs.append(
-                f"{pkg_rel} lists more than one authoritative row for "
-                f"{len(repeated)} finding id(s): "
-                + ", ".join(f"{i} ({c} rows)" for i, c in sorted(repeated.items())[:6])
-                + (" ..." if len(repeated) > 6 else "")
-                + " -- the ledger is ONE row per finding id; two rows with the same "
-                  "verdict and different rationales leave later consumers to choose "
-                  "which evidence is authoritative")
-        no_reverify = sorted(_ledger_rows_without_reverification(ledger, frozen_ids))
-        if no_reverify:
-            errs.append(
-                f"{pkg_rel} records a final disposition without a re-verification "
-                f"verdict for {len(no_reverify)} finding id(s): "
-                f"{', '.join(no_reverify[:6])}"
-                + (" ..." if len(no_reverify) > 6 else "")
-                + " -- Rule 1B requires the source re-check before any edit; the row's "
-                  "`verdict` column carries `confirmed` / `false-positive` / "
-                  "`clarification` / `manual-required` / `not-found-in-source` / "
-                  "`dropped-by-audit`, and the final edit outcome belongs in "
-                  "`final_status`")
-        bad_final = _ledger_rows_with_bad_final(ledger, frozen_ids)
-        if bad_final:
-            _detail = "; ".join(
-                f"{i}: {why}" for i, why in sorted(bad_final.items())[:6])
-            errs.append(
-                f"{pkg_rel} records an invalid final status for "
-                f"{len(bad_final)} finding id(s): {_detail}"
-                + (" ..." if len(bad_final) > 6 else "")
-                + " -- the final-status vocabulary is `fixed` / `fixed-with-caveat` / "
-                  "`placeholder-inserted` / `discarded` / `clarification` / "
-                  "`manual-required`, and a finding the audit dropped is `discarded`")
-        no_explanation = _ledger_rows_without_explanation(ledger, frozen_ids)
-        if no_explanation:
-            _detail = "; ".join(
-                f"{i} (missing {' and '.join(cells)})"
-                for i, cells in sorted(no_explanation.items())[:6])
-            errs.append(
-                f"{pkg_rel} records a disposition without the required explanation "
-                f"cell(s) for {len(no_explanation)} finding id(s): {_detail}"
-                + (" ..." if len(no_explanation) > 6 else "")
-                + " -- every disposed row must say WHY (`rationale`) and WHAT was "
-                  "checked (`evidence`); a row missing either cell is not a disposal")
+    # Naming an id is not disposing it: the A1 contract is one row per finding
+    # with a verdict (and its rationale). `{"F-001": "", "F-002": "fixed"}`
+    # named every id and passed with no verdict on any of them. The row-level
+    # checks run even when the frozen list is EMPTY: an all-clean/all-dropped
+    # review still cannot record a contradictory or invalid ledger.
+    disposed = ledger_disposed_ids(ledger, frozen_ids)
+    verdicts = _ledger_verdict_map(ledger, frozen_ids)
+    conflicts = {i: sorted(vs) for i, vs in verdicts.items() if len(vs) > 1}
+    if conflicts:
+        # `disposed` is a SET: a ledger with `fixed` AND `discarded` rows for
+        # F-001 collapsed to one id and passed. The reviser would carry two
+        # contradictory dispositions for the same finding.
+        detail = "; ".join(f"{i}: {', '.join(vs)}"
+                           for i, vs in sorted(conflicts.items())[:6])
+        errs.append(
+            f"{pkg_rel} records CONFLICTING dispositions for "
+            f"{len(conflicts)} finding id(s): {detail}"
+            + (" ..." if len(conflicts) > 6 else "")
+            + " -- one row per finding id, with one verdict; resolve the "
+              "contradiction before the ledger can pass")
+    _row_ids = frozen_ids or sorted(_ledger_structured_row_ids(ledger))
+    undisposed = [i for i in _row_ids if i in named and i not in disposed]
+    if undisposed:
+        errs.append(
+            f"{pkg_rel} names {len(undisposed)} finding id(s) without a VERDICT: "
+            f"{', '.join(undisposed[:6])}"
+            + (" ..." if len(undisposed) > 6 else "")
+            + " -- naming an id (a bare mapping value or an id-only row) is "
+              "not a disposal; every row must carry its documented verdict "
+              "(`confirmed` / `false-positive` / `clarification` / `manual-required` / "
+              "`not-found-in-source`) or final status (`fixed` / `fixed-with-caveat` / "
+              "`placeholder-inserted` / `discarded`) and a rationale")
+    repeated = {i: c for i, c in
+                _ledger_row_counts(ledger, frozen_ids).items() if c > 1}
+    if repeated:
+        errs.append(
+            f"{pkg_rel} lists more than one authoritative row for "
+            f"{len(repeated)} finding id(s): "
+            + ", ".join(f"{i} ({c} rows)" for i, c in sorted(repeated.items())[:6])
+            + (" ..." if len(repeated) > 6 else "")
+            + " -- the ledger is ONE row per finding id; two rows with the same "
+              "verdict and different rationales leave later consumers to choose "
+              "which evidence is authoritative")
+    no_reverify = sorted(_ledger_rows_without_reverification(ledger, frozen_ids))
+    if no_reverify:
+        errs.append(
+            f"{pkg_rel} records a final disposition without a re-verification "
+            f"verdict for {len(no_reverify)} finding id(s): "
+            f"{', '.join(no_reverify[:6])}"
+            + (" ..." if len(no_reverify) > 6 else "")
+            + " -- Rule 1B requires the source re-check before any edit; the row's "
+              "`verdict` column carries `confirmed` / `false-positive` / "
+              "`clarification` / `manual-required` / `not-found-in-source` / "
+              "`dropped-by-audit`, and the final edit outcome belongs in "
+              "`final_status`")
+    bad_final = _ledger_rows_with_bad_final(ledger, frozen_ids)
+    if bad_final:
+        _detail = "; ".join(
+            f"{i}: {why}" for i, why in sorted(bad_final.items())[:6])
+        errs.append(
+            f"{pkg_rel} records an invalid final status for "
+            f"{len(bad_final)} finding id(s): {_detail}"
+            + (" ..." if len(bad_final) > 6 else "")
+            + " -- the final-status vocabulary is `fixed` / `fixed-with-caveat` / "
+              "`placeholder-inserted` / `discarded` / `clarification` / "
+              "`manual-required`, and a finding the audit dropped is `discarded`")
+    no_explanation = _ledger_rows_without_explanation(ledger, frozen_ids)
+    if no_explanation:
+        _detail = "; ".join(
+            f"{i} (missing {' and '.join(cells)})"
+            for i, cells in sorted(no_explanation.items())[:6])
+        errs.append(
+            f"{pkg_rel} records a disposition without the required explanation "
+            f"cell(s) for {len(no_explanation)} finding id(s): {_detail}"
+            + (" ..." if len(no_explanation) > 6 else "")
+            + " -- every disposed row must say WHY (`rationale`) and WHAT was "
+              "checked (`evidence`); a row missing either cell is not a disposal")
     return errs, warns
 
 
@@ -2579,8 +2582,11 @@ def _visual_caveat_is_global(text: str) -> bool:
         if _end < len(blob):
             _end += 1                       # keep the terminator for `_handoff`
         sent = blob[_start:_end]
-        # "all pages except page 4" excludes a page: not global (F105).
-        if _quantified.search(sent) and not _exception.search(sent):
+        # "all pages except page 4" excludes a page: not global (F105), and a
+        # quantified phrase narrowed to a figure/page/section subset is not a
+        # whole-package caveat either.
+        if _quantified.search(sent) and not _exception.search(sent) \
+                and not _page_specific.search(sent):
             return True
         if _handoff.search(sent):
             return True
@@ -3272,10 +3278,13 @@ def cover_letter_row_survival_problems(ctx: Ctx, sb: Path) -> list:
     code proves is manuscript-template-formatted still needs a row in the M20
     table, whatever the reviewer writes in it.
     """
-    if ctx is None:
-        return []
     try:
-        policy = format_policy_of(ctx)
+        if ctx is None:
+            _raw_policy = read_json(sb / "format_policy.json", revive=False,
+                                    lenient=True)
+            policy = _raw_policy if isinstance(_raw_policy, dict) else {}
+        else:
+            policy = format_policy_of(ctx)
         info = scan_format_in_sources([(sb / "base", "", CORPUS_EXCLUDE_TOP)], policy=policy)
     except Exception as e:                                     # noqa: BLE001 -- never gate on scan
         # A skipped scan is UNKNOWN, not clean: returning [] let a review that
@@ -3382,7 +3391,21 @@ def _discovery_status_cells(row) -> list:
     "pending" from being read as the row's own status.
     """
     out = []
-    for v in row.values():
+    values = list(row.values()) if isinstance(row, dict) else []
+    if isinstance(row, dict):
+        _keys = [k for k in row
+                 if re.search(r"(?i)\b(?:status|disposition|state|result)\b",
+                              str(k or ""))]
+        # Prefer an explicit status/disposition/state column over a result
+        # column that may hold ordinary prose; fall back to scanning all cells
+        # only when the table has no status-like header.
+        _pref = [k for k in _keys
+                 if re.search(r"(?i)\b(?:status|disposition|state)\b", str(k or ""))]
+        if _pref:
+            values = [row.get(k) for k in _pref]
+        elif _keys:
+            values = [row.get(k) for k in _keys]
+    for v in values:
         cell = " ".join(str(v or "").split())
         low = cell.lower()
         for token in _DISCOVERY_STATUS_TOKENS:
@@ -3751,6 +3774,10 @@ def discovery_contract_problems(sb: Path) -> tuple:
         low = text.lower()
         statuses = _discovery_status_cells(r)
         tokens = [t for t, _ in statuses]
+        if not statuses:
+            result_problems.append(
+                f"{pid} records no recognized disposition (state executed, unable "
+                f"with a reason, or no anomalies -- checked: <locations>)")
         if "pending" in tokens:
             result_problems.append(f"{pid} is still `pending` (`executed`/`unable` required)")
         for token, rest in statuses:
@@ -5927,7 +5954,9 @@ def raw_data_pairs(want: dict, got: dict) -> tuple:
         cands = [c for c in by_key.get(_raw_data_key(rel), [])
                  if c not in used and c not in want
                  and Path(c).parent == Path(rel).parent]
-        if len(cands) == 1 and len(want_by_key.get(_raw_data_key(rel), [])) == 1:
+        if (len(cands) == 1 and len(want_by_key.get(_raw_data_key(rel), [])) == 1
+                and not _raw_data_has_single_letter_token(rel)
+                and not _raw_data_has_single_letter_token(cands[0])):
             pairs.append((rel, dig, cands[0], got[cands[0]][1]))
             used.add(cands[0])
         else:
@@ -8466,7 +8495,6 @@ REPAIR_STRUCTURED_PATTERNS = (r" is EMPTY/unfinished \(structured output\)",
                               # JSON (...)" for a truncated ledger; without this
                               # the cheap scoped repair never saw it.
                               r" is malformed [A-Za-z]+ \(")
-REPAIR_VISUAL_PATTERN = r"^the visual-inspection record \S+ is missing: "
 REPAIR_LANGUAGE_PATTERNS = tuple(
     rf"^{label}: no work/R6_language\.md " for label in ("rewrite", "revise", "integrate")) \
     + tuple(rf"^{label}: the language pass covers " for label in ("rewrite", "revise", "integrate"))
@@ -8480,7 +8508,7 @@ REPAIR_PROFILES = {
     # The reviewer's decision tables: the only stage where the postcheck itself
     # is the artifact-quality layer.
     "guided_review": {
-        "errors": (r"^decision artifact ",) + REPAIR_M1B_PATTERNS + (REPAIR_VISUAL_PATTERN,),
+        "errors": (r"^decision artifact ",) + REPAIR_M1B_PATTERNS,
         "scope": "the seeded decision tables under guided_review/artifacts/ (including the M1b "
                  "long-form table; fill their judged cells), the visual record and guided_review/work/ "
                  "scratch",
@@ -8512,7 +8540,7 @@ REPAIR_PROFILES = {
     # bookkeeping inside it (reports, ledgers, work/ scratch) is repairable.
     "rewrite": {
         "errors": (REPAIR_MARKER_PATTERNS + REPAIR_STRUCTURED_PATTERNS
-                   + (REPAIR_VISUAL_PATTERN,) + REPAIR_LANGUAGE_PATTERNS
+                   + REPAIR_LANGUAGE_PATTERNS
                    + (r"^rewritten/REWRITE_REPORT\.md is missing: ",
                       r"^rewritten/REWRITE_REPORT\.md is EMPTY \(structured output\): ",
                       r"^rewrite: REWRITE_REPORT\.md declares level ")),
@@ -8522,7 +8550,7 @@ REPAIR_PROFILES = {
     },
     "revise": {
         "errors": (REPAIR_MARKER_PATTERNS + REPAIR_STRUCTURED_PATTERNS
-                   + (REPAIR_VISUAL_PATTERN,) + REPAIR_LANGUAGE_PATTERNS
+                   + REPAIR_LANGUAGE_PATTERNS
                    + (r"^revised/revision_report\.json is missing: ",
                       r"^revised/revision_report\.json does not carry the revision ledger ",
                       r"^revised/revision_report\.json is EMPTY/unfinished \(structured output\): ",
@@ -8539,7 +8567,7 @@ REPAIR_PROFILES = {
     },
     "integrate": {
         "errors": (REPAIR_MARKER_PATTERNS + REPAIR_STRUCTURED_PATTERNS
-                   + (REPAIR_VISUAL_PATTERN,) + REPAIR_LANGUAGE_PATTERNS
+                   + REPAIR_LANGUAGE_PATTERNS
                    + (r"^integrated/DIFF_LEDGER\.md is missing: ",
                       r"^integrated/DIFF_LEDGER\.md never names \d+ discovery finding id\(s\) ",
                       r"^integrate: \d+ ledger row\(s\) carry no `artifact` ")),
@@ -8783,8 +8811,11 @@ def _repair_table_rows(md_text: str) -> list:
     for _i, line in enumerate(lines):
         s = line.strip()
         if not s.startswith("|"):
-            # A blank line or a heading ends the table block; the next `|`
-            # line is a NEW table's header, not another row of the old one.
+            if not s and header is not None \
+                    and _repair_blank_continues_table(lines, _i):
+                continue
+            # A blank line between blocks or a heading ends the table block; the
+            # next `|` line is a NEW table's header, not another row of the old one.
             header, after_header = None, False
             continue
         cells = _m1b_cells(s)
@@ -8829,10 +8860,13 @@ def _repair_table_skeleton(md_text: str) -> str:
     for _i, line in enumerate(lines):
         s = line.strip()
         if not s.startswith("|"):
+            if not s and header is not None \
+                    and _repair_blank_continues_table(lines, _i):
+                continue
             out.append(line)
-            # A blank line or a heading ends the table block: the next `|` line is
-            # a NEW table's header, with its own column names (the M1 artifact
-            # carries an inventory table and the M1b table side by side).
+            # A blank line between blocks or a heading ends the table block: the
+            # next `|` line is a NEW table's header, with its own column names
+            # (the M1 artifact carries an inventory table and the M1b table side by side).
             if not s or s.startswith("#"):
                 header, after_header = None, False
             continue
@@ -9936,6 +9970,11 @@ def audit_coverage_problems(audit, frozen_findings=None, sb=None) -> list:
                     f"coverage {check} claims 0 findings, but the audit confirms a "
                     f"frozen finding under that check: the coverage row contradicts "
                     f"the audit's own dispositions")
+            elif n < len(backed):
+                problems.append(
+                    f"coverage {check} claims {n} finding(s), but the frozen review "
+                    f"carries {len(backed)} finding(s) under that check: the coverage "
+                    f"row undercounts the frozen findings it must reconcile")
     missing = [c for c in AUDIT_COVERAGE_CHECKS if c not in seen]
     if missing:
         problems.append(

@@ -423,6 +423,7 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
         for rel, notes in sorted(artifact_quality_notes(sb / GUIDED_REVIEW_DIR).items()):
             for n in notes:
                 warns.append(f"decision artifact {rel}: {n}")
+        errs.extend(lookup_evidence_problems(sb))
         if word_docs_present([sb / "base"]):
             check_visual_artifact(sb / VISUAL_ARTIFACT_REVIEW,
                                   f"the visual-inspection record {VISUAL_ARTIFACT_REVIEW}",
@@ -478,6 +479,8 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
             # before writing the marker ("all requirements verified manually").
             errs.extend(audit_coverage_problems(
                 _audit, _frozen_review_findings(sb), sb=sb))
+            errs.extend(audit_drop_locator_problems(_audit, sb / "base"))
+            errs.extend(lookup_evidence_problems(sb))
         if not (sb / "audit" / "AUDIT.md").is_file():
             warns.append("audit/AUDIT.md (the human-readable disposition record) is missing")
         errs.extend(probe_audit_problems(sb))
@@ -870,10 +873,22 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                 except OSError as exc:
                     errs.append(f"judge: field/ cannot be listed ({exc}); the issued "
                                 f"label map is UNKNOWN")
-            token = sj.get("target_id")
+            _prompt_text = (str(prompt_text) if prompt_text is not None
+                            else (read_text_bounded(sb / PROMPT_FILE) or ""))
+            _issued = re.search(r'"target_id"\s*:\s*"([^"]+)"', _prompt_text or "")
+            if _issued:
+                token = _issued.group(1)
+            else:
+                token = None
+                warns.append(
+                    "judge: the issued target_id token could not be read from this "
+                    "sandbox's prompt; target_id verification stays a root-only "
+                    "postcheck family")
+            _sheet_tid = sj.get("target_id")
             jrec = {"id": run_id or sb.name, "kind": "judge",
                     "round": (int(r) if r else None), "label_map": labels,
-                    "judge_target_token": token, "target_id": token,
+                    "judge_target_token": token,
+                    "target_id": token if token is not None else _sheet_tid,
                     "judge_index": sj.get("judge_index"),
                     "contract": JUDGE_CONTRACT_VERSION}
             verrs, vwarns = validate_judge_sheet(sj, jrec)

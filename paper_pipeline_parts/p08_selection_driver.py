@@ -5500,9 +5500,11 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
             continue
         entry = ledger.get(rid) or {}
         quotes_by_file.setdefault(rel, []).append(
-            (_repair_text_norm(rel, entry.get("before", "")),
-             _repair_text_norm(rel, entry.get("after", ""))))
-    for rel, quotes in sorted(quotes_by_file.items()):
+            (row,
+             (_repair_text_norm(rel, entry.get("before", "")),
+              _repair_text_norm(rel, entry.get("after", "")))))
+    for rel, entries in sorted(quotes_by_file.items()):
+        quotes = [entry for _row, entry in entries]
         pre_rel = pre_for_post.get(rel, rel)
         if _repair_spans_cover(pre, cur, rel, quotes, pre_rel=pre_rel):
             bad.setdefault(rel, "the applied text is outside the confirmed row's "
@@ -5518,14 +5520,10 @@ def _revised_repair_violations(pre: Path, cur: Path, rows: list, confirmed_ids: 
             continue
         pre_n = _repair_text_norm(rel, pre_text)
         cur_n = _repair_text_norm(rel, cur_text)
-        described = [plan_by_id[rid] for rid in sorted(confirmed_ids)
-                     if _repair_identity_rel(strip_leading_dot_slash(
-                         str((plan_by_id.get(rid) or {}).get("file") or ""))) == _repair_identity_rel(rel)
-                     and all(key in (plan_by_id.get(rid) or {}) for key in _REPAIR_DESCRIBED_KEYS)]
         if any(_repair_text_norm(rel, row.get("wrong") or "")
                and len(_repair_text_norm(rel, row.get("wrong") or "")) < len(pre_n)
                and entry[0] == pre_n and entry[1] == cur_n
-               for row, entry in zip(described, quotes)):
+               for row, entry in entries):
             bad.setdefault(rel, "the confirmed row's quotes cover the whole file, not "
                                 "the plan's localized wrong/correct change")
     # The ledger quotes are AGENT-WRITTEN: covering the actual edit is not proof
@@ -7268,10 +7266,27 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
                                     post_repair["aggregate"]["stats"][CHAMPION_REPAIRED_ID]})
     pin = pin_champion(ctx, r, sel["champion"], _pin_agg, sel)
     winner = publish_winner(ctx, r, sel["champion"], pin, _pin_agg)
-    finalize_round(ctx, r, field, dropped, agg, sel, pin)
+    # The post-repair champion `cr` is a judged member too: record its row in
+    # the round's field/stats (and the member table) instead of only in the pin.
+    _final_agg = merge_post_repair_agg(agg, rrec)
+    if (sel.get("champion") == CHAMPION_REPAIRED_ID
+            and CHAMPION_REPAIRED_ID not in (_final_agg.get("field") or [])):
+        _final_agg = merge_post_repair_agg(
+            dict(_final_agg, field=list(_final_agg.get("field") or [])),
+            rrec)
+    _final_field = list(field)
+    if (CHAMPION_REPAIRED_ID in (_final_agg.get("field") or [])
+            and not any(isinstance(e, dict) and e.get("id") == CHAMPION_REPAIRED_ID
+                        for e in _final_field)):
+        _cr_rec = ctx.run(rid_champion_repair(r)) or {}
+        _final_field.append({"id": CHAMPION_REPAIRED_ID,
+                             "digest": _cr_rec.get("corpus_digest"),
+                             "kind": "fresh", "run": rid_champion_repair(r),
+                             "arm": "champion"})
+    finalize_round(ctx, r, _final_field, dropped, _final_agg, sel, pin)
     ctx.save_state()
     champ_rep = sel.get("champion_rep") or sel["champion"]
-    rows = round_member_table_rows(ctx, r, field, agg, sel, champ_rep)
+    rows = round_member_table_rows(ctx, r, _final_field, _final_agg, sel, champ_rep)
     print()
     print(_tbl(rows[1:], rows[0]))
     # The audited member table is a DIAGNOSTIC view: the same score columns and

@@ -53,7 +53,8 @@ PRIOR_AUDIT_ID_RE = re.compile(r"\bAU-OBS-\d{3,}\b")
 # SKILL.md, output item 6). Reconciliation markers belong THERE, not in an
 # evidence quote, a coverage table or an unrelated paragraph.
 _FINDINGS_SUMMARY_HEADING_RE = re.compile(
-    r"(?im)^(#{1,6})\s*(?:\d+[.)]\s*)?summary(?:\s+note)?\s*$")
+    r"(?im)^(#{1,6})\s*(?:\d+[.)]\s*)?summary(?:\s+notes?)?\b\s*"
+    r"(?:[:\-\u2013\u2014.(][^\n]*)?$")
 
 
 def findings_summary_note_text(md_text) -> str:
@@ -1205,8 +1206,17 @@ def list_regular_names(path, on_gap=None, label: str = "") -> set:
     `on_gap` is given it receives the named reason and the caller gets an empty
     set instead of a PermissionError escaping the check (F25).
     """
+    names = set()
     try:
-        return {p.name for p in Path(path).iterdir() if p.is_file()}
+        for p in Path(path).iterdir():
+            if p.is_symlink():
+                if on_gap is not None:
+                    on_gap(f"{label or path}: {p.name} is a symlink; it was NOT "
+                           f"treated as a regular staged file")
+                continue
+            if p.is_file():
+                names.add(p.name)
+        return names
     except OSError as e:
         if on_gap is not None:
             on_gap(f"{label or path}: the directory could not be listed "
@@ -3001,3 +3011,216 @@ def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
           f"sandbox (attempt(s) {', '.join(str(a) for a in inside)}) is kept at "
           f"{dest.resolve().relative_to(root)}/ -- deliverables, transcript and record.json")
     return dest
+
+
+def _ledger_structured_row_ids(ledger) -> set:
+    """Ids of the structured dict rows in a ledger, at any documented depth."""
+    out = set()
+
+    def visit(node, depth: int, keyed_id: str = ""):
+        if depth > LEDGER_SCAN_DEPTH:
+            return
+        if isinstance(node, dict):
+            rid = ledger_row_id(node) or keyed_id
+            if rid:
+                out.add(rid)
+            for key, value in node.items():
+                if isinstance(value, (dict, list, tuple)):
+                    visit(value, depth + 1,
+                          key.strip() if isinstance(key, str) else "")
+        elif isinstance(node, (list, tuple)):
+            for item in node:
+                if isinstance(item, (dict, list, tuple)):
+                    visit(item, depth + 1, keyed_id)
+
+    visit(ledger, 0)
+    return out
+
+def _raw_data_has_single_letter_token(rel: str) -> bool:
+    """True when a raw-data basename ends in the legacy `[-_][a-z]` suffix.
+
+    Raw-data names are identity, not revision tokens: `cohort_a.tsv` and
+    `cohort_b.tsv` are distinct inputs, so the token-stripped fallback must not
+    pair them as a rename.
+    """
+    parts = norm_raw_data_name(rel).split("/")
+    stem, dot, _ext = parts[-1].rpartition(".")
+    return bool(dot and re.search(r"[-_][a-z]$", stem))
+
+def _repair_blank_continues_table(lines: list, i: int) -> bool:
+    """Does a blank line at `lines[i]` sit between rows of the CURRENT table?"""
+    nxt = i + 1
+    while nxt < len(lines) and not lines[nxt].strip():
+        nxt += 1
+    if nxt >= len(lines) or not lines[nxt].strip().startswith("|"):
+        return False
+    after = nxt + 1
+    while after < len(lines) and not lines[after].strip():
+        after += 1
+    after_row = lines[after].strip() if after < len(lines) else ""
+    return not _is_separator_row(_table_line_cells(after_row))
+
+def _failed_trial_archive_dirs(ctx: Ctx, rid: str) -> list:
+    """Failed-trial archives of `rid`, newest failure first.
+
+    Matches collision-suffixed names (`..._try1_failed-2`, produced by
+    unique_path when the destination exists) just like best_failed_trial.
+    """
+    try:
+        kept = [p for p in ctx.runs_dir.glob(f"{glob.escape(str(rid))}_try*_failed*")
+                if p.is_dir()]
+    except OSError:
+        return []
+
+    def _key(p):
+        m = re.search(r"_try(\d+)_failed(?:-\d+)?$", p.name)
+        try:
+            mtime = p.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        return (int(m.group(1)) if m else 0, mtime)
+    return sorted(kept, key=_key, reverse=True)
+
+def data_table_texts(sources: list, limit: int = TABLE_INVENTORY_LIMIT,
+                     coverage: dict = None) -> list:
+    """[(rel, text)] for the corpus files that can PROVE a number.
+
+    Machine-readable tables (`.tsv`/`.csv`) and tabular-looking `.tex`/`.txt`
+    sources (a pipe table, an `&` table, a tab-separated header) are the only
+    files whose values the reconciliation may use: a number that also appears in
+    the *prose* proves nothing about where it came from.
+
+    `limit` is the SAME producer-inventory budget as the formatter's
+    `TABLE_STATS_FILE_LIMIT` (`table_column_stats` cannot examine more files than
+    this inventory collects): the two are kept equal so raising one does not
+    silently leave the other as the binding cap.
+    """
+    out = []
+    omitted = []
+    unreadable_dirs = []
+    unreadable_files = []
+    if isinstance(coverage, dict):
+        coverage.update({"cap": limit, "truncated": False, "omitted": omitted,
+                         "unreadable_dirs": unreadable_dirs,
+                         "unreadable_files": unreadable_files})
+    # Later sources override earlier ones for the same relative path (the rule
+    # corpus_manifest enforces by construction): without the filter a collided
+    # document's values were read twice, and a stale copy's numbers could be the
+    # ones a reconciliation "proves".
+    overrides = corpus_source_overrides(sources or [])
+    for i, (src, prefix, excluded) in enumerate(sources or []):
+        if not src.is_dir():
+            continue
+        _walk_gaps = []
+        for p in _iter_tree_files(src, gaps=_walk_gaps):
+            try:
+                if is_bookkeeping_name(p.name) or _is_aux_doc(p.name):
+                    continue
+            except OSError:
+                continue
+            rel = p.relative_to(src).as_posix()
+            if (prefix + rel) in overrides[i]:
+                continue                      # a later source provides this path
+            if excluded and excluded_corpus_component(rel, excluded):
+                continue
+            if "work" in rel.split("/")[:-1]:
+                continue
+            if evidence_area_of(rel) in (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR):
+                # Review feedback is an input, not evidence of a fact: its table
+                # may not "prove" a manuscript number (F082).
+                continue
+            ext = p.suffix.lower()
+            # A gzipped data table (`.tsv.gz`/`.csv.gz`) is a data table: its
+            # suffix is `.gz`, so the old test skipped it silently and numbers
+            # that live only there could never be proved.
+            gz_table = (ext == ".gz"
+                        and Path(p.stem).suffix.lower() in DATA_TABLE_EXTS)
+            inner_ext = Path(p.stem).suffix.lower() if gz_table else ext
+            if inner_ext not in DATA_TABLE_EXTS + (".tex", ".ltx", ".txt", ".md"):
+                continue
+            if gz_table:
+                import gzip
+                import zlib
+                try:
+                    with gzip.open(p, "rt", encoding="utf-8", errors="replace") as fh:
+                        text = fh.read(MAX_JSON_BYTES + 1)
+                except (OSError, EOFError, zlib.error):
+                    # A corrupt deflate block raises zlib.error, which is not
+                    # an OSError: the bad table must be skipped like any other
+                    # unreadable source instead of aborting the whole scan.
+                    continue
+                if len(text) > MAX_JSON_BYTES:
+                    text = None
+            else:
+                text = read_text_bounded(p)
+            if text is None:
+                unreadable_files.append(prefix + rel)
+                continue
+            ext = inner_ext
+            if ext not in DATA_TABLE_EXTS:
+                # A captioned Markdown table starts with its caption and a real
+                # LaTeX table starts with \documentclass/%/\begin{table}: the
+                # old FIRST-LINE-only test recognised neither and the file was
+                # treated as prose (F127). Inspect the first few non-empty lines,
+                # and accept a LaTeX tabular environment anywhere (a manuscript
+                # .tex that carries a table is a producer).
+                head = [l for l in text.splitlines() if l.strip()][:3]
+                looks_tabular = any(
+                    l.count("|") >= 2 or l.count("&") >= 2 or l.count("\t") >= 1
+                    for l in head)
+                if not looks_tabular and ext in (".tex", ".ltx"):
+                    looks_tabular = bool(re.search(
+                        r"\\begin\{(?:tabular\*?|tabularx|longtable|tabu)\}", text))
+                if not looks_tabular:
+                    continue
+            if len(out) >= limit:
+                # The inventory cap is REAL coverage loss: enumerate the omitted
+                # eligible producers so M30 can record the gap instead of looking
+                # complete (F-006).
+                omitted.append(prefix + rel)
+                continue
+            out.append((prefix + rel, text))
+        for _g in _walk_gaps:
+            _name = prefix + str(_g)
+            if _name not in unreadable_dirs:
+                unreadable_dirs.append(_name)
+    if isinstance(coverage, dict) and (omitted or unreadable_dirs or unreadable_files):
+        coverage["truncated"] = True
+    return out
+
+def _scope_row_is_actionable(row) -> bool:
+    """Whether a revision-ledger row authorizes a concern-scoped edit.
+
+    An explicit final-status column is authoritative (a confirmed row whose
+    final status is manual-required/discarded authorizes nothing); only a row
+    with no explicit final status falls back to the re-verification verdict.
+    """
+    for _key in ("final_status", "final status"):
+        if str(row.get(_key) or "").strip():
+            return _ledger_final_status(row) in _SCOPED_ACTIONABLE_VERDICTS
+    # `status`/`disposition` are documented R1 verdict aliases as well as final
+    # outcome columns. Only a final-status vocabulary token is authoritative;
+    # `status: confirmed` (or a false-positive/not-found token) falls back to
+    # the re-verification verdict below instead of being read as an unknown
+    # final status (R01).
+    for _key in ("status", "disposition"):
+        _val = re.sub(r"\s+", " ", str(row.get(_key) or "").strip())
+        if not _val:
+            continue
+        _m = LEDGER_FINAL_RE.match(_val)
+        if _m:
+            return re.sub(r"[\s_]+", "-", _m.group(1).lower()) \
+                in _SCOPED_ACTIONABLE_VERDICTS
+    _verdict = _ledger_row_verdict(row)
+    if _verdict and _verdict not in _SCOPED_ACTIONABLE_VERDICTS:
+        return False
+    if not _verdict:
+        _raw_verdict = ""
+        for _key in ("verdict", "final_status", "status", "disposition"):
+            _raw_verdict = str(row.get(_key) or "").strip()
+            if _raw_verdict:
+                break
+        if re.match(r"(?i)^(?:reject|drop|not[\s_-]*applicable|n/?a|declin)",
+                    _raw_verdict):
+            return False
+    return True

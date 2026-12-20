@@ -673,6 +673,16 @@ def _clean_captions(captions, prefix: str, problems: list):
     return clean
 
 
+# The master-prompt cover-letter preference, used ONLY when a profile configures
+# no cover_letter block at any level (selected type, default type, venue).
+BUILTIN_COVER_LETTER_PREFERENCE = {
+    "min": 300,
+    "max": 500,
+    "total_max": None,
+    "source": ("master-prompt preference (300-500 words in the persuading part); "
+               "the profile configures no cover-letter block"),
+}
+
 EMPTY_LENGTH_LIMITS = {"source": "", "abstract": {"base": None, "relaxation": None},
                        "main_text": {"base": None, "relaxation": None},
                        "cover_letter": {"min": None, "max": None, "total_max": None, "source": ""}}
@@ -876,6 +886,9 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
         if type_id in seen_types:
             problems.append(f"article_types: duplicate id {type_id!r}")
         seen_types.add(type_id)
+        _entry_limits = entry.get("length_limits")
+        _entry_cover = (_entry_limits.get("cover_letter")
+                        if isinstance(_entry_limits, dict) else None)
         clean_types.append({
             "id": type_id,
             "label": entry_label or type_id,
@@ -888,6 +901,8 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
                                         f"article_types[{type_id}].captions", problems),
             "counting": _clean_counting(entry.get("counting"),
                                         f"article_types[{type_id}].counting", problems),
+            "_cover_total_given": (isinstance(_entry_cover, dict)
+                                   and "total_max" in _entry_cover),
         })
     if not clean_types:
         clean_types = [{"id": "default", "label": article_type, "source": "",
@@ -980,6 +995,23 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
                     f"relaxation={_type.get('relaxation')!r}); the article type's value is "
                     f"the one applied -- make the two blocks agree or remove the "
                     f"top-level number")
+
+    # The cover-letter preference, its total_max and the legend policy are per
+    # venue: a type that states a PARTIAL cover_letter block (min/max but no
+    # total_max) inherits the default type's total_max instead of silently
+    # dropping the venue's TOTAL-content cap. An explicitly stated total_max
+    # (including null) stays authoritative.
+    _default_cover = clean_limits.get("cover_letter") if isinstance(clean_limits, dict) else None
+    if isinstance(_default_cover, dict) and _default_cover.get("total_max") is not None:
+        for _t in clean_types:
+            _lim = _t.get("length_limits")
+            if _t is default_entry or not isinstance(_lim, dict):
+                continue
+            _cov = _lim.get("cover_letter")
+            if isinstance(_cov, dict) and not _t.get("_cover_total_given"):
+                _cov["total_max"] = _default_cover.get("total_max")
+    for _t in clean_types:
+        _t.pop("_cover_total_given", None)
 
     journals = _profile_str_list(out.get("journals"), "journals", problems)
     aliases = _profile_str_list(out.get("journal_aliases"), "journal_aliases", problems)
@@ -1201,6 +1233,10 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
     # (after the check) silently accepted a malformed block.
     clean_page_budget = _clean_page_budget(out.get("page_budget"), "page_budget",
                                            problems)
+    # Validate `description` BEFORE the single raise: it used to be normalized
+    # only while building `result` (after the raise), so a non-string value
+    # appended its problem to a discarded list and became an empty description.
+    description = _profile_str(out.get("description"), "description", problems)
     if problems:
         raise VenueProfileError(f"{origin}: " + "; ".join(problems))
 
@@ -1227,7 +1263,7 @@ def normalize_venue_profile(data, origin: str = "<builtin>") -> dict:
         "label": label,
         "short": short,
         "sources": clean_sources,
-        "description": _profile_str(out.get("description"), "description", problems),
+        "description": description,
         "article_type": default_entry["label"],
         "article_type_id": default_type_id,
         "default_article_type": default_type_id,
@@ -1488,6 +1524,12 @@ class VenueProfile:
                      .get("cover_letter"))
         if cover is None:
             cover = (self.data.get("length_limits") or {}).get("cover_letter")
+        if cover is None:
+            # README: when the profile configures no cover-letter block at all,
+            # the built-in 300-500-word persuading-part preference applies (the
+            # same fallback count_words.py uses). An explicit block with null
+            # min/max still means "none" and is NOT replaced.
+            cover = BUILTIN_COVER_LETTER_PREFERENCE
         cover = cover or {}
         return {"abstract": spec("abstract"),
                 "main text": spec("main_text"),
@@ -2062,7 +2104,7 @@ def _name_is_article_type_manuscript(name, type_names=()) -> bool:
             # fell through to the `letter` -> cover branch (F64). An old
             # seven-character hex ending is ordinary filename text and is no
             # longer accepted as a version suffix here.
-            if re.fullmatch(r"(?:final|draft|revised|revision)", rest):
+            if re.fullmatch(r"(?:final|draft|revised|revision|accepted|camera ready)", rest):
                 return True
             if re.fullmatch(r"0x[0-9a-f]{12}", rest.replace(" ", "")):
                 return True
@@ -2621,12 +2663,25 @@ def stage_venue_template(ctx: "Ctx", sb: Path) -> dict:
     for role, value in (("word", res.get("word") or {}), ("latex", res.get("latex") or {})):
         for key, p in value.items():
             for q in (p if isinstance(p, list) else [p]):
-                if not isinstance(q, Path) or not q.is_file():
+                if not isinstance(q, Path) or q.is_symlink() or not q.is_file():
                     continue
                 target = dst / role / q.name
-                if not target.is_file() or sha256_file(target) != sha256_file(q):
+                same = False
+                if target.is_symlink():
+                    # A previous attempt can leave the staged copy as a link
+                    # into/outside the sandbox. `is_file()` follows it and the
+                    # no-follow hash raised ELOOP; replace the link instead.
+                    target.unlink()
+                elif target.is_file():
+                    try:
+                        same = sha256_file(target) == sha256_file(q)
+                    except OSError:
+                        same = False
+                if not same:
                     safe_mkdir(target.parent)
-                    if target.is_file():
+                    if target.is_symlink():
+                        target.unlink()
+                    elif target.is_file():
                         # the previously staged copy is 0444: an UPDATED venue
                         # template must still be re-stageable
                         make_writable(target)
@@ -2885,9 +2940,15 @@ def official_template_requirements(venue_id, root=None) -> dict:
     if pack is None:
         return {}
     struct_path = pack / VENUE_STRUCTURE_FILE
+    if struct_path.is_symlink():
+        raise VenueProfileError(
+            f"{struct_path}: the venue template pack's {VENUE_STRUCTURE_FILE} must be a "
+            f"regular file, not a symlink; regenerate it with `build-venue-templates` "
+            f"or remove the pack")
     try:
-        data = json.loads(struct_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
+        data = json.loads(read_regular_file(struct_path,
+                                            max_bytes=MAX_JSON_BYTES).decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as e:
         # The pack EXISTS (venue_pack_dir found its summary), so an unreadable
         # structure.json is a BROKEN pack, not a venue that ships none: returning
         # {} here let the caller skip every official-template requirement (F198).
@@ -3393,7 +3454,7 @@ def _exemplar_files(dirp: Path, include_official_support: bool = False) -> list:
     """
     out = []
     for p in sorted(dirp.rglob("*")):
-        if not p.is_file():
+        if p.is_symlink() or not p.is_file():
             continue
         rel = p.relative_to(dirp).as_posix()
         if is_non_manuscript_rel(rel) or _is_exemplar_metadata_file(p):
@@ -3928,11 +3989,15 @@ def build_venue_templates(venue_id, root=None, profiles_dir=None, exemplar_dir=N
     explicit = None
     for d in off_dirs:
         p = d / VENUE_OFFICIAL_REQUIREMENTS
+        if p.is_symlink():
+            die(f"{p}: the operator's pinned official requirements must be a regular file, "
+                f"not a symlink; fix or remove that file")
         if p.is_file():
             try:
                 explicit = _validated_explicit_requirements(
-                    json.loads(p.read_text(encoding="utf-8")), str(p))
-            except (OSError, ValueError) as e:
+                    json.loads(read_regular_file(p, max_bytes=MAX_JSON_BYTES).decode("utf-8")),
+                    str(p))
+            except (OSError, UnicodeDecodeError, ValueError) as e:
                 # requirements.json is AUTHORITATIVE about the sections this
                 # venue ALWAYS requires. Treating an unreadable pin as "no pin"
                 # silently dropped those sections from the pack (F197): fail the
@@ -3974,22 +4039,25 @@ def build_venue_templates(venue_id, root=None, profiles_dir=None, exemplar_dir=N
     prov = None
     for d in src_dirs:
         p = d / "manifest.json"
-        if p.is_file():
-            try:
-                prov = json.loads(p.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                prov = None
-            break
+        if p.is_symlink() or not p.is_file():
+            continue
+        try:
+            prov = json.loads(read_regular_file(p, max_bytes=MAX_JSON_BYTES).decode("utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError):
+            prov = None
+        break
     if prov is not None:
         manifest["sources"] = prov
     for d in off_dirs:
         p = d / "manifest.json"
-        if p.is_file():
-            try:
-                manifest["official_sources"] = json.loads(p.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass
-            break
+        if p.is_symlink() or not p.is_file():
+            continue
+        try:
+            manifest["official_sources"] = json.loads(
+                read_regular_file(p, max_bytes=MAX_JSON_BYTES).decode("utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError):
+            pass
+        break
     for name, text in payload.items():
         p = pack / name
         write_text_atomic(p, text)
@@ -4102,20 +4170,32 @@ def venue_norm_block(venue_id, root=None, transfer: bool = False,
     pack = venue_pack_dir(venue_id, root)
     if pack is None:
         return ""
+    norm_path = pack / VENUE_NORM_FILE
+    if norm_path.is_symlink():
+        raise VenueProfileError(
+            f"{norm_path}: the venue template pack's {VENUE_NORM_FILE} must be a regular "
+            f"file, not a symlink; regenerate the pack with `build-venue-templates` or "
+            f"remove it")
     try:
-        summary = (pack / VENUE_NORM_FILE).read_text(encoding="utf-8").strip()
+        raw_summary = read_regular_file(norm_path, max_bytes=MAX_JSON_BYTES)
+    except FileNotFoundError:
+        return ""
+    except OSError as e:
+        raise VenueProfileError(
+            f"{norm_path}: the venue template pack's {VENUE_NORM_FILE} cannot be read "
+            f"({e}); regenerate the pack with `build-venue-templates` or remove it") from e
+    try:
+        summary = raw_summary.decode("utf-8").strip()
     except UnicodeDecodeError as e:
         # The pack EXISTS, so an undecodable summary is a BROKEN pack (not a
         # venue without one): the same contract official_template_requirements()
         # enforces for structure.json.  Letting the UnicodeDecodeError escape
         # killed every prompt-rendering command with a traceback instead.
         raise VenueProfileError(
-            f"{pack / VENUE_NORM_FILE}: the venue template pack's {VENUE_NORM_FILE} is not "
+            f"{norm_path}: the venue template pack's {VENUE_NORM_FILE} is not "
             f"valid UTF-8 ({e}); regenerate the pack with `build-venue-templates` or "
             f"remove it") from e
-    except OSError:
-        return ""
-    digest = sha256_file(pack / VENUE_NORM_FILE)
+    digest = hashlib.sha256(raw_summary).hexdigest()
     # Venue-pack prose is DATA: hold its `@@` sequences out of the second
     # template pass, or a literal `@@TRANSFER@@` in the pack was replaced (or
     # deleted) as syntax (F033).

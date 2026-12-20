@@ -7568,9 +7568,12 @@ def _fact_survival_tokens(text) -> list:
     text = str(text or "")
     for match in _FACT_SURVIVAL_NUMBER_RE.finditer(text):
         raw = match.group(0)
-        if len(re.sub(r"\D", "", raw)) >= _FACT_SURVIVAL_MIN_DIGITS \
-                or not _fact_single_digit_is_marker(text, match):
-            found.append(raw)
+        if _fact_number_is_display_marker(text, match):
+            continue
+        if len(re.sub(r"\D", "", raw)) < _FACT_SURVIVAL_MIN_DIGITS \
+                and not _fact_single_digit_is_fact(text, match):
+            continue
+        found.append(raw)
     for match in _FACT_SURVIVAL_IDENT_RE.finditer(text):
         # The accession NUMBER, never the word "number" in front of it: the old
         # `accession[:\s]+[A-Z0-9]` captured "number" from "accession number
@@ -9071,18 +9074,8 @@ def scoped_scope_problems(ctx: Ctx, sb: Path, rev: Path, pipeline_changed=(),
         # NO recognisable verdict keeps the historical path (the ledger
         # contract itself is enforced by `revision_ledger_problems`), but an
         # explicit rejection/drop is never an authorization.
-        _verdict = _ledger_row_verdict(row)
-        if _verdict and _verdict not in _SCOPED_ACTIONABLE_VERDICTS:
+        if not _scope_row_is_actionable(row):
             continue
-        if not _verdict:
-            _raw_verdict = ""
-            for _key in ("verdict", "final_status", "status", "disposition"):
-                _raw_verdict = str(row.get(_key) or "").strip()
-                if _raw_verdict:
-                    break
-            if re.match(r"(?i)^(?:reject|drop|not[\s_-]*applicable|n/?a|declin)",
-                        _raw_verdict):
-                continue
         for key in ("file", "files", "path", "paths", "changed_files"):
             value = row.get(key)
             values = value if isinstance(value, (list, tuple)) else [value]

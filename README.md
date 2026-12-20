@@ -832,8 +832,9 @@ counts 1,000–1,500 words INCLUDING abstract, references and figure legends, an
 Frontiers counts the main body WITH Methods and the in-text citations. A profile states
 its own rule in `counting.main_text.excludes`, and both `paper-skills/paper-review/scripts/count_words.py` and the
 pipeline's code-side M19 scan follow it (the `--venue-profile`/`--article-type` pair
-counts the same span the orchestrator does); with no block anywhere the historical
-Nature Biotechnology Article convention applies.
+counts the same span the orchestrator does); with no block anywhere no convention
+is recorded: every section is counted, and the M19 payload records that as a gap --
+the pipeline never borrows another venue's section list.
 
 **Tables and figures are venue facts too (`tables`, `figures`).** A profile may
 state where a kind of display item belongs (`placement`: `end` = together in
@@ -1191,7 +1192,7 @@ with a note, when it does not).
 
 | situation | what happens |
 |---|---|
-| no `venue` recorded (a root from before this feature) | the `generic` profile is used (no journal, no venue rules) and a warning lists the installed venue ids; `set-venue <id>` makes it explicit. No built-in venue is substituted. |
+| no `venue` recorded (a root from before this feature) | the legacy pre-venue `nature-biotechnology` fallback is kept and a note records it; `set-venue <id>` makes the selection explicit. No new root or explicit selection assumes Nature Biotechnology. |
 | no `journal` recorded | the venue profile's `default_journal` is used (`nature-biotechnology` → "Nature Biotechnology"); with `generic` there is none, so the prompts say "the target journal" and `setup`/`status`/the decision report print a note suggesting `set-journal`. |
 | unknown venue id | `setup`/`set-venue` fail with the list of available ids; a root already recording one reports it (`status` still runs) and every command that must render a prompt refuses to start. |
 | journal that does not match the venue profile's `journals`/`journal_aliases`/`journal_patterns` | warned by `set-venue`, `set-journal`, `setup` and `status`; the venue's rules still apply. `--strict-venue` turns it into an error. |
@@ -1207,8 +1208,8 @@ with a note, when it does not).
 `sync-code`, `set-venue`, `set-journal`, `set-article-type`, `set-revision-mode`,
 `set-tiebreak-defect-floor`, `set-dedup-mode`, `set-champion-select`,
 `set-author-to-complete`, `set-placeholder-file`,
-`set-cold-start-review`, `add-venue`, `build-venue-templates`, `conform`,
-`retry`, `prune`, `redline`, `track`) makes a missing
+`set-cold-start-review`, `add-venue`, `build-venue-templates`,
+`fetch-venue-templates`, `conform`, `retry`, `prune`, `redline`, `track`) makes a missing
 journal, a journal/venue mismatch, a config/snapshot disagreement and an
 unresolvable article type fatal instead of advisory.
 
@@ -4058,7 +4059,7 @@ which files may change, and which evidence is pinned:
 
 | stage | repairable (examples) | may write | pinned evidence |
 |---|---|---|---|
-| `review` | the decision-artifact quality problems (empty cells, boilerplate closures, echoed OUTLINE summaries), the M1b long-form gate (undisposed residue rows — the class that failed the 2026-09-22 roots), a missing visual record | `guided_review/artifacts/` (the seeded tables **including `M1_acronyms.md`**), `guided_review/work/` | every table's row identity, all headers and column orders; `findings.json`/`md`, `round2/`, the other artifact files |
+| `review` | the decision-artifact quality problems (empty cells, boilerplate closures, echoed OUTLINE summaries), the M1b long-form gate (undisposed residue rows — the class that failed the 2026-09-22 roots) | `guided_review/artifacts/` (the seeded tables **including `M1_acronyms.md`**), `guided_review/work/` | every table's row identity, all headers and column orders; `findings.json`/`md`, `round2/`, the other artifact files |
 | `review_finding_filtering` | `audit.json` missing/unparseable/duplicated/missing dispositions | `audit/` | every existing disposition and every `adds` row; **new dispositions must be `confirm`** (a drop hides a finding from the revisers and needs the filtering session's own evidence) |
 | `rewrite` / `revise` / `integrate` | an EMPTY/thin report or ledger the stage wrote (`REWRITE_REPORT.md`, `revision_report.json`, `DIFF_LEDGER.md`: blank cells, wrong level, missing `artifact` rows), the seeded revise ledger's empty verdict cells and the language-pass coverage cells, the visual record, the marker | the package's bookkeeping files the stage wrote (by name) and its existing `work/` files | every manuscript file of the package; the frozen review; the corpus inputs; every seeded row's identity |
 | `judge` | a missing `checks` coverage map, `score`/`basis` that contradict the sheet's own ledger, bookkeeping ids, a missing grounding record | `scores.json`, `judge_review/` | `resolved`/`introduced` (the ledger IS the judgement), the comparison set, existing coverage entries; new coverage entries must be `unable` |
@@ -4310,7 +4311,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 391 suites (a few
+any failure. They are independent, so run them in parallel — 392 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

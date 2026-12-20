@@ -163,10 +163,10 @@ GOLDEN = {
     "response": "5b25d1650962dc95",
     # The five journal audit/repair/draft prompts joined the render set when
     # rule 12's equivalence check was extended to them (F042).
-    "concern_audit": "295d376969a38f6a",
+    "concern_audit": "7c6cf531d81a1183",
     "concern_repair": "bb62aa3a6f9c536d",
     "response_draft": "dc14f58d9f276823",
-    "response_audit": "89eee9b40b0ad48a",
+    "response_audit": "460f3a47795d7ba4",
     "response_repair": "8ed2d0b463143f28",
 }
 

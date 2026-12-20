@@ -8438,6 +8438,13 @@ def cmd_sync_code(args) -> None:
                     f"{exc}. Resolve the source tree or the copy error and re-run.")
             changed.append(name + "/")
         ident = pipeline_identity()
+        # Record the ROOT's actual asset digests (copy_asset_dirs preserves
+        # root-only custom profiles, so the maintained manifest disagrees).
+        _root_manifest = module_manifest(root)
+        for name in (PIPELINE_ASSET_DIRS + PIPELINE_VENUE_ASSET_DIRS
+                     + PIPELINE_SKILL_ASSET_DIRS):
+            if name in _root_manifest:
+                ident["modules"][name] = _root_manifest[name]
         for name in unmanaged_assets:
             ident["modules"][name] = asset_dir_digest(root, name)
         if unmanaged_assets:
@@ -8896,6 +8903,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                 f"({_round_field!r}); its decision cannot be re-derived.\n"
                 f"       {ctx.state_path}", code=2)
         field = status_round_field(rrec)
+        # cr is judged by the post-repair pool, not the regular field.
+        _pre_recompute_field = [v for v in field if str(v) != CHAMPION_REPAIRED_ID]
         # Re-derive the round with the ranking key it was DECIDED with. These
         # two values are mutable configuration (`set-dedup-mode`,
         # `set-tiebreak-defect-floor`); reading today's config re-ranked a past
@@ -8909,7 +8918,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         # historical default. Passing None made `aggregate_round` read TODAY's
         # config, so changing `--vs-original-rule` re-ranked a past decision
         # (the sibling `dedup` is defaulted the same way) (F27).
-        agg = aggregate_round(ctx, r, field, dedup=rrec.get("dedup_mode") or "off",
+        agg = aggregate_round(ctx, r, _pre_recompute_field,
+                              dedup=rrec.get("dedup_mode") or "off",
                               rule=_recorded_rule or VS_ORIGINAL_RULE)
         # Keep every decided round's own raw-score file present and current, even
         # for roots whose round predates it (the same file `run` writes at
@@ -9069,6 +9079,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         elif rrec.pop("ranking_warnings", None) is not None:
             _panel_gaps_dirty = True
         sel, mismatch = decision_champion_selection(ctx, r, agg, sel, rrec)
+        agg = merge_post_repair_agg(agg, rrec)  # report/decision cr row
         if mismatch:
             problems.append(f"round {r}: {mismatch}; the pinned chain is NOT re-derived "
                             f"silently -- inspect the judge sheets or `retry` the round")

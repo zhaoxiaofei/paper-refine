@@ -578,6 +578,8 @@ def round_judge_opinions(ctx: Ctx, r: int, field=None, coverage: dict = None) ->
             unreadable_sheets += 1
             continue
         lm = rec.get("label_map") or {}
+        if not isinstance(lm, dict):
+            lm = {}
         for comp in sj.get("comparisons") or []:
             listed += 1
             if not isinstance(comp, dict):
@@ -689,7 +691,14 @@ def _normalize_llm_conflicts(data) -> list:
         summary = " ".join(str(c.get("summary") or "").split())[:400]
         manual = " ".join(str(c.get("manual_check") or "").split())[:800]
         evidence = []
-        for q in c.get("quotes") or []:
+        _quotes = c.get("quotes")
+        if _quotes is not None and not isinstance(_quotes, list):
+            # The schema requires a list of quote objects; a scalar/dict/string
+            # used to raise TypeError or iterate keys/characters as bogus
+            # evidence. Treat the row as malformed (skipped like a quote-less
+            # row) instead of aborting the whole LLM conflict audit.
+            continue
+        for q in _quotes or []:
             if isinstance(q, dict):
                 evidence.append({
                     "judge_run": str(q.get("judge_run") or q.get("judge") or ""),

@@ -307,6 +307,38 @@ def _select_post_repair_champion(ctx: Ctx, r: int, agg: dict,
     return sel, final
 
 
+def merge_post_repair_agg(agg: dict, rrec: dict) -> dict:
+    """`agg` augmented with the post-repair champion's recorded stats/row.
+
+    A `cr` champion is judged by the post-repair pool, not the regular judge
+    field, so its stats live in `rrec["post_repair"]["aggregate"]`; the round
+    report must include that row (and its CHAMPION marker) when `cr` won.
+    """
+    agg = dict(agg or {})
+    post = rrec.get("post_repair") if isinstance(rrec, dict) else None
+    if not isinstance(post, dict):
+        return agg
+    if str(post.get("final_champion") or "") != CHAMPION_REPAIRED_ID:
+        return agg
+    post_agg = post.get("aggregate") if isinstance(post.get("aggregate"), dict) else {}
+    stats_in = post_agg.get("stats") if isinstance(post_agg.get("stats"), dict) else {}
+    cr_stats = stats_in.get(CHAMPION_REPAIRED_ID)
+    if not isinstance(cr_stats, dict):
+        return agg
+    field = list(agg.get("field") or [])
+    if CHAMPION_REPAIRED_ID not in field:
+        field.append(CHAMPION_REPAIRED_ID)
+    stats = dict(agg.get("stats") or {})
+    stats[CHAMPION_REPAIRED_ID] = cr_stats
+    agg["field"] = field
+    agg["stats"] = stats
+    try:
+        agg["field_size"] = max(int(agg.get("field_size") or 0), len(field))
+    except (TypeError, ValueError):
+        agg["field_size"] = len(field)
+    return agg
+
+
 def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
                                    pre_field: list, pre_agg: dict, *,
                                    cmd: list, timeout: int, retries: int,

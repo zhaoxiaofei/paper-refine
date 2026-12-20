@@ -1018,7 +1018,7 @@ def do_revision(sb: Path, name: str, round_no: int, stage: str) -> int:
     write_json(out / "revision_report.json",
                rows or [{"id": "F-000", "verdict": "not-found-in-source", "final_status": "discarded",
                          "rationale": "stub: the frozen review listed no finding",
-                         "evidence": "n/a"}])
+                         "evidence": "stub verified the frozen review findings list is empty"}])
     # The E5 difference-tracking auxiliary, under its current name (the pipeline
     # excludes the whole family from every corpus): this arm's baseline is the
     # round base a1, so the token is a1.
