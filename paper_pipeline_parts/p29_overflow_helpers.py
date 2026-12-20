@@ -2135,6 +2135,119 @@ def _ev_seeded_pins(ev: dict) -> dict:
         num_rows, "M4", identity=_number_identity)
     add("artifacts/NUMBERS_LEDGER.md", ["document", "paragraph", "number", "unit"],
         num_rows, "NUMBERS_LEDGER", identity=_number_identity)
+    # The corpus-dependent pins that used to exist ONLY in the postcheck
+    # (`review_seeded_row_pins`): the in-session pre-flight missed them, so a
+    # review that broke M24/GLOSSARY/IDENTIFIERS/GENE_LEDGER/M2_references got a
+    # clean preview and failed at postcheck. Derive them here from the same
+    # corpus so the preview and the postcheck pin the SAME tables. (F07)
+    _corpus_path = str((ev or {}).get("corpus") or "").strip()
+    base = Path(_corpus_path) if _corpus_path else None
+    if base is not None and base.is_dir():
+        try:
+            mod = _format_module()
+            if mod is None or not hasattr(mod, "reference_integrity_rows"):
+                raise RuntimeError("the format module's reference_integrity_rows is unavailable")
+            _ref_gaps = []
+            refs = mod.reference_integrity_rows(
+                corpus_text_documents([(base, "", CORPUS_EXCLUDE_TOP)], raw_text=True,
+                                      include_bib=True, problems=_ref_gaps))
+            if _ref_gaps:
+                pins.setdefault("artifacts/M2_references.md", []).append({
+                    "columns": ["document", "entry", "identifier"], "count": 0,
+                    "label": "M2",
+                    "error": ("the M2 reference seed could not read "
+                              + ", ".join(f"{g['document']} ({g['error']})"
+                                          for g in _ref_gaps[:5])
+                              + "; the M2 table's seeded rows are UNKNOWN, not clean"),
+                })
+            add("artifacts/M2_references.md",
+                ["document", "entry", "identifier"], refs or [], "M2",
+                identity=lambda r: [_seed_cell(r.get("document")),
+                                    _seed_cell(r.get("entry") or "—"),
+                                    _seed_cell(r.get("identifier") or "(no DOI read)")])
+        except Exception as e:                                         # noqa: BLE001
+            pins.setdefault("artifacts/M2_references.md", []).append({
+                "columns": ["document", "entry", "identifier"], "count": 0, "label": "M2",
+                "error": (f"the M2 reference seed could not be re-derived from base/ "
+                          f"({type(e).__name__}: {e}); the M2 table's seeded rows are UNKNOWN, "
+                          f"not clean"),
+            })
+        mod = None
+        docs = None
+        try:
+            mod = _format_module()
+            if mod is None:
+                raise RuntimeError("the format module is unavailable")
+            _num_gaps = []
+            docs = corpus_text_documents([(base, "", CORPUS_EXCLUDE_TOP)],
+                                         problems=_num_gaps)
+            if _num_gaps:
+                docs = None
+                raise RuntimeError(
+                    "unreadable corpus document(s): "
+                    + ", ".join(f"{g['document']} ({g['error']})" for g in _num_gaps[:5]))
+            add("artifacts/IDENTIFIERS.md", ["document", "kind", "value"],
+                mod.identifier_rows(docs), "IDENTIFIERS",
+                identity=lambda r: [_seed_cell(v) for v in
+                                    (r.get("document"), r.get("kind"), r.get("value"))])
+            _gene_rows = mod.gene_symbol_rows(docs)
+            _prov = (ev or {}).get("provenance")
+            _gene_ids = (_prov or {}).get("gene_identities") if isinstance(_prov, dict) else None
+            _gene_identity = lambda r: [_seed_cell(v) for v in
+                                        (r.get("document"), r.get("symbol"))]
+            if isinstance(_gene_ids, list) and all(
+                    isinstance(x, (list, tuple)) and len(x) >= 2 for x in _gene_ids):
+                # The seeded GENE_LEDGER lists only the HGNC-resolved rows; pin
+                # that exact resolved set (the preview carries it from the
+                # provenance lookup, the postcheck from the seed snapshot).
+                add("artifacts/GENE_LEDGER.md", ["document", "symbol"],
+                    [{"document": x[0], "symbol": x[1]} for x in _gene_ids],
+                    "GENE_LEDGER", identity=_gene_identity)
+            elif _gene_rows:
+                # Candidate symbols exist but their resolution verdicts are not
+                # reconstructable: a count-0 pin would silently disable the gate.
+                pins.setdefault("artifacts/GENE_LEDGER.md", []).append({
+                    "columns": ["document", "symbol"], "count": 0,
+                    "label": "GENE_LEDGER",
+                    "error": ("the GENE_LEDGER lookup verdicts could not be reconstructed "
+                              "from the recorded seed lookup snapshot; its seeded rows are "
+                              "UNKNOWN, not clean"),
+                })
+            else:
+                add("artifacts/GENE_LEDGER.md", ["document", "symbol"], [],
+                    "GENE_LEDGER", identity=_gene_identity)
+        except Exception as e:                                         # noqa: BLE001
+            for _rel, _label in (("artifacts/IDENTIFIERS.md", "IDENTIFIERS"),
+                                 ("artifacts/GENE_LEDGER.md", "GENE_LEDGER")):
+                pins.setdefault(_rel, []).append({
+                    "columns": [], "count": 0, "label": _label,
+                    "error": (f"the {_label} seed could not be re-derived from base/ "
+                              f"({type(e).__name__}: {e}); its seeded rows are UNKNOWN, not clean"),
+                })
+        try:
+            if mod is None or docs is None:
+                raise RuntimeError("the corpus text/module was unavailable for the concept seed")
+            concept_rows, glossary_rows = [], []
+            for name, rows in docs:
+                paras = [r[0] for r in rows]
+                is_ref = [r[1] for r in rows]
+                for r in mod.concept_family_rows(paras, is_ref):
+                    concept_rows.append(dict(r, document=name))
+                for r in mod.glossary_seed_rows(paras, is_ref):
+                    glossary_rows.append(dict(r, document=name))
+            add("artifacts/M24_concepts.md",
+                ["document", "rule", "severity", "evidence", "detail"], concept_rows, "M24")
+            add("artifacts/GLOSSARY.md",
+                ["document", "concept", "family A forms", "A count", "family B forms",
+                 "B count"], glossary_rows, "GLOSSARY")
+        except Exception as e:                                         # noqa: BLE001
+            for _rel, _label in (("artifacts/M24_concepts.md", "M24"),
+                                 ("artifacts/GLOSSARY.md", "GLOSSARY")):
+                pins.setdefault(_rel, []).append({
+                    "columns": [], "count": 0, "label": _label,
+                    "error": (f"the {_label} seed could not be re-derived from base/ "
+                              f"({type(e).__name__}: {e}); its seeded rows are UNKNOWN, not clean"),
+                })
     return pins
 
 

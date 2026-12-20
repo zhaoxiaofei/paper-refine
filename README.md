@@ -595,11 +595,11 @@ human letter should drive the revision.
 | — | `init` | start a **new submission**: conform to the venue's template (or its guidelines → academic convention when no template ships) first, then the default rounds | **not written** | allowed | the round's full review |
 | option 1 | `transfer` | revise for a **new journal** (e.g. read iScience, submit to Frontiers in Immunology) | **not written** | allowed | the round's full review + the decision letter's concerns |
 | option 2 | `resubmit` | new submission to the **same journal** | **required** | allowed | the round's full review + the concerns |
-| option 3 | `major` | complete a **major revision** at the same journal | **required** | forbidden | **concern-scoped only** — no general review and no judge panel; the scoped revision audit/bounded repair, the concern audit/repair and the response audit/repair are enabled by default |
+| option 3 | `major` | complete a **major revision** at the same journal | **required** | forbidden | **concern-scoped only** — no general review and no judge panel; the scoped revision audit/bounded repair are enabled by default, while the concern audit/repair and response audit/repair pairs are off by default (`--concerns-audit on` / `--response-audit on`) |
 | option 4 | `minor` | as 3, for a **minor revision** | **required** | forbidden | concern-scoped only (same audit/repair chain as 3) |
 | option 5 | `llm` | revise against the pre-filtered `llm-review-feedback/` area only (explicit selection only; an unconfigured root remains on `continue`) | **not written** | allowed | the round's full review + the LLM review's concerns |
 
-**The pre-filtered `llm` area supplements the normal full review; it never replaces it.** Options 3–4 are concern-scoped major/minor modes: their edits are confined to the admitted HUMAN concerns, and their base is the previously reviewed submission — the round itself stages no general review and no judge panel. By default it stages the concern audit → concern repair pair, the scoped revision audit → bounded repair pair, and the response audit → response repair pair: each enabled chain checks its own deliverable and handles repairable findings under Rule 1C. Where a mode replaces the general review, every class the external pre-filter dropped and every class the concern ledger does not cover is recorded as a named gap, never treated as clean.
+**The pre-filtered `llm` area supplements the normal full review; it never replaces it.** Options 3–4 are concern-scoped major/minor modes: their edits are confined to the admitted HUMAN concerns, and their base is the previously reviewed submission — the round itself stages no general review and no judge panel. By default it stages the scoped revision audit → bounded repair pair; the concern audit → concern repair pair and the response audit → response repair pair are off by default and enabled with `--concerns-audit on` / `--response-audit on`: each enabled chain checks its own deliverable and handles repairable findings under Rule 1C. Where a mode replaces the general review, every class the external pre-filter dropped and every class the concern ledger does not cover is recorded as a named gap, never treated as clean.
 
 Both `init` and `transfer` run the conforming agent before round 1: an
 applicable official Word template takes precedence; otherwise the agent uses
@@ -1354,7 +1354,7 @@ boxes.
 | `concern_repair` | `r<r>_concern_repair` | the ONE repair pass over the ledger + `JF` finding list: it re-validates every audit row (Rule 1B), applies only confirmed corrections/merges/removals, regenerates `SEED_COVERAGE.md` and the finding list, and records `concern_repair/REPAIR_LEDGER.json`. It never edits the manuscript |
 | `response_draft` | `r<r>_response_draft` | (resubmit/major/minor) the point-by-point response PLAN, written BEFORE the revision: the reviewer's verbatim quotation (typos/punctuation preserved) + the authors' intended answer + planned changes; `changes`/`new_data` stay empty. The reviser implements it |
 | `response` | `r<r>_response` | (resubmit/major/minor) the FINAL point-by-point response letter + `response_map.json`, reconciled with the final package after the revision: one block/row per repaired concern, every cited file/span verified, the reviewer's text verbatim |
-| `response_audit` | `r<r>_response_audit` | **on by default** (`--response-audit off` records the skip): an INDEPENDENT session disposes every response row and claim against the repaired ledger, the final package and the revision ledger — missing answer, unsupported claim, wrong citation/status, overclaim, inconsistency. A manuscript observation goes to `response_audit/UNRESOLVED.md` |
+| `response_audit` | `r<r>_response_audit` | **off by default** (`--response-audit on` enables the pair; an explicit skip is recorded): an INDEPENDENT session disposes every response row and claim against the repaired ledger, the final package and the revision ledger — missing answer, unsupported claim, wrong citation/status, overclaim, inconsistency. A manuscript observation goes to `response_audit/UNRESOLVED.md` |
 | `response_repair` | `r<r>_response_repair` | the ONE repair pass over `response/` only: it re-validates each audit row, corrects/downgrades only confirmed defects, never edits the manuscript, and re-passes `postcheck_response` before the submission is assembled |
 
 Each run keeps its sandbox under `runs/<id>/` (`base/`, `guided_review/`, the stage's
@@ -4310,7 +4310,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 390 suites (a few
+any failure. They are independent, so run them in parallel — 391 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

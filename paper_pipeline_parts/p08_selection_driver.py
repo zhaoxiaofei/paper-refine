@@ -4283,16 +4283,53 @@ def _repair_spans_cover(pre: Path, cur: Path, rel: str, quotes: list,
     quote_ns = [(_repair_text_norm(rel, b), _repair_text_norm(rel, a))
                 for b, a in quotes]
 
-    # Per row, every occurrence of the quote, before/after paired by ordinal.
-    # A pure insertion (empty before) or deletion (empty after) has a span on
-    # only one side.
+    # Per row, every occurrence of the quote. A `before`/`after` pair is bound
+    # through the REAL diff, not by occurrence ordinal: when the replacement
+    # text already occurs earlier in the file, ordinal pairing bound an edit at
+    # the later occurrence to the earlier unchanged one and rejected a valid
+    # quote. A pure insertion/deletion has a span on only one side. (F03)
+    _map_opcodes = _repair_diff_opcodes(
+        pre_n, cur_n, trim_separators=_repair_collapses_whitespace(rel))
+
+    def _map_pre_span(span):
+        s, e = span
+        lo, hi = None, None
+        for tag, i1, i2, j1, j2 in _map_opcodes:
+            if tag == "equal":
+                a, b = max(s, i1), min(e, i2)
+                if a < b:
+                    c0, c1 = j1 + (a - i1), j1 + (b - i1)
+                    lo = c0 if lo is None else min(lo, c0)
+                    hi = c1 if hi is None else max(hi, c1)
+            elif tag in ("replace", "delete"):
+                if max(s, i1) < min(e, i2):
+                    lo = j1 if lo is None else min(lo, j1)
+                    hi = j2 if hi is None else max(hi, j2)
+            else:                                  # insert
+                if s <= i1 <= e:
+                    lo = j1 if lo is None else min(lo, j1)
+                    hi = j2 if hi is None else max(hi, j2)
+        return None if lo is None else (lo, hi)
+
     row_pairs = []
     for before, after in quote_ns:
         pre_occs = _repair_occurrences(pre_n, before) if before else []
         cur_occs = _repair_occurrences(cur_n, after) if after else []
         if before and after:
-            pairs = [(pre_occs[i], cur_occs[i])
-                     for i in range(min(len(pre_occs), len(cur_occs)))]
+            pairs = []
+            for pspan in pre_occs:
+                mapped = _map_pre_span(pspan)
+                if mapped is None:
+                    continue
+                m0, m1 = mapped
+                hits = [cspan for cspan in cur_occs
+                        if m0 <= cspan[0] and cspan[1] <= m1]
+                if not hits:
+                    hits = [cspan for cspan in cur_occs
+                            if cspan[0] < m1 and cspan[1] > m0]
+                for cspan in hits:
+                    if (pspan, cspan) not in pairs:
+                        pairs.append((pspan, cspan))
         elif before:
             pairs = [(span, None) for span in pre_occs]
         elif after:
@@ -4688,8 +4725,11 @@ def _repair_pure_rows_cover(pre: Path, cur: Path, rel: str, rows: list,
                 if not _repair_text_norm(rel, w) and _repair_text_norm(rel, c)]
     pure_del = [_repair_text_norm(rel, w) for w, c, _loc in rows
                 if _repair_text_norm(rel, w) and not _repair_text_norm(rel, c)]
-    mixed = any(_repair_text_norm(rel, w) and _repair_text_norm(rel, c)
-                for w, c, _loc in rows)
+    mixed_ins = [_repair_text_norm(rel, c) for w, c, _loc in rows
+                 if _repair_text_norm(rel, w) and _repair_text_norm(rel, c)]
+    mixed_del = [_repair_text_norm(rel, w) for w, c, _loc in rows
+                 if _repair_text_norm(rel, w) and _repair_text_norm(rel, c)]
+    mixed = bool(mixed_ins)
 
     def _check(opcodes):
         if pure_ins:
@@ -4697,7 +4737,11 @@ def _repair_pure_rows_cover(pre: Path, cur: Path, rel: str, rows: list,
                 if tag != "insert":
                     continue
                 for pos in range(j1, j2):
-                    if not cur_n[pos].isspace() and not covered(pos, pure_ins, cur_n):
+                    # A replacement row's own insert opcode is authorized by its
+                    # planned `correct` text; only a pure-insertion row may not
+                    # add text outside its own plan. (F04)
+                    if not cur_n[pos].isspace() and not covered(
+                            pos, pure_ins + mixed_ins, cur_n):
                         return ("a pure-insertion row added text outside its plan's "
                                 "`correct`")
             if not pure_del and not mixed:
@@ -4709,7 +4753,8 @@ def _repair_pure_rows_cover(pre: Path, cur: Path, rel: str, rows: list,
                 if tag != "delete":
                     continue
                 for pos in range(i1, i2):
-                    if not pre_n[pos].isspace() and not covered(pos, pure_del, pre_n):
+                    if not pre_n[pos].isspace() and not covered(
+                            pos, pure_del + mixed_del, pre_n):
                         return ("a pure-deletion row removed text outside its plan's "
                                 "`wrong`")
             if not pure_ins and not mixed:

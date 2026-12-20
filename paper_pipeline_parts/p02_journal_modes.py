@@ -5698,8 +5698,10 @@ def manual_todo_rows_from_dir(dirp, mode=None) -> list:
             continue
         rows, _ = manual_todo_rows_from_text(text)
         for r in rows:
-            key = (str(r.get("id") or ""),
-                   re.sub(r"\s+", " ", str(r.get("description") or "")).strip().lower())
+            # Identity is (id, action, description): one finding can legitimately
+            # need distinct author actions with the same description. (F32)
+            action, desc = _manual_row_action_desc(r)
+            key = (str(r.get("id") or ""),) + _manual_row_identity(action, desc)
             if key in seen:
                 continue
             seen.add(key)
@@ -5725,8 +5727,6 @@ def reconcile_donor_manual_collisions(pkg_dir, donor_dirs: dict, base_rows: list
         return result
     base_ids = {str(r.get("id") or "").strip() for r in (base_rows or [])
                 if str(r.get("id") or "").strip()}
-    if not base_ids:
-        return result
     donor_rows = {}
     for vid, d in (donor_dirs or {}).items():
         try:
@@ -5742,7 +5742,7 @@ def reconcile_donor_manual_collisions(pkg_dir, donor_dirs: dict, base_rows: list
     target_text = read_text_bounded(target) or ""
     integrated = manual_todo_rows_from_dir(pkg_dir, mode=mode)
     integrated_ids = {str(r.get("id") or "").strip() for r in integrated}
-    integrated_desc = {re.sub(r"\s+", " ", str(r.get("description") or "")).strip().lower()
+    integrated_desc = {_manual_row_identity(*_manual_row_action_desc(r))
                        for r in integrated}
     used_ids = set(integrated_ids) | set(base_ids)
     for _entries in by_id.values():
@@ -5754,8 +5754,8 @@ def reconcile_donor_manual_collisions(pkg_dir, donor_dirs: dict, base_rows: list
             continue
         distinct = {}
         for vid, r in entries:
-            key = re.sub(r"\s+", " ", str(r.get("description") or "")).strip().lower()
-            if key and key not in distinct:
+            key = _manual_row_identity(*_manual_row_action_desc(r))
+            if key not in distinct:
                 distinct[key] = (vid, r)
         if len(distinct) < 2:
             continue
@@ -5805,7 +5805,11 @@ def _merge_manual_todo_rows(text: str, rows: list) -> str:
         if "|" not in lines[i] or not _manual_header_columns(_manual_md_cells(lines[i])):
             continue
         if _manual_md_separator(lines[i + 1]):
+            # Use the FIRST classified table, exactly like
+            # `_replace_manual_todo_table`; keeping the last one made merge and
+            # replace target different tables when a document carried two. (F31)
             header_at = i
+            break
     if header_at is None:
         return str(text or "").rstrip("\n") + "\n\n" + manual_todo_markdown_table(rows)
     _idx = _manual_header_columns(_manual_md_cells(lines[header_at]))

@@ -248,8 +248,9 @@ def _write_plan(path: Path, artifact: Path) -> list:
 
 def _write_mandate(kind: str, parent=None) -> str:
     if kind == "config-fill" and isinstance(parent, dict) \
-            and str(parent.get("config_fill_mode") or "") in ("venue", "documents"):
-        if str(parent.get("config_fill_mode") or "") == "documents":
+            and str(parent.get("config_fill_mode") or "") in ("venue", "documents", "article-type"):
+        _mode = str(parent.get("config_fill_mode") or "")
+        if _mode == "documents":
             return ("Check the document-role config record against the package file "
                     "list and each file's own excerpt/evidence under inputs/. The venue "
                     "and journal are already decided; do not change them and ignore any "
@@ -257,6 +258,17 @@ def _write_mandate(kind: str, parent=None) -> str:
                     "that file's own content; a file the evidence cannot place is "
                     "`other`, never a guessed role. Repair ONLY the config record; never "
                     "invent a role, a venue requirement or a journal fact.")
+        if _mode == "article-type":
+            return ("Check the article-type config record against the package evidence "
+                    "and the installed/fixed venue catalogue under inputs/. The venue "
+                    "and journal are already decided; do not change them. The record "
+                    "MUST carry an `article_type` that is one of that venue profile's "
+                    "real types and is the best type the manuscript evidence supports "
+                    "(a missing article_type is a defect here; an invented or "
+                    "placeholder type, or a type from another profile's vocabulary, "
+                    "is a defect). Ignore any stray `documents` value. Repair ONLY the "
+                    "config record; never invent a role, a venue requirement or a "
+                    "journal fact.")
         return ("Check the venue/journal config record against the package evidence "
                 "and the installed venue catalogue under inputs/. The venue id must be "
                 "one the catalogue lists; the journal must be supported by the "
@@ -719,18 +731,102 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
     if set(ledger) != set(plan):
         raise ValueError("repair did not revalidate every planned item")
     confirmed = [r for r in rows if ledger[r["id"]]["verdict"] == "confirmed"]
-    allowed = {r["file"] for r in confirmed}
     old, new = _write_manifest(pre), _write_manifest(after)
-    changed = {r for r in set(old) | set(new) if old.get(r) != new.get(r)}
-    if changed - allowed:
-        raise ValueError("bounded repair changed unplanned files: " + ", ".join(sorted(changed - allowed)))
-    for rel in allowed:
-        group = [r for r in confirmed if r["file"] == rel]
+    # A version-token re-application is bookkeeping, not an unplanned edit: pair
+    # a post path with its token-less preimage (the same document) before the
+    # changed-file inventory is compared. (F14) Only a ONE-TO-ONE identity
+    # (exactly one old and one new path) is a token rename: an identity that
+    # gained or lost a path while carrying more than one path is ambiguous (an
+    # added duplicate token copy or a stale token copy surviving beside the new
+    # path) and fails closed, mirroring p08's `_revised_repair_violations`.
+    old_by_identity, new_by_identity = {}, {}
+    for rel in sorted(old):
+        old_by_identity.setdefault(_repair_identity_rel(rel), []).append(rel)
+    for rel in sorted(new):
+        new_by_identity.setdefault(_repair_identity_rel(rel), []).append(rel)
+    ambiguous = set()
+    for _key in set(old_by_identity) | set(new_by_identity):
+        _olds = set(old_by_identity.get(_key) or [])
+        _news = set(new_by_identity.get(_key) or [])
+        if _olds != _news and (len(_olds) > 1 or len(_news) > 1):
+            ambiguous.add(_key)
+    pre_for_post = {}
+    _used_pre = set()
+    for rel in sorted(new):
+        if rel in old:
+            continue
+        _key = _repair_identity_rel(rel)
+        _olds = old_by_identity.get(_key) or []
+        _news = new_by_identity.get(_key) or []
+        if (len(_olds) == 1 and len(_news) == 1
+                and _repair_token_move_ok(_olds[0], rel)):
+            pre_for_post[rel] = _olds[0]
+            _used_pre.add(_olds[0])
+
+    def _post_rel(plan_rel: str) -> str:
+        if plan_rel in new:
+            return plan_rel
+        cands = [post for post, pre in pre_for_post.items() if pre == plan_rel]
+        return cands[0] if len(cands) == 1 else plan_rel
+
+    def _group_for(post_rel: str) -> list:
+        return [r for r in confirmed if _post_rel(r["file"]) == post_rel]
+
+    allowed = {_post_rel(r["file"]) for r in confirmed}
+    changed = set()
+    for rel in new:
+        if _repair_identity_rel(rel) in ambiguous:
+            changed.add(rel)
+            continue
+        pre_rel = pre_for_post.get(rel, rel)
+        if old.get(pre_rel) != new.get(rel):
+            changed.add(rel)
+    for rel in old:
+        if rel not in new and rel not in _used_pre:
+            changed.add(rel)
+    # Derived renders of a confirmed editable source are bookkeeping: a repair
+    # that fixes a `.tex` caption legitimately rebuilds the compiled PDF, and
+    # that rebuild used to be reported as an unplanned file. (F06)
+    _render_families, _confirmed_tex_families = set(), set()
+    for r in confirmed:
+        _src = _post_rel(r["file"])
+        if Path(_src).suffix.lower() not in (".tex", ".ltx", ".docx", ".doc"):
+            continue
+        _fam = _repair_stem_family(_src)
+        if not _fam:
+            continue
+        _render_families.add(_fam)
+        if Path(_src).suffix.lower() in (".tex", ".ltx"):
+            _confirmed_tex_families.add(_fam)
+    if _confirmed_tex_families:
+        _render_families |= _repair_tex_include_families(
+            after, set(new), _confirmed_tex_families)
+    derived = {rel for rel in new
+               if Path(rel).suffix.lower() == ".pdf"
+               and _repair_stem_family(rel) in _render_families
+               and rel not in allowed}
+    unplanned = changed - allowed - derived
+    if unplanned:
+        raise ValueError("bounded repair changed unplanned files: " + ", ".join(sorted(unplanned)))
+    for rel in sorted(allowed):
+        group = _group_for(rel)
+        pre_rel = pre_for_post.get(rel, rel)
         if group and all(_repair_style_only_row(r) for r in group):
-            if rel not in old or rel not in new:
+            if pre_rel not in old or rel not in new:
                 raise ValueError(
                     "bounded repair removed or created a file for a style-only row")
-            _sp = _repair_style_only_problem(pre, after, rel, rows=group)
+            for r in group:
+                if _repair_norm(r.get("wrong") or "") != _repair_norm(r.get("correct") or "") \
+                        or not _repair_norm(r.get("wrong") or ""):
+                    raise ValueError(
+                        "a style-only row must quote identical visible text in "
+                        "`wrong` and `correct`")
+                _item = ledger[r["id"]]
+                _bq, _aq = _repair_norm(_item.get("before") or ""), _repair_norm(_item.get("after") or "")
+                _q = _repair_norm(r.get("wrong") or "")
+                if not _bq or not _aq or _bq != _aq or (_q not in _bq and _bq not in _q):
+                    raise ValueError("repair quotes do not describe their planned correction")
+            _sp = _repair_style_only_problem(pre, after, rel, pre_rel=pre_rel, rows=group)
             if _sp:
                 raise ValueError(
                     f"repair style-only change rejected: {rel}: {_sp}")
@@ -738,9 +834,9 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
         if any(_repair_style_only_row(r) for r in group):
             raise ValueError(
                 "a style-only row cannot share a file with a text row in one plan")
-        if rel in old and rel not in new:
+        if rel not in new and (rel in old or pre_rel in old):
             raise ValueError("bounded repair removed an artifact file")
-        if rel not in old:
+        if pre_rel not in old:
             # A CREATED file has no preimage a quote can bind to, so the only
             # safe contract is the full exact content of one confirmed row;
             # otherwise the repair could add arbitrary unplanned bytes (F015).
@@ -762,7 +858,7 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
                         f"repair ledger row {r['id']} quotes raw OOXML/markup, not the "
                         f"artifact's visible text ({rel}); quote the exact visible paragraph "
                         f"text the repair changed")
-        reason = _repair_spans_cover(pre, after, rel, quotes)
+        reason = _repair_spans_cover(pre, after, rel, quotes, pre_rel=pre_rel)
         if reason:
             # NAME the failed rule (and the side it failed on): the bare
             # "changed text outside its confirmed quotes" sent two operators and
@@ -772,18 +868,27 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
                 f"repair changed text outside its confirmed quotes: {rel}: {reason}")
         pairs = [(r["wrong"], r["correct"], r["location"]) for r in group
                  if r["wrong"] and r["correct"]]
-        if pairs and _repair_plan_pairs_cover(pre, after, rel, pairs):
+        if pairs and _repair_plan_pairs_cover(pre, after, rel, pairs, pre_rel=pre_rel):
             raise ValueError(f"repair did not apply the described wrong/correct changes: {rel}")
         pure_rows = [(r["wrong"], r["correct"], r.get("location")) for r in group]
-        pure_problem = _repair_pure_rows_cover(pre, after, rel, pure_rows)
+        pure_problem = _repair_pure_rows_cover(pre, after, rel, pure_rows, pre_rel=pre_rel)
         if pure_problem:
             raise ValueError(f"repair changed text outside its plan: {rel}: {pure_problem}")
         for r in group:
             item = ledger[r["id"]]
-            for field, quote in (("wrong", "before"), ("correct", "after")):
-                if r[field] and _repair_norm(r[field]) not in _repair_norm(item[quote]):
-                    raise ValueError("repair quotes do not describe their planned correction")
-            if old.get(rel) == new.get(rel) and r["wrong"] != r["correct"]:
+            _before_q = _repair_norm(item.get("before") or "")
+            _after_q = _repair_norm(item.get("after") or "")
+            _plan_wrong = _repair_norm(r.get("wrong") or "")
+            _plan_correct = _repair_norm(r.get("correct") or "")
+            if _repair_plan_quote_problem(_before_q, _after_q,
+                                          _plan_wrong, _plan_correct):
+                raise ValueError("repair quotes do not describe their planned correction")
+            if old.get(pre_rel) == new.get(rel):
+                if _plan_wrong == _plan_correct:
+                    raise ValueError(
+                        f"confirmed repair row {r['id']} is a no-op: `correct` is "
+                        f"identical to `wrong` and the file is byte-identical to the "
+                        f"pre-repair copy")
                 raise ValueError(f"confirmed repair was not applied: {r['id']}")
 
 
@@ -794,12 +899,25 @@ def _archive_write_quality(sb: Path) -> None:
         quality.rename(unique_path(history / WRITE_QUALITY_DIR))
 
 
+def _quality_legacy_venue_profile_candidates(sb: Path) -> list:
+    """Profile JSON files at a legacy venue staging root.
+
+    The add-venue prompt requires the agent to write `_pipeline_done.json` in
+    the same root, so a bare `*.json` glob counted the completion marker as a
+    second profile and skipped legacy normalization (F23). Bookkeeping JSON and
+    hidden entries are not venue profiles.
+    """
+    return [p for p in sb.glob(f"*{VENUE_PROFILE_SUFFIX}")
+            if not is_bookkeeping_name(p.name)
+            and not p.name.startswith(("_", "."))]
+
+
 def _quality_legacy_venue_artifact(sb: Path) -> Path:
     """Normalize the old top-level venue layout into the regular staged store."""
     store = sb / "store"
     if not store.exists():
         vid = sb.name
-        candidates = list(sb.glob(f"*{VENUE_PROFILE_SUFFIX}"))
+        candidates = _quality_legacy_venue_profile_candidates(sb)
         if len(candidates) != 1:
             raise ValueError(f"the legacy venue staging at {vid} needs one profile")
         vid = candidates[0].name[:-len(VENUE_PROFILE_SUFFIX)]
@@ -871,6 +989,17 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
         # pipeline receipts outside the artifact inventory and staging copy.
         artifact = _quality_legacy_venue_artifact(sb)
         output_rel = artifact.name
+    elif (rec.get("kind") == "add-venue" and output_rel == "store"
+            and not (sb / "store").exists()):
+        # The add-venue publisher supports the legacy root layout (a single
+        # profile at the sandbox root, no store/); normalize it BEFORE the
+        # automatic audit so the audit checks the bytes the publisher installs.
+        # (F23)
+        _legacy_profiles = [p for p in _quality_legacy_venue_profile_candidates(sb)
+                            if p.is_file() and not p.is_symlink()]
+        if len(_legacy_profiles) == 1:
+            artifact = _quality_legacy_venue_artifact(sb)
+            output_rel = artifact.name
     if quality.is_symlink():
         raise ValueError("write quality directory is a symlink")
     if quality.exists() and not quality.is_dir():
@@ -883,9 +1012,14 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
     if not isinstance(existing, dict):
         raise ValueError(f"malformed quality chain record: {quality}")
     current_digest = _write_owned_digest(artifact)
-    # The original bytes are kept under before/ after a repair is installed.
+    # Audit/recheck the CURRENT accepted bytes. The pre-repair copy under
+    # `before/` is the writer's original input and is needed only when the
+    # `repair` stage itself is retried; it is not the verification/recheck
+    # snapshot (re-auditing used to feed the auditor stale pre-repair bytes).
+    # (F13)
     original = artifact
-    if existing.get("accepted") == current_digest and (quality / "before").is_dir():
+    if (selected == "repair" and existing.get("accepted") == current_digest
+            and (quality / "before").is_dir()):
         original = quality / "before"
     original_digest = _write_digest(original)
     chain["original"] = (existing["original"] if existing.get("accepted") == current_digest
@@ -978,8 +1112,10 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 "styling -- cannot be confirmed under this contract: REJECT that row with "
                 "evidence saying it is formatting-only, and do not edit the artifact for it. "
                 "Account for each id exactly once. Reject unverifiable corrections with evidence; "
-                "do not invent a replacement. Never edit inputs/, PLAN.json, parent files or "
-                "any unplanned item. Do not conduct another review or repair loop.\n"
+                "do not invent a replacement. If a confirmed row edits a TeX/Word source whose "
+                "derived PDF must be rebuilt, rebuilding that PDF is allowed; never edit inputs/, "
+                "PLAN.json, parent files or any other unplanned item. Do not conduct another "
+                "review or repair loop.\n"
                 + write_post_self_audit_block("write-repair") + "\n"
                 + ("\n" + author_placeholder_rule(_author_tokens_in_root(sb)) + "\n"
                    if _author_tokens_in_root(sb) else ""))
@@ -1039,7 +1175,11 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 except BaseException:
                     backup.rename(artifact)
                     raise
-            result["repairs"] = len(rows)
+            _ledger_rows = read_json(repair / "LEDGER.json",
+                                     revive=False, lenient=True) or {}
+            result["repairs"] = sum(
+                1 for _item in (_ledger_rows.get("rows") or [])
+                if isinstance(_item, dict) and _item.get("verdict") == "confirmed")
         elif selected is not None:
             raise DepsNotMet(f"the audit has no repairable plan for {selected}")
         result.update(status="done", artifact_digest=_write_owned_digest(artifact),

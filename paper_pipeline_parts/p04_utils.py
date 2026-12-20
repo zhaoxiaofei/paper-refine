@@ -8026,7 +8026,8 @@ def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
             glossary_rows.append(dict(r, document=name))
     result = {"reconcile": reconcile, "identifiers": len(ident_rows),
               "references": len(ref_rows),
-              "genes": len(gene_rows), "lookups": lookups, "concepts": len(concept_rows),
+              "genes": len(gene_rows), "gene_identities": _resolved_gene_identities(gene_rows),
+              "lookups": lookups, "concepts": len(concept_rows),
               "glossary": len(glossary_rows)}
 
     def write_both(stem: str, header: str, columns: list, rows: list, empty: str) -> None:
@@ -8286,22 +8287,6 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
         return cache_state
     cache_dir, cache_digest = cache_state if cache_state else (None, None)
     ev = code_side_evidence(ctx, corpus_dir, f"{sb.name}:{where}")
-    # The seeded-row identity pins, captured where `ev` is already in hand: the
-    # pre-flight can then run the postcheck's OWN `seeded_identity_problems`
-    # instead of skipping the one check that failed two completed attempts
-    # (2026-12-11). A COPY for the preview -- the postcheck still re-derives the
-    # pins from the read-only `base/`, so tampering with this file cannot weaken
-    # the gate.
-    if where == "review":
-        try:
-            _pins = work / SEED_PINS_FILE
-            if not _pins.exists():
-                write_json_atomic(_pins, _ev_seeded_pins(ev))
-        except Exception:                                     # noqa: BLE001
-            # An AUXILIARY preview input: a shape change in `ev` must never
-            # fail the materialization it merely decorates. Without the file,
-            # the pre-flight is what it was before the identity gate existed.
-            pass
     evidence_seed_phase(sb, "2/4", "format/policy")
     write_json_atomic(work / "FORMAT_SCAN.json", ev.get("format") or {})
     seed_format_policy_file(ctx, sb)
@@ -8322,12 +8307,27 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
                                 "identifiers": prov.get("identifiers"),
                                 "references": prov.get("references"),
                                 "concepts": prov.get("concepts"),
+                                "gene_identities": prov.get("gene_identities"),
                                 "lookups": [{k: r.get(k) for k in
                                              ("source", "kind", "query", "verdict")}
                                             for r in (prov.get("lookups") or [])]}
         except Exception as e:                                        # noqa: BLE001
             prov = {}
             ev["provenance"] = {"error": f"{type(e).__name__}: {e}"}
+        # The seeded-row identity pins, captured where `ev` is already in hand.
+        # A COPY for the preview: the postcheck re-derives them from `base/`, so
+        # tampering cannot weaken the gate. Written AFTER the provenance lookup
+        # so the GENE_LEDGER pin pins the rows that lookup RESOLVED.
+        if where == "review":
+            try:
+                _pins = work / SEED_PINS_FILE
+                if not _pins.exists():
+                    write_json_atomic(_pins, _ev_seeded_pins(ev))
+            except Exception:                                     # noqa: BLE001
+                # An AUXILIARY preview input: a shape change in `ev` must never
+                # fail the materialization it merely decorates. Without the file,
+                # the pre-flight is what it was before the identity gate existed.
+                pass
         evidence_seed_phase(sb, "4/4", "template conformance / pack")
         # Official-template conformance: a code-side measurement of the row the
         # venue's OWN template demands (mandatory sections, class file,

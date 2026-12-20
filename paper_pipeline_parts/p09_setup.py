@@ -1397,8 +1397,9 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
                 core = spelling.strip(" `'\"[]").strip()
                 if re.fullmatch(r"(?i)AUTHOR_TO_COMPLETE", core):
                     kind = "canonical"
-                elif re.fullmatch(r"(?i)AUTHOR\s+TO\s+COMPLETE", core):
-                    kind = "legacy"        # the same words, written with spaces
+                elif author_token_key(core) == author_token_key(
+                        AUTHOR_TO_COMPLETE_TOKEN):
+                    kind = "legacy"        # the same words, punctuation/spacing variant
                 else:
                     kind = "other"         # a variant that is not the marker at all
                 try:
@@ -1551,8 +1552,11 @@ def build_venue_profile(target_id: str, journal: str, args, timeout=None,
         cmd += ["--journal", str(journal)]
     if article_type:
         cmd += ["--article-type", str(article_type)]
-    if write_audit_policy(None, args, "add_venue_audit") == "off":
-        cmd += ["--add-venue-audit", "off"]
+    # Forward the resolved policy EXPLICITLY for both values: the subprocess has
+    # no root config and its parser defaults to off, so an enabled policy was
+    # silently dropped and the profile build ran unaudited. (F19)
+    cmd += ["--add-venue-audit",
+            write_audit_policy(None, args, "add_venue_audit")]
     print(f"[profile-build] {target_id}: authoring the JSON profile with "
           f"{' '.join(redact_argv(agent_cmd))} (no exemplar download); this can take a while")
     try:
@@ -1597,7 +1601,27 @@ def build_venue_profile(target_id: str, journal: str, args, timeout=None,
             f"nothing was installed", code=2)
     print(f"[profile-build] {target_id}: built (label {profile.label!r}, "
           f"{len(profile.article_type_ids())} article type(s))")
+    _TEMP_PROFILE_BUILDS.add(store)
     return {"id": target_id, "profile": profile, "store": store, "path": profile_path}
+
+
+_TEMP_PROFILE_BUILDS = set()
+
+
+def _cleanup_temp_profile_builds(func):
+    """Remove temp profile stores a caller failed to install/clean up. (F28)"""
+    def wrapper(*args, **kwargs):
+        before = set(_TEMP_PROFILE_BUILDS)
+        try:
+            return func(*args, **kwargs)
+        finally:
+            for path in list(_TEMP_PROFILE_BUILDS - before):
+                shutil.rmtree(Path(path), ignore_errors=True)
+                _TEMP_PROFILE_BUILDS.discard(path)
+    wrapper.__name__ = getattr(func, "__name__", "wrapped")
+    wrapper.__doc__ = getattr(func, "__doc__", None)
+    wrapper.__wrapped__ = func
+    return wrapper
 
 
 def _install_built_venue_profile(root: Path, build: dict) -> list:
@@ -1662,6 +1686,7 @@ def _apply_author_placeholder_override(ctx, args) -> None:
     ctx.save_state()
 
 
+@_cleanup_temp_profile_builds
 def _ensure_pending_venue_built(ctx, args) -> None:
     """Build the venue profile a `setup --no-build-profile` postponed.
 
@@ -1756,6 +1781,12 @@ def _ensure_pending_venue_built(ctx, args) -> None:
                     f"`--article-type <id>` explicitly or configure an inference agent.",
                     code=2)
     elif wanted and wanted not in profile.article_type_ids():
+        if wanted_source == "operator":
+            die(f"unknown article type {wanted!r} for venue {profile.id!r} "
+                f"(available: {', '.join(profile.article_type_ids())}). "
+                f"`set-venue --list` shows the venues; `set-article-type --list` the types "
+                f"of an existing root. A profile that does not carry your venue's types can "
+                f"be extended with `set-venue <id> --profile FILE`.", code=2)
         print(f"[run] WARNING: the built profile {profile.id!r} has no article type "
               f"{wanted!r}; using its default {profile.article_type_id!r}")
         wanted = ""
@@ -1792,6 +1823,10 @@ def _ensure_pending_venue_built(ctx, args) -> None:
         else:
             print("[run] WARNING: no document roles are declared and no inference "
                   "agent command is configured for the document-role fill stage")
+    # The snapshot's provenance is the only audit trail for the authored rules:
+    # point it at the INSTALLED file, not the temp store removed below. (F26)
+    profile.path = (ctx.root / VENUE_PROFILES_DIRNAME
+                    / f"{profile.id}{VENUE_PROFILE_SUFFIX}")
     snapshot = profile.to_dict()
     snapshot["origin"] = profile.describe_origin()
     snapshot["recorded"] = utcnow()
@@ -1824,6 +1859,7 @@ def _ensure_pending_venue_built(ctx, args) -> None:
     print(f"[run] venue profile:            built {profile.id!r} "
           f"({', '.join(installed) or 'profile installed'}); the root now enforces its rules")
     shutil.rmtree(Path(build["store"]), ignore_errors=True)
+    _TEMP_PROFILE_BUILDS.discard(Path(build["store"]))
 
 
 def _validate_author_tokens(value) -> list:
@@ -1847,6 +1883,7 @@ def _author_placeholder_suffix(ctx) -> str:
     return "\n\n" + author_placeholder_rule(tokens) if tokens else ""
 
 
+@_cleanup_temp_profile_builds
 def cmd_setup(args) -> None:
     rounds = int(args.rounds)
     # The venue is resolved BEFORE anything is created, so an unknown venue id
@@ -2121,6 +2158,13 @@ def cmd_setup(args) -> None:
     _fill_documents = documents_fill_required(args, venue_arg, journal_arg, article_arg,
                                               bool(_doc_items))
     if _pending_profile is not None:
+        # The generic placeholder article type is not a resolved selection; a
+        # pending root still needs the deferred document-role stage. (F21)
+        _pending_fill = documents_fill_required(
+            args, venue_arg, journal_arg,
+            "" if _article_source == "profile-default" else article_arg,
+            bool(_doc_items))
+        _fill_documents = bool(_fill_documents or _pending_fill)
         _pending_profile["fill_documents"] = bool(_fill_documents)
     _inferred = {}
     _marker_variants = []
@@ -2156,6 +2200,14 @@ def cmd_setup(args) -> None:
                 _say("venue", f"LLM chose {venue_arg!r} -> using it")
             if not journal_arg and _inferred.get("journal"):
                 journal_arg, _journal_source = _inferred["journal"], "auto-infer"
+                _say("journal", f"LLM chose {journal_arg!r} -> using it")
+        else:
+            # The postponed profile build runs later with the recorded journal;
+            # apply the inference result there instead of discarding it. (F20)
+            if not journal_arg and _inferred.get("journal"):
+                journal_arg, _journal_source = _inferred["journal"], "auto-infer"
+                _pending_profile["journal"] = journal_arg
+                _pending_profile["journal_source"] = "auto-infer"
                 _say("journal", f"LLM chose {journal_arg!r} -> using it")
         _marker_variants = list(_inferred.get("marker_variants") or [])
     # A journal name is validated before any profile-build subprocess is
@@ -2221,7 +2273,11 @@ def cmd_setup(args) -> None:
                                     "profile_agent_cmd": getattr(args, "profile_agent_cmd", None),
                                     "profile_timeout": getattr(args, "profile_timeout", None),
                                     "infer_agent_cmd": getattr(args, "infer_agent_cmd", None),
-                                    "fill_documents": bool(_fill_documents)}
+                                    "fill_documents": bool(
+                                        _fill_documents or documents_fill_required(
+                                            args, venue_arg, journal_arg,
+                                            "" if _article_source == "profile-default" else article_arg,
+                                            bool(_doc_items)))}
                 venue_arg, _venue_source = _target, "pending-build"
                 _say("venue", f"no shipped profile matches the inferred journal "
                               f"{journal_arg!r} -> the profile build is POSTPONED to "
@@ -3518,6 +3574,7 @@ def cmd_setup(args) -> None:
         if ctx.state.get("pipeline") is not None:
             ctx.state["pipeline"]["modules"] = _pipeline_modules
         shutil.rmtree(Path(_built_store), ignore_errors=True)
+        _TEMP_PROFILE_BUILDS.discard(Path(_built_store))
     elif _shipped_match_path is not None:
         # The bundle freeze already copied the whole shipped store; verify the
         # MATCHED file is in the root and copy it if a partial source tree left
@@ -3640,13 +3697,15 @@ def cmd_setup(args) -> None:
                                            or "on").lower(),
                # The concern ledger and the response-to-reviewers letter are
                # LLM-written deliverables: each gets an independent audit and a
-               # one-pass repair. ON by default; `off` records the skip and the
-               # deliverable is then reported as unaudited.
+               # one-pass repair. Both are OFF by default (enabled by
+               # --concerns-audit on / --response-audit on); `off` records the
+               # skip and the deliverable is then reported as unaudited.
                "concern_audit": str(getattr(args, "concern_audit", "off") or "off").lower(),
                "response_audit": str(getattr(args, "response_audit", "off") or "off").lower(),
                # Every auditable writer stage has its own recorded on/off policy
-               # and CLI option. Each default is ON; an explicit off is a named
-               # gap and the affected output is reported unaudited.
+               # and CLI option. Each defaults to OFF except the champion audit,
+               # the revision audit and review-finding filtering; an explicit off
+               # is a named gap and the affected output is reported unaudited.
                "config_audit": write_audit_policy(None, args, "config_audit"),
                "add_venue_audit": write_audit_policy(None, args, "add_venue_audit"),
                "template_audit": write_audit_policy(None, args, "template_audit"),
@@ -6332,7 +6391,7 @@ def cmd_add_venue(args) -> None:
         quality_problem = write_quality_problem(sb, "add-venue", output=_art_root)
         if quality_problem:
             agent = str(getattr(args, "agent", None) or DEFAULTS.get("agent", "codex"))
-            if agent == "manual":
+            if agent == "manual" and not getattr(args, "agent_cmd", None):
                 die("add-venue publication requires --agent/--agent-cmd for its independent audit")
             quality_rec = {"id": f"add-venue_{vid}", "kind": "add-venue", "round": 0}
             try:
@@ -8010,8 +8069,9 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
     ctx.state["defect_audit"] = defect_audit_record(
         defect_cmd, defect_src, ctx.state.get("defect_audit") or {})
     # Say which backend the audit will use BEFORE the round spends hours on it:
-    # the audit is ON by default, and an operator who sees an unintended CLI
-    # here can stop the run now instead of discovering it at the stage timeout.
+    # the audit is OFF by default (explicit --defect-audit[-cmd] opts in), and an
+    # operator who sees an unintended CLI here can stop the run now instead of
+    # discovering it at the stage timeout.
     print(f"[run] LLM defect audit: {_backend_label(defect_cmd)} ({defect_src})"
           if defect_cmd else f"[run] LLM defect audit: off ({defect_src})")
     # C24 (recorded, not changed): producers and judges may be the SAME backend,

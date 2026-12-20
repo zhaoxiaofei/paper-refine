@@ -1700,6 +1700,20 @@ def manifest_record_problems(doc) -> list:
     return problems
 
 
+def _resolved_gene_identities(gene_rows: list) -> list:
+    """The [document, symbol] identity cells of the seeded GENE_LEDGER rows.
+
+    `GENE_LEDGER.md` lists only the gene rows the lookup RESOLVED against HGNC
+    (`verdict == "found"`). The seeded-row pin must describe those same rows,
+    not a fresh offline `gene_symbol_rows(docs)` pass whose rows carry no
+    `verdict` at all. The 140-character cell cap matches the artifact renderer.
+    """
+    return [[str(r.get("document") if r.get("document") is not None else "")[:140],
+             str(r.get("symbol") if r.get("symbol") is not None else "")[:140]]
+            for r in (gene_rows or [])
+            if isinstance(r, dict) and r.get("verdict") == "found"]
+
+
 def _write_seed_lookup_snapshot(ctx: Ctx, sb: Path, where: str, ident_rows: list,
                                 ref_rows: list, lookups: list, gene_rows: list) -> None:
     """Pin the orchestrator's lookup verdicts outside the agent sandbox.
@@ -1731,6 +1745,10 @@ def _write_seed_lookup_snapshot(ctx: Ctx, sb: Path, where: str, ident_rows: list
                                    cap(r.get("query"))]
                                   for r in lookups
                                   if r.get("source") == "placeholder"],
+        # The GENE_LEDGER seeded rows' identity cells, so the postcheck can pin
+        # exactly the HGNC-resolved rows the artifact carries (the offline
+        # corpus scan cannot reconstruct which symbols resolved).
+        "GENE_LEDGER.md": _resolved_gene_identities(gene_rows),
     }
     m2_evidence = [
         [cap("; ".join(x for x in (r.get("signal") or "",

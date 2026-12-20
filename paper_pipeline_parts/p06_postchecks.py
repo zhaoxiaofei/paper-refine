@@ -7570,10 +7570,31 @@ def disposition_artifact_problems(rows: list, widths=None, header_width: int = 0
     # SKELETON (parentheticals/quotes/numbers removed) so a templated closure is
     # still boilerplate. A group whose every row names a check/finding id is a
     # legitimate template and is skipped.
+    _ORDINAL_WORDS = (
+        r"(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+        r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|"
+        r"thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)"
+        r"[-\s]+)+(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|"
+        r"tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|"
+        r"seventeenth|eighteenth|nineteenth|twentieth|thirtieth|fortieth|"
+        r"fiftieth|sixtieth|seventieth|eightieth|ninetieth|hundredth|thousandth)\b"
+        r"|\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|"
+        r"tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|"
+        r"seventeenth|eighteenth|nineteenth|twentieth|thirtieth|fortieth|"
+        r"fiftieth|sixtieth|seventieth|eightieth|ninetieth|hundredth|thousandth)\b")
+
     def _skeleton(text: str) -> str:
         s = re.sub(r"\([^)]*\)", "()", text)
         s = re.sub(r"'[^']*'|\"[^\"]*\"|\u2018[^\u2019]*\u2019|\u201c[^\u201d]*\u201d",
                    "''", s)
+        # Ordinal words ("first", "seventy third") and file/line/token
+        # identifiers are the row's token, not its reason: M26 templated rows
+        # differed only by those and each produced a distinct skeleton. (F10)
+        s = re.sub(r"(?i)" + _ORDINAL_WORDS, "#", s)
+        s = re.sub(r"\b\d+(?:st|nd|rd|th)\b", "#", s, flags=re.I)
+        s = re.sub(r"\b0x[0-9a-fA-F]+(?:\.[A-Za-z0-9]+)*\b", "0x#", s)
+        s = re.sub(r"\b[\w./-]+\.(?:md|txt|tex|docx?|pdf|csv|json|py|tsv|xlsx?)\b",
+                   "<file>", s, flags=re.I)
         s = re.sub(r"\d+", "#", s)
         return re.sub(r"\s+", " ", s).strip().lower()
 
@@ -8011,125 +8032,49 @@ def review_seeded_row_pins(ctx: Ctx, base: Path) -> dict:
     negative claims) with three different header shapes. They are pinned
     separately: a summed count can never be satisfied by one table and made a
     complete ledger report short.
+
+    The derivation itself lives in `_ev_seeded_pins` so the materializer's
+    in-session pre-flight captures the SAME pins (including M2_references,
+    IDENTIFIERS, GENE_LEDGER, M24 and GLOSSARY) the postcheck re-derives here.
     """
-    pins = {}
-
-    def add(rel: str, columns: list, rows, label: str, identity=None) -> None:
-        pins.setdefault(rel, []).append(
-            _seed_pin(rel, columns, rows, label, identity))
-
     try:
         ev = code_side_evidence(ctx, base, "review")
     except Exception:                                             # noqa: BLE001
-        return pins
-    pins.update(_ev_seeded_pins(ev))
-    try:
-        mod = _format_module()
-        if mod is None or not hasattr(mod, "reference_integrity_rows"):
-            raise RuntimeError("the format module's reference_integrity_rows is unavailable")
-        _ref_gaps = []
-        refs = mod.reference_integrity_rows(
-            corpus_text_documents([(base, "", CORPUS_EXCLUDE_TOP)], raw_text=True,
-                                  include_bib=True, problems=_ref_gaps))
-        if _ref_gaps:
-            # Do not pin a reference table from a partial corpus and call it
-            # complete: an unreadable source document is a named gap (F091).
-            pins.setdefault("artifacts/M2_references.md", []).append({
-                "columns": ["document", "entry", "identifier"], "count": 0,
-                "label": "M2",
-                "error": ("the M2 reference seed could not read "
-                          + ", ".join(f"{g['document']} ({g['error']})"
-                                      for g in _ref_gaps[:5])
-                          + "; the M2 table's seeded rows are UNKNOWN, not clean"),
-            })
-        add("artifacts/M2_references.md",
-            ["document", "entry", "identifier"], refs or [], "M2",
-            # The renderer substitutes these two display placeholders for an
-            # empty label / a malformed DOI; the identity must use the cell the
-            # session actually sees.
-            identity=lambda r: [_seed_cell(r.get("document")),
-                                _seed_cell(r.get("entry") or "—"),
-                                _seed_cell(r.get("identifier") or "(no DOI read)")])
-    except Exception as e:                                             # noqa: BLE001
-        # NEVER silently drop the M2 pin. With the other tables still pinned,
-        # the `_seed_unknown` guard (which only fires when NO pin exists) never
-        # noticed, so a failed scan disabled the M2 seed while the gate looked
-        # clean. Record the failure as its own pin: artifact_quality_report()
-        # reports it as UNKNOWN (a failure under every policy except `off`).
-        pins.setdefault("artifacts/M2_references.md", []).append({
-            "columns": ["document", "entry", "identifier"], "count": 0, "label": "M2",
-            "error": (f"the M2 reference seed could not be re-derived from base/ "
-                      f"({type(e).__name__}: {e}); the M2 table's seeded rows are UNKNOWN, "
-                      f"not clean"),
-        })
-    # The PROVENANCE ledgers are seeded into `artifacts/` with the same
-    # `_evidence_artifact_table` shape (a final `disposition` column), so the
-    # per-row and partial-deletion gates apply to them too (F083). Their judged
-    # cells (`source`, `verification`) are NOT identity: the session fills them.
-    mod = None
-    docs = None
-    try:
-        mod = _format_module()
-        if mod is None:
-            raise RuntimeError("the format module is unavailable")
-        _num_gaps = []
-        docs = corpus_text_documents([(base, "", CORPUS_EXCLUDE_TOP)],
-                                     problems=_num_gaps)
-        if _num_gaps:
-            # Do not leave the partial document list in `docs`: the M24 and
-            # GLOSSARY blocks below reuse it, and a partial corpus must record
-            # UNKNOWN pins rather than look like a complete seed (F21).
-            docs = None
-            raise RuntimeError(
-                "unreadable corpus document(s): "
-                + ", ".join(f"{g['document']} ({g['error']})" for g in _num_gaps[:5]))
-        add("artifacts/IDENTIFIERS.md", ["document", "kind", "value"],
-            mod.identifier_rows(docs), "IDENTIFIERS",
-            identity=lambda r: [_seed_cell(v) for v in
-                                (r.get("document"), r.get("kind"), r.get("value"))])
-        add("artifacts/GENE_LEDGER.md", ["document", "symbol"],
-            [r for r in mod.gene_symbol_rows(docs) if r.get("verdict") == "found"],
-            "GENE_LEDGER",
-            identity=lambda r: [_seed_cell(v) for v in
-                                (r.get("document"), r.get("symbol"))])
-    except Exception as e:                                             # noqa: BLE001
-        for _rel, _label in (("artifacts/IDENTIFIERS.md", "IDENTIFIERS"),
-                             ("artifacts/GENE_LEDGER.md", "GENE_LEDGER")):
-            pins.setdefault(_rel, []).append({
-                "columns": [], "count": 0, "label": _label,
-                "error": (f"the {_label} seed could not be re-derived from base/ "
-                          f"({type(e).__name__}: {e}); its seeded rows are UNKNOWN, not clean"),
-            })
-    # M24/GLOSSARY are seeded from the same corpus. Pin their non-decision
-    # cells too: before this block a review could delete or rewrite both
-    # tables and the identity gate still called the seed complete. Reuse the
-    # text read above rather than reading the whole corpus a second time.
-    try:
-        if mod is None or docs is None:
-            raise RuntimeError("the corpus text/module was unavailable for the concept seed")
-        concept_rows, glossary_rows = [], []
-        for name, rows in docs:
-            paras = [r[0] for r in rows]
-            is_ref = [r[1] for r in rows]
-            for r in mod.concept_family_rows(paras, is_ref):
-                concept_rows.append(dict(r, document=name))
-            for r in mod.glossary_seed_rows(paras, is_ref):
-                glossary_rows.append(dict(r, document=name))
-        add("artifacts/M24_concepts.md",
-            ["document", "rule", "severity", "evidence", "detail"], concept_rows, "M24")
-        add("artifacts/GLOSSARY.md",
-            ["document", "concept", "family A forms", "A count", "family B forms",
-             "B count"], glossary_rows, "GLOSSARY")
-    except Exception as e:                                             # noqa: BLE001
-        for _rel, _label in (("artifacts/M24_concepts.md", "M24"),
-                             ("artifacts/GLOSSARY.md", "GLOSSARY")):
-            pins.setdefault(_rel, []).append({
-                "columns": [], "count": 0, "label": _label,
-                "error": (f"the {_label} seed could not be re-derived from base/ "
-                          f"({type(e).__name__}: {e}); its seeded rows are UNKNOWN, not clean"),
-            })
-    return pins
+        return {}
+    _gene_ids = _review_gene_identities(ctx, base)
+    if _gene_ids is not None:
+        _prov = dict(ev.get("provenance") or {}) if isinstance(ev.get("provenance"), dict) else {}
+        _prov["gene_identities"] = _gene_ids
+        ev["provenance"] = _prov
+    return _ev_seeded_pins(ev)
 
+
+def _review_gene_identities(ctx: Ctx, base: Path):
+    """The resolved GENE_LEDGER [document, symbol] identities from the seed pin.
+
+    The orchestrator-owned lookup snapshot records which gene symbols the
+    lookup RESOLVED (`found`) for this review sandbox. Re-deriving the pin from
+    that snapshot keeps the postcheck identical to the preview, instead of
+    filtering fresh offline `gene_symbol_rows` rows that carry no verdict.
+    Returns None when the snapshot or its gene identities are unavailable.
+    """
+    root = getattr(ctx, "root", None)
+    if not root:
+        return None
+    try:
+        stage = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(base).parent.name)
+        snap = read_json(Path(root) / "reports" / "seed_evidence" / f"{stage}.json",
+                         revive=False, lenient=True)
+    except Exception:                                             # noqa: BLE001
+        return None
+    if not isinstance(snap, dict):
+        return None
+    ids = (snap.get("identities") or {}).get("GENE_LEDGER.md")
+    if not isinstance(ids, list) or not all(
+            isinstance(x, (list, tuple)) and len(x) >= 2 for x in ids):
+        return None
+    return [[str(x[0] if x[0] is not None else ""),
+             str(x[1] if x[1] is not None else "")] for x in ids]
 
 def check_artifact_quality(ctx: Ctx, rec: dict, sb: Path, errs: list, warns: list) -> dict:
     """Record (and optionally fail) the review's decision-artifact quality."""
