@@ -162,7 +162,10 @@ REVIEW_SPLIT_SCOPES = {
 def review_split_of(ctx: Ctx) -> str:
     """The configured review split ('off' | 'phases' | 'aspects')."""
     raw = str((getattr(ctx, "cfg", None) or {}).get("review_split") or "off").strip().lower()
-    return raw if raw in REVIEW_SPLIT_MODES else "off"
+    if raw not in REVIEW_SPLIT_MODES:
+        die(f"pipeline_config.json records review_split {raw!r}, which is not one of "
+            f"{', '.join(REVIEW_SPLIT_MODES)}.")
+    return raw
 
 
 def review_split_for_round(ctx: Ctx, r: int) -> str:
@@ -7802,11 +7805,15 @@ def cold_start_findings_rows(ctx: Ctx, r: int) -> list:
                          revive=False, lenient=True)
     if isinstance(archived, dict) and isinstance(archived.get("cold_start_merge"), dict):
         return []
-    doc = read_json(ctx.reports_dir / f"round{r}_review" / "findings_cold_start_review.json",
-                    revive=False, lenient=True)
-    found = doc.get("findings") if isinstance(doc, dict) else []
-    return [f for f in (found or ()) if isinstance(f, dict)
-            and str(f.get("id") or "").strip()]
+    _p = ctx.reports_dir / f"round{r}_review" / "findings_cold_start_review.json"
+    doc = read_json(_p, revive=False, lenient=True)
+    found = doc.get("findings") if isinstance(doc, dict) else None
+    if not isinstance(found, list):
+        if doc is not None:
+            print(f"[warn] {_p} is malformed (`findings` is not a list); "
+                  f"treating the archived probe list as unavailable", file=sys.stderr)
+        return []
+    return [f for f in found if isinstance(f, dict) and str(f.get("id") or "").strip()]
 
 
 def cold_start_review_upstream_doc(ctx: Ctx, r: int) -> dict:
@@ -7902,7 +7909,8 @@ def cold_start_merged_review_doc(ctx: Ctx, r: int, base_doc) -> tuple:
         # fallback of cold_start_review_upstream_doc): merging again would duplicate
         # every row under remapped ids.
         return doc, [], block.get("id_remap") or {}
-    existing = [f for f in (doc.get("findings") or []) if isinstance(f, dict)]
+    _existing = doc.get("findings") if isinstance(doc.get("findings"), list) else []
+    existing = [f for f in _existing if isinstance(f, dict)]
     merged_rows, remap = cold_start_findings_for_merge([f.get("id") for f in existing], rows)
     merged = dict(doc)
     merged["findings"] = existing + merged_rows

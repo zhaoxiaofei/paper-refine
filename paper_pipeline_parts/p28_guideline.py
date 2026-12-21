@@ -93,22 +93,22 @@ GUIDELINE_CLASS_ALIASES = {
 
 
 def _guideline_candidate_paths(ctx) -> list:
-    """Every accepted guideline path, newest spelling first.
+    """Every accepted guideline path, primary spellings before legacy aliases.
 
-    The source package root is the primary location; `PAPER-REFINE-GUIDELINE.md`
-    is the read-only legacy alias at the same root, and the pre-2026-12-01
-    location inside `raw-data/` is accepted after it. A copy at the OPERATOR
-    root is deliberately not read: the binding policy names only the source
-    package root (the parent of `raw-data/`).
+    `README-AUTHOR-PROVIDED-INSTRUCTION.md` is primary at the source package root
+    or inside `raw-data/`; the legacy spellings are read-only aliases and are
+    accepted only when the primary name is absent. A copy at the OPERATOR root
+    is deliberately not read: the binding policy names only the source package
+    root (the parent of `raw-data/`).
     """
     pristine = getattr(ctx, "pristine", None)
     if not pristine:
         return []
     base = Path(pristine)
-    out = [base / README_AUTHOR_INSTRUCTION_NAME]
-    out += [base / name for name in PAPER_REFINE_GUIDELINE_LEGACY_NAMES]
     raw = base / RAW_DATA_DIR
-    out.append(raw / README_AUTHOR_INSTRUCTION_NAME)
+    out = [base / README_AUTHOR_INSTRUCTION_NAME,
+           raw / README_AUTHOR_INSTRUCTION_NAME]
+    out += [base / name for name in PAPER_REFINE_GUIDELINE_LEGACY_NAMES]
     out += [raw / name for name in PAPER_REFINE_GUIDELINE_LEGACY_NAMES]
     # A copy at the OPERATOR root is deliberately not read: the binding policy
     # names only the source package root (the parent of `raw-data/`), so a file
@@ -317,44 +317,47 @@ def publish_author_guideline(ctx, package_dir) -> str:
     return ""
 
 
+def _guideline_source_candidate_paths(source) -> list:
+    base = Path(source)
+    raw = base / RAW_DATA_DIR
+    out = [base / README_AUTHOR_INSTRUCTION_NAME,
+           raw / README_AUTHOR_INSTRUCTION_NAME]
+    out += [base / name for name in PAPER_REFINE_GUIDELINE_LEGACY_NAMES]
+    out += [raw / name for name in PAPER_REFINE_GUIDELINE_LEGACY_NAMES]
+    return out
+
+
 def read_guideline_settings_from_source(source) -> dict:
     """`journal`/`venue`/`article-type` settings from a SOURCE package root.
 
     Setup reads them BEFORE the pristine copy exists (the venue is resolved
     before anything is created), so this walks the same candidate spellings the
-    loader accepts: the canonical name, the read-only legacy aliases, and each
-    of them inside `raw-data/`.
+    loader accepts: primary names first, then the read-only legacy aliases.
     """
-    base = Path(source)
-    for root in (base, base / RAW_DATA_DIR):
-        for name in (README_AUTHOR_INSTRUCTION_NAME, *PAPER_REFINE_GUIDELINE_LEGACY_NAMES):
-            p = root / name
-            try:
-                if p.is_symlink() or not p.is_file():
-                    continue
-                text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES)
-            except OSError:
+    for p in _guideline_source_candidate_paths(source):
+        try:
+            if p.is_symlink() or not p.is_file():
                 continue
-            if text is None:
-                continue
-            return (parse_paper_refine_guideline(text).get("settings") or {})
+            text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES)
+        except OSError:
+            continue
+        if text is None:
+            continue
+        return (parse_paper_refine_guideline(text).get("settings") or {})
     return {}
 
 
 def read_guideline_text_from_source(source, limit: int = 4000) -> str:
     """The guideline's own words, for the inference prompt (bounded)."""
-    base = Path(source)
-    for root in (base, base / RAW_DATA_DIR):
-        for name in (README_AUTHOR_INSTRUCTION_NAME, *PAPER_REFINE_GUIDELINE_LEGACY_NAMES):
-            p = root / name
-            try:
-                if p.is_symlink() or not p.is_file():
-                    continue
-                text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES)
-            except OSError:
+    for p in _guideline_source_candidate_paths(source):
+        try:
+            if p.is_symlink() or not p.is_file():
                 continue
-            if text:
-                return text[:limit]
+            text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES)
+        except OSError:
+            continue
+        if text:
+            return text[:limit]
     return ""
 
 

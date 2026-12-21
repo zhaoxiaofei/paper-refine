@@ -4579,7 +4579,13 @@ def check_review_contract(ctx: Ctx, sb: Path, fj, errs: list, warns: list,
             errs.append(f"{prior_rel} exists but could not be parsed as the prior-round "
                         f"finding document; the carry-over reconciliation cannot run")
             continue
-        prior_ids += [str(f.get("id") or "") for f in (pj.get("findings") or [])
+        prior_rows = pj.get("findings")
+        if not isinstance(prior_rows, list):
+            errs.append(f"{prior_rel} exists but its `findings` member is not a list "
+                        f"(it is a {type(prior_rows).__name__}); the carry-over "
+                        f"reconciliation cannot run")
+            continue
+        prior_ids += [str(f.get("id") or "") for f in prior_rows
                       if isinstance(f, dict) and f.get("id")]
     if prior_ids:
         # The id must be reconciled WHERE THE CONTRACT SAYS, not merely occur
@@ -4835,25 +4841,8 @@ def _m1b_cells(line: str) -> list:
     s = line.strip()
     if s.startswith("|"):
         s = s[1:]
-    if s.endswith("|") and not s.endswith("\\|"):
-        s = s[:-1]
-    cells, cur, i = [], [], 0
-    while i < len(s):
-        ch = s[i]
-        if ch == "\\" and i + 1 < len(s):
-            cur.append(ch)
-            cur.append(s[i + 1])
-            i += 2
-            continue
-        if ch == "|":
-            cells.append("".join(cur))
-            cur = []
-            i += 1
-            continue
-        cur.append(ch)
-        i += 1
-    cells.append("".join(cur))
-    return [c.strip().replace("\\|", "|") for c in cells]
+    s = _md_strip_closing_pipe(s)
+    return _split_table_cells(s)
 
 
 def _m1b_separator(cells: list) -> bool:
@@ -7216,8 +7205,7 @@ def _table_line_cells(line: str) -> list:
     s = line.strip()
     if s.startswith("|"):
         s = s[1:]
-    if s.endswith("|") and not s.endswith("\\|"):
-        s = s[:-1]
+    s = _md_strip_closing_pipe(s)
     return _split_table_cells(s)
 
 

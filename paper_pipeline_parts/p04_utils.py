@@ -2334,6 +2334,13 @@ def md_table_cell(value, limit: int = None) -> str:
     return text.replace("\\", "\\\\").replace("|", "\\|")
 
 
+def _md_strip_closing_pipe(text: str) -> str:
+    """Drop a row's trailing `|` unless an odd run of backslashes escapes it."""
+    if not text.endswith("|"):
+        return text
+    return text[:-1] if (len(text) - 1 - len(text[:-1].rstrip("\\"))) % 2 == 0 else text
+
+
 def append_text_no_follow(path: Path, text: str, encoding: str = "utf-8") -> None:
     """Append to a log without following a symlink planted at its path.
 

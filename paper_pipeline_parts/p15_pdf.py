@@ -334,6 +334,12 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
         return {"ok": False, "tool": None,
                 "error": f"refusing to write the render: {e}",
                 "skipped_links": []}
+    if Path(out_pdf).is_symlink() or (Path(out_pdf).exists()
+                                      and not Path(out_pdf).is_file()):
+        return {"ok": False, "tool": None,
+                "error": (f"refusing to write the render: {out_pdf} is a symlink or "
+                          f"non-regular destination"),
+                "skipped_links": []}
     with contextlib.suppress(OSError):
         Path(out_pdf).unlink()
     exe = shutil.which("latexmk")
@@ -856,6 +862,14 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
             docs.append({"rel": rel, "kind": "docx", "out": "", "sha256": f["digest"],
                          "out_sha256": "", "ok": False, "tool": None, "pages": 0,
                          "error": f"refusing to write the render: {e}"})
+            continue
+        if out_pdf.is_symlink() or (out_pdf.exists() and not out_pdf.is_file()):
+            docs.append({"rel": rel, "kind": "docx",
+                         "out": out_pdf.relative_to(ctx.root).as_posix(),
+                         "sha256": f["digest"], "out_sha256": "", "ok": False,
+                         "tool": None, "pages": 0,
+                         "error": (f"refusing to write the render: {out_pdf} is a "
+                                   f"symlink or non-regular destination")})
             continue
         rec = _reuse_pdf_record(previous, label, rel, f["digest"], out_pdf, "docx")
         if rec is None:

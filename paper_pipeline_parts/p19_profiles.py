@@ -697,6 +697,7 @@ def review_producer_rid(ctx, r: int):
     """
     if not guided_review_enabled(ctx):
         return rid_cold_start_review(r)
-    if review_split_of(ctx) != "off" and round_review_scope(ctx, r) == "full":
+    if (review_split_of(ctx) != "off" and not journal_is_scoped(ctx)
+            and round_review_scope(ctx, r) == "full"):
         return rid_guided_review_b(r)
     return rid_guided_review(r)

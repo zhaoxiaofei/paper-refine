@@ -163,10 +163,14 @@ def test_p25_p08_repair_checks():
         refused = True
     check("F06 an unrelated changed file is still refused", refused)
 
-    # F14: a token-only rename of a confirmed file is bookkeeping.
+    # F14: a token-only rename of a confirmed file is bookkeeping. The
+    # destination must carry the package's content-derived token (F006).
     root = scratch("fb1220_f14_")
+    probe = root / "probe" / "doc.md"; probe.parent.mkdir(parents=True)
+    probe.write_text("new", encoding="utf-8")
+    new_token = pp.revision_token_for_dir(probe.parent)["token"]
     pre, post = pair(root, {"doc-0xaaaaaaaaaaaa.md": "old"},
-                     {"doc-0xbbbbbbbbbbbb.md": "new"})
+                     {f"doc-{new_token}.md": "new"})
     lp = ledger_of(root, [ledger_row(before="old", after="new")])
     try:
         pp._write_repair_check(

@@ -3446,9 +3446,8 @@ def mcp_server_unusable_reason(name: str) -> str:
     instead of a silent skip.
     """
     cfg = codex_config_path()
-    try:
-        text = cfg.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    text = read_text_bounded(cfg)
+    if text is None:
         return f"{name!r} is not configured in {cfg}"
     quoted = re.escape(name)
     # A legal trailing comment (`[mcp_servers.x] # note`) does not unconfigure

@@ -98,7 +98,16 @@ def prior_audit_disposition_problems(sb: Path, fj) -> list:
     if not observations:
         return []
     known = {oid for oid, _line in observations}
-    findings = (fj.get("findings") if isinstance(fj, dict) else None) or []
+    if isinstance(fj, dict):
+        findings = fj.get("findings")
+        if findings is None:
+            findings = []
+        elif not isinstance(findings, list):
+            return [f"the review findings document is malformed: its `findings` member "
+                    f"is a {type(findings).__name__}, not a list; the prior-audit "
+                    f"observations cannot be checked for a disposition"]
+    else:
+        findings = []
     explanations = "\n".join(str(f.get("explanation") or "") for f in findings
                              if isinstance(f, dict))
     md_text = ""

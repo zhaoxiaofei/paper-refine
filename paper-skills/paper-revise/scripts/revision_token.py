@@ -407,7 +407,7 @@ def _is_submitted_rel(rel: str) -> bool:
     # space (" README.md") is still a README, never a submitted file.
     if (BOOKKEEPING_NAME_RE.match(name.strip()) or AUX_NAME_RE.search(name)
             or _NON_SUBMITTED_README_RE.match(name.strip())
-            or name.startswith("~$")
+            or low.startswith("~$")
             or low.endswith((".pyc", ".pyo", ":zone.identifier", ":zone.identifier:$data"))
             or low in (".ds_store", "thumbs.db", "ehthumbs.db", "desktop.ini")):
         return False
