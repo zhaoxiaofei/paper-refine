@@ -655,6 +655,32 @@ def _author_tokens_in_root(sb: Path) -> list:
     return author_tokens_at(sb)
 
 
+def _verification_bookkeeping_row(row) -> bool:
+    """A writer-generated report/scratch row is outside post-repair verification.
+
+    Repair rewrites CHANGELOG/REWRITE_REPORT/MANUAL_STEPS/README-AUTHOR-TO-COMPLETE/
+    VISUAL_CHECK and work/*; the deterministic repair ledger check already bound
+    those edits to the confirmed plan. Re-auditing the same mutable report prose
+    in the verification session produced fresh rows every pass and made the
+    write chain non-convergent (F02).
+    """
+    return (isinstance(row, dict)
+            and isinstance(row.get("file"), str)
+            and _repair_bookkeeping_rel(row["file"]))
+
+
+def _verification_blocked_items(residual, extra=None) -> list:
+    """Structured blocked/author-work rows for an unresolved verification pass."""
+    out = []
+    for item in residual or []:
+        if isinstance(item, dict) and item not in out:
+            out.append(item)
+    for item in (extra if isinstance(extra, list) else []):
+        if item not in out:
+            out.append(item)
+    return out
+
+
 def _write_audit(sb: Path, parent: dict, artifact: Path, cmd: list, timeout: int,
                  session: Path, stage: str, *, selected=None,
                  author_tokens=None) -> tuple:
@@ -673,14 +699,28 @@ def _write_audit(sb: Path, parent: dict, artifact: Path, cmd: list, timeout: int
         return (_write_plan(audit, attempt_dir / "artifact"),
                 _write_read_json(audit).get("blocked", []))
 
+    _verification_scope = ""
+    _row_contract = ("Every confirmed repairable defect must have one row; no silently "
+                     "omitted defects. ")
+    if stage == "write-verification":
+        _verification_scope = (
+            "VERIFICATION SCOPE: the writer-generated report and scratch bookkeeping "
+            "files (REWRITE_REPORT.md, VISUAL_CHECK.md, MANUAL_STEPS.md, "
+            "README-AUTHOR-TO-COMPLETE.md, CHANGELOG.md, revision reports and work/*) "
+            "were already checked by the bounded repair's deterministic ledger and are "
+            "NOT re-audited here; never file a row against them. ")
+        _row_contract = ("Report a row only for a confirmed unresolved defect in the "
+                         "repaired manuscript/package payload; no silently omitted "
+                         "manuscript defects. ")
     prompt = (
         "INDEPENDENT WRITE AUDITOR — a NEW read/report-only session.\n"
         f"Original writer role: {parent['kind']}. Stage: {stage}.\n"
         + _write_mandate(parent["kind"], parent) + "\n"
         "Read all of artifact/ and the relevant original mandate/evidence under inputs/. "
         "Neither directory may change. Write only AUDIT.json and optional AUDIT.md. "
-        "Every confirmed repairable defect must have one row; no silently omitted defects. "
-        "Use {\"rows\": [], \"blocked\": []} for a checked artifact needing no repairs. "
+        + _verification_scope
+        + _row_contract
+        + "Use {\"rows\": [], \"blocked\": []} for a checked artifact needing no repairs. "
         "Each nonempty row has string fields id, file (relative to artifact/), location, "
         "wrong, correct, basis, edit, evidence. One row edits exactly ONE file (`file`). "
         "When a correction also requires updating existing companion bookkeeping files "
@@ -750,7 +790,9 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
     plan = {r["id"]: r for r in rows}
     ledger = {}
     for item in data["rows"]:
-        if not isinstance(item, dict) or item.get("id") not in plan or item["id"] in ledger:
+        if (not isinstance(item, dict) or not isinstance(item.get("id"), str)
+                or not item["id"].strip() or item["id"] not in plan
+                or item["id"] in ledger):
             raise ValueError("unknown, duplicate or malformed repair ledger row")
         if item.get("verdict") not in ("confirmed", "rejected"):
             raise ValueError("every repair requires a revalidation verdict and evidence")
@@ -1216,7 +1258,11 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
         result["sessions"].append(metadata)
         unchanged()
         if rows and verify_only:
-            raise ValueError("post-repair verification still finds defects; no second repair pass")
+            result["blocked_author_work"] = _verification_blocked_items(rows, blocked)
+            result.update(
+                status="blocked",
+                error="post-repair verification still finds defects; no second repair pass")
+            raise ValueError(result["error"])
         if rows and not repair:
             raise ValueError("the independent write audit found repairable defects; this "
                              "writer's single bounded-repair chain owns the repair -- the "
@@ -1279,21 +1325,49 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                                               selected=selected,
                                               author_tokens=_author_tokens_in_root(sb))
             unchanged()
+            _verify_blocked = metadata.get("blocked", []) if isinstance(metadata, dict) else []
+            if isinstance(_verify_blocked, list):
+                _verify_blocked = list(_verify_blocked)
+            else:
+                _verify_blocked = []
+            # F02: verification is scoped to the manuscript/package payload; a fresh
+            # row against writer-generated report bookkeeping is not a residual
+            # defect of the writer's artifact (the repair ledger already bound it).
+            _report_rows = [r for r in (residual or [])
+                            if _verification_bookkeeping_row(r)]
+            if _report_rows:
+                result["verification_report_rows_ignored"] = len(_report_rows)
+            residual = [r for r in (residual or [])
+                        if not _verification_bookkeeping_row(r)]
             if selected == "verification":
                 if residual:
-                    raise ValueError("post-repair verification found unresolved defects")
+                    result["blocked_author_work"] = _verification_blocked_items(
+                        residual, _verify_blocked)
+                    result.update(
+                        status="blocked",
+                        error="post-repair verification found unresolved defects")
+                    raise ValueError(result["error"])
                 return metadata
             result["sessions"].append(metadata)
             if residual:
-                raise ValueError("post-repair verification found unresolved defects; author action required")
+                result["blocked_author_work"] = _verification_blocked_items(
+                    residual, _verify_blocked)
+                result.update(
+                    status="blocked",
+                    error="post-repair verification found unresolved defects; author action required")
+                raise ValueError(result["error"])
             # The VERIFICATION audit's own blocked/manual gaps are authoritative
             # for the repaired candidate; `blocked` above belongs to the first
             # audit and must not be the only thing checked (a repaired artifact
             # with a new unverifiable gap was installed as done).
-            _verify_blocked = metadata.get("blocked", []) if isinstance(metadata, dict) else []
             if _verify_blocked and not _advisory_blocked:
-                raise ValueError("post-repair verification reports blocked author work: "
-                                 + json.dumps(_verify_blocked, ensure_ascii=False))
+                result["blocked_author_work"] = _verification_blocked_items(
+                    [], _verify_blocked)
+                result.update(
+                    status="blocked",
+                    error="post-repair verification reports blocked author work: "
+                          + json.dumps(_verify_blocked, ensure_ascii=False))
+                raise ValueError(result["error"])
             if _advisory_blocked:
                 # A diversity candidate's author-level gaps are carried for the
                 # author, not a failed candidate. The verification audit
@@ -1307,8 +1381,12 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 if _advisory:
                     result["author_work_advisory"] = _advisory
             elif blocked:
-                raise ValueError("repairable items were bounded repaired, but author work remains: "
-                                 + json.dumps(blocked, ensure_ascii=False))
+                result["blocked_author_work"] = _verification_blocked_items([], blocked)
+                result.update(
+                    status="blocked",
+                    error="repairable items were bounded repaired, but author work remains: "
+                          + json.dumps(blocked, ensure_ascii=False))
+                raise ValueError(result["error"])
             # Install only the independently verified, bounded result.
             candidate = repair / "artifact"
             if _write_owned_digest(candidate) != current_digest:
@@ -1344,6 +1422,11 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
     # session cannot mint a `done` record and skip the independent audit (F110).
     result[_WRITE_RECEIPT_MAC] = _write_receipt_mac(result, sb)
     write_json_atomic(quality / "RESULT.json", result)
+    if result["status"] == "blocked":
+        # A terminal blocked/manual outcome (unresolved post-repair defects or
+        # author work): recorded as structured data for the scheduler, never a
+        # retryable writer failure (F01).
+        return result
     if result["status"] != "done":
         raise ValueError("mandatory independent write audit failed: " + result["error"])
     chain["accepted"] = result["artifact_digest"]
@@ -1397,7 +1480,8 @@ def _candidate_author_work_warnings(rec: dict) -> list:
     never a failed candidate. Keep them visible in the attempt's warnings and
     point at the full structured list in write_quality/RESULT.json.
     """
-    advisory = (rec.get("write_quality") or {}).get("author_work_advisory")
+    _wq = rec.get("write_quality")
+    advisory = _wq.get("author_work_advisory") if isinstance(_wq, dict) else None
     if not (isinstance(advisory, list) and advisory):
         return []
     ids = ", ".join(str(item.get("id") or "?")
@@ -1530,8 +1614,11 @@ def _resume_writer_quality(ctx: Ctx, rec: dict, cmd, timeout: int) -> bool:
         die(f"{rec['id']}: write_quality/CHAIN.json is incomplete (missing "
             f"{', '.join(_missing)}); the quality chain cannot be resumed", code=3)
     try:
-        audit_write_output(sb, rec, cmd, timeout, output_rel=chain["output"],
-                           verify_only=chain["verify_only"], repair=chain["repair"])
+        _wq_out = audit_write_output(sb, rec, cmd, timeout, output_rel=chain["output"],
+                                     verify_only=chain["verify_only"],
+                                     repair=chain["repair"])
+        if isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
+            raise ValueError(str(_wq_out.get("error") or "blocked author work"))
     except (OSError, ValueError, TypeError) as exc:
         die(f"{rec['id']}: cannot resume independent write quality: {exc}", code=3)
     return True
@@ -1569,9 +1656,12 @@ def _run_selected_quality(ctx: Ctx, args, selection) -> None:
     parent = {"id": chain["id"], "kind": chain["kind"], "round": chain["round"],
               "write_retry_policy": write_retry_policy_from(args)}
     try:
-        audit_write_output(sb, parent, cmd, _timeout_seconds(args, DEFAULTS["timeout"]),
-                           output_rel=chain["output"], verify_only=chain["verify_only"],
-                           repair=chain["repair"], selected=stage)
+        _wq_out = audit_write_output(
+            sb, parent, cmd, _timeout_seconds(args, DEFAULTS["timeout"]),
+            output_rel=chain["output"], verify_only=chain["verify_only"],
+            repair=chain["repair"], selected=stage)
+        if isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
+            raise ValueError(str(_wq_out.get("error") or "blocked author work"))
     except (OSError, ValueError, TypeError, DepsNotMet) as exc:
         die(f"{recorded.get('id') or 'write-quality'}: {exc}", code=3)
     print(f"[run] {recorded.get('id') or 'write-quality'}: independent {stage} passed; run the owning workflow "
@@ -1606,9 +1696,12 @@ def ensure_conform_quality(sb: Path, args, verify_only: bool = False, command=No
     rec = {"id": TEMPLATE_REWRITE_DIRNAME, "kind": "template-rewrite", "round": 0}
     rec["write_retry_policy"] = write_retry_policy_from(args)
     try:
-        audit_write_output(sb, rec, command or resolve_agent_cmd(agent, getattr(args, "agent_cmd", None)),
-                           _timeout_seconds(args, DEFAULTS.get("timeout", 14400)),
-                           verify_only=verify_only)
+        _wq_out = audit_write_output(
+            sb, rec, command or resolve_agent_cmd(agent, getattr(args, "agent_cmd", None)),
+            _timeout_seconds(args, DEFAULTS.get("timeout", 14400)),
+            verify_only=verify_only)
+        if isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
+            raise ValueError(str(_wq_out.get("error") or "blocked author work"))
     except (OSError, ValueError, TypeError) as exc:
         die("conform adoption blocked: " + str(exc))
 
@@ -1663,7 +1756,9 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
             _advisory = rec.get("kind") == "response"
             if _advisory:
                 try:
-                    audit_write_output(sb, rec, cmd, timeout, repair=True)
+                    _wq_out = audit_write_output(sb, rec, cmd, timeout, repair=True)
+                    if isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
+                        raise ValueError(str(_wq_out.get("error") or "blocked author work"))
                     result["write_audit_advisory"] = {"status": "clean-or-repaired"}
                 except (OSError, ValueError, TypeError) as exc:
                     rec["write_audit_advisory"] = {
@@ -1673,7 +1768,10 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
                           "the response-audit stage will re-audit and repair it: "
                           + str(exc)[:400])
             else:
-                audit_write_output(sb, rec, cmd, timeout, repair=True)
+                _wq_out = audit_write_output(sb, rec, cmd, timeout, repair=True)
+                if isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
+                    raise ValueError("mandatory independent write audit: "
+                                     + str(_wq_out.get("error") or "blocked author work"))
                 _author_work = (rec.get("write_quality") or {}).get(
                     "author_work_advisory")
                 if isinstance(_author_work, list) and _author_work:

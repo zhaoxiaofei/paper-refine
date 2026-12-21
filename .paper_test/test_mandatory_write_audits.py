@@ -198,8 +198,10 @@ class WriteAuditTests(unittest.TestCase):
             if rec["kind"] == "write-verification":
                 pp.write_json_atomic(sb / "AUDIT.json", {"rows": self.plan, "blocked": []})
             return result
-        with self.assertRaisesRegex(ValueError, "unresolved"):
-            self.audit(repair=True, fake=residual)
+        result = self.audit(repair=True, fake=residual)
+        self.assertEqual(result["status"], "blocked")
+        self.assertTrue(any(isinstance(r, dict) and r.get("id") == "RP-1"
+                            for r in (result.get("blocked_author_work") or [])))
         self.assertEqual(sum(c[1] == "write-repair" for c in self.calls), 1)
         self.assertEqual((self.output / "letter.md").read_bytes(), self.before)
 
@@ -324,8 +326,10 @@ class WriteAuditTests(unittest.TestCase):
                                      {"rows": self.plan, "blocked": blocked})
             return {"rc": 0, "dur": 0, "error": None}
 
-        with self.assertRaisesRegex(ValueError, "unresolved"):
-            self.audit(repair=True, fake=fake)
+        result = self.audit(repair=True, fake=fake)
+        self.assertEqual(result["status"], "blocked")
+        self.assertTrue(result.get("blocked_author_work"))
+        self.assertEqual((out / "letter.md").read_text(), "n = 10\n")
 
     def test_diversity_audit_prompt_keeps_author_work_outside_the_candidate_mandate(self):
         out = self.sb / "rewritten"

@@ -977,8 +977,11 @@ def write_round_defect_audit(ctx: Ctx, r: int, agg: dict = None,
     if isinstance(existing, dict) and not force \
             and existing.get("input_fingerprint") == fingerprint \
             and existing.get("ok"):
+        _existing_verdicts = existing.get("verdicts")
+        if not isinstance(_existing_verdicts, list):
+            _existing_verdicts = []
         verdicts = {}
-        for v in existing.get("verdicts") or []:
+        for v in _existing_verdicts:
             if not isinstance(v, dict) or not v.get("defect_id"):
                 continue
             label = str(v.get("label") or "").strip().upper()
@@ -993,7 +996,7 @@ def write_round_defect_audit(ctx: Ctx, r: int, agg: dict = None,
         # live path uses, and never rebuild the TP-only family from an incomplete
         # stored audit (F100).
         coverage = _defect_audit_coverage(
-            {"verdicts": existing.get("verdicts") or []}, valid_ids, verdicts)
+            {"verdicts": _existing_verdicts}, valid_ids, verdicts)
         if _defect_audit_coverage_incomplete(coverage):
             _remove_audited_defect_reports(ctx, r)
             reason = _defect_audit_incomplete_reason(coverage)

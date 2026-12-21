@@ -6427,8 +6427,9 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
                          f"UNKNOWN")
         info["audit_unreadable"] = True
         return info
+    _dispositions = audit.get("dispositions") if isinstance(audit.get("dispositions"), list) else []
     verdicts = {str(r.get("id")): str(r.get("verdict") or "").lower()
-                for r in (audit.get("dispositions") or []) if isinstance(r, dict)}
+                for r in _dispositions if isinstance(r, dict)}
     for fid, row in sorted(coverage.items()):
         # A documented ledger row carries `verdict` (confirmed/manual-required)
         # where a coverage table carries `final_status`; read both.
@@ -7422,7 +7423,7 @@ def revision_repair_record(ctx, rd) -> dict:
     arec = ctx.run(rid_revision_audit(r, j))
     rrec = ctx.run(rid_revision_repair(r, j))
     vrec = ctx.run(rid_repair_verify(r, j))
-    audit = (arec or {}).get("revision_audit") or {}
+    audit = (arec or {}).get("revision_audit"); audit = audit if isinstance(audit, dict) else {}
     _audit_status = str((arec or {}).get("status") or "")
     if arec is not None and _audit_status != "done":
         # The MANDATORY audit never completed (non-optional, rule 13): a decision

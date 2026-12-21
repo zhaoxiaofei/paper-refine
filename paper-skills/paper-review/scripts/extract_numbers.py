@@ -518,6 +518,12 @@ def _similar_sentences(occs1, occs2):
     return False
 
 
+def _md_cell(value):
+    """One Markdown table cell, reversibly escaped (backslash then pipe)."""
+    text = "" if value is None else str(value)
+    return text.replace("\\", "\\\\").replace("|", "\\|")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
@@ -713,15 +719,15 @@ def main():
           "| label | value | occurrences (file:line, context) |", "|---|---|---|"]
     for (label, val), occs in sorted(metrics.items()):
         locs = "; ".join("%s:%d (%s)" % (o["file"], o["line"], o["context"]) for o in occs[:12])
-        md.append("| %s | %s | %s |" % (label, val, locs.replace("|", "\\|")))
+        md.append("| %s | %s | %s |" % (_md_cell(label), _md_cell(val), _md_cell(locs)))
     md += ["", "## Accession numbers", "", "| accession | occurrences |", "|---|---|"]
     for acc, occs in sorted(accessions.items()):
         locs = "; ".join("%s:%d" % (o["file"], o["line"]) for o in occs[:12])
-        md.append("| %s | %s |" % (acc, locs))
+        md.append("| %s | %s |" % (_md_cell(acc), _md_cell(locs)))
     md += ["", "## Software versions", "", "| version | occurrences |", "|---|---|"]
     for v, occs in sorted(versions.items()):
         locs = "; ".join("%s:%d" % (o["file"], o["line"]) for o in occs[:12])
-        md.append("| %s | %s |" % (v, locs))
+        md.append("| %s | %s |" % (_md_cell(v), _md_cell(locs)))
     md += ["", "## Auto-flagged same-label value conflicts (audit each)", ""]
     if conflicts:
         for c in conflicts:
@@ -742,7 +748,7 @@ def main():
         for r in descending_ranges:
             md.append("- %s:%d (%s): %s %s to %s %s — %s" % (
                 r["file"], r["line"], r["context"], r["low"], r["unit"],
-                r["high"], r["unit"], r["excerpt"].replace("|", "\\|")))
+                r["high"], r["unit"], _md_cell(r["excerpt"])))
     else:
         md.append("- none.")
 

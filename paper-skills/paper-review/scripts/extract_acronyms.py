@@ -462,12 +462,16 @@ def load_extra_tokens(work):
     path = os.path.join(work, EXTRA_TOKENS_FILE)
     if not os.path.exists(path):
         return []
+    try:
+        text = _read_regular_text(path, errors="replace")
+    except OSError as e:
+        print("WARNING: file-unreadable: %s: %s" % (path, e), file=sys.stderr)
+        return []
     tokens = []
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for ln in f:
-            t = ln.strip()
-            if t and not t.startswith("#"):
-                tokens.append(t)
+    for ln in text.splitlines():
+        t = ln.strip()
+        if t and not t.startswith("#"):
+            tokens.append(t)
     return tokens
 
 
@@ -906,6 +910,53 @@ def audit_long_forms(acro, swept):
     return result
 
 
+def _md_cell(value):
+    """One Markdown table cell, reversibly escaped (backslash then pipe)."""
+    text = "" if value is None else str(value)
+    return text.replace("\\", "\\\\").replace("|", "\\|")
+
+
+MAX_PLAIN_BYTES = 64 * 1024 * 1024
+
+
+def _read_regular_text(path, encoding="utf-8", errors="strict"):
+    """Read one regular file without following links or blocking on FIFOs.
+
+    The work directory is agent-writable: a FIFO or symlink at an operator or
+    metadata input path blocked the plain open() forever, and an oversized
+    file was read whole. Open once with O_NOFOLLOW/O_NONBLOCK and prove the
+    descriptor is regular within a bounded read budget.
+    """
+    fd = None
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("not a regular file: %s" % (path,))
+        if st.st_size > MAX_PLAIN_BYTES:
+            raise OSError("over the %d MiB read budget: %s"
+                          % (MAX_PLAIN_BYTES // (1024 * 1024), path))
+        chunks = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_PLAIN_BYTES:
+                raise OSError("over the %d MiB read budget: %s"
+                              % (MAX_PLAIN_BYTES // (1024 * 1024), path))
+            chunks.append(chunk)
+        return b"".join(chunks).decode(encoding, errors)
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
@@ -1218,13 +1269,14 @@ def main():
             lfa += (" (plus %d inside double quotes -- quoted titles stay verbatim)"
                     % sum(r["long_form_quoted_skipped"].values()))
         exempt_cell = ("EXEMPT (%s)" % r["exempt_reason"]) if r["exempt"] else "audit"
-        md.append("| %s | %s | %s | %d | %s | %s | %s | %s | %s |" % (
-            r["acronym"], exempt_cell,
-            exp.replace("|", "\\|"), r["n_occurrences"], r["defined_at_first_use"],
-            lfa.replace("|", "\\|") or "—",
-            ", ".join(r["files"]).replace("|", "\\|"),
-            fpc.replace("|", "\\|"),
-            "Y" if r["expansion_consistent"] else "N"))
+        md.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            _md_cell(r["acronym"]), _md_cell(exempt_cell),
+            _md_cell(exp), _md_cell(r["n_occurrences"]),
+            _md_cell(r["defined_at_first_use"]),
+            _md_cell(lfa) or "—",
+            _md_cell(", ".join(r["files"])),
+            _md_cell(fpc),
+            _md_cell("Y" if r["expansion_consistent"] else "N")))
 
     # M1b — one row per long-form instance after its first use (rule M1(k))
     lf_rows = []
@@ -1249,9 +1301,9 @@ def main():
     for (acr, ctx, inst) in lf_rows:
         note = (" [same line x%d in this file]" % inst["line_repeats"]
                 if inst.get("line_repeats", 1) > 1 else "")
-        md.append("| %s | %s | %s:%d | %s | %s%s |" % (
-            acr, ctx, inst["file"], inst["line"], inst["variant"].replace("|", "\\|"),
-            inst["excerpt"].replace("|", "\\|"), note))
+        md.append("| %s | %s | %s:%s | %s | %s%s |" % (
+            _md_cell(acr), _md_cell(ctx), _md_cell(inst["file"]), inst["line"],
+            _md_cell(inst["variant"]), _md_cell(inst["excerpt"]), _md_cell(note)))
     if not lf_rows:
         md.append("| — | — | — | — | no long-form re-use detected |")
     try:

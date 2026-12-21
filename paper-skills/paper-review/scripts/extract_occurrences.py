@@ -375,6 +375,53 @@ def variant_pattern(term, mode):
     return re.compile(pat)
 
 
+def _md_cell(value):
+    """One Markdown table cell, reversibly escaped (backslash then pipe)."""
+    text = "" if value is None else str(value)
+    return text.replace("\\", "\\\\").replace("|", "\\|")
+
+
+MAX_PLAIN_BYTES = 64 * 1024 * 1024
+
+
+def _read_regular_text(path, encoding="utf-8", errors="strict"):
+    """Read one regular file without following links or blocking on FIFOs.
+
+    The work directory is agent-writable: a FIFO or symlink at an operator or
+    metadata input path blocked the plain open() forever, and an oversized
+    file was read whole. Open once with O_NOFOLLOW/O_NONBLOCK and prove the
+    descriptor is regular within a bounded read budget.
+    """
+    fd = None
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("not a regular file: %s" % (path,))
+        if st.st_size > MAX_PLAIN_BYTES:
+            raise OSError("over the %d MiB read budget: %s"
+                          % (MAX_PLAIN_BYTES // (1024 * 1024), path))
+        chunks = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_PLAIN_BYTES:
+                raise OSError("over the %d MiB read budget: %s"
+                              % (MAX_PLAIN_BYTES // (1024 * 1024), path))
+            chunks.append(chunk)
+        return b"".join(chunks).decode(encoding, errors)
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
@@ -404,8 +451,7 @@ def main():
         targets.append(("value", value))
     for vf in (args.variants_file or []):
         try:
-            with open(vf, encoding="utf-8") as f:
-                data = json.load(f)
+            data = json.loads(_read_regular_text(vf, encoding="utf-8"))
         except (OSError, ValueError) as e:
             # Malformed agent input must use the tool's error style, not a
             # traceback out of the middle of target collection.
@@ -513,10 +559,9 @@ def main():
         md.append("| file | line | match | exact? | excerpt |")
         md.append("|---|---|---|---|---|")
         for o in block["occurrences"]:
-            md.append("| %s | %d | %s | %s | %s |" % (
-                o["file"], o["line"], o["match"].replace("|", "\\|"),
-                "Y" if o["exact"] else "N",
-                o["excerpt"].replace("|", "\\|")))
+            md.append("| %s | %s | %s | %s | %s |" % (
+                _md_cell(o["file"]), _md_cell(o["line"]), _md_cell(o["match"]),
+                "Y" if o["exact"] else "N", _md_cell(o["excerpt"])))
         md.append("")
     try:
         with open(out_md, "w", encoding="utf-8") as f:

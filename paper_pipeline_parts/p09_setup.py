@@ -1305,14 +1305,17 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
             # failed audit must fall back to "no declared roles" immediately rather
             # than spend the stage retry budget (and its minutes of backoff) before
             # `setup` is allowed to continue.
-            audit_write_output(sb, {"id": "venue_infer", "kind": "config-fill", "round": 0,
-                                    "config_fill_mode": (
-                                        "article-type" if want_article_type else
-                                        ("documents" if want_documents else "venue")),
-                                    "write_retry_policy": {"retries": 0,
-                                                           "retry_backoff": 5,
-                                                           "retry_backoff_max": 5}},
-                               [str(x) for x in cmd], int(timeout), output_rel="config")
+            _wq_out = audit_write_output(
+                sb, {"id": "venue_infer", "kind": "config-fill", "round": 0,
+                     "config_fill_mode": (
+                         "article-type" if want_article_type else
+                         ("documents" if want_documents else "venue")),
+                     "write_retry_policy": {"retries": 0,
+                                            "retry_backoff": 5,
+                                            "retry_backoff_max": 5}},
+                [str(x) for x in cmd], int(timeout), output_rel="config")
+            if isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
+                raise ValueError(str(_wq_out.get("error") or "blocked author work"))
         except (OSError, ValueError, TypeError) as exc:
             return _fail("the config fill failed its mandatory independent audit: "
                          + str(exc)[:400])
@@ -6523,9 +6526,12 @@ def cmd_add_venue(args) -> None:
                 die("add-venue publication requires --agent/--agent-cmd for its independent audit")
             quality_rec = {"id": f"add-venue_{vid}", "kind": "add-venue", "round": 0}
             try:
-                audit_write_output(sb, quality_rec,
-                                   resolve_agent_cmd(agent, getattr(args, "agent_cmd", None)),
-                                   _timeout_seconds(args, 3600), output_rel=_art_root)
+                _wq_out = audit_write_output(
+                    sb, quality_rec,
+                    resolve_agent_cmd(agent, getattr(args, "agent_cmd", None)),
+                    _timeout_seconds(args, 3600), output_rel=_art_root)
+                if isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
+                    raise ValueError(str(_wq_out.get("error") or "blocked author work"))
                 _art_root = "store"
             except (OSError, ValueError, TypeError) as exc:
                 die("add-venue publication blocked: " + str(exc))

@@ -490,9 +490,9 @@ def write_outputs(rows, candidates, hyphens, out_dir):
           "| # | family | variant | document | line | excerpt | disposition |",
           "|---|---|---|---|---|---|---|"]
     for i, r in enumerate(rows, 1):
-        md.append("| %d | %s | %s | %s | %d | %s | |" % (
-            i, r["family"], r["variant"], r["document"], r["line"],
-            r["excerpt"].replace("|", "\\|")))
+        md.append("| %s | %s | %s | %s | %s | %s | |" % (
+            i, _md_cell(r["family"]), _md_cell(r["variant"]),
+            _md_cell(r["document"]), _md_cell(r["line"]), _md_cell(r["excerpt"])))
     md += ["", "## Candidate families (data-driven; both surfaces occur in the corpus)", "",
            "| # | family key | surface forms (counts) | example locations | disposition |",
            "|---|---|---|---|---|"]
@@ -500,7 +500,8 @@ def write_outputs(rows, candidates, hyphens, out_dir):
         forms = "; ".join("%s×%d" % (f, c["counts"][f]) for f in c["forms"])
         ex = "; ".join("%s:%d" % (l[0], l[1])
                        for f in c["forms"] for l in c["examples"][f][:1])
-        md.append("| %d | %s | %s | %s | |" % (i, c["key"], forms, ex))
+        md.append("| %s | %s | %s | %s | |" % (
+            i, _md_cell(c["key"]), _md_cell(forms), _md_cell(ex)))
     md += ["", "## Candidate family occurrences (one row per occurrence)", "",
            "| # | family key | variant | document | line | excerpt | disposition |",
            "|---|---|---|---|---|---|---|"]
@@ -509,8 +510,9 @@ def write_outputs(rows, candidates, hyphens, out_dir):
         for f in c["forms"]:
             for (doc, line, excerpt) in (c.get("occurrences") or {}).get(f, []):
                 _n += 1
-                md.append("| %d | candidate:%s | %s | %s | %d | %s | |" % (
-                    _n, c["key"], f, doc, line, excerpt.replace("|", "\\|")))
+                md.append("| %s | candidate:%s | %s | %s | %s | %s | |" % (
+                    _n, _md_cell(c["key"]), _md_cell(f), _md_cell(doc),
+                    _md_cell(line), _md_cell(excerpt)))
     md += ["", "## Hyphenation / preverb families (surfaces differing only by hyphens)", "",
            "| # | family key | surface forms (counts) | example locations | disposition |",
            "|---|---|---|---|---|"]
@@ -518,7 +520,8 @@ def write_outputs(rows, candidates, hyphens, out_dir):
         forms = "; ".join("%s×%d" % (f, c["counts"][f]) for f in c["forms"])
         ex = "; ".join("%s:%d" % (l[0], l[1])
                        for f in c["forms"] for l in c["examples"][f][:1])
-        md.append("| %d | %s | %s | %s | |" % (i, c["key"], forms, ex))
+        md.append("| %s | %s | %s | %s | |" % (
+            i, _md_cell(c["key"]), _md_cell(forms), _md_cell(ex)))
     md += ["", "## Hyphen family occurrences (one row per occurrence)", "",
            "| # | family key | variant | document | line | excerpt | disposition |",
            "|---|---|---|---|---|---|---|"]
@@ -527,8 +530,9 @@ def write_outputs(rows, candidates, hyphens, out_dir):
         for f in c["forms"]:
             for (doc, line, excerpt) in (c.get("occurrences") or {}).get(f, []):
                 _n += 1
-                md.append("| %d | hyphen:%s | %s | %s | %d | %s | |" % (
-                    _n, c["key"], f, doc, line, excerpt.replace("|", "\\|")))
+                md.append("| %s | hyphen:%s | %s | %s | %s | %s | |" % (
+                    _n, _md_cell(c["key"]), _md_cell(f), _md_cell(doc),
+                    _md_cell(line), _md_cell(excerpt)))
     md.append("")
     with open(md_path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(md) + "\n")
@@ -560,6 +564,12 @@ def write_outputs(rows, candidates, hyphens, out_dir):
     with open(dec_path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(dec) + "\n")
     return md_path, js_path, dec_path
+
+
+def _md_cell(value):
+    """One Markdown table cell, reversibly escaped (backslash then pipe)."""
+    text = "" if value is None else str(value)
+    return text.replace("\\", "\\\\").replace("|", "\\|")
 
 
 def main(argv=None):

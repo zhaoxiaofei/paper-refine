@@ -955,11 +955,17 @@ def round_consumed_findings(ctx: Ctx, r) -> list:
         rows = list(cold_start_findings_rows(ctx, r) or [])
         audit = audit_record_of(ctx, r)
         if audit:
+            _dispositions = audit.get("dispositions")
+            if not isinstance(_dispositions, list):
+                _dispositions = []
+            _adds = audit.get("adds")
+            if not isinstance(_adds, list):
+                _adds = []
             drops = {str(d.get("id") or "").strip()
-                     for d in (audit.get("dispositions") or []) if isinstance(d, dict)
+                     for d in _dispositions if isinstance(d, dict)
                      and str(d.get("verdict") or "").strip().lower() == "drop"}
             rows = [f for f in rows if str(f.get("id") or "").strip() not in drops]
-            rows += [f for f in (audit.get("adds") or []) if isinstance(f, dict)]
+            rows += [f for f in _adds if isinstance(f, dict)]
         return rows
     sb = ctx.sandbox_of(rev)
     if not (sb / FINDINGS_REL).is_file():
@@ -976,8 +982,11 @@ def round_consumed_findings(ctx: Ctx, r) -> list:
         # The auditor's drop/add filter applies to the cold-start X-9xx rows
         # too. Without it a dropped X-9xx stayed in a rewrite/integration arm's
         # self-report cross-check (F159).
+        _dispositions = audit.get("dispositions")
+        if not isinstance(_dispositions, list):
+            _dispositions = []
         drops = {str(d.get("id") or "").strip()
-                 for d in (audit.get("dispositions") or []) if isinstance(d, dict)
+                 for d in _dispositions if isinstance(d, dict)
                  and str(d.get("verdict") or "").strip().lower() == "drop"}
         cold_start_rows = [f for f in cold_start_rows
                            if str(f.get("id") or "").strip() not in drops]
@@ -985,7 +994,10 @@ def round_consumed_findings(ctx: Ctx, r) -> list:
     findings += [f for f in cold_start_rows if str(f.get("id")) not in have]
     if audit:
         have = {str(f.get("id")) for f in findings}
-        findings += [f for f in (audit.get("adds") or [])
+        _adds = audit.get("adds")
+        if not isinstance(_adds, list):
+            _adds = []
+        findings += [f for f in _adds
                      if isinstance(f, dict)
                      and str(f.get("id") or "").strip() not in have]
     return findings
@@ -1025,8 +1037,11 @@ def discovery_dropped_ids(audit, ids) -> list:
     """
     if not isinstance(audit, dict):
         return []
+    dispositions = audit.get("dispositions")
+    if not isinstance(dispositions, list):
+        dispositions = []
     reasons = {}
-    for row in (audit.get("dispositions") or []):
+    for row in dispositions:
         if not isinstance(row, dict):
             continue
         if str(row.get("verdict") or "").strip().lower() != "drop":
@@ -9928,8 +9943,11 @@ def audit_coverage_problems(audit, frozen_findings=None, sb=None) -> list:
             chk = _normalise(str(f.get("check") or "").strip())
             if fid and chk in known:
                 frozen_checks[fid] = chk
+        _dispositions = audit.get("dispositions")
+        if not isinstance(_dispositions, list):
+            _dispositions = []
         confirmed = {str(r.get("id") or "").strip()
-                     for r in (audit.get("dispositions") or [])
+                     for r in _dispositions
                      if isinstance(r, dict)
                      and str(r.get("verdict") or "").strip().lower() == "confirm"}
         for row in coverage:

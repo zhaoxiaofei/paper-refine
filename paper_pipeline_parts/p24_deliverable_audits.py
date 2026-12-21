@@ -2462,7 +2462,8 @@ def run_response_deliverable_chain(ctx, r: int, response_dir: Path, ph: dict):
         inputs = dict(source_inputs)
         if kind == "repair":
             audit = _require_done(ctx, audit_id, "response repair needs its audit")
-            if (audit.get("response_audit") or {}).get("defective") == 0:
+            _resp_audit = audit.get("response_audit")
+            if isinstance(_resp_audit, dict) and _resp_audit.get("defective") == 0:
                 repair = ctx.run(repair_id)
                 if repair is not None and repair.get("status") != "skipped":
                     repair.update(status="skipped", last_error="response audit found no defects")

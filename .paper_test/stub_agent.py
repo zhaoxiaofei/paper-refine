@@ -187,8 +187,18 @@ def table_cells(line: str) -> list:
     s = line.strip()
     if s.startswith("|"):
         s = s[1:]
-    if s.endswith("|") and not s.endswith("\\|"):
-        s = s[:-1]
+    # A trailing `|` is a delimiter only when an EVEN run of backslashes
+    # precedes it: `a\\` encodes one literal backslash, so the closing pipe
+    # still delimits (NO01). The old odd/even-blind suffix test dropped the
+    # pipe and produced an extra empty cell.
+    if s.endswith("|"):
+        _bs = 0
+        _i = len(s) - 2
+        while _i >= 0 and s[_i] == "\\":
+            _bs += 1
+            _i -= 1
+        if _bs % 2 == 0:
+            s = s[:-1]
     return split_table_cells(s)
 
 

@@ -2298,12 +2298,16 @@ def _md_table_cell(text) -> str:
 
 
 def _md_code(text) -> str:
-    """A Markdown code span for a path, even when the path carries a backtick."""
-    text = " ".join(str(text or "").split()).replace("|", "\\|")
-    run = max((len(m) for m in re.findall(r"`+", text)), default=0) + 1
+    """A Markdown code span for a path, even when it carries a backtick or |."""
+    text = " ".join(str(text or "").split())
+    # Escape the ESCAPE CHARACTER before the pipe (shared cell rule), or a path
+    # containing a literal backslash-pipe (`a\\|b`) becomes `a\\\\|b` and
+    # the shared parser reads the pipe as a cell separator (F08).
+    escaped = md_table_cell(text)
+    run = max((len(m) for m in re.findall(r"`+", escaped)), default=0) + 1
     ticks = "`" * run
-    pad = " " if text.startswith("`") or text.endswith("`") else ""
-    return f"{ticks}{pad}{text}{pad}{ticks}"
+    pad = " " if escaped.startswith("`") or escaped.endswith("`") else ""
+    return f"{ticks}{pad}{escaped}{pad}{ticks}"
 
 
 def _redline_version_rows(manifest) -> list:

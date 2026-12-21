@@ -1546,6 +1546,12 @@ def convert_one(path: str, rel: str) -> dict:
             "status": status}
 
 
+def _md_cell(value):
+    """One Markdown table cell, reversibly escaped (backslash then pipe)."""
+    text = "" if value is None else str(value)
+    return text.replace("\\", "\\\\").replace("|", "\\|")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--submission", required=True, help="SUBMISSION_DIR")
@@ -1796,9 +1802,10 @@ def main():
           "|---|---|---|---|---|---|---|---|"]
     for e in inventory:
         notes = "; ".join(sorted(set(e["notes"]))) or "—"
-        md.append("| %s | %s | %s | %s | %s | %d | %s | %s |" % (
-            e["path"], e["area"], e["role"], e["ext"], "yes" if e["editable"] else "no",
-            e["size_bytes"], e["status"], notes.replace("|", "\\|")))
+        md.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            _md_cell(e["path"]), _md_cell(e["area"]), _md_cell(e["role"]),
+            _md_cell(e["ext"]), "yes" if e["editable"] else "no",
+            _md_cell(e["size_bytes"]), _md_cell(e["status"]), _md_cell(notes)))
     js = [{"path": e["path"], "area": e["area"], "role": e["role"], "ext": e["ext"],
            "editable": e["editable"], "size_bytes": e["size_bytes"],
            "status": e["status"], "notes": sorted(set(e["notes"]))}

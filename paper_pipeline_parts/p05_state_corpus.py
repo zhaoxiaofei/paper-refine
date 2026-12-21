@@ -5766,7 +5766,7 @@ def sandbox_attempts(rec: dict) -> list:
     session that followed it in the same directory (both are attempts of the run).
     """
     out = []
-    for e in rec.get("attempts_log") or []:
+    for e in (rec.get("attempts_log") if isinstance(rec.get("attempts_log"), list) else []):
         # `attempts_log` is schema-accepted as any JSON value: a string member
         # or a non-numeric `attempt` must be ignored, never crash the archive
         # of a failed sandbox (F053).
@@ -6082,7 +6082,7 @@ def best_failed_trial(ctx: Ctx, rec: dict):
         candidates.append((p, record, ordinal))
     active = ctx.sandbox_of(rec)
     if active.is_dir():
-        history = rec.get("attempts_log") or []
+        history = rec.get("attempts_log") if isinstance(rec.get("attempts_log"), list) else []
         last = history[-1] if history else {}
         candidates.append((active, last, 10 ** 9))
     scored = []
@@ -6133,7 +6133,7 @@ def use_best_failed_trial(ctx: Ctx, rec: dict) -> bool:
         # fresh hard failure look tolerated; the new decision is made from this
         # invocation's trials below.
         rec.pop("tolerated_fail", None)
-        _post = dict(rec.get("postcheck") or {})
+        _post = dict(rec.get("postcheck")) if isinstance(rec.get("postcheck"), dict) else {}
         _post.pop("tolerated", None)
         rec["postcheck"] = _post
     best = best_failed_trial(ctx, rec)
@@ -6176,7 +6176,7 @@ def use_best_failed_trial(ctx: Ctx, rec: dict) -> bool:
             write_json_atomic(active / "record.json", promoted)
         except OSError:
             pass
-        for entry in (rec.get("attempts_log") or []):
+        for entry in (rec.get("attempts_log") if isinstance(rec.get("attempts_log"), list) else []):
             # move_failed_sandbox stores these as ROOT-RELATIVE paths
             # ("runs/<name>"), not basenames. Comparing them to trial_name never
             # matched, so the promoted entry kept naming the archive that had
@@ -6227,7 +6227,7 @@ def use_best_failed_trial(ctx: Ctx, rec: dict) -> bool:
     rec["status"] = "done"
     if digest:
         rec["corpus_digest"] = digest
-    post = dict(rec.get("postcheck") or {})
+    post = dict(rec.get("postcheck")) if isinstance(rec.get("postcheck"), dict) else {}
     post["tolerated"] = True
     rec["postcheck"] = post
     ctx.save_state()

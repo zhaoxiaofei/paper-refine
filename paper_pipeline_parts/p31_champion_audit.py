@@ -176,6 +176,8 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
         result = audit_write_output(sb, rec, cmd, timeout,
                                     output_rel=CHAMPION_DIR, repair=True)
         rec["write_quality"] = result
+        if isinstance(result, dict) and result.get("status") == "blocked":
+            raise ValueError(str(result.get("error") or "blocked author work"))
         rec["champion_audit_result"] = {
             "status": result.get("status"), "repairs": result.get("repairs", 0),
             "artifact_digest": result.get("artifact_digest"),

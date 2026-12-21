@@ -1189,6 +1189,11 @@ def merge_review_parts(ctx: Ctx, rec_b: dict) -> dict:
         if not isinstance(_doc, dict):
             raise ValueError(f"{GUIDED_REVIEW_DIR}/findings.json in session {_label} "
                              f"does not parse as a JSON object")
+        for _member in ("findings", "coverage"):
+            _value = _doc.get(_member)
+            if _value is not None and not isinstance(_value, list):
+                raise ValueError(f"{GUIDED_REVIEW_DIR}/findings.json in session {_label} "
+                                 f"has a non-list `{_member}` member")
     a_items = [dict(f) for f in (a_json.get("findings") or []) if isinstance(f, dict)]
     b_items = [dict(f) for f in (b_json.get("findings") or []) if isinstance(f, dict)]
     seen = {str(f.get("id")) for f in a_items}
@@ -1300,10 +1305,20 @@ def merge_review_parts(ctx: Ctx, rec_b: dict) -> dict:
     # one X id cannot be addressed independently downstream.
     a_extra, b_extra = [], []
     coverage_a, coverage_b = [], []
-    for sb, findings_out, coverage_out in (
-            (a_sb, a_extra, coverage_a), (b_sb, b_extra, coverage_b)):
+    for _label, sb, findings_out, coverage_out in (
+            ("A", a_sb, a_extra, coverage_a), ("B", b_sb, b_extra, coverage_b)):
         doc = read_json(sb / GUIDED_REVIEW_DIR / "round2" / "findings_extra.json",
-                        revive=False, lenient=True) or {}
+                        revive=False, lenient=True)
+        if doc is None:
+            doc = {}
+        if not isinstance(doc, dict):
+            raise ValueError(f"{GUIDED_REVIEW_DIR}/round2/findings_extra.json in "
+                             f"session {_label} does not parse as a JSON object")
+        for _member in ("findings", "coverage"):
+            _value = doc.get(_member)
+            if _value is not None and not isinstance(_value, list):
+                raise ValueError(f"{GUIDED_REVIEW_DIR}/round2/findings_extra.json in "
+                                 f"session {_label} has a non-list `{_member}` member")
         findings_out += [dict(f) for f in (doc.get("findings") or []) if isinstance(f, dict)]
         coverage_out += [row for row in (doc.get("coverage") or []) if isinstance(row, dict)]
     used_x = {str(f.get("id")) for f in a_extra + b_extra if str(f.get("id") or "")}
@@ -5267,7 +5282,10 @@ def journal_review_coverage_problems(ctx: Ctx, rec: dict, sb: Path, fj: dict) ->
     if extra:
         errs.append(f"the reconciliation names {len(extra)} row(s) that are not concerns: "
                     f"{', '.join(extra[:6])}")
-    by_id = {str(x.get("id")): x for x in (fj.get("findings") or []) if isinstance(x, dict)}
+    _fj_findings = fj.get("findings") if isinstance(fj, dict) else None
+    if not isinstance(_fj_findings, list):
+        _fj_findings = []
+    by_id = {str(x.get("id")): x for x in _fj_findings if isinstance(x, dict)}
     for row in got_rows:
         cid = str(row.get("id") or "")
         status = str(row.get("status") or "").strip()
@@ -5409,7 +5427,10 @@ def concerns_finding_list_problems(sb: Path, data: dict) -> tuple:
     and lost the attempt.
     """
     errs, warns = [], []
-    rows = [r for r in (data.get("concerns") or []) if isinstance(r, dict)]
+    _concerns = data.get("concerns") if isinstance(data, dict) else None
+    if not isinstance(_concerns, list):
+        _concerns = []
+    rows = [r for r in _concerns if isinstance(r, dict)]
     must_fix = {str(r.get("id")) for r in rows
                 if str(r.get("disposition")) in ("to-fix", "manual")}
     manual = {str(r.get("id")) for r in rows if str(r.get("disposition")) == "manual"}
@@ -5418,7 +5439,10 @@ def concerns_finding_list_problems(sb: Path, data: dict) -> tuple:
         errs.append(f"{FINDINGS_REL} is missing/unparsable: the single revision session consumes "
                     f"it, and a scoped revision has no other finding source")
     else:
-        findings = [f for f in (fj.get("findings") or []) if isinstance(f, dict)]
+        _fj_findings = fj.get("findings")
+        if not isinstance(_fj_findings, list):
+            _fj_findings = []
+        findings = [f for f in _fj_findings if isinstance(f, dict)]
         by_concern = {}
         seen_finding_ids = set()
         for f in findings:
@@ -6136,6 +6160,36 @@ def _content_sentence_parts(text) -> list:
     return merged
 
 
+def _split_markdown_row_raw(line: str) -> list:
+    """Split one Markdown row on UNESCAPED pipes, keeping escapes verbatim.
+
+    The shared parser (`_split_table_cells`) decodes escapes; content units are
+    compared as text and must keep the writer's escapes (including `\\|`) so
+    `_table_line_cells` can recover the cell boundaries later (F06/F07).
+    """
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    s = _md_strip_closing_pipe(s)
+    cells, cur, i = [], [], 0
+    while i < len(s):
+        ch = s[i]
+        if ch == "\\" and i + 1 < len(s):
+            cur.append(ch)
+            cur.append(s[i + 1])
+            i += 2
+            continue
+        if ch == "|":
+            cells.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(ch)
+        i += 1
+    cells.append("".join(cur))
+    return [c.strip() for c in cells]
+
+
 def _markdown_table_data_rows(raw: str, first_line: int) -> list:
     """[(line, "cell | cell")] for the DATA rows of one Markdown table block.
 
@@ -6149,7 +6203,7 @@ def _markdown_table_data_rows(raw: str, first_line: int) -> list:
         s = line.strip()
         if not s.startswith("|"):
             continue
-        cells = [c.strip() for c in s.strip("|").split("|")]
+        cells = _split_markdown_row_raw(s)
         if all(c and set(c) <= set("-: ") and "-" in c for c in cells):
             header_seen = True
             continue
@@ -6372,7 +6426,7 @@ def _content_unit_sentences(package: Path, skipped: list = None) -> list:
                     "tokens": set(tokens),
                     "in_references": bool(meta.get("in_references"))}
             if is_row:
-                unit["cells"] = tuple(c.strip() for c in text.split("|"))
+                unit["cells"] = tuple(_table_line_cells("|" + text + "|"))
             units.append(unit)
     return units
 
@@ -8455,195 +8509,6 @@ def deletion_audit_problems(sb: Path, expected_rows: int = None,
     return problems
 
 
-def _markdown_outside_fences(text: str) -> str:
-    """`text` with fenced code blocks removed.
-
-    A response letter may show a code sample; a `## <id>` heading or a
-    `**Comment:**` line inside it is an EXAMPLE, not a response section or a
-    reviewer quotation. Splitting the raw letter counted both. Fences are the
-    Markdown triple-backtick/tilde form; the closing fence must use the same
-    character and be at least as long as the opening.
-    """
-    # HTML comments are invisible to a Markdown renderer: a letter that is
-    # entirely an HTML comment used to satisfy the heading/Comment checks.
-    text = re.sub(r"<!--.*?-->", "", str(text or ""), flags=re.S)
-    out, fence = [], None
-    for line in text.splitlines():
-        m = re.match(r"[ \t]*(`{3,}|~{3,})", line)
-        if fence is None:
-            if m:
-                fence = m.group(1)
-                continue
-            out.append(line)
-        else:
-            # Only a bare closing fence closes: a fence-like line with trailing
-            # text is CONTENT, not the end of the block.
-            close = re.fullmatch(r"[ \t]*(`{3,}|~{3,})[ \t]*", line)
-            if (close and close.group(1)[0] == fence[0]
-                    and len(close.group(1)) >= len(fence)):
-                fence = None
-    return "\n".join(out)
-
-
-def response_comment_quotes(letter: str) -> dict:
-    """{concern id: the verbatim `**Comment:**` quotation in that block}.
-
-    The response letter is agent-written prose; one `## <id>` block per concern
-    carries a `**Comment:** "..."` line (the prompt's shape). A block with no
-    Comment line has no entry, so the postcheck can demand one (F60). Fenced
-    examples are not blocks: a code sample must not satisfy the gate.
-    """
-    out = {}
-    for part in re.split(r"(?m)^[ \t]{0,3}#{2,6}\s+", _markdown_outside_fences(letter))[1:]:
-        m = re.match(r"([A-Za-z0-9_.\-]+)", part)
-        if not m:
-            continue
-        comments = re.findall(r"(?m)^\s*\*\*Comment:\*\*\s*(.+)$", part)
-        if len(comments) != 1:
-            # Two Comment lines: the parser used to keep the first and never
-            # check the second, so an invented reviewer quotation could ship.
-            # Treat the block as having no valid Comment; the postcheck fails it.
-            continue
-        quote = comments[0].strip().strip("\"'“”‘’").strip()
-        if quote:
-            out[m.group(1)] = quote
-    return out
-
-
-def response_answers(letter: str) -> dict:
-    """{concern id: the non-empty `**Response:**` answer in that block}.
-
-    The response prompt's block has three parts: the `## <id>` heading, the
-    reviewer's `**Comment:**` quotation and the authors' `**Response:**` answer.
-    Only the first two were parsed, so a certified letter could carry a quote
-    and a Changes line and answer nothing at all (F099). Fenced examples are not
-    blocks; a block with two answers is ambiguous and therefore has none (the
-    postcheck fails it). An answer may follow the marker on the next non-empty
-    line, but never from another `**Field:**` line.
-    """
-    out = {}
-    for part in re.split(r"(?m)^[ \t]{0,3}#{2,6}\s+", _markdown_outside_fences(letter))[1:]:
-        m = re.match(r"([A-Za-z0-9_.\-]+)", part)
-        if not m:
-            continue
-        answers, lines = [], part.splitlines()
-        for idx, line in enumerate(lines):
-            am = re.match(r"\s*\*\*Response:\*\*\s*(.*)$", line)
-            if not am:
-                continue
-            text = am.group(1).strip()
-            if not text:
-                for nxt in lines[idx + 1:]:
-                    nxt = nxt.strip()
-                    if not nxt:
-                        continue
-                    if re.match(r"\*\*[^*]+\*\*\s*:?", nxt):
-                        break
-                    text = nxt
-                    break
-            if text:
-                answers.append(text)
-        if len(answers) == 1:
-            out[m.group(1)] = answers[0]
-    return out
-
-
-def response_letter_change_paths(letter: str) -> dict:
-    """{concern id: [file paths cited by its `**Changes:**` lines]}.
-
-    The letter and `response_map.json` are independent outputs: the postcheck
-    validates the map's paths, so a letter could claim a change the map never
-    records and still pass. This parser supplies the LEFT side of the binding;
-    the postcheck requires every path the letter cites to be one the same
-    concern's validated map row carries (PR151-033). The parser is deliberately
-    conservative: an unparseable Changes line is left to the human review rather
-    than failed on a path guess, and fenced examples are not blocks.
-    """
-    out = {}
-    for part in re.split(r"(?m)^[ \t]{0,3}#{2,6}\s+", _markdown_outside_fences(letter))[1:]:
-        m = re.match(r"([A-Za-z0-9_.\-]+)", part)
-        if not m:
-            continue
-        paths = []
-        for line in re.findall(r"(?m)^\s*\*\*Changes:\*\*\s*(.+)$", part):
-            payload = line.strip().strip("<>").strip()
-            pm = re.match(r"([^:\s]+):", payload)
-            if pm:
-                candidate = pm.group(1).strip("<>`'\"")
-            else:
-                candidate = payload.split()[0].strip("<>`'\"") if payload.split() else ""
-            if candidate and ("/" in candidate or "." in candidate) \
-                    and not candidate.startswith(("http:", "https:")):
-                paths.append(candidate)
-        if paths:
-            out[m.group(1)] = paths
-    return out
-
-
-def response_comment_is_verbatim(comment: str, concern_quote: str) -> bool:
-    """Is `comment` a contiguous, whitespace-normalised excerpt of the verified quote?
-
-    The letter promises a VERBATIM quotation. Containment in EITHER direction
-    accepted a quote with invented reviewer words appended (the true quote stayed
-    a substring); only the comment being contained in the already-verified
-    concern quote proves every word came from the reviewer. A shorter excerpt is
-    still allowed, but the match is CASE-SENSITIVE and must fall on word
-    boundaries: `US` is not `us`, and `valid` is not a quotation of `invalid`.
-    """
-    c_norm = " ".join(str(comment or "").split())
-    q_norm = " ".join(str(concern_quote or "").split())
-    if not c_norm:
-        return False
-    pos = q_norm.find(c_norm)
-    while pos >= 0:
-        before = q_norm[pos - 1] if pos else ""
-        end = pos + len(c_norm)
-        after = q_norm[end] if end < len(q_norm) else ""
-        if not (before.isalnum() or before == "_") \
-                and not (after.isalnum() or after == "_"):
-            return True
-        pos = q_norm.find(c_norm, pos + 1)
-    return False
-
-
-def response_heading_occurrences(pid: str, blob: str) -> int:
-    """How many markdown headings name `pid` (one response block per concern).
-
-    `_finding_id_occurrences` counted every mention, so a legitimate
-    cross-reference in another block ("we also address R1-2") made the referenced
-    concern look duplicated and failed its block. The prompt's contract is one
-    HEADING per concern, so only headings are counted here. The heading's id is
-    parsed as a COMPLETE token: `R1-1-extra` is a different concern, not a
-    second `R1-1` block, and fenced examples are not headings.
-    """
-    count = 0
-    # Match the SAME block heading the response parsers split on: ATX levels
-    # 2-6, indented at most three spaces. A `### <id>` block is parsed exactly
-    # like a `## <id>` one, so the counter and the parsers cannot disagree (F23).
-    for m in re.finditer(r"(?m)^[ \t]{0,3}#{2,6}\s+([A-Za-z0-9_.\-]+)",
-                         _markdown_outside_fences(blob)):
-        if m.group(1) == str(pid):
-            count += 1
-    return count
-
-
-def response_new_data_paths(raw) -> list:
-    """The `new_data` value as a list of paths (F26/F07).
-
-    A string is ONE path, not an iterable of characters. Both the postcheck
-    and the ctx-free pre-flight (`response_local_problems`) must normalize it
-    the same way, or a legitimate single-path row produces one bogus
-    missing-file error per character in the pre-flight.
-    """
-    if isinstance(raw, str):
-        items = [raw]
-    elif isinstance(raw, (list, tuple)):
-        items = list(raw)
-    else:
-        items = []
-    return [str(x) for x in items if str(x).strip()]
-
-
 def postcheck_response(ctx: Ctx, rec: dict):
     """Modes 2-4: the letter covers every concern and cites the package truthfully."""
     sb = ctx.sandbox_of(rec)
@@ -9621,8 +9486,11 @@ def drive_journal_finalize(ctx: Ctx, *, cmd, timeout: int, jobs: int, retries: i
                     # p24 already owns the response's ONE bounded repair; this
                     # is the independent verification of those final bytes, not
                     # a second repair pass (F06-20261126).
-                    audit_write_output(response_dir, _final_rec, cmd, timeout,
-                                       output_rel="response", verify_only=True)
+                    _wq_out = audit_write_output(
+                        response_dir, _final_rec, cmd, timeout,
+                        output_rel="response", verify_only=True)
+                    if isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
+                        raise ValueError(str(_wq_out.get("error") or "blocked author work"))
                 except (OSError, ValueError, TypeError) as exc:
                     print(f"[journal] the repaired response did not pass the independent "
                           f"write-quality audit: {str(exc)[:400]}")

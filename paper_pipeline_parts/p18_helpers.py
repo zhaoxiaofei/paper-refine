@@ -2131,8 +2131,12 @@ def _retokenize_after_format_fix(rec: dict, dirp: Path, warns: list,
     packages keep their names. Called before `_record_revision_token` so the
     recorded token and the package agree.
     """
-    ff = rec.get("format_fix") or {}
-    strip = rec.get("reference_strip") or {}
+    ff = rec.get("format_fix")
+    strip = rec.get("reference_strip")
+    if not isinstance(ff, dict):
+        ff = {}
+    if not isinstance(strip, dict):
+        strip = {}
     # The orchestrator changed package bytes when the formatter changed
     # anything, when any other edit inside `_format_fix_stage_package` changed
     # the package payload (PKG-2 strip, hand-off move, sweep), or when the

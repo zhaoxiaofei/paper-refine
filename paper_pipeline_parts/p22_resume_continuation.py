@@ -736,7 +736,10 @@ def audit_drop_locator_problems(audit, base_dir) -> list:
         # as "does not parse as a JSON object"; this reader must not then crash
         # the whole postcheck with an AttributeError (F093).
         return out
-    for row in (audit or {}).get("dispositions") or []:
+    dispositions = audit.get("dispositions")
+    if not isinstance(dispositions, list):
+        dispositions = []
+    for row in dispositions:
         # The verdict is normalized exactly as audit_artifact_problems does:
         # `Drop`/`DROP` are the same disposition, and the old exact-lowercase
         # test let them bypass the base-locator proof (F029).

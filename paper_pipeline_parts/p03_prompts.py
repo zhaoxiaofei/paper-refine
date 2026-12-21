@@ -3993,7 +3993,9 @@ def prior_failure_block(rec: dict, sb: Path = None) -> str:
         checked = kind not in PROCESS_FAILURE_KINDS
     else:
         # Older records carry no source: postcheck errors are still decisive.
-        checked = bool(last.get("errors") or (rec.get("postcheck") or {}).get("errors"))
+        _post = rec.get("postcheck")
+        _post_errors = _post.get("errors") if isinstance(_post, dict) else None
+        checked = bool(last.get("errors") or _post_errors)
     template = PRIOR_FAILURE_NOTE if checked else PRIOR_FAILURE_NOTE_PROCESS
     block = template.replace("@@PRIOR_FAILURE@@", note)
     if prior_failure_depth(rec) >= 2:

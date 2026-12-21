@@ -1487,7 +1487,8 @@ def decide_advisories(ctx: Ctx) -> dict:
     """
     recovery, visual = [], []
     for rec in ctx.runs():
-        restored = ((rec.get("backfill") or {}).get("restored") or [])
+        _backfill = rec.get("backfill")
+        restored = ((_backfill.get("restored") if isinstance(_backfill, dict) else None) or [])
         if restored:
             recovery.append({"run": rec.get("id"),
                              "version": rec.get("produces") or rec.get("id"),
@@ -2539,7 +2540,8 @@ def apply_results(ctx: Ctx, results: dict) -> None:
             # tolerance decision must be made from this invocation's trials.
             if rec.get("tolerated_fail"):
                 rec.pop("tolerated_fail", None)
-                _post = dict(rec.get("postcheck") or {})
+                _raw_post = rec.get("postcheck")
+                _post = dict(_raw_post) if isinstance(_raw_post, dict) else {}
                 _post.pop("tolerated", None)
                 rec["postcheck"] = _post
             rec["status"] = "failed"
@@ -2582,7 +2584,8 @@ def apply_results(ctx: Ctx, results: dict) -> None:
                 # the marker so the round is not left provisional forever.
                 if rec.get("tolerated_fail"):
                     rec.pop("tolerated_fail", None)
-                    _post = dict(rec.get("postcheck") or {})
+                    _raw_post = rec.get("postcheck")
+                    _post = dict(_raw_post) if isinstance(_raw_post, dict) else {}
                     _post.pop("tolerated", None)
                     rec["postcheck"] = _post
                 print(f"  [ok]   {rid} done ({fmt_dur(res.get('dur'))})"
@@ -3001,7 +3004,8 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                               f"then `retry --run {rid}` if needed)")
                         ctx.save_state()
                     continue
-                pc_failed = bool((rec.get("postcheck") or {}).get("errors"))
+                _pc = rec.get("postcheck")
+                pc_failed = bool(_pc.get("errors") if isinstance(_pc, dict) else None)
                 _kind = _failure_kind(rec)
                 _used = _retry_used(rid, _kind)
                 _limit = _retry_limit(_kind)

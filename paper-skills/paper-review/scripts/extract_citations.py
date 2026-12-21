@@ -508,6 +508,53 @@ def parse_nums(inner):
     return nums
 
 
+def _md_cell(value):
+    """One Markdown table cell, reversibly escaped (backslash then pipe)."""
+    text = "" if value is None else str(value)
+    return text.replace("\\", "\\\\").replace("|", "\\|")
+
+
+MAX_PLAIN_BYTES = 64 * 1024 * 1024
+
+
+def _read_regular_text(path, encoding="utf-8", errors="strict"):
+    """Read one regular file without following links or blocking on FIFOs.
+
+    The work directory is agent-writable: a FIFO or symlink at an operator or
+    metadata input path blocked the plain open() forever, and an oversized
+    file was read whole. Open once with O_NOFOLLOW/O_NONBLOCK and prove the
+    descriptor is regular within a bounded read budget.
+    """
+    fd = None
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("not a regular file: %s" % (path,))
+        if st.st_size > MAX_PLAIN_BYTES:
+            raise OSError("over the %d MiB read budget: %s"
+                          % (MAX_PLAIN_BYTES // (1024 * 1024), path))
+        chunks = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_PLAIN_BYTES:
+                raise OSError("over the %d MiB read budget: %s"
+                              % (MAX_PLAIN_BYTES // (1024 * 1024), path))
+            chunks.append(chunk)
+        return b"".join(chunks).decode(encoding, errors)
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
@@ -833,8 +880,8 @@ def main():
     # resolve the directory from it instead of splitting blindly (F268).
     _flat_dir_by_name, _flat_dirs_known = {}, set()
     try:
-        with open(os.path.join(work, "inventory.json"), encoding="utf-8") as _inv:
-            for _entry in json.load(_inv):
+        for _entry in json.loads(_read_regular_text(
+                os.path.join(work, "inventory.json"), encoding="utf-8")):
                 _rel = str(_entry.get("path") or "")
                 if not _rel:
                     continue
@@ -1101,15 +1148,15 @@ def main():
           "## Reference-list entries (%d)" % len(ref_entries), "",
           "| # | file | line | entry (truncated) |", "|---|---|---|---|"]
     for e in ref_entries:
-        md.append("| %s | %s | %d | %s |" % (e["num"] if e["num"] is not None else "—",
-                                             e["file"], e["line"],
-                                             e["text"].replace("|", "\\|")))
+        md.append("| %s | %s | %s | %s |" % (
+            _md_cell(e["num"] if e["num"] is not None else "—"),
+            _md_cell(e["file"]), _md_cell(e["line"]), _md_cell(e["text"])))
     md += ["", "## In-text call-outs (%d)" % len(callouts), "",
            "| file | line | call-out | refs | excerpt |", "|---|---|---|---|---|"]
     for c in callouts:
-        md.append("| %s | %d | %s | %s | %s |" % (
-            c["file"], c["line"], c["raw"].replace("|", "\\|"),
-            ", ".join(str(r) for r in c["refs"]), c["excerpt"].replace("|", "\\|")))
+        md.append("| %s | %s | %s | %s | %s |" % (
+            _md_cell(c["file"]), _md_cell(c["line"]), _md_cell(c["raw"]),
+            _md_cell(", ".join(str(r) for r in c["refs"])), _md_cell(c["excerpt"])))
     md += ["", "## Bibliography-file entries (%d)" % len(bib_entries), ""]
     for b in bib_entries:
         md.append("- %s :: %s" % (b["file"], b["key"]))

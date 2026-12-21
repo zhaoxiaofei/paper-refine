@@ -3235,3 +3235,193 @@ def _scope_row_is_actionable(row) -> bool:
                     _raw_verdict):
             return False
     return True
+
+
+# Response-letter helpers split out of p07 to keep it under the 10,000-line cap.
+def _markdown_outside_fences(text: str) -> str:
+    """`text` with fenced code blocks removed.
+
+    A response letter may show a code sample; a `## <id>` heading or a
+    `**Comment:**` line inside it is an EXAMPLE, not a response section or a
+    reviewer quotation. Splitting the raw letter counted both. Fences are the
+    Markdown triple-backtick/tilde form; the closing fence must use the same
+    character and be at least as long as the opening.
+    """
+    # HTML comments are invisible to a Markdown renderer: a letter that is
+    # entirely an HTML comment used to satisfy the heading/Comment checks.
+    text = re.sub(r"<!--.*?-->", "", str(text or ""), flags=re.S)
+    out, fence = [], None
+    for line in text.splitlines():
+        m = re.match(r"[ \t]*(`{3,}|~{3,})", line)
+        if fence is None:
+            if m:
+                fence = m.group(1)
+                continue
+            out.append(line)
+        else:
+            # Only a bare closing fence closes: a fence-like line with trailing
+            # text is CONTENT, not the end of the block.
+            close = re.fullmatch(r"[ \t]*(`{3,}|~{3,})[ \t]*", line)
+            if (close and close.group(1)[0] == fence[0]
+                    and len(close.group(1)) >= len(fence)):
+                fence = None
+    return "\n".join(out)
+
+
+def response_comment_quotes(letter: str) -> dict:
+    """{concern id: the verbatim `**Comment:**` quotation in that block}.
+
+    The response letter is agent-written prose; one `## <id>` block per concern
+    carries a `**Comment:** "..."` line (the prompt's shape). A block with no
+    Comment line has no entry, so the postcheck can demand one (F60). Fenced
+    examples are not blocks: a code sample must not satisfy the gate.
+    """
+    out = {}
+    for part in re.split(r"(?m)^[ \t]{0,3}#{2,6}\s+", _markdown_outside_fences(letter))[1:]:
+        m = re.match(r"([A-Za-z0-9_.\-]+)", part)
+        if not m:
+            continue
+        comments = re.findall(r"(?m)^\s*\*\*Comment:\*\*\s*(.+)$", part)
+        if len(comments) != 1:
+            # Two Comment lines: the parser used to keep the first and never
+            # check the second, so an invented reviewer quotation could ship.
+            # Treat the block as having no valid Comment; the postcheck fails it.
+            continue
+        quote = comments[0].strip().strip("\"'“”‘’").strip()
+        if quote:
+            out[m.group(1)] = quote
+    return out
+
+
+def response_answers(letter: str) -> dict:
+    """{concern id: the non-empty `**Response:**` answer in that block}.
+
+    The response prompt's block has three parts: the `## <id>` heading, the
+    reviewer's `**Comment:**` quotation and the authors' `**Response:**` answer.
+    Only the first two were parsed, so a certified letter could carry a quote
+    and a Changes line and answer nothing at all (F099). Fenced examples are not
+    blocks; a block with two answers is ambiguous and therefore has none (the
+    postcheck fails it). An answer may follow the marker on the next non-empty
+    line, but never from another `**Field:**` line.
+    """
+    out = {}
+    for part in re.split(r"(?m)^[ \t]{0,3}#{2,6}\s+", _markdown_outside_fences(letter))[1:]:
+        m = re.match(r"([A-Za-z0-9_.\-]+)", part)
+        if not m:
+            continue
+        answers, lines = [], part.splitlines()
+        for idx, line in enumerate(lines):
+            am = re.match(r"\s*\*\*Response:\*\*\s*(.*)$", line)
+            if not am:
+                continue
+            text = am.group(1).strip()
+            if not text:
+                for nxt in lines[idx + 1:]:
+                    nxt = nxt.strip()
+                    if not nxt:
+                        continue
+                    if re.match(r"\*\*[^*]+\*\*\s*:?", nxt):
+                        break
+                    text = nxt
+                    break
+            if text:
+                answers.append(text)
+        if len(answers) == 1:
+            out[m.group(1)] = answers[0]
+    return out
+
+
+def response_letter_change_paths(letter: str) -> dict:
+    """{concern id: [file paths cited by its `**Changes:**` lines]}.
+
+    The letter and `response_map.json` are independent outputs: the postcheck
+    validates the map's paths, so a letter could claim a change the map never
+    records and still pass. This parser supplies the LEFT side of the binding;
+    the postcheck requires every path the letter cites to be one the same
+    concern's validated map row carries (PR151-033). The parser is deliberately
+    conservative: an unparseable Changes line is left to the human review rather
+    than failed on a path guess, and fenced examples are not blocks.
+    """
+    out = {}
+    for part in re.split(r"(?m)^[ \t]{0,3}#{2,6}\s+", _markdown_outside_fences(letter))[1:]:
+        m = re.match(r"([A-Za-z0-9_.\-]+)", part)
+        if not m:
+            continue
+        paths = []
+        for line in re.findall(r"(?m)^\s*\*\*Changes:\*\*\s*(.+)$", part):
+            payload = line.strip().strip("<>").strip()
+            pm = re.match(r"([^:\s]+):", payload)
+            if pm:
+                candidate = pm.group(1).strip("<>`'\"")
+            else:
+                candidate = payload.split()[0].strip("<>`'\"") if payload.split() else ""
+            if candidate and ("/" in candidate or "." in candidate) \
+                    and not candidate.startswith(("http:", "https:")):
+                paths.append(candidate)
+        if paths:
+            out[m.group(1)] = paths
+    return out
+
+
+def response_comment_is_verbatim(comment: str, concern_quote: str) -> bool:
+    """Is `comment` a contiguous, whitespace-normalised excerpt of the verified quote?
+
+    The letter promises a VERBATIM quotation. Containment in EITHER direction
+    accepted a quote with invented reviewer words appended (the true quote stayed
+    a substring); only the comment being contained in the already-verified
+    concern quote proves every word came from the reviewer. A shorter excerpt is
+    still allowed, but the match is CASE-SENSITIVE and must fall on word
+    boundaries: `US` is not `us`, and `valid` is not a quotation of `invalid`.
+    """
+    c_norm = " ".join(str(comment or "").split())
+    q_norm = " ".join(str(concern_quote or "").split())
+    if not c_norm:
+        return False
+    pos = q_norm.find(c_norm)
+    while pos >= 0:
+        before = q_norm[pos - 1] if pos else ""
+        end = pos + len(c_norm)
+        after = q_norm[end] if end < len(q_norm) else ""
+        if not (before.isalnum() or before == "_") \
+                and not (after.isalnum() or after == "_"):
+            return True
+        pos = q_norm.find(c_norm, pos + 1)
+    return False
+
+
+def response_heading_occurrences(pid: str, blob: str) -> int:
+    """How many markdown headings name `pid` (one response block per concern).
+
+    `_finding_id_occurrences` counted every mention, so a legitimate
+    cross-reference in another block ("we also address R1-2") made the referenced
+    concern look duplicated and failed its block. The prompt's contract is one
+    HEADING per concern, so only headings are counted here. The heading's id is
+    parsed as a COMPLETE token: `R1-1-extra` is a different concern, not a
+    second `R1-1` block, and fenced examples are not headings.
+    """
+    count = 0
+    # Match the SAME block heading the response parsers split on: ATX levels
+    # 2-6, indented at most three spaces. A `### <id>` block is parsed exactly
+    # like a `## <id>` one, so the counter and the parsers cannot disagree (F23).
+    for m in re.finditer(r"(?m)^[ \t]{0,3}#{2,6}\s+([A-Za-z0-9_.\-]+)",
+                         _markdown_outside_fences(blob)):
+        if m.group(1) == str(pid):
+            count += 1
+    return count
+
+
+def response_new_data_paths(raw) -> list:
+    """The `new_data` value as a list of paths (F26/F07).
+
+    A string is ONE path, not an iterable of characters. Both the postcheck
+    and the ctx-free pre-flight (`response_local_problems`) must normalize it
+    the same way, or a legitimate single-path row produces one bogus
+    missing-file error per character in the pre-flight.
+    """
+    if isinstance(raw, str):
+        items = [raw]
+    elif isinstance(raw, (list, tuple)):
+        items = list(raw)
+    else:
+        items = []
+    return [str(x) for x in items if str(x).strip()]
