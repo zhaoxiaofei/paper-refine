@@ -983,7 +983,16 @@ def review_finding_index(ctx: Ctx, r) -> dict:
     d = ctx.reports_dir / f"round{rn}_review"
     for name in ("findings.json", "findings_extra.json"):
         doc = read_json(d / name, revive=False, lenient=True)
-        rows = (doc.get("findings") if isinstance(doc, dict) else doc) or []
+        if isinstance(doc, dict):
+            rows = doc.get("findings")
+            if not isinstance(rows, list):
+                # A present archive with a non-list findings member is malformed,
+                # not an iterable; skip it instead of crashing report generation.
+                continue
+        elif isinstance(doc, list):
+            rows = doc
+        else:
+            continue
         for f in rows:
             if isinstance(f, dict) and f.get("id"):
                 out.setdefault(str(f["id"]), f)

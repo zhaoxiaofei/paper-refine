@@ -342,6 +342,54 @@ _GENERIC_VENUE_PROFILE = {
     },
 }
 
+def _read_shipped_venue_json(p: Path):
+    """Read the shipped default profile bounded and no-follow.
+
+    This runs while p01 executes at import time to build `BUILTIN_VENUE_PROFILES`,
+    before p04 defines `read_json`; use it when available, otherwise apply the
+    same descriptor checks here so a FIFO/symlink/oversized file cannot block
+    or exhaust the import.
+    """
+    reader = globals().get("read_json")
+    if callable(reader):
+        return reader(p, revive=False)
+    fd = None
+    try:
+        st = os.lstat(p)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            return None
+        cap = int(globals().get("MAX_JSON_BYTES") or (64 * 1024 * 1024))
+        if st.st_size > cap:
+            return None
+        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode) or fst.st_size > cap:
+            return None
+        chunks, remaining = [], cap + 1
+        while remaining > 0:
+            chunk = os.read(fd, min(remaining, 1 << 20))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        raw = b"".join(chunks)
+    except OSError:
+        return None
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+    if len(raw) > cap:
+        return None
+    try:
+        return json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+
+
 def _shipped_default_venue_profile() -> dict:
     """The default profile's SINGLE SOURCE OF TRUTH.
 
@@ -359,11 +407,10 @@ def _shipped_default_venue_profile() -> dict:
     try:
         p = (Path(__file__).resolve().parent / VENUE_PROFILES_DIRNAME
              / f"{DEFAULT_VENUE}{VENUE_PROFILE_SUFFIX}")
-        try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            error = f"{p}: {type(exc).__name__}: {exc}"
-            data = None
+        data = _read_shipped_venue_json(p)
+        if data is None:
+            error = (f"{p}: not readable JSON (missing, a symlink/FIFO/device, over the "
+                     f"size budget, or malformed)")
         if isinstance(data, dict) \
                 and str(data.get("id") or "").strip().lower() == DEFAULT_VENUE:
             return data

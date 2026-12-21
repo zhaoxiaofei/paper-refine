@@ -395,7 +395,11 @@ def probe_endpoint(cfg: dict, timeout: float = 10.0) -> tuple:
                                  api_key=cfg["api_key"], timeout=timeout)
     if err or status != 200 or not isinstance(body, dict):
         return False, [], err or f"HTTP {status}: {str(body)[:160]}"
-    ids = [str(m.get("id")) for m in (body.get("data") or []) if isinstance(m, dict)]
+    data = body.get("data")
+    if not isinstance(data, list):
+        return False, [], ("the endpoint /models listing has no data list; expected an "
+                           "OpenAI-compatible {\"data\": [...]} document")
+    ids = [str(m.get("id")) for m in data if isinstance(m, dict) and m.get("id")]
     return True, ids, ""
 
 

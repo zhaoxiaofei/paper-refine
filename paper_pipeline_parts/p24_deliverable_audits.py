@@ -1321,7 +1321,13 @@ def postcheck_concern_repair(ctx: Ctx, rec: dict):
                             f"dropped concern still survives in the finding list was NOT "
                             f"checked")
                 _findings_doc = {}
-            for f in (_findings_doc.get("findings") or []):
+            _findings_rows = _findings_doc.get("findings")
+            if _findings_doc and not isinstance(_findings_rows, list):
+                errs.append(f"{FINDINGS_REL} has a non-list `findings` member, so whether a "
+                            f"dropped concern still survives in the finding list was NOT "
+                            f"checked")
+                _findings_rows = []
+            for f in (_findings_rows or []):
                 if isinstance(f, dict) and str(f.get("concern") or "") in dropped_ids:
                     errs.append(f"finding {f.get('id')!r} still answers dropped concern "
                                 f"{f.get('concern')!r}")
@@ -1464,16 +1470,29 @@ def materialize_response_draft(ctx: Ctx, r: int) -> dict:
 # PLAN written BEFORE the revision, so "we have added ..." is a final claim the
 # prompt forbids; only `**Changes:**` lines were checked, so the same claim in
 # the `**Response:**` prose passed (F42-20261126).
+_RESPONSE_CHANGE_VERBS = (
+    r"added|changed|revised|rewritten|rewrote|removed|deleted|replaced|updated|"
+    r"corrected|fixed|implemented|expanded|shortened|moved|restructured")
+_RESPONSE_NEUTRAL_VERBS = (
+    r"conducted|performed|used|included|obtained|collected|tested|evaluated|"
+    r"generated|built|re-?analys[ei]d|re-?ran")
+_RESPONSE_ACTION_VERBS = (
+    _RESPONSE_CHANGE_VERBS + r"|" + _RESPONSE_NEUTRAL_VERBS)
 _RESPONSE_COMPLETED_CLAIM_RE = re.compile(
     r"(?i)\b(?:we|the\s+authors?)\s+"
     # A common adverb may sit between the subject and the auxiliary (F117).
     r"(?:(?:also|further|then|additionally|subsequently)\s+)?"
-    r"(?:(?:have|has|had)\s+(?:already\s+)?|(?:already\s+))?"
-    r"(?:added|changed|revised|rewritten|rewrote|removed|deleted|replaced|updated|"
-    r"corrected|fixed|implemented|expanded|shortened|moved|restructured|"
-    r"conducted|performed|used|included|obtained|collected|tested|evaluated|"
-    r"generated|built|"
-    r"re-?analys[ei]d|re-?ran)\b"
+    r"(?:"
+    # Perfect tense claims ANY completed action verb.
+    r"(?:have|has|had)\s+(?:already\s+)?(?:" + _RESPONSE_ACTION_VERBS + r")\b"
+    r"|already\s+(?:" + _RESPONSE_ACTION_VERBS + r")\b"
+    # Plain past tense is a completed-work claim only for a revision-change
+    # verb; neutral descriptions of the submitted study ("We used ...",
+    # "We tested ...", "The authors included ...") are not revision claims.
+    r"|(?:" + _RESPONSE_CHANGE_VERBS + r")\b"
+    r"|(?:" + _RESPONSE_NEUTRAL_VERBS + r")\s+(?:[A-Za-z0-9-]+\s+){0,2}"
+    r"(?:new|additional|another|further|supplementary)\b"
+    r")"
     r"|\b(?:has|have|had)\s+been\s+(?:added|changed|revised|rewritten|removed|deleted|"
     r"replaced|updated|corrected|fixed|implemented)\b")
 
@@ -1515,12 +1534,39 @@ def response_planned_change_paths(letter: str) -> dict:
         m = re.match(r"([A-Za-z0-9_.\-]+)", part)
         if not m:
             continue
-        lines = re.findall(r"(?m)^\s*\*\*Planned changes:\*\*\s*(.+)$", part)
+        # The header's payload may be inline or a bulleted/list block on the
+        # following lines, ending at the next bold field or heading. The old
+        # `^\s*\*\*` regex let `\s*` cross the newline and captured only the
+        # first bullet, treating its `-` as the path and ignoring the rest.
+        raw_lines = part.splitlines()
+        payloads = []
+        i = 0
+        while i < len(raw_lines):
+            hm = re.match(r"^\s*\*\*Planned changes:\*\*(.*)$", raw_lines[i])
+            if not hm:
+                i += 1
+                continue
+            first = hm.group(1).strip()
+            if first:
+                payloads.append(first)
+            i += 1
+            while i < len(raw_lines):
+                nxt = raw_lines[i]
+                if (re.match(r"^\s*\*\*[A-Za-z][^*]*\*\*", nxt)
+                        or re.match(r"^\s*#{1,6}\s", nxt)):
+                    break
+                item = nxt.strip()
+                i += 1
+                if not item:
+                    continue
+                payloads.append(item)
+        lines = payloads
         if not lines:
             continue
         paths = []
         for line in lines:
-            payload = line.strip().strip("<>").strip()
+            payload = re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", line.strip()).strip()
+            payload = payload.strip("<>").strip()
             if payload.lower().strip(" .;") in ("none", "no change", "no changes"):
                 paths.append(None)
                 continue

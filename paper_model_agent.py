@@ -179,21 +179,24 @@ def _endpoint_context(catalog: list, model: str):
             continue
         for key in ("context_length", "max_model_len", "context_window",
                     "max_context_tokens", "max_input_tokens"):
-            try:
-                value = int(entry.get(key))
-            except (TypeError, ValueError):
+            value = entry.get(key)
+            # Require an exact integer: bool/float/string coercion turned True
+            # into 1 token and truncated 10.9; inf also leaked OverflowError.
+            if type(value) is not int:
                 continue
             if value > 0:
                 return value
     return None
 
 
-def resolve_endpoint_model(cfg: dict) -> tuple:
+def resolve_endpoint_model(cfg: dict, report_probe_error: bool = False) -> tuple:
     """(model_name, error) for a custom endpoint; '' on success."""
     if cfg.get("model_name"):
         try:
             catalog = _endpoint_catalog(cfg)
-        except rt._EndpointProbeError:
+        except rt._EndpointProbeError as exc:
+            if report_probe_error:
+                return cfg["model_name"], str(exc)
             # The model is named explicitly, so a failed probe only costs the
             # optional context window.
             catalog = []
@@ -594,7 +597,7 @@ def _print_probe(cfg: dict) -> int:
     if cfg["family"] == "deepseek" and cfg["harness"] in ("gpt-codex", "claude-code"):
         print(f"key:     DEEPSEEK_API_KEY "
               f"{'set' if cfg['deepseek_key'] else 'NOT set'}")
-    problem = _pair_problem(cfg) or _key_problem(cfg)
+    problem = _pair_problem(cfg) or _key_problem(cfg) or str(cfg.get("probe_problem") or "")
     if binary and not shutil.which(binary):
         # The probe prints the absence but used to report `problem: none` and
         # exit 0, so an unusable harness passed `--probe` (F090).
@@ -664,12 +667,17 @@ def main(argv=None) -> int:
         print(f"model: {problem}", file=sys.stderr)
         return 2
     if cfg["family"] == "endpoint":
-        name, err = resolve_endpoint_model(cfg)
+        name, err = resolve_endpoint_model(cfg, report_probe_error=bool(args.probe))
         if err:
-            print(f"model: {err}", file=sys.stderr)
-            return 2
-        cfg["model_name"] = name
-        cfg["id"] = name
+            if not args.probe:
+                print(f"model: {err}", file=sys.stderr)
+                return 2
+            # --probe is the diagnostic: still print the resolved report and
+            # carry the reachability problem into its `problem:` line (F050).
+            cfg["probe_problem"] = err
+        else:
+            cfg["model_name"] = name
+            cfg["id"] = name
     raw_prep = (args.prep_json
                 or _env("PAPER_AGENT_MODEL_PREP_JSON", ""))
     prep = {}

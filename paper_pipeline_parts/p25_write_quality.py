@@ -264,7 +264,7 @@ def _write_plan(path: Path, artifact: Path) -> list:
                 if ctarget.is_symlink() or not ctarget.is_file():
                     raise ValueError("audit row companion_files must name an existing "
                                      "regular file")
-                if not is_bookkeeping_name(Path(comp).name):
+                if not _repair_bookkeeping_rel(comp):
                     raise ValueError("audit row companion_files may name only bookkeeping "
                                      "files")
                 seen_comp.add(comp)
@@ -767,6 +767,12 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
         raise ValueError("repair did not revalidate every planned item")
     confirmed = [r for r in rows if ledger[r["id"]]["verdict"] == "confirmed"]
     old, new = _write_manifest(pre), _write_manifest(after)
+    try:
+        _token_doc = revision_token_for_dir(after)
+        _pkg_token = (str(_token_doc.get("token") or "")
+                      if isinstance(_token_doc, dict) else "")
+    except Exception:                                             # noqa: BLE001
+        _pkg_token = ""
     # A version-token re-application is bookkeeping, not an unplanned edit: pair
     # a post path with its token-less preimage (the same document) before the
     # changed-file inventory is compared. (F14) Only a ONE-TO-ONE identity
@@ -794,7 +800,7 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
         _olds = old_by_identity.get(_key) or []
         _news = new_by_identity.get(_key) or []
         if (len(_olds) == 1 and len(_news) == 1
-                and _repair_token_move_ok(_olds[0], rel)):
+                and _repair_token_move_ok(_olds[0], rel, _pkg_token)):
             pre_for_post[rel] = _olds[0]
             _used_pre.add(_olds[0])
 
@@ -817,7 +823,7 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
         """
         own = _post_rel(row["file"])
         bookkeeping = {rel for rel in new
-                       if is_bookkeeping_name(Path(rel).name)}
+                       if _repair_bookkeeping_rel(rel)}
         out = set()
         listed = row.get("companion_files")
         if isinstance(listed, list):

@@ -6568,10 +6568,10 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) 
         try:
             if src.is_symlink():
                 raise csv.Error("MANUAL_TODO.csv is a symlink; refusing to republish it")
-            if src.stat().st_size > MANUAL_TODO_MAX_BYTES:
-                raise csv.Error("MANUAL_TODO.csv is too large")
-            with open(src, "r", encoding="utf-8-sig", newline="") as f:
-                table = [r for r in csv.reader(f) if r]
+            text = read_text_bounded(src, limit=MANUAL_TODO_MAX_BYTES)
+            if text is None:
+                raise csv.Error("MANUAL_TODO.csv is not a readable regular file within the size limit")
+            table = [r for r in csv.reader(text.splitlines(keepends=True)) if r]
             if table and table[0] == list(MANUAL_TODO_COLUMNS):
                 # Validate ROW BY ROW: one malformed row used to empty the whole
                 # inventory, so the valid classified rows vanished from the

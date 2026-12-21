@@ -1579,7 +1579,7 @@ def compile_tracking_pdfs(ctx: Ctx, entry: dict, *, quiet: bool = False) -> None
                 try:
                     mirror_pdf.parent.mkdir(parents=True, exist_ok=True)
                     tracking_force_writable(mirror_pdf)
-                    shutil.copy2(out_pdf, mirror_pdf)
+                    _tracking_write_copy(out_pdf, mirror_pdf)
                     c["pdf"] = mirror_pdf.relative_to(ctx.root).as_posix()
                 except OSError as e:
                     # A mirror is a convenience; the in-package PDF exists.
@@ -1683,7 +1683,14 @@ def track_one_pair(ctx: Ctx, r: int, vid: str, token: str, ext: str, pair: dict,
         earlier = ctx.root / str(memo[key])
         if earlier.is_file() and earlier.resolve() != persist_out.resolve():
             persist_out.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(earlier, persist_out)
+            try:
+                _tracking_write_copy(earlier, persist_out)
+            except OSError as e:
+                rec["warning"] = (f"difference tracking failed: the identical-baseline copy "
+                                  f"could not be written: {e}")
+                rec["attempts"] = [{"backend": "identical-baseline-copy", "cmd": [],
+                                    "rc": 0, "ok": False, "detail": str(e)}]
+                return rec
             rec["ok"] = True
             rec["tool"] = "copied-from-identical-baseline"
             rec["reused_from"] = str(memo[key])
@@ -1716,7 +1723,14 @@ def track_one_pair(ctx: Ctx, r: int, vid: str, token: str, ext: str, pair: dict,
         # A .tex/.bib pair with identical bytes: the tracked copy IS the source.
         rec["identical"] = True
         persist_out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(cand, persist_out)
+        try:
+            _tracking_write_copy(cand, persist_out)
+        except OSError as e:
+            return {**rec, "ok": False, "tool": None,
+                    "warning": (f"difference tracking failed: the identical copy could not "
+                                f"be written: {e}"),
+                    "attempts": [{"backend": "identical-copy", "cmd": [], "rc": 0,
+                                  "ok": False, "detail": str(e)}]}
         res = {"ok": True, "tool": "identical-copy", "attempts": [
             {"backend": "identical-copy", "cmd": [], "rc": 0, "ok": True,
              "detail": "the two documents are byte-identical; the copy carries no marks"}]}
@@ -1735,7 +1749,14 @@ def track_one_pair(ctx: Ctx, r: int, vid: str, token: str, ext: str, pair: dict,
             reusable = bool(ok_docx)
         if reusable:
             persist_out.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(reused_path, persist_out)
+            try:
+                _tracking_write_copy(reused_path, persist_out)
+            except OSError as e:
+                return {**rec, "ok": False, "tool": None,
+                        "warning": (f"difference tracking failed: the reused redline could "
+                                    f"not be copied: {e}"),
+                        "attempts": [{"backend": "reused-redline", "cmd": [], "rc": None,
+                                      "ok": False, "detail": str(e)}]}
             res = {"ok": True, "tool": f"{reused.get('tool')} (reused from {REDLINE_DIRNAME}/)",
                    "warning": reused.get("warning"),
                    "attempts": [{"backend": "reused-redline", "cmd": [], "rc": 0, "ok": True,

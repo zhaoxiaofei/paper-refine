@@ -3495,9 +3495,8 @@ def mcp_server_spec(name: str) -> dict:
     regex-scoped read as `mcp_server_configured`): the orchestrator must drive
     EXACTLY the server the agent sessions are configured with.
     """
-    try:
-        text = codex_config_path().read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    text = read_text_bounded(codex_config_path())
+    if text is None:
         return {}
     quoted = re.escape(name)
     # A legal trailing comment (`[mcp_servers.x] # note`) does not unconfigure
@@ -4103,7 +4102,7 @@ def _usable_deliverable(p: Path) -> bool:
     to preserve work, not to shuffle garbage.
     """
     try:
-        if not p.is_file() or p.stat().st_size == 0:
+        if p.is_symlink() or not p.is_file() or p.stat().st_size == 0:
             return False
     except OSError:
         return False

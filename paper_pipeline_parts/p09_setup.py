@@ -2782,6 +2782,7 @@ def cmd_setup(args) -> None:
                 "integrators": list(integrators),
                 "round_indices": list(round_indices) if round_indices else None,
                 "review_scope": _saved_scope or ["full"],
+                "review_split": str(getattr(args, "review_split", "off") or "off"),
             }
             if round_indices:
                 die(f"--round-indices selects the pipeline's round schedule, but revision mode "
@@ -2868,6 +2869,10 @@ def cmd_setup(args) -> None:
             if str(getattr(args, "cold_start_review", COLD_START_REVIEW_DEFAULT)).lower() != "off":
                 forced.append("cold-start review off (scoped edits are driven by the concerns)")
             args.cold_start_review = "off"
+            if str(getattr(args, "review_split", "off") or "off").strip().lower() != "off":
+                forced.append("review_split=off (a scoped revision runs the concerns review, "
+                              "not the split guided review)")
+            args.review_split = "off"
             print(f"[setup] revision mode {revision_mode} (option {info['option']}): "
                   f"{info['label']}")
             for f in forced:
@@ -6320,6 +6325,7 @@ def cmd_add_venue(args) -> None:
     # explicitly supplied --root chooses a pipeline store (F042).
     _root_given = any(a == "--root" or a.startswith("--root=")
                       for a in sys.argv[1:])
+    _audit_ctx = getattr(args, "root", None) if _root_given else None
     dest_arg = Path(getattr(args, "profiles_dir", None)
                     or venue_profiles_write_dir(
                         getattr(args, "root", None) if _root_given else None)).expanduser()
@@ -6407,7 +6413,7 @@ def cmd_add_venue(args) -> None:
         cmd = resolve_agent_cmd(agent, getattr(args, "agent_cmd", None))
         rec = {"id": f"add-venue_{vid}", "kind": "add-venue", "status": "running",
                "sandbox": str(sb), "round": 0,
-               "write_audit": write_audit_policy(None, args, "add_venue_audit")}
+               "write_audit": write_audit_policy(_audit_ctx, args, "add_venue_audit")}
         _content_retries, _harness_retries = retry_limits(
             getattr(args, "retries", DEFAULTS["retries"]))
         max_attempts = max(1, _content_retries + 1)
@@ -6506,7 +6512,7 @@ def cmd_add_venue(args) -> None:
     # layout) or at the sandbox root (the legacy layout the publisher still
     # reads). Audit the bytes the publisher will actually install.
     _art_root = "store" if (sb / "store").is_dir() else "."
-    if write_audit_policy(None, args, "add_venue_audit") == "off":
+    if write_audit_policy(_audit_ctx, args, "add_venue_audit") == "off":
         print("[add-venue] WARNING: the venue-profile writer's audit/repair is OFF "
               "(--add-venue-audit off); the staged profile is published unaudited")
     else:
@@ -7346,6 +7352,7 @@ def cmd_set_revision_mode(args) -> None:
                     # current default `on` (F23).
                     "cold_start_review": (str(ctx.cfg.get("cold_start_review")).lower()
                                           if "cold_start_review" in ctx.cfg else None),
+                    "review_split": str(ctx.cfg.get("review_split", "off") or "off"),
                     # `config_rounds` is the one reader that catches Infinity
                     # (1e400) as well as a non-numeric value (F12).
                     "rounds": config_rounds(cfg=ctx.cfg),
@@ -7437,6 +7444,10 @@ def cmd_set_revision_mode(args) -> None:
             if str(ctx.cfg.get("cold_start_review", COLD_START_REVIEW_DEFAULT)).lower() != "off":
                 ctx.cfg["cold_start_review"] = "off"
                 forced.append("cold_start_review=off (scoped edits are driven by the concerns)")
+            if str(ctx.cfg.get("review_split", "off") or "off").strip().lower() != "off":
+                ctx.cfg["review_split"] = "off"
+                forced.append("review_split=off (a scoped revision runs the concerns review, "
+                              "not the split guided review)")
         elif _prev_mode in (JOURNAL_MODE_MAJOR, JOURNAL_MODE_MINOR):
             # Leaving a scoped mode restores the historical plan the mode
             # replaced. Without this the root kept `rounds=1`, `rewrites=[0]`,
@@ -7499,6 +7510,11 @@ def cmd_set_revision_mode(args) -> None:
             else:
                 ctx.cfg["cold_start_review"] = str(_saved_cold).lower()
                 forced.append(f"cold_start_review={ctx.cfg['cold_start_review']} (restored)")
+            if "review_split" in saved:
+                _saved_split = str(saved.get("review_split") or "off").strip().lower()
+                if _saved_split in REVIEW_SPLIT_MODES:
+                    ctx.cfg["review_split"] = _saved_split
+                    forced.append(f"review_split={_saved_split} (restored)")
         _save_root_config(ctx, "set-revision-mode", detail=mode_arg)
     print(f"[set-revision-mode] mode: {mode_arg} (option {info['option']}) -- {info['label']}")
     for f in forced:

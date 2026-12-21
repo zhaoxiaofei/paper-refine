@@ -6231,8 +6231,7 @@ def _manual_md_cells(line: str) -> list:
     text = str(line or "").strip()
     if text.startswith("|"):
         text = text[1:]
-    if text.endswith("|") and not text.endswith("\\|"):
-        text = text[:-1]
+    text = _md_strip_closing_pipe(text)
     cells, cur, i = [], [], 0
     while i < len(text):
         if text[i] == "\\" and i + 1 < len(text) and text[i + 1] == "\\":

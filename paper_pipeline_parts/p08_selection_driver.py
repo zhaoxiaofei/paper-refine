@@ -4589,6 +4589,8 @@ def _repair_location_regions(text: str, location, norm_text: str = None):
         # the same reason).
         return None
     paragraph = int(pm.group(1)) if pm else None
+    page_m = re.search(
+        r"(?i)(?<![A-Za-z0-9])(?:p\.\s*|pp\.\s*|p\s+|pp\s+|pages?\s*)\d+", loc)
     anchors = []
     for chunk in re.split(r"[,;:—–]|\s+-\s+", loc):
         chunk = re.sub(r"(?i)\s+(?:p|pp|page|line|paragraph|para)\.?\s*\d+.*$",
@@ -4651,6 +4653,13 @@ def _repair_location_regions(text: str, location, norm_text: str = None):
                 regions.append(region)
     if paragraph is not None:
         return regions or None
+    if not anchors and page_m is not None:
+        # An explicit page locator is documented, but a raw text file carries no
+        # pagination to resolve it against. Fail closed (None) instead of
+        # returning [] and letting callers treat it as "no locator" (F005).
+        return None
+    if not regions and page_m is not None:
+        return None
     return regions
 
 
@@ -4874,7 +4883,11 @@ def _repair_addition_at_location(rel: str, text, correct: str, location) -> bool
     if norm_correct not in norm_text:
         return False
     regions = _repair_location_regions(text, location, norm_text=norm_text)
-    if regions is None or not regions:
+    if regions is None:
+        # An explicit line/paragraph/page qualifier that cannot be resolved is
+        # not proof that the addition is already present; do not drop the row.
+        return False
+    if not regions:
         return True
     return any(norm_correct in norm_text[r0:r1] for r0, r1 in regions)
 

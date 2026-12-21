@@ -301,10 +301,14 @@ def _bookkeeping_name_re():
     return re.compile(
         r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
         r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
-        r"paper-refine-guideline|author_to_complete)"
+        r"paper-refine-guideline|readme-revision-guideline|"
+        r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
+        r"readme-directory-structure|readme-directory-strucure|"
+        r"author_to_complete)"
         r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)$"
         r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
         r"\.(?:md|txt|json)$"
+        r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)$"
         r"|^(?:_pipeline_done|scores)\.json$", re.I)
 
 

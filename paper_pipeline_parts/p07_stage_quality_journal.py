@@ -9919,6 +9919,15 @@ def rescue_misplaced_deliverable(ctx: Ctx, rec: dict) -> list:
         if src is None:
             continue
         src_rel = src.relative_to(sb).as_posix()
+        if target.exists() or target.is_symlink():
+            # `shutil.move(src, target_dir)` moves the deliverable INSIDE an
+            # existing directory and the note still claimed ADOPTED (F008). The
+            # canonical path is reserved for a regular file (already handled by
+            # the target.is_file() skip above).
+            notes.append(f"the `{name}` written to `{src_rel}` was NOT adopted: `{rel}` "
+                         f"already exists as a non-regular entry; remove it and write the "
+                         f"deliverable in place")
+            continue
         # Never write through a symlinked package directory: the rescue runs
         # BEFORE the stage handler's symlinked-package refusal (F022).
         _walk = target
