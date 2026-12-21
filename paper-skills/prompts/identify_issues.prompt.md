@@ -50,7 +50,7 @@ the journal modes' concern reconciliation and response letter are built from.
 
 ## Mission
 
-Diagnose, do not fix. Produce a findings report + artifacts that the revision skill (`paper-revise`) can consume mechanically. Length rule (replaces the former blanket exemption): **the venue profile's abstract/main-text limits apply, relaxed by the profile's own margins** — the numbers come from the run's venue profile (they are stated verbatim in the run's prompt and in `venue_profiles/<id>.json`; the pipeline assumes no journal) — e.g. a profile may set abstract ≤ 150 words +10% (≤ 165) and main text ≤ 3,000 words +25% (≤ 3,750, excluding abstract, Methods, references and figure legends; the profile's `counting.main_text.excludes` states its own span — the default leaves those four out, Frontiers counts Methods); another content type uses its own caps with the same margins. Words are maximal runs of non-space characters with a newline treated as space. Sweep **M19** reports over-cap sections as formatting findings; never cut content to meet a limit, never flag under-length abstract or main text (the limits are upper bounds and invent no minimum; the cover-letter preference is the one configured floor), and never strengthen or weaken a claim (in either direction) to reach one — a hedge the evidence requires is content, and stripping it is an overclaim. Sweep **M18** always enumerates every figure legend's word count (the venue profile requires legends to respect the article type's limit but publishes no number; an optional proxy cap only changes the disposition). Sweep **M20** always audits the OOXML style/formatting rows the pipeline's code-side scan seeds (break-only paragraph/blank page, running head on the title page, legend spacing, heading style drift, unintended italics incl. field-protected Zotero rows, mixed URL/email treatments, mixed quotation marks, em-dash density). The cover letter's persuading part is measured against the venue profile's own `cover_letter` bound — a range, or a one-sided `at most N words` / `at least N words`; the built-in 300-500-word preference applies only when the profile configures no cover-letter block — and is a Minor formatting item, never a journal requirement; the letter's TOTAL content (salutation, body, disclosures and signature) is compared with the profile's `cover_letter.total_max` when one is configured; the shipped profiles set none, so that count is reported without a cap (also a Minor formatting item, never a gate). All output in English.
+Diagnose, do not fix. Produce a findings report + artifacts that the revision skill (`paper-revise`) can consume mechanically. Length rule (replaces the former blanket exemption): **the venue profile's abstract/main-text limits apply, relaxed by the profile's own margins** — the numbers come from the run's venue profile (they are stated verbatim in the run's prompt and in `venue_profiles/<id>.json`; the pipeline assumes no journal) — e.g. a profile may set abstract ≤ 150 words +10% (≤ 165) and main text ≤ 3,000 words +25% (≤ 3,750, excluding abstract, Methods, references and figure legends; the profile's `counting.main_text.excludes` states its own span — the default leaves those four out, Frontiers counts Methods); another content type uses its own caps with the same margins. Words are maximal runs of non-space characters with a newline treated as space. Sweep **M19** reports over-cap sections as formatting findings; never cut content to meet a limit, never flag under-length abstract or main text (the limits are upper bounds and invent no minimum; the cover-letter preference is the one configured floor), and never strengthen or weaken a claim (in either direction) to reach one — a hedge the evidence requires is content, and stripping it is an overclaim. Sweep **M18** always enumerates every figure legend's word count (the venue profile requires legends to respect the article type's limit but publishes no number; an optional proxy cap only changes the disposition). Sweep **M20** always audits the OOXML style/formatting rows the pipeline's code-side scan seeds (break-only paragraph/blank page, running head on the title page, legend spacing, heading style drift, unintended italics incl. field-protected Zotero rows, character/word/sentence formatting islands, whole-paragraph formatting drift, inconsistent line-spacing/indent/alignment values, paragraph font-family/size drift, mixed URL/email treatments, mixed quotation marks, em-dash density). The cover letter's persuading part is measured against the venue profile's own `cover_letter` bound — a range, or a one-sided `at most N words` / `at least N words`; the built-in 300-500-word preference applies only when the profile configures no cover-letter block — and is a Minor formatting item, never a journal requirement; the letter's TOTAL content (salutation, body, disclosures and signature) is compared with the profile's `cover_letter.total_max` when one is configured; the shipped profiles set none, so that count is reported without a cap (also a Minor formatting item, never a gate). All output in English.
 
 **The review is OPEN-ENDED.** The M1–M36 sweeps and J1–J5 passes are a floor, not a ceiling.
 After them, surface every problem the submission has — including prose quality (clarity,
@@ -1111,9 +1111,17 @@ stays as it is.
 **Purpose:** the corpus converters read text only, so a candidate can pass every
 other sweep while shipping a blank page, a running head on the title page,
 mixed hyperlink/plain URL and email treatments, per-figure legend spacing, a
-caption split across several paragraphs (`FMT-T2c`; a caption is ONE paragraph)
-or carrying a paragraph style its sibling captions in the same area do not
-(`FMT-T2d`), heading style drift or an italic correspondence block. M20 makes the OOXML
+caption split across several paragraphs (`FMT-T2c`; a caption is ONE paragraph),
+carrying a paragraph style its sibling captions in the same area do not
+(`FMT-T2d`), carrying its bold label's weight across the whole legend body
+while its siblings keep a roman body (`FMT-T2e`), character/word/sentence
+formatting islands (`FMT-T10g` a formatting boundary inside a word or a
+punctuation/symbol-only span, `FMT-T10h` any other direct-formatting island),
+a whole paragraph whose base character formatting drifts from its style
+siblings (`FMT-T10i`), inconsistent direct line-spacing/indentation/alignment
+values among style or caption siblings (`FMT-T10j`), a whole-paragraph
+font family/size contradicting its style (`FMT-T10k`), heading style drift or an
+italic correspondence block. M20 makes the OOXML
 formatting visible, enumerable and repairable. The orchestrator enumerates it
 (the code-side scan of the reviewed corpus) and normalizes the mechanical
 classes before a candidate is fingerprinted, pinned or judged.
@@ -1124,7 +1132,9 @@ corpus, skipping the difference-tracking auxiliaries (`*.tracking-<baseline>.<ex
 / `*.logging-<baseline>.<ext>`) and stage scratch (`work/`). AUDIT that table
 row by row and ADD every
 formatting defect the scan cannot see (font family/size, justification, line
-spacing, legend placement, table formatting, heading numbering). Columns:
+spacing, legend placement, table formatting, heading numbering), at EVERY scale:
+a single character, punctuation mark or symbol, a whole word, a sentence, a
+paragraph and the document's style conventions. Columns:
 rule | severity | location | evidence | fix kind | disposition.
 
 **Finding rules (one per instance):**
@@ -1140,6 +1150,26 @@ rule | severity | location | evidence | fix kind | disposition.
   venue that records no spacing rule must not be measured against a blanket
   single-spacing default; report the gap instead), or legend paragraph
   spacing that differs between figures → finding
+- a caption body carrying the bold label's weight while sibling captions keep
+  a roman body (`FMT-T2e`: a rewrite flattened the paragraph and applied the
+  label's run properties to every replacement run) → finding; restore the base
+  caption's run formatting, keeping deliberate panel/term emphasis
+- a formatting boundary inside a word, or a punctuation/symbol-only span whose
+  formatting differs from its paragraph (`FMT-T10g`), or any other direct
+  character-formatting island — a stray bold comma, half-bold word, isolated
+  italic word or bold sentence (`FMT-T10h`) → finding when it is accidental;
+  the advisory `FMT-T10h` rows still must be disposed (caption labels, panel
+  letters, journal titles and super/subscript markers are conventional, any
+  other emphasis must be justified or removed)
+- a whole paragraph whose dominant base character formatting (font, size,
+  weight, italic, colour, …) drifts from the majority of its style siblings
+  (`FMT-T10i`) → advisory finding; confirm intentional emphasis or align it
+- a direct line/paragraph-spacing, indentation or alignment VALUE that differs
+  from the majority among style or caption siblings (`FMT-T10j`) → advisory
+  finding; the style owns ONE value
+- a whole paragraph whose dominant font family/size contradicts its paragraph
+  style's declared/default value (`FMT-T10k`) → advisory finding; confirm a
+  deliberate display override or restore the style
 - a heading without `keepNext`/`keepLines`, or heading runs whose direct size
   contradicts the heading style → finding
 - an italic run in the title/affiliation/correspondence block, an italic

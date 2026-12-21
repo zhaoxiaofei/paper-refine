@@ -312,12 +312,14 @@ def test_journal_emphasis():
                         ("FMT-T6e", "the same journal name italic in one place, roman in another"),
                         ("FMT-T6g", "a reference-list journal title left roman")):
         check(f"journal scan detects {label} ({rule})", rule in got, f"got {sorted(got)}")
-    ev = " | ".join(r["evidence"] for r in info["rows"])
+    journal_ev = " | ".join(r["evidence"] for r in info["rows"]
+                             if r["rule"] in {"FMT-T6c", "FMT-T6e", "FMT-T6f", "FMT-T6g"})
     check("journal scan reads italics that come from the Emphasis character style",
-          "Nature Biotechnology" in ev and "Nature Methods" in ev, ev[:160])
+          "Nature Biotechnology" in journal_ev and "Nature Methods" in journal_ev,
+          journal_ev[:160])
     check("journal scan ignores journal-like words inside ordinary prose and URLs",
-          "Cell-line" not in ev and "Single-Cell-bench" not in ev and "de novo" not in ev,
-          ev[:200])
+          "Cell-line" not in journal_ev and "Single-Cell-bench" not in journal_ev
+          and "de novo" not in journal_ev, journal_ev[:200])
     check("journal scan names the roman reference title", "FMT-T6g" in got, f"{sorted(got)}")
     out = tmp / "cover-letter.fixed.docx"
     rep = fmt.fix_package(docx, out, policy)

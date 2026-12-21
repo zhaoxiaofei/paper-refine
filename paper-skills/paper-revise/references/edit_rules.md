@@ -11,6 +11,28 @@ cuts — EXCEPT the scoped M19 compression below. Preserve existing styles,
 numbering, equations, table layouts, figure placement. Do not "improve"
 untouched text. The A7 diff log must show this — unmapped hunks get reverted.
 
+**Run formatting is part of what E1 preserves.** Do not rebuild a paragraph
+from its text using ONE run's `w:rPr` (least of all the first run's): that
+flattens the paragraph and can spread a bold caption label over the whole
+legend, or an italic term over its sentence. Edit text inside the existing runs,
+or restore the base's per-run formatting. In a caption, the label may be bold
+while the legend body is roman; keep deliberate panel labels and term emphasis
+bold/italic, and keep live Zotero field runs byte-identical (E2). The
+formatter's FMT-T2e scan reports a caption body that inherited its label's bold
+weight, and the stage postcheck restores it from the base when it can. All
+character properties count — bold, italic, underline, font, size, superscript/
+subscript and character style — not just weight. A text round-trip can also
+drop hyperlinks, drawings, bookmarks, footnotes, endnotes and comment anchors
+(the field fence covers only Zotero fields): preserve every such paragraph
+child rather than rebuilding the paragraph around its visible text. The guided
+review's M20 inventory can report accidental formatting at any scale — a
+character or punctuation mark, a word, a sentence or a whole paragraph
+(`FMT-T10g`/`FMT-T10h`/`FMT-T10i`), as well as uneven direct line/paragraph
+spacing, indentation or alignment values (`FMT-T10j`) and a wrong paragraph
+font family/size (`FMT-T10k`). Remove the accidental emphasis in place, use one
+spacing/indent/alignment value per style, and restore the style's font/size; do
+not change the text to "fix" a formatting row.
+
 Two scoped exceptions lift this rule, and only them: the M19/M18 length
 compression below, and **E11's scoped restructuring** for the review's
 architecture findings (J5), plus E11's in-place parity edits for the

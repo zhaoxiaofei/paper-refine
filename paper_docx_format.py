@@ -78,8 +78,18 @@ renders one caption at two line spacings), `FMT-T2c` reports a caption split
 across paragraphs and the fixer MERGES it into the label paragraph (runs
 verbatim, the verifier told the join via `verified.caption_joins`; a block
 carrying a drawing, a text box, a tracked change or a section break is left for
-the revision arms), and `FMT-T2d` aligns a caption carrying a paragraph style
-its sibling captions in the same area do not.
+the revision arms), `FMT-T2d` aligns a caption carrying a paragraph style its
+sibling captions in the same area do not, and `FMT-T2e` reports a caption body
+that carries its bold label's weight while sibling captions keep a roman body.
+The baseline-aware stage repair restores the base caption's per-character bold
+pattern (keeping bold panel labels and live fields) when the candidate's body
+is effectively all bold. The same base alignment is applied generally by
+`restore_paragraph_run_formatting`: an aggressive rewrite-stage pass restores
+every direct-rPr difference from the base (italic/bold/font/size/superscript/
+character style per character, with live fields untouched) and reports any
+paragraph that lost structural children (hyperlinks, drawings, bookmarks,
+fields, tabs/breaks, paragraph properties); the conservative mode used by
+other stages repairs only the mixed-to-uniform first-run spread.
 
 The text-level rules include the "lone division" pair: a narrative paragraph
 built from ONE sentence is `FMT-T9k` and a section holding exactly ONE
@@ -101,11 +111,19 @@ a visual line (the correspondence e-mail one space to the right, a dangling
 trailing space) is `FMT-P4` and mechanical; doubled spaces, bracket spacing and
 zero-width marks are `FMT-P3`; a doubled word is `FMT-G1`; a possible lowercase
 sentence start is `FMT-G2`; a missing space after punctuation is `FMT-G3`. The
-style-convention family (`FMT-T10a`..`FMT-T10e`) reports mixed direct fonts,
+style-convention family (`FMT-T10a`..`FMT-T10k`) reports mixed direct fonts,
 spacing/indent/alignment drift inside one style, and heading numbering/level
-anomalies for the editing arms. Embedded images are checked against their own
-pixels: a figure rescaled without its aspect ratio is `FMT-IM1` and the fixer
-restores the ratio in `wp:extent`/`a:ext` (and the VML size). `policy
+anomalies for the editing arms. The formatting-island family makes accidental
+character/word/sentence/paragraph emphasis visible to the guided review:
+`FMT-T10g` is a boundary inside a word or a punctuation/symbol-only formatted
+span (finding-tier), `FMT-T10h` is any other direct-formatting island (bold,
+italic, underline, strike, caps, colour, highlight, font or size; advisory),
+`FMT-T10i` is a whole paragraph whose base character formatting drifts from its
+style siblings, `FMT-T10j` is a direct line-spacing/indent/alignment VALUE that
+differs among style or caption siblings, and `FMT-T10k` is a whole-paragraph
+font family/size contradicting the paragraph style (all advisory). Embedded images are checked against their own pixels: a figure
+rescaled without its aspect ratio is `FMT-IM1` and the fixer restores the ratio
+in `wp:extent`/`a:ext` (and the VML size). `policy
 ["cover_letter"]` carries the venue MANUSCRIPT template's front-matter style
 ids and its header/footer part hashes plus the venue's cover-letter template
 when one ships: a cover letter that uses those styles or carries those parts

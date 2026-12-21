@@ -2358,6 +2358,29 @@ continue it, inside the venue's own figures/tables area):
   in the same area do not (the 2026-10-14 supplementary file's first legend wore
   the front-matter *Author List* style) — the minority follows the majority, and
   a tie reports nothing.
+* `FMT-T2e` reports a caption whose body carries its bold label's weight while
+  its sibling captions in the same area keep a roman body (the 2026-12-19 CNB
+  Figs. 1–2 regression: a rewrite flattened the caption to one run using the
+  label's bold `w:rPr`). The stage postcheck restores the BASE caption's exact
+  per-character bold pattern, so deliberate bold panel labels survive and live
+  Zotero fields stay byte-identical; a venue that intentionally sets the whole
+  caption bold has no roman sibling majority and reports nothing.
+* **Run-format preservation is general, not caption-only.** Every package-producing
+  stage postcheck pairs each candidate DOCX with its version-token-free input and
+  compares the direct-rPr signatures of non-field text. A paragraph whose base
+  carries several signatures but whose candidate flattened to one is restored
+  character-for-character from the base — italic, bold, underline, font, size,
+  superscript/subscript and character style — while live Zotero/complex fields and
+  every other part stay byte-identical. Rewrite arms restore every direct-rPr
+  difference (not only a mixed-to-uniform flattening: a rewrite may not alter
+  formatting at all), and also report any matched paragraph that lost a structural
+  child present in the input — a hyperlink, drawing, bookmark, field, tab/break,
+  footnote/comment reference or paragraph property. The other stages use the
+  conservative first-run-spread detector so a deliberate formatting normalization
+  is not reverted. A regression the detector sees but cannot safely rewrite, and a
+  structural loss, are stage errors, never a silent clean. Each stage records the
+  repair on its run entry (`run_format_fix` / `caption_weight_fix`) and emits a
+  `FORMAT-FIX` warning.
 
 Stand-alone use (never edits in place unless you pass `--out` yourself):
 
@@ -2430,7 +2453,22 @@ shipped through two rounds of a real run:
   vertical paragraph spacing, `FMT-T10c` indentation and `FMT-T10d` alignment
   drift inside one paragraph style, and `FMT-T10e` a heading-level jump are
   enumerated for the editing arms (nothing is auto-edited: a monospace gene
-  name or a deliberately centred line is legitimate).
+  name or a deliberately centred line is legitimate). Two further rows make
+  accidental formatting visible at every scale: `FMT-T10h` inventories a
+  direct-formatting island (a character, punctuation mark, symbol, word,
+  sentence or span whose bold/italic/underline/strike/caps/colour/highlight/
+  font/size differs from its paragraph's dominant formatting) for the guided
+  review to judge; `FMT-T10g` is the finding-tier subset where the boundary
+  cuts inside a word or the formatted span is punctuation/symbols only.
+  `FMT-T10i` flags a whole paragraph whose dominant base character formatting
+  drifts from the majority of its style siblings, `FMT-T10j` flags different
+  direct line/paragraph-spacing, indentation or alignment VALUES when every
+  paragraph of that style carries the property (the presence-only checks skip
+  that case), and `FMT-T10k` compares a paragraph's dominant font family/size
+  with its paragraph style's declared/default value. Caption labels, panel
+  letters, journal-title italics and numeric citation/affiliation markers are
+  treated as conventions in the advisory inventory, but a partial-word or
+  punctuation accident still reaches `FMT-T10g`.
 * **Embedded images keep their aspect ratio.** `FMT-IM1` compares every
   `wp:extent`/VML size (document and headers/footers) with the image part's own
   source ratio (PNG/JPEG/GIF/BMP/TIFF pixels; SVG viewBox/width+height; EMF
@@ -2982,12 +3020,12 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 
 | stage | `high` | `medium` | cut |
 |---|---|---|---|
-| review | 130 KB | 57 KB | 56% |
+| review | 131 KB | 58 KB | 56% |
 | cold_start_review | 63 KB | 28 KB | 56% |
 | audit | 94 KB | 50 KB | 46% |
-| revise | 129 KB | 72 KB | 44% |
-| integrate | 118 KB | 63 KB | 46% |
-| rewrite | 108 KB | 62 KB | 42% |
+| revise | 130 KB | 73 KB | 44% |
+| integrate | 119 KB | 64 KB | 46% |
+| rewrite | 109 KB | 63 KB | 42% |
 | judge | 105 KB | 74 KB | 29% |
 | revision_audit | 43 KB | 21 KB | 51% |
 | revision_repair | 47 KB | 20 KB | 55% |
@@ -4322,7 +4360,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 396 suites (a few
+any failure. They are independent, so run them in parallel — 398 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

@@ -958,9 +958,17 @@ stays as it is.
 **Purpose:** the corpus converters read text only, so a candidate can pass every
 other sweep while shipping a blank page, a running head on the title page,
 mixed hyperlink/plain URL and email treatments, per-figure legend spacing, a
-caption split across several paragraphs (`FMT-T2c`; a caption is ONE paragraph)
-or carrying a paragraph style its sibling captions in the same area do not
-(`FMT-T2d`), heading style drift or an italic correspondence block. M20 makes the OOXML
+caption split across several paragraphs (`FMT-T2c`; a caption is ONE paragraph),
+carrying a paragraph style its sibling captions in the same area do not
+(`FMT-T2d`), carrying its bold label's weight across the whole legend body
+while its siblings keep a roman body (`FMT-T2e`), character/word/sentence
+formatting islands (`FMT-T10g` a formatting boundary inside a word or a
+punctuation/symbol-only span, `FMT-T10h` any other direct-formatting island),
+a whole paragraph whose base character formatting drifts from its style
+siblings (`FMT-T10i`), inconsistent direct line-spacing/indentation/alignment
+values among style or caption siblings (`FMT-T10j`), a whole-paragraph
+font family/size contradicting its style (`FMT-T10k`), heading style drift or an
+italic correspondence block. M20 makes the OOXML
 formatting visible, enumerable and repairable. The orchestrator enumerates it
 (the code-side scan of the reviewed corpus) and normalizes the mechanical
 classes before a candidate is fingerprinted, pinned or judged.
@@ -971,7 +979,9 @@ corpus, skipping the difference-tracking auxiliaries (`*.tracking-<baseline>.<ex
 / `*.logging-<baseline>.<ext>`) and stage scratch (`work/`). AUDIT that table
 row by row and ADD every
 formatting defect the scan cannot see (font family/size, justification, line
-spacing, legend placement, table formatting, heading numbering). Columns:
+spacing, legend placement, table formatting, heading numbering), at EVERY scale:
+a single character, punctuation mark or symbol, a whole word, a sentence, a
+paragraph and the document's style conventions. Columns:
 rule | severity | location | evidence | fix kind | disposition.
 
 **Finding rules (one per instance):**
@@ -987,6 +997,26 @@ rule | severity | location | evidence | fix kind | disposition.
   venue that records no spacing rule must not be measured against a blanket
   single-spacing default; report the gap instead), or legend paragraph
   spacing that differs between figures → finding
+- a caption body carrying the bold label's weight while sibling captions keep
+  a roman body (`FMT-T2e`: a rewrite flattened the paragraph and applied the
+  label's run properties to every replacement run) → finding; restore the base
+  caption's run formatting, keeping deliberate panel/term emphasis
+- a formatting boundary inside a word, or a punctuation/symbol-only span whose
+  formatting differs from its paragraph (`FMT-T10g`), or any other direct
+  character-formatting island — a stray bold comma, half-bold word, isolated
+  italic word or bold sentence (`FMT-T10h`) → finding when it is accidental;
+  the advisory `FMT-T10h` rows still must be disposed (caption labels, panel
+  letters, journal titles and super/subscript markers are conventional, any
+  other emphasis must be justified or removed)
+- a whole paragraph whose dominant base character formatting (font, size,
+  weight, italic, colour, …) drifts from the majority of its style siblings
+  (`FMT-T10i`) → advisory finding; confirm intentional emphasis or align it
+- a direct line/paragraph-spacing, indentation or alignment VALUE that differs
+  from the majority among style or caption siblings (`FMT-T10j`) → advisory
+  finding; the style owns ONE value
+- a whole paragraph whose dominant font family/size contradicts its paragraph
+  style's declared/default value (`FMT-T10k`) → advisory finding; confirm a
+  deliberate display override or restore the style
 - a heading without `keepNext`/`keepLines`, or heading runs whose direct size
   contradicts the heading style → finding
 - an italic run in the title/affiliation/correspondence block, an italic

@@ -82,7 +82,6 @@ def install_timestamped_streams() -> None:
         except Exception:                                        # noqa: BLE001
             pass
 
-
 def print_raw(text: str) -> None:
     """Print WITHOUT the datetime prefix (machine-readable output, `--json`)."""
     stream = sys.stdout
@@ -7211,6 +7210,7 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
         _field_gate()
         package_gates_without_format_fix(ctx, rec, sb, inp, pkg_dir, warns, errs)
         return _stamp_format_fix_package_bytes(rec["format_fix"], pkg_dir, _pkg_before)
+    restore_stage_word_formatting(rec, inp, pkg_dir, warns, errs)  # base-aware run/caption formatting
     try:
         rec["format_fix"] = normalize_formatting_in_dir(
             pkg_dir, pre_judge_format_policy(ctx), rec["id"], warns=warns,

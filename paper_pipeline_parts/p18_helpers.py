@@ -5951,3 +5951,126 @@ def _seed_number_rows(ctx, sources, ev, mod):
     reconcile = mod.reconcile_number_rows(rows, tables)
     _provenance_numbers_cache_write(cache, rows, reconcile)
     return rows, reconcile
+
+
+def restore_stage_run_formatting(inp: Path, pkg_dir: Path,
+                                 aggressive: bool = False) -> dict:
+    """Restore lost per-run direct formatting from the stage's input package.
+
+    This is the general form of the caption-weight regression: an editing
+    script that rebuilds a paragraph from text and gives every replacement run
+    one `w:rPr` can erase italics, bold lead-ins, superscripts, font sizes and
+    character styles anywhere, not only in captions. Each candidate DOCX is
+    paired with its version-token-free input and the formatter's base-aware
+    repair restores the base signatures, preserving live Zotero/complex fields.
+    `aggressive` is the rewrite-stage mode (a rewrite may not change formatting
+    at all); other stages use the conservative first-run-spread detector.
+    """
+    mod = _format_module()
+    res = {"fixed": [], "unrepaired": [], "structure_lost": [], "errors": []}
+    if mod is None or not hasattr(mod, "restore_paragraph_run_formatting"):
+        return res
+    if not Path(inp).is_dir() or not Path(pkg_dir).is_dir():
+        return res
+    base_by_key = {}
+    for f in _fmt_corpus_files(Path(inp)):
+        base_by_key.setdefault(_package_rel_key(f, inp), []).append(f)
+    for f in _fmt_corpus_files(Path(pkg_dir)):
+        key = _package_rel_key(f, pkg_dir)
+        matches = base_by_key.get(key) or []
+        if len(matches) != 1:
+            continue
+        try:
+            rep = mod.restore_paragraph_run_formatting(
+                matches[0], f, aggressive=aggressive)
+        except Exception as e:                                        # noqa: BLE001
+            res["errors"].append(f"{f.name}: {type(e).__name__}: {e}")
+            continue
+        if rep.get("fixed"):
+            res["fixed"].append({"file": f.name,
+                                 "paragraphs": rep.get("fixed") or []})
+        if rep.get("unrepaired"):
+            res["unrepaired"].append({"file": f.name,
+                                      "paragraphs": rep.get("unrepaired") or []})
+        if rep.get("structure_lost"):
+            res["structure_lost"].append({"file": f.name,
+                                          "losses": rep.get("structure_lost") or []})
+    return res
+
+
+def restore_stage_caption_weight(inp: Path, pkg_dir: Path) -> dict:
+    """Restore caption-body bold weight from the stage's own input package.
+
+    The formatter scan now reports FMT-T2e when a caption body carries its
+    bold label's weight while sibling captions keep a roman body. A mechanical
+    de-bolding is not safe without the baseline: the legend body legitimately
+    contains bold panel labels (`a`, `b`, ...), and dropping every bold run would
+    lose them. This helper pairs each candidate DOCX with its version-token-free
+    input and restores the BASE caption's per-character bold pattern, leaving
+    live Zotero fields and every other part byte-identical.
+
+    It runs before the stage's format normalization so the artifact scans see
+    the repaired package, and returns the fixed-caption report for the stage
+    record. A failed pair is recorded; it never aborts the other pairs.
+    """
+    mod = _format_module()
+    res = {"fixed": [], "errors": []}
+    if mod is None or not hasattr(mod, "restore_caption_body_weight"):
+        return res
+    if not Path(inp).is_dir() or not Path(pkg_dir).is_dir():
+        return res
+    base_by_key = {}
+    for f in _fmt_corpus_files(Path(inp)):
+        base_by_key.setdefault(_package_rel_key(f, inp), []).append(f)
+    for f in _fmt_corpus_files(Path(pkg_dir)):
+        key = _package_rel_key(f, pkg_dir)
+        matches = base_by_key.get(key) or []
+        if len(matches) != 1:
+            continue
+        try:
+            rep = mod.restore_caption_body_weight(matches[0], f)
+        except Exception as e:                                        # noqa: BLE001
+            res["errors"].append(f"{f.name}: {type(e).__name__}: {e}")
+            continue
+        if rep.get("changed"):
+            res["fixed"].append({"file": f.name, "captions": rep.get("fixed") or []})
+    return res
+
+
+def restore_stage_word_formatting(rec: dict, inp: Path, pkg_dir: Path,
+                                 warns: list, errs: list) -> None:
+    """The one stage-postcheck entry point for base-aware Word formatting repair.
+
+    It runs BEFORE `normalize_formatting_in_dir`: the generic run-format restore
+    (aggressive for rewrite arms, conservative otherwise), then the targeted
+    caption-weight fallback. Problems are recorded on `rec` and the warnings/
+    errors lists; a detected-but-unrepaired flattening fails the stage.
+    """
+    rec["run_format_fix"] = restore_stage_run_formatting(
+        inp, pkg_dir, aggressive=(rec.get("kind") == "rewrite"))
+    for _item in rec["run_format_fix"].get("fixed") or []:
+        warns.append(f"FORMAT-FIX: restored run formatting from the stage input in "
+                     f"{_item.get('file')} ({len(_item.get('paragraphs') or [])} "
+                     f"paragraph(s))")
+    for _err in rec["run_format_fix"].get("errors") or []:
+        warns.append(f"FORMAT-FIX: could not restore run formatting: {_err}")
+    for _item in rec["run_format_fix"].get("unrepaired") or []:
+        _ps = ", ".join(f"p{x.get('paragraph')}" for x in (_item.get("paragraphs") or [])[:6])
+        errs.append(f"FORMAT-FIX: {rec['id']}: {_item.get('file')} carries flattened "
+                    f"paragraph formatting that could not be restored from the stage input "
+                    f"({_ps}); the package must not be pinned or judged with formatting lost")
+    for _item in rec["run_format_fix"].get("structure_lost") or []:
+        _tags = sorted({str(x.get("tag")) for x in (_item.get("losses") or [])})
+        _ps = ", ".join(f"p{x.get('paragraph')}" for x in (_item.get("losses") or [])[:6])
+        errs.append(f"FORMAT-FIX: {rec['id']}: {_item.get('file')} dropped paragraph "
+                    f"structure present in the stage input ({', '.join(_tags)}; {_ps}); "
+                    f"a rewrite may not drop hyperlinks, drawings, bookmarks, fields, "
+                    f"breaks/tabs or paragraph properties")
+    rec["caption_weight_fix"] = restore_stage_caption_weight(inp, pkg_dir)
+    for _item in rec["caption_weight_fix"].get("fixed") or []:
+        _caps = ", ".join(str(c.get("caption")) for c in (_item.get("captions") or []))
+        warns.append(f"FORMAT-FIX: restored caption body weight from the stage input in "
+                     f"{_item.get('file')} ({_caps}); the caption label stays bold and "
+                     f"deliberate panel labels keep their weight")
+    for _err in rec["caption_weight_fix"].get("errors") or []:
+        warns.append(f"FORMAT-FIX: could not restore caption body weight: {_err}")

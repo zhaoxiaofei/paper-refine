@@ -2287,6 +2287,16 @@ def zotero_field_continuity_problems(base: dict, out: dict) -> dict:
             "baseline_fields": len(base_fields), "output_fields": len(out_fields)}
 
 
+def _rpr_font_family(rpr) -> str | None:
+    """The rPr's ascii/hAnsi font family, or None when it does not declare one."""
+    if rpr is None:
+        return None
+    node = rpr.find(W + "rFonts")
+    if node is None:
+        return None
+    return node.get(W + "ascii") or node.get(W + "hAnsi")
+
+
 def parse_styles(pkg: zipfile.ZipFile) -> dict:
     """styleId -> {sz, basedOn, type, spacing, i, iCs, b}.
 
@@ -2318,10 +2328,14 @@ def parse_styles(pkg: zipfile.ZipFile) -> dict:
     root = ET.fromstring(raw)
     defaults = root.find(f"{W}docDefaults/{W}rPrDefault/{W}rPr")
     if defaults is not None:
+        _sz_node = defaults.find(W + "sz")
         out["@docDefaults"] = {"i": _tri_state(defaults.find(W + "i")),
                                "iCs": _tri_state(defaults.find(W + "iCs")),
                                "b": _tri_state(defaults.find(W + "b")),
-                               "bCs": _tri_state(defaults.find(W + "bCs"))}
+                               "bCs": _tri_state(defaults.find(W + "bCs")),
+                               "sz": (_sz_node.get(W + "val") if _sz_node is not None
+                                      else None),
+                               "font": _rpr_font_family(defaults)}
     for st in root.iter(W + "style"):
         sid = st.get(W + "styleId") or ""
         rpr, ppr = st.find(W + "rPr"), st.find(W + "pPr")
@@ -2329,6 +2343,7 @@ def parse_styles(pkg: zipfile.ZipFile) -> dict:
         out[sid] = {
             "sz": (rpr.find(W + "sz").get(W + "val")
                    if rpr is not None and rpr.find(W + "sz") is not None else None),
+            "font": _rpr_font_family(rpr),
             "i": _tri_state(rpr.find(W + "i")) if rpr is not None else None,
             "iCs": _tri_state(rpr.find(W + "iCs")) if rpr is not None else None,
             "b": (_tri_state(rpr.find(W + "b")) if rpr is not None else None),
@@ -2955,6 +2970,64 @@ def _emphasis_run(run: str, want: bool) -> str:
     return run
 
 
+def _rpr_set_bold(rpr: str | None, on: bool) -> tuple:
+    """(new_rpr, changed) with an explicit bold ON/OFF override.
+
+    `w:b`/`w:bCs` sit in schema order after `rFonts` and before `i`; the
+    insertion point mirrors `_rpr_set_emphasis`, including the same treatment
+    of a self-closing `w:rPr` and of tracked-change records (`w:rPrChange`
+    keeps the OLD formatting and is never edited).
+    """
+    if rpr is None:
+        rpr = "<w:rPr></w:rPr>"
+    before = rpr
+    _segs = re.split(r"(<w:rPrChange\b.*?</w:rPrChange\s*>)", rpr, flags=re.S)
+    for _i in range(0, len(_segs), 2):
+        _seg = _segs[_i]
+        _seg = re.sub(r"<w:b(?=[\s/>])[^>]*/>", "", _seg)
+        _seg = re.sub(r"<w:bCs(?=[\s/>])[^>]*/>", "", _seg)
+        _seg = re.sub(r"<w:b(?=[\s/>])[^>]*>.*?</w:b\s*>", "", _seg, flags=re.S)
+        _seg = re.sub(r"<w:bCs(?=[\s/>])[^>]*>.*?</w:bCs\s*>", "", _seg, flags=re.S)
+        _segs[_i] = _seg
+    rpr = "".join(_segs)
+    insert = "<w:b/><w:bCs/>" if on else '<w:b w:val="0"/><w:bCs w:val="0"/>'
+    if re.fullmatch(r"<w:rPr(?=[\s/>])[^>]*/>", rpr, re.S):
+        rpr = rpr[:rpr.rfind("/>")] + ">" + insert + "</w:rPr>"
+        return rpr, rpr != before
+    after_tags = ("i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline",
+                  "shadow", "emboss", "imprint", "noProof", "snapToGrid", "vanish",
+                  "webHidden", "color", "spacing", "w", "kern", "position", "sz",
+                  "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText",
+                  "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout",
+                  "specVanish", "oMath")
+    _close = re.search(r"</w:rPr\s*>\s*$", rpr)
+    at = _close.start() if _close else len(rpr)
+    probe = _mask_noncontent(rpr)
+    _change_at = probe.find("<w:rPrChange")
+    if _change_at != -1:
+        at = min(at, _change_at)
+    for tag in after_tags:
+        m = re.search(rf"<w:{tag}(?=[\s/>])", probe)
+        if m:
+            at = min(at, m.start())
+    rpr = rpr[:at] + insert + rpr[at:]
+    return rpr, rpr != before
+
+
+def _bold_run(run: str, want: bool) -> str:
+    """`run` with an explicit bold ON/OFF override (unchanged if already so)."""
+    rpr = rpr_of(run)
+    new_rpr, changed = _rpr_set_bold(rpr, want)
+    if rpr is None:
+        open_tag = re.match(r"<w:r(?=[\s/>])[^>]*>", run)
+        if open_tag is None:
+            return run
+        return run[:open_tag.end()] + new_rpr + run[open_tag.end():]
+    if changed:
+        return run.replace(rpr, new_rpr, 1)
+    return run
+
+
 def split_run_text_span(run: str, start: int, end: int):
     """`(head, middle, tail)` runs, split at DECODED character offsets.
 
@@ -3010,6 +3083,18 @@ def style_sz(styles: dict, sid: str | None) -> str | None:
             return styles[sid]["sz"]
         sid = styles[sid]["basedOn"]
     return None
+
+
+def style_doc_attr(styles: dict, sid: str | None, key: str):
+    """A style-chain property with the document default as the last resort."""
+    seen = set()
+    while sid and sid in styles and sid not in seen:
+        seen.add(sid)
+        value = styles[sid].get(key)
+        if value:
+            return value
+        sid = styles[sid].get("basedOn")
+    return (styles.get("@docDefaults") or {}).get(key)
 
 
 # --------------------------------------------------------------------------

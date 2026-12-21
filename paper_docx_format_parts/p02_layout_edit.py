@@ -3098,8 +3098,18 @@ def _headings_in(paras: list) -> list:
     return out
 
 
+def _direct_paragraph_value_sig(el: str | None) -> tuple | None:
+    """The (attribute, value) signature of a direct paragraph-property element."""
+    if not el:
+        return None
+    names = ("line", "lineRule", "before", "after", "beforeLines", "afterLines",
+             "beforeAutospacing", "afterAutospacing", "firstLine", "hanging",
+             "left", "right", "start", "end", "val")
+    return tuple((name, attr(el, name)) for name in names if attr(el, name) is not None)
+
+
 def style_convention_rows(paras: list, styles: dict, doc: str) -> list:
-    """FMT-T10a..e: direct formatting drift and heading-level anomalies."""
+    """FMT-T10a..j: direct formatting drift and heading-level anomalies."""
     rows = []
     # (a) more than one DIRECT font among the letter-bearing plain runs of one
     # paragraph (subscripts, character styles and non-letter runs excluded).
@@ -3177,6 +3187,41 @@ def style_convention_rows(paras: list, styles: dict, doc: str) -> list:
                                     f"{what} conventions; let the style own it (remove the "
                                     "direct override) or apply it consistently"),
                          "fix": "editorial", "protected": False, "tier": tier_of(rule)})
+        # FMT-T10j: same direct property on every member, but two different
+        # VALUES. The presence checks above skip when every paragraph carries
+        # the property, so uneven line spacing/indent/alignment values were
+        # invisible. Compare the values themselves for the members that all
+        # carry the direct element; a tie reports nothing (no majority).
+        for tag, prop_name in (("spacing", "line/paragraph spacing"),
+                               ("ind", "indentation"), ("jc", "alignment")):
+            valued = []
+            for idx, ppr in members:
+                el = child_elem(ppr, tag)
+                if el:
+                    valued.append((idx, _direct_paragraph_value_sig(el)))
+            if len(valued) != len(members) or len(valued) < 2:
+                continue
+            seen_vals = Counter(sig for _idx, sig in valued)
+            if len(seen_vals) < 2:
+                continue
+            majority, count = seen_vals.most_common(1)[0]
+            if count * 2 <= len(valued):
+                continue
+            for idx, sig in valued:
+                if sig == majority:
+                    continue
+                rows.append({"rule": "FMT-T10j", "severity": "low", "document": doc,
+                             "location": f"p{idx}",
+                             "evidence": (f"style {style!r}: p{idx} carries direct "
+                                          f"{prop_name} {sig!r} while {count} of "
+                                          f"{len(valued)} paragraphs in this style use "
+                                          f"{majority!r}"),
+                             "detail": ("even when every paragraph carries a direct "
+                                        f"{prop_name} value, the style must render with ONE "
+                                        "value; use the majority value or record the deliberate "
+                                        "exception"),
+                             "fix": "editorial", "protected": False,
+                             "tier": tier_of("FMT-T10j")})
     # (e) a heading level jump (H1 -> H3 skips a level).
     prev = None
     for idx, level in _headings_in(paras):

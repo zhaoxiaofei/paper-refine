@@ -22,6 +22,18 @@ RULE_REPAIR_ADVICE = {
     "FMT-IM4": "re-export the image at the venue's effective resolution",
     "FMT-IM5": "regenerate the artwork with the manuscript's spelling",
     "FMT-AV3": "name a locator the submission carries, or say 'available from the authors'",
+    "FMT-T2e": "restore the caption body's run formatting from the stage input and keep "
+               "the bold on the caption label (and deliberate panel/term emphasis)",
+    "FMT-T10g": "remove the accidental character formatting and restore the surrounding "
+                "run; do not change the text",
+    "FMT-T10h": "confirm the emphasis is intentional; if not, remove it and restore the "
+                "surrounding run formatting",
+    "FMT-T10i": "confirm whole-paragraph formatting is intentional; otherwise align the "
+                "paragraph with its style",
+    "FMT-T10j": "use one line/paragraph-spacing, indentation and alignment value for the "
+                "style; restore the majority value or record the deliberate exception",
+    "FMT-T10k": "confirm a whole-paragraph font/size override is intentional; otherwise "
+                "restore the paragraph style's font family and size",
 }
 
 # The `writing` tier's rubric: twelve named checks so a prose judgement cites

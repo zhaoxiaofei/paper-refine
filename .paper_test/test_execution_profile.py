@@ -96,9 +96,14 @@ GOLDEN = {
     # every rewrite-fixable issue included), the cold-start review is given no
     # checklist, class list, seed inventory or scope restriction, and the audit
     # judges findings against the producing role's mandate.
-    "review": "5942d0de9aff94ea",
-    "review_split_a": "eba0c08bda984844",
-    "review_scoped": "28b1576fad86cfdc",
+    # Regenerated 2026-12-22 for the M20 formatting audit: every stage prompt now
+    # names character/word/sentence formatting islands, whole-paragraph format
+    # drift, line-spacing/indent/alignment value drift, and paragraph font/size
+    # drift, so the review/revise/integrate/rewrite/judge shells carry the new
+    # FMT-T10g..T10k wording.
+    "review": "f67962d913635a80",
+    "review_split_a": "000c8fbf2034f8dc",
+    "review_scoped": "d50873161fccfea9",
     # Regenerated 2026-12-13 for the path-prefix submission rule: the
     # cold-start obligation seed now names a `submi*` file or any file under
     # a `submi*` directory, not only `submi*` files.
@@ -124,18 +129,18 @@ GOLDEN = {
     # scoped post-write self-audit block before the deterministic self-check.
     # Regenerated 2026-12-21 for the REREAD_<finding-id>.md whole-paragraph
     # re-read requirement in the revise prompt (F08).
-    "revise": "b85e37de6884a6f9",
+    "revise": "1b7de16e5939f7f6",
     # Regenerated 2026-12-17 for the split-rewrite prompt change: the
     # integration ledger now speaks at the size level(s) the pool carries and
     # requires both classes only when both structural (large) and sentence-level
     # (small) arms are in the pool.
-    "integrate": "f7d4265c81b84fd4",
-    "rewrite": "b9307dd41244b941",
+    "integrate": "5cee864e2cde2c70",
+    "rewrite": "f387d39036a9b33c",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses
     # the JUDGE_CONTRACT_VERSION placeholder instead of a literal `v4`.
-    "judge": "24238c523e59704d",
+    "judge": "8d3b1f2191942420",
     # Regenerated for the deliberate prompt change that gives the two chain
     # stages the same PREVIOUS-ATTEMPT-FAILED block every other retried stage
     # already carries (they were re-running blind after a rejected attempt).

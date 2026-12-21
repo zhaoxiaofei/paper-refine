@@ -459,7 +459,9 @@ FINDING_TIER_RULES = {
     "FMT-T9j",   # two term families competing for one concept (CN vs CNV)
     "FMT-T9k",   # a narrative paragraph built from ONE sentence
     "FMT-T10f",  # a heading whose section holds exactly ONE subsection
+    "FMT-T10g",  # a formatting boundary inside a word / punctuation-only island
     "FMT-T8f",   # indentation convention broken between sibling paragraphs/captions
+    "FMT-T2e",   # caption body carries its bold label weight (2026-12-19 Figs. 1-2)
     "FMT-T8g",   # the front page is split by a rendered page break (keywords on page 2)
     "FMT-T8h",   # the cover letter exceeds its two-page budget
     # The cover letter formatted in the MANUSCRIPT template (Title/Author-List

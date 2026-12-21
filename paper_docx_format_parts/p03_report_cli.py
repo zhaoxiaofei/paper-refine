@@ -5,6 +5,7 @@
 # the single-file source.
 from __future__ import annotations
 
+import difflib
 import signal
 import stat
 import threading
@@ -224,6 +225,149 @@ def _fill_missing_row_tiers(rows) -> None:
             r["tier"] = tier_of(str(r.get("rule") or ""))
 
 
+def _paragraph_bold_mask(para: str, styles: dict) -> list | None:
+    """Per-character effective bold state of `para`'s text, or None.
+
+    The mask is read through `run_is_bold` (direct rPr > character style >
+    paragraph style > defaults), so a caption whose label is bold via a style
+    and one whose label is bold via direct `w:b` are both seen. The offset
+    model is the same `runs()`/`text_of()` pair every other scan uses; a
+    paragraph whose run texts do not reconstruct its text is left unanalysed
+    rather than guessed at.
+    """
+    runs_info = runs(para)
+    if sum(len(text_of(r[2])) for r in runs_info) != len(text_of(para)):
+        return None
+    style = _para_style(para)
+    mask = []
+    for _r0, _r1, run in runs_info:
+        mask.extend([run_is_bold(styles, style, run)] * len(text_of(run)))
+    return mask
+
+
+def caption_body_bold_fraction(para: str, styles: dict) -> float | None:
+    """Fraction of a caption's BODY that is effectively bold, or None.
+
+    The label (`Fig. 1 |`, `Figure S1.`, `Table 3 ...`) is deliberately
+    excluded: journals commonly set it bold while the legend body is roman.
+    A caption with no body, or whose paragraph text cannot be reconstructed
+    from its runs, has no measurement.
+    """
+    text = text_of(para)
+    m = FIGURE_CAPTION_RE.match(text) or TABLE_CAPTION_RE.match(text)
+    if m is None:
+        return None
+    mask = _paragraph_bold_mask(para, styles)
+    if mask is None:
+        return None
+    body = mask[m.end():]
+    if len(body) < 20:
+        return None
+    return sum(1 for b in body if b) / len(body)
+
+
+def _caption_field_run_flags(para: str) -> list:
+    """One bool per `runs(para)` run: does it belong to a live field?
+
+    A caption may carry a Zotero citation field (Fig. 1 does). The field's
+    cached result is visible text but the whole begin -> instrText -> separate
+    -> result -> end sequence is owned by Word/Zotero; a formatting repair must
+    carry it byte-for-byte rather than rewrite its result run. The state
+    machine follows the field depth through the runs' own fldChar records and
+    adds the single-element `w:fldSimple` form from `field_ranges`.
+    """
+    flags, depth = [], 0
+    runs_info = runs(para)
+    for _r0, _r1, run in runs_info:
+        in_field = depth > 0 or bool(re.search(
+            r"fldCharType\s*=\s*[\"']begin[\"']", run))
+        flags.append(in_field)
+        depth += len(re.findall(r"fldCharType\s*=\s*[\"']begin[\"']", run))
+        depth -= len(re.findall(r"fldCharType\s*=\s*[\"']end[\"']", run))
+        if depth < 0:
+            depth = 0
+    if "<w:fldSimple" in para:
+        spans = [(start, end) for start, end, _instr in field_ranges(para)]
+        if spans:
+            for k, (r0, r1, _run) in enumerate(runs_info):
+                if any(start < r1 and r0 < end for start, end in spans):
+                    flags[k] = True
+    return flags
+
+
+def caption_spacing_value_rows(paras: list, blocks: list, doc: str, row) -> None:
+    """FMT-T10j: caption siblings carry different direct line/paragraph spacing.
+
+    FMT-T2a/T2b only compare a caption with the venue policy; when the policy
+    records no caption spacing they say nothing, even if one of five legends is
+    rendered at a different line spacing. Compare the direct spacing values
+    across the captions of one area, so an uneven caption family is still
+    visible to the guided review.
+    """
+    for area_kind in ("figure", "table"):
+        members = [b["label"] for b in blocks if b["in_area"] and b["kind"] == area_kind]
+        if len(members) < 2:
+            continue
+        valued = []
+        for i in members:
+            el = child_elem(ppr_of(paras[i][2]), "spacing")
+            valued.append((i, _direct_paragraph_value_sig(el)))
+        seen = Counter(sig for _i, sig in valued)
+        if len(seen) < 2:
+            continue
+        majority, count = seen.most_common(1)[0]
+        if count * 2 <= len(valued):
+            continue
+        for i, sig in valued:
+            if sig == majority:
+                continue
+            row("FMT-T10j", "low", f"p{i}",
+                (f"{area_kind} caption p{i} carries direct line/paragraph spacing "
+                 f"{sig!r} while {count} of {len(valued)} captions in this area use "
+                 f"{majority!r}"),
+                ("one caption family must render with one direct spacing value; the "
+                 "venue policy/template owns it, otherwise follow the sibling majority"))
+
+
+def caption_weight_rows(paras: list, styles: dict, blocks: list, doc: str,
+                        row) -> None:
+    """FMT-T2e: a caption body carries its bold label's weight.
+
+    A caption label is commonly bold while its legend is roman; when an edit
+    flattens the paragraph and gives every replacement run the first run's
+    `w:rPr`, the label's bold spreads over the entire legend. Report it against
+    the AREA's own convention (the majority of sibling captions): a caption
+    whose body is effectively all bold while the majority keeps a roman body.
+    A venue that sets captions entirely bold has no roman majority and reports
+    nothing, and a single isolated caption has no sibling convention to follow.
+    """
+    for area_kind in ("figure", "table"):
+        members = [b["label"] for b in blocks if b.get("in_area") and b["kind"] == area_kind]
+        if len(members) < 2:
+            continue
+        measured = []
+        for i in members:
+            frac = caption_body_bold_fraction(paras[i][2], styles)
+            if frac is not None:
+                measured.append((i, frac))
+        if len(measured) < 2:
+            continue
+        normal = [i for i, frac in measured if frac < 0.5]
+        if len(normal) * 2 <= len(measured):
+            continue
+        for i, frac in measured:
+            if frac < 0.9:
+                continue
+            row("FMT-T2e", "medium", f"p{i}",
+                (f"the {area_kind} caption {text_of(paras[i][2]).strip()[:50]!r} carries its "
+                 f"bold label weight on {frac:.0%} of its body while {len(normal)} of "
+                 f"{len(measured)} sibling captions keep a roman body"),
+                ("restore the caption body's base run formatting and keep the bold on the "
+                 "label (and any deliberate panel/term emphasis); never apply the first "
+                 "run's bold rPr to the whole legend"),
+                fix="editorial")
+
+
 def analyse_document(xml: str, styles: dict, policy: dict, doc: str,
                      sizes: dict = None, rels: dict = None) -> dict:
     rows = []
@@ -373,6 +517,13 @@ def analyse_document(xml: str, styles: dict, policy: dict, doc: str,
                 "one caption family, one paragraph style: align the minority with its "
                 "siblings")
 
+    # One caption family, one WEIGHT convention: a label may be bold while its
+    # legend body is roman. A flattened rewrite that copies the first text
+    # run's bold rPr over the whole paragraph turns the legend bold; report it
+    # against the area's sibling captions (the 2026-12-19 CNB Figs. 1-2 bug).
+    caption_weight_rows(paras, styles, blocks, doc, row)
+    caption_spacing_value_rows(paras, blocks, doc, row)
+
     # ---- italics / journal emphasis -------------------------------------------
     # What is italic is decided by the FULL style precedence (direct rPr >
     # character style > paragraph style > document defaults). Reading only the
@@ -386,6 +537,15 @@ def analyse_document(xml: str, styles: dict, policy: dict, doc: str,
     # id made a restyled list look like prose, de-italicised its journal titles
     # and left mechanical rows the fixer refused.
     ref_flags = _reference_para_flags(paras)
+    # Character/word/sentence formatting accidents at every scale, and a whole
+    # paragraph's base character formatting drifting from its style siblings:
+    # both are seeded here so M20/guided-review can dispose the full inventory,
+    # not only the four caption/heading classes the earlier scan knew.
+    formatting_island_rows(paras, styles, doc, row, ref_flags)
+    paragraph_format_drift_rows(paras, styles, doc, row, ref_flags, in_table,
+                                in_text_box, title_block_end)
+    paragraph_font_size_style_rows(paras, styles, doc, row, in_table, in_text_box,
+                                   title_block_end)
     journal_regions = defaultdict(lambda: defaultdict(lambda: {True: [], False: []}))
     for idx, (p0, p1, para) in enumerate(paras):
         text = text_of(para)
@@ -1582,6 +1742,887 @@ def _romanize_continuation_run(run: str) -> str | None:
     if remaining:
         out.append(_emphasis_run(remaining, False))
     return "".join(out)
+
+
+def _caption_weight_key(para: str) -> tuple | None:
+    """(kind, normalized label) for a caption paragraph, or None."""
+    text = text_of(para)
+    m = FIGURE_CAPTION_RE.match(text)
+    kind = "figure"
+    if m is None:
+        m = TABLE_CAPTION_RE.match(text)
+        kind = "table"
+    if m is None:
+        return None
+    return kind, " ".join(m.group(0).split()).lower()
+
+
+def _map_caption_weight_mask(base_text: str, base_mask: list,
+                             cand_text: str) -> list:
+    """Carry the BASE per-character bold mask onto the CANDIDATE text.
+
+    `SequenceMatcher` aligns the (possibly edited) caption strings. Equal
+    spans keep their base weight character-for-character; an inserted or
+    replaced span inherits the base weight at the aligned position. That is
+    what restores a bold panel label (`a`, `b`, ...) while leaving the written
+    body roman after a rewrite has flattened both into one bold run.
+    """
+    target = [False] * len(cand_text)
+    sm = difflib.SequenceMatcher(None, base_text, cand_text, autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            target[j1:j2] = base_mask[i1:i2]
+        elif tag in ("replace", "insert"):
+            span = i2 - i1
+            for k in range(j2 - j1):
+                if span:
+                    idx = i1 + min(span - 1, int(k * span / max(1, j2 - j1)))
+                    target[j1 + k] = base_mask[idx] if 0 <= idx < len(base_mask) else False
+                else:
+                    idx = i1 - 1 if i1 > 0 else i1
+                    target[j1 + k] = base_mask[idx] if 0 <= idx < len(base_mask) else False
+    return target
+
+
+def _rewrite_run_bold_segments(run: str, items: list) -> str:
+    """`run` with (start, end, bold) segments applied, back to front.
+
+    Uses `split_run_text_span` so a run carrying a non-text child (field,
+    drawing, break) is never cloned into three copies; a span that cannot be
+    mapped simply stays as it was.
+    """
+    if not items:
+        return run
+    start, end, want = items[-1]
+    pieces = split_run_text_span(run, start, end)
+    if pieces is None:
+        return _rewrite_run_bold_segments(run, items[:-1])
+    head, middle, tail = pieces
+    return (_rewrite_run_bold_segments(head, items[:-1])
+            + _bold_run(middle, want) + tail)
+
+
+def _rewrite_paragraph_bold_mask(para: str, target_mask: list, styles: dict) -> str:
+    """`para` with text runs restyled to `target_mask`, field runs untouched."""
+    runs_info = runs(para)
+    if sum(len(text_of(r[2])) for r in runs_info) != len(text_of(para)):
+        return para
+    flags = _caption_field_run_flags(para)
+    style = _para_style(para)
+    pos, edits = 0, []
+    for (_r0, _r1, run), in_field in zip(runs_info, flags):
+        rtext = text_of(run)
+        if not rtext or in_field:
+            pos += len(rtext)
+            continue
+        local = target_mask[pos:pos + len(rtext)]
+        current = run_is_bold(styles, style, run)
+        pos += len(rtext)
+        if all(bool(b) == bool(current) for b in local):
+            continue
+        items, start = [], 0
+        for i in range(1, len(rtext) + 1):
+            if i == len(rtext) or bool(local[i]) != bool(local[start]):
+                items.append((start, i, bool(local[start])))
+                start = i
+        new_run = _rewrite_run_bold_segments(run, items)
+        if new_run != run:
+            edits.append((_r0, _r1, new_run))
+    return apply_edits(para, edits) if edits else para
+
+
+def _run_rpr_signature(run: str) -> str:
+    """The run's live direct `w:rPr` content, or "" when it carries none.
+
+    `w:rPrChange` holds the PRE-edit formatting and is not the live properties;
+    `live_rpr` removes it. A self-closing/empty rPr counts the same as absent:
+    both mean the run inherits its formatting from the style. The inner XML
+    (not the `<w:rPr>` wrapper) is the portable unit a base run can donate.
+    """
+    rpr = live_rpr(rpr_of(run))
+    if not rpr or re.fullmatch(r"<w:rPr(?=[\s/>])[^>]*/>", rpr, re.S):
+        return ""
+    m = re.match(r"<w:rPr(?=[\s/>])[^>]*>", rpr, re.S)
+    if not m:
+        return rpr
+    inner = rpr[m.end():]
+    return re.sub(r"</w:rPr\s*>\s*$", "", inner, flags=re.S)
+
+
+def _paragraph_rpr_mask(para: str) -> list | None:
+    """One live direct-rPr signature per character; None for field runs.
+
+    A run-text mismatch is refused rather than guessed at. Complex and simple
+    field runs are marked by `_caption_field_run_flags`.
+    """
+    runs_info = runs(para)
+    if sum(len(text_of(r[2])) for r in runs_info) != len(text_of(para)):
+        return None
+    flags = _caption_field_run_flags(para)
+    mask = []
+    for (_r0, _r1, run), in_field in zip(runs_info, flags):
+        sig = None if in_field else _run_rpr_signature(run)
+        mask.extend([sig] * len(text_of(run)))
+    return mask
+
+
+def _paragraph_first_text_signature(para: str) -> str | None:
+    """The first non-field text run's direct-rPr signature, or None."""
+    flags = _caption_field_run_flags(para)
+    for (_r0, _r1, run), in_field in zip(runs(para), flags):
+        if not in_field and text_of(run):
+            return _run_rpr_signature(run)
+    return None
+
+
+def _run_format_state(styles: dict, para_style: str | None, run: str) -> tuple:
+    """Direct/effective character-formatting state of one run.
+
+    This is the visible-state vector the guided-review formatting audit needs:
+    bold, italic, underline, strike, caps/small caps, colour, highlight,
+    superscript/subscript, character style, direct font and direct size. A
+    field run is filtered by the caller, not here. The labels are stable and
+    human-readable so a row can say exactly which property is out of place.
+    """
+    rpr = _mask_noncontent(live_rpr(rpr_of(run)))
+    props = []
+    if run_is_bold(styles, para_style, run):
+        props.append("bold")
+    if run_is_italic(styles, para_style, run):
+        props.append("italic")
+    if is_on(rpr, "u"):
+        props.append("underline")
+    for tag in ("strike", "dstrike", "caps", "smallCaps"):
+        if is_on(rpr, tag):
+            props.append(tag)
+    vert = elem_val(rpr, "vertAlign")
+    if vert and str(vert).lower() not in ("baseline", "none"):
+        low = str(vert).lower()
+        props.append("sup" if low == "superscript" else
+                     "sub" if low == "subscript" else f"vert={vert}")
+    color = elem_val(rpr, "color")
+    if color and str(color).lower() not in ("auto", "000000", "0"):
+        props.append(f"color={color}")
+    highlight = elem_val(rpr, "highlight")
+    if highlight and str(highlight).lower() not in ("none", ""):
+        props.append(f"highlight={highlight}")
+    rstyle = elem_val(rpr, "rStyle")
+    if rstyle and not re.search(r"hyper|internetlink|zotero|bibliography", str(rstyle), re.I):
+        props.append(f"style={rstyle}")
+    font = _run_font(run)
+    if font:
+        props.append(f"font={font}")
+    sizes = sorted(set(_run_sizes(run)))
+    if sizes:
+        props.append("size=" + ",".join(str(x) for x in sizes))
+    return tuple(props)
+
+
+def _format_state_text(state) -> str:
+    if state is None:
+        return "field/excluded"
+    return ", ".join(state) if state else "no direct formatting"
+
+
+def _state_emphatic(state) -> bool:
+    """True when a state carries an emphasis-like property (not just font/size)."""
+    if not state:
+        return False
+    return any(prop in {"bold", "italic", "underline", "strike", "dstrike",
+                        "caps", "smallCaps"}
+               or prop.startswith(("color=", "highlight=", "sup", "sub", "style="))
+               for prop in state)
+
+
+def _state_has_vert(state) -> bool:
+    return bool(state) and any(str(p) in ("sup", "sub") or str(p).startswith("vert=")
+                               for p in state)
+
+
+def _paragraph_format_mask(para: str, styles: dict) -> list | None:
+    """One visible-format state per character; None for fields/unknown shape."""
+    runs_info = runs(para)
+    if sum(len(text_of(r[2])) for r in runs_info) != len(text_of(para)):
+        return None
+    flags = _caption_field_run_flags(para)
+    style = _para_style(para)
+    mask = []
+    for (_r0, _r1, run), in_field in zip(runs_info, flags):
+        state = None if in_field else _run_format_state(styles, style, run)
+        mask.extend([state] * len(text_of(run)))
+    return mask
+
+
+def formatting_island_rows(paras: list, styles: dict, doc: str, row,
+                           ref_flags=None) -> None:
+    """FMT-T10g/h: enumerate character/word/sentence formatting islands.
+
+    `FMT-T10g` is the high-confidence accident: a formatting boundary inside an
+    alphanumeric token (part of a word is bold/italic/underlined/re-sized) or a
+    punctuation/symbol-only span whose formatting differs from the paragraph.
+    `FMT-T10h` reports every other direct-formatting island (a whole word,
+    phrase or sentence with different formatting) so the guided review can judge
+    whether that emphasis is intentional. Journal-title italics and the
+    caption-label run are conventional and are not reported as FMT-T10h, but a
+    partial-word/punctuation accident inside them is still FMT-T10g. Rows whose
+    only difference is super/subscript are downgraded to the advisory rule,
+    because legitimate citation/chemical notation uses that property.
+    """
+    ref_flags = list(ref_flags or ())
+
+    def _is_ref(idx: int) -> bool:
+        return bool(idx < len(ref_flags) and ref_flags[idx])
+
+    for idx, (_p0, _p1, para) in enumerate(paras):
+        text = text_of(para)
+        if not text.strip():
+            continue
+        mask = _paragraph_format_mask(para, styles)
+        if mask is None:
+            continue
+        counts = Counter(state for state in mask if state is not None)
+        if len(counts) < 2:
+            continue
+        dominant = counts.most_common(1)[0][0]
+        segments, start = [], 0
+        for i in range(1, len(text) + 1):
+            if i == len(text) or mask[i] != mask[start]:
+                segments.append((start, i, mask[start]))
+                start = i
+        caption_label_end = None
+        mcap = FIGURE_CAPTION_RE.match(text) or TABLE_CAPTION_RE.match(text)
+        if mcap is not None:
+            caption_label_end = mcap.end()
+        for start, end, state in segments:
+            if state is None or state == dominant:
+                continue
+            seg = text[start:end]
+            if not seg.strip():
+                continue
+            partial = ((start > 0 and mask[start - 1] is not None
+                        and text[start - 1].isalnum() and seg[0].isalnum())
+                       or (end < len(text) and mask[end] is not None
+                           and text[end - 1].isalnum() and text[end].isalnum()))
+            punct_only = not any(ch.isalnum() for ch in seg)
+            vert = (_state_has_vert(state)
+                    or (start > 0 and _state_has_vert(mask[start - 1]))
+                    or (end < len(text) and _state_has_vert(mask[end])))
+            high_confidence = ((partial and not vert)
+                               or (punct_only and not vert and _state_emphatic(state)))
+            if high_confidence:
+                row("FMT-T10g", "low", f"p{idx}",
+                    (f"{'partial-word' if partial else 'punctuation/symbol-only'} "
+                     f"formatting island {seg[:80]!r} carries "
+                     f"{_format_state_text(state)} while the paragraph's dominant "
+                     f"formatting is {_format_state_text(dominant)}"),
+                    ("a formatting boundary may not split a word and a punctuation "
+                     "or symbol may not be the only formatted character; remove the "
+                     "accidental character formatting and restore the surrounding run"))
+                continue
+            # The advisory inventory stays broad but drops a conventional
+            # property only when it is the WHOLE difference: a numeric
+            # super/subscript marker, an italic journal title, the bold caption
+            # label/panel letter, or the bold volume-number fields of reference
+            # entries. A second accidental property on the same span (e.g. a
+            # journal title that is also bold) still reaches the row.
+            if vert and re.fullmatch(r"[\d,*\s]+", seg):
+                continue
+            diff = set(state) - set(dominant)
+            journal_emphasis = ("italic" in diff
+                                and all(prop == "italic" or prop.startswith("style=")
+                                        for prop in diff))
+            if journal_matches(seg) and journal_emphasis:
+                continue
+            # Reference lists conventionally italicise the journal title and
+            # bold the volume number; neither is an accident. Anything else in
+            # a reference entry (a bold author word, an underlined DOI, a stray
+            # italic punctuation) still reaches the row.
+            if _is_ref(idx) and journal_emphasis:
+                continue
+            if _is_ref(idx) and diff == {"bold"} and re.fullmatch(r"[\d,\s]+", seg):
+                continue
+            if caption_label_end is not None and diff == {"bold"}:
+                if end <= caption_label_end:
+                    continue
+                if re.fullmatch(r"\s*[A-Za-z](?:\s*[,\u2013\u2014-]\s*[A-Za-z])*"
+                                r"\s*,?\s*", seg):
+                    continue
+            row("FMT-T10h", "low", f"p{idx}",
+                (f"direct-formatting island {seg[:100]!r} carries "
+                 f"{_format_state_text(state)} while the paragraph's dominant "
+                 f"formatting is {_format_state_text(dominant)}"),
+                ("an accidental bold/italic/underline/strike/colour/highlight/font"
+                 "/size on a character, punctuation, word or sentence is a defect; "
+                 "confirm this emphasis is deliberate (caption labels, panel letters "
+                 "and reference journal titles are conventional)"))
+
+
+def paragraph_font_size_style_rows(paras: list, styles: dict, doc: str, row,
+                                    in_table=None, in_text_box=None,
+                                    title_block_end=None) -> None:
+    """FMT-T10k: a whole-paragraph font/size outlier.
+
+    A group of paragraphs in one style is compared with its own majority when
+    one exists (a consistent document-wide direct size, such as a cover letter
+    set at 12 pt, is therefore not flagged paragraph by paragraph). With no
+    sibling majority, or for a single paragraph, the paragraph style's own
+    effective font/size is the fallback baseline. Run-level islands are already
+    FMT-T10h; this is the whole-paragraph value.
+    """
+    in_table = set(in_table or ())
+    in_text_box = set(in_text_box or ())
+    items = []
+    for idx, (_p0, _p1, para) in enumerate(paras):
+        if idx in in_table or idx in in_text_box:
+            continue
+        if title_block_end is not None and idx <= title_block_end:
+            continue
+        text = text_of(para)
+        if not text.strip() or LEGEND_RE.match(text) or TABLE_CAPTION_RE.match(text) \
+                or FIGURE_CAPTION_RE.match(text):
+            continue
+        style = _para_style(para) or "Normal"
+        if style == "Caption":
+            continue
+        base_font = style_doc_attr(styles, style, "font")
+        base_sz = style_doc_attr(styles, style, "sz")
+        flags = _caption_field_run_flags(para)
+        counts = Counter()
+        for (_r0, _r1, run), in_field in zip(runs(para), flags):
+            rtext = text_of(run)
+            if in_field or not rtext:
+                continue
+            font = _run_font(run) or base_font
+            sizes = _run_sizes(run)
+            size = sizes[0] if sizes else base_sz
+            counts[(font, str(size) if size is not None else None)] += len(rtext)
+        if not counts:
+            continue
+        dom_font, dom_size = counts.most_common(1)[0][0]
+        items.append({"idx": idx, "style": style, "font": dom_font, "size": dom_size,
+                      "base_font": base_font, "base_sz": base_sz})
+    groups = defaultdict(list)
+    for item in items:
+        groups[item["style"]].append(item)
+    for style, members in sorted(groups.items()):
+        pair_counts = Counter((m["font"], m["size"]) for m in members)
+        baseline = None
+        source = ""
+        if len(members) >= 2:
+            majority, count = pair_counts.most_common(1)[0]
+            if count * 2 > len(members):
+                baseline = majority
+                source = (f"{count} of {len(members)} paragraphs in this style")
+        if baseline is None:
+            base_font = members[0]["base_font"]
+            base_sz = members[0]["base_sz"]
+            if base_font is None and base_sz is None:
+                continue
+            baseline = (base_font, base_sz)
+            source = "the paragraph style"
+        for item in members:
+            font_bad = (baseline[0] is not None
+                        and (item["font"] or "").lower() != str(baseline[0]).lower())
+            size_bad = (baseline[1] is not None
+                        and (item["size"] or "") != str(baseline[1]))
+            if not (font_bad or size_bad):
+                continue
+            row("FMT-T10k", "low", f"p{item['idx']}",
+                (f"style {style!r}: the paragraph's dominant font/size "
+                 f"({item['font'] or 'inherited'}/{item['size'] or 'inherited'}) "
+                 f"differs from {source} "
+                 f"({baseline[0] or 'inherited'}/{baseline[1] or 'inherited'})"),
+                ("the paragraph style owns the base font family and size and the "
+                 "paragraph majority owns a consistent override; confirm a deliberate "
+                 "whole-paragraph font/size change and otherwise restore the baseline"))
+
+
+def paragraph_format_drift_rows(paras: list, styles: dict, doc: str, row,
+                                ref_flags=None, in_table=None, in_text_box=None,
+                                title_block_end=None) -> None:
+    """FMT-T10i: a whole paragraph's base character formatting drifts from its style siblings.
+
+    The style owns the typography. A paragraph displaying a different dominant
+    run-format state (for example the whole paragraph italic, bold, a different
+    font or size) from the majority of paragraphs in the same paragraph style is
+    an outlier the guided review must inspect: it may be intentional (a block
+    quote) or an accidental whole-paragraph reformat.
+    """
+    ref_flags = list(ref_flags or [])
+    in_table = set(in_table or ())
+    in_text_box = set(in_text_box or ())
+    groups = defaultdict(list)
+    for idx, (_p0, _p1, para) in enumerate(paras):
+        text = text_of(para).strip()
+        if not text or len(text.split()) < 8 or not para.strip():
+            continue
+        if title_block_end is not None and idx <= title_block_end:
+            continue
+        style = _para_style(para)
+        if LEGEND_RE.match(text) or TABLE_CAPTION_RE.match(text) \
+                or FIGURE_CAPTION_RE.match(text):
+            container = "caption"
+        elif idx < len(ref_flags) and ref_flags[idx]:
+            container = "reference"
+        elif idx in in_table:
+            container = "table"
+        elif idx in in_text_box:
+            container = "textbox"
+        else:
+            container = "body"
+        mask = _paragraph_format_mask(para, styles)
+        if mask is None:
+            continue
+        states = Counter(s for s in mask if s is not None)
+        if not states:
+            continue
+        groups[(style or "(body)", container)].append(
+            (idx, states.most_common(1)[0][0]))
+    for (style, container), members in sorted(groups.items()):
+        if len(members) < 3:
+            continue
+        seen = Counter(state for _idx, state in members)
+        majority, count = seen.most_common(1)[0]
+        if count * 2 <= len(members) or len(seen) < 2:
+            continue
+        for idx, state in members:
+            if state == majority:
+                continue
+            row("FMT-T10i", "low", f"p{idx}",
+                (f"style {style!r} ({container}): p{idx} has dominant character formatting "
+                 f"{_format_state_text(state)} while {count} of {len(members)} "
+                 f"paragraphs in this style use {_format_state_text(majority)}"),
+                ("the paragraph style owns the base character formatting; confirm a "
+                 "whole-paragraph emphasis/font/size change is intentional (for example "
+                 "a block quote) and otherwise align it with the style"))
+
+
+def _fill_field_rpr_mask(mask: list) -> list:
+    """Replace field positions' None with the nearest non-field signature.
+
+    Field result characters keep their own runs and are never rewritten; the
+    fill only gives the text-alignment mapper a harmless value across a field
+    so a later body character does not inherit a spurious field superscript.
+    """
+    out = list(mask)
+    last = None
+    prev = []
+    for value in out:
+        if value is not None:
+            last = value
+        prev.append(last)
+    nxt = None
+    for i in range(len(out) - 1, -1, -1):
+        if out[i] is not None:
+            nxt = out[i]
+        elif prev[i] is not None:
+            out[i] = prev[i]
+        elif nxt is not None:
+            out[i] = nxt
+    return out
+
+
+def _map_rpr_mask(base_text: str, base_mask: list, cand_text: str) -> list:
+    """Carry per-character rPr signatures from a base text onto candidate text."""
+    target = [""] * len(cand_text)
+    sm = difflib.SequenceMatcher(None, base_text, cand_text, autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            target[j1:j2] = base_mask[i1:i2]
+        elif tag in ("replace", "insert"):
+            span = i2 - i1
+            for k in range(j2 - j1):
+                if span:
+                    idx = i1 + min(span - 1, int(k * span / max(1, j2 - j1)))
+                else:
+                    idx = i1 - 1 if i1 > 0 else i1
+                target[j1 + k] = base_mask[idx] if 0 <= idx < len(base_mask) else ""
+    return target
+
+
+def _run_with_rpr(run: str, sig: str) -> str:
+    """`run` with its direct `w:rPr` replaced by `sig` (or removed when empty)."""
+    if "<w:rPrChange" in run:
+        return run
+    rpr = rpr_of(run)
+    if not sig:
+        if rpr is None:
+            return run
+        return re.sub(r"<w:rPr(?=[\s/>])[^>]*/>|<w:rPr(?=[\s/>])[^>]*>.*?</w:rPr\s*>",
+                      "", run, count=1, flags=re.S)
+    new_rpr = "<w:rPr>" + sig + "</w:rPr>"
+    if rpr is not None:
+        return run.replace(rpr, new_rpr, 1)
+    open_tag = re.match(r"<w:r(?=[\s/>])[^>]*>", run)
+    if open_tag is None:
+        return run
+    return run[:open_tag.end()] + new_rpr + run[open_tag.end():]
+
+
+def _rewrite_run_rpr_segments(run: str, items: list) -> str:
+    """`run` with (start, end, signature) segments applied from the end."""
+    if not items:
+        return run
+    start, end, sig = items[-1]
+    pieces = split_run_text_span(run, start, end)
+    if pieces is None:
+        return _rewrite_run_rpr_segments(run, items[:-1])
+    head, middle, tail = pieces
+    return (_rewrite_run_rpr_segments(head, items[:-1])
+            + _run_with_rpr(middle, sig) + tail)
+
+
+def _rewrite_paragraph_rpr_mask(para: str, target_mask: list) -> str:
+    """`para` with text runs restored to `target_mask`, field runs untouched."""
+    runs_info = runs(para)
+    if sum(len(text_of(r[2])) for r in runs_info) != len(text_of(para)):
+        return para
+    flags = _caption_field_run_flags(para)
+    pos, edits = 0, []
+    for (_r0, _r1, run), in_field in zip(runs_info, flags):
+        rtext = text_of(run)
+        if not rtext or in_field:
+            pos += len(rtext)
+            continue
+        local = [str(sig or "") for sig in target_mask[pos:pos + len(rtext)]]
+        current = _run_rpr_signature(run)
+        pos += len(rtext)
+        if all(sig == current for sig in local):
+            continue
+        items, start = [], 0
+        for i in range(1, len(rtext) + 1):
+            if i == len(rtext) or local[i] != local[start]:
+                items.append((start, i, local[start]))
+                start = i
+        new_run = _rewrite_run_rpr_segments(run, items)
+        if new_run != run:
+            edits.append((_r0, _r1, new_run))
+    return apply_edits(para, edits) if edits else para
+
+
+_MAX_PAIRWISE_PARAGRAPH_PAIRS = 400
+
+
+def _paragraph_word_set(text: str) -> set:
+    """Lower-case word/number token set used by the large-block mapper."""
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def _word_set_jaccard(left: set, right: set) -> float:
+    if left == right:
+        return 1.0
+    if not left or not right:
+        return 0.0
+    inter = len(left & right)
+    if not inter:
+        return 0.0
+    return inter / (len(left) + len(right) - inter)
+
+
+def _map_paragraph_indices(base_paras: list, cand_paras: list) -> dict:
+    """candidate-paragraph index -> base-paragraph index, by text alignment.
+
+    Unique exact texts are paired BEFORE the sequence pass, so an unchanged
+    paragraph moved by a structural rewrite is anchored by its own content and
+    cannot be pre-empted by a positional replacement. The sequence pass then
+    pairs changed paragraphs: a small replace block uses SequenceMatcher, while
+    a large block (a rewrite of many consecutive paragraphs) uses token overlap
+    with a linear/local scan so the pass stays O(n), not O(n^2). Inserted or
+    deleted paragraphs stay unmapped instead of being compared with an unrelated
+    neighbour.
+    """
+    base_texts = [text_of(p[2]) for p in base_paras]
+    cand_texts = [text_of(p[2]) for p in cand_paras]
+    base_by_text = defaultdict(list)
+    cand_by_text = defaultdict(list)
+    for bi, btext in enumerate(base_texts):
+        base_by_text[btext].append(bi)
+    for ci, ctext in enumerate(cand_texts):
+        cand_by_text[ctext].append(ci)
+    mapping = {}
+    for text, cis in cand_by_text.items():
+        bis = base_by_text.get(text, [])
+        if len(cis) == 1 and len(bis) == 1:
+            mapping[cis[0]] = bis[0]
+    used_base = set(mapping.values())
+    sm = difflib.SequenceMatcher(None, base_texts, cand_texts, autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            for k in range(j2 - j1):
+                ci, bi = j1 + k, i1 + k
+                if ci in mapping or bi in used_base:
+                    continue
+                mapping[ci] = bi
+                used_base.add(bi)
+        elif tag == "replace":
+            base_idx = [bi for bi in range(i1, i2) if bi not in used_base]
+            cand_idx = [ci for ci in range(j1, j2) if ci not in mapping]
+            if not base_idx or not cand_idx:
+                continue
+            if len(base_idx) * len(cand_idx) <= _MAX_PAIRWISE_PARAGRAPH_PAIRS:
+                pairs = []
+                for bi in base_idx:
+                    for ci in cand_idx:
+                        ratio = difflib.SequenceMatcher(
+                            None, base_texts[bi], cand_texts[ci],
+                            autojunk=False).ratio()
+                        if ratio >= 0.5:
+                            pairs.append((ratio, bi, ci))
+                used_b = set(used_base)
+                used_c = set(mapping)
+                for _ratio, bi, ci in sorted(pairs, reverse=True):
+                    if bi not in used_b and ci not in used_c:
+                        mapping[ci] = bi
+                        used_b.add(bi)
+                        used_c.add(ci)
+                        used_base.add(bi)
+            else:
+                # A large replace block must not become O(n^2) SequenceMatcher
+                # calls (e.g. a structural rewrite that changes every
+                # paragraph). Use token overlap with a linear/local scan; the
+                # exact-text pre-pass/fallback still anchors every unchanged
+                # paragraph, including a moved one.
+                base_sets = {bi: _paragraph_word_set(base_texts[bi])
+                             for bi in base_idx}
+                cand_sets = {ci: _paragraph_word_set(cand_texts[ci])
+                             for ci in cand_idx}
+                if len(base_idx) == len(cand_idx):
+                    for bi, ci in zip(base_idx, cand_idx):
+                        if _word_set_jaccard(base_sets[bi], cand_sets[ci]) >= 0.5:
+                            mapping[ci] = bi
+                            used_base.add(bi)
+                else:
+                    for k, ci in enumerate(cand_idx):
+                        expected = k * len(base_idx) // max(1, len(cand_idx))
+                        best = None
+                        for pos in range(max(0, expected - 3),
+                                         min(len(base_idx), expected + 4)):
+                            bi = base_idx[pos]
+                            if bi in used_base:
+                                continue
+                            ratio = _word_set_jaccard(base_sets[bi], cand_sets[ci])
+                            if ratio >= 0.5 and (best is None or ratio > best[0]):
+                                best = (ratio, bi)
+                        if best is not None:
+                            mapping[ci] = best[1]
+                            used_base.add(best[1])
+    # Keep the unique exact-text fallback for any pair the sequence pass left
+    # unmatched (duplicates can become unique after removals).
+    used_base = set(mapping.values())
+    base_by_text = {}
+    for bi, btext in enumerate(base_texts):
+        if bi not in used_base:
+            base_by_text.setdefault(btext, []).append(bi)
+    cand_by_text = {}
+    for ci, ctext in enumerate(cand_texts):
+        if ci not in mapping:
+            cand_by_text.setdefault(ctext, []).append(ci)
+    for ctext, cis in cand_by_text.items():
+        bis = base_by_text.get(ctext, [])
+        if len(cis) == 1 and len(bis) == 1:
+            mapping[cis[0]] = bis[0]
+    return mapping
+
+
+_REWRITE_STRUCTURE_TAGS = (
+    "w:hyperlink", "w:drawing", "w:pict", "w:object", "w:bookmarkStart",
+    "w:bookmarkEnd", "w:footnoteReference", "w:endnoteReference",
+    "w:commentReference", "w:sdt", "w:fldChar", "w:fldSimple", "w:instrText",
+    "w:br", "w:tab", "w:sym", "w:noBreakHyphen", "w:softHyphen", "w:ins", "w:del",
+    "w:pPr", "w:numPr",
+)
+
+
+def restore_paragraph_run_formatting(base_path, doc_path, out_path=None,
+                                     aggressive: bool = False) -> dict:
+    """Restore direct run formatting that a flattened edit lost.
+
+    The caption repair handles the label/body weight case; this generalizes the
+    same base alignment to EVERY character property (italic, bold, font size,
+    superscript, character style, ...). It only acts on a paragraph where the
+    base's non-field text carries more than one direct-rPr signature and the
+    candidate's non-field text is uniform -- the signature of a rebuild that
+    gave every replacement run one rPr. `aggressive=True` (the rewrite stage)
+    restores every such flattening, so inline emphasis the rewrite dropped is
+    put back. The conservative mode (other stages) requires the uniform
+    signature to equal the base's first-run signature AND that first-run
+    signature to be a minority of the base text, which catches a bold lead-in
+    spread over the paragraph without reverting a deliberate whole-paragraph
+    formatting normalization.
+
+    Live Zotero/complex fields are excluded and stay byte-identical. Returns
+    `{"changed", "fixed": [...], "unrepaired": [...]}`; a paragraph the detector
+    sees but cannot safely rewrite is reported in `unrepaired` instead of being
+    silently counted clean.
+    """
+    base_path, doc_path = Path(base_path), Path(doc_path)
+    out_path = Path(out_path) if out_path is not None else doc_path
+    with zipfile.ZipFile(base_path) as zb, zipfile.ZipFile(doc_path) as zd:
+        base_xml = ooxml_part_text(zb.read("word/document.xml"))
+        doc_xml = ooxml_part_text(zd.read("word/document.xml"))
+    base_paras = paragraphs(base_xml)
+    cand_paras = paragraphs(doc_xml)
+    mapping = _map_paragraph_indices(base_paras, cand_paras)
+    edits, fixed, unrepaired = [], [], []
+    structure_lost = []
+    if aggressive:
+        for ci, bi in sorted(mapping.items()):
+            b_para = base_paras[bi][2]
+            c_para = cand_paras[ci][2]
+            for tag in _REWRITE_STRUCTURE_TAGS:
+                before = len(re.findall(rf"<{tag}(?=[\s/>])", b_para))
+                after = len(re.findall(rf"<{tag}(?=[\s/>])", c_para))
+                if before > after:
+                    structure_lost.append({"paragraph": ci, "tag": tag,
+                                           "before": before, "after": after})
+    for ci, bi in sorted(mapping.items()):
+        base_para = base_paras[bi][2]
+        cand_para = cand_paras[ci][2]
+        base_text = text_of(base_para)
+        cand_text = text_of(cand_para)
+        if len(base_text) < 20 or len(cand_text) < 20:
+            continue
+        if difflib.SequenceMatcher(None, base_text, cand_text,
+                                   autojunk=False).ratio() < 0.5:
+            continue
+        base_mask = _paragraph_rpr_mask(base_para)
+        cand_mask = _paragraph_rpr_mask(cand_para)
+        if base_mask is None or cand_mask is None:
+            continue
+        base_non = [sig for sig in base_mask if sig is not None]
+        cand_non = [sig for sig in cand_mask if sig is not None]
+        if len(base_non) < 20 or len(cand_non) < 20:
+            continue
+        base_sigs, cand_sigs = set(base_non), set(cand_non)
+        if not aggressive:
+            if len(base_sigs) < 2 or len(cand_sigs) != 1:
+                continue
+            uniform = next(iter(cand_sigs))
+            first_sig = _paragraph_first_text_signature(base_para)
+            if first_sig is None or uniform != first_sig:
+                continue
+            if base_non.count(first_sig) / len(base_non) >= 0.5:
+                continue
+        filled = _fill_field_rpr_mask(base_mask)
+        target = _map_rpr_mask(base_text, filled, cand_text)
+        nonfield_positions = [i for i, sig in enumerate(cand_mask) if sig is not None]
+        changed_chars = sum(1 for i in nonfield_positions
+                            if str(target[i] or "") != str(cand_mask[i] or ""))
+        if changed_chars == 0:
+            continue
+        new_para = _rewrite_paragraph_rpr_mask(cand_para, target)
+        if new_para != cand_para:
+            edits.append((cand_paras[ci][0], cand_paras[ci][1], new_para))
+            fixed.append({"paragraph": ci, "style": _para_style(cand_para),
+                          "changed_chars": changed_chars,
+                          "variants": [len(base_sigs), len(cand_sigs)]})
+        else:
+            unrepaired.append({"paragraph": ci, "style": _para_style(cand_para),
+                               "changed_chars": changed_chars,
+                               "variants": [len(base_sigs), len(cand_sigs)]})
+    if not edits:
+        return {"changed": False, "fixed": [], "unrepaired": unrepaired,
+                "structure_lost": structure_lost,
+                "source": str(base_path), "document": str(doc_path)}
+    new_xml = apply_edits(doc_xml, edits)
+    with zipfile.ZipFile(doc_path) as zd:
+        names = zd.namelist()
+        parts = {name: zd.read(name) for name in names}
+    parts["word/document.xml"] = _ooxml_part_codec(parts["word/document.xml"])[1](new_xml)
+    tmp = out_path.with_name(f".{out_path.name}.runfmtfix-{os.getpid()}-{os.urandom(4).hex()}")
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
+            for name in names:
+                zout.writestr(name, parts[name])
+        os.replace(tmp, out_path)
+    finally:
+        with contextlib.suppress(OSError):
+            if tmp.exists():
+                tmp.unlink()
+    return {"changed": True, "fixed": fixed, "unrepaired": unrepaired,
+            "structure_lost": structure_lost,
+            "source": str(base_path), "document": str(out_path)}
+
+
+def restore_caption_body_weight(base_path, doc_path, out_path=None) -> dict:
+    """Restore a caption body's bold weight from `base_path` into `doc_path`.
+
+    A writer that rebuilds a paragraph from its text can inherit the bold
+    caption label's `w:rPr` on every replacement run. The scan reports that as
+    FMT-T2e against the sibling-caption convention; this baseline-aware repair
+    restores the BASE caption's exact per-character bold pattern (so a bold
+    panel letter stays bold while the prose becomes roman) and leaves live
+    Zotero fields byte-identical. It runs only when the candidate caption body
+    is effectively all bold and the base body is not; an intentionally
+    all-bold caption convention is never rewritten.
+
+    Returns a JSON-serialisable report; `changed` is false when nothing was
+    edited. When `out_path` is omitted the candidate is replaced atomically.
+    """
+    base_path, doc_path = Path(base_path), Path(doc_path)
+    out_path = Path(out_path) if out_path is not None else doc_path
+    with zipfile.ZipFile(base_path) as zb, zipfile.ZipFile(doc_path) as zd:
+        base_xml = ooxml_part_text(zb.read("word/document.xml"))
+        doc_xml = ooxml_part_text(zd.read("word/document.xml"))
+        base_styles = parse_styles(zb)
+        doc_styles = parse_styles(zd)
+    base_by_key = {}
+    for _p0, _p1, para in paragraphs(base_xml):
+        key = _caption_weight_key(para)
+        if key is not None:
+            base_by_key.setdefault(key, para)
+    paras = paragraphs(doc_xml)
+    edits, fixed = [], []
+    for pindex, (p0, p1, para) in enumerate(paras):
+        key = _caption_weight_key(para)
+        if key is None or key not in base_by_key:
+            continue
+        base_para = base_by_key[key]
+        base_text = text_of(base_para)
+        cand_text = text_of(para)
+        base_match = (FIGURE_CAPTION_RE.match(base_text)
+                      or TABLE_CAPTION_RE.match(base_text))
+        cand_match = (FIGURE_CAPTION_RE.match(cand_text)
+                      or TABLE_CAPTION_RE.match(cand_text))
+        if base_match is None or cand_match is None:
+            continue
+        base_mask = _paragraph_bold_mask(base_para, base_styles)
+        cand_mask = _paragraph_bold_mask(para, doc_styles)
+        if base_mask is None or cand_mask is None:
+            continue
+        base_body = base_mask[base_match.end():]
+        cand_body = cand_mask[cand_match.end():]
+        if len(base_body) < 20 or len(cand_body) < 20:
+            continue
+        if sum(1 for b in base_body if b) / len(base_body) >= 0.5:
+            continue
+        if sum(1 for b in cand_body if b) / len(cand_body) < 0.9:
+            continue
+        target = _map_caption_weight_mask(base_text, base_mask, cand_text)
+        new_para = _rewrite_paragraph_bold_mask(para, target, doc_styles)
+        if new_para != para:
+            edits.append((p0, p1, new_para))
+            fixed.append({"caption": key[1], "paragraph": pindex})
+    if not edits:
+        return {"changed": False, "fixed": [], "source": str(base_path),
+                "document": str(doc_path)}
+    new_xml = apply_edits(doc_xml, edits)
+    with zipfile.ZipFile(doc_path) as zd:
+        names = zd.namelist()
+        parts = {name: zd.read(name) for name in names}
+    parts["word/document.xml"] = _ooxml_part_codec(parts["word/document.xml"])[1](new_xml)
+    tmp = out_path.with_name(f".{out_path.name}.captionfix-{os.getpid()}-{os.urandom(4).hex()}")
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
+            for name in names:
+                zout.writestr(name, parts[name])
+        os.replace(tmp, out_path)
+    finally:
+        with contextlib.suppress(OSError):
+            if tmp.exists():
+                tmp.unlink()
+    return {"changed": True, "fixed": fixed, "source": str(base_path),
+            "document": str(out_path)}
 
 
 def fix_document(xml: str, styles: dict, policy: dict,

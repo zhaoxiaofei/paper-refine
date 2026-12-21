@@ -4497,11 +4497,27 @@ M20_REVIEW_SWEEP = f"""3c. The PIPELINE-MANDATED OOXML formatting sweep M20 (alw
    {M20_FORMAT_SCAN_REL} and its rows are also seeded in {M20_FORMAT_ARTIFACT_REL}.
    AUDIT THAT TABLE ROW BY ROW -- one disposition per row (OK / finding id / unable -- reason) --
    and add any formatting defect the scan cannot see (font/size/justification/spacing/legend
-   placement/table formatting, caption placement, heading numbering) as new rows. Classes the
+   placement/table formatting, caption placement, heading numbering) as new rows. Audit the
+   run-formatting inventory at EVERY scale: a single character, punctuation mark or symbol, a
+   whole word, a sentence, a paragraph and the document's style conventions. The pipeline seeds
+   FMT-T10g/FMT-T10h/FMT-T10i for this; dispose every row and file a finding for any accidental
+   formatting the scan missed. Caption labels, panel letters, journal-title italics and numeric
+   citation/affiliation markers are conventional; other emphasis is not automatically safe.
+   Classes the
    scan covers: break-only paragraphs and blank pages, header-on-title-page, tracked changes and
    proofing markers, figure-legend spacing INCLUDING a caption split across several paragraphs
    (FMT-T2c: a caption is one paragraph) and a caption carrying a paragraph style its sibling
-   captions in the same area do not (FMT-T2d), heading keepNext/style drift, unintended italics
+   captions in the same area do not (FMT-T2d), a caption body carrying its bold
+   label weight while its siblings keep a roman body (FMT-T2e: the label may be
+   bold, the legend body is roman), character/word/sentence formatting islands
+   (FMT-T10g: a boundary inside a word or a punctuation/symbol-only formatted
+   span; FMT-T10h: any other direct-formatting island -- bold, italic, underline,
+   strike, caps, colour, highlight, font, size, superscript/subscript), a whole
+   paragraph whose base character formatting drifts from its style siblings
+   (FMT-T10i), inconsistent direct line/paragraph-spacing, indentation or
+   alignment values among style or caption siblings (FMT-T10j), a whole
+   paragraph's font family/size contradicting its style
+   (FMT-T10k), heading keepNext/style drift, unintended italics
    (Zotero bibliography/citation fields are field-protected: report them as style-level items,
    fixable through the CSL style or by unlinking the fields in the submission copy), missing or
    inconsistent journal italics, mixed hyperlink/plain URL and email treatments, mixed
@@ -4562,7 +4578,15 @@ M20_REVISE_RULE = f"""OOXML formatting uniformity (check id M20; see the formatt
      bracket-spacing / zero-width instances the scan reports (the review's `OK` dispositions name
      the equation and notation exceptions -- leave those exactly as recorded); fix any possible
      lowercase sentence start the scan or the review flagged; align mixed direct fonts and
-     spacing/indentation/alignment drift to the paragraph style, and repair heading-level jumps.
+     spacing/indentation/alignment drift to the paragraph style, and repair heading-level jumps;
+     remove accidental character/word/sentence emphasis reported by FMT-T10g/FMT-T10h (a partial
+     word, punctuation mark, symbol, isolated word or sentence in bold/italic/underline/etc.);
+     confirm or align a whole-paragraph style outlier (FMT-T10i); use one line/paragraph
+     spacing, indentation and alignment value per style (FMT-T10j); restore a paragraph's
+     style font family/size when its whole-paragraph override is accidental (FMT-T10k);
+     restore a caption body that
+     carries its bold label's weight (FMT-T2e) from the base's run formatting, keeping deliberate
+     panel/term emphasis.
      Do not fix an image by hand: the orchestrator restores the aspect ratio from the image's own
      pixels and a hand-resized extent will be overwritten. Re-scan with `{M20_SCAN_CMD}` before
      finishing, dispose every M20 row of the review artifact, and record each formatting edit in
@@ -4582,8 +4606,14 @@ M20_INTEGRATE_RULE = f"""OOXML formatting (check id M20) is a difference class o
      orchestrator normalizes the mechanical rows on the integrated package, and the editorial rows
      (em-dash density, mixed quotation marks, journal-italic policy, email/URL treatment, doubled
      spaces and bracket spacing, a possible lowercase sentence start, mixed direct fonts,
-     paragraph spacing/indentation/alignment drift, heading-level jumps) are ported from a donor
-     when the donor is the consistent one -- never merge two documents that disagree on treatment.
+     paragraph spacing/indentation/alignment drift, heading-level jumps, character/word/sentence
+     formatting islands (FMT-T10g/FMT-T10h), a whole-paragraph style outlier (FMT-T10i),
+     inconsistent direct line/paragraph-spacing/indent/alignment values (FMT-T10j), a
+     whole-paragraph font/size override contradicting its style (FMT-T10k), a caption body
+     carrying its bold label's weight (FMT-T2e)) are ported from a donor when the donor is the
+     consistent one -- never merge two documents that disagree on treatment. A caption label may
+     be bold while its legend body is roman; never merge the label's bold onto the body, and do not
+     import a donor's accidental formatting island into an otherwise consistent base.
      Stray empty paragraphs and spaces that render at a line edge are the normalizer's job, but
      YOU must not re-introduce them, and a template-prescribed blank (the venue template's own
      slots in `format_policy.json`) is never a difference and never gets deleted. An embedded
@@ -4604,7 +4634,20 @@ M20_REWRITE_RULE = f"""OOXML formatting (check id M20) is REPORTED here, not fix
      spacing or a new quotation style, a stray empty paragraph (FMT-S6/FMT-S8), a space at a
      line edge (FMT-P4), a
      doubled word or an off-ratio image size (FMT-IM1); keep the base's formatting conventions (a
-     template-prescribed blank is a convention, not a defect). Re-scan your own package with
+     template-prescribed blank is a convention, not a defect). NEVER rebuild a paragraph from its
+     text using the FIRST text run's `w:rPr`: preserve each existing run's character formatting, or
+     restore it from the base. The same holds for every character property (italic, underline,
+     font, size, superscript/subscript, character style) and for paragraph children a text
+     round-trip can drop (hyperlinks, drawings, bookmarks, footnotes/endnotes, comment anchors).
+     A caption label is commonly bold while its legend body is roman; a caption edit must keep that
+     distinction -- FMT-T2e reports a caption body that has inherited its label's bold weight, and
+     the orchestrator restores any flattened run formatting from the base before pinning. Do not
+     introduce accidental character/word/sentence emphasis anywhere (FMT-T10g/FMT-T10h) or reformat
+     a whole paragraph away from its style siblings (FMT-T10i): a stray bold punctuation mark, a
+     half-bold word, an isolated italic word, a bold sentence or a whole-paragraph font/size change
+     is still a formatting regression. Do not introduce uneven line/paragraph spacing, indentation
+     or alignment values across siblings (FMT-T10j) or a wrong style font family/size (FMT-T10k).
+     Re-scan your own package with
      `{M20_SCAN_CMD}` before finishing. If the base already carries formatting defects, surface
      them in rewritten/REWRITE_REPORT.md under "PROBLEMS SURFACED" -- the revision/integration
      stages and the orchestrator's normalizer own the fix.
@@ -4622,7 +4665,11 @@ M20_JUDGE_SWEEP = """PLUS the pipeline-mandated OOXML formatting sweep M20 (deri
    record the rows in judge_review/artifacts/M20_formatting.md; pass --policy format_policy.json
    when it is at your sandbox root). The scan covers the classes the text-only corpus drops:
    break-only paragraphs, header-on-title-page, tracked changes/proofing marks, legend spacing,
-   heading keepNext/style drift, italics and URL/email treatments, quotation marks, em-dash
+   a caption body carrying its bold label's weight while siblings keep a roman body (FMT-T2e),
+   character/word/sentence formatting islands (FMT-T10g/FMT-T10h), a whole-paragraph style outlier
+   (FMT-T10i), inconsistent direct line/paragraph-spacing/indent/alignment values (FMT-T10j), a
+   whole-paragraph font/size override contradicting its style (FMT-T10k), heading keepNext/style
+   drift, italics and URL/email treatments, quotation marks, em-dash
    density, PLUS the whitespace/grammar/skeleton families: a stray empty paragraph that is NOT
    template-prescribed (a blank line attached to a heading, a run beyond the cap; FMT-S6/S8), a
    space rendering at the start or end of a line (FMT-P4), doubled spaces / bracket spacing /
