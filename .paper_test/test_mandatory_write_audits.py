@@ -159,7 +159,7 @@ class WriteAuditTests(unittest.TestCase):
     def test_missing_malformed_unsafe_or_duplicate_plans_fail(self):
         for payload in (None, {"rows": "not a list"}, {"rows": [{"id": "RP-1"}]},
                         {"rows": [dict(self.plan[0], file="../escape")]},
-                        {"rows": self.plan * 2}, {"rows": [], "blocked": ["new experiment needed"]}):
+                        {"rows": self.plan * 2}, {"rows": [], "blocked": [5]}):
             def broken(sb, rec, cmd, timeout, *args):
                 self.calls.append((sb, rec["kind"], cmd))
                 if payload is not None:
@@ -196,7 +196,8 @@ class WriteAuditTests(unittest.TestCase):
         def residual(sb, rec, cmd, timeout, *args):
             result = self.fake(sb, rec, cmd, timeout, *args)
             if rec["kind"] == "write-verification":
-                pp.write_json_atomic(sb / "AUDIT.json", {"rows": self.plan, "blocked": []})
+                current = dict(self.plan[0], wrong="n = 20", correct="n = 30")
+                pp.write_json_atomic(sb / "AUDIT.json", {"rows": [current], "blocked": []})
             return result
         result = self.audit(repair=True, fake=residual)
         self.assertEqual(result["status"], "blocked")
@@ -322,8 +323,9 @@ class WriteAuditTests(unittest.TestCase):
                     "reason": "re-read source/evidence.txt",
                     "before": "n = 10", "after": "n = 20"}]})
             elif rec["kind"] == "write-verification":
+                current = dict(self.plan[0], wrong="n = 20", correct="n = 30")
                 pp.write_json_atomic(sb / "AUDIT.json",
-                                     {"rows": self.plan, "blocked": blocked})
+                                     {"rows": [current], "blocked": blocked})
             return {"rc": 0, "dur": 0, "error": None}
 
         result = self.audit(repair=True, fake=fake)

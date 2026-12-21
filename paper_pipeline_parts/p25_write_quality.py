@@ -45,6 +45,8 @@ WRITE_AUDIT_CONFIG_KEYS = {
     "champion_audit": "champion_audit",
 }
 _WRITE_AUDIT_OFF = {"off", "0", "no", "false", "none"}
+_WRITE_AUDIT_DEFAULT_ON = frozenset({"champion_audit", "revision_audit_chain",
+                                     "review_finding_filtering"})
 
 
 def write_audit_off_value(value) -> bool:
@@ -88,6 +90,10 @@ def write_audit_policy(ctx=None, args=None, setting: str = None, cfg=None) -> st
             cfg = None
     if isinstance(cfg, dict) and setting and setting in cfg:
         return "off" if write_audit_off_value(cfg.get(setting)) else "on"
+    # The documented ON-by-default diagnostics keep their default when a
+    # legacy/partial config omits the key; every other writer audit is OFF.
+    if setting in _WRITE_AUDIT_DEFAULT_ON:
+        return "on"
     return "off"
 
 
@@ -209,13 +215,58 @@ def _write_read_json(path: Path):
     return json.loads(text)
 
 
+def _normalize_blocked_item(item):
+    """One blocked/author-work item in the single object schema.
+
+    Legacy audits emitted bare strings (the recorded r1_i1 verification did),
+    while newer ones emit objects; consumers need one shape and the warning
+    extractor needs an id for every item. A string is preserved as `issue` and
+    given a deterministic content-derived id so re-runs deduplicate.
+    """
+    if isinstance(item, dict):
+        if not item:
+            raise ValueError("audit blocked item object must not be empty")
+        return item
+    if isinstance(item, str):
+        text = item.strip()
+        if not text:
+            raise ValueError("audit blocked item text must not be empty")
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8].upper()
+        return {"id": f"B-{digest}", "issue": text}
+    raise ValueError("audit blocked items must be objects or non-empty strings")
+
+
+def _blocked_item_identity(item) -> tuple:
+    if isinstance(item, dict):
+        _id = item.get("id")
+        if _id:
+            return ("id", str(_id))
+        try:
+            return ("value", json.dumps(item, sort_keys=True, ensure_ascii=False))
+        except (TypeError, ValueError):
+            return ("value", repr(item))
+    return ("value", str(item))
+
+
+def _normalize_blocked_list(items) -> list:
+    if not isinstance(items, list):
+        raise ValueError("audit blocked/manual items must be a list")
+    out, seen = [], set()
+    for item in items:
+        norm = _normalize_blocked_item(item)
+        key = _blocked_item_identity(norm)
+        if key not in seen:
+            seen.add(key)
+            out.append(norm)
+    return out
+
+
 def _write_plan(path: Path, artifact: Path) -> list:
     data = _write_read_json(path)
     if not isinstance(data, dict) or not isinstance(data.get("rows"), list):
         raise ValueError("audit must return an object with a rows list")
     # A failed/missing scientific prerequisite is not an empty, passing audit.
-    if not isinstance(data.get("blocked", []), list):
-        raise ValueError("audit blocked/manual items must be a list")
+    _normalize_blocked_list(data.get("blocked", []))
     # A valid AUDIT.json with rows=[] and a non-empty blocked list is a
     # COMPLETED audit that needs author work, not a malformed artifact: raising
     # here made _write_session retry the auditor (with the list cut at 400
@@ -269,6 +320,15 @@ def _write_plan(path: Path, artifact: Path) -> list:
                                      "files")
                 seen_comp.add(comp)
         seen.add(rid)
+    if data["rows"]:
+        _literal = repair_plan_literal_problems(artifact, data["rows"],
+                                                base_dir=artifact)
+        if _literal:
+            raise ValueError("; ".join(_literal[:3]))
+        _nesting = repair_plan_nesting_problems(artifact, data["rows"],
+                                                base_dir=artifact)
+        if _nesting:
+            raise ValueError("; ".join(_nesting[:3]))
     return data["rows"]
 
 
@@ -671,13 +731,16 @@ def _verification_bookkeeping_row(row) -> bool:
 
 def _verification_blocked_items(residual, extra=None) -> list:
     """Structured blocked/author-work rows for an unresolved verification pass."""
-    out = []
-    for item in residual or []:
-        if isinstance(item, dict) and item not in out:
-            out.append(item)
-    for item in (extra if isinstance(extra, list) else []):
-        if item not in out:
-            out.append(item)
+    out, seen = [], set()
+    for item in list(residual or []) + (list(extra) if isinstance(extra, list) else []):
+        try:
+            norm = _normalize_blocked_item(item)
+        except ValueError:
+            continue
+        key = _blocked_item_identity(norm)
+        if key not in seen:
+            seen.add(key)
+            out.append(norm)
     return out
 
 
@@ -696,8 +759,10 @@ def _write_audit(sb: Path, parent: dict, artifact: Path, cmd: list, timeout: int
         if before != current:
             raise ValueError("independent auditor changed its read-only artifact or inputs")
         audit = attempt_dir / "AUDIT.json"
-        return (_write_plan(audit, attempt_dir / "artifact"),
-                _write_read_json(audit).get("blocked", []))
+        rows = _write_plan(audit, attempt_dir / "artifact")
+        blocked = _normalize_blocked_list(
+            _write_read_json(audit).get("blocked", []))
+        return rows, blocked
 
     _verification_scope = ""
     _row_contract = ("Every confirmed repairable defect must have one row; no silently "
@@ -930,7 +995,14 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
                if Path(rel).suffix.lower() == ".pdf"
                and _repair_stem_family(rel) in _render_families
                and rel not in allowed}
-    unplanned = changed - allowed - derived
+    # Stage scratch under work/ at any depth is not a manuscript edit: the
+    # shared `_repair_bookkeeping_rel` predicate treats a re-rendered derived
+    # view (work/render/*, work/diffs/*) as freely changeable, and revision
+    # repair accepts it; the write-repair check must agree (F05).
+    _work_scratch = {rel for rel in changed
+                     if any(part in CORPUS_EXCLUDE_TOP
+                            for part in str(rel).split("/")[:-1])}
+    unplanned = changed - allowed - derived - _work_scratch
     if unplanned:
         raise ValueError("bounded repair changed unplanned files: " + ", ".join(sorted(unplanned)))
     for rel in sorted(allowed):
@@ -1249,9 +1321,12 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 # The audit COMPLETED; the remaining work needs the author. Keep the
                 # list as structured data so the scheduler can stop without making
                 # the retry decision from a 600-character error excerpt.
-                result["blocked_author_work"] = list(blocked)
-                raise ValueError("write audit reports blocked author work: "
-                                 + json.dumps(blocked, ensure_ascii=False))
+                result["blocked_author_work"] = _normalize_blocked_list(blocked)
+                result.update(
+                    status="blocked",
+                    error="write audit reports blocked author work: "
+                          + json.dumps(blocked, ensure_ascii=False))
+                raise ValueError(result["error"])
         if selected == "audit":
             unchanged()
             return metadata
@@ -1317,6 +1392,13 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 repair, rec, cmd, timeout, prompt, "write-repair", prepare_repair, check_repair,
                 selected=selected,
             )
+            _repair_ledger = read_json(repair / "LEDGER.json",
+                                       revive=False, lenient=True) or {}
+            if isinstance(_repair_ledger, dict):
+                result["repairs"] = sum(
+                    1 for _item in (_repair_ledger.get("rows") or [])
+                    if isinstance(_item, dict)
+                    and _item.get("verdict") == "confirmed")
             if selected == "repair":
                 return repair_metadata
             result["sessions"].append(repair_metadata)
@@ -1339,10 +1421,11 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 result["verification_report_rows_ignored"] = len(_report_rows)
             residual = [r for r in (residual or [])
                         if not _verification_bookkeeping_row(r)]
+            _all_blocked = list(blocked or []) + list(_verify_blocked or [])
             if selected == "verification":
                 if residual:
                     result["blocked_author_work"] = _verification_blocked_items(
-                        residual, _verify_blocked)
+                        residual, _all_blocked)
                     result.update(
                         status="blocked",
                         error="post-repair verification found unresolved defects")
@@ -1351,7 +1434,7 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
             result["sessions"].append(metadata)
             if residual:
                 result["blocked_author_work"] = _verification_blocked_items(
-                    residual, _verify_blocked)
+                    residual, _all_blocked)
                 result.update(
                     status="blocked",
                     error="post-repair verification found unresolved defects; author action required")
@@ -1362,7 +1445,7 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
             # with a new unverifiable gap was installed as done).
             if _verify_blocked and not _advisory_blocked:
                 result["blocked_author_work"] = _verification_blocked_items(
-                    [], _verify_blocked)
+                    [], _all_blocked)
                 result.update(
                     status="blocked",
                     error="post-repair verification reports blocked author work: "
@@ -1401,11 +1484,6 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 except BaseException:
                     backup.rename(artifact)
                     raise
-            _ledger_rows = read_json(repair / "LEDGER.json",
-                                     revive=False, lenient=True) or {}
-            result["repairs"] = sum(
-                1 for _item in (_ledger_rows.get("rows") or [])
-                if isinstance(_item, dict) and _item.get("verdict") == "confirmed")
         elif selected is not None:
             raise DepsNotMet(f"the audit has no repairable plan for {selected}")
         result.update(status="done", artifact_digest=_write_owned_digest(artifact),
@@ -1484,8 +1562,9 @@ def _candidate_author_work_warnings(rec: dict) -> list:
     advisory = _wq.get("author_work_advisory") if isinstance(_wq, dict) else None
     if not (isinstance(advisory, list) and advisory):
         return []
-    ids = ", ".join(str(item.get("id") or "?")
-                    for item in advisory[:6] if isinstance(item, dict))
+    _warn_items = _verification_blocked_items([], advisory)
+    ids = ", ".join(str(item.get("id") or item.get("issue") or "?")
+                    for item in _warn_items[:6])
     more = f", +{len(advisory) - 6} more" if len(advisory) > 6 else ""
     return [
         f"the independent write audit carried {len(advisory)} pre-existing author-level "
@@ -1919,7 +1998,8 @@ def require_conform_context(ctx, sb: Path, source: Path) -> None:
 def journal_finalization_round(ctx) -> int:
     """A valid registered early stop is a completed journal workflow too."""
     configured = max(1, ctx.rounds_count())
-    stop = ctx.state.get("stopped_early") or {}
+    _stop_raw = ctx.state.get("stopped_early")
+    stop = _stop_raw if isinstance(_stop_raw, dict) else {}
     after = int(stop.get("after_round") or 0)
     if (int(stop.get("planned_rounds") or 0) == configured and 0 < after < configured
             and all((ctx.round_get(r) or {}).get("status") == "done"

@@ -62,6 +62,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import zipfile
 import zlib
 import xml.etree.ElementTree as _ET
@@ -1552,6 +1553,34 @@ def _md_cell(value):
     return text.replace("\\", "\\\\").replace("|", "\\|")
 
 
+def _write_text_atomic(path, text, encoding="utf-8", errors=None):
+    """Write `text` through an exclusive sibling + os.replace.
+
+    Refuses a symlinked or non-regular destination so a pre-planted link in the
+    writable work directory cannot redirect the report outside it.
+    """
+    path = os.fspath(path)
+    if os.path.islink(path):
+        raise OSError("refusing to write through a symlink: %s" % path)
+    if os.path.lexists(path) and not os.path.isfile(path):
+        raise OSError("refusing to write a non-regular file: %s" % path)
+    parent = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".",
+                               suffix=".tmp", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding=encoding, errors=errors) as handle:
+            handle.write(text)
+        if os.path.islink(path):
+            raise OSError("refusing to write through a symlink: %s" % path)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--submission", required=True, help="SUBMISSION_DIR")
@@ -1560,6 +1589,11 @@ def main():
 
     sub = os.path.abspath(args.submission)
     work = os.path.abspath(args.work)
+    if os.path.islink(work):
+        print("ERROR: WORK dir %s is a symlink; refusing to write generated "
+              "corpus/evidence outside the intended workspace. Point --work at "
+              "a real directory." % work)
+        sys.exit(2)
     if os.path.islink(sub):
         # The corpus walker already refuses a linked FILE and a linked
         # subdirectory; a linked SUBMISSION_DIR itself was followed, so the
@@ -1811,11 +1845,11 @@ def main():
            "status": e["status"], "notes": sorted(set(e["notes"]))}
           for e in inventory]
     try:
-        with open(os.path.join(work, "inventory.md"), "w", encoding="utf-8",
-                  errors="backslashreplace") as f:
-            f.write("\n".join(md) + "\n")
-        with open(os.path.join(work, "inventory.json"), "w", encoding="utf-8") as f:
-            json.dump(js, f, indent=2)
+        _write_text_atomic(os.path.join(work, "inventory.md"),
+                           "\n".join(md) + "\n",
+                           encoding="utf-8", errors="backslashreplace")
+        _write_text_atomic(os.path.join(work, "inventory.json"),
+                           json.dumps(js, indent=2), encoding="utf-8")
     except OSError as e:
         print("ERROR: cannot write the inventory under %s: %s" % (work, e))
         sys.exit(2)

@@ -5961,17 +5961,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # Non-shippable files were removed from the STAGE output before its corpus
     # digest. Carry that stage-side record into the delivery report without
     # touching the judged bytes again.
-    _champ_rec = ctx.run(open_items.get("run")) or {}
-    _strip_rec = _champ_rec.get("non_shippable_strip") or {}
-    for rel in _strip_rec.get("removed") or []:
-        if is_bytecode_cache_name(Path(rel).name):
-            hygiene["removed_bytecode_cache"].append(rel)
-        elif is_word_owner_name(Path(rel).name):
-            hygiene["removed_word_owner_files"].append(rel)
-        else:
-            hygiene["removed_platform_junk"].append(rel)
-    hygiene["held_internal_readme_notes"] = list(
-        _champ_rec.get("held_internal_readme_notes") or [])
+    publish_hygiene_from_champion(ctx, open_items, hygiene)
     # `author_to_complete: readme`: the published package gets ONE README
     # checklist even when the stage forgot to write it. Every row is copied from
     # the revision ledger / residual record / a literal marker already in the
@@ -7452,10 +7442,10 @@ def revision_repair_record(ctx, rd) -> dict:
         return {"status": "not_run", "rows": int(audit.get("rows") or 0),
                 "error": "the revision audit confirmed defect(s) but the bounded repair "
                          "did not run; the un-repaired arm was judged"}
-    if vrec is not None and (vrec.get("repair_verify") or {}).get("warnings"):
-        return {"status": "unverified",
-                "error": "; ".join(str(w) for w in
-                                   (vrec.get("repair_verify") or {}).get("warnings")[:3])}
+    _rv = vrec.get("repair_verify") if isinstance(vrec, dict) else {}
+    _warn = _rv.get("warnings") if isinstance(_rv, dict) else None
+    if isinstance(_warn, list) and _warn:
+        return {"status": "unverified", "error": "; ".join(str(w) for w in _warn[:3])}
     return {}
 
 
@@ -7665,7 +7655,7 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         for p in _fmt_problems[:12]:
             L.append(f"- {p}")
     L.append("")
-    _stop = ctx.state.get("stopped_early") or {}
+    _stop = state_dict(ctx.state.get("stopped_early"))
     if _stop and rounds_data and (
             int(_stop.get("after_round") or -1) != int(rounds_data[-1]["round"])
             or int(_stop.get("planned_rounds") or -1) != int(ctx.rounds_count())):
@@ -8914,8 +8904,10 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         # predates the record was decided with the historical default (`off`);
         # passing None made `aggregate_round` read the LIVE config, so changing
         # today's mode re-aggregated a past round under it (F035).
+        _round_stats = state_dict(rrec.get("stats"))
         _recorded_rule = rrec.get("anti_regression_rule") or next(
-            (s.get("anti_regression_rule") for s in (rrec.get("stats") or {}).values()), None)
+            (s.get("anti_regression_rule") for s in _round_stats.values()
+             if isinstance(s, dict)), None)
         # A legacy round that predates the record was decided with the
         # historical default. Passing None made `aggregate_round` read TODAY's
         # config, so changing `--vs-original-rule` re-ranked a past decision
@@ -9310,7 +9302,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # A pre-registered early stop (--stop-after-no-progress) is a deliberate end
     # of the run, not an unfinished one: the answer is final, and the stop is
     # recorded in decision.json / the report.
-    _stopped_raw = ctx.state.get("stopped_early") or {}
+    _stopped_raw = state_dict(ctx.state.get("stopped_early"))
     # A stop record only explains the run when it stopped at the FINAL decided
     # round of THIS configured run. A record from an earlier invocation that
     # later resumed and drove more rounds is stale and must not exempt the

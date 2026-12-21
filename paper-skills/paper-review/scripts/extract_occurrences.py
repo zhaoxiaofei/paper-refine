@@ -34,6 +34,7 @@ import os
 import stat
 import re
 import sys
+import tempfile
 import unicodedata
 
 from pathlib import Path
@@ -422,6 +423,34 @@ def _read_regular_text(path, encoding="utf-8", errors="strict"):
                 pass
 
 
+def _write_text_atomic(path, text, encoding="utf-8", errors=None):
+    """Write `text` through an exclusive sibling + os.replace.
+
+    Refuses a symlinked or non-regular destination so a pre-planted link in the
+    writable work directory cannot redirect the report outside it.
+    """
+    path = os.fspath(path)
+    if os.path.islink(path):
+        raise OSError("refusing to write through a symlink: %s" % path)
+    if os.path.lexists(path) and not os.path.isfile(path):
+        raise OSError("refusing to write a non-regular file: %s" % path)
+    parent = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".",
+                               suffix=".tmp", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding=encoding, errors=errors) as handle:
+            handle.write(text)
+        if os.path.islink(path):
+            raise OSError("refusing to write through a symlink: %s" % path)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
@@ -434,6 +463,10 @@ def main():
     args = ap.parse_args()
     work = os.path.abspath(args.work)
     corpus = os.path.join(work, "corpus")
+    if os.path.islink(work) or os.path.islink(corpus):
+        print("ERROR: work/corpus path is a symlink; refusing to read outside "
+              "the work tree: %s" % corpus)
+        sys.exit(2)
     if not os.path.isdir(corpus):
         print("ERROR: corpus dir not found: %s. Run convert_corpus.py first." % corpus)
         sys.exit(2)
@@ -564,10 +597,8 @@ def main():
                 "Y" if o["exact"] else "N", _md_cell(o["excerpt"])))
         md.append("")
     try:
-        with open(out_md, "w", encoding="utf-8") as f:
-            f.write("\n".join(md) + "\n")
-        with open(out_js, "w", encoding="utf-8") as f:
-            json.dump(all_results, f, indent=2)
+        _write_text_atomic(out_md, "\n".join(md) + "\n")
+        _write_text_atomic(out_js, json.dumps(all_results, indent=2))
     except OSError as e:
         print("ERROR: cannot write artifacts in %s: %s" % (out_dir, e))
         sys.exit(2)

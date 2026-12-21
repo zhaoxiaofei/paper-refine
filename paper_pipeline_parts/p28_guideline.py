@@ -116,6 +116,19 @@ def _guideline_candidate_paths(ctx) -> list:
     return out
 
 
+def _guideline_effective_candidate_paths(ctx) -> list:
+    """Primary spellings only when any primary entry exists (even a symlink).
+
+    The legacy spellings are accepted only when the primary name is absent: a
+    present-but-refused primary (a symlink, FIFO or directory) must stop the
+    scan instead of falling through to a legacy alias.
+    """
+    paths = _guideline_candidate_paths(ctx)
+    if any(os.path.lexists(p) for p in paths[:2]):
+        return paths[:2]
+    return paths
+
+
 def guideline_oversized_problem(ctx) -> str:
     """Named failure for an accepted guideline over the read budget, else "".
 
@@ -124,7 +137,7 @@ def guideline_oversized_problem(ctx) -> str:
     manifest (it is still a pristine byte), so the manifest comparison alone
     passed while every command silently read no overrides (F01).
     """
-    for p in _guideline_candidate_paths(ctx):
+    for p in _guideline_effective_candidate_paths(ctx):
         try:
             if p.is_symlink() or not p.is_file():
                 continue
@@ -282,7 +295,7 @@ def publish_author_guideline(ctx, package_dir) -> str:
     state = getattr(ctx, "state", None)
     man = state.get("source_manifest") if isinstance(state, dict) else None
     man_files = man.get("files") if isinstance(man, dict) else None
-    for src in _guideline_candidate_paths(ctx):
+    for src in _guideline_effective_candidate_paths(ctx):
         try:
             if src.is_symlink() or not src.is_file():
                 continue
@@ -322,6 +335,8 @@ def _guideline_source_candidate_paths(source) -> list:
     raw = base / RAW_DATA_DIR
     out = [base / README_AUTHOR_INSTRUCTION_NAME,
            raw / README_AUTHOR_INSTRUCTION_NAME]
+    if any(os.path.lexists(p) for p in out):
+        return out
     out += [base / name for name in PAPER_REFINE_GUIDELINE_LEGACY_NAMES]
     out += [raw / name for name in PAPER_REFINE_GUIDELINE_LEGACY_NAMES]
     return out
@@ -369,7 +384,7 @@ def load_paper_refine_guideline(ctx) -> dict:
     read-only legacy alias at the package root or inside `raw-data/`.
     """
     ignored = []
-    for p in _guideline_candidate_paths(ctx):
+    for p in _guideline_effective_candidate_paths(ctx):
         try:
             if p.is_symlink():
                 # A symlinked directive file is a recorded problem, not a silent
@@ -481,7 +496,7 @@ def ensure_paper_refine_guideline(ctx, *, create: bool = False) -> dict:
     if not pristine:
         return {"action": "refused", "path": None,
                 "problem": "no pristine root on the context"}
-    candidates = _guideline_candidate_paths(ctx)
+    candidates = _guideline_effective_candidate_paths(ctx)
     existing = next((p for p in candidates if p.is_symlink() or p.exists()), None)
     if existing is None:
         if not create:

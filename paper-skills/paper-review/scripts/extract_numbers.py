@@ -28,6 +28,7 @@ import os
 import stat
 import re
 import sys
+import tempfile
 from collections import defaultdict
 
 from pathlib import Path
@@ -524,6 +525,34 @@ def _md_cell(value):
     return text.replace("\\", "\\\\").replace("|", "\\|")
 
 
+def _write_text_atomic(path, text, encoding="utf-8", errors=None):
+    """Write `text` through an exclusive sibling + os.replace.
+
+    Refuses a symlinked or non-regular destination so a pre-planted link in the
+    writable work directory cannot redirect the report outside it.
+    """
+    path = os.fspath(path)
+    if os.path.islink(path):
+        raise OSError("refusing to write through a symlink: %s" % path)
+    if os.path.lexists(path) and not os.path.isfile(path):
+        raise OSError("refusing to write a non-regular file: %s" % path)
+    parent = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".",
+                               suffix=".tmp", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding=encoding, errors=errors) as handle:
+            handle.write(text)
+        if os.path.islink(path):
+            raise OSError("refusing to write through a symlink: %s" % path)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
@@ -533,6 +562,10 @@ def main():
     out = os.path.abspath(args.out) if args.out else os.path.dirname(work.rstrip("/"))
     corpus = os.path.join(work, "corpus")
     art_dir = os.path.join(out, "artifacts")
+    if os.path.islink(work) or os.path.islink(corpus):
+        print("ERROR: work/corpus path is a symlink; refusing to read outside "
+              "the work tree: %s" % corpus)
+        sys.exit(2)
     # Validate --work BEFORE creating anything: an invalid WORK used to leave a
     # fresh artifact tree behind (F84). A symlinked artifacts directory is a
     # write outside the work tree; refuse it rather than follow it (F77).
@@ -753,15 +786,15 @@ def main():
         md.append("- none.")
 
     try:
-        with open(os.path.join(art_dir, "M4_numbers.md"), "w", encoding="utf-8") as f:
-            f.write("\n".join(md) + "\n")
-        with open(os.path.join(art_dir, "M4_numbers.json"), "w", encoding="utf-8") as f:
-            json.dump({"metrics": [{"label": k[0], "value": k[1], "occurrences": v}
-                                   for k, v in sorted(metrics.items())],
-                       "accessions": dict(accessions), "versions": dict(versions),
-                       "auto_conflicts": conflicts,
-                       "cross_context_divergences": candidates,
-                       "descending_ranges": descending_ranges}, f, indent=2)
+        _write_text_atomic(os.path.join(art_dir, "M4_numbers.md"),
+                           "\n".join(md) + "\n")
+        _write_text_atomic(os.path.join(art_dir, "M4_numbers.json"), json.dumps(
+            {"metrics": [{"label": k[0], "value": k[1], "occurrences": v}
+                         for k, v in sorted(metrics.items())],
+             "accessions": dict(accessions), "versions": dict(versions),
+             "auto_conflicts": conflicts,
+             "cross_context_divergences": candidates,
+             "descending_ranges": descending_ranges}, indent=2))
     except OSError as e:
         print("ERROR: cannot write artifacts in %s: %s" % (art_dir, e))
         sys.exit(2)

@@ -3425,3 +3425,214 @@ def response_new_data_paths(raw) -> list:
     else:
         items = []
     return [str(x) for x in items if str(x).strip()]
+
+
+
+def state_dict(value) -> dict:
+    """The state/report value when it is an object, else an empty object."""
+    return value if isinstance(value, dict) else {}
+
+
+def state_list(value) -> list:
+    """The state/report value when it is a list, else an empty list."""
+    return value if isinstance(value, list) else []
+
+
+def format_fix_hold_internal_readme_notes(rec: dict, pkg_dir, reports_root,
+                                          warns: list) -> None:
+    """Hold internal README notes without erasing prior history on failure."""
+    try:
+        _held_raw = rec.get("held_internal_readme_notes")
+        _held_before = list(state_list(_held_raw))
+        _held_now = hold_internal_readme_notes(
+            pkg_dir,
+            Path(reports_root) / README_NOTE_HOLD_DIRNAME / rec["id"],
+            warns=warns)
+        _held_seen = {
+            (str(h.get("file")), str(h.get("held_at"))) for h in _held_before
+            if isinstance(h, dict)}
+        rec["held_internal_readme_notes"] = _held_before + [
+            h for h in _held_now
+            if (str(h.get("file")), str(h.get("held_at"))) not in _held_seen]
+    except Exception as e:                                            # noqa: BLE001
+        if isinstance(rec.get("held_internal_readme_notes"), list):
+            rec["held_internal_readme_notes"] = _held_before
+        warns.append(f"PKG-1: the internal-note README pass could not run "
+                     f"({type(e).__name__}: {e}); the package is reported")
+
+
+def publish_hygiene_from_champion(ctx, open_items: dict, hygiene: dict) -> None:
+    """Carry a malformed-state-safe stage hygiene record into publication."""
+    _champ_rec = state_dict(ctx.run(open_items.get("run")))
+    _strip_rec = state_dict(_champ_rec.get("non_shippable_strip"))
+    for rel in state_list(_strip_rec.get("removed")):
+        if not isinstance(rel, str):
+            continue
+        if is_bytecode_cache_name(Path(rel).name):
+            hygiene["removed_bytecode_cache"].append(rel)
+        elif is_word_owner_name(Path(rel).name):
+            hygiene["removed_word_owner_files"].append(rel)
+        else:
+            hygiene["removed_platform_junk"].append(rel)
+    hygiene["held_internal_readme_notes"] = list(
+        state_list(_champ_rec.get("held_internal_readme_notes")))
+
+
+# The client carries NO pipeline code. It drops a request in the sandbox's
+# mailbox and prints the verdict the ORCHESTRATOR computes from its own frozen
+# copy (`_serve_selfcheck`). That is what lets a sandbox run the pre-flight
+# without the implementation being readable inside it: the 2026-11-13 review
+# never ran the pre-flight and read `p06_postchecks.py` in 207 tool calls
+# (~1 MB of context) instead, then compacted 27 times and died at the turn cap.
+SELFCHECK_CLIENT_SOURCE = '''#!/usr/bin/env python3
+"""Ask the orchestrator to run the stage pre-flight on this sandbox.
+
+No pipeline code is readable here: the request goes to the orchestrator's
+mailbox and the verdict comes back as text.
+"""
+import argparse
+import json
+import os
+import stat
+import sys
+import time
+import uuid
+
+
+def _fail(message):
+    print("SELF-CHECK error: %s" % message, file=sys.stderr)
+    return 2
+
+
+def _unsafe_mailbox(sandbox):
+    """The first symlinked/non-directory mailbox component, or ""."""
+    cur = sandbox
+    for part in ("selfcheck", ".mailbox"):
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur) or (os.path.lexists(cur) and not os.path.isdir(cur)):
+            return cur
+    return ""
+
+
+def _read_result(path):
+    """Read result.json without following a link or blocking on a FIFO."""
+    flags = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+             | getattr(os, "O_NONBLOCK", 0))
+    fd = None
+    try:
+        fd = os.open(path, flags)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > (1 << 20):
+            return None
+        chunks, total = [], 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > (1 << 20):
+                return None
+            chunks.append(chunk)
+        return json.loads(b"".join(chunks).decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sandbox", default=".")
+    ap.add_argument("--stage", required=True)
+    ap.add_argument("--run-id", default="")
+    ap.add_argument("--round", type=int, default=0)
+    # The orchestrator's own detectors can legitimately run for minutes (the
+    # package validation alone is allowed 600s), so a shorter wait would report
+    # a false "unavailable" while the verdict was still being computed.
+    ap.add_argument("--timeout", type=float, default=900.0)
+    args = ap.parse_args()
+    sandbox = os.path.abspath(args.sandbox)
+    box = os.path.join(sandbox, "selfcheck", ".mailbox")
+    unsafe = _unsafe_mailbox(sandbox)
+    if unsafe:
+        return _fail("refusing symlinked/non-directory mailbox path: %s" % unsafe)
+    try:
+        os.makedirs(box, exist_ok=True)
+    except OSError as e:
+        return _fail("cannot create mailbox %s: %s" % (box, e))
+    try:
+        contained = (os.path.commonpath([os.path.realpath(sandbox),
+                                         os.path.realpath(box)])
+                     == os.path.realpath(sandbox))
+    except ValueError:
+        contained = False
+    if not contained:
+        return _fail("mailbox resolves outside the sandbox: %s" % box)
+    request_id = uuid.uuid4().hex
+    request = os.path.join(box, "request.json")
+    if os.path.islink(request) or (os.path.lexists(request)
+                                   and not os.path.isfile(request)):
+        return _fail("refusing unsafe request.json destination: %s" % request)
+    tmp = os.path.join(box, ".request-%s.tmp" % request_id)
+    flags = (os.O_WRONLY | os.O_CREAT | os.O_EXCL
+             | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        fd = os.open(tmp, flags, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump({"id": request_id, "stage": args.stage}, handle)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        if os.path.islink(request):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            return _fail("refusing symlinked request.json: %s" % request)
+        os.replace(tmp, request)
+    except OSError as e:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return _fail("cannot write request %s: %s" % (request, e))
+    result = os.path.join(box, "result.json")
+    deadline = time.time() + args.timeout
+    while time.time() < deadline:
+        data = _read_result(result)
+        if isinstance(data, dict) and data.get("id") == request_id:
+            print("SELF-CHECK  stage=%s  sandbox=%s" % (args.stage, sandbox))
+            for warning in data.get("warnings") or []:
+                print("  [warn] %s" % warning)
+            for error in data.get("errors") or []:
+                print("  [FAIL] %s" % error)
+            if data.get("ok"):
+                print("  [ok]   the paperwork checks passed: the postcheck's own "
+                      "detectors found nothing to reject")
+                return 0
+            print("  %d problem(s): fix them, re-run this check, and write the "
+                  "completion marker LAST (the postcheck reads the same files)"
+                  % len(data.get("errors") or []))
+            return 1
+        remaining = deadline - time.time()
+        if remaining > 0:
+            time.sleep(min(0.5, remaining))
+    print("SELF-CHECK unavailable: the orchestrator did not answer within %.0f "
+          "seconds. Run the ROOT's frozen driver instead (see PROMPT.md): "
+          'python "$PAPER_PIPELINE_SELF" selfcheck --sandbox . --stage %s '
+          "--run-id %s --round %d"
+          % (args.timeout, args.stage, args.run_id, args.round))
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+'''

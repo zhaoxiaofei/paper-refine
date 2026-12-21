@@ -76,16 +76,20 @@ def test_f01_blocked_only_audit():
         pp.write_json_atomic(sb_ / "AUDIT.json", {"rows": [], "blocked": blocked})
         return {"rc": 0, "dur": 0, "error": None}
 
-    err = ""
+    result = {"error": "write audit did not return a blocked result"}
     try:
         with patch.object(pp, "_execute_attempt_raw", side_effect=fake):
-            pp.audit_write_output(sb, rec, ["stub"], 10)
+            result = pp.audit_write_output(sb, rec, ["stub"], 10)
     except Exception as exc:                                          # noqa: BLE001
-        err = str(exc)
+        result = {"error": str(exc)}
+    err = str(result.get("error") or "")
     check("F01 blocked-only audit is reported as blocked author work",
-          "blocked author work" in err, err[:200])
+          result.get("status") == "blocked" and "blocked author work" in err,
+          str(result.get("status")) + " " + err[:160])
     check("F01 the full blocked list is surfaced, not cut at 400 chars",
-          "B-23" in err and len(err) > 1000, f"len={len(err)} tail={err[-160:]}")
+          "B-23" in err and len(err) > 1000
+          and result.get("blocked_author_work") == blocked,
+          f"len={len(err)} tail={err[-160:]}")
     check("F01 the blocked-only audit is not retried", calls == ["write-audit"], calls)
 
 

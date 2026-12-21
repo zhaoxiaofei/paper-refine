@@ -38,6 +38,7 @@ import stat
 import posixpath
 import re
 import sys
+import tempfile
 from collections import Counter, defaultdict
 
 from pathlib import Path
@@ -555,6 +556,34 @@ def _read_regular_text(path, encoding="utf-8", errors="strict"):
                 pass
 
 
+def _write_text_atomic(path, text, encoding="utf-8", errors=None):
+    """Write `text` through an exclusive sibling + os.replace.
+
+    Refuses a symlinked or non-regular destination so a pre-planted link in the
+    writable work directory cannot redirect the report outside it.
+    """
+    path = os.fspath(path)
+    if os.path.islink(path):
+        raise OSError("refusing to write through a symlink: %s" % path)
+    if os.path.lexists(path) and not os.path.isfile(path):
+        raise OSError("refusing to write a non-regular file: %s" % path)
+    parent = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".",
+                               suffix=".tmp", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding=encoding, errors=errors) as handle:
+            handle.write(text)
+        if os.path.islink(path):
+            raise OSError("refusing to write through a symlink: %s" % path)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
@@ -564,6 +593,10 @@ def main():
     out = os.path.abspath(args.out) if args.out else os.path.dirname(work.rstrip("/"))
     corpus = os.path.join(work, "corpus")
     art_dir = os.path.join(out, "artifacts")
+    if os.path.islink(work) or os.path.islink(corpus):
+        print("ERROR: work/corpus path is a symlink; refusing to read outside "
+              "the work tree: %s" % corpus)
+        sys.exit(2)
     # Validate --work BEFORE creating anything: an invalid WORK used to leave a
     # fresh artifact tree behind (F84). A symlinked artifacts directory is a
     # write outside the work tree; refuse it rather than follow it (F77).
@@ -880,14 +913,19 @@ def main():
     # resolve the directory from it instead of splitting blindly (F268).
     _flat_dir_by_name, _flat_dirs_known = {}, set()
     try:
-        for _entry in json.loads(_read_regular_text(
-                os.path.join(work, "inventory.json"), encoding="utf-8")):
-                _rel = str(_entry.get("path") or "")
-                if not _rel:
-                    continue
-                _flat_dir_by_name[_rel.replace(os.sep, "__") + ".txt"] = \
-                    os.path.dirname(_rel).replace(os.sep, "__")
-                _flat_dirs_known.add(os.path.dirname(_rel).replace(os.sep, "__"))
+        _inv = json.loads(_read_regular_text(
+            os.path.join(work, "inventory.json"), encoding="utf-8"))
+        if not isinstance(_inv, list):
+            raise ValueError("inventory.json must be a list")
+        for _entry in _inv:
+            if not isinstance(_entry, dict):
+                raise ValueError("inventory.json entries must be objects")
+            _rel = str(_entry.get("path") or "")
+            if not _rel:
+                continue
+            _flat_dir_by_name[_rel.replace(os.sep, "__") + ".txt"] = \
+                os.path.dirname(_rel).replace(os.sep, "__")
+            _flat_dirs_known.add(os.path.dirname(_rel).replace(os.sep, "__"))
     except (OSError, ValueError, TypeError):
         _flat_dir_by_name, _flat_dirs_known = {}, set()
 
@@ -1202,30 +1240,30 @@ def main():
                   "checks above did not run; the reference list is not in the corpus")
 
     try:
-        with open(os.path.join(art_dir, "M2_citations.md"), "w", encoding="utf-8") as f:
-            f.write("\n".join(md) + "\n")
-        with open(os.path.join(art_dir, "M2_citations.json"), "w", encoding="utf-8") as f:
-            json.dump({"ref_entries": ref_entries, "callouts": callouts,
-                       "bib_entries": bib_entries,
-                       "tex_callouts": tex_callouts,
-                       "tex_bibitem_entries": tex_bibitems,
-                       "tex_nocite_keys": {f: sorted(set(keys)) for f, keys in nocite_keys.items()},
-                       "orphan_callouts": orphan_callouts,
-                       "orphan_callouts_by_file": orphan_callouts_by_file,
-                       "m2_unresolved_by_file": m2_unresolved_by_file,
-                       "uncited_entries": uncited_entries,
-                       "uncited_entries_by_list": uncited_by_list,
-                       "tex_orphan_keys": tex_orphans,
-                       "tex_orphan_keys_by_file": tex_orphans_by_file,
-                       "tex_uncited_keys": tex_uncited,
-                       "tex_uncited_by_context": {k: sorted(v) for k, v in
-                                                  tex_uncited_by_context.items()},
-                       "tex_unresolved": tex_unresolved,
-                       "duplicate_entries": duplicate_entries,
-                       "duplicate_entry_text": duplicate_entry_text,
-                       "duplicate_tex_keys": duplicate_tex_keys,
-                       "order_violations": order_violations,
-                       "suspect_brackets": suspect_brackets}, f, indent=2)
+        _write_text_atomic(os.path.join(art_dir, "M2_citations.md"),
+                           "\n".join(md) + "\n")
+        _write_text_atomic(os.path.join(art_dir, "M2_citations.json"), json.dumps(
+            {"ref_entries": ref_entries, "callouts": callouts,
+             "bib_entries": bib_entries,
+             "tex_callouts": tex_callouts,
+             "tex_bibitem_entries": tex_bibitems,
+             "tex_nocite_keys": {f: sorted(set(keys)) for f, keys in nocite_keys.items()},
+             "orphan_callouts": orphan_callouts,
+             "orphan_callouts_by_file": orphan_callouts_by_file,
+             "m2_unresolved_by_file": m2_unresolved_by_file,
+             "uncited_entries": uncited_entries,
+             "uncited_entries_by_list": uncited_by_list,
+             "tex_orphan_keys": tex_orphans,
+             "tex_orphan_keys_by_file": tex_orphans_by_file,
+             "tex_uncited_keys": tex_uncited,
+             "tex_uncited_by_context": {k: sorted(v) for k, v in
+                                        tex_uncited_by_context.items()},
+             "tex_unresolved": tex_unresolved,
+             "duplicate_entries": duplicate_entries,
+             "duplicate_entry_text": duplicate_entry_text,
+             "duplicate_tex_keys": duplicate_tex_keys,
+             "order_violations": order_violations,
+             "suspect_brackets": suspect_brackets}, indent=2))
     except OSError as e:
         print("ERROR: cannot write artifacts in %s: %s" % (art_dir, e))
         sys.exit(2)

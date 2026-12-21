@@ -86,13 +86,14 @@ def _non_regular_paths(paths) -> list:
     return out
 
 
-def _output_path_problem(out, protected=()) -> str:
+def _output_path_problem(out, protected=(), protected_dirs=()) -> str:
     """Why `out` must not be written, or "" when the destination is safe.
 
-    Two hazards the direct writers missed: a destination that is a symlink (the
+    Hazards the direct writers missed: a destination that is a symlink (the
     open()/copy2() followed it and overwrote the linked file outside the
-    package) and a destination that is one of the command's INPUT documents
-    (`xfa-export form.pdf --out form.pdf`, `scan pkg --json pkg/main.docx`).
+    package), a destination naming one of the command's INPUT documents or an
+    existing file inside a directory INPUT (`scan pkg --json pkg/README.md`).
+    A fresh report file inside the input directory stays allowed.
     """
     o = Path(out)
     try:
@@ -129,6 +130,15 @@ def _output_path_problem(out, protected=()) -> str:
                 return f"it is the input file {item}"
         except OSError:
             continue
+    for item in protected_dirs:
+        if item is None:
+            continue
+        try:
+            _dir_real = Path(item).resolve()
+        except OSError:
+            continue
+        if (o_real == _dir_real or _dir_real in o_real.parents) and o_real.exists():
+            return f"it is an existing file inside the input directory {item}"
     return ""
 
 
@@ -161,9 +171,9 @@ def _atomic_write_text(out, text: str, encoding: str = "utf-8") -> None:
     _atomic_write_bytes(out, str(text).encode(encoding))
 
 
-def _write_report(path, obj, protected=()) -> str:
+def _write_report(path, obj, protected=(), protected_dirs=()) -> str:
     """write_json() with the report-vs-input guard; returns an error or ""."""
-    problem = _output_path_problem(path, protected)
+    problem = _output_path_problem(path, protected, protected_dirs)
     if problem:
         return problem
     try:
@@ -6065,9 +6075,11 @@ def validate_paths(paths: list, json_out: Path = None, timeout: int = 300) -> di
     """Validate every DOCX (XML/schema) and .tex (compile) under `paths`."""
     files = []
     unreadable = []
+    input_dirs = []
     for p in paths:
         p = Path(p)
         if p.is_dir():
+            input_dirs.append(p)
             rel_of = lambda q: (q.relative_to(p).parts[:-1]
                                 if q.is_relative_to(p) else q.parts[:-1])
             # The SAME corpus definition `scan_paths` uses: stage scratch under
@@ -6131,7 +6143,8 @@ def validate_paths(paths: list, json_out: Path = None, timeout: int = 300) -> di
         # replaced by the report (write_json's atomic replace) while the command
         # exited 0. The caller turns `json_error` into exit 2, never a success.
         problem = _output_path_problem(json_out,
-                                       [Path(r["file"]) for r in results])
+                                       [Path(r["file"]) for r in results],
+                                       protected_dirs=input_dirs)
         if problem:
             report["json_error"] = problem
         else:
@@ -8481,8 +8494,10 @@ def cmd_scan_figures(args) -> int:
     out = {"files": [str(p) for p in paths], "terms": terms, "rows": rows,
            "by_rule": dict(Counter(r["rule"] for r in rows))}
     if args.json:
-        problem = _write_report(args.json, out,
-                                protected=list(paths) + [Path(f) for f in from_docx])
+        problem = _write_report(
+            args.json, out,
+            protected=list(paths) + [Path(f) for f in from_docx],
+            protected_dirs=[Path(p) for p in args.paths if Path(p).is_dir()])
         if problem:
             log(f"error: refusing to write --json: {problem}")
             return 2
@@ -8508,9 +8523,19 @@ def cmd_repair_layout(args) -> int:
     if problem:
         log(f"error: cannot read {src}: {problem}")
         return 2
+    problem = _output_path_problem(out, [src, args.policy])
+    if problem:
+        log(f"error: refusing to write --out: {problem}")
+        return 2
+    if args.json:
+        problem = _output_path_problem(Path(args.json), [src, out, args.policy])
+        if problem:
+            log(f"error: refusing to write --json: {problem}")
+            return 2
     rep = repair_layout_package(src, out, policy)
     if args.json:
-        problem = _write_report(args.json, rep, protected=[src, out])
+        problem = _write_report(args.json, rep,
+                                protected=[src, out, args.policy])
         if problem:
             log(f"error: refusing to write --json: {problem}")
             return 2
@@ -8569,7 +8594,8 @@ def cmd_scan(args) -> int:
             + ([Path(args.pdf)] if args.pdf else [])
             # The policy file is a READ input of the same command; letting the
             # report overwrite it destroyed the scan's own configuration (F028).
-            + ([Path(args.policy)] if getattr(args, "policy", None) else []))
+            + ([Path(args.policy)] if getattr(args, "policy", None) else []),
+            protected_dirs=[Path(p) for p in args.paths if Path(p).is_dir()])
         if problem:
             log(f"error: refusing to write --json: {problem}")
             return 2

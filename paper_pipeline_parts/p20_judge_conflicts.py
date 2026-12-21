@@ -1132,7 +1132,9 @@ def write_round_judge_conflicts(ctx: Ctx, r: int, agg: dict = None, agent_cmd: l
     agent_info = {"used": False, "reason": "no agent backend"}
     if isinstance(existing, dict) and existing.get("input_fingerprint") == fingerprint \
             and not force:
-        already_llm = bool((existing.get("agent") or {}).get("ok"))
+        _existing_agent = existing.get("agent")
+        already_llm = (bool(_existing_agent.get("ok"))
+                       if isinstance(_existing_agent, dict) else False)
         if not (agent_cmd and use_agent and not already_llm):
             # The JSON may survive while its sibling .md was deleted (or never
             # written by an interrupted run); callers print the .md path as a

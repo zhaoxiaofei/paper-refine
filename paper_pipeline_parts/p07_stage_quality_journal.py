@@ -1065,7 +1065,13 @@ def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
     if not (rev / "CHANGELOG.md").is_file() and not (rev / "REVISION_REPORT.md").is_file():
         warns.append("neither revised/CHANGELOG.md nor revised/REVISION_REPORT.md was found "
                      "(the human-readable ledger/change log)")
-    summ = rec.get("summary") or {}
+    _summary_raw = rec.get("summary")
+    if isinstance(_summary_raw, dict):
+        summ = _summary_raw
+    else:
+        summ = {}
+        if _summary_raw is not None:
+            warns.append("marker summary is not an object; its reported counts are ignored")
     for key in ("findings_total", "fixed", "critical_remaining", "writing_remaining",
                 "manual_items"):
         if not is_int(summ.get(key)):
@@ -1448,7 +1454,13 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
     if rec.get("discovery_ids"):
         msgs = discovery_ledger_reconciliation_problems(ledger, rec.get("discovery_ids"))
         (errs if strict_dispositions(ctx) else warns).extend(msgs)
-    summ = rec.get("summary") or {}
+    _summary_raw = rec.get("summary")
+    if isinstance(_summary_raw, dict):
+        summ = _summary_raw
+    else:
+        summ = {}
+        if _summary_raw is not None:
+            warns.append("marker summary is not an object; its reported counts are ignored")
     for key in ("critical_remaining", "writing_remaining", "manual_items"):
         if not is_int(summ.get(key)):
             warns.append(f"marker summary.{key} is missing/not an integer "
@@ -1651,7 +1663,13 @@ def postcheck_rewrite(ctx: Ctx, rec: dict):
         sb, round_consumed_findings(ctx, rec.get("round")), pkg=REWRITTEN_DIR)
     errs.extend(_m30_errs)
     warns.extend(_m30_warns)
-    summ = rec.get("summary") or {}
+    _summary_raw = rec.get("summary")
+    if isinstance(_summary_raw, dict):
+        summ = _summary_raw
+    else:
+        summ = {}
+        if _summary_raw is not None:
+            warns.append("marker summary is not an object; its reported counts are ignored")
     for key in ("critical_remaining", "writing_remaining", "manual_items"):
         if not is_int(summ.get(key)):
             warns.append(f"marker summary.{key} is missing/not an integer "

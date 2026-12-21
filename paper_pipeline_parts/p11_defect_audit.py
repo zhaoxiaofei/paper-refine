@@ -506,7 +506,7 @@ def resolve_defect_audit_cmd(args, judge_cmd, judge_manual: bool,
         if _conflict_cmd_usable(env_cmd):
             return env_cmd, "defect-audit-env"
         return None, "unusable-env"
-    recorded = recorded or {}
+    recorded = recorded if isinstance(recorded, dict) else {}
     recorded_cmd = recorded.get("cmd")
     recorded_source = str(recorded.get("source") or "")
     # A recorded EXPLICIT choice is the operator asking for the audit: it
@@ -537,7 +537,7 @@ def defect_audit_record(cmd, source, previous: dict = None) -> dict:
     """
     source = str(source or "")
     if source == "recorded":
-        previous = previous or {}
+        previous = previous if isinstance(previous, dict) else {}
         previous_source = str(previous.get("source") or "")
         if previous_source in DEFECT_AUDIT_EXPLICIT_SOURCES:
             source = previous_source

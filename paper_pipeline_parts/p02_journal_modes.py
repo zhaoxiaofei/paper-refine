@@ -3402,10 +3402,18 @@ def revision_chain_enabled(ctx) -> bool:
     ON unless the operator explicitly disabled it at setup
     (`--no-revision-audit`). The legacy `revision_audit: off` key is NOT read
     here: it is the old opt-out that the pipeline deliberately ignores.
+    JSON false/0 and the documented off spellings (off/0/no/false/none) all
+    disable the chain, matching every sibling audit switch.
     """
-    v = str((getattr(ctx, "cfg", None) or {}).get("revision_audit_chain", "on")
-            or "").strip().lower()
-    return v != "off"
+    cfg = getattr(ctx, "cfg", None)
+    raw = cfg.get("revision_audit_chain", "on") if isinstance(cfg, dict) else "on"
+    if raw is None:
+        return True
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)):
+        return bool(raw)
+    return str(raw).strip().lower() not in {"off", "0", "no", "false", "none"}
 
 
 def revision_chain_of(ctx) -> str:

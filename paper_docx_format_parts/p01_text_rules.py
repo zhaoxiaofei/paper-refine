@@ -1793,13 +1793,26 @@ def lookup_preprint(query: str, timeout: int = 30) -> dict:
         except Exception as e:                                        # noqa: BLE001
             out["errors"].append(f"{name}: {type(e).__name__}: {e}")
             continue
+        if not isinstance(data, dict):
+            out["errors"].append(
+                f"{name}: provider returned a JSON {type(data).__name__}, expected an object")
+            continue
         if name == "europepmc":
-            for item in (data.get("resultList") or {}).get("result") or []:
+            _block = data.get("resultList")
+            _items = _block.get("result") if isinstance(_block, dict) else None
+            _items = _items if isinstance(_items, list) else []
+            for item in _items:
+                if not isinstance(item, dict):
+                    continue
                 out["hits"].append({"source": name, "title": item.get("title"),
                                     "doi": item.get("doi"),
                                     "date": item.get("firstPublicationDate")})
         else:
-            for item in data.get("results") or []:
+            _items = data.get("results")
+            _items = _items if isinstance(_items, list) else []
+            for item in _items:
+                if not isinstance(item, dict):
+                    continue
                 out["hits"].append({"source": name, "title": item.get("display_name"),
                                     "doi": item.get("doi"),
                                     "date": item.get("publication_date")})

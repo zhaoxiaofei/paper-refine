@@ -1130,7 +1130,8 @@ def finalize_round(ctx: Ctx, r: int, field: list, dropped: list, agg: dict,
     # later round is actually decided, the record is stale: keeping it made
     # `decide` sign a run that had resumed past the stop with configured
     # rounds still incomplete.
-    _stop = ctx.state.get("stopped_early") or {}
+    _stop_raw = ctx.state.get("stopped_early")
+    _stop = _stop_raw if isinstance(_stop_raw, dict) else {}
     if _stop and int(_stop.get("after_round") or 0) < int(r):
         ctx.state.pop("stopped_early", None)
         print(f"[run] round {r} was decided after the recorded early stop at round "
@@ -4828,7 +4829,8 @@ def _repair_bookkeeping_rel(rel: str) -> bool:
             or is_author_to_complete_readme_name(name))
 
 
-def repair_plan_literal_problems(sb: Path, rows: list) -> list:
+def repair_plan_literal_problems(sb: Path, rows: list, base_dir: Path = None,
+                                 label: str = None) -> list:
     """Plan rows whose `wrong` is not literal text of the file they name.
 
     The bounded repair re-reads `wrong` as literal text: a descriptive value (a
@@ -4847,12 +4849,14 @@ def repair_plan_literal_problems(sb: Path, rows: list) -> list:
     file before the repair could even try them.
     """
     problems = []
+    base = Path(base_dir) if base_dir is not None else Path(sb) / REVISED_DIR
+    where = label or (REVISED_DIR if base_dir is None else base.name)
     for row in rows or ():
         rel = strip_leading_dot_slash(str(row.get("file") or ""))
         wrong = str(row.get("wrong") or "")
         if not rel or not wrong.strip():
             continue
-        path = Path(sb) / REVISED_DIR / rel
+        path = base / rel
         text = _repair_file_text(path)
         if text is None:
             if not path.exists():
@@ -4860,7 +4864,7 @@ def repair_plan_literal_problems(sb: Path, rows: list) -> list:
                 # repaired: the plan is invalid, not "opaque" (F207).
                 problems.append(
                     f"{row.get('id') or '?'} names {rel}, which does not exist in "
-                    f"{REVISED_DIR}/; a replacement/deletion row must name a file the "
+                    f"{where}/; a replacement/deletion row must name a file the "
                     f"pre-repair package carries.")
             continue                   # opaque: the repair's span audit decides
         if _repair_text_norm(rel, wrong) in _repair_text_norm(rel, text):
@@ -5081,7 +5085,7 @@ def audit_revision_plan_rows(sb: Path, rows: list) -> dict:
             "dropped": sum(1 for d in dispo if d["verdict"] == "dropped")}
 
 
-def repair_plan_nesting_problems(sb: Path, rows: list) -> list:
+def repair_plan_nesting_problems(sb: Path, rows: list, base_dir: Path = None) -> list:
     """Plan rows whose correction introduces nested parentheses (FMT-T8b).
 
     A correction that wraps a new parenthetical inside an existing one is
@@ -5093,13 +5097,14 @@ def repair_plan_nesting_problems(sb: Path, rows: list) -> list:
     the auditor can re-plan a comma appositive or a separate sentence.
     """
     problems = []
+    base = Path(base_dir) if base_dir is not None else Path(sb) / REVISED_DIR
     for row in rows or ():
         rel = strip_leading_dot_slash(str(row.get("file") or ""))
         wrong = _repair_norm(row.get("wrong") or "")
         correct = _repair_norm(row.get("correct") or "")
         if not rel or not wrong or wrong == correct or _repair_bookkeeping_rel(rel):
             continue
-        text = _repair_file_text(Path(sb) / REVISED_DIR / rel)
+        text = _repair_file_text(base / rel)
         if text is None:
             continue
         norm = _repair_text_norm(rel, text)
@@ -5630,7 +5635,8 @@ def revision_chain_pending(rec: dict) -> bool:
     """
     if rec.get("kind") != "revise" or rec.get("status") != "done":
         return False
-    audit = rec.get("revision_audit") or {}
+    _audit_raw = rec.get("revision_audit")
+    audit = _audit_raw if isinstance(_audit_raw, dict) else {}
     if not audit:
         return True
     status = str(audit.get("status") or "")

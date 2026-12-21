@@ -29,6 +29,7 @@ from xml.sax.saxutils import escape as xml_escape
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 W = "{" + W_NS + "}"
+MAX_PLAIN_BYTES = 64 * 1024 * 1024
 
 
 def _bounded_int(token, max_digits: int = 18):
@@ -640,7 +641,8 @@ def _read_regular_text(path):
     `--policy` was read with `Path.read_text()`, so a FIFO at the path blocked
     the formatter forever before the existing `except OSError` could run. Open
     once with O_NOFOLLOW/O_NONBLOCK and prove the DESCRIPTOR is a regular file
-    (the same guard the pipeline's `read_text_bounded` applies).
+    (the same guard the pipeline's `read_text_bounded` applies), with the same
+    byte budget as the sibling readers.
     """
     p = Path(path)
     fd = None
@@ -650,11 +652,19 @@ def _read_regular_text(path):
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise OSError(f"not a regular file: {p}")
+        if st.st_size > MAX_PLAIN_BYTES:
+            raise OSError(f"over the {MAX_PLAIN_BYTES // (1024 * 1024)} MiB "
+                          f"read budget: {p}")
         chunks = []
+        total = 0
         while True:
             chunk = os.read(fd, 1 << 20)
             if not chunk:
                 break
+            total += len(chunk)
+            if total > MAX_PLAIN_BYTES:
+                raise OSError(f"over the {MAX_PLAIN_BYTES // (1024 * 1024)} MiB "
+                              f"read budget: {p}")
             chunks.append(chunk)
         return b"".join(chunks).decode("utf-8")
     finally:

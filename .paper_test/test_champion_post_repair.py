@@ -216,11 +216,11 @@ class ChampionAuditTests(unittest.TestCase):
         self.assertEqual(a.revision_audit_chain, "on")     # revision audit
         self.assertEqual(a.champion_audit, "on")           # champion audit
         for name in pp.WRITE_AUDIT_CONFIG_KEYS:
-            if name in ("champion", "champion_audit"):
-                continue
+            expected = "on" if name in ("champion", "champion_audit") else "off"
             self.assertEqual(pp.write_audit_policy(None, a,
                                                    pp.WRITE_AUDIT_CONFIG_KEYS[name]),
-                             "off", name)
+                             expected, name)
+        self.assertEqual(pp.write_audit_policy(None, {}, "champion_audit"), "on")
         self.assertEqual(pp.round_post_repair_judges(self.ctx, 1), 1)
 
 

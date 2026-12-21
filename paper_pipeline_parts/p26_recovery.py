@@ -465,11 +465,12 @@ class PaperRecovery:
 
     def _started_at(self):
         try:
-            return json.loads(self.journal.run_path.read_text(encoding="utf-8")).get(
-                "started_at"
-            ) or ""
+            parsed = json.loads(self.journal.run_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return ""
+        if not isinstance(parsed, dict):
+            return ""
+        return parsed.get("started_at") or ""
 
     def _audit_alert(self, code, exc, *, path=None):
         alert = {

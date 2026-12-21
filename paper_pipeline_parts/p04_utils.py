@@ -7163,21 +7163,7 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
         if _reports_root is None and getattr(ctx, "root", None) is not None:
             _reports_root = Path(ctx.root) / "reports"
         if _reports_root is not None:
-            try:
-                _held_before = list(rec.get("held_internal_readme_notes") or [])
-                _held_now = hold_internal_readme_notes(
-                    pkg_dir,
-                    Path(_reports_root) / README_NOTE_HOLD_DIRNAME / rec["id"],
-                    warns=warns)
-                _held_seen = {
-                    (str(h.get("file")), str(h.get("held_at"))) for h in _held_before}
-                rec["held_internal_readme_notes"] = _held_before + [
-                    h for h in _held_now
-                    if (str(h.get("file")), str(h.get("held_at"))) not in _held_seen]
-            except Exception as e:                                    # noqa: BLE001
-                rec["held_internal_readme_notes"] = []
-                warns.append(f"PKG-1: the internal-note README pass could not run "
-                             f"({type(e).__name__}: {e}); the package is reported")
+            format_fix_hold_internal_readme_notes(rec, pkg_dir, _reports_root, warns)
         try:
             _new_strip = strip_dangling_references_in_dir(
                 pkg_dir, submission_not_carried_areas(ctx), rec["id"], warns=warns,

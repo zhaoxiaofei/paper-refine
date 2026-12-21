@@ -47,6 +47,7 @@ import os
 import re
 import stat
 import sys
+import tempfile
 from collections import Counter, defaultdict
 
 from pathlib import Path
@@ -466,6 +467,34 @@ def collect_hyphen_families(docs, min_len=5):
     return out
 
 
+def _write_text_atomic(path, text, encoding="utf-8", errors=None):
+    """Write `text` through an exclusive sibling + os.replace.
+
+    Refuses a symlinked or non-regular destination so a pre-planted link in the
+    writable work directory cannot redirect the report outside it.
+    """
+    path = os.fspath(path)
+    if os.path.islink(path):
+        raise OSError("refusing to write through a symlink: %s" % path)
+    if os.path.lexists(path) and not os.path.isfile(path):
+        raise OSError("refusing to write a non-regular file: %s" % path)
+    parent = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".",
+                               suffix=".tmp", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding=encoding, errors=errors) as handle:
+            handle.write(text)
+        if os.path.islink(path):
+            raise OSError("refusing to write through a symlink: %s" % path)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def write_outputs(rows, candidates, hyphens, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     md_path = os.path.join(out_dir, "STYLE_VARIANTS.md")
@@ -534,12 +563,11 @@ def write_outputs(rows, candidates, hyphens, out_dir):
                     _n, _md_cell(c["key"]), _md_cell(f), _md_cell(doc),
                     _md_cell(line), _md_cell(excerpt)))
     md.append("")
-    with open(md_path, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(md) + "\n")
-    with open(js_path, "w", encoding="utf-8") as fh:
-        json.dump({"occurrences": rows, "candidate_families": candidates,
-                   "hyphen_families": hyphens,
-                   "family_counts": dict(fam_counts)}, fh, indent=2)
+    _write_text_atomic(md_path, "\n".join(md) + "\n")
+    _write_text_atomic(js_path, json.dumps({
+        "occurrences": rows, "candidate_families": candidates,
+        "hyphen_families": hyphens,
+        "family_counts": dict(fam_counts)}, indent=2))
 
     # The decision table: one row per family, authoritative form EMPTY on
     # purpose — the reviewer decides, the script never does.
@@ -561,8 +589,7 @@ def write_outputs(rows, candidates, hyphens, out_dir):
         seen = "; ".join("%s×%d" % (f, c["counts"][f]) for f in c["forms"])
         dec.append("| hyphen:%s | %s | | | | |" % (c["key"], seen))
     dec.append("")
-    with open(dec_path, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(dec) + "\n")
+    _write_text_atomic(dec_path, "\n".join(dec) + "\n")
     return md_path, js_path, dec_path
 
 

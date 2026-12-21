@@ -1866,7 +1866,18 @@ def _tracking_comparisons(version: dict) -> list:
     return [c for c in comps if isinstance(c, dict)]
 
 
+def _tracking_version_rows(manifest) -> list:
+    """The manifest's version rows that are objects (damaged rows skipped)."""
+    if not isinstance(manifest, dict):
+        return []
+    versions = manifest.get("versions")
+    if not isinstance(versions, list):
+        return []
+    return [v for v in versions if isinstance(v, dict)]
+
+
 def tracking_readme(manifest: dict) -> str:
+    _versions = _tracking_version_rows(manifest)
     L = ["# Difference tracking (one copy per baseline)", "",
          f"Generated: {manifest['generated']}  |  requested tool: `{manifest['tool']}`", "",
          "Every submission version is tracked against the PRE-CONFORMED ORIGINAL and against",
@@ -1900,7 +1911,7 @@ def tracking_readme(manifest: dict) -> str:
          "view, fingerprint and revision token, and this pass starts no agent session -- it can",
          "never change a score, a ranking or a champion.", "",
          "| round | version | baseline | pair | tool | result |", "|---|---|---|---|---|---|"]
-    for v in manifest["versions"]:
+    for v in _versions:
         for c in _tracking_comparisons(v):
             result = ("tracked" if c.get("ok") and c.get("tool")
                       else "LOGGING FALLBACK" if c.get("ok")
@@ -1908,7 +1919,7 @@ def tracking_readme(manifest: dict) -> str:
             L.append(f"| {v.get('round')} | {v.get('version')} | {c.get('baseline')} | "
                      f"`{_md_cell(c.get('base_rel'), 80)}` -> `{_md_cell(c.get('revised_rel'), 80)}` | "
                      f"{_md_cell(c.get('tool') or '-')} | {result} |")
-    warn_rows = [(v.get("round"), v.get("version"), c) for v in manifest["versions"]
+    warn_rows = [(v.get("round"), v.get("version"), c) for v in _versions
                  for c in _tracking_comparisons(v) if c.get("warning")]
     if warn_rows:
         L += ["", "## Caveats", ""]
@@ -1916,7 +1927,7 @@ def tracking_readme(manifest: dict) -> str:
             L.append(f"- r{r} {vid} `{_md_cell(c.get('revised_rel'), 80)}` "
                      f"({c.get('baseline')}): "
                      f"{_md_cell(c.get('warning'), 240)}")
-    skipped = [(v.get("round"), v.get("version"), s) for v in manifest["versions"]
+    skipped = [(v.get("round"), v.get("version"), s) for v in _versions
                for s in (v.get("skipped") if isinstance(v.get("skipped"), list) else [])
                if isinstance(s, dict)]
     L += ["", "## Skipped", ""]
@@ -2012,7 +2023,7 @@ def _tracking_round_int(value):
 def tracking_summary(manifest: dict, rounds=None) -> None:
     """One-line-per-fact summary of a tracking manifest (optionally one round)."""
     rounds = ({_tracking_round_int(r) for r in rounds} - {None}) if rounds else None
-    versions = [v for v in manifest["versions"]
+    versions = [v for v in _tracking_version_rows(manifest)
                 if rounds is None or _tracking_round_int(v.get("round")) in rounds]
     ok_n = sum(1 for v in versions for c in _tracking_comparisons(v)
                if c.get("ok") and c.get("tool"))

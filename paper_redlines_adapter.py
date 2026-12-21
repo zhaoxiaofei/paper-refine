@@ -266,24 +266,35 @@ def main(argv):
             continue
         obj = None
         try:
+            obj = cls(base, revised)
+        except SystemExit as exc:
+            print("redlines.%s constructor exited via SystemExit(%s)"
+                  % (cls_name, exc.code), file=sys.stderr)
+            obj = None
+        except Exception:                                      # noqa: BLE001
+            obj = None
+        if obj is None:
+            # read_bytes uses the adapter's own fail() (exit 6 for an unreadable
+            # input), so it stays outside the backend SystemExit catch.
+            _base_bytes, _revised_bytes = read_bytes(base), read_bytes(revised)
             try:
-                obj = cls(base, revised)
+                obj = cls(_base_bytes, _revised_bytes)
+            except SystemExit as exc:
+                print("redlines.%s constructor exited via SystemExit(%s)"
+                      % (cls_name, exc.code), file=sys.stderr)
+                obj = None
             except Exception:                                  # noqa: BLE001
                 obj = None
-            if obj is None:
-                try:
-                    obj = cls(read_bytes(base), read_bytes(revised))
-                except Exception:                              # noqa: BLE001
-                    obj = None
-        except SystemExit:
-            raise                # the adapter's own fail() exits (e.g. unreadable input
-                                 # -> exit 6); never swallow it into the next probe
         if obj is None:
             continue
         for meth in ("output_docx", "to_docx", "save_docx", "write_docx",
                      "render_docx", "output"):
             try:
                 fn = getattr(obj, meth, None)
+            except SystemExit as exc:
+                print("redlines.%s.%s lookup exited via SystemExit(%s)"
+                      % (cls_name, meth, exc.code), file=sys.stderr)
+                continue
             except Exception:                                  # noqa: BLE001
                 fn = None                                      # a property getter may compute/fail
             if not callable(fn):

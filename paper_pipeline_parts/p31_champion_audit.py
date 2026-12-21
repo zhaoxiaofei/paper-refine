@@ -34,9 +34,9 @@ def rid_post_repair_judge(r: int, token: str, j: int) -> str:
 
 
 def champion_audit_of(ctx) -> str:
-    raw = str((getattr(ctx, "cfg", None) or {}).get("champion_audit", "on")
-              or "on").strip().lower()
-    return "on" if raw not in ("off", "0", "no", "false", "none") else "off"
+    cfg = getattr(ctx, "cfg", None)
+    raw = cfg.get("champion_audit", "on") if isinstance(cfg, dict) else "on"
+    return "off" if write_audit_off_value(raw) else "on"
 
 
 def _champion_package_dir(ctx: Ctx, r: int, vid: str) -> Path:
@@ -131,6 +131,14 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
     sb = ctx.runs_dir / rid
     rec = ctx.run(rid)
     current_pre_digest = recorded_version_digest(ctx, r, pre_champion)
+    if (rec and rec.get("status") == "failed"
+            and rec.get("blocked_author_work")
+            and rec.get("champion_pre") == pre_champion
+            and rec.get("champion_pre_digest") == current_pre_digest):
+        # A completed champion audit that left only author work is terminal:
+        # the scheduler must not relaunch the same audit against the same
+        # champion on the next invocation.
+        raise ValueError(str(rec.get("last_error") or "blocked author work"))
     if (rec and rec.get("status") == "done"
             and rec.get("champion_pre") == pre_champion
             and rec.get("champion_pre_digest") == current_pre_digest):
@@ -177,6 +185,9 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
                                     output_rel=CHAMPION_DIR, repair=True)
         rec["write_quality"] = result
         if isinstance(result, dict) and result.get("status") == "blocked":
+            _blocked = result.get("blocked_author_work")
+            if isinstance(_blocked, list) and _blocked:
+                rec["blocked_author_work"] = list(_blocked)
             raise ValueError(str(result.get("error") or "blocked author work"))
         rec["champion_audit_result"] = {
             "status": result.get("status"), "repairs": result.get("repairs", 0),
