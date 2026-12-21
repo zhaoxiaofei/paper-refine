@@ -651,9 +651,11 @@ def materialize_concern_audit(ctx: Ctx, r: int) -> dict:
         _copy_session_tools(sb)
         write_text_atomic(prompt,
                           ensure_external_content_rule(
-                              concern_audit_prompt(ctx, sb, r,
-                                                    execution_profile=execution_profile_of(ctx))
-                              + note + shared_blocks()))
+                              with_prior_failure(
+                                  concern_audit_prompt(
+                                      ctx, sb, r,
+                                      execution_profile=execution_profile_of(ctx)), note)
+                              + shared_blocks()))
     rec = ctx.register(rid, "concern_audit", r, f"runs/{rid}",
                        upstream_run_id=rid_concerns(r))
     rec["inputs_manifest"] = {"base": hash_manifest(sb / "base",
@@ -985,9 +987,11 @@ def materialize_concern_repair(ctx: Ctx, r: int) -> dict:
         _copy_session_tools(sb)
         write_text_atomic(prompt,
                           ensure_external_content_rule(
-                              concern_repair_prompt(ctx, sb, r,
-                                                     execution_profile=execution_profile_of(ctx))
-                              + note + shared_blocks()))
+                              with_prior_failure(
+                                  concern_repair_prompt(
+                                      ctx, sb, r,
+                                      execution_profile=execution_profile_of(ctx)), note)
+                              + shared_blocks()))
     rec = ctx.register(rid, "concern_repair", r, f"runs/{rid}",
                        upstream_run_id=rid_concern_audit(r))
     # The repaired ledger records the same feedback-file list as the generated
@@ -1438,9 +1442,11 @@ def materialize_response_draft(ctx: Ctx, r: int) -> dict:
         _copy_session_tools(sb)
         write_text_atomic(prompt,
                           ensure_external_content_rule(
-                              response_draft_prompt(ctx, sb, r,
-                                                     execution_profile=execution_profile_of(ctx))
-                              + note + shared_blocks()))
+                              with_prior_failure(
+                                  response_draft_prompt(
+                                      ctx, sb, r,
+                                      execution_profile=execution_profile_of(ctx)), note)
+                              + shared_blocks()))
     rec = ctx.register(rid, "response_draft", r, f"runs/{rid}",
                        upstream_run_id=_concern_source_rid(ctx, r))
     rec["write_audit"] = write_audit_policy(ctx, None, "response_draft_audit")
@@ -1737,9 +1743,11 @@ def materialize_response_audit(ctx: Ctx, r: int) -> dict:
         _copy_session_tools(sb)
         write_text_atomic(prompt,
                           ensure_external_content_rule(
-                              response_audit_prompt(ctx, sb, r, "the final package",
-                                                   execution_profile=execution_profile_of(ctx))
-                              + note + shared_blocks()))
+                              with_prior_failure(
+                                  response_audit_prompt(
+                                      ctx, sb, r, "the final package",
+                                      execution_profile=execution_profile_of(ctx)), note)
+                              + shared_blocks()))
     rec = ctx.register(rid, "response_audit", r, f"runs/{rid}",
                        upstream_run_id=rid_response(r))
     # Bind the done record to the response BYTES it audited: a re-authored
@@ -1986,9 +1994,11 @@ def materialize_response_repair(ctx: Ctx, r: int) -> dict:
         _copy_session_tools(sb)
         write_text_atomic(prompt,
                           ensure_external_content_rule(
-                              response_repair_prompt(ctx, sb, r, "the final package",
-                                                    execution_profile=execution_profile_of(ctx))
-                              + note + shared_blocks()))
+                              with_prior_failure(
+                                  response_repair_prompt(
+                                      ctx, sb, r, "the final package",
+                                      execution_profile=execution_profile_of(ctx)), note)
+                              + shared_blocks()))
     rec = ctx.register(rid, "response_repair", r, f"runs/{rid}",
                        upstream_run_id=rid_response_audit(r))
     # Bind the repaired bytes to the response corpus this pass consumed (F085).

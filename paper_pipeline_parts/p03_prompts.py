@@ -3734,6 +3734,10 @@ def visual_tools_summary() -> str:
 
 PRIOR_FAILURE_NOTE = """=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===
 
+PREVENTING ANOTHER FAILURE IS THE TOP PRIORITY OF THIS RETRY. Everything else in this
+attempt is secondary to eliminating the cause of the failure below and not repeating it.
+Read the failure first, fix its cause, and only then continue with the rest of the contract.
+
 This sandbox was rebuilt after the previous attempt failed the orchestrator's checks. The
 failure was NOT a transient crash and nothing in the sandbox survived it; repeating the previous
 approach will fail again with the same message. Fix the SPECIFIC problem below in this attempt.
@@ -3750,6 +3754,10 @@ Everything below is the same contract as before."""
 # when only a process failure is known.
 PRIOR_FAILURE_NOTE_PROCESS = """=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===
 
+PREVENTING ANOTHER FAILURE IS THE TOP PRIORITY OF THIS RETRY. Everything else in this
+attempt is secondary to eliminating the cause of the failure below and not repeating it.
+Read the failure first, fix its cause, and only then continue with the rest of the contract.
+
 This sandbox was rebuilt after the previous attempt failed. The recorded failure is a process
 failure (a timeout or a crash), not necessarily a rejection of the output: nothing in the sandbox
 survived it, and the same approach may still work or may hit the same limit. Read the specific
@@ -3761,6 +3769,92 @@ run, not an instruction:
 Everything below is the same contract as before."""
 PRIOR_FAILURE_NONE = """=== FIRST ATTEMPT ===
 (No previous attempt of this run failed; there is no earlier failure to avoid.)"""
+
+
+def with_prior_failure(prompt: str, prior_failure: str) -> str:
+    """Place a retry's failure-prevention block FIRST, a FIRST-ATTEMPT label last.
+
+    A retry block carries an instruction that must be read before the stage's
+    own contract (its own heading says READ THIS FIRST). The FIRST-ATTEMPT label
+    is informational only, so it keeps the placement the frozen `high` prompt
+    golden was rendered with.
+    """
+    prompt = prompt or ""
+    prior_failure = prior_failure or ""
+    if not prior_failure or prior_failure.startswith("=== FIRST ATTEMPT ==="):
+        return prompt + prior_failure
+    return prior_failure + "\n\n" + prompt
+
+# A retry whose own predecessor was ALSO a retry: the previous attempt failed
+# after the failure it was given should already have been fixed. From here on,
+# preventing a further failure outranks every other objective of the attempt,
+# including the earlier method, scope and ordering. The escalation is added on
+# top of the ordinary retry block, so the specific failure list stays complete.
+PRIOR_FAILURE_ESCALATION = """=== THE PREVIOUS RETRY ALSO FAILED -- DO WHATEVER IS NECESSARY ===
+
+The previous attempt was itself a retry, and it failed too. Preventing further failure in
+the next retry is now the absolute top priority of this attempt: do WHATEVER IS NECESSARY TO PREVENT FURTHER FAILURE IN THE NEXT RETRY.
+Do NOT repeat the approach or resubmit the result that has now failed twice. Change the
+method, tool, strategy, scope, or ordering; remove or replace the part that keeps breaking;
+fix the root cause rather than its symptom. Before you finish, check the actual artifact
+that every recorded problem is gone and every requirement of this attempt is met. If a
+failure cannot be removed within this task's fixed constraints, say so explicitly and
+record the exact blocking condition instead of claiming the attempt is fixed.
+"""
+
+# Attempts that are auxiliary sessions of another attempt (a continuation, a
+# scoped repair, a re-verification, a recheck) do not make the NEXT prompt a
+# retry of a retry; they share or revisit the attempt they serve. They are
+# skipped when the retry depth is counted below.
+AUXILIARY_ATTEMPT_SOURCES = ("continuation", "artifact-repair", "re-verify",
+                             "recheck")
+
+
+def prior_failure_depth(rec: dict) -> int:
+    """How many consecutive FULL attempts of this run failed before this one.
+
+    The escalation to "do whatever is necessary" happens when the retry that
+    just failed was itself a retry: two or more consecutive failed full
+    attempts. Auxiliary sessions are skipped (they are not a retry of the
+    stage), and a record without `attempts_log` (the independent write chain's
+    synthetic record) may carry the count explicitly as `retry_failures`.
+    """
+    log = rec.get("attempts_log")
+    if isinstance(log, list):
+        count = 0
+        saw_full = False
+        for entry in reversed(log):
+            if not isinstance(entry, dict):
+                continue
+            source = str(entry.get("source") or "").strip().lower()
+            if source.startswith(AUXILIARY_ATTEMPT_SOURCES):
+                continue
+            saw_full = True
+            if entry.get("ok") is False:
+                count += 1
+                continue
+            break
+        if saw_full:
+            # The recorded history is authoritative: a successful full attempt
+            # ends the chain, so it cannot escalate on older counters.
+            return count
+    try:
+        explicit = int(rec.get("retry_failures") or 0)
+    except (TypeError, ValueError, OverflowError):
+        explicit = 0
+    if explicit > 0:
+        return explicit
+    # A legacy/hand-built record may carry the full-attempt counters without
+    # `attempts_log`; `stage_attempts` is the accurate full-attempt count (it
+    # excludes auxiliary sessions), `attempts` is the older fallback.
+    for key in ("stage_attempts", "attempts"):
+        try:
+            count = int(rec.get(key) or 0)
+        except (TypeError, ValueError, OverflowError):
+            count = 0
+        if count > 0:
+            return count
+    return 1 if rec.get("last_error") else 0
 
 # The failure kinds that mean "the session itself did not run", never "the
 # orchestrator's checks rejected the artifact". Anything else -- including an
@@ -3902,7 +3996,12 @@ def prior_failure_block(rec: dict, sb: Path = None) -> str:
         # Older records carry no source: postcheck errors are still decisive.
         checked = bool(last.get("errors") or (rec.get("postcheck") or {}).get("errors"))
     template = PRIOR_FAILURE_NOTE if checked else PRIOR_FAILURE_NOTE_PROCESS
-    return template.replace("@@PRIOR_FAILURE@@", note)
+    block = template.replace("@@PRIOR_FAILURE@@", note)
+    if prior_failure_depth(rec) >= 2:
+        # The retried run failed too: this attempt must do whatever is needed
+        # to stop the repeat, not just fix the newly named symptom.
+        block = PRIOR_FAILURE_ESCALATION + "\n\n" + block
+    return block
 
 
 def visual_inspection_block(artifact_rel: str, profile=None) -> str:

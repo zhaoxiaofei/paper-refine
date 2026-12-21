@@ -542,6 +542,10 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
         failure_kind = "harness"
         try:
             guard = prepare(session)
+            # The synthetic write-chain record carries no attempts_log; hand
+            # the retry depth to prior_failure_block explicitly so a retry whose
+            # own predecessor failed too escalates like every other stage.
+            auxiliary["retry_failures"] = len(attempts)
             note = prior_failure_block(auxiliary, session) if auxiliary["last_error"] else ""
             write_text_atomic(session / PROMPT_FILE, note + "\n\n" + prompt if note else prompt)
             auxiliary["sandbox"] = str(session)

@@ -3932,7 +3932,14 @@ The console prints **all** of an attempt's problems (one per line, not a single
 retry prompt's `=== PREVIOUS ATTEMPT FAILED ===` block now names every error (no
 four-message, 1200-character cut), the attempt's warnings, and where its kept
 sandbox is — so one retry can fix all of them instead of rediscovering them one
-per session. `status` and `DECISION_REPORT.md` list every failed attempt with its
+per session. After a failure, **preventing another failure is the top priority
+of the retried run**: the block says so before the failure list and outranks
+every other objective in that attempt. If the retry fails too (two or more
+consecutive failed full attempts, not counting auxiliary sessions), the next
+prompt is additionally prefixed with `=== THE PREVIOUS RETRY ALSO FAILED -- DO
+WHATEVER IS NECESSARY ===`, which directs the session to do whatever is
+necessary to prevent further failure in the next retry (within the task's fixed
+read-only/evidence constraints). `status` and `DECISION_REPORT.md` list every failed attempt with its
 first problem and the paths above, and `prune` reclaims the kept sandboxes of the
 rounds it prunes — the attempt RECORDS stay in `state.json`, so the history
 remains readable and says that the kept sandbox is gone.
@@ -4315,7 +4322,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 393 suites (a few
+any failure. They are independent, so run them in parallel — 394 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

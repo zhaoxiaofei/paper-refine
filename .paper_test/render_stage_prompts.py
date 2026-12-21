@@ -166,36 +166,46 @@ def _stage_calls(P, sb, prof, execution_profile: str, prior_failure: str = "") -
             sb, "r1_a2r_verify", 1, 2, prior_failure=note,
             execution_profile=execution_profile),
         "feedback": lambda: P.ensure_external_content_rule(
-            P.feedback_prompt(_JournalCtx(sb, "resubmit"), sb, 1, []) + note + P.shared_blocks()),
+            P.with_prior_failure(
+                P.feedback_prompt(_JournalCtx(sb, "resubmit"), sb, 1, []), note)
+            + P.shared_blocks()),
         "concerns": lambda: P.ensure_external_content_rule(
-            P.concerns_prompt(_JournalCtx(sb), sb, 1, []) + note + P.shared_blocks()),
+            P.with_prior_failure(
+                P.concerns_prompt(_JournalCtx(sb), sb, 1, []), note)
+            + P.shared_blocks()),
         "response": lambda: P.ensure_external_content_rule(
-            P.response_prompt(_JournalCtx(sb), sb, 1, "the final package",
-                              {"concerns": []}) + note + P.shared_blocks()),
+            P.with_prior_failure(
+                P.response_prompt(_JournalCtx(sb), sb, 1, "the final package",
+                                  {"concerns": []}), note) + P.shared_blocks()),
         # The five journal audit/repair/draft prompts are stage sessions too:
         # AGENTS rule 12's equivalence check must cover them (F042).
         "concern_audit": lambda: (_seed_journal_concerns(sb),
-                                  P.concern_audit_prompt(_JournalCtx(sb), sb, 1,
-                                                         execution_profile=execution_profile)
-                                  + note)[1],
+                                  P.with_prior_failure(
+                                      P.concern_audit_prompt(
+                                          _JournalCtx(sb), sb, 1,
+                                          execution_profile=execution_profile), note))[1],
         "concern_repair": lambda: (_seed_journal_concerns(sb),
-                                   P.concern_repair_prompt(_JournalCtx(sb), sb, 1,
-                                                           execution_profile=execution_profile)
-                                   + note)[1],
+                                   P.with_prior_failure(
+                                       P.concern_repair_prompt(
+                                           _JournalCtx(sb), sb, 1,
+                                           execution_profile=execution_profile), note))[1],
         "response_draft": lambda: (_seed_journal_concerns(sb),
-                                   P.response_draft_prompt(_JournalCtx(sb), sb, 1,
-                                                           execution_profile=execution_profile)
-                                   + note)[1],
+                                   P.with_prior_failure(
+                                       P.response_draft_prompt(
+                                           _JournalCtx(sb), sb, 1,
+                                           execution_profile=execution_profile), note))[1],
         "response_audit": lambda: (_seed_journal_concerns(sb),
-                                   P.response_audit_prompt(_JournalCtx(sb), sb, 1,
-                                                           "the final package",
-                                                           execution_profile=execution_profile)
-                                   + note)[1],
+                                   P.with_prior_failure(
+                                       P.response_audit_prompt(
+                                           _JournalCtx(sb), sb, 1,
+                                           "the final package",
+                                           execution_profile=execution_profile), note))[1],
         "response_repair": lambda: (_seed_journal_concerns(sb),
-                                    P.response_repair_prompt(_JournalCtx(sb), sb, 1,
-                                                             "the final package",
-                                                             execution_profile=execution_profile)
-                                   + note)[1],
+                                    P.with_prior_failure(
+                                        P.response_repair_prompt(
+                                            _JournalCtx(sb), sb, 1,
+                                            "the final package",
+                                            execution_profile=execution_profile), note))[1],
     }
 
 
