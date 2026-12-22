@@ -12,7 +12,10 @@ true) so they do not depend on the host having a writable tmpfs:
 
 1. an auto work base beside the logs is removed on exit; logs/status survive;
 2. an explicit `--work-dir` is left alone;
-3. `PAPER_TEST_KEEP_WORK=1` leaves the auto work base for inspection.
+3. the reported tmpfs-gate shape (no `--logs`, TMPDIR on tmpfs) removes the
+   new `paper-tests-*/work` subtree while its logs/status survive;
+4. a fresh tmpfs `paper-tests-work-*` directory (owned=True) is removed;
+5. `PAPER_TEST_KEEP_WORK=1` leaves the auto work base for inspection.
 
 Run:  python3 .paper_test/test_fix_bugs_20261220_workdir_leak.py
 """
@@ -64,13 +67,17 @@ else:
     # <rundir>/work without allocating a fresh paper-tests-work-* directory.
     mod.is_tmpfs = lambda path: True
 mod.dispatch_plan = lambda todo: (list(todo), None, False)
-sys.argv = ["run_all.py", "--engine", "python", "-j", "1",
-            "--only", "test_pass", *extra, "--logs", logs]
+argv = ["run_all.py", "--engine", "python", "-j", "1",
+        "--only", "test_pass", *extra]
+if os.environ.get("FB_TEST_NO_LOGS") != "1":
+    argv += ["--logs", logs]
+sys.argv = argv
 raise SystemExit(mod.main())
 '''
 
 
-def _run_harness(work_mode, keep_work=False, tmpfs_mode="logs"):
+def _run_harness(work_mode, keep_work=False, tmpfs_mode="logs",
+                 default_logs=False):
     root = scratch("fb1220_runall_")
     harness = root / "harness"
     hdir = harness / ".paper_test"
@@ -97,6 +104,7 @@ def _run_harness(work_mode, keep_work=False, tmpfs_mode="logs"):
     if keep_work:
         env["PAPER_TEST_KEEP_WORK"] = "1"
     tmpfs_base = root / "tmpfs"
+    tmpdir = root / "tmpdir"
     if tmpfs_mode == "owned":
         tmpfs_base.mkdir()
         env["FB_TEST_TMPFS_MODE"] = "owned"
@@ -104,11 +112,20 @@ def _run_harness(work_mode, keep_work=False, tmpfs_mode="logs"):
     else:
         env.pop("FB_TEST_TMPFS_MODE", None)
         env.pop("FB_TEST_TMPFS_ROOT", None)
+    if default_logs:
+        tmpdir.mkdir()
+        env["TMPDIR"] = str(tmpdir)
+        env["FB_TEST_NO_LOGS"] = "1"
+    else:
+        env.pop("FB_TEST_NO_LOGS", None)
     proc = subprocess.run(
         [sys.executable, str(wrapper), str(harness), str(logs), *extra],
         capture_output=True, text=True, timeout=120, env=env,
     )
-    if tmpfs_mode == "owned":
+    if default_logs:
+        runs = sorted(tmpdir.glob("paper-tests-*"))
+        work = runs[0] if runs else tmpdir
+    elif tmpfs_mode == "owned":
         work = tmpfs_base
     elif work_mode == "explicit":
         work = root / "explicit-work"
@@ -133,6 +150,19 @@ def test_explicit_work_dir_is_kept():
     check("explicit --work-dir run exits 0", proc.returncode == 0,
           (proc.stdout + proc.stderr)[-400:])
     check("explicit --work-dir is not removed", work.is_dir(), str(work))
+
+
+def test_default_tmpfs_run_removes_work_subtree():
+    proc, _logs, rundir = _run_harness("auto", default_logs=True)
+    check("default tmpfs-logs run exits 0", proc.returncode == 0,
+          (proc.stdout + proc.stderr)[-400:])
+    check("the auto paper-tests-* run directory still exists for its logs",
+          rundir.is_dir() and rundir.name.startswith("paper-tests-"), str(rundir))
+    check("its auto work subtree is removed on exit",
+          not (rundir / "work").exists(), str(rundir / "work"))
+    check("its logs and status evidence survive the cleanup",
+          (rundir / "test_pass.py.log").is_file()
+          and (rundir / "status" / "test_pass.py.rc").is_file())
 
 
 def test_fresh_tmpfs_work_base_is_removed():
@@ -160,6 +190,7 @@ def main():
     try:
         for fn in (test_auto_work_tree_is_removed,
                    test_explicit_work_dir_is_kept,
+                   test_default_tmpfs_run_removes_work_subtree,
                    test_fresh_tmpfs_work_base_is_removed,
                    test_keep_work_env_preserves_auto_tree):
             try:
