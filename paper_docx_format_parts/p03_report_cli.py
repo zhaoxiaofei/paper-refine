@@ -2027,8 +2027,17 @@ def formatting_island_rows(paras: list, styles: dict, doc: str, row,
             _vert_only = bool(_symmetric) and all(
                 p in ("sup", "sub") or str(p).startswith("vert=")
                 for p in _symmetric)
-            high_confidence = ((partial and not _vert_only)
-                               or (punct_only and not _vert_only
+            _state_vert = _state_has_vert(state)
+            _neighbor_vert = (
+                (start > 0 and _state_has_vert(mask[start - 1]))
+                or (end < len(text) and _state_has_vert(mask[end])))
+            # A superscript citation marker directly abutting a word makes an
+            # alnum boundary that is not a split inside the word; keep that
+            # original neighbour guard unless this run itself carries the
+            # vertical property (and possibly another accidental property).
+            _boundary_vert_only = _vert_only or (_neighbor_vert and not _state_vert)
+            high_confidence = ((partial and not _boundary_vert_only)
+                               or (punct_only and not _boundary_vert_only
                                    and _state_emphatic(state)))
             if high_confidence:
                 row("FMT-T10g", "low", f"p{idx}",

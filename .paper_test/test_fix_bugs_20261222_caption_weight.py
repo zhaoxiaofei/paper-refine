@@ -458,6 +458,17 @@ def test_scan_reports_general_formatting_anomalies():
     check("a partial-word bold+superscript boundary is finding-tier FMT-T10g",
           any(r["rule"] == "FMT-T10g" and "tial" in r["evidence"] for r in vprows),
           str(vprows)[:400])
+    vneighbor = _make(tmp, "bold-abut-sup.docx", _doc(
+        '<w:p>' + _roman("See x") +
+        '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr>'
+        '<w:t>2</w:t></w:r>' +
+        '<w:r><w:rPr><w:b/></w:rPr><w:t>abc</w:t></w:r>' +
+        _roman(" and more.") + '</w:p>'))
+    vnrows = fmt.scan_paths([vneighbor], fmt.load_policy(None))["rows"]
+    check("a bold word abutting a superscript marker stays advisory, not FMT-T10g",
+          not any(r["rule"] == "FMT-T10g" and "abc" in r["evidence"] for r in vnrows)
+          and any(r["rule"] == "FMT-T10h" and "abc" in r["evidence"] for r in vnrows),
+          str(vnrows)[:400])
 
 
 def test_scanner_reports_caption_weight_regression():
