@@ -6990,7 +6990,7 @@ def postcheck_a1(ctx: Ctx, rec: dict):
     # ignored the template stage's own working original), i.e. the same mixing
     # this file's other A1 checks no longer do.
     want = (working_original_digest(ctx) if src_id == ORIGINAL_ID
-            else (find_pin(ctx, src_id) or {}).get("digest"))
+            else _resolved_pin_digest(ctx, rec["round"], find_pin(ctx, src_id)))
     got = recompute_corpus_digest(ctx, rec["round"], A1_ID)
     # The DIGEST is still recorded below; only its verification is skipped
     # (`--skip-hash`), never the recording.
@@ -7006,6 +7006,7 @@ def postcheck_a1(ctx: Ctx, rec: dict):
         errs.append("cannot verify base/ against its source: no recorded source digest "
                     "and the source pin is unreadable")
     rec["corpus_digest"] = got
+    rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
     # The round base's own hand-off markers (report-only; see the placeholder
     # rules): recorded here too so a pin of the base carries the count.
     try:

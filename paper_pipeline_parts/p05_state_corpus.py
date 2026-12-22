@@ -1776,7 +1776,8 @@ def output_dir_of(rec: dict) -> str:
     return output_dir_for_kind(rec.get("kind"))
 
 
-def manifest_for_sources(sources: list, owner_root: Path = None) -> dict:
+def manifest_for_sources(sources: list, owner_root: Path = None,
+                         bookkeeping_rule_version: int = None) -> dict:
     """{rel path: sha256} for ordered [(dir, prefix, excluded)] corpus sources.
 
     ONE definition of a version corpus, shared by the digest the pipeline
@@ -1794,6 +1795,11 @@ def manifest_for_sources(sources: list, owner_root: Path = None) -> dict:
     (`corpus_manifest`, `code_side_evidence`) pass it.
     """
     entries, gaps = [], []
+    if bookkeeping_rule_version is None:
+        _is_bk = is_bookkeeping_name
+    else:
+        _is_bk = (lambda _name, _ver=bookkeeping_rule_version:
+                  is_bookkeeping_name_version(_name, _ver))
     for src, prefix, excluded in sources:
         if not src.is_dir() or _symlinked_source_root_refused(src, owner_root):
             continue
@@ -1807,7 +1813,7 @@ def manifest_for_sources(sources: list, owner_root: Path = None) -> dict:
                                   gaps=gaps):
             if not p.is_file() or _is_aux_doc(p.name):
                 continue
-            if is_bookkeeping_name(p.name):
+            if _is_bk(p.name):
                 continue
             rel = p.relative_to(src).as_posix()
             if excluded and excluded_corpus_component(rel, excluded):
@@ -1833,13 +1839,17 @@ def manifest_for_sources(sources: list, owner_root: Path = None) -> dict:
     return out
 
 
-def corpus_manifest(ctx: Ctx, r: int, vid: str) -> dict:
+def corpus_manifest(ctx: Ctx, r: int, vid: str,
+                    bookkeeping_rule_version: int = None) -> dict:
     """{rel path: sha256} for a version corpus -- the corpus IDENTITY."""
-    return manifest_for_sources(corpus_sources(ctx, r, vid), owner_root=ctx.root)
+    return manifest_for_sources(corpus_sources(ctx, r, vid), owner_root=ctx.root,
+                                bookkeeping_rule_version=bookkeeping_rule_version)
 
 
-def recompute_corpus_digest(ctx: Ctx, r: int, vid: str) -> str:
-    return manifest_digest(corpus_manifest(ctx, r, vid))
+def recompute_corpus_digest(ctx: Ctx, r: int, vid: str,
+                            bookkeeping_rule_version: int = None) -> str:
+    return manifest_digest(corpus_manifest(
+        ctx, r, vid, bookkeeping_rule_version=bookkeeping_rule_version))
 
 
 # ---------------------------------------------------------------------
@@ -1856,7 +1866,8 @@ def recompute_corpus_digest(ctx: Ctx, r: int, vid: str) -> str:
 # duplicated documents still count twice and a lost file is still visible.
 # ---------------------------------------------------------------------
 
-def corpus_content_set_fingerprint(sources: list, owner_root: Path = None) -> str:
+def corpus_content_set_fingerprint(sources: list, owner_root: Path = None,
+                                   bookkeeping_rule_version: int = None) -> str:
     """Name- and bookkeeping-insensitive fingerprint of a version corpus.
 
     `owner_root` is threaded to the walker so an evidence-area link is followed
@@ -1865,6 +1876,11 @@ def corpus_content_set_fingerprint(sources: list, owner_root: Path = None) -> st
     paths = []
     names = []
     gaps = []
+    if bookkeeping_rule_version is None:
+        _is_bk = is_bookkeeping_name
+    else:
+        _is_bk = (lambda _name, _ver=bookkeeping_rule_version:
+                  is_bookkeeping_name_version(_name, _ver))
     # A source the fingerprint refuses must not contribute override keys: a
     # symlinked later source used to suppress the real earlier file and leave
     # an empty fingerprint (F101).
@@ -1877,7 +1893,7 @@ def corpus_content_set_fingerprint(sources: list, owner_root: Path = None) -> st
         _gap_mark = len(gaps)
         for p in _iter_tree_files(src, follow_dir_links=True, owner_root=owner_root,
                                   gaps=gaps):
-            if not p.is_file() or _is_aux_doc(p.name) or is_bookkeeping_name(p.name):
+            if not p.is_file() or _is_aux_doc(p.name) or _is_bk(p.name):
                 continue
             rel = p.relative_to(src).as_posix()
             if excluded and excluded_corpus_component(rel, excluded):
@@ -1915,10 +1931,6 @@ def corpus_content_set_fingerprint(sources: list, owner_root: Path = None) -> st
     # An unreadable DIRECTORY changes the identity too (F059).
     digs.extend("unreadable-dir:" + g for g in sorted(set(gaps)))
     return hashlib.sha256("\n".join(sorted(digs)).encode("utf-8")).hexdigest()
-
-
-def corpus_content_fingerprint(ctx: Ctx, r: int, vid: str) -> str:
-    return corpus_content_set_fingerprint(corpus_sources(ctx, r, vid), owner_root=ctx.root)
 
 
 # ---------------------------------------------------------------------
@@ -2689,7 +2701,7 @@ def recorded_content_fingerprint(ctx: Ctx, r: int, vid: str):
     if is_fresh_vid(vid):
         return _resolved_fresh_fingerprint(
             ctx, r, vid, (ctx.run(rid_for_fresh(r, vid)) or {}).get("content_fingerprint"))
-    return (find_pin(ctx, vid) or {}).get("content_fingerprint")
+    return _resolved_pin_fingerprint(ctx, r, find_pin(ctx, vid))
 
 
 def effective_content_fingerprint(ctx: Ctx, r: int, vid: str) -> str:
@@ -2713,12 +2725,13 @@ def recorded_version_digest(ctx: Ctx, r: int, vid: str):
     if vid == ORIGINAL_ID:
         return working_original_digest(ctx)
     if vid == CHAMPION_REPAIRED_ID:
-        return (ctx.run(rid_champion_repair(r)) or {}).get("corpus_digest")
+        rec = ctx.run(rid_champion_repair(r)) or {}
+        return resolve_recorded_corpus_digest(
+            ctx, r, vid, rec.get("corpus_digest"), rec.get("corpus_rule_version"))
     if is_fresh_vid(vid):
         rec = ctx.run(rid_for_fresh(r, vid))
         return _resolved_fresh_digest(ctx, r, vid, (rec or {}).get("corpus_digest"))
-    pin = find_pin(ctx, vid)
-    return (pin or {}).get("digest")
+    return _resolved_pin_digest(ctx, r, find_pin(ctx, vid))
 
 
 def build_corpus_dir(ctx: Ctx, r: int, vid: str, dst: Path) -> None:
@@ -5457,7 +5470,10 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
                     f"omitted from the judge view"[:400])
                 continue
         else:
-            out.write_bytes(data)
+            # Atomic no-follow writer: a planted symlink entry is replaced, not
+            # written through, and an interrupted write cannot leave a
+            # truncated judge-view file that still affects later digests (F48).
+            write_bytes_atomic(out, data)
         try:
             os.chmod(out, 0o644)
         except OSError:
@@ -6227,6 +6243,7 @@ def use_best_failed_trial(ctx: Ctx, rec: dict) -> bool:
     rec["status"] = "done"
     if digest:
         rec["corpus_digest"] = digest
+        rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
     post = dict(rec.get("postcheck")) if isinstance(rec.get("postcheck"), dict) else {}
     post["tolerated"] = True
     rec["postcheck"] = post
@@ -6444,7 +6461,7 @@ def materialize_a1(ctx: Ctx, r: int) -> dict:
             f"cannot materialize round {r} base: the source corpus {src_dir} is "
             f"missing, so base/ cannot be verified against it")
     want = (working_original_digest(ctx) if src_id == ORIGINAL_ID
-            else (find_pin(ctx, src_id) or {}).get("digest"))
+            else _resolved_pin_digest(ctx, r, find_pin(ctx, src_id)))
     if not want:
         # A legacy/damaged registry (or a pin with no recorded digest) used to
         # make BOTH the stale-base guard and the post-copy check no-ops, so an
@@ -6488,6 +6505,7 @@ def materialize_a1(ctx: Ctx, r: int) -> dict:
         PRISTINE_DIR: hash_manifest(nr, follow_dir_links=True)}
     rec["corpus_digest"] = recompute_corpus_digest(ctx, r, A1_ID)
     rec["content_fingerprint"] = corpus_content_fingerprint(ctx, r, A1_ID)
+    rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
     rec["base_source_digest"] = want
     if want and rec["corpus_digest"] != want:
         raise RuntimeError(f"A1_{r} base/ does not match its source {src_id!r} "
@@ -8611,6 +8629,7 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
             rec["target_digest"] = recorded_version_digest(ctx, r, vid)
             rec["field_digests"] = [{"id": w["id"], "digest": recorded_version_digest(ctx, r, w["id"])}
                                     for w in others]
+            rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
             rec["inputs_manifest"] = {"target": hash_manifest(sb / "target"),
                                       "field": hash_manifest(sb / "field")}
             out.append(rid)
@@ -8630,7 +8649,8 @@ def build_field(ctx: Ctx, r: int) -> tuple:
                 "kind": "original"}]
     for pin in sorted(ctx.state.get("pinned") or [], key=lambda p: int(p.get("round") or 0)):
         if int(pin.get("round") or 0) < int(r):
-            entries.append({"id": pin["id"], "digest": pin.get("digest"), "kind": "pinned",
+            entries.append({"id": pin["id"], "digest": _resolved_pin_digest(ctx, r, pin),
+                            "kind": "pinned",
                             "from_round": pin.get("round"), "source_id": pin.get("source_id")})
     for vid in round_produced_ids(ctx, r):
         rec = ctx.run(rid_for_fresh(r, vid)) or {}
@@ -9840,30 +9860,6 @@ def revalidate_round_inputs(ctx: Ctx, r: int) -> list:
     if reset_ids:
         ctx.save_state()
     return reset_ids
-
-def record_anonymity_gaps(ctx: Ctx, certification: dict) -> None:
-    """Copy judge-view sanitizer gaps into the decision's certification block.
-
-    The warnings live in root state and on the console; a certified decision a
-    reader sees must carry them too, or it looks fully anonymous while some
-    judge-view file kept its metadata (F-002).
-    """
-    gaps = getattr(ctx, "state", {}).get("view_transform_warnings") or {}
-    regen = getattr(ctx, "state", {}).get("view_regenerate_pdfs") or {}
-    if isinstance(regen, dict) and regen:
-        certification["regenerated_pdfs"] = {
-            str(k): list(v or []) for k, v in regen.items()} if isinstance(regen, dict) else {}
-        certification["notes"] = list(certification.get("notes") or []) + [
-            f"judge view: {len(regen)} un-anonymizable PDF(s) were omitted and the "
-            f"judge regenerates each from the editable source that remains in the "
-            f"view (see `regenerated_pdfs`)"]
-    if not isinstance(gaps, dict) or not gaps:
-        return
-    certification["anonymity_gaps"] = {
-        str(k): list(v or []) for k, v in gaps.items()}
-    certification["notes"] = list(certification.get("notes") or []) + [
-        anonymity_gap_summary(gaps)]
-
 
 # ---------------------------------------------------------------------
 # SHARED STATISTICS-CELL + READINESS HELPERS (2026-11-30)

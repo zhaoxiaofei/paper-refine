@@ -2014,34 +2014,60 @@ def session_id_of_entry(entry: dict) -> str:
 
 
 def _a1_legacy_work_excluded(ctx, r, vid, recorded: str, fingerprint: bool = False) -> str:
-    """Resolve a pre-exclusion recorded A1 digest/fingerprint to the current rule.
+    """Resolve a recorded fresh-version digest/fingerprint to the current rule.
 
-    Roots recorded before the original/base `work/` scratch exclusion counted
-    the A1 base's `work/` tree in its corpus digest and content fingerprint.
-    The live base is still readable, so map that legacy value to the current
-    excluded value while keeping any genuine mismatch untouched.
+    Handles two recorded-rule migrations while keeping a genuine mismatch
+    untouched: (a) a bookkeeping-classifier change (versioned corpus
+    composition, F45) and (b) roots recorded before the original/base `work/`
+    scratch exclusion. The live corpus is still readable, so a legacy value is
+    mapped to the current value only when it reproduces the recorded hash
+    exactly.
     """
-    if vid != A1_ID or not recorded:
+    if not recorded:
         return recorded
     try:
         rec = ctx.run(rid_for_fresh(r, vid))
+    except Exception:                                               # noqa: BLE001
+        rec = None
+    recorded_version = (rec or {}).get("corpus_rule_version")
+    try:
+        resolved = (resolve_recorded_corpus_fingerprint(
+                        ctx, r, vid, recorded, recorded_version)
+                    if fingerprint else
+                    resolve_recorded_corpus_digest(
+                        ctx, r, vid, recorded, recorded_version))
+    except Exception:                                               # noqa: BLE001
+        resolved = recorded
+    if resolved and resolved != recorded:
+        return resolved
+    if vid != A1_ID:
+        return recorded
+    try:
         base = ctx.sandbox_of(rec) / "base" if rec is not None else None
     except Exception:                                               # noqa: BLE001
         return recorded
     if base is None or not base.is_dir():
         return recorded
+    owner = getattr(ctx, "root", None)
     try:
         if fingerprint:
             live = corpus_content_set_fingerprint([(base, "", CORPUS_EXCLUDE_TOP)])
-            legacy = corpus_content_set_fingerprint([(base, "", ())])
+            candidates = [corpus_content_set_fingerprint([(base, "", ())])]
+            for _ver in legacy_corpus_rule_versions(recorded_version):
+                candidates.append(corpus_content_set_fingerprint(
+                    [(base, "", ())], bookkeeping_rule_version=_ver))
         else:
             live = manifest_digest(manifest_for_sources(
-                [(base, "", CORPUS_EXCLUDE_TOP)], owner_root=getattr(ctx, "root", None)))
-            legacy = manifest_digest(manifest_for_sources(
-                [(base, "", ())], owner_root=getattr(ctx, "root", None)))
+                [(base, "", CORPUS_EXCLUDE_TOP)], owner_root=owner))
+            candidates = [manifest_digest(manifest_for_sources(
+                [(base, "", ())], owner_root=owner))]
+            for _ver in legacy_corpus_rule_versions(recorded_version):
+                candidates.append(manifest_digest(manifest_for_sources(
+                    [(base, "", ())], owner_root=owner,
+                    bookkeeping_rule_version=_ver)))
     except Exception:                                               # noqa: BLE001
         return recorded
-    if live and live != recorded and legacy == recorded:
+    if live and live != recorded and recorded in candidates:
         return live
     return recorded
 

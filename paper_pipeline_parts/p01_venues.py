@@ -4574,9 +4574,14 @@ def _snapshot_profile(cfg: dict, venue_id: str, root=None, problems: list = None
     _type_entries = ([entry for entry in _article_types
                       if isinstance(entry, dict)]
                      if isinstance(_article_types, list) else [])
+    # Only the keys that existed with the counting schema determine whether a
+    # snapshot is legacy for per-type counting. `page_budget` was added later
+    # (and is unrelated to counting), so a snapshot missing ONLY that key is
+    # still modern and its explicit per-type counting (including null) is
+    # authoritative, not overwritten from the mutable profile file (F14).
     _core_schema_keys = ("tables", "figures", "references", "numbering",
                          "leftover_phrases", "counting", "style_limits",
-                         "foreign_container_headings", "page_budget")
+                         "foreign_container_headings")
     _legacy_type_counting = (
         any(k not in snapshot for k in _core_schema_keys)
         and not any(entry.get("counting") for entry in _type_entries))

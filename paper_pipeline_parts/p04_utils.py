@@ -7980,7 +7980,7 @@ def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
                 f"{' | ' + str(h.get('date')) if h.get('date') else ''}"
                 for h in (hit.get("hits") or [])[:2])
             r["verification"] = f"{hit['verdict']}: " + (
-                hits_txt or ("; ".join(hit.get("errors") or [])[:120] or "no hit"))
+                hits_txt or _provenance_lookup_detail(hit, 120))
             r["verdict"] = hit["verdict"]
     gene_hits = {(row.get("kind"), row.get("value")): row for row in lookups
                  if row.get("source") == "gene"}
@@ -7990,7 +7990,7 @@ def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
             titles = "; ".join(f"{h.get('hncg_id') or h.get('hgnc_id')}:{str(h.get('title'))[:50]}"
                                for h in (hit.get("hits") or [])[:1])
             r["verification"] = f"{hit['verdict']}: " + (
-                titles or ("; ".join(hit.get("errors") or [])[:100] or "no hit"))
+                titles or _provenance_lookup_detail(hit, 100))
             r["verdict"] = hit["verdict"]
     if clean_build:
         with contextlib.suppress(Exception):
@@ -8008,6 +8008,10 @@ def seed_provenance_pack(ctx: Ctx, sb: Path, sources: list, ev: dict,
               "genes": len(gene_rows), "gene_identities": _resolved_gene_identities(gene_rows),
               "lookups": lookups, "concepts": len(concept_rows),
               "glossary": len(glossary_rows)}
+    _skipped_n, _coverage_note = _provenance_lookup_coverage(lookups)
+    result["lookups_skipped"] = _skipped_n
+    if _coverage_note:
+        result["lookup_coverage_note"] = _coverage_note
 
     def write_both(stem: str, header: str, columns: list, rows: list, empty: str) -> None:
         text = ("# " + header + "\n\n" + _evidence_artifact_table(rows, columns, empty) + "\n")
@@ -8287,9 +8291,12 @@ def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict
                                 "references": prov.get("references"),
                                 "concepts": prov.get("concepts"),
                                 "gene_identities": prov.get("gene_identities"),
+                                "lookups_skipped": prov.get("lookups_skipped"),
                                 "lookups": [{k: r.get(k) for k in
                                              ("source", "kind", "query", "verdict")}
                                             for r in (prov.get("lookups") or [])]}
+            if prov.get("lookup_coverage_note"):
+                ev["provenance"]["lookup_coverage_note"] = prov["lookup_coverage_note"]
         except Exception as e:                                        # noqa: BLE001
             prov = {}
             ev["provenance"] = {"error": f"{type(e).__name__}: {e}"}

@@ -29,8 +29,9 @@ from __future__ import annotations
 # miss; its answer is schema-checked and merged, never trusted blindly.  The
 # audit never blocks a decision by itself -- it says which items a HUMAN must
 # verify before the panel's numbers are cited.
-JUDGE_CONFLICT_KINDS = ("score_disagreement", "direction_conflict", "claim_inversion",
-                        "numeric_contradiction", "check_disposition", "other")
+JUDGE_CONFLICT_KINDS = ("score_disagreement", "direction_conflict", "margin_asymmetry",
+                        "claim_inversion", "numeric_contradiction", "check_disposition",
+                        "other")
 JUDGE_CONFLICT_SEVERITIES = ("blocker", "major", "minor")
 _JUDGE_CONFLICT_SEV_RANK = {"blocker": 0, "major": 1, "minor": 2}
 _JUDGE_CONFLICT_STOPWORDS = {
@@ -201,6 +202,12 @@ _JUDGE_CONFLICT_MANUAL = {
         "the comparison was scored in the same frame (target vs opponent) and that "
         "no ledger row was filed on the wrong side. Re-judge the sheet whose frame "
         "is wrong (`retry --run <ID>`)."),
+    "margin_asymmetry": (
+        "The two directions agree on the winner but report different margins. Re-read "
+        "both sheets' score bases and the cited evidence; verify that the larger margin "
+        "is justified by the sheet's basis rather than a scoring slip. The frame is not "
+        "in conflict when both directions have the same sign; record the resolution in "
+        "the round's manual notes before citing the panel's numbers."),
     "claim_inversion": (
         "One judge says the target FIXED this claim while another says the target "
         "INTRODUCED it. Open both packages at the cited location and the cited "
@@ -380,13 +387,22 @@ def detect_round_judge_conflicts(opinions: list) -> list:
             continue
         if sign_conflict:
             severity = "major" if min(abs(med_ab), abs(med_ba)) >= 2 else "minor"
+            kind = "direction_conflict"
+            summary = (F"the two directions of {a} vs {b} disagree: {a}-vs-{b} "
+                       F"median {med_ab:+.1f} vs the negated {b}-vs-{a} median "
+                       F"{med_ba:+.1f}")
         else:
-            severity = "major"
-        add("direction_conflict", a, b,
+            # Same winner in both directions: this is a margin asymmetry, not
+            # an opposite-frame contradiction. Do not send the operator on a
+            # frame re-check for sheets that agree on the sign (F04).
+            severity = "minor"
+            kind = "margin_asymmetry"
+            summary = (F"the two directions of {a} vs {b} agree on the winner but "
+                       F"their margins differ: {a}-vs-{b} median {med_ab:+.1f} vs the "
+                       F"negated {b}-vs-{a} median {med_ba:+.1f}")
+        add(kind, a, b,
             [o.get("judge_run") for o in ops_ab + ops_ba], severity,
-            (F"the two directions of {a} vs {b} disagree: {a}-vs-{b} median "
-             F"{med_ab:+.1f} vs the negated {b}-vs-{a} median {med_ba:+.1f}"),
-            score_evidence(ops_ab + ops_ba))
+            summary, score_evidence(ops_ab + ops_ba))
 
     # 5. Same comparison, one judge marks a check clean and another files findings
     #    (or could not judge it).
@@ -757,7 +773,7 @@ Write `conflicts.json` in this directory with EXACTLY this schema (no extra text
 {{
   "conflicts": [
     {{
-      "kind": "score_disagreement|direction_conflict|claim_inversion|numeric_contradiction|check_disposition|other",
+      "kind": "score_disagreement|direction_conflict|margin_asymmetry|claim_inversion|numeric_contradiction|check_disposition|other",
       "severity": "blocker|major|minor",
       "member": "<version id the conflict is about>",
       "opponent": "<other version id>",
@@ -2028,14 +2044,18 @@ def _increment_final_clean_counters(dirp: Path) -> dict:
             raw = p.read_bytes()
             text = raw.decode("utf-8", "surrogateescape")
             text = _rewrite_view_references(text, reverse[new_rel], new_rel, file_map)
+            _encoded = text.encode("utf-8", "surrogateescape")
             try:
-                p.write_bytes(text.encode("utf-8", "surrogateescape"))
+                # Atomic no-follow writer: replaces a planted symlink entry
+                # instead of writing through it and cannot leave partial bytes
+                # in the judge view (F48).
+                write_bytes_atomic(p, _encoded)
             except OSError:
                 # A file mode the writer could not clear (an ACL, a Windows lock):
                 # the content pass is best-effort, the rename above already
                 # happened, and the caller records the counter's own result.
                 make_writable(p, directory=False)
-                p.write_bytes(text.encode("utf-8", "surrogateescape"))
+                write_bytes_atomic(p, _encoded)
     return {"renamed": len(renamed), "file_map": renamed, "collisions": [],
             "raw_data_untouched": raw_data_skipped}
 

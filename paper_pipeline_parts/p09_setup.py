@@ -671,10 +671,12 @@ def ensure_root_layout_for_command(ctx, command: str) -> list:
             _fp = corpus_content_set_fingerprint([(src, "", CORPUS_EXCLUDE_TOP)])
             ctx.state["original_digest"] = _digest
             ctx.state["original_content_fingerprint"] = _fp
+            ctx.state["original_rule_version"] = BOOKKEEPING_RULE_VERSION
             _tpl = (ctx.state or {}).get("template_stage")
             if isinstance(_tpl, dict) and _tpl.get("ok"):
                 _tpl["digest"] = _digest
                 _tpl["content_fingerprint"] = _fp
+                _tpl["rule_version"] = BOOKKEEPING_RULE_VERSION
     except (OSError, RuntimeError) as exc:
         print(f"[{command}] WARNING: the feedback area rename could not be recorded in "
               f"state.json ({exc})", file=sys.stderr)
@@ -1042,14 +1044,18 @@ def resolve_document_items(args, embedded=None) -> tuple:
             die("PAPER_DOCUMENTS: " + "; ".join(_problems), code=2)
         return list(data), "env"
     carried = (embedded or {}).get("documents") if isinstance(embedded, dict) else None
-    if isinstance(carried, dict):
-        carried = carried.get("items")
-    if isinstance(carried, list) and carried:
+    if carried is not None:
+        # Validate the declared value BEFORE unwrapping it: a present but
+        # damaged documents object (missing/None/non-list `items`) must be
+        # refused, not silently treated as absent and replaced by heuristics
+        # (F40).
         _mapping, _problems = validate_document_items(carried)
         if _problems:
             die("the carried paper-refine.config.json documents: "
                 + "; ".join(_problems), code=2)
-        return list(carried), "corpus-config"
+        doc_items = carried.get("items") if isinstance(carried, dict) else carried
+        if isinstance(doc_items, (list, tuple)) and doc_items:
+            return list(doc_items), "corpus-config"
     return [], ""
 
 
@@ -3953,6 +3959,7 @@ def cmd_setup(args) -> None:
                      manifest_digest(manifest_for_sources([(original, "", CORPUS_EXCLUDE_TOP)])),
                  "original_content_fingerprint":
                      corpus_content_set_fingerprint([(original, "", CORPUS_EXCLUDE_TOP)]),
+                 "original_rule_version": BOOKKEEPING_RULE_VERSION,
                  "original_format_fix": format_fix_report,
                  **({"working_original": original.name} if original != ctx.pristine else {}),
                  "judge_salt": os.urandom(8).hex(),
@@ -5472,6 +5479,8 @@ def working_original_digest(ctx: Ctx):
     """
     st = template_stage_record(ctx)
     recorded = st.get("digest") or (ctx.state or {}).get("original_digest")
+    recorded_version = (st.get("rule_version")
+                        or (ctx.state or {}).get("original_rule_version"))
     src = working_original_dir(ctx)
     if not recorded or not src.is_dir():
         return recorded
@@ -5482,10 +5491,30 @@ def working_original_digest(ctx: Ctx):
     if corpus != recorded:
         # Roots recorded before the process-scratch exclusion of the working
         # original stored either the whole-tree digest or the old no-exclude
-        # corpus digest (which counted out/work/). Resolve both to the current
-        # corpus rule so materialize_a1 and the working original stay identical.
-        legacy = manifest_digest(manifest_for_sources([(src, "", ())]))
-        if legacy == recorded or corpus_tree_digest(src) == recorded:
+        # corpus digest (which counted out/work/); a bookkeeping-classifier
+        # change (versioned corpus composition, F45) similarly changed the
+        # excluded set while the source bytes were untouched. Resolve those
+        # legacy rules to the current corpus rule so materialize_a1 and the
+        # working original stay identical; a real content change stays recorded.
+        _legacy_matched = False
+        for _ver in legacy_corpus_rule_versions(recorded_version):
+            if manifest_digest(manifest_for_sources(
+                    [(src, "", CORPUS_EXCLUDE_TOP)],
+                    bookkeeping_rule_version=_ver)) == recorded:
+                _legacy_matched = True
+                break
+        if not _legacy_matched:
+            if manifest_digest(manifest_for_sources([(src, "", ())])) == recorded \
+                    or corpus_tree_digest(src) == recorded:
+                _legacy_matched = True
+            else:
+                for _ver in legacy_corpus_rule_versions(recorded_version):
+                    if manifest_digest(manifest_for_sources(
+                            [(src, "", ())],
+                            bookkeeping_rule_version=_ver)) == recorded:
+                        _legacy_matched = True
+                        break
+        if _legacy_matched:
             return corpus
     return recorded
 
@@ -5493,13 +5522,31 @@ def working_original_digest(ctx: Ctx):
 def working_original_fingerprint(ctx: Ctx):
     st = template_stage_record(ctx)
     recorded = st.get("content_fingerprint") or (ctx.state or {}).get("original_content_fingerprint")
+    recorded_version = (st.get("rule_version")
+                        or (ctx.state or {}).get("original_rule_version"))
     src = working_original_dir(ctx)
     if not recorded or not src.is_dir():
         return recorded
     live = corpus_content_set_fingerprint([(src, "", CORPUS_EXCLUDE_TOP)])
     if live and live != recorded:
-        legacy = corpus_content_set_fingerprint([(src, "", ())])
-        if legacy == recorded:
+        matched = False
+        for _ver in legacy_corpus_rule_versions(recorded_version):
+            if corpus_content_set_fingerprint(
+                    [(src, "", CORPUS_EXCLUDE_TOP)],
+                    bookkeeping_rule_version=_ver) == recorded:
+                matched = True
+                break
+        if not matched:
+            if corpus_content_set_fingerprint([(src, "", ())]) == recorded:
+                matched = True
+            else:
+                for _ver in legacy_corpus_rule_versions(recorded_version):
+                    if corpus_content_set_fingerprint(
+                            [(src, "", ())],
+                            bookkeeping_rule_version=_ver) == recorded:
+                        matched = True
+                        break
+        if matched:
             return live
     return recorded
 
@@ -5607,6 +5654,7 @@ def _record_template_stage(ctx: Ctx, sb: Path, agent: str) -> dict:
         "ok": True, "dir": out.relative_to(ctx.root).as_posix(),
         "digest": manifest_digest(manifest_for_sources([(out, "", CORPUS_EXCLUDE_TOP)])),
         "content_fingerprint": corpus_content_set_fingerprint([(out, "", CORPUS_EXCLUDE_TOP)]),
+        "rule_version": BOOKKEEPING_RULE_VERSION,
         "agent": agent, "checked": utcnow(),
     }
     ctx.save_state()
@@ -6058,7 +6106,8 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
     report.update({"venue": venue_id_of(ctx), "source": str(src), "sandbox": str(sb),
                    "agent": agent, "agent_rc": res.get("rc")})
     write_json_atomic(ctx.reports_dir / "template_rewrite.json", report)
-    (ctx.reports_dir / "template_rewrite.md").write_text(
+    write_text_atomic(
+        ctx.reports_dir / "template_rewrite.md",
         "# Template-first rewrite\n\n"
         + f"- venue: `{report['venue']}`\n- source: `{report['source']}`\n"
         + f"- sandbox: `{report['sandbox']}`\n- agent: `{report['agent']}` "
@@ -6070,8 +6119,7 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
         + ("\n".join("- ERROR: " + e for e in report["errors"])
            + "\n" if report["errors"] else "- errors: none\n")
         + ("\n".join("- WARNING: " + w for w in report["warnings"])
-           + "\n" if report["warnings"] else ""),
-        encoding="utf-8")
+           + "\n" if report["warnings"] else ""))
     print(f"[conform] coverage: {report['coverage']['covered']}/"
           f"{report['coverage']['checked']} ({report['coverage']['ratio']:.0%}) source "
           f"paragraph(s) verbatim; template guide sentences left: "
@@ -7984,9 +8032,10 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
             + "\n  - ".join(blocking)
             + "\n       Re-run the affected stage with `retry --run <ID>` (this invalidates that "
               "round and every later round), or start a fresh --root.")
-    if stale:
-        print(f"[run] {len(stale)} run(s) marked stale by the content check: {', '.join(stale)}")
-        ctx.save_state()
+    # Do NOT persist the stale/migrated state yet: all following prerequisite
+    # and refusal checks (template-first conform context, producer/judge
+    # backends, --only selection) must pass before a refused command mutates
+    # state.json (F45). The print/save happens just before the round loop.
     backfill_round_raw_scores(ctx)
 
     # --- producer selection: the model/harness pair (the --agent shortcut is gone) ----
@@ -8426,6 +8475,11 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
         first_choice = ("NONE of the Word-fidelity converters is available -- the prompts tell the "
                         "agents to record the limitation instead of claiming a visual check")
     print(f"[run] preferred docx->pdf converter for the agents: {first_choice}")
+
+    if stale:
+        print(f"[run] {len(stale)} run(s) marked stale by the content check: {', '.join(stale)}")
+    if stale or getattr(ctx, "_corpus_provenance_migrated", False):
+        ctx.save_state()
 
     R = ctx.rounds_count()
     if R < 1:

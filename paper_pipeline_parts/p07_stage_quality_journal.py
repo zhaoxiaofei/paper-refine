@@ -9618,6 +9618,7 @@ def postcheck(ctx: Ctx, rec: dict, source: str = "postcheck") -> bool:
             try:
                 rec["corpus_digest"] = recompute_corpus_digest(ctx, rec["round"], vid)
                 rec["content_fingerprint"] = corpus_content_fingerprint(ctx, rec["round"], vid)
+                rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
             except OSError as e:
                 # An UNREADABLE candidate file (permissions, a lock, a vanished
                 # path) must fail THIS attempt with an actionable message, not

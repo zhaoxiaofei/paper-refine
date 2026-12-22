@@ -1026,6 +1026,7 @@ def pin_champion(ctx: Ctx, r: int, champ_id: str, agg: dict, sel: dict = None) -
         [(docs, "", ())], limit=caption_limit_of(ctx))
     meta = {"id": pid, "round": int(r), "source_id": champ_id, "digest": digest,
             "content_fingerprint": effective_content_fingerprint(ctx, r, champ_id),
+            "rule_version": BOOKKEEPING_RULE_VERSION,
             "produced_by_run": rid_for_fresh(r, champ_id) if is_fresh_vid(champ_id) else None,
             "created": utcnow(),
             "champion_stats": {k: st.get(k) for k in ("n", "median", "mean", "iqr",
@@ -1097,9 +1098,10 @@ def publish_winner(ctx: Ctx, r: int, champ_id: str, pin: dict, agg: dict) -> dic
     if not pin.get("digest"):
         die(f"refusing to publish a round {r} winner: the pin records no corpus digest; "
             f"re-run the round or repair the record")
-    if digest != pin["digest"]:
+    pin_digest = _resolved_pin_digest(ctx, r, pin, current=digest)
+    if digest != pin_digest:
         die(f"internal inconsistency: the round {r} winner copy hashes to {digest[:12]} but its "
-            f"pin recorded {str(pin.get('digest'))[:12]}")
+            f"pin recorded {str(pin_digest)[:12]}")
     if dst.is_dir() and manifest_digest(corpus_dir_manifest(dst)) == digest:
         rmtree_force(tmp)                      # idempotent resume: identical already
     else:
@@ -1379,6 +1381,106 @@ def invalidate_from_round(ctx: Ctx, r: int, reason: str) -> list:
     return touched
 
 
+def _migrate_run_corpus_provenance(ctx: Ctx, rec: dict) -> bool:
+    """Migrate one run's recorded digest/fingerprint to the current corpus
+    rule when only the bookkeeping classification changed (F45).
+
+    A genuine byte/path change still fails the later comparison; only a legacy
+    recorded value that exactly reproduces under a recorded predicate version is
+    mapped to the current rule. Returns True when the record was updated.
+    """
+    changed = False
+    r = int(rec.get("round") or 0)
+    rv = rec.get("corpus_rule_version")
+    try:
+        vid = freshness_vid(rec)
+    except Exception:                                               # noqa: BLE001
+        vid = None
+    if vid and rec.get("corpus_digest"):
+        resolved = resolve_recorded_corpus_digest(
+            ctx, r, vid, rec["corpus_digest"], rv)
+        if resolved and resolved != rec["corpus_digest"]:
+            rec["corpus_digest"] = resolved
+            rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
+            changed = True
+    if vid and rec.get("content_fingerprint"):
+        resolved_fp = resolve_recorded_corpus_fingerprint(
+            ctx, r, vid, rec["content_fingerprint"], rv)
+        if resolved_fp and resolved_fp != rec["content_fingerprint"]:
+            rec["content_fingerprint"] = resolved_fp
+            rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
+            changed = True
+    if rec.get("kind") == "a1" and rec.get("base_source_digest"):
+        base_resolved = resolve_recorded_corpus_digest(
+            ctx, r, A1_ID, rec["base_source_digest"], rv)
+        if base_resolved and base_resolved != rec["base_source_digest"]:
+            rec["base_source_digest"] = base_resolved
+            rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
+            changed = True
+    if rec.get("kind") == "judge":
+        tid = rec.get("target_id")
+        if rec.get("target_digest") and tid:
+            resolved = resolve_recorded_corpus_digest(
+                ctx, r, str(tid), rec["target_digest"], rv)
+            if resolved and resolved != rec["target_digest"]:
+                rec["target_digest"] = resolved
+                rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
+                changed = True
+        for fd in rec.get("field_digests") or []:
+            if not isinstance(fd, dict) or not fd.get("digest") or not fd.get("id"):
+                continue
+            fd_rv = fd.get("rule_version", rv)
+            resolved = resolve_recorded_corpus_digest(
+                ctx, r, str(fd["id"]), fd["digest"], fd_rv)
+            if resolved and resolved != fd["digest"]:
+                fd["digest"] = resolved
+                rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
+                changed = True
+    return changed
+
+
+def _migrate_root_corpus_provenance(ctx: Ctx) -> bool:
+    """Migrate the root-level original/template digests to the current rule."""
+    st = getattr(ctx, "state", None)
+    if not isinstance(st, dict):
+        return False
+    changed = False
+    try:
+        recorded = st.get("original_digest")
+        if recorded:
+            live = working_original_digest(ctx)
+            if live and live != recorded:
+                st["original_digest"] = live
+                st["original_rule_version"] = BOOKKEEPING_RULE_VERSION
+                changed = True
+        recorded_fp = st.get("original_content_fingerprint")
+        if recorded_fp:
+            live_fp = working_original_fingerprint(ctx)
+            if live_fp and live_fp != recorded_fp:
+                st["original_content_fingerprint"] = live_fp
+                st["original_rule_version"] = BOOKKEEPING_RULE_VERSION
+                changed = True
+        tpl = st.get("template_stage")
+        if isinstance(tpl, dict) and tpl.get("ok"):
+            t_digest = tpl.get("digest")
+            if t_digest:
+                live = working_original_digest(ctx)
+                if live and live != t_digest:
+                    tpl["digest"] = live
+                    tpl["rule_version"] = BOOKKEEPING_RULE_VERSION
+                    changed = True
+            t_fp = tpl.get("content_fingerprint")
+            if t_fp:
+                live_fp = working_original_fingerprint(ctx)
+                if live_fp and live_fp != t_fp:
+                    tpl["content_fingerprint"] = live_fp
+                    tpl["rule_version"] = BOOKKEEPING_RULE_VERSION
+                    changed = True
+    except Exception:                                               # noqa: BLE001
+        pass
+    return changed
+
+
 def reconcile_inputs(ctx: Ctx) -> tuple:
     """Content-addressed staleness check.
 
@@ -1388,8 +1490,33 @@ def reconcile_inputs(ctx: Ctx) -> tuple:
     the next `run` rebuilds it; a mismatch inside a COMPLETED round is a
     blocking error, because that round's champion (and every pin chained onto
     it) would otherwise be silently mixed with content that changed.
+
+    Recorded content digests are first migrated across a bookkeeping-classifier
+    change when they reproduce exactly under the recorded predicate version, and
+    a run previously marked stale only by that legacy mismatch is restored
+    (F45). The caller persists state only after all prerequisite checks pass.
     """
     stale, blocking = [], []
+    migrated = _migrate_root_corpus_provenance(ctx)
+    for rec in ctx.runs():
+        status = rec.get("status")
+        if rec.get("kind") == "a1":
+            if _migrate_run_corpus_provenance(ctx, rec):
+                migrated = True
+            continue
+        if status == "done":
+            if _migrate_run_corpus_provenance(ctx, rec):
+                migrated = True
+        elif status == "stale":
+            reason = str(rec.get("stale_reason") or "")
+            if ("changed after the run" in reason
+                    or "changed after this judge ran" in reason):
+                if _migrate_run_corpus_provenance(ctx, rec) and \
+                        not run_input_problems(ctx, rec):
+                    rec["status"] = "done"
+                    rec.pop("stale_reason", None)
+                    rec.pop("last_error", None)
+                    migrated = True
     for rec in ctx.runs():
         if rec["kind"] == "a1" or rec["status"] != "done":
             continue
@@ -1409,6 +1536,11 @@ def reconcile_inputs(ctx: Ctx) -> tuple:
             stale.append(rec["id"])
     if stale:
         ctx.log("stale-marked", detail=", ".join(stale))
+    if migrated:
+        try:
+            ctx._corpus_provenance_migrated = True
+        except Exception:                                           # noqa: BLE001
+            pass
     return stale, blocking
 
 
@@ -1433,23 +1565,32 @@ def run_input_problems(ctx: Ctx, rec: dict) -> list:
     if not ctx.sandbox_of(rec).is_dir():
         return []
     probs = input_mismatches(ctx, rec)
+    _rv = rec.get("corpus_rule_version")
     if rec["kind"] in ("rewrite", "revise", "integrate") and rec.get("corpus_digest"):
-        cur = recompute_corpus_digest(ctx, rec["round"], freshness_vid(rec))
-        if cur != rec["corpus_digest"]:
+        vid = freshness_vid(rec)
+        cur = recompute_corpus_digest(ctx, rec["round"], vid)
+        wanted = resolve_recorded_corpus_digest(
+            ctx, rec["round"], vid, rec["corpus_digest"], _rv, current=cur)
+        if cur != wanted:
             probs.append(f"deliverable corpus changed after the run "
                          f"({cur[:12]} != {str(rec['corpus_digest'])[:12]})")
     if rec["kind"] == "judge":
         tid = rec.get("target_id")
         if rec.get("target_digest") and tid:
             cur = recompute_corpus_digest(ctx, rec["round"], tid)
-            if cur != rec["target_digest"]:
+            wanted = resolve_recorded_corpus_digest(
+                ctx, rec["round"], tid, rec["target_digest"], _rv, current=cur)
+            if cur != wanted:
                 probs.append(f"target version '{tid}' changed after this judge ran "
                              f"({cur[:12]} != {str(rec['target_digest'])[:12]})")
         for fd in rec.get("field_digests") or []:
             if not fd.get("digest"):
                 continue
             cur = recompute_corpus_digest(ctx, rec["round"], fd["id"])
-            if cur != fd["digest"]:
+            wanted = resolve_recorded_corpus_digest(
+                ctx, rec["round"], str(fd["id"]), fd["digest"],
+                fd.get("rule_version", _rv), current=cur)
+            if cur != wanted:
                 probs.append(f"field member '{fd['id']}' changed after this judge ran "
                              f"({cur[:12]} != {str(fd['digest'])[:12]})")
     return probs

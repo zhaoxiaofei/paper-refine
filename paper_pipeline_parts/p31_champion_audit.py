@@ -107,7 +107,8 @@ def _publish_champion_repair(ctx: Ctx, r: int, audit_sb: Path,
                        produces=CHAMPION_REPAIRED_ID,
                        upstream_run_id=rid_champion_audit(r))
     rec.update(status="done", finished=utcnow(), corpus_digest=digest,
-               content_fingerprint=fp, source_id=CHAMPION_REPAIRED_ID,
+               content_fingerprint=fp, corpus_rule_version=BOOKKEEPING_RULE_VERSION,
+               source_id=CHAMPION_REPAIRED_ID,
                repair_package=f"runs/{rid}/{CHAMPION_POST_DIR}",
                champion_audit_run=rid_champion_audit(r))
     write_text_atomic(sb / "_pipeline_done.json",
@@ -292,6 +293,7 @@ def materialize_post_repair_judges(ctx: Ctx, r: int,
             rec["target_digest"] = recorded_version_digest(ctx, r, vid)
             rec["field_digests"] = [{"id": other,
                                      "digest": recorded_version_digest(ctx, r, other)}]
+            rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
             rec["inputs_manifest"] = {"target": hash_manifest(sb / "target"),
                                       "field": hash_manifest(sb / "field")}
             out.append(rid)
@@ -398,7 +400,12 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
         except Exception:                                         # noqa: BLE001
             pass
         print(f"[run] r{r} champion audit FAILED: {exc}")
-        return False, dict(pre_sel), dict(base_block, error=str(exc))
+        # A failed on-by-default audit is NOT "audit off": record it as an
+        # attempted audit with a failure reason so the round/decision record
+        # distinguishes the two states (F01).
+        return False, dict(pre_sel), dict(
+            base_block, used=True,
+            reason=f"champion audit failed: {exc}"[:400], error=str(exc))
     post = chain.get("post_champion")
     block = dict(base_block, used=True, post_champion=post,
                  audit_run=rid_champion_audit(r),

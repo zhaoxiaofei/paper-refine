@@ -86,11 +86,20 @@ def validate_document_items(documents) -> tuple:
     install, and so a caller can report a broken map instead of mutating the
     process-wide registry.
     """
+    if documents is None:
+        return {}, []
     items = documents
     if isinstance(items, dict):
+        # Setup writes an EMPTY `documents: {}` when the root declares no
+        # roles; that is the canonical no-declarations value. A non-empty
+        # documents object without an items list (or items: null) is damaged
+        # config, not absent declarations (F40): refuse it instead of silently
+        # falling back to name heuristics.
+        if not items:
+            return {}, []
+        if "items" not in items or items.get("items") is None:
+            return {}, ["documents object must include an `items` list"]
         items = items.get("items")
-    if items is None:
-        return {}, []
     if not isinstance(items, (list, tuple)):
         return {}, [f"documents must be an object with an `items` list or a "
                     f"list; got {type(items).__name__}"]

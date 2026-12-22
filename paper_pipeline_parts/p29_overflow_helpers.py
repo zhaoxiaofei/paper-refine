@@ -3636,3 +3636,213 @@ def main() -> int:
 if __name__ == "__main__":
     sys.exit(main())
 '''
+
+
+# ---------------------------------------------------------------------
+# Corpus-composition version migration (moved from p05 to keep it under the
+# 10,000-line cap) and the F07/F08 provenance/anonymity helpers.
+# ---------------------------------------------------------------------
+def legacy_corpus_rule_versions(recorded_version=None) -> list:
+    """Rule versions that may have produced a recorded corpus digest.
+
+    An absent version means the digests predate versioned recording (version 1
+    in this tree). A record that names the current version has no legacy
+    fallback: a mismatch is real content drift, not classifier drift.
+    """
+    try:
+        cur = int(BOOKKEEPING_RULE_VERSION)
+    except (TypeError, ValueError):
+        cur = 2
+    versions = sorted({int(v) for v in (BOOKKEEPING_RULE_VERSIONS or (cur,))})
+    if recorded_version is not None:
+        try:
+            rv = int(recorded_version)
+        except (TypeError, ValueError):
+            rv = None
+        if rv is not None:
+            if rv >= cur:
+                return []
+            return [rv] + [v for v in versions if v < cur and v != rv]
+    return [v for v in versions if v < cur]
+
+
+def resolve_recorded_corpus_digest(ctx: Ctx, r: int, vid: str, recorded: str,
+                                   recorded_version=None, current: str = None) -> str:
+    """Resolve a recorded digest to the current rule when only bookkeeping
+    classification changed; keep a genuine content mismatch untouched."""
+    if not recorded:
+        return recorded
+    try:
+        cur = (current if current is not None
+               else recompute_corpus_digest(ctx, r, vid))
+    except (OSError, RuntimeError):
+        return recorded
+    if not cur:
+        return recorded
+    if cur == recorded:
+        return cur
+    for version in legacy_corpus_rule_versions(recorded_version):
+        try:
+            if recompute_corpus_digest(
+                    ctx, r, vid,
+                    bookkeeping_rule_version=version) == recorded:
+                return cur
+        except (OSError, RuntimeError):
+            continue
+    return recorded
+
+
+def resolve_recorded_corpus_fingerprint(ctx: Ctx, r: int, vid: str,
+                                        recorded: str, recorded_version=None,
+                                        current: str = None) -> str:
+    """Fingerprint counterpart of resolve_recorded_corpus_digest."""
+    if not recorded:
+        return recorded
+    try:
+        cur = (current if current is not None
+               else corpus_content_fingerprint(ctx, r, vid))
+    except (OSError, RuntimeError):
+        return recorded
+    if not cur:
+        return recorded
+    if cur == recorded:
+        return cur
+    for version in legacy_corpus_rule_versions(recorded_version):
+        try:
+            if corpus_content_fingerprint(
+                    ctx, r, vid,
+                    bookkeeping_rule_version=version) == recorded:
+                return cur
+        except (OSError, RuntimeError):
+            continue
+    return recorded
+
+
+def _resolved_pin_digest(ctx: Ctx, r: int, pin, current: str = None):
+    """Resolve a pin's recorded corpus digest to the current corpus rule.
+
+    Legacy pin records predate the versioned bookkeeping predicate and may lack
+    `rule_version`; a recorded digest that reproduces exactly under a legacy
+    rule is mapped to the current rule, while a genuine content mismatch stays
+    as recorded (F45/R02).
+    """
+    if not isinstance(pin, dict):
+        return None
+    recorded = pin.get("digest")
+    if not recorded:
+        return recorded
+    try:
+        return resolve_recorded_corpus_digest(
+            ctx, r, str(pin.get("id") or ""), recorded,
+            pin.get("rule_version"), current=current)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return recorded
+
+
+def _resolved_pin_fingerprint(ctx: Ctx, r: int, pin, current: str = None):
+    """Fingerprint counterpart of `_resolved_pin_digest` (F45/R02)."""
+    if not isinstance(pin, dict):
+        return None
+    recorded = pin.get("content_fingerprint")
+    if not recorded:
+        return recorded
+    try:
+        return resolve_recorded_corpus_fingerprint(
+            ctx, r, str(pin.get("id") or ""), recorded,
+            pin.get("rule_version"), current=current)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return recorded
+
+
+def _regenerated_pdfs_by_file(regen: dict) -> dict:
+    """Merge per-view regenerated-PDF records into ONE entry per PDF file.
+
+    `view_regenerate_pdfs` is keyed by view key (`round:vid:seed`), so two
+    views of the same version repeated the same PDF and the certification
+    counted keys instead of distinct omitted files (F08).
+    """
+    out = {}
+    for _key, val in sorted((regen or {}).items()):
+        if isinstance(val, dict):
+            for rel, note in val.items():
+                rel_s = str(rel)
+                if rel_s and rel_s not in out:
+                    out[rel_s] = str(note) if note is not None else ""
+        elif isinstance(val, (list, tuple)):
+            for rel in val:
+                if isinstance(rel, str) and rel.strip():
+                    out.setdefault(rel.strip(), "")
+        elif isinstance(val, str) and val.strip():
+            out.setdefault(val.strip(), "")
+    return out
+
+
+def record_anonymity_gaps(ctx: Ctx, certification: dict) -> None:
+    """Copy judge-view sanitizer gaps into the decision's certification block.
+
+    The warnings live in root state and on the console; a certified decision a
+    reader sees must carry them too, or it looks fully anonymous while some
+    judge-view file kept its metadata (F-002). Per-view state keys repeat the
+    same files across arms/rounds, so both notes and gap records are merged by
+    file (F08) rather than growing with every historical view seed.
+    """
+    gaps = getattr(ctx, "state", {}).get("view_transform_warnings") or {}
+    regen = getattr(ctx, "state", {}).get("view_regenerate_pdfs") or {}
+    if isinstance(regen, dict) and regen:
+        regen_by_file = _regenerated_pdfs_by_file(regen)
+        certification["regenerated_pdfs"] = regen_by_file
+        certification["notes"] = list(certification.get("notes") or []) + [
+            f"judge view: {len(regen_by_file)} un-anonymizable PDF(s) were omitted "
+            f"and the judge regenerates each from the editable source that remains "
+            f"in the view (see `regenerated_pdfs`)"]
+    if not isinstance(gaps, dict) or not gaps:
+        return
+    merged_gaps = {}
+    for rows in gaps.values():
+        for warning in (rows or ()):
+            _w = str(warning)
+            _file = _w.split(":", 1)[0].strip() or _w
+            _items = merged_gaps.setdefault(_file, [])
+            if _w not in _items:
+                _items.append(_w)
+    certification["anonymity_gaps"] = merged_gaps
+    certification["notes"] = list(certification.get("notes") or []) + [
+        anonymity_gap_summary(gaps)]
+
+
+def corpus_content_fingerprint(ctx: Ctx, r: int, vid: str,
+                               bookkeeping_rule_version: int = None) -> str:
+    return corpus_content_set_fingerprint(
+        corpus_sources(ctx, r, vid), owner_root=ctx.root,
+        bookkeeping_rule_version=bookkeeping_rule_version)
+
+
+
+
+def _provenance_lookup_detail(hit, limit):
+    """The recorded reason for a non-answer: errors, then the skip `why`.
+
+    A deliberate offline/network skip is NOT "no hit": presenting it as
+    absence hid why the identifier was left unverified (F07).
+    """
+    errs = "; ".join(hit.get("errors") or [])[:limit]
+    if errs:
+        return errs
+    why = " ".join(str(hit.get("why") or "").split())[:limit]
+    return why or "no hit"
+
+
+def _provenance_lookup_coverage(lookups):
+    """(skipped_count, named_coverage_note) for a provenance lookup batch."""
+    skipped = [r for r in lookups if r.get("verdict") == "skipped"]
+    if not skipped:
+        return 0, ""
+    reasons = []
+    for row in skipped:
+        why = " ".join(str(row.get("why") or "no reason recorded").split())
+        if why and why not in reasons:
+            reasons.append(why)
+    note = (f"lookup coverage: {len(skipped)} of {len(lookups)} public-API "
+            f"lookup(s) were skipped (not checked, not 'no hit'): "
+            + "; ".join(reasons[:3]))
+    return len(skipped), note

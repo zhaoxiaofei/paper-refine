@@ -216,17 +216,68 @@ def _write_read_json(path: Path):
 
 
 def _normalize_blocked_item(item):
-    """One blocked/author-work item in the single object schema.
+    """One blocked/author-work item in the single object schema (F06).
 
-    Legacy audits emitted bare strings (the recorded r1_i1 verification did),
-    while newer ones emit objects; consumers need one shape and the warning
-    extractor needs an id for every item. A string is preserved as `issue` and
-    given a deterministic content-derived id so re-runs deduplicate.
+    Legacy audits emitted bare strings and dicts with different alias keys
+    (`note`/`item` for the issue, `where`/`topic` for the location, `kind` for
+    the type). Consumers need one shape and the warning extractor needs an id
+    and content for every item: map the aliases onto the canonical keys, derive
+    a deterministic id when absent, require a non-empty content field, and
+    preserve every other field for migration/reporting.
     """
     if isinstance(item, dict):
         if not item:
             raise ValueError("audit blocked item object must not be empty")
-        return item
+        norm = dict(item)
+        # Map the known legacy aliases to the canonical object schema only when
+        # the canonical key is absent/empty; pop the alias so the canonical
+        # record has one source of truth while unknown fields are preserved.
+        if not isinstance(norm.get("issue"), str) or not norm.get("issue", "").strip():
+            for alias in ("note", "item"):
+                _v = norm.get(alias)
+                if isinstance(_v, str) and _v.strip():
+                    norm["issue"] = _v.strip()
+                    norm.pop(alias, None)
+                    break
+        if not isinstance(norm.get("location"), str) or not norm.get("location", "").strip():
+            for alias in ("where", "topic"):
+                _v = norm.get(alias)
+                if isinstance(_v, str) and _v.strip():
+                    norm["location"] = _v.strip()
+                    norm.pop(alias, None)
+                    break
+        if not isinstance(norm.get("type"), str) or not norm.get("type", "").strip():
+            _kind = norm.get("kind")
+            if isinstance(_kind, str) and _kind.strip():
+                norm["type"] = _kind.strip()
+                norm.pop("kind", None)
+        # A plan-row-shaped dict (the verification residual passes rows here)
+        # has no `issue`; accept its own descriptive fields as the content.
+        _issue = norm.get("issue")
+        if _issue is not None and not isinstance(_issue, str):
+            raise ValueError("audit blocked item `issue` must be a string")
+        if not (_issue or "").strip():
+            for key in ("wrong", "correct", "edit", "evidence", "action", "summary"):
+                _v = norm.get(key)
+                if isinstance(_v, str) and _v.strip():
+                    norm["issue"] = _v.strip()
+                    break
+        if not isinstance(norm.get("issue"), str) or not norm["issue"].strip():
+            raise ValueError("audit blocked item object needs a non-empty `issue` "
+                             "(legacy `note`/`item` is accepted)")
+        _id = norm.get("id")
+        if _id is not None and not isinstance(_id, str):
+            raise ValueError("audit blocked item `id` must be a string")
+        if not (_id or "").strip():
+            basis = json.dumps(
+                {k: norm[k] for k in sorted(norm)
+                 if k not in ("id", "kind", "where", "topic")},
+                sort_keys=True, ensure_ascii=False, default=str)
+            digest = hashlib.sha256(basis.encode("utf-8")).hexdigest()[:8].upper()
+            norm["id"] = f"B-{digest}"
+        else:
+            norm["id"] = _id.strip()
+        return norm
     if isinstance(item, str):
         text = item.strip()
         if not text:
@@ -289,6 +340,37 @@ def _write_plan(path: Path, artifact: Path) -> list:
     # reports the full blocked list as a deterministic, non-retryable outcome
     # (or carries it as advisory author work for a diversity candidate).
     seen = set()
+
+    def _derived_render_companion(rel_path: str, comp_path: str) -> bool:
+        """True when `comp_path` is a derived compiled PDF of `rel_path`'s
+        editable source family (including a TeX master that \\input's it).
+
+        The bounded repair check already admits such a rebuilt PDF as a derived
+        render (F06); the plan validator must agree or the auditor's plan is
+        rejected before repair can run (F03).
+        """
+        if Path(comp_path).suffix.lower() != ".pdf":
+            return False
+        src_suffix = Path(rel_path).suffix.lower()
+        if src_suffix not in (".tex", ".ltx", ".docx", ".doc"):
+            return False
+        fam = _repair_stem_family(rel_path)
+        if not fam:
+            return False
+        if _repair_stem_family(comp_path) == fam:
+            return True
+        if src_suffix not in (".tex", ".ltx"):
+            return False
+        try:
+            tex_files = {p.relative_to(artifact).as_posix()
+                         for p in artifact.rglob("*")
+                         if p.is_file() and p.suffix.lower() in (".tex", ".ltx")}
+        except OSError:
+            return False
+        tex_files.add(rel_path)
+        return _repair_stem_family(comp_path) in _repair_tex_include_families(
+            artifact, tex_files, {fam})
+
     for row in data["rows"]:
         if not isinstance(row, dict):
             raise ValueError("audit row is not an object")
@@ -329,7 +411,8 @@ def _write_plan(path: Path, artifact: Path) -> list:
                 if ctarget.is_symlink() or not ctarget.is_file():
                     raise ValueError("audit row companion_files must name an existing "
                                      "regular file")
-                if not _repair_bookkeeping_rel(comp):
+                if (not _repair_bookkeeping_rel(comp)
+                        and not _derived_render_companion(rel, comp)):
                     raise ValueError("audit row companion_files may name only bookkeeping "
                                      "files")
                 seen_comp.add(comp)
@@ -461,63 +544,173 @@ def _write_mandate(kind: str, parent=None) -> str:
 #: sandbox, so its `status: done` cannot be trusted on shape alone: a stage
 #: could pre-create the receipt and an empty session tree with the matching
 #: digest and skip the independent auditor (F09).  The key is persisted in an
-#: ORCHESTRATOR-owned area of the run root so a receipt written by an earlier
-#: `conform`/`add-venue` process is still authentic in a later one (a
-#: process-local key rejected the orchestrator's own completed audit and forced
-#: `--publish-only`/manual adoption to re-run an agent). A hand-written receipt
-#: has no MAC for that root key and is still refused.
+#: OPERATOR-owned state directory OUTSIDE the run root so a file planted in the
+#: root/agent-writable tree cannot choose the key (F50/R04), while a receipt
+#: written by an earlier `conform`/`add-venue` process is still authentic in a
+#: later one (a process-local key rejected the orchestrator's own completed
+#: audit and forced `--publish-only`/manual adoption to re-run an agent). A
+#: hand-written receipt has no MAC for that operator key and is still refused.
 _WRITE_RECEIPT_KEY = secrets.token_bytes(32)
 _WRITE_RECEIPT_KEY_NAME = ".write_quality_receipt_key"
+_WRITE_RECEIPT_KEY_DIR = "write-receipt-keys"
 _WRITE_RECEIPT_MAC = "_pipeline_receipt_mac"
 
 
 def _write_receipt_key_path(anchor: Path):
-    """The orchestrator-owned key file for `anchor`, or None when there is no
-    persistent root to anchor it to."""
+    """The operator-owned key file for `anchor`, or None when there is no
+    persistent operator store to anchor it to.
+
+    The key is kept OUTSIDE every run root (under the operator's state
+    directory, keyed by the resolved run-root/profiles path) so planting a
+    regular 32-byte file at the old `<root>/.write_quality_receipt_key` path
+    cannot become the HMAC key (F50/R04).
+    """
     try:
         root = _enclosing_run_root(anchor)
     except (OSError, RuntimeError):
         root = None
     if root is not None:
-        return root / _WRITE_RECEIPT_KEY_NAME
-    p = Path(anchor)
-    # A no-root add-venue staging lives at <profiles_dir>/.add-venue/<run>/;
-    # <profiles_dir> is the operator's store, not the agent-writable sandbox.
-    if p.parent.name == ".add-venue":
-        return p.parent.parent / _WRITE_RECEIPT_KEY_NAME
+        scope = root
+    else:
+        p = Path(anchor)
+        # A no-root add-venue staging lives at <profiles_dir>/.add-venue/<run>/;
+        # <profiles_dir> is the operator's store, not the agent-writable sandbox.
+        if p.parent.name != ".add-venue":
+            return None
+        scope = p.parent.parent
+    candidates = []
+    env_base = os.environ.get("XDG_STATE_HOME")
+    if env_base:
+        candidates.append(Path(env_base).expanduser() / "paper-refine"
+                          / _WRITE_RECEIPT_KEY_DIR)
+    try:
+        home = Path.home()
+        candidates.append(home / ".local" / "state" / "paper-refine"
+                          / _WRITE_RECEIPT_KEY_DIR)
+        candidates.append(home / ".cache" / "paper-refine"
+                          / _WRITE_RECEIPT_KEY_DIR)
+    except (OSError, RuntimeError, KeyError):
+        pass
+    try:
+        uid = getattr(os, "getuid", lambda: 0)()
+        candidates.append(Path(tempfile.gettempdir())
+                          / f"paper-refine-{uid}-{_WRITE_RECEIPT_KEY_DIR}")
+    except (OSError, RuntimeError):
+        pass
+    try:
+        token = hashlib.sha256(str(scope.resolve()).encode("utf-8")).hexdigest()
+    except (OSError, RuntimeError, ValueError):
+        return None
+    for directory in candidates:
+        if is_within(directory, scope):
+            # Never keep the key inside the run/agent-writable tree.
+            continue
+        try:
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            st = os.lstat(directory)
+            if (not stat.S_ISDIR(st.st_mode)
+                    or st.st_uid != getattr(os, "geteuid", lambda: st.st_uid)()):
+                continue
+            if stat.S_IMODE(st.st_mode) & 0o077:
+                os.chmod(directory, 0o700)
+        except (OSError, RuntimeError, ValueError):
+            continue
+        return directory / f"{token}.key"
     return None
 
 
 def _write_receipt_key(anchor: Path) -> bytes:
+    """The per-root 32-byte HMAC key, opened without following the entry.
+
+    The key file lives in the operator's state directory (never in the run
+    root), where an attacker-controlled symlink, non-regular FIFO, oversized
+    file or wrong-owner/permissive file must never be accepted as key material
+    (it could leak or choose the key and forge a `done` receipt) and must never
+    block the pipeline (F50/R04). A regular 32-byte file owned by the current
+    user with no group/other permissions and a single link is read through an
+    O_NOFOLLOW|O_NONBLOCK descriptor with an fstat check; any other existing
+    entry fails closed to the process-local key. Only a missing path is created,
+    atomically with O_EXCL and owner-only permissions.
+    """
     path = _write_receipt_key_path(anchor)
     if path is None:
         return _WRITE_RECEIPT_KEY
-    try:
-        data = path.read_bytes()
-    except OSError:
-        data = b""
-    if len(data) >= 32:
+
+    def _read_existing():
+        """(key, entry_present). key is None when missing or unsafe."""
+        flags = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                 | getattr(os, "O_NONBLOCK", 0))
+        try:
+            fd = os.open(str(path), flags)
+        except FileNotFoundError:
+            return None, False
+        except OSError:
+            return None, True
+        try:
+            st = os.fstat(fd)
+            if (not stat.S_ISREG(st.st_mode) or st.st_size != 32
+                    or st.st_uid != getattr(os, "geteuid", lambda: st.st_uid)()
+                    or stat.S_IMODE(st.st_mode) & 0o077
+                    or getattr(st, "st_nlink", 1) != 1):
+                return None, True
+            chunks, remaining = [], 33
+            while remaining > 0:
+                chunk = os.read(fd, remaining)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            data = b"".join(chunks)
+            if len(data) != 32:
+                return None, True
+            return data, True
+        except OSError:
+            return None, True
+        finally:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    data, present = _read_existing()
+    if data is not None:
         return data
+    if present:
+        # Symlink/FIFO/directory/wrong-size/wrong-mode/unreadable entry: never
+        # use its bytes and never replace it through a link; fail closed.
+        return _WRITE_RECEIPT_KEY
+    token = secrets.token_bytes(32)
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                     | getattr(os, "O_NOFOLLOW", 0), 0o600)
     except FileExistsError:
-        pass
+        # A concurrent writer created it; trust only a valid regular 32-byte
+        # key, otherwise stay on the process-local fallback.
+        data, _present = _read_existing()
+        return data if data is not None else _WRITE_RECEIPT_KEY
     except OSError:
         # An unwritable root must not make an otherwise valid audit fail:
         # fall back to the process-local key (a receipt from another process
         # is then simply not reusable).
         return _WRITE_RECEIPT_KEY
-    else:
-        try:
-            with os.fdopen(fd, "wb") as fh:
-                fh.write(secrets.token_bytes(32))
-        except OSError:
-            return _WRITE_RECEIPT_KEY
     try:
-        data = path.read_bytes()
+        written = 0
+        while written < len(token):
+            n = os.write(fd, token[written:])
+            if n <= 0:
+                raise OSError("short write of the receipt key")
+            written += n
     except OSError:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
         return _WRITE_RECEIPT_KEY
-    return data if len(data) >= 32 else _WRITE_RECEIPT_KEY
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+    return token
 
 
 def _write_receipt_mac(receipt: dict, anchor: Path) -> str:
@@ -750,7 +943,13 @@ def _verification_blocked_items(residual, extra=None) -> list:
         try:
             norm = _normalize_blocked_item(item)
         except ValueError:
-            continue
+            # Reporting must not hide an already-recorded malformed dict (the
+            # legacy B-01-only advisory shape); ingestion has already rejected
+            # invalid audit artifacts.
+            if isinstance(item, dict) and item:
+                norm = item
+            else:
+                continue
         key = _blocked_item_identity(norm)
         if key not in seen:
             seen.add(key)
@@ -1078,13 +1277,14 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
                         f"repair ledger row {r['id']} quotes raw OOXML/markup, not the "
                         f"artifact's visible text ({rel}); quote the exact visible paragraph "
                         f"text the repair changed")
-        if rel in _companion_by_target:
-            # This bookkeeping file is a companion of another confirmed row
-            # (whose row-level quotes bind to ITS own document), so changes it
-            # mandates are not quotable here. Validate the file's OWN confirmed
-            # rows separately (each must still be applied and quote-consistent)
-            # instead of requiring every changed byte to lie in an own-row
-            # quote. Creation/removal above remains refused for companions.
+        if rel in _companion_by_target or _repair_bookkeeping_rel(rel):
+            # Bookkeeping files (including the writer's own report/changelog
+            # with its own confirmed rows) carry the documented FILE-LEVEL
+            # bound: changes they mandate are not quotable here. Validate the
+            # file's OWN confirmed rows separately (each must still be applied
+            # and quote-consistent) instead of requiring every changed byte to
+            # lie in an own-row quote. Creation/removal above remains refused
+            # for companions.
             pairs = [(_repair_text_norm(rel, r["wrong"]),
                       _repair_text_norm(rel, r["correct"]), r.get("location"))
                      for r in group if r.get("wrong") and r.get("correct")]
@@ -1996,7 +2196,13 @@ def guideline_conform_postcheck(sb: Path, source: Path, policy=None) -> dict:
 
 
 def conform_context(ctx, source: Path) -> dict:
-    """Bind a conformer's acceptance to its source and destination rules."""
+    """Bind a conformer's acceptance to its source and destination rules.
+
+    `source` is the bookkeeping-filtered package file map under the CURRENT
+    bookkeeping predicate, and the predicate version is recorded so a later
+    classification fix can migrate an existing context instead of invalidating
+    a completed stage (F44).
+    """
     files = {p.relative_to(source).as_posix(): sha256_file(p)
              for p in template_package_files(source)}
     templates = {}
@@ -2010,13 +2216,72 @@ def conform_context(ctx, source: Path) -> dict:
                         templates[f"{role}/{key}/{path.name}"] = sha256_file(path)
     return {"source": files, "venue": venue_profile_of(ctx).to_dict(),
             "journal": journal_of(ctx), "policy": format_policy_of(ctx),
-            "templates": templates}
+            "templates": templates,
+            "bookkeeping_rule_version": BOOKKEEPING_RULE_VERSION}
+
+
+def _conform_context_migration_only_bookkeeping(accepted, current, source: Path) -> bool:
+    """True when `accepted` differs from `current` only by source entries that
+    are NOW classified as bookkeeping and whose bytes are unchanged, or only by
+    the bookkeeping-rule version field (an older context recorded before the
+    version existed or under an earlier version).
+
+    The old context hashed the bookkeeping classifier's then-current output; a
+    later classifier fix that excludes a backup copy must not make the completed
+    stage stale (F44). Any missing/changed substantive source entry or changed
+    destination rule keeps the stage stale.
+    """
+    if not isinstance(accepted, dict) or not isinstance(current, dict):
+        return False
+    a_src, c_src = accepted.get("source"), current.get("source")
+    if not isinstance(a_src, dict) or not isinstance(c_src, dict):
+        return False
+    for key in set(accepted) | set(current):
+        if key in ("source", "bookkeeping_rule_version"):
+            continue
+        if accepted.get(key) != current.get(key):
+            return False
+    # The current predicate's substantive set must be present unchanged.
+    for rel, digest in c_src.items():
+        if a_src.get(rel) != digest:
+            return False
+    extras = set(a_src) - set(c_src)
+    if not extras:
+        # Source and destination rules are otherwise identical; the only
+        # difference is the missing/legacy bookkeeping_rule_version field,
+        # which require_conform_context migrates to the current value.
+        return True
+    for rel in extras:
+        try:
+            p = Path(rel)
+            if p.is_absolute() or ".." in p.parts:
+                return False
+            if not is_bookkeeping_name(p.name):
+                return False
+            target = Path(source) / p
+            if target.is_symlink() or not target.is_file():
+                return False
+            if sha256_file(target) != a_src.get(rel):
+                return False
+        except (OSError, TypeError, ValueError):
+            return False
+    return True
 
 
 def require_conform_context(ctx, sb: Path, source: Path) -> None:
     try:
         accepted = _write_read_json(sb / "CONFORM_CONTEXT.json")
-        if accepted == conform_context(ctx, source):
+        current = conform_context(ctx, source)
+        if accepted == current:
+            return
+        if _conform_context_migration_only_bookkeeping(accepted, current, source):
+            # Persist the migrated context (best effort) so later invocations
+            # do not repeat the comparison; failure to write (read-only root)
+            # still accepts the equivalent context.
+            try:
+                write_json_atomic(sb / "CONFORM_CONTEXT.json", current)
+            except (OSError, ValueError, TypeError):
+                pass
             return
     except (OSError, ValueError, TypeError):
         pass

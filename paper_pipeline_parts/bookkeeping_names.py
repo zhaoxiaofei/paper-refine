@@ -49,6 +49,41 @@ BOOKKEEPING_NAME_RE = re.compile(
     # a package must not travel into the judged corpus or the token either.
     r"|^(?:_pipeline_done|scores)\.json(?:\.(?:bak|old|orig|save|tmp))?$", re.I)
 
+# The pre-backup-suffix rule (version 1). Recorded corpus digests/conform
+# contexts made under it included `*.bak`/`*.old` copies as content; a pure
+# bookkeeping-classification fix must not invalidate them. Keep the old
+# pattern verbatim and let recorded provenance name the rule version it used
+# so a classifier change can migrate instead of marking completed work stale.
+_BOOKKEEPING_NAME_RE_V1 = re.compile(
+    r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
+    r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
+    r"paper-refine-guideline|readme-revision-guideline|"
+    r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
+    r"readme-directory-structure|readme-directory-strucure|"
+    r"author_to_complete)"
+    r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)$"
+    r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
+    r"\.(?:md|txt|json)$"
+    r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)$"
+    r"|^(?:_pipeline_done|scores)\.json$", re.I)
+
+BOOKKEEPING_RULE_VERSION = 2
+BOOKKEEPING_RULES = {1: _BOOKKEEPING_NAME_RE_V1,
+                     BOOKKEEPING_RULE_VERSION: BOOKKEEPING_NAME_RE}
+BOOKKEEPING_RULE_VERSIONS = tuple(sorted(BOOKKEEPING_RULES))
+
 
 def is_bookkeeping_name(name: str) -> bool:
     return bool(BOOKKEEPING_NAME_RE.match(str(name or "").strip()))
+
+
+def is_bookkeeping_name_version(name: str, version=None) -> bool:
+    """Bookkeeping predicate under a recorded rule version (default current)."""
+    if version is None:
+        return is_bookkeeping_name(name)
+    try:
+        ver = int(version)
+    except (TypeError, ValueError):
+        ver = BOOKKEEPING_RULE_VERSION
+    rx = BOOKKEEPING_RULES.get(ver, BOOKKEEPING_NAME_RE)
+    return bool(rx.match(str(name or "").strip()))

@@ -109,8 +109,9 @@ def test_r01_cache_hit_lookup_snapshot():
     ident = sb2 / "guided_review" / "artifacts" / "IDENTIFIERS.md"
     text = ident.read_text(encoding="utf-8")
     check("R01 the cache-hit sandbox carries the seeded identifier row",
-          "10.1000/xyz123" in text and "skipped: no hit" in text, text[-220:])
-    ident.write_text(text.replace("skipped: no hit", "found: fabricated title"),
+          "10.1000/xyz123" in text and "skipped: lookup disabled" in text,
+          text[-220:])
+    ident.write_text(text.replace("skipped: lookup disabled", "found: fabricated title"),
                      encoding="utf-8")
     problems = pp.lookup_evidence_problems(
         sb2, root=root, snapshot_stage="r1_guided_review_b")

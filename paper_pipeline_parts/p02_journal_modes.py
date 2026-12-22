@@ -1389,12 +1389,29 @@ CORPORA_STRIP_BOOKKEEPING = BOOKKEEPING_FILES
 _bookkeeping_names = _load_pipeline_module(
     "paper_pipeline_parts/bookkeeping_names.py")
 BOOKKEEPING_NAME_RE = _bookkeeping_names.BOOKKEEPING_NAME_RE
+BOOKKEEPING_RULE_VERSION = getattr(
+    _bookkeeping_names, "BOOKKEEPING_RULE_VERSION", 2)
+BOOKKEEPING_RULE_VERSIONS = getattr(
+    _bookkeeping_names, "BOOKKEEPING_RULE_VERSIONS", (BOOKKEEPING_RULE_VERSION,))
 
 
 def is_bookkeeping_name(name: str) -> bool:
     base = str(name or "").strip()
     if base.lower() in BOOKKEEPING_FILES:
         return True
+    return bool(BOOKKEEPING_NAME_RE.match(base))
+
+
+def is_bookkeeping_name_version(name: str, version=None) -> bool:
+    """Bookkeeping-name test under a recorded predicate version."""
+    base = str(name or "").strip()
+    if base.lower() in BOOKKEEPING_FILES:
+        return True
+    if version is None:
+        return bool(BOOKKEEPING_NAME_RE.match(base))
+    fn = getattr(_bookkeeping_names, "is_bookkeeping_name_version", None)
+    if fn is not None:
+        return bool(fn(base, version))
     return bool(BOOKKEEPING_NAME_RE.match(base))
 
 

@@ -5680,6 +5680,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     copy is archived under _superseded/, never deleted.
     """
     pin = final.get("pin") or {}
+    _pin_round = int(final.get("round") or pin.get("round") or 0)
     src = None
     winner = final["stored"].get("winner_dir")
     if winner and contained_under(ctx.root, winner).is_dir():
@@ -5691,7 +5692,8 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     _meta = {"certified": bool(certified), "certification_note": reason or None}
     # The corpus digest is part of the directory's identity: a run-root name
     # alone is not unique across operators or collaborators.
-    _pin_token = str((pin.get("digest") or ""))[:12]
+    _pin_token = str((_resolved_pin_digest(ctx, _pin_round, pin)
+                      or pin.get("digest") or ""))[:12]
     fc_name = final_clean_dirname(ctx.root, _pin_token)
     dst = ctx.root / fc_name
     tmp = ctx.root / (fc_name + ".tmp")
@@ -5751,11 +5753,12 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         rmtree_force(tmp, ignore_errors=True)
         return _skip("the champion corpus is empty")
     digest = manifest_digest(manifest)
-    pin_digest = pin.get("digest")
+    pin_digest = (_resolved_pin_digest(ctx, _pin_round, pin, current=digest)
+                  if pin else None)
     if pin_digest and digest != pin_digest:
         rmtree_force(tmp, ignore_errors=True)
         return _skip(f"the clean copy hashes to {digest[:12]} but the pin "
-                     f"recorded {str(pin.get('digest'))[:12]}")
+                     f"recorded {str(pin_digest)[:12]}")
     if not pin_digest:
         # There was no pin digest to compare against; returning the COPY's own
         # digest as `pin_digest` made the report claim an unverified identity.
