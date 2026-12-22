@@ -3227,9 +3227,10 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
     # field it computed (residual, document_set, revision_token, captions,
     # backfill, audit_effect) was discarded with the copy. Copy the evidence it
     # actually wrote back onto this run.
-    for _key in ("format_fix", "backfill", "raw_data", "residual", "audit_effect",
-                 "revision_token", "captions", "placeholders", "document_set",
-                 "repair_regression", "duplicate_documents"):
+    for _key in ("format_fix", "format_fix_rules_introduced", "run_format_fix",
+                 "caption_weight_fix", "backfill", "raw_data", "residual",
+                 "audit_effect", "revision_token", "captions", "placeholders",
+                 "document_set", "repair_regression", "duplicate_documents"):
         if (_key in check and check.get(_key) is not None
                 and check.get(_key) is not parent.get(_key)):
             rec[_key] = check[_key]
@@ -3259,6 +3260,11 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
         errs.append(repair_rec["error"])
         return False, errs, warns, None
     rec["revision_token"] = _final
+    # The acceptance postcheck ran before the repair package was re-tokenized,
+    # so its path-bearing evidence (zotero_fields, format_fix, the new
+    # run_format_fix/caption_weight_fix reports) still names the pre-rename
+    # documents. Remap it through the same helper the linear stages use.
+    _remap_retokenized_paths(rec, sb / REVISED_DIR, _tok.get("renames") or {})
     _plan_error = _retarget_repair_plan(sb, dict(_tok.get("renames") or {}))
     if _plan_error:
         repair_rec["status"] = "failed"

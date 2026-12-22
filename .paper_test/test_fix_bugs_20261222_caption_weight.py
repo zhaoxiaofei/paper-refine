@@ -411,6 +411,9 @@ def test_scan_reports_general_formatting_anomalies():
     check("whole-word and sentence emphasis are advisory FMT-T10h rows",
           len(h) >= 2 and all(r["tier"] == "advisory" for r in h),
           str([r["evidence"][:120] for r in h])[:400])
+    check("a plain colon after a bold label is not a direct-formatting island",
+          not any(r["location"] == "p5" for r in h),
+          str([r["evidence"][:120] for r in h if r["location"] == "p5"])[:300])
     drift = _make(tmp, "drift.docx", _paragraph_drift_xml())
     drows = fmt.scan_paths([drift], fmt.load_policy(None))["rows"]
     ti = [r for r in drows if r["rule"] == "FMT-T10i"]
@@ -436,6 +439,25 @@ def test_scan_reports_general_formatting_anomalies():
           and "caption" in r["evidence"]]
     check("uneven direct spacing across sibling captions is FMT-T10j",
           len(cj) == 1 and "p3" in cj[0]["location"], str(cj)[:300])
+    # A vertical-alignment convention must not hide a second accidental
+    # property on the same span, nor downgrade a partial-word boundary that is
+    # also bold.
+    vsup = _make(tmp, "bold-sup.docx", _doc(
+        '<w:p>' + _roman("A value ") +
+        '<w:r><w:rPr><w:b/><w:vertAlign w:val="superscript"/></w:rPr>'
+        '<w:t>12</w:t></w:r>' + _roman(" is stated.") + '</w:p>'))
+    vrows = fmt.scan_paths([vsup], fmt.load_policy(None))["rows"]
+    check("bold+superscript 12 is not suppressed as a superscript convention",
+          any(r["rule"] == "FMT-T10h" and "12" in r["evidence"] for r in vrows),
+          str(vrows)[:400])
+    vpartial = _make(tmp, "bold-sup-partial.docx", _doc(
+        '<w:p>' + _roman("A sentence with par") +
+        '<w:r><w:rPr><w:b/><w:vertAlign w:val="superscript"/></w:rPr>'
+        '<w:t>tial</w:t></w:r>' + _roman(" formatting.") + '</w:p>'))
+    vprows = fmt.scan_paths([vpartial], fmt.load_policy(None))["rows"]
+    check("a partial-word bold+superscript boundary is finding-tier FMT-T10g",
+          any(r["rule"] == "FMT-T10g" and "tial" in r["evidence"] for r in vprows),
+          str(vprows)[:400])
 
 
 def test_scanner_reports_caption_weight_regression():
@@ -515,6 +537,72 @@ def test_stage_helper_pairs_by_version_token_free_name():
           len(gre.get("fixed") or []) == 1, str(gre)[:300])
 
 
+def test_deep_segment_rewriters_and_repeated_paragraph_map():
+    import time
+    n = 1100
+    text = "x" * n
+    run = ('<w:r><w:rPr><w:b/></w:rPr><w:t>' + text + '</w:t></w:r>')
+    bold_items = [(i, i + 1, i % 2 == 0) for i in range(n)]
+    rpr_items = [(i, i + 1, "<w:b/>" if i % 2 == 0 else "") for i in range(n)]
+    try:
+        out_bold = fmt._rewrite_run_bold_segments(run, bold_items)
+        out_rpr = fmt._rewrite_run_rpr_segments(run, rpr_items)
+        ok = (out_bold.count("<w:t") == n and out_rpr.count("<w:t") == n)
+        detail = ""
+    except RecursionError as exc:
+        ok, detail = False, f"RecursionError: {exc}"
+    check("deep run-segment rewrites are iterative (no RecursionError)", ok, detail)
+    paras = [(0, 0, '<w:p><w:r><w:t></w:t></w:r></w:p>')] * 4000
+    changed = list(paras)
+    changed[2000] = (0, 0, '<w:p><w:r><w:t>changed paragraph</w:t></w:r></w:p>')
+    start = time.monotonic()
+    mapping = fmt._map_paragraph_indices(paras, changed)
+    elapsed = time.monotonic() - start
+    check("repeated paragraph strings map without quadratic blow-up",
+          len(mapping) == 3999 and 2000 not in mapping and elapsed < 1.0,
+          f"mapped={len(mapping)} elapsed={elapsed:.3f}s")
+
+
+def test_stage_formatting_evidence_is_remapped_and_unpaired_is_reported():
+    import inspect
+    tmp = scratch("fb1222_meta_")
+    old_name = "mainText-0xaaaaaaaaaaaa.docx"
+    new_name = "mainText-0xbbbbbbbbbbbb.docx"
+    rec = {
+        "zotero_fields": {"documents": [{"file": old_name}]},
+        "format_fix": {"documents": [{"file": old_name}]},
+        "run_format_fix": {"fixed": [{"file": old_name}]},
+        "caption_weight_fix": {"fixed": [{"file": old_name}]},
+    }
+    dirp = tmp / "revised"
+    dirp.mkdir()
+    pp._remap_retokenized_paths(rec, dirp, {old_name: new_name})
+    check("retokenization remaps run_format_fix and caption_weight_fix evidence",
+          all(v["documents"][0]["file"] == new_name
+              for v in (rec["zotero_fields"], rec["format_fix"]))
+          and rec["run_format_fix"]["fixed"][0]["file"] == new_name
+          and rec["caption_weight_fix"]["fixed"][0]["file"] == new_name,
+          str(rec)[:400])
+    src = inspect.getsource(pp.postcheck_revision_repair)
+    check("revision-repair copy-back keeps the new formatting reports",
+          "run_format_fix" in src and "caption_weight_fix" in src
+          and "_remap_retokenized_paths" in src)
+    inp, pkg = tmp / "inp", tmp / "pkg"
+    inp.mkdir(); pkg.mkdir()
+    shutil.copy2(_make(tmp, "a1.docx", _base_xml()),
+                 inp / "submit-a-0xaaaaaaaaaaaa.docx")
+    shutil.copy2(_make(tmp, "a2.docx", _base_xml()),
+                 inp / "submit-a-0xbbbbbbbbbbbb.docx")
+    shutil.copy2(_make(tmp, "c.docx", _candidate_xml()),
+                 pkg / "submit-a-0xcccccccccccc.docx")
+    gre = pp.restore_stage_run_formatting(inp, pkg, aggressive=True)
+    cap = pp.restore_stage_caption_weight(inp, pkg)
+    check("ambiguous base pairing is reported by both stage helpers",
+          len(gre.get("unpaired") or []) == 1
+          and len(cap.get("unpaired") or []) == 1,
+          str((gre.get("unpaired"), cap.get("unpaired")))[:400])
+
+
 def main():
     try:
         for fn in (test_scan_reports_general_formatting_anomalies,
@@ -523,7 +611,9 @@ def main():
                    test_restore_preserves_panel_bold_and_fields,
                    test_generic_restore_catches_uniform_formatting_drift_and_structure_loss,
                    test_generic_run_formatting_restores_emphasis,
-                   test_stage_helper_pairs_by_version_token_free_name):
+                   test_stage_helper_pairs_by_version_token_free_name,
+                   test_deep_segment_rewriters_and_repeated_paragraph_map,
+                   test_stage_formatting_evidence_is_remapped_and_unpaired_is_reported):
             try:
                 fn()
             except Exception as exc:                                # noqa: BLE001

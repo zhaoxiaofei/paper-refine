@@ -655,20 +655,23 @@ def main() -> int:
                 if args.work_dir else None)
     rundir = run_dir_under(args.logs)
     if work_arg is not None:
-        workdir = work_arg
+        workdir, owned = work_arg, False
     else:
-        workdir, _owned = work_dir_for(rundir)
+        workdir, owned = work_dir_for(rundir)
     work_existed = workdir.exists()
     try:
         workdir.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         usage_error(f"--work-dir {workdir} cannot be written ({e}); choose another directory")
-    if work_arg is None and not work_existed and not os.environ.get("PAPER_TEST_KEEP_WORK"):
-        # Any auto-selected work tree (a fresh tmpfs base OR <logs>/work when the
-        # logs already sit on tmpfs) is this run's disposables; only an explicit
-        # --work-dir survives, plus PAPER_TEST_KEEP_WORK for inspection. The
-        # logs/status evidence an operator reviews is on disk.
-        atexit.register(shutil.rmtree, workdir, True)
+    if work_arg is None and not os.environ.get("PAPER_TEST_KEEP_WORK"):
+        # Any auto-selected work tree is this run's disposables: `owned` covers a
+        # fresh tmpfs base that work_dir_for already created with mkdtemp (so its
+        # existence check is true), and `not work_existed` covers an auto path
+        # beside the logs that this run created. Only an explicit --work-dir and
+        # a pre-existing auto path survive, plus PAPER_TEST_KEEP_WORK for
+        # inspection. The logs/status evidence an operator reviews is on disk.
+        if owned or not work_existed:
+            atexit.register(shutil.rmtree, workdir, True)
     python = os.environ.get("PAPER_TEST_PYTHON") or sys.executable
 
     # flush: a redirected stdout is block-buffered, so without this the header

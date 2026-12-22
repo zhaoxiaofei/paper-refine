@@ -421,6 +421,8 @@ def test_f45_digest_migration_and_save_order():
         bookkeeping_rule_version=1))
     new_orig = pp.manifest_digest(pp.manifest_for_sources(
         [(root / "non-revised", "", pp.CORPUS_EXCLUDE_TOP)]))
+    new_orig_fp = pp.corpus_content_set_fingerprint(
+        [(root / "non-revised", "", pp.CORPUS_EXCLUDE_TOP)])
     state = {
         "version": 3,
         "runs": {
@@ -453,6 +455,8 @@ def test_f45_digest_migration_and_save_order():
           str((stale, blocking, rec.get("status"))))
     check("F45 the already-stale run was restored and original migrated",
           ctx.state["original_digest"] == new_orig
+          and ctx.state["original_content_fingerprint"] == new_orig_fp
+          and ctx.state["original_rule_version"] == pp.BOOKKEEPING_RULE_VERSION
           and getattr(ctx, "_corpus_provenance_migrated", False) is True)
     # A genuine content change is still stale.
     write(sb / "rewritten" / "main.md", "changed!\n")
@@ -507,6 +511,55 @@ def test_f45_digest_migration_and_save_order():
     else:
         check("F45 CLI refusal fixture setup succeeded", False,
               (setup.stdout + setup.stderr + conform.stdout + conform.stderr)[-400:])
+
+
+# ---------------------------------------------------------------- F45b
+def test_legacy_unversioned_template_stage_provenance():
+    print("\n== F45b: unversioned template-stage record is legacy, not original_rule_version ==")
+    tmp = scratch("fbv_f45b_")
+    root = tmp / "root"
+    out = root / "template_rewrite" / "out"
+    write(out / "main.md", "body\n")
+    write(out / "paper-refine.config.json.bak", "cfg\n")
+    old_digest = pp.manifest_digest(pp.manifest_for_sources(
+        [(out, "", pp.CORPUS_EXCLUDE_TOP)], bookkeeping_rule_version=1))
+    old_fp = pp.corpus_content_set_fingerprint(
+        [(out, "", pp.CORPUS_EXCLUDE_TOP)], bookkeeping_rule_version=1)
+    new_digest = pp.manifest_digest(pp.manifest_for_sources(
+        [(out, "", pp.CORPUS_EXCLUDE_TOP)]))
+    new_fp = pp.corpus_content_set_fingerprint(
+        [(out, "", pp.CORPUS_EXCLUDE_TOP)])
+    check("F45b fixture has distinct legacy/current template-stage digests",
+          old_digest != new_digest and old_fp != new_fp)
+    state = {
+        "version": 3, "runs": {}, "rounds": {"1": {
+            "round": 1, "status": "pending"}}, "pinned": [], "log": [],
+        "original_digest": new_digest,
+        "original_content_fingerprint": new_fp,
+        "original_rule_version": pp.BOOKKEEPING_RULE_VERSION,
+        "template_stage": {
+            "ok": True, "dir": "template_rewrite/out",
+            "digest": old_digest, "content_fingerprint": old_fp,
+        },
+    }
+    write(root / "state.json", json.dumps(state))
+    ctx = pp.Ctx(root)
+    ctx.load(need_cfg=False, read_only=True)
+    check("F45b an unversioned template-stage digest resolves via the legacy rule",
+          pp.working_original_digest(ctx) == new_digest,
+          str(pp.working_original_digest(ctx))[:12])
+    check("F45b an unversioned template-stage fingerprint resolves via the legacy rule",
+          pp.working_original_fingerprint(ctx) == new_fp,
+          str(pp.working_original_fingerprint(ctx))[:12])
+    stale, blocking = pp.reconcile_inputs(ctx)
+    tpl = ctx.state.get("template_stage", {})
+    check("F45b reconcile migrates the template-stage record to current provenance",
+          stale == [] and blocking == []
+          and tpl.get("digest") == new_digest
+          and tpl.get("content_fingerprint") == new_fp
+          and tpl.get("rule_version") == pp.BOOKKEEPING_RULE_VERSION
+          and ctx.state.get("original_digest") == new_digest,
+          str((stale, blocking, tpl.get("digest", "")[:12])))
 
 
 # ---------------------------------------------------------------- R02
@@ -674,6 +727,7 @@ TESTS = (test_f01_failed_champion_audit_reason,
          test_f40_malformed_documents_object,
          test_f44_conform_context_bookkeeping_migration,
          test_f45_digest_migration_and_save_order,
+         test_legacy_unversioned_template_stage_provenance,
          test_r02_legacy_pin_digest_resolution,
          test_f48_atomic_no_follow_writes,
          test_f50_receipt_key_safe_open)

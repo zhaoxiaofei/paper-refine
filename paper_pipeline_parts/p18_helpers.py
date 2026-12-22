@@ -2199,11 +2199,12 @@ def _remap_retokenized_paths(rec: dict, dirp: Path, renames: dict) -> None:
     """Remap path-bearing records after `apply_revision_token_to_dir` renames files.
 
     The field-continuity report (`rec["zotero_fields"]`), the format-fix summary
-    (`rec["format_fix"]`) and its `FORMAT_FIX_<id>.json` artifact were written
-    BEFORE the content token was re-applied, so they still named the deleted
-    pre-rename documents (F06). Map both the package-relative path and its
-    basename through the old->new rename map, recursively through dict keys and
-    string values.
+    (`rec["format_fix"]`), the base-aware run/caption formatting reports
+    (`rec["run_format_fix"]`, `rec["caption_weight_fix"]`) and the
+    `FORMAT_FIX_<id>.json` artifact were written BEFORE the content token was
+    re-applied, so they still named the deleted pre-rename documents (F06). Map
+    both the package-relative path and its basename through the old->new rename
+    map, recursively through dict keys and string values.
     """
     if not renames:
         return
@@ -2232,10 +2233,10 @@ def _remap_retokenized_paths(rec: dict, dirp: Path, renames: dict) -> None:
             return {_remap(k): _remap(v) for k, v in obj.items()}
         return obj
 
-    if rec.get("zotero_fields") is not None:
-        rec["zotero_fields"] = _remap(rec["zotero_fields"])
-    if rec.get("format_fix") is not None:
-        rec["format_fix"] = _remap(rec["format_fix"])
+    for _key in ("zotero_fields", "format_fix", "run_format_fix",
+                 "caption_weight_fix"):
+        if rec.get(_key) is not None:
+            rec[_key] = _remap(rec[_key])
     labels = {str(rec.get("id") or ""),
               str((rec.get("format_fix") or {}).get("label") or "")}
     parent = dirp.parent
@@ -5996,7 +5997,8 @@ def restore_stage_run_formatting(inp: Path, pkg_dir: Path,
     at all); other stages use the conservative first-run-spread detector.
     """
     mod = _format_module()
-    res = {"fixed": [], "unrepaired": [], "structure_lost": [], "errors": []}
+    res = {"fixed": [], "unrepaired": [], "structure_lost": [], "errors": [],
+           "unpaired": []}
     if mod is None or not hasattr(mod, "restore_paragraph_run_formatting"):
         return res
     if not Path(inp).is_dir() or not Path(pkg_dir).is_dir():
@@ -6008,6 +6010,12 @@ def restore_stage_run_formatting(inp: Path, pkg_dir: Path,
         key = _package_rel_key(f, pkg_dir)
         matches = base_by_key.get(key) or []
         if len(matches) != 1:
+            res["unpaired"].append({
+                "file": f.name,
+                "reason": ("no input document with the same token-free name"
+                           if not matches
+                           else f"{len(matches)} input documents pair to this name"),
+            })
             continue
         try:
             rep = mod.restore_paragraph_run_formatting(
@@ -6043,7 +6051,7 @@ def restore_stage_caption_weight(inp: Path, pkg_dir: Path) -> dict:
     record. A failed pair is recorded; it never aborts the other pairs.
     """
     mod = _format_module()
-    res = {"fixed": [], "errors": []}
+    res = {"fixed": [], "errors": [], "unpaired": []}
     if mod is None or not hasattr(mod, "restore_caption_body_weight"):
         return res
     if not Path(inp).is_dir() or not Path(pkg_dir).is_dir():
@@ -6055,6 +6063,12 @@ def restore_stage_caption_weight(inp: Path, pkg_dir: Path) -> dict:
         key = _package_rel_key(f, pkg_dir)
         matches = base_by_key.get(key) or []
         if len(matches) != 1:
+            res["unpaired"].append({
+                "file": f.name,
+                "reason": ("no input document with the same token-free name"
+                           if not matches
+                           else f"{len(matches)} input documents pair to this name"),
+            })
             continue
         try:
             rep = mod.restore_caption_body_weight(matches[0], f)
@@ -6083,6 +6097,10 @@ def restore_stage_word_formatting(rec: dict, inp: Path, pkg_dir: Path,
                      f"paragraph(s))")
     for _err in rec["run_format_fix"].get("errors") or []:
         warns.append(f"FORMAT-FIX: could not restore run formatting: {_err}")
+    for _item in rec["run_format_fix"].get("unpaired") or []:
+        warns.append(f"FORMAT-FIX: could not pair {_item.get('file')} with a unique "
+                     f"stage input document for the run-format check "
+                     f"({_item.get('reason')})")
     for _item in rec["run_format_fix"].get("unrepaired") or []:
         _ps = ", ".join(f"p{x.get('paragraph')}" for x in (_item.get("paragraphs") or [])[:6])
         errs.append(f"FORMAT-FIX: {rec['id']}: {_item.get('file')} carries flattened "
@@ -6103,3 +6121,7 @@ def restore_stage_word_formatting(rec: dict, inp: Path, pkg_dir: Path,
                      f"deliberate panel labels keep their weight")
     for _err in rec["caption_weight_fix"].get("errors") or []:
         warns.append(f"FORMAT-FIX: could not restore caption body weight: {_err}")
+    for _item in rec["caption_weight_fix"].get("unpaired") or []:
+        warns.append(f"FORMAT-FIX: could not pair {_item.get('file')} with a unique "
+                     f"stage input document for the caption-weight check "
+                     f"({_item.get('reason')})")

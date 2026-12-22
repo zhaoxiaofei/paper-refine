@@ -5478,9 +5478,18 @@ def working_original_digest(ctx: Ctx):
     comparison. A missing/pruned working original falls back to the record.
     """
     st = template_stage_record(ctx)
-    recorded = st.get("digest") or (ctx.state or {}).get("original_digest")
-    recorded_version = (st.get("rule_version")
-                        or (ctx.state or {}).get("original_rule_version"))
+    state = ctx.state or {}
+    st_digest = st.get("digest")
+    recorded = st_digest or state.get("original_digest")
+    # A template-stage record's digest was produced under its OWN recorded rule
+    # version. An unversioned template-stage record predates versioned
+    # bookkeeping rules (legacy rule 1) and must NOT inherit the root's
+    # `original_rule_version`: that root-level value can already name the
+    # current rule while the template stage still carries a legacy digest
+    # (F45 migration gap: original_rule_version=2, template_stage digest v1).
+    # Only the root-level original digest uses `original_rule_version`.
+    recorded_version = (st.get("rule_version") if st_digest
+                        else state.get("original_rule_version"))
     src = working_original_dir(ctx)
     if not recorded or not src.is_dir():
         return recorded
@@ -5521,9 +5530,14 @@ def working_original_digest(ctx: Ctx):
 
 def working_original_fingerprint(ctx: Ctx):
     st = template_stage_record(ctx)
-    recorded = st.get("content_fingerprint") or (ctx.state or {}).get("original_content_fingerprint")
-    recorded_version = (st.get("rule_version")
-                        or (ctx.state or {}).get("original_rule_version"))
+    state = ctx.state or {}
+    st_fp = st.get("content_fingerprint")
+    recorded = st_fp or state.get("original_content_fingerprint")
+    # Same provenance source rule as `working_original_digest`: the template
+    # stage's own rule_version governs its fingerprint; an absent field on that
+    # record is legacy (no inheritance of the root-level current version).
+    recorded_version = (st.get("rule_version") if st_fp
+                        else state.get("original_rule_version"))
     src = working_original_dir(ctx)
     if not recorded or not src.is_dir():
         return recorded

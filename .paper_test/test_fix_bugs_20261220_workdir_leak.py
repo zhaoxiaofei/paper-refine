@@ -44,6 +44,7 @@ def scratch(prefix):
 
 WRAPPER = '''\
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -52,9 +53,16 @@ target = Path(harness) / ".paper_test" / "run_all.py"
 spec = importlib.util.spec_from_file_location("paper_run_all_under_test", target)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-# Simulate the gate's `--logs` on /dev/shm: work_dir_for() then returns
-# <rundir>/work without allocating a fresh paper-tests-work-* directory.
-mod.is_tmpfs = lambda path: True
+if os.environ.get("FB_TEST_TMPFS_MODE") == "owned":
+    # A non-tmpfs --logs plus a tmpfs root makes work_dir_for() allocate and
+    # return a fresh paper-tests-work-* directory (owned=True); cleanup must
+    # remove it even though mkdtemp already created it.
+    mod.is_tmpfs = lambda path: False
+    mod.tmpfs_root = lambda: os.environ["FB_TEST_TMPFS_ROOT"]
+else:
+    # Simulate the gate's `--logs` on /dev/shm: work_dir_for() then returns
+    # <rundir>/work without allocating a fresh paper-tests-work-* directory.
+    mod.is_tmpfs = lambda path: True
 mod.dispatch_plan = lambda todo: (list(todo), None, False)
 sys.argv = ["run_all.py", "--engine", "python", "-j", "1",
             "--only", "test_pass", *extra, "--logs", logs]
@@ -62,7 +70,7 @@ raise SystemExit(mod.main())
 '''
 
 
-def _run_harness(work_mode, keep_work=False):
+def _run_harness(work_mode, keep_work=False, tmpfs_mode="logs"):
     root = scratch("fb1220_runall_")
     harness = root / "harness"
     hdir = harness / ".paper_test"
@@ -88,11 +96,25 @@ def _run_harness(work_mode, keep_work=False):
     env.pop("PAPER_TEST_KEEP_WORK", None)
     if keep_work:
         env["PAPER_TEST_KEEP_WORK"] = "1"
+    tmpfs_base = root / "tmpfs"
+    if tmpfs_mode == "owned":
+        tmpfs_base.mkdir()
+        env["FB_TEST_TMPFS_MODE"] = "owned"
+        env["FB_TEST_TMPFS_ROOT"] = str(tmpfs_base)
+    else:
+        env.pop("FB_TEST_TMPFS_MODE", None)
+        env.pop("FB_TEST_TMPFS_ROOT", None)
     proc = subprocess.run(
         [sys.executable, str(wrapper), str(harness), str(logs), *extra],
         capture_output=True, text=True, timeout=120, env=env,
     )
-    return proc, logs, (root / "explicit-work" if work_mode == "explicit" else logs / "work")
+    if tmpfs_mode == "owned":
+        work = tmpfs_base
+    elif work_mode == "explicit":
+        work = root / "explicit-work"
+    else:
+        work = logs / "work"
+    return proc, logs, work
 
 
 def test_auto_work_tree_is_removed():
@@ -113,6 +135,18 @@ def test_explicit_work_dir_is_kept():
     check("explicit --work-dir is not removed", work.is_dir(), str(work))
 
 
+def test_fresh_tmpfs_work_base_is_removed():
+    proc, logs, tmpfs_base = _run_harness("auto", tmpfs_mode="owned")
+    check("fresh tmpfs work base run exits 0", proc.returncode == 0,
+          (proc.stdout + proc.stderr)[-400:])
+    check("the owned paper-tests-work-* directory is removed on exit",
+          not any(tmpfs_base.iterdir()),
+          str([p.name for p in tmpfs_base.iterdir()]))
+    check("logs and status evidence survive an owned-work cleanup",
+          (logs / "test_pass.py.log").is_file()
+          and (logs / "status" / "test_pass.py.rc").is_file())
+
+
 def test_keep_work_env_preserves_auto_tree():
     proc, logs, work = _run_harness("auto", keep_work=True)
     check("PAPER_TEST_KEEP_WORK run exits 0", proc.returncode == 0,
@@ -126,6 +160,7 @@ def main():
     try:
         for fn in (test_auto_work_tree_is_removed,
                    test_explicit_work_dir_is_kept,
+                   test_fresh_tmpfs_work_base_is_removed,
                    test_keep_work_env_preserves_auto_tree):
             try:
                 fn()

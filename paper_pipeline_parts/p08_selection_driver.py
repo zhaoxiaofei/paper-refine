@@ -1446,36 +1446,52 @@ def _migrate_root_corpus_provenance(ctx: Ctx) -> bool:
         return False
     changed = False
     try:
-        recorded = st.get("original_digest")
-        if recorded:
-            live = working_original_digest(ctx)
-            if live and live != recorded:
-                st["original_digest"] = live
-                st["original_rule_version"] = BOOKKEEPING_RULE_VERSION
-                changed = True
-        recorded_fp = st.get("original_content_fingerprint")
-        if recorded_fp:
-            live_fp = working_original_fingerprint(ctx)
-            if live_fp and live_fp != recorded_fp:
-                st["original_content_fingerprint"] = live_fp
-                st["original_rule_version"] = BOOKKEEPING_RULE_VERSION
-                changed = True
         tpl = st.get("template_stage")
-        if isinstance(tpl, dict) and tpl.get("ok"):
-            t_digest = tpl.get("digest")
-            if t_digest:
-                live = working_original_digest(ctx)
-                if live and live != t_digest:
-                    tpl["digest"] = live
+        tpl_ok = isinstance(tpl, dict) and bool(tpl.get("ok"))
+        orig_digest = st.get("original_digest")
+        orig_fp = st.get("original_content_fingerprint")
+        t_digest = tpl.get("digest") if tpl_ok else None
+        t_fp = tpl.get("content_fingerprint") if tpl_ok else None
+        # Resolve every recorded value under the versions recorded BEFORE this
+        # migration updates any shared version field. Resolving the fingerprint
+        # after writing `rule_version=current` for the digest made the legacy
+        # fingerprint look like genuine drift and left it unmigrated.
+        live_orig_digest = working_original_digest(ctx) if orig_digest else None
+        live_orig_fp = working_original_fingerprint(ctx) if orig_fp else None
+        live_t_digest = working_original_digest(ctx) if t_digest else None
+        live_t_fp = working_original_fingerprint(ctx) if t_fp else None
+
+        orig_changed = False
+        if orig_digest and live_orig_digest and live_orig_digest != orig_digest:
+            st["original_digest"] = live_orig_digest
+            orig_changed = True
+        if orig_fp and live_orig_fp and live_orig_fp != orig_fp:
+            st["original_content_fingerprint"] = live_orig_fp
+            orig_changed = True
+        if orig_changed:
+            changed = True
+            # Claim the current rule only when every recorded root-level field
+            # now matches its current-rule value; a genuine content drift stays
+            # legacy so the other field can still resolve on a later pass.
+            if ((not orig_digest
+                 or st.get("original_digest") == live_orig_digest)
+                    and (not orig_fp
+                         or st.get("original_content_fingerprint") == live_orig_fp)):
+                st["original_rule_version"] = BOOKKEEPING_RULE_VERSION
+
+        if tpl_ok:
+            tpl_changed = False
+            if t_digest and live_t_digest and live_t_digest != t_digest:
+                tpl["digest"] = live_t_digest
+                tpl_changed = True
+            if t_fp and live_t_fp and live_t_fp != t_fp:
+                tpl["content_fingerprint"] = live_t_fp
+                tpl_changed = True
+            if tpl_changed:
+                changed = True
+                if ((not t_digest or tpl.get("digest") == live_t_digest)
+                        and (not t_fp or tpl.get("content_fingerprint") == live_t_fp)):
                     tpl["rule_version"] = BOOKKEEPING_RULE_VERSION
-                    changed = True
-            t_fp = tpl.get("content_fingerprint")
-            if t_fp:
-                live_fp = working_original_fingerprint(ctx)
-                if live_fp and live_fp != t_fp:
-                    tpl["content_fingerprint"] = live_fp
-                    tpl["rule_version"] = BOOKKEEPING_RULE_VERSION
-                    changed = True
     except Exception:                                               # noqa: BLE001
         pass
     return changed

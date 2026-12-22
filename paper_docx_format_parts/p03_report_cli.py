@@ -1799,17 +1799,23 @@ def _rewrite_run_bold_segments(run: str, items: list) -> str:
 
     Uses `split_run_text_span` so a run carrying a non-text child (field,
     drawing, break) is never cloned into three copies; a span that cannot be
-    mapped simply stays as it was.
+    mapped simply stays as it was. Iterative (not recursive): a paragraph with
+    hundreds of alternating formatting islands can exceed Python's recursion
+    limit when the rewrite flattened it into one run.
     """
     if not items:
         return run
-    start, end, want = items[-1]
-    pieces = split_run_text_span(run, start, end)
-    if pieces is None:
-        return _rewrite_run_bold_segments(run, items[:-1])
-    head, middle, tail = pieces
-    return (_rewrite_run_bold_segments(head, items[:-1])
-            + _bold_run(middle, want) + tail)
+    current = run
+    suffix_parts = []
+    for start, end, want in reversed(items):
+        pieces = split_run_text_span(current, start, end)
+        if pieces is None:
+            continue
+        head, middle, tail = pieces
+        suffix_parts.append(tail)
+        suffix_parts.append(_bold_run(middle, want))
+        current = head
+    return current + "".join(reversed(suffix_parts))
 
 
 def _rewrite_paragraph_bold_mask(para: str, target_mask: list, styles: dict) -> str:
@@ -2014,11 +2020,16 @@ def formatting_island_rows(paras: list, styles: dict, doc: str, row,
                        or (end < len(text) and mask[end] is not None
                            and text[end - 1].isalnum() and text[end].isalnum()))
             punct_only = not any(ch.isalnum() for ch in seg)
-            vert = (_state_has_vert(state)
-                    or (start > 0 and _state_has_vert(mask[start - 1]))
-                    or (end < len(text) and _state_has_vert(mask[end])))
-            high_confidence = ((partial and not vert)
-                               or (punct_only and not vert and _state_emphatic(state)))
+            # Super/subscript is a convention only when it is the WHOLE
+            # difference between this span and the dominant formatting. A span
+            # that is also bold/italic/etc. must still reach FMT-T10g/FMT-T10h.
+            _symmetric = set(state) ^ set(dominant)
+            _vert_only = bool(_symmetric) and all(
+                p in ("sup", "sub") or str(p).startswith("vert=")
+                for p in _symmetric)
+            high_confidence = ((partial and not _vert_only)
+                               or (punct_only and not _vert_only
+                                   and _state_emphatic(state)))
             if high_confidence:
                 row("FMT-T10g", "low", f"p{idx}",
                     (f"{'partial-word' if partial else 'punctuation/symbol-only'} "
@@ -2035,7 +2046,13 @@ def formatting_island_rows(paras: list, styles: dict, doc: str, row,
             # label/panel letter, or the bold volume-number fields of reference
             # entries. A second accidental property on the same span (e.g. a
             # journal title that is also bold) still reaches the row.
-            if vert and re.fullmatch(r"[\d,*\s]+", seg):
+            if _vert_only and re.fullmatch(r"[\d,*\s]+", seg):
+                continue
+            # A span with NO direct formatting is not a direct-formatting
+            # island. When formatted text is the paragraph's majority,
+            # otherwise ordinary punctuation/words (e.g. the plain colon after
+            # a bold label) would be reported as "carries no direct formatting".
+            if not state:
                 continue
             diff = set(state) - set(dominant)
             journal_emphasis = ("italic" in diff
@@ -2270,16 +2287,23 @@ def _run_with_rpr(run: str, sig: str) -> str:
 
 
 def _rewrite_run_rpr_segments(run: str, items: list) -> str:
-    """`run` with (start, end, signature) segments applied from the end."""
+    """`run` with (start, end, signature) segments applied from the end.
+
+    Iterative for the same deep-paragraph reason as the bold-mask rewriter.
+    """
     if not items:
         return run
-    start, end, sig = items[-1]
-    pieces = split_run_text_span(run, start, end)
-    if pieces is None:
-        return _rewrite_run_rpr_segments(run, items[:-1])
-    head, middle, tail = pieces
-    return (_rewrite_run_rpr_segments(head, items[:-1])
-            + _run_with_rpr(middle, sig) + tail)
+    current = run
+    suffix_parts = []
+    for start, end, sig in reversed(items):
+        pieces = split_run_text_span(current, start, end)
+        if pieces is None:
+            continue
+        head, middle, tail = pieces
+        suffix_parts.append(tail)
+        suffix_parts.append(_run_with_rpr(middle, sig))
+        current = head
+    return current + "".join(reversed(suffix_parts))
 
 
 def _rewrite_paragraph_rpr_mask(para: str, target_mask: list) -> str:
@@ -2355,7 +2379,35 @@ def _map_paragraph_indices(base_paras: list, cand_paras: list) -> dict:
         if len(cis) == 1 and len(bis) == 1:
             mapping[cis[0]] = bis[0]
     used_base = set(mapping.values())
-    sm = difflib.SequenceMatcher(None, base_texts, cand_texts, autojunk=False)
+    # Anchor the aligned common prefix/suffix in O(n). This covers the usual
+    # "same document with a local change" case even when many paragraphs are
+    # repeated strings (empty spacers, boilerplate), so the sequence pass only
+    # has to align the changed middle.
+    _p = 0
+    while _p < min(len(base_texts), len(cand_texts)) \
+            and base_texts[_p] == cand_texts[_p]:
+        if ((_p in mapping and mapping[_p] != _p)
+                or (_p in used_base and _p not in mapping)):
+            break
+        if _p not in mapping:
+            mapping[_p] = _p
+            used_base.add(_p)
+        _p += 1
+    _bi, _ci = len(base_texts) - 1, len(cand_texts) - 1
+    while _bi >= 0 and _ci >= 0 and base_texts[_bi] == cand_texts[_ci]:
+        if ((_ci in mapping and mapping[_ci] != _bi)
+                or (_bi in used_base and mapping.get(_ci) != _bi)):
+            break
+        if _ci not in mapping:
+            mapping[_ci] = _bi
+            used_base.add(_bi)
+        _bi -= 1
+        _ci -= 1
+    # `autojunk=True` matters here: with many repeated paragraph strings (empty
+    # spacers, repeated boilerplate) the list-level SequenceMatcher is O(n^2)
+    # with all elements "popular" and no junk allowed. The exact-text pre-pass
+    # and aligned prefix/suffix above still anchor unchanged paragraphs.
+    sm = difflib.SequenceMatcher(None, base_texts, cand_texts, autojunk=True)
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
             for k in range(j2 - j1):
