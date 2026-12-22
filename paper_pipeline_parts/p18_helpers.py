@@ -5460,6 +5460,9 @@ def _evidence_cache_publish(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
         if _cache_tree_problem(work) or (art is not None and art.is_dir()
                                          and _cache_tree_problem(art)):
             return
+        # A symlinked `_cache/evidence` (or an ancestor) would redirect the
+        # mkdtemp/os.replace/rmtree of a cache publish outside the root (F56).
+        _refuse_symlinked_parent(cache_dir / "_")
         base = cache_dir.parent
         base.mkdir(parents=True, exist_ok=True)
         tmp = Path(tempfile.mkdtemp(prefix=".tmp-evidence-", dir=base))

@@ -7244,7 +7244,9 @@ def collect_residuals(ctx: Ctx) -> dict:
         items.append(text)
         (gating if gate else advisory).append(text)
 
-    for rec in sorted((ctx.state.get("runs") or {}).values(),
+    _runs = ctx.state.get("runs") if isinstance(getattr(ctx, "state", None), dict) else {}
+    _run_members = (_runs.values() if isinstance(_runs, dict) else [])
+    for rec in sorted((r for r in _run_members if isinstance(r, dict)),
                       key=lambda r: str(r.get("id"))):
         if rec.get("status") != "done":
             continue
@@ -7810,8 +7812,9 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         census = agg.get("issue_census") or {}
         if census:
             L.append("")
-            L.append("**Issue census (the v2 comparator's ranking signal; the `defects@K` "
-                     "column is retained as the legacy adaptive-prefix diagnostic):** the "
+            L.append("**Issue census (the v2 comparator's ranking signal; the legacy "
+                     "adaptive-prefix `defects@K` diagnostic is reported in the member "
+                     "table above):** the "
                      "judges' own "
                      "ledger rows, counted per version, tier and severity. `own` = the "
                      "version's own sweep sessions (`introduced` rows), `peer` = the other "
@@ -8029,9 +8032,9 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
              "challenger has fewer defects (a better defect count separates challengers, it "
              "does not retire an incumbent the panel cannot distinguish from them). The "
              "self-reported `critical_remaining`/`writing_remaining` values are reported and "
-             "cross-checked but are NOT ranking inputs. The `defects@K` column in the census "
-             "table remains the legacy adaptive-prefix diagnostic and is not the v2 ranking "
-             "key.")
+             "cross-checked but are NOT ranking inputs. The legacy adaptive-prefix "
+             "diagnostic (`defects@K`) is reported in the round's member table, not in "
+             "the issue census table, and is not the v2 ranking key.")
     L.append("")
     _rw = list((sel or {}).get("ranking_warnings") or ())
     if _rw:

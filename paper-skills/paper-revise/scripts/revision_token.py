@@ -121,11 +121,13 @@ def _bookkeeping_name_re():
         r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
         r"readme-directory-structure|readme-directory-strucure|"
         r"author_to_complete)"
-        r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)$"
+        r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)"
+        r"(?:\.(?:bak|old|orig|save|tmp))?$"
         r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
-        r"\.(?:md|txt|json)$"
-        r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)$"
-        r"|^(?:_pipeline_done|scores)\.json$", re.I)
+        r"\.(?:md|txt|json)(?:\.(?:bak|old|orig|save|tmp))?$"
+        r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)"
+        r"(?:\.(?:bak|old|orig|save|tmp))?$"
+        r"|^(?:_pipeline_done|scores)\.json(?:\.(?:bak|old|orig|save|tmp))?$", re.I)
 
 
 BOOKKEEPING_NAME_RE = _bookkeeping_name_re()

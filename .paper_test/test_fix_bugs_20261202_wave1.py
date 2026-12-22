@@ -418,7 +418,7 @@ def test_retry_state():
     check("F106 prune archives the verify run, not a repair-run null",
           '"verify": (ctx.run(rid_repair_verify' in p16)
     check("F107 a chain-disabled arm can still archive a replay",
-          "_audits_ok = True\n            if revision_chain_enabled(ctx):" in p16)
+          "_audits_ok = True\n                if revision_chain_enabled(ctx):" in p16)
     p08 = (WS / "paper_pipeline_parts/p08_selection_driver.py").read_text(encoding="utf-8")
     check("F112 a step outside --only is settled by construction",
           'if str(d) not in plan_ids:\n                return True' in p08)

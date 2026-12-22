@@ -735,8 +735,13 @@ def _ooxml_part_codec(data: bytes) -> tuple:
     rewritten it must be re-encoded in the form it arrived in -- UTF-8 text
     under an `encoding="UTF-16"` declaration is an unreadable document.
     """
-    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
-        return ooxml_part_text(data), lambda s: s.encode("utf-16")
+    if data[:2] == b"\xff\xfe":
+        return ooxml_part_text(data), lambda s: b"\xff\xfe" + s.encode("utf-16-le")
+    if data[:2] == b"\xfe\xff":
+        # Preserve the big-endian byte order: `s.encode("utf-16")` always
+        # emits the host (LE) BOM, contradicting an encoding="UTF-16BE"
+        # declaration and producing invalid XML (F16).
+        return ooxml_part_text(data), lambda s: b"\xfe\xff" + s.encode("utf-16-be")
     if b"\x00" in data[:400]:
         enc = "utf-16-be" if data[:1] == b"\x00" else "utf-16-le"
         return ooxml_part_text(data), lambda s: s.encode(enc)

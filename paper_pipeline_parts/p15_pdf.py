@@ -374,6 +374,10 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
                             if n == "work" or n.startswith("~$")
                             or n in EVIDENCE_DIRNAMES
                             or (_is_aux_doc(n) and not keep_aux)])
+        # copytree copies the source package's directory mode onto `work`;
+        # a read-only package (e.g. a judge view) made the compile scratch
+        # unwritable and valid TeX failed to build (F11).
+        make_tree_writable(work)
         if link_evidence:
             for name in sorted(EVIDENCE_DIRNAMES):
                 src_dir = pkg / name

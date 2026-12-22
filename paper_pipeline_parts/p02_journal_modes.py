@@ -6166,8 +6166,16 @@ MANUAL_TODO_ID_RE = re.compile(r"^T-(?:0(?!00)\d{2}|[1-9]\d{2,})$")
 # (`... (F-002)`). Matching only these two canonical positions keeps a finding
 # id merely MENTIONED in prose (for example a commit message quoting F-005)
 # from stealing another row's identity.
-_ROW_LEADING_FINDING_RE = re.compile(r"^\s*([FX]-\d{3})\b")
-_ROW_TRAILING_FINDING_RE = re.compile(r"\(([FX]-\d{3})\)\s*[.;:]?\s*$")
+# The finding-id families the review outputs can carry: guided/split review
+# F-/FA-/FB-, frozen discovery/round X- (including the X-9001..X-9999 block),
+# and the RR/FR/XN aliases. Every parser uses this one spelling with at least
+# three digits (F38).
+_FINDING_ID_PREFIX = r"(?:FA|FB|RR|FR|XN|F|X)"
+FINDING_ID_RE = re.compile(rf"^{_FINDING_ID_PREFIX}-[0-9]{{3,}}$")
+_ROW_LEADING_FINDING_RE = re.compile(
+    rf"^\s*({_FINDING_ID_PREFIX}-[0-9]{{3,}})\b")
+_ROW_TRAILING_FINDING_RE = re.compile(
+    rf"\(({_FINDING_ID_PREFIX}-[0-9]{{3,}})\)\s*[.;:]?\s*$")
 
 
 def row_finding_id(text) -> str:
@@ -6180,7 +6188,8 @@ def row_finding_id(text) -> str:
     return m.group(1).upper() if m else ""
 
 
-_ANY_FINDING_ID_RE = re.compile(r"\b(?:RR|[FRXN])-\d{3}\b")
+_ANY_FINDING_ID_RE = re.compile(
+    rf"\b{_FINDING_ID_PREFIX}-[0-9]{{3,}}\b")
 
 
 def row_finding_ids(text) -> list:

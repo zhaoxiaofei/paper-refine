@@ -3932,14 +3932,14 @@ def _sanitize_ooxml_bytes(data: bytes, file_map: dict = None, old_rel: str = "")
                     _nested_notes = ["no anonymizing transform for this embedded "
                                      "part"]
                 if _nested is None or _judge_view_omission(_nested_notes):
-                    # Do NOT repeat the sanitizer's wording here: the planner
-                    # treats "metadata left as is"/"no anonymizing transform" as
-                    # an omission reason for the WHOLE file, and this part was
-                    # already made safe by blanking it.
-                    notes.append(f"embedded part {name!r} could not be made anonymous; "
-                                 f"it was blanked in the judge view")
-                    _nested = b""
-                    _nested_blanked = True
+                    # Do not repeat the sanitizer's omission wording here.
+                    if "/media/" in low and _nested_ext in VIEW_IMAGE_EXTS and _nested_ext not in (".png", ".jpg", ".jpeg"):
+                        _nested, _nested_notes = payload, []
+                        notes.append(f"embedded image {name!r} could not be sanitized; "
+                                     f"original bytes preserved (metadata-anonymity gap)")
+                    else:
+                        notes.append(f"embedded part {name!r} could not be made anonymous; it was blanked in the judge view")
+                        _nested, _nested_blanked = b"", True
                 if _nested != payload:
                     stripped += 1
                 if not _nested_blanked:
@@ -5434,7 +5434,7 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
             _low = str(_note).lower()
             if any(_m in _low for _m in ("left as is", "left as-is", "uncompressed",
                                          "compressed/unparsable", "not stripped",
-                                         "could not be blanked", "budget")):
+                                         "could not be blanked", "budget", "could not be made anonymous", "could not be sanitized")):
                 _transform_warnings.append(f"{file_map[rel]}: {_note}"[:400])
         if data is None and _judge_view_omission(_notes):
             # The plan already decided survival; a source that became
@@ -5468,13 +5468,13 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
     state = getattr(ctx, "state", None)
     if isinstance(state, dict):
         gaps = state.get("view_transform_warnings") or {}
-        changed = key in gaps or bool(_transform_warnings)
+        _regen_state = state.get("view_regenerate_pdfs") or {}
+        changed = key in gaps or bool(_transform_warnings) or key in _regen_state or bool(_regen_notes)
         if _transform_warnings:
             gaps[key] = _transform_warnings
             state["view_transform_warnings"] = gaps
         else:
             gaps.pop(key, None)
-        _regen_state = state.get("view_regenerate_pdfs") or {}
         if _regen_notes:
             _regen_state[key] = dict(_regen_notes)
             state["view_regenerate_pdfs"] = _regen_state

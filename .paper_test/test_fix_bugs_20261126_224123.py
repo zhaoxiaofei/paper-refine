@@ -354,7 +354,8 @@ def _judge_sb(root, target_disp, opponent_disp):
 
 def t_f90():
     print("\n== F90 ==")
-    finding = ("finding - X-001 (category 2, Major): v1/f0.md: `evidence`")
+    finding = ("finding - X-001 (category 2, Major): v1/f0.md: `evidence`; "
+               "explanation: quoted span is wrong")
     t = scratch("f90ok")
     sb = _judge_sb(t, "clean - checked: target/f0.md", finding)
     errs, _warns = pp.judge_discovery_problems(

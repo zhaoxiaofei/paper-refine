@@ -5986,6 +5986,39 @@ def _latex_has_documentclass(path: Path) -> bool:
             tail = chunk[-overlap:]
 
 
+def _make_scratch_tree_writable(root: Path) -> None:
+    """Restore owner write bits on a scratch copy of a read-only package.
+
+    `copytree` copies the source directory's mode onto the scratch root, so a
+    0555 source package made the compile scratch read-only and latexmk could
+    not write its aux/log/pdf files (F11). Symlinks are never chmodded.
+    """
+    root = Path(root)
+    if root.is_symlink():
+        return
+    try:
+        os.chmod(root, stat.S_IMODE(os.lstat(root).st_mode) | 0o700)
+    except OSError:
+        pass
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        for name in dirnames:
+            p = Path(dirpath) / name
+            if p.is_symlink():
+                continue
+            try:
+                os.chmod(p, stat.S_IMODE(p.lstat().st_mode) | 0o700)
+            except OSError:
+                pass
+        for name in filenames:
+            p = Path(dirpath) / name
+            if p.is_symlink():
+                continue
+            try:
+                os.chmod(p, stat.S_IMODE(p.lstat().st_mode) | 0o600)
+            except OSError:
+                pass
+
+
 def validate_latex(path: Path, workdir: Path = None, timeout: int = 300) -> dict:
     """Compile one STANDALONE .tex in a scratch copy of its directory.
 
@@ -6044,6 +6077,7 @@ def validate_latex(path: Path, workdir: Path = None, timeout: int = 300) -> dict
                     or os.path.islink(os.path.join(d, n))
                     or not (os.path.isdir(os.path.join(d, n))
                             or os.path.isfile(os.path.join(d, n)))])
+            _make_scratch_tree_writable(target_dir)
             # The shared bounded runner puts latexmk in its OWN session, caps
             # both streams and kills the whole process GROUP on timeout.
             # `subprocess.run(capture_output=True)` allocated every byte the

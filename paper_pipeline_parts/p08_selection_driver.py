@@ -4156,15 +4156,21 @@ def _repair_words_contain(haystack: str, needle: str) -> bool:
     return False
 
 
-def _repair_word_span_index(text: str, needle: str, start: int, end: int):
-    """Index in `text[start:end]` of `needle`'s word sequence, or None."""
+def _repair_word_span_bounds(text: str, needle: str, start: int, end: int):
+    """(start, end) of `needle`'s word sequence in `text[start:end]`, or None."""
     words = _repair_word_key(needle)
     if not words:
-        return start
+        return (start, start)
     pat = re.compile(r"(?<![A-Za-z0-9])" + r"[^A-Za-z0-9]+".join(
         re.escape(word) for word in words) + r"(?![A-Za-z0-9])", re.I)
     match = pat.search(text, max(0, start), min(len(text), end))
-    return match.start() if match else None
+    return (match.start(), match.end()) if match else None
+
+
+def _repair_word_span_index(text: str, needle: str, start: int, end: int):
+    """Index in `text[start:end]` of `needle`'s word sequence, or None."""
+    hit = _repair_word_span_bounds(text, needle, start, end)
+    return hit[0] if hit else None
 
 
 def _repair_plan_quote_problem(before_q: str, after_q: str, wrong: str,
@@ -4335,6 +4341,11 @@ def _repair_spans_cover(pre: Path, cur: Path, rel: str, quotes: list,
                 for cspan in hits:
                     if (pspan, cspan) not in pairs:
                         pairs.append((pspan, cspan))
+            if not pre_occs:
+                # A chained insertion row's `before` anchor can be text an
+                # earlier row inserted, so it does not occur in the preimage.
+                # Bind that row to its post-repair `after` occurrence (F05).
+                pairs = [(None, cspan) for cspan in cur_occs]
         elif before:
             pairs = [(span, None) for span in pre_occs]
         elif after:
@@ -4477,26 +4488,64 @@ def _repair_plan_pair_spans(pre_n: str, cur_n: str, opcodes, wrong: str,
             q = len(cur_n)
         if q is None:
             continue
+        if changed is None:
+            # The quoted `wrong` span can begin in unchanged leading context
+            # while the actual edit sits later inside [p, p_end). Inspect every
+            # opcode intersecting the occurrence, not only the one containing
+            # its first character (F04).
+            for tag, i1, i2, j1, j2 in opcodes:
+                if tag == "equal":
+                    continue
+                if tag == "insert":
+                    if p <= i1 < p_end:
+                        changed = (tag, i1, i2, j1, j2)
+                        break
+                elif max(p, i1) < min(p_end, i2):
+                    changed = (tag, i1, i2, j1, j2)
+                    break
         if changed is not None:
             q_end = _repair_plan_span_end(p_end, pre_n, cur_n, opcodes)
             if q_end is None or q_end < q:
                 continue
             idx = cur_n.find(correct, q, q_end)
+            corr_end = idx + len(correct) if idx >= 0 else None
             if idx < 0 and c_core:
                 # The plan's correction may be realized as a punctuation-only
                 # paraphrase (the literal form would introduce FMT-T8b). Bind
                 # the changed words, not the parentheses around them.
                 idx = cur_n.find(c_core, q, q_end)
+                if idx >= 0:
+                    corr_end = idx + len(c_core)
             if idx < 0 and c_core:
-                idx = _repair_word_span_index(cur_n, c_core, q, q_end)
+                hit = _repair_word_span_bounds(cur_n, c_core, q, q_end)
+                idx, corr_end = hit if hit else (None, None)
             if idx is None or idx < 0:
                 if changed[0] == "insert" and cur_n.startswith(correct, q):
-                    idx = q
+                    idx, corr_end = q, q + len(correct)
                 elif c_core:
-                    idx = _repair_word_span_index(
+                    hit = _repair_word_span_bounds(
                         cur_n, c_core, q, min(len(cur_n), q_end + 400))
+                    idx, corr_end = hit if hit else (None, None)
                 if idx is None or idx < 0:
                     continue
+            if changed[0] == "insert":
+                # The located correction must cover the inserted run; an
+                # unrelated insert must not discharge a row whose `correct`
+                # is only an unchanged substring of `wrong` (R01). A row the
+                # pre-existing start-anchored path already accepted (the
+                # correction starts at the mapped occurrence and the quoted
+                # text around it changed) stays accepted.
+                j1, j2 = changed[3], changed[4]
+                covered = idx <= j1 and j2 <= (corr_end if corr_end is not None
+                                               else idx)
+                if not covered:
+                    unchanged = cur_n[q:q + len(wrong)] == wrong
+                    baseline_ok = (cur_n.startswith(correct, q)
+                                   and not (unchanged and not (
+                                       correct.startswith(wrong)
+                                       and len(correct) > len(wrong))))
+                    if not baseline_ok:
+                        continue
             spans.append((p, p_end, idx))
             continue
         if not cur_n.startswith(correct, q):
@@ -7258,6 +7307,10 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
             rrec["post_repair"] = post_repair
             rrec["pre_repair_champion"] = _pre_champion
             rrec["status"] = "pending"
+            _cause = str(post_repair.get("error")
+                         or post_repair.get("reason")
+                         or "champion audit did not complete")
+            rrec["incomplete_detail"] = f"r{r} champion audit: {_cause}"[:600]
             ctx.save_state()
             print(f"[run] r{r}: the champion audit chain did not complete; nothing was "
                   f"pinned and the round is not decided")

@@ -184,6 +184,8 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
         result = audit_write_output(sb, rec, cmd, timeout,
                                     output_rel=CHAMPION_DIR, repair=True)
         rec["write_quality"] = result
+        if isinstance(result, dict) and result.get("author_work_advisory"):
+            rec["author_work_advisory"] = list(result["author_work_advisory"])
         if isinstance(result, dict) and result.get("status") == "blocked":
             _blocked = result.get("blocked_author_work")
             if isinstance(_blocked, list) and _blocked:
@@ -385,6 +387,16 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
             ctx, r, pre, cmd=cmd, timeout=timeout, retries=retries,
             retry_backoff=retry_backoff, retry_backoff_max=retry_backoff_max)
     except Exception as exc:                                      # noqa: BLE001
+        try:
+            recover_stage_incident(
+                "RETRY_EXHAUSTED", f"r{r} champion audit", str(exc),
+                action="preserve the failed champion audit attempt and leave the "
+                       "round pending for an explicit retry",
+                effect="the champion package is not audited or pinned; the round "
+                       "is not decided",
+                outcome="exhausted")
+        except Exception:                                         # noqa: BLE001
+            pass
         print(f"[run] r{r} champion audit FAILED: {exc}")
         return False, dict(pre_sel), dict(base_block, error=str(exc))
     post = chain.get("post_champion")

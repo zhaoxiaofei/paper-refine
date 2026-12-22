@@ -33,19 +33,21 @@ BOOKKEEPING_NAME_RE = re.compile(
     r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
     r"readme-directory-structure|readme-directory-strucure|"
     r"author_to_complete)"
-    r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)$"
+    r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)"
+    r"(?:\.(?:bak|old|orig|save|tmp))?$"
     # The pipeline's own MEASUREMENT artifacts (a scan/repair report, the
     # code-side evidence pack, the PKG-2 record): skipped by every corpus walk
     # and by the PKG-2 scan itself.
     r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
-    r"\.(?:md|txt|json)$"
+    r"\.(?:md|txt|json)(?:\.(?:bak|old|orig|save|tmp))?$"
     # The resolved venue/journal/article-type record a published corpus carries
     # for the NEXT run (`paper-refine.config.json`). It is bookkeeping: excluded
     # from the judged corpus, its digest and the archive's manuscript view.
-    r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)$"
+    r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)"
+    r"(?:\.(?:bak|old|orig|save|tmp))?$"
     # The pipeline's completion signals: a misplaced judge sheet/marker inside
     # a package must not travel into the judged corpus or the token either.
-    r"|^(?:_pipeline_done|scores)\.json$", re.I)
+    r"|^(?:_pipeline_done|scores)\.json(?:\.(?:bak|old|orig|save|tmp))?$", re.I)
 
 
 def is_bookkeeping_name(name: str) -> bool:

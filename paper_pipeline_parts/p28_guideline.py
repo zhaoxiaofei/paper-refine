@@ -166,16 +166,28 @@ def _strip_guideline_markup(text: str) -> list:
     in_comment = False
     for lineno, raw in enumerate(str(text or "").splitlines(), 1):
         line = raw
-        # Multi-line HTML comment state, plus inline `<!-- ... -->` spans.
-        while True:
-            if in_comment:
-                end = line.find("-->")
-                if end < 0:
-                    line = ""
-                    break
-                line = line[end + 3:]
-                in_comment = False
+        if in_comment:
+            # A comment opened OUTSIDE a fence may close here; an unclosed
+            # comment INSIDE a fence is never scanned (fence state wins).
+            end = line.find("-->")
+            if end < 0:
                 continue
+            line = line[end + 3:]
+            in_comment = False
+        stripped = line.strip()
+        if fence is not None:
+            if stripped.startswith(fence):
+                fence = None
+            continue
+        m = re.match(r"^(```+|~~~+)", stripped)
+        if m:
+            fence = m.group(1)[:3]
+            continue
+        # Multi-line HTML comment state, plus inline `<!-- ... -->` spans,
+        # only outside a fenced example. An unclosed comment inside a fence
+        # used to blank the closing fence and swallow every later directive
+        # (F36).
+        while True:
             start = line.find("<!--")
             if start < 0:
                 break
@@ -186,10 +198,6 @@ def _strip_guideline_markup(text: str) -> list:
                 break
             line = line[:start] + line[end + 3:]
         stripped = line.strip()
-        if fence is not None:
-            if stripped.startswith(fence):
-                fence = None
-            continue
         m = re.match(r"^(```+|~~~+)", stripped)
         if m:
             fence = m.group(1)[:3]

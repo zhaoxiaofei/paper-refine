@@ -1052,7 +1052,7 @@ def carried_repair_items(ctx: Ctx, r, champion: str, frozen: dict = None) -> lis
                                              "readme.md"):
             continue
         fids = [x for x in re.split(r"[|,\s]+", str(row.get("finding") or ""))
-                if re.match(r"^[FX]-\d{3}$", x or "")]
+                if FINDING_ID_RE.fullmatch(str(x or ""))]
         sev = next((str((frozen or {}).get(fid, {}).get("severity") or "").strip()
                     for fid in fids if (frozen or {}).get(fid, {}).get("severity")), "")
         out.append({

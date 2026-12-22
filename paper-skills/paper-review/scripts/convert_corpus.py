@@ -306,11 +306,13 @@ def _bookkeeping_name_re():
         r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
         r"readme-directory-structure|readme-directory-strucure|"
         r"author_to_complete)"
-        r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)$"
+        r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)"
+        r"(?:\.(?:bak|old|orig|save|tmp))?$"
         r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
-        r"\.(?:md|txt|json)$"
-        r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)$"
-        r"|^(?:_pipeline_done|scores)\.json$", re.I)
+        r"\.(?:md|txt|json)(?:\.(?:bak|old|orig|save|tmp))?$"
+        r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)"
+        r"(?:\.(?:bak|old|orig|save|tmp))?$"
+        r"|^(?:_pipeline_done|scores)\.json(?:\.(?:bak|old|orig|save|tmp))?$", re.I)
 
 
 BOOKKEEPING_NAME_RE = _bookkeeping_name_re()
@@ -441,6 +443,30 @@ MAX_DOCX_PART_BYTES = 64 * 1024 * 1024
 MAX_PLAIN_BYTES = 64 * 1024 * 1024
 
 
+def _xml_text_probe(data: bytes) -> str:
+    """Decode enough of an XML part to inspect for a DTD, BOM or no BOM.
+
+    A BOM-less UTF-16 part has NUL bytes interleaved with ASCII; decoding it
+    as UTF-8 hid `<!DOCTYPE`/`<!ENTITY` from the DTD guard. Pick the byte order
+    from the NUL positions (F18).
+    """
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", "ignore")
+    if b"\x00" in data[:400]:
+        head = min(len(data), 400)
+        odd = sum(1 for i in range(1, head, 2) if data[i] == 0)
+        even = sum(1 for i in range(0, head, 2) if data[i] == 0)
+        enc = "utf-16-le" if odd >= even else "utf-16-be"
+        return data.decode(enc, "ignore")
+    return data.decode("utf-8", "ignore")
+
+
+def _xml_has_dtd(data: bytes) -> bool:
+    """True when an XML part carries a DOCTYPE/ENTITY declaration."""
+    probe = _xml_text_probe(data).upper()
+    return "<!DOCTYPE" in probe or "<!ENTITY" in probe
+
+
 def _docx_part(z, name: str):
     """Bytes of one DOCX part inside the size/entity budget, or None."""
     try:
@@ -461,9 +487,7 @@ def _docx_part(z, name: str):
         return None
     if len(data) > MAX_DOCX_PART_BYTES:
         return None
-    text = data.decode("utf-16", "ignore") if data[:2] in (b"\xff\xfe", b"\xfe\xff") \
-        else data.decode("utf-8", "ignore")
-    if "<!DOCTYPE" in text or "<!ENTITY" in text:
+    if _xml_has_dtd(data):
         return None
     return data
 
@@ -780,7 +804,11 @@ def _xlsx_part(z, name):
     except (zlib.error, EOFError, OSError, RuntimeError,
             NotImplementedError, zipfile.BadZipFile):
         return None
-    return data if len(data) <= MAX_DOCX_PART_BYTES else None
+    if len(data) > MAX_DOCX_PART_BYTES:
+        return None
+    if _xml_has_dtd(data):
+        return None
+    return data
 
 
 def _xlsx_shared_strings(z):
@@ -1393,11 +1421,10 @@ def _run_bounded_tool(argv, timeout: int) -> tuple:
         except (OSError, ValueError):
             pass
         finally:
+            # Do NOT close the pipe here: BufferedReader.close() waits on the
+            # lock of a reader blocked in read(), which deadlocked forever when
+            # an escaped descendant kept the write end open (F17).
             buffers[key] = b"".join(chunks)
-            try:
-                pipe.close()
-            except OSError:
-                pass
 
     readers = [threading.Thread(target=_pump, args=(proc.stdout, "out"), daemon=True),
                threading.Thread(target=_pump, args=(proc.stderr, "err"), daemon=True)]
@@ -1413,15 +1440,21 @@ def _run_bounded_tool(argv, timeout: int) -> tuple:
             proc.wait(timeout=30)
         except subprocess.TimeoutExpired:
             pass
+    if not timed_out:
+        # The direct child exited; terminate any escaped descendant still
+        # holding the pipes so the reader threads drain and terminate.
+        _kill_tool_group(proc)
     for thread in readers:
         thread.join(timeout=10)
     for thread, pipe in zip(readers, (proc.stdout, proc.stderr)):
-        if thread.is_alive():
+        thread.join(timeout=2)
+        if not thread.is_alive():
+            # Only a pipe whose reader finished may be closed; closing a live
+            # reader deadlocks on its buffer lock.
             try:
                 pipe.close()
             except OSError:
                 pass
-        thread.join(timeout=2)
     out = buffers.get("out", b"")
     err = buffers.get("err", b"")
     if over_budget.is_set() or len(out) > cap or len(err) > cap:

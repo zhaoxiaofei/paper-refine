@@ -236,6 +236,20 @@ def _normalize_blocked_item(item):
     raise ValueError("audit blocked items must be objects or non-empty strings")
 
 
+def _is_carried_author_note(item) -> bool:
+    """True for an explicitly pre-existing author note carried across rounds.
+
+    A champion audit records author decisions/missing evidence in `blocked`,
+    including notes that are byte-identical to the round base (`type:
+    "carried_author_note"`). Those are author work, not a defect of the
+    champion package, so they must not terminally block the round from being
+    decided (F01). Genuine verification gaps keep their terminal block.
+    """
+    return (isinstance(item, dict)
+            and str(item.get("type") or "").strip().lower()
+            == "carried_author_note")
+
+
 def _blocked_item_identity(item) -> tuple:
     if isinstance(item, dict):
         _id = item.get("id")
@@ -1311,6 +1325,15 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                                       author_tokens=_author_tokens_in_root(sb))
         blocked = metadata.get("blocked", [])
         _advisory_blocked = rec["kind"] in CANDIDATE_PRODUCER_KINDS
+        _carried_notes = []
+        if rec["kind"] == "champion_audit":
+            _carried_notes = [item for item in blocked
+                              if _is_carried_author_note(item)]
+            blocked = [item for item in blocked
+                       if not _is_carried_author_note(item)]
+            if _carried_notes:
+                result["author_work_advisory"] = _verification_blocked_items(
+                    [], _carried_notes)
         if blocked and not rows:
             if _advisory_blocked:
                 # A diversity candidate is not the correction surface: the audit
@@ -1412,6 +1435,15 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 _verify_blocked = list(_verify_blocked)
             else:
                 _verify_blocked = []
+            if rec["kind"] == "champion_audit":
+                _carried_v = [item for item in _verify_blocked
+                              if _is_carried_author_note(item)]
+                _verify_blocked = [item for item in _verify_blocked
+                                   if not _is_carried_author_note(item)]
+                if _carried_v:
+                    _carried_notes.extend(_carried_v)
+                    result["author_work_advisory"] = _verification_blocked_items(
+                        [], _carried_notes)
             # F02: verification is scoped to the manuscript/package payload; a fresh
             # row against writer-generated report bookkeeping is not a residual
             # defect of the writer's artifact (the repair ledger already bound it).

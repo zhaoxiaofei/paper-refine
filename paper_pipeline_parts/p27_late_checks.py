@@ -141,8 +141,11 @@ def _selfcheck_consumed_findings(sb: Path, rec: dict, run_id: str = "") -> list:
     if not (root / "state.json").is_file():
         return []
     try:
-        state = read_json(root / "state.json", revive=False, lenient=True)
-        cfg = read_json(root / "pipeline_config.json", revive=False, lenient=True) or {}
+        # The pipeline's own registry uses the 256 MiB state cap and the exact
+        # parser; the 64 MiB agent JSON cap/lentient parser made a valid large
+        # state.json look absent and silently emptied the frozen findings (F60).
+        state = _read_pipeline_registry(root / "state.json")
+        cfg = read_json(root / "pipeline_config.json", revive=False) or {}
     except Exception:                                              # noqa: BLE001
         return []
     if not isinstance(state, dict) or not isinstance(cfg, dict):

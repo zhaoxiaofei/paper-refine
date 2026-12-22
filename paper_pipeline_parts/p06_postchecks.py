@@ -4099,6 +4099,22 @@ def _validate_llm_conflicts(conflicts: list, opinions: list) -> tuple:
                 for item in o.get(key) or ():
                     if isinstance(item, dict):
                         parts += [norm(v) for v in item.values() if isinstance(v, str)]
+            # The judge's `checks` disposition map is a first-class quote
+            # source for check_disposition conflicts (`M1: findings`); leaving
+            # it out rejected valid conflicts (F51).
+            _checks = o.get("checks")
+            if isinstance(_checks, dict):
+                for _cid, _cv in _checks.items():
+                    if isinstance(_cv, str):
+                        parts += [norm(f"{_cid}: {_cv}"), norm(_cv)]
+                    elif isinstance(_cv, (dict, list)):
+                        try:
+                            _raw = json.dumps(_cv, sort_keys=True)
+                        except (TypeError, ValueError):
+                            _raw = str(_cv)
+                        parts += [norm(f"{_cid}: {_raw}"), norm(_raw)]
+                    elif _cv is not None:
+                        parts += [norm(f"{_cid}: {_cv}"), norm(_cv)]
             # One judge run emits one opinion per opponent, all carrying the
             # same `judge_run`; keying the searchable text by run alone made the
             # LAST comparison overwrite the earlier ones (PR151-037). Bind the

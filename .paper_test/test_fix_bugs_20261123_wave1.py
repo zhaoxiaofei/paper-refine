@@ -851,8 +851,8 @@ def _discovery_file(headers, row) -> Path:
 def t_r03():
     for header in ("cat", "Category", "category (0-5)"):
         sb = _discovery_file(
-            ["disposition", "location", header, "severity", "evidence"],
-            ["finding", "base/main.md:2", "2", "major", "`quote here`"])
+            ["disposition", "location", header, "severity", "evidence", "explanation"],
+            ["finding", "base/main.md:2", "2", "major", "`quote here`", "wrong value"])
         try:
             errs, _w = pipe.judge_discovery_problems(sb, {"label_map": {}})
             falsy([e for e in errs if "location/category/severity" in e], (header, errs))

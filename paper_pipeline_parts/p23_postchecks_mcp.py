@@ -734,7 +734,14 @@ def render_docx_visual(docx: Path, out_dir: Path, renderer=None,
                           f"({type(e).__name__}: {e})")}
     if name == "none" or exe is None:
         return {"ok": False, "renderer": "none", "error": "no DOCX->PDF renderer on PATH"}
-    tmp = Path(tempfile.mkdtemp(prefix="vrender_", dir=str(out_dir)))
+    try:
+        tmp = Path(tempfile.mkdtemp(prefix="vrender_", dir=str(out_dir)))
+    except OSError as e:
+        # A full/read-only output directory must return the documented failure
+        # result instead of raising OSError out of render_docx_visual (F62).
+        return {"ok": False, "renderer": name,
+                "error": (f"cannot create a temporary render directory in {out_dir} "
+                          f"({type(e).__name__}: {e})")}
     try:
         src = tmp / docx.name
         shutil.copy2(docx, src)

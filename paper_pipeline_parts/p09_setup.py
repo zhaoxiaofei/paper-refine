@@ -7778,6 +7778,18 @@ def _invocation_failure_state(ctx: Ctx, rounds=None) -> tuple:
     return tolerated, hard
 
 
+def _round_incomplete_detail(ctx, r, default: str) -> str:
+    """The round-exhaustion detail plus the stage cause recorded by drive_round."""
+    try:
+        rec = ctx.round_rec(int(r))
+    except Exception:                                             # noqa: BLE001
+        rec = None
+    cause = rec.get("incomplete_detail") if isinstance(rec, dict) else None
+    if cause:
+        return f"{default}: {cause}"[:600]
+    return default
+
+
 def _invocation_may_exit_zero(ctx: Ctx, rounds=None) -> bool:
     """Should an incomplete invocation exit 0 (collection mode)?
 
@@ -8472,7 +8484,9 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
                     print(f"[run] {_tolerated_invocation_note(ctx, [1])}.")
                     return
                 record_incomplete_round(
-                    ctx, [1], detail="the first round did not finish after its bounded retries",
+                    ctx, [1], detail=_round_incomplete_detail(
+                        ctx, 1,
+                        "the first round did not finish after its bounded retries"),
                 )
                 sys.exit(3)
         if only is not None:
@@ -8584,7 +8598,9 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
                 break
             record_incomplete_round(
                 ctx, [r],
-                detail="round %d did not finish after its bounded retries" % r,
+                detail=_round_incomplete_detail(
+                    ctx, r,
+                    "round %d did not finish after its bounded retries" % r),
             )
             sys.exit(3)
         # C28: the pre-registered no-progress stop. A round whose champion is its

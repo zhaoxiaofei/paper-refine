@@ -2929,11 +2929,19 @@ def judge_discovery_problems(sb: Path, rec: dict) -> tuple:
                     r"[\w./-]+\.(?:md|txt|tex|docx|doc|json|csv|tsv|py|bib|pdf|xlsx?|"
                     r"html?|xml)\b|\bline\s*\d+|\bp\.?\s*\d+\b", text, re.I))
                 _has_quote = bool(re.search(r"`[^`]{3,}`|[\"'][^\"']{4,}[\"']", text))
-                if not (_has_sev and _has_cat and (_has_loc or _has_quote)):
+                _expl_cell = next(
+                    (str(v or "").strip() for k, v in r.items()
+                     if re.match(r"(?i)^(?:explanation|explain|rationale|why|"
+                                 r"description|details?|notes?|impact|fix|comment|reason)\b",
+                                 str(k or "").strip())), "")
+                _has_expl = bool(_expl_cell) or bool(re.search(
+                    r"(?i)\b(?:explanation|rationale|because)\b\s*[:=]?\s*\S", text))
+                if not (_has_sev and _has_cat and _has_loc and _has_quote
+                        and _has_expl):
                     out_e.append(
                         f"{JUDGE_DISCOVERY_DIR}/{side}.md has a `finding` row without the "
-                        f"required location/category/severity/verbatim evidence: "
-                        f"{text[:110]!r}")
+                        f"required location/category/severity/verbatim evidence quote and "
+                        f"explanation: {text[:110]!r}")
             if not JUDGE_DISPOSITION_RE.search(text):
                 out_w.append(f"{JUDGE_DISCOVERY_DIR}/{side}.md has a row with no disposition "
                              f"cell (`clean -- checked: <locations>` or a finding row): "

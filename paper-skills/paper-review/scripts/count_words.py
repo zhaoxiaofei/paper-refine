@@ -340,6 +340,30 @@ def _docx_visible_paragraphs(el):
         yield from _docx_visible_paragraphs(child)
 
 
+def _xml_text_probe(data: bytes) -> str:
+    """Decode enough of an XML part to inspect for a DTD, BOM or no BOM.
+
+    A BOM-less UTF-16 part has NUL bytes interleaved with ASCII; decoding it
+    as UTF-8 hid `<!DOCTYPE`/`<!ENTITY` from the DTD guard. Pick the byte order
+    from the NUL positions (F18).
+    """
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", "ignore")
+    if b"\x00" in data[:400]:
+        head = min(len(data), 400)
+        odd = sum(1 for i in range(1, head, 2) if data[i] == 0)
+        even = sum(1 for i in range(0, head, 2) if data[i] == 0)
+        enc = "utf-16-le" if odd >= even else "utf-16-be"
+        return data.decode(enc, "ignore")
+    return data.decode("utf-8", "ignore")
+
+
+def _xml_has_dtd(data: bytes) -> bool:
+    """True when an XML part carries a DOCTYPE/ENTITY declaration."""
+    probe = _xml_text_probe(data).upper()
+    return "<!DOCTYPE" in probe or "<!ENTITY" in probe
+
+
 def docx_paragraph_text(path: Path, include_tables: bool = True):
     """The paragraphs of a .docx as text, or None when it cannot be parsed.
 
@@ -371,9 +395,7 @@ def docx_paragraph_text(path: Path, include_tables: bool = True):
         return None
     # ElementTree expands internal entities; refuse the DTD before parsing,
     # exactly as the pipeline's shared DOCX part reader does.
-    probe = data.decode("utf-16", "ignore") if data[:2] in (b"\xff\xfe", b"\xfe\xff") \
-        else data.decode("utf-8", "ignore")
-    if "<!DOCTYPE" in probe or "<!ENTITY" in probe:
+    if _xml_has_dtd(data):
         return None
     try:
         root = ET.fromstring(data)

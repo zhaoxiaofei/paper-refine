@@ -493,6 +493,35 @@ class PaperRecovery:
             pass
 
 
+def _informational_set_command(args, command: str) -> bool:
+    """True for read-only `--list`/`--show`/`--json` set-* display forms.
+
+    Those commands take or display configuration and never write a root, so
+    they must not open a recovery session (which could create RECOVERY.md in
+    the default ./paper_rounds root) (F59).
+    """
+    if command == "set-venue":
+        if bool(getattr(args, "list", False)):
+            return True
+        if not any((getattr(args, "venue", None),
+                    getattr(args, "journal", None),
+                    getattr(args, "article_type", None),
+                    getattr(args, "profile", None))):
+            return bool(getattr(args, "show", False)
+                        or getattr(args, "json", False))
+    elif command == "set-journal":
+        if not getattr(args, "journal", None):
+            return bool(getattr(args, "show", False)
+                        or getattr(args, "json", False))
+    elif command == "set-article-type":
+        if bool(getattr(args, "list", False)):
+            return True
+        if not getattr(args, "article_type", None):
+            return bool(getattr(args, "show", False)
+                        or getattr(args, "json", False))
+    return False
+
+
 def begin_recovery(args, *, bind=True):
     """Create and start the session for one invocation (None when read-only).
 
@@ -507,10 +536,11 @@ def begin_recovery(args, *, bind=True):
     if command in RECOVERY_READ_ONLY_COMMANDS:
         _RECOVERY_SESSION = None
         return None
-    # `set-venue --list` is an informational command that takes no root; the
-    # argparse default made `--root` look explicit and it wrote a fallback
-    # RECOVERY.md (F053). Commands without a root have no session.
-    if command == "set-venue" and bool(getattr(args, "list", False)):
+    # Informational set-* display forms (`--list`/`--show`/`--json`) take no
+    # root; the argparse default made `--root` look explicit and they opened a
+    # recovery session in the default root (F053/F59). Commands without a root
+    # have no session.
+    if _informational_set_command(args, command):
         _RECOVERY_SESSION = None
         return None
     raw_root = getattr(args, "root", None)
