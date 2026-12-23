@@ -613,6 +613,25 @@ def _write_receipt_key_path(anchor: Path):
                 continue
             if stat.S_IMODE(st.st_mode) & 0o077:
                 os.chmod(directory, 0o700)
+            # An existing read-only directory passes mkdir(exist_ok=True) and
+            # the lstat/owner check, so it used to be selected and every
+            # key create then failed to the process-local fallback (F02).
+            # Probe that this directory is actually writable and continue to
+            # the next candidate (the temp dir) when it is not.
+            _probe = directory / (f".write-probe-{os.getpid()}-"
+                                  f"{secrets.token_hex(4)}")
+            try:
+                _fd = os.open(str(_probe), os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                              | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            except OSError:
+                continue
+            try:
+                os.close(_fd)
+            finally:
+                try:
+                    _probe.unlink()
+                except OSError:
+                    pass
         except (OSError, RuntimeError, ValueError):
             continue
         return directory / f"{token}.key"

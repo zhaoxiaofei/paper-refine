@@ -5846,7 +5846,12 @@ def reconcile_donor_manual_collisions(pkg_dir, donor_dirs: dict, base_rows: list
             rid = str(r.get("id") or "").strip()
             if rid:
                 by_id.setdefault(rid, []).append((vid, r))
-    target_text = read_text_bounded(target) or ""
+    target_text = read_text_bounded(target)
+    if target_text is None:
+        result["errors"].append(
+            f"{target}: could not read the existing checklist (unreadable or over the "
+            f"byte budget); refusing to overwrite it")
+        return result
     integrated = manual_todo_rows_from_dir(pkg_dir, mode=mode)
     integrated_ids = {str(r.get("id") or "").strip() for r in integrated}
     integrated_desc = {_manual_row_identity(*_manual_row_action_desc(r))
@@ -5990,9 +5995,33 @@ def _replace_manual_todo_table(text: str, rows: list, source_table_lines=None) -
     if header_at is None:
         return str(text or "").rstrip("\n") + "\n\n" + manual_todo_markdown_table(rows)
     _row_idxs, end = _manual_table_row_indexes(lines, header_at + 2)
+    rendered = None
     if source_table_lines and len(source_table_lines) >= 2:
-        rendered = list(source_table_lines[2:])
-    else:
+        # Keep the sibling README's ALREADY-ESCAPED bytes, but only for the
+        # validated row set passed in `rows`: the raw lines also carried
+        # malformed/duplicate rows the CSV/parser refused (F09).
+        _s_idx = _manual_header_columns(_manual_md_cells(source_table_lines[0]))
+        if _s_idx:
+            _accepted = []
+            for _r in (rows or []):
+                _a, _d = _manual_row_action_desc(_r)
+                _accepted.append((_manual_row_id(_r), _manual_action(_a),
+                                  re.sub(r"\s+", " ", _d).strip().lower()))
+            _remaining = list(_accepted)
+            _filtered = []
+            for _line in source_table_lines[2:]:
+                _cells = _manual_md_cells(_line)
+                if len(_cells) != max(_s_idx.values()) + 1:
+                    continue
+                _key = (_cells[_s_idx["id"]].strip(),
+                        _manual_action(_cells[_s_idx["action"]]),
+                        re.sub(r"\s+", " ", _cells[_s_idx["description"]]).strip().lower())
+                if _key in _remaining:
+                    _filtered.append(_line)
+                    _remaining.remove(_key)
+            if not _remaining and len(_filtered) == len(_accepted):
+                rendered = _filtered
+    if rendered is None:
         rendered = manual_todo_markdown_table(rows).splitlines()[2:]
     new_lines = lines[:header_at + 2] + rendered + lines[end:]
     return "\n".join(new_lines).rstrip("\n") + "\n"
@@ -6847,10 +6876,10 @@ def manual_items_reconcile_warnings(pkg_dir: Path, summary: dict,
         rows, _problems, sources = manual_todo_rows(pkg)
     except Exception:                                             # noqa: BLE001
         return []
-    if not sources:
-        return []
     actual = len(rows)
     warns = []
+    where = (", ".join(sources) if sources
+             else "no classified TODO table source in the package")
 
     def _count(value):
         if isinstance(value, bool) or not isinstance(value, int):
@@ -6862,7 +6891,7 @@ def manual_items_reconcile_warnings(pkg_dir: Path, summary: dict,
     if stated is not None and stated != actual:
         warns.append(
             f"marker summary.manual_items={stated} but the classified TODO table carries "
-            f"{actual} row(s) in {', '.join(sources)}; update the marker to match the table")
+            f"{actual} row(s) in {where}; update the marker to match the table")
 
     rr_path = Path(revision_report_path) if revision_report_path else (
         pkg / "revision_report.json")
@@ -6876,7 +6905,7 @@ def manual_items_reconcile_warnings(pkg_dir: Path, summary: dict,
             if rstated is not None and rstated != actual:
                 warns.append(
                     f"{rr_path.name} manual_items={rstated} but the classified TODO table "
-                    f"carries {actual} row(s) in {', '.join(sources)}; update the report "
+                    f"carries {actual} row(s) in {where}; update the report "
                     f"to match the table")
     return warns
 
@@ -7279,13 +7308,25 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
         # merge below replaces a stale same-T-id row and appends a new one, so
         # the two files cannot disagree after a repaired decide (R03).
         if existing_from is not None and Path(existing_from).is_file():
-            stage_text = read_text_bounded(Path(existing_from)) or ""
+            _stage_read = read_text_bounded(Path(existing_from))
+            if _stage_read is None:
+                return {"error": (f"could not read the stage checklist "
+                                  f"{Path(existing_from).name} (it is a symlink/"
+                                  f"non-regular file, unreadable, or over the byte "
+                                  f"budget)"), "problems": problems}
+            stage_text = _stage_read
     elif existing_from is not None and Path(existing_from).is_file():
         # The published corpus still carries the stage-written checklist (it is
         # part of the pinned bytes), and the publisher writes ONE authoritative
         # sibling. Start the sibling from the stage's rows so the two cannot
         # disagree about what the author owes (F68).
-        existing = read_text_bounded(Path(existing_from)) or ""
+        _existing_read = read_text_bounded(Path(existing_from))
+        if _existing_read is None:
+            return {"error": (f"could not read the stage checklist "
+                              f"{Path(existing_from).name} (it is a symlink/"
+                              f"non-regular file, unreadable, or over the byte "
+                              f"budget)"), "problems": problems}
+        existing = _existing_read
     # Only skip the write when there is genuinely nothing to publish: a
     # stage-written checklist (existing_from) must still be copied to the
     # sibling even when the ledger added no rows and raised no problems (F12).
@@ -7519,6 +7560,9 @@ def integrate_manual_donor_collisions(ctx, rec, sb, out, warns) -> dict:
                        if (sb / "others" / v).is_dir()}
         _col = reconcile_donor_manual_collisions(
             out, _donor_dirs, _base_rows, mode=author_to_complete_mode_of(ctx))
+        for _col_err in _col.get("errors") or []:
+            warns.append(f"integrate: donor manual TODO collision check could not "
+                         f"run: {_col_err}")
         if _col.get("collisions"):
             rec["manual_todo_donor_collisions"] = _col
             _added_by_from = {}
@@ -9259,3 +9303,78 @@ def anti_regression_verdict(ctx, vid: str, vs, vs_vals: list, rule: str = None):
 # champion_sort_key); they are recorded and cross-checked, never ranked on --
 # `manual_steps` was never ranked on at all.
 MISSING_TIEBREAK = float("inf")
+
+
+def _visual_caveat_is_global(text: str) -> bool:
+    """True when the `not visually verified` caveat covers the whole artifact.
+
+    A single page/document caveat left the rendered-page and venue-template
+    requirements disabled for every document (F21); only a sentence that says
+    ALL/EVERY page or the whole package was not verified, documents that the
+    whole renderer was unavailable, or hands the check to the author, is a
+    whole-artifact limitation.
+    """
+    blob = str(text or "")
+    # Only a quantifier over the SAME noun, a whole-renderer unavailability, or
+    # an explicit rendering hand-off makes the caveat whole-artifact. The old
+    # generic substrings (" all ", "handed", "hand ", "to the author") matched a
+    # page-specific sentence such as "all other pages passed" or "checked by
+    # hand on the left" and disabled the render gate (F04).
+    _quantified = re.compile(
+        r"(?i)\b(?:all|every)(?:\s+of)?(?:\s+the)?\s+(?:pages?|documents?)\b"
+        r"|\b(?:whole|entire)(?:\s+the)?\s+(?:packages?|manuscripts?|documents?|"
+        r"artifacts?|files?)\b"
+        r"|\bno\s+(?:pages?|documents?)\b")
+    _handoff = re.compile(
+        r"(?i)\b(?:hand|handed|hands|left|leave|leaves)\b[^.;\n]{0,60}\bto\s+the\s+author\b")
+    _template_unavailable = re.compile(
+        r"(?i)\b(?:visual\s+)?template\s+render(?:ing)?\s+(?:was|is)\s+unavailable\b")
+    _unavailable = (
+        "no renderer", "renderer: none", "renderer none",
+        "rendering was impossible", "rendering was unavailable",
+        "rendering is impossible", "rendering is unavailable",
+        "rendering impossible", "rendering unavailable",
+        "visual template render was unavailable",
+        "template render was unavailable",
+        "template rendering was unavailable",
+        "could not be rendered", "unable to render")
+    # The prompt-prescribed wording itself is a whole-artifact template
+    # limitation even when the artifact does not also say "not visually
+    # verified" (F23).
+    if _template_unavailable.search(blob):
+        return True
+    _exception = re.compile(r"(?i)\b(?:except|but|other\s+than|excluding)\b")
+    _page_specific = re.compile(
+        r"(?i)\b(?:page|figure|table|section|row)\s+\d+\b"
+        r"|\b(?:that|this|one|the\s+single)\s+(?:page|figure|table|section|row)\b")
+    for m in re.finditer(r"(?i)not\s+visually\s+verified", blob):
+        # Scope the window to the caveat's OWN sentence/clause: a fixed
+        # 100-character look-back picked up `All pages were checked` from the
+        # previous sentence and made a page-specific caveat global, disabling
+        # the render/template gates (F025).
+        _start = max(0, m.start() - 120)
+        # Sentence boundaries only: a `;` joins clauses of ONE sentence, and
+        # "no renderer used; pages not visually verified" is still global.
+        _last = max((blob.rfind(ch, _start, m.start()) for ch in ".!?\n"),
+                    default=-1)
+        if _last >= _start:
+            _start = _last + 1
+        _end = m.end()
+        _limit = min(len(blob), m.end() + 180)
+        while _end < _limit and blob[_end] not in ".!?\n":
+            _end += 1
+        if _end < len(blob):
+            _end += 1                       # keep the terminator for `_handoff`
+        sent = blob[_start:_end]
+        # "all pages except page 4" excludes a page: not global (F105), and a
+        # quantified phrase narrowed to a figure/page/section subset is not a
+        # whole-package caveat either.
+        if _quantified.search(sent) and not _exception.search(sent) \
+                and not _page_specific.search(sent):
+            return True
+        if _handoff.search(sent):
+            return True
+        if any(w in sent.lower() for w in _unavailable) \
+                and not _page_specific.search(sent):
+            return True
+    return False

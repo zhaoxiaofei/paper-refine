@@ -171,8 +171,12 @@ def lookup_evidence_problems(sb: Path, root=None, snapshot_stage=None) -> list:
     stage_name = (Path(sb).name if snapshot_stage is None
                   else str(snapshot_stage or ""))
     if root is not None and stage_name:
-        snap = read_json(Path(root) / "reports" / "seed_evidence"
-                         / f"{stage_name}.json", revive=False, lenient=True)
+        snap = None
+        for _snap_name in seed_evidence_stage_names(stage_name):
+            snap = read_json(Path(root) / "reports" / "seed_evidence"
+                             / f"{_snap_name}.json", revive=False, lenient=True)
+            if isinstance(snap, dict):
+                break
         if isinstance(snap, dict) and isinstance(snap.get("tables"), dict):
             snapshot_tables = snap["tables"]
         if isinstance(snap, dict) and isinstance(snap.get("identities"), dict):
@@ -918,7 +922,8 @@ def revision_verify_warnings(ctx: Ctx, round_no=None) -> list:
         if round_no is not None and int(rec.get("round") or 0) != int(round_no):
             continue
         _rv = rec.get("repair_verify")
-        _reasons = ((_rv.get("warnings") if isinstance(_rv, dict) else None) or [])
+        _reasons = _as_list_of_text(
+            _rv.get("warnings") if isinstance(_rv, dict) else None)
         if not _reasons:
             continue
         # Say whether the repaired candidate was actually admitted to the judge
@@ -1126,17 +1131,25 @@ def write_final_manual_csv(ctx: Ctx, readme_path: Path, findings: dict = None) -
     csv_path = ctx.root / FINAL_CLEAN_TODO_CSV_NAME
     rows = []
     problems = []
-    text = read_text_bounded(readme_path) if readme_path.is_file() else None
+    _readme_exists = readme_path.is_file()
+    text = read_text_bounded(readme_path) if _readme_exists else None
     if text:
         rows, problems = manual_todo_rows_from_text(text)
     if not rows:
         # The README is the authoritative inventory and it carries no classified
         # table. The earlier `write_open_items_sibling` already wrote a valid CSV
         # from the package's own MANUAL_TODO.csv; deleting it here destroyed that
-        # inventory. Keep it and record why it could not be refreshed.
-        problems = list(problems) + [
+        # inventory. Keep it and record why it could not be refreshed. An
+        # EXISTING but unreadable/over-budget README is not an empty checklist:
+        # report the read failure, not "no classified table".
+        _problem = (
+            "the author checklist could not be read (it is a symlink/non-regular "
+            "file, unreadable, or over the byte budget); the existing sibling CSV "
+            "was kept unchanged"
+            if (_readme_exists and text is None) else
             "the author checklist carries no classified TODO table; the existing "
-            "sibling CSV was kept unchanged"]
+            "sibling CSV was kept unchanged")
+        problems = list(problems) + [_problem]
         return {"path": str(csv_path) if csv_path.is_file() else None,
                 "rows": 0, "problems": problems}
     out = manual_todo_csv_rows(rows, findings or {})
@@ -1178,8 +1191,7 @@ def write_final_manual_csv(ctx: Ctx, readme_path: Path, findings: dict = None) -
                    f"`severity` and the `scope` of each item).\n")
         current = read_text_bounded(readme_path) or ""
         if FINAL_CLEAN_TODO_CSV_NAME not in current:
-            with open(readme_path, "a", encoding="utf-8") as f:
-                f.write(pointer)
+            append_text_no_follow(readme_path, pointer)
     except OSError:
         pass
     return {"path": str(csv_path), "rows": len(out), "problems": problems}
@@ -1307,7 +1319,11 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
         token_out = {k: token.get(k) for k in
                      ("token", "files", "tokens_seen", "consistent", "notes")
                      if k in token}
-    _oi = fc.get("open_items") or {}
+    _oi_raw = fc.get("open_items")
+    _oi = _oi_raw or {}
+    _oi_bad = _oi_raw is not None and not isinstance(_oi_raw, dict)
+    if _oi_bad:
+        _oi = {}
     _sib = _oi.get("sibling") if isinstance(_oi, dict) else None
     _oi_counts = [
         len((_oi.get("items") or [])) + len((_oi.get("discarded") or []))
@@ -1380,7 +1396,7 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
             "advisory_findings": len(readiness_advisory),
         },
         "certification": {
-            "notes": list(cert.get("notes") or []),
+            "notes": _as_list_of_text(cert.get("notes")),
             "anonymity_gaps": cert.get("anonymity_gaps") or {},
             "regenerated_pdfs": cert.get("regenerated_pdfs") or {},
         },
@@ -1389,6 +1405,10 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
         "origin": (getattr(ctx, "state", None) or {}).get("origin"),
     }
     doc["problems"] = manifest_record_problems(doc)
+    if _oi_bad:
+        doc["problems"].insert(
+            0, f"final_clean.open_items is not an object (it is a "
+               f"{type(_oi_raw).__name__}); its open items could not be counted")
     if doc["problems"]:
         print(f"[decide] WARNING: {FINAL_CLEAN_MANIFEST_NAME} failed "
               f"{len(doc['problems'])} invariant(s): " + "; ".join(doc["problems"][:4]),
@@ -1645,15 +1665,26 @@ def scan_reviewer_directed_text(dirp: Path, limit: int = 200) -> list:
     if not dirp.is_dir():
         return rows
     for p in sorted(dirp.rglob("*")):
-        if not p.is_file() or p.is_symlink():
+        # A symlinked candidate file must reach read_text_bounded (which refuses
+        # it via lstat/O_NOFOLLOW) so it is recorded as the named coverage gap
+        # below instead of being silently skipped (R04). Directory symlinks are
+        # still not scanned as files.
+        if not p.is_file() and not p.is_symlink():
+            continue
+        if p.is_symlink() and p.is_dir():
             continue
         if p.suffix.lower() not in (".md", ".txt", ".tex", ".rst"):
             continue
-        try:
-            if p.stat().st_size > 2 * 1024 * 1024:
-                continue
-            text = p.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        _rel = p.relative_to(dirp).as_posix()
+        text = read_text_bounded(p, limit=2 * 1024 * 1024)
+        if text is None:
+            rows.append({
+                "file": _rel, "line": 1, "phrase": "",
+                "why": ("unreadable, symlinked/non-regular, or over the 2 MiB "
+                        "scan budget -- reviewer-directed text was NOT checked"),
+                "excerpt": "", "coverage_gap": True})
+            if len(rows) >= limit:
+                return rows
             continue
         for i, line in enumerate(text.splitlines(), 1):
             for rx, why in _REVIEWER_DIRECTIVE_RES:
@@ -1821,6 +1852,9 @@ def manifest_record_problems(doc) -> list:
             and str(pkg["digest"]) != str(pkg["pin_digest"]):
         problems.append("package.digest does not equal package.pin_digest")
     dec = doc.get("decision") or {}
+    if not isinstance(dec, dict):
+        problems.append("decision is not an object")
+        dec = {}
     integ = str((dec or {}).get("integrity") or "")
     if integ and integ not in _INTEGRITY_VALUES:
         problems.append(f"decision.integrity {integ!r} is not one of "

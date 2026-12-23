@@ -4207,7 +4207,7 @@ def scan_format_in_sources(sources: list, policy=None) -> dict:
                 # comment-free source, not text_source_paragraphs' stripped
                 # prose. Listings are blanked first: a code example is not a
                 # compliant/incompliant quantity or a real float (F02/F03).
-                rule_text = _blank_tex_verbatim(strip_tex_comment(raw))
+                rule_text = _blank_tex_verbatim(raw)
                 # The siunitx rule only has meaning in a LaTeX source (a DOCX
                 # cannot carry \qty{}{}), and it is the rule the operator asked
                 # for by name: a value+unit outside siunitx is a finding-tier row.

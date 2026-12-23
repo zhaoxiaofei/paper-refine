@@ -1076,6 +1076,9 @@ def concern_repair_ledger_problems(sb: Path, audit, original_rows, repaired_rows
         return [_rows_bad]
     rows = [r for r in _raw_rows if isinstance(r, dict)]
     audit_rows = _rows_by_id((audit or {}).get("rows") if isinstance(audit, dict) else [])
+    # `None` means the caller (the sandbox pre-flight) cannot see the
+    # pre-repair ledger: skip only the comparisons that need the original.
+    have_orig = isinstance(original_rows, list)
     orig = _rows_by_id(original_rows)
     new = _rows_by_id(repaired_rows)
     errs.extend(_repair_counts_problems(
@@ -1115,9 +1118,9 @@ def concern_repair_ledger_problems(sb: Path, audit, original_rows, repaired_rows
         elif verdict == "rejected" and action not in ("kept", "no-change"):
             errs.append(f"repair row {cid!r}: a rejected audit row cannot record action "
                         f"{action!r}; only kept/no-change leaves the row unchanged")
-        if verdict == "rejected" and new.get(cid) != orig.get(cid):
+        if have_orig and verdict == "rejected" and new.get(cid) != orig.get(cid):
             errs.append(f"repair row {cid!r}: a rejected audit row must be left unchanged")
-        if verdict == "confirmed" and action in ("kept", "no-change") \
+        if have_orig and verdict == "confirmed" and action in ("kept", "no-change") \
                 and new.get(cid) != orig.get(cid):
             errs.append(f"repair row {cid!r}: a no-change/kept row must be byte-identical to "
                         f"the generated concern")
@@ -1155,8 +1158,8 @@ def concern_repair_ledger_problems(sb: Path, audit, original_rows, repaired_rows
             if av == "defective" and verdict == "confirmed" and action in ("no-change", "kept"):
                 errs.append(f"repair row {cid!r}: the audit found a defect and the repair "
                             f"confirmed it; record `corrected` (or reject the audit row)")
-            if av == "defective" and verdict == "confirmed" and action == "corrected" \
-                    and new.get(cid) == orig.get(cid):
+            if have_orig and av == "defective" and verdict == "confirmed" \
+                    and action == "corrected" and new.get(cid) == orig.get(cid):
                 # A "correction" that leaves the defective concern byte-identical
                 # is not a repair: the reviser would consume the same defect (F001).
                 errs.append(f"repair row {cid!r}: action 'corrected' but the repaired concern "
@@ -1174,6 +1177,8 @@ def concern_repair_ledger_problems(sb: Path, audit, original_rows, repaired_rows
                 _orig_row = orig.get(cid) or {}
                 _new_row = new.get(cid) or {}
                 for _d in _defs:
+                    if not have_orig:
+                        break
                     _wrong = str(_d.get("wrong") or "").strip()
                     _correct = str(_d.get("correct") or "").strip()
                     if not (_wrong and _correct):
@@ -1237,9 +1242,10 @@ def concern_repair_ledger_problems(sb: Path, audit, original_rows, repaired_rows
                                 f"survivor's `source` does not carry the duplicate's "
                                 f"source(s) {', '.join(_lost)}: two reviewers' evidence "
                                 f"must not collapse into one")
-    for cid in sorted(set(new) - set(orig)):
-        errs.append(f"the repaired ledger added concern {cid!r}: the repair may not invent a "
-                    f"concern")
+    if have_orig:
+        for cid in sorted(set(new) - set(orig)):
+            errs.append(f"the repaired ledger added concern {cid!r}: the repair may not invent a "
+                        f"concern")
     return errs
 
 
@@ -1585,16 +1591,16 @@ def response_planned_change_paths(letter: str) -> dict:
     return out
 
 
-def postcheck_response_draft(ctx: Ctx, rec: dict):
-    sb = ctx.sandbox_of(rec)
-    r = int(rec.get("round") or 1)
-    errs, warns = [], []
-    marker = marker_json(sb, rec["kind"])
-    _marker_checks(rec, marker, "response_draft", errs, warns, sb=sb)
-    errs.extend(structured_output_problems(ctx, rec))
-    warns.extend(inherited_structured_output_notes(ctx, rec))
-    ledger = journal_concern_ledger(_journal_concern_source(ctx, r))
-    rows = [c for c in (ledger.get("concerns") or []) if isinstance(c, dict)]
+def response_draft_artifact_problems(sb: Path, ledger_rows: list, ctx=None) -> list:
+    """Ctx-free checks of the response-draft plan letter and map.
+
+    Shared by `postcheck_response_draft` and the sandbox pre-flight so a draft
+    missing blocks/comments/answers/planned changes is reported before the
+    marker is written (F13). The ledger comes from the caller: the postcheck
+    reads the round's concern source, the pre-flight reads the sandbox copy.
+    """
+    errs = []
+    rows = [c for c in (ledger_rows or []) if isinstance(c, dict)]
     by_id = _rows_by_id(rows)
     want = list(by_id)
     md = sb / JOURNAL_RESPONSE_MD_REL
@@ -1672,6 +1678,20 @@ def postcheck_response_draft(ctx: Ctx, rec: dict):
             if status == "already-addressed"                     and str((by_id.get(cid) or {}).get("disposition")) != "already-addressed":
                 errs.append(f"response draft {cid!r}: status 'already-addressed' is not the "
                             f"repaired ledger's disposition")
+    return errs
+
+
+def postcheck_response_draft(ctx: Ctx, rec: dict):
+    sb = ctx.sandbox_of(rec)
+    r = int(rec.get("round") or 1)
+    errs, warns = [], []
+    marker = marker_json(sb, rec["kind"])
+    _marker_checks(rec, marker, "response_draft", errs, warns, sb=sb)
+    errs.extend(structured_output_problems(ctx, rec))
+    warns.extend(inherited_structured_output_notes(ctx, rec))
+    ledger = journal_concern_ledger(_journal_concern_source(ctx, r))
+    errs.extend(response_draft_artifact_problems(
+        sb, ledger.get("concerns") or [], ctx))
     errs.extend(input_mismatches(ctx, rec))
     return (not errs), errs, warns, None
 

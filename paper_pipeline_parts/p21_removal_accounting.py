@@ -1105,9 +1105,12 @@ def declared_removed_files(package: Path) -> set:
     example a duplicate-format figure removed under a confirmed finding). The
     recovery layer restores every missing base file, which undid that fix before
     publish (F03). The stage records whole-file removals in the package's
-    `revision_report.json` under `removed_files` (strings or objects with a
-    `file` key); only those exact package-relative paths are exempt from
-    backfill. Unrecorded drops are still restored mechanically.
+    `revision_report.json` under `removed_files` as objects carrying `file`,
+    `finding` (an id or "none") and a non-empty `reason`; only those exact
+    package-relative paths are exempt from backfill. A bare string entry, a
+    missing/placeholder finding or reason, a read-only evidence file and a
+    mandatory submission document are NOT exempt (the prompt forbids removing
+    them), so an unvalidated or forbidden drop is restored mechanically.
     """
     package = Path(package)
     doc = read_json(package / "revision_report.json", revive=False, lenient=True)
@@ -1116,9 +1119,27 @@ def declared_removed_files(package: Path) -> set:
     raw = doc.get("removed_files")
     out = set()
     for item in (raw if isinstance(raw, list) else ()):
-        value = item.get("file") if isinstance(item, dict) else item
+        if not isinstance(item, dict):
+            continue                      # the prompt requires a documented object
+        value = item.get("file")
         rel = strip_leading_dot_slash(str(value or "").replace("\\", "/").strip())
         if not rel or rel.startswith("/") or ".." in Path(rel).parts:
+            continue
+        finding = str(item.get("finding") or "").strip()
+        reason = str(item.get("reason") or "").strip()
+        if not reason:
+            continue
+        if finding.lower() != "none" and not FINDING_ID_RE.fullmatch(finding):
+            continue
+        # Read-only evidence is byte-frozen input, never a removable payload.
+        if is_evidence_rel(rel):
+            continue
+        # Mandatory submission documents (manuscript/cover/supplementary
+        # document formats) may never be deleted by a stage; figures, data and
+        # derived outputs stay eligible when the finding/reason justify it.
+        if Path(rel).suffix.lower() in (".docx", ".doc", ".tex", ".ltx",
+                                        ".rtf", ".odt", ".md") \
+                and docx_document_role(Path(rel).name) in ("main", "cover", "supp"):
             continue
         out.add(rel)
     return out

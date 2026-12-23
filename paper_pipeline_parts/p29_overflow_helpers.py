@@ -1017,7 +1017,12 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
     # hold?", never "is anything left for the author". Without it the readme said
     # "submission-ready" while the revision had handed the author 7-9 items --
     # and the only pointer to them was a path inside the run's sandbox.
-    oi = (fc.get("open_items") or {})
+    oi = fc.get("open_items")
+    if not isinstance(oi, dict):
+        # A malformed non-object open_items is reported by final_clean_manifest
+        # / package_readiness (F11); the readme renderer must not crash first
+        # and hide that problem (R02).
+        oi = {}
     oi_items = list(oi.get("items") or [])
     oi_dropped = list(oi.get("discarded") or [])
     if oi_items or oi_dropped or (oi.get("manual_steps") and oi.get("manual_steps_items")):
@@ -1123,7 +1128,8 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         # revision left ledger items open: the delivered CNB package fixed 4 of
         # the 25 confirmed findings and handed the rest to the author because
         # they live in read-only evidence, a filled form or artwork.
-        _open = ((fc.get("open_items") or {}).get("items") or [])
+        _fc_oi = fc.get("open_items")
+        _open = ((_fc_oi.get("items") if isinstance(_fc_oi, dict) else None) or [])
         _fixed = [i for i in _open if str(i.get("status")) == "fixed-with-caveat"]
         _author = [i for i in _open if str(i.get("status")) == "manual-required"]
         _tally = (f"This revision changed {len(_fixed)} ledger item(s) in-package; "
@@ -2070,7 +2076,7 @@ def duplicate_stage_gate(rec: dict, before_dir, pkg_dir, warns: list, errs: list
 # pre-flight both run, so their verdicts agree by construction.
 # ======================================================================================
 _SEED_DOC_TOKEN_RE = re.compile(
-    r"(?:-0x[0-9a-fA-F]{12}|-[0-9a-fA-F]{7}|[-_][vV]\d+)(?=\.[A-Za-z0-9]+$)")
+    r"(?:-0x[0-9a-fA-F]{12}|[-_][vV]\d+)(?=\.[A-Za-z0-9]+$)")
 
 
 def _seed_document_identity(value) -> str:
@@ -2836,9 +2842,12 @@ def _current_judge_view_keys(ctx: Ctx) -> set:
                 seed = judge_view_seed_for(ctx, r, tid, j)
         except Exception:                                          # noqa: BLE001
             continue
+        _lm = rec.get("label_map")
+        if not isinstance(_lm, dict):
+            _lm = {}
         pairs = [(str(tid), "target")] + [
             (str(vid), str(label))
-            for label, vid in sorted((rec.get("label_map") or {}).items())]
+            for label, vid in sorted(_lm.items())]
         for vid, suffix in pairs:
             vs = f"{seed}|{suffix}"
             keys.add("%d:%s:%s" % (
@@ -2859,7 +2868,7 @@ def anonymity_gap_summary(gaps: dict) -> str:
     omitted_files, retained_files, blanked_files = set(), set(), set()
     omitted = retained = blanked = 0
     for rows in (gaps or {}).values():
-        for warning in (rows or ()):
+        for warning in _as_list_of_text(rows):
             _w = str(warning)
             # The same file appears in many view keys (one per round/arm/view);
             # report the number of view omissions separately from the number of
@@ -2977,7 +2986,8 @@ def handoff_todo_readiness_findings(hyg, final_clean, atc, handoff_recorded) -> 
                         for p in _pkg_dir.iterdir())
             except OSError:
                 _pkg_has_atc = False
-        _open_items = ((final_clean or {}).get("open_items") or {}).get("items") or []
+        _fc_oi = (final_clean or {}).get("open_items")
+        _open_items = (_fc_oi.get("items") if isinstance(_fc_oi, dict) else None) or []
         if _pkg_has_atc or _open_items:
             out.append({
                 "rule": "AUTH-3", "document": AUTHOR_TO_COMPLETE_README, "advisory": True,
@@ -3072,7 +3082,9 @@ def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
         _base = dict(entry or {})
         for _k in ("archive", "sandbox_moved_to", "archived", "agent_log",
                    "moved_to", "moved_at", "attempts_in_sandbox",
-                   "inputs_generation"):
+                   "inputs_generation", "ok", "status", "errors", "warnings",
+                   "n_errors", "n_warnings", "last_error", "summary",
+                   "artifact_quality", "checked_at"):
             _base.pop(_k, None)
         record = _base
         record["attempt"] = new_attempt
@@ -3114,6 +3126,22 @@ def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
             f"there and the original {sb} was left intact -- nothing inside a "
             f"sandbox is deleted") from exc
     write_json_atomic(dest / "record.json", record)
+    # The orchestrator-owned M30 pin and lookup snapshot are keyed by the
+    # MUTABLE sandbox name; copy them beside the archive under its new name so
+    # later M30/lookup checks on the archive resolve the same evidence (F17).
+    def _copy_sidecar(src: Path, dst: Path):
+        try:
+            if not src.is_file() or src.is_symlink() or dst.exists():
+                return
+            data = src.read_bytes()
+            tmp = tmp_path_for(dst)
+            _atomic_write_bytes(tmp, dst, lambda f: f.write(data), fsync=False,
+                                binary=True)
+        except OSError:
+            pass
+    _copy_sidecar(m30_seed_pin_path(sb), m30_seed_pin_path(dest))
+    _seed_dir = Path(ctx.root) / "reports" / "seed_evidence"
+    _copy_sidecar(_seed_dir / f"{sb.name}.json", _seed_dir / f"{dest.name}.json")
     if new_attempt is not None:
         rec["attempts_done"] = max(_state_counter(rec, "attempts_done"), new_attempt)
     if archive_entry is not None:
@@ -3137,7 +3165,8 @@ def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
             new_entry["agent_log"] = str(log.resolve().relative_to(root))
         rec.setdefault("attempts_log", []).append(new_entry)
     ctx.log("failed-sandbox-moved", rec.get("id"),
-            f"attempt {n}: {dest.resolve().relative_to(root)}")
+            f"attempt {new_attempt if new_attempt is not None else n}: "
+            f"{dest.resolve().relative_to(root)}")
     print(f"  [keep] {rec['id']}: failed try {dest.name.rsplit('_try', 1)[-1].split('_')[0]}'s "
           f"sandbox (attempt(s) {', '.join(str(a) for a in inside)}) is kept at "
           f"{dest.resolve().relative_to(root)}/ -- deliverables, transcript and record.json")
@@ -3927,7 +3956,7 @@ def record_anonymity_gaps(ctx: Ctx, certification: dict) -> None:
         return
     merged_gaps = {}
     for rows in gaps.values():
-        for warning in (rows or ()):
+        for warning in _as_list_of_text(rows):
             _w = str(warning)
             _file = _w.split(":", 1)[0].strip() or _w
             _items = merged_gaps.setdefault(_file, [])
@@ -4191,18 +4220,41 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
         if _name and _name not in _handoff_names:
             _handoff_names.append(_name)
     steps = None
-    for _name in _handoff_names:
-        _cand = outdir / _name
-        if _cand.is_symlink():
-            continue
-        if _cand.is_file():
-            steps = _cand
-            break
     text = None
-    if steps is not None:
-        # Agent-written hand-off list: the shared bounded reader, like the
-        # sibling count_manual_steps, so a huge file cannot OOM the report (F60).
+    # The policy's own hand-off target is authoritative: a symlinked or
+    # unreadable target is an UNKNOWN inventory (fail closed), never an empty
+    # checklist to be replaced by the legacy MANUAL_STEPS.md fallback (F21).
+    _policy_name = _handoff_names[0] if _handoff_names else ""
+    _policy = (outdir / _policy_name) if _policy_name else None
+    if _policy is not None and _policy.is_symlink():
+        info["error"] = (f"the hand-off checklist {_policy_name} is a symlink; its "
+                         f"author work items cannot be read safely")
+        info["manual_steps_unreadable"] = True
+        return info
+    if _policy is not None and _policy.is_file():
+        steps = _policy
         text = read_text_bounded(steps)
+        if text is None:
+            info["error"] = (f"the hand-off checklist {_policy_name} could not be read "
+                             f"(unreadable, non-regular or over the byte budget); the "
+                             f"author work items it records are UNKNOWN")
+            info["manual_steps_unreadable"] = True
+            return info
+    else:
+        for _name in _handoff_names[1:] if _handoff_names else []:
+            _cand = outdir / _name
+            if _cand.is_symlink():
+                continue
+            if _cand.is_file():
+                steps = _cand
+                break
+        if steps is not None:
+            # Agent-written hand-off list: the shared bounded reader, like the
+            # sibling count_manual_steps, so a huge file cannot OOM the report (F60).
+            text = read_text_bounded(steps)
+            if text is None:
+                info["manual_steps_unreadable"] = True
+                info["manual_steps_items"] = 0
     _tbl = []
     if text:
         info["manual_steps"] = steps.relative_to(ctx.root).as_posix()
@@ -4270,7 +4322,7 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
     # revision-ledger finding list: reflect its rows as the open author items
     # (and their statuses) so readiness does not report 0 for an 80-row
     # checklist (F11). Keep ledger-derived items authoritative when present.
-    if (not info["items"] and not info["discarded"] and not info["statuses"]):
+    if not info["items"] and not info["discarded"]:
         _inv_rows = _tbl or _csv_tbl
         if _inv_rows:
             for _rowd in _inv_rows:
@@ -4286,7 +4338,9 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
                     "location": None,
                     "evidence": str(_rowd.get("description") or "").strip(),
                 })
-            info["statuses"] = {"manual-required": len(info["items"])}
+            _statuses = dict(info.get("statuses") or {})
+            _statuses.setdefault("manual-required", len(info["items"]))
+            info["statuses"] = _statuses
             if not info.get("manual_steps_items"):
                 info["manual_steps_items"] = len(_inv_rows)
     # A defect the bounded repair fixed ONLY in a{k}r is still present in a{k}
@@ -4299,3 +4353,45 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
         if str(it.get("id")) not in _seen_ids:
             info["items"].append(it)
     return info
+
+
+def _as_list_of_text(value) -> list:
+    """Normalize a state/manifest list field without splitting a scalar string.
+
+    Report and verification writers iterate these fields (`notes`, warnings,
+    anonymity gaps, residual sub-lists). A malformed scalar string reached
+    `for x in value` / `list(value)` and was emitted one character per line;
+    treat a scalar as ONE entry (and a missing value as empty), preserving
+    list/tuple contents. Shared by p10/p12/p29.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value]
+
+_ARCHIVE_RUN_SUFFIX_RE = re.compile(r"_try\d+_failed(?:-\d+)?$")
+
+
+def archived_run_base_name(name: str) -> str:
+    """The live run id an archived sandbox name belongs to ('' when not one)."""
+    raw = str(name or "")
+    base = _ARCHIVE_RUN_SUFFIX_RE.sub("", raw)
+    return base if base and base != raw else ""
+
+
+def seed_evidence_stage_names(name: str) -> list:
+    """Candidate `reports/seed_evidence/<stage>.json` names for a sandbox.
+
+    An archived failed attempt (`runs/<run>_tryN_failed/`) inherits the
+    lookup snapshot captured for its live run (and a copied sidecar under its
+    own name is tried first), so lookup pin checks resolve from archives too.
+    """
+    raw = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(name or "stage"))
+    base = archived_run_base_name(raw)
+    out = [raw] if raw else []
+    if base and base not in out:
+        out.append(base)
+    return out

@@ -913,9 +913,15 @@ def _m30_seed_reference_state(sb: Path) -> tuple:
     """
     sb = Path(sb)
     pin = m30_seed_pin_path(sb)
-    identities = _m30_identities_from_pack(read_json(pin, revive=False, lenient=False))
-    if identities is not None:
-        return identities, True, str(pin)
+    _pins = [pin]
+    _base = archived_run_base_name(sb.name)
+    if _base:
+        _pins.append(sb.parent / f"{_base}.m30_seed.json")
+    for _pin in _pins:
+        identities = _m30_identities_from_pack(
+            read_json(_pin, revive=False, lenient=False))
+        if identities is not None:
+            return identities, True, str(_pin)
     if (sb / "PROMPT.md").is_file():
         return [], False, str(pin)
     identities = _m30_identities_from_pack(
@@ -2748,24 +2754,27 @@ def validate_judge_sheet(sj: dict, rec: dict):
         strict_basis = int(rec.get("contract") or 0) >= JUDGE_CONTRACT_VERSION
     except (TypeError, ValueError):
         strict_basis = False
-    labels = rec.get("label_map") or {}
+    _lm = rec.get("label_map")
+    labels = _lm if isinstance(_lm, dict) else {}
     token = rec.get("judge_target_token")
-    if sj.get("run_id") != rec["id"]:
-        errs.append(f"run_id mismatch: expected {rec['id']!r}, got {sj.get('run_id')!r}")
+    _rid = rec.get("id")
+    _rec_tid = rec.get("target_id")
+    if sj.get("run_id") != _rid:
+        errs.append(f"run_id mismatch: expected {_rid!r}, got {sj.get('run_id')!r}")
     got_tid = sj.get("target_id")
     if token:
         # The judge is issued an opaque session token (provenance-free); the
         # version id itself is deliberately absent from its sandbox.
         if got_tid != token:
-            if got_tid == rec["target_id"]:
-                warns.append(f"target_id is the raw version id {rec['target_id']!r} instead of "
+            if got_tid == _rec_tid:
+                warns.append(f"target_id is the raw version id {_rec_tid!r} instead of "
                              f"this session's opaque token {token!r}; accepted, but the sheet "
                              f"was not written to the blind-judging contract")
             else:
                 errs.append(f"target_id mismatch: expected this session's opaque token {token!r}, "
                             f"got {got_tid!r}")
-    elif got_tid != rec["target_id"]:
-        errs.append(f"target_id mismatch: expected {rec['target_id']!r}, got {got_tid!r}")
+    elif got_tid != _rec_tid:
+        errs.append(f"target_id mismatch: expected {_rec_tid!r}, got {got_tid!r}")
     # The judge is never told the round (blinding), so the sheet's "round" is
     # not a claim the session can be held to: the run record holds the real one.
     # A sheet that omits it is accepted, and a sheet that carries a DIFFERENT
@@ -2773,11 +2782,13 @@ def validate_judge_sheet(sj: dict, rec: dict):
     # a failure -- the session's provenance-free token already ties the sheet to
     # the right target, and failing a 30-minute judgement over an invented field
     # would only cost a retry.
-    if sj.get("round") is not None and sj.get("round") != rec["round"]:
+    _rec_round = rec.get("round")
+    if sj.get("round") is not None and sj.get("round") != _rec_round:
         warns.append(f"the sheet names round {sj.get('round')!r} but this run is round "
-                     f"{rec['round']}; the round is never part of a judge prompt and is ignored")
-    if sj.get("judge_index") != rec["judge_index"]:
-        warns.append(f"judge_index mismatch: expected {rec['judge_index']}, "
+                     f"{_rec_round}; the round is never part of a judge prompt and is ignored")
+    _rec_ji = rec.get("judge_index")
+    if sj.get("judge_index") != _rec_ji:
+        warns.append(f"judge_index mismatch: expected {_rec_ji}, "
                      f"got {sj.get('judge_index')!r}")
     comps = sj.get("comparisons")
     if not isinstance(comps, list) or not comps:

@@ -417,32 +417,11 @@ def _blank_tex_verbatim(text: str) -> str:
     2026-10-28 audit's F07). The line count is preserved so caption spans and
     `abstract_end` keep pointing at the same source lines.
     """
-    env_names = "|".join(re.escape(name) for name in TEX_VERBATIM_ENVS)
-    begin_re = re.compile(r"\\begin\{(" + env_names + r")\}")
-    out, in_verb = [], None
-    for raw in (text or "").splitlines():
-        line = strip_tex_comment(raw)
-        if in_verb is not None:
-            end = re.search(r"\\end\{" + re.escape(in_verb) + r"\}", line)
-            if end is None:
-                out.append("")
-                continue
-            line = line[end.end():]
-            in_verb = None
-        while True:
-            begin = begin_re.search(line)
-            if begin is None:
-                break
-            end = re.search(r"\\end\{" + re.escape(begin.group(1)) + r"\}",
-                            line[begin.end():])
-            if end is not None:
-                line = line[:begin.start()] + line[begin.end() + end.end():]
-            else:
-                in_verb = begin.group(1)
-                line = line[:begin.start()]
-                break
-        out.append(line)
-    return "\n".join(out)
+    # ONE shared LaTeX source parser for every TeX surface (F05): comments,
+    # inline \verb/\lstinline, verbatim/listing/comment environments and
+    # \endinput behave identically to the review skill's extractors. Line
+    # count is preserved so caption spans and abstract_end stay aligned.
+    return _word_rules.latex_source_text(text or "")
 
 
 def _tex_float_env_after(line: str, state):
@@ -513,7 +492,7 @@ def _tex_expand_includes(text: str, base: Path, seen=None, source: Path = None,
         except (OSError, RuntimeError):
             pass
     stack = [] if _stack is None else _stack
-    body = strip_tex_comment(text or "")
+    body = _word_rules.latex_source_text(text or "")
     budget = _budget if _budget is not None else {
         "chars": len(body), "expansions": 0}
     if len(stack) >= TEX_MAX_INCLUDE_DEPTH:
@@ -571,7 +550,7 @@ def _tex_caption_units(text: str) -> list:
     out = []
     # A commented-out `% \caption{...}` is not a caption: M19 strips comments
     # from the length scan, so the caption inventory must use the same text.
-    text = _blank_tex_verbatim(strip_tex_comment(text or ""))
+    text = _blank_tex_verbatim(text or "")
     # \*? -- \caption*{...} is the unnumbered form of the same caption.
     # The type argument exists ONLY on \captionof: treating it as optional on
     # \caption let `\caption{Alpha} {gamma}` capture the trailing body brace.

@@ -2525,71 +2525,6 @@ def _coverage_row_disposition_ok(row) -> bool:
     return bool(_coverage_reason_named(reason, allow_negated=bare == "unable"))
 
 
-def _visual_caveat_is_global(text: str) -> bool:
-    """True when the `not visually verified` caveat covers the whole artifact.
-
-    A single page/document caveat left the rendered-page and venue-template
-    requirements disabled for every document (F21); only a sentence that says
-    ALL/EVERY page or the whole package was not verified, documents that the
-    whole renderer was unavailable, or hands the check to the author, is a
-    whole-artifact limitation.
-    """
-    blob = str(text or "")
-    # Only a quantifier over the SAME noun, a whole-renderer unavailability, or
-    # an explicit rendering hand-off makes the caveat whole-artifact. The old
-    # generic substrings (" all ", "handed", "hand ", "to the author") matched a
-    # page-specific sentence such as "all other pages passed" or "checked by
-    # hand on the left" and disabled the render gate (F04).
-    _quantified = re.compile(
-        r"(?i)\b(?:all|every)(?:\s+of)?(?:\s+the)?\s+(?:pages?|documents?)\b"
-        r"|\b(?:whole|entire)(?:\s+the)?\s+(?:packages?|manuscripts?|documents?|"
-        r"artifacts?|files?)\b"
-        r"|\bno\s+(?:pages?|documents?)\b")
-    _handoff = re.compile(
-        r"(?i)\b(?:hand|handed|hands|left|leave|leaves)\b[^.;\n]{0,60}\bto\s+the\s+author\b")
-    _unavailable = (
-        "no renderer", "renderer: none", "renderer none",
-        "rendering was impossible", "rendering was unavailable",
-        "rendering is impossible", "rendering is unavailable",
-        "rendering impossible", "rendering unavailable",
-        "could not be rendered", "unable to render")
-    _exception = re.compile(r"(?i)\b(?:except|but|other\s+than|excluding)\b")
-    _page_specific = re.compile(
-        r"(?i)\b(?:page|figure|table|section|row)\s+\d+\b"
-        r"|\b(?:that|this|one|the\s+single)\s+(?:page|figure|table|section|row)\b")
-    for m in re.finditer(r"(?i)not\s+visually\s+verified", blob):
-        # Scope the window to the caveat's OWN sentence/clause: a fixed
-        # 100-character look-back picked up `All pages were checked` from the
-        # previous sentence and made a page-specific caveat global, disabling
-        # the render/template gates (F025).
-        _start = max(0, m.start() - 120)
-        # Sentence boundaries only: a `;` joins clauses of ONE sentence, and
-        # "no renderer used; pages not visually verified" is still global.
-        _last = max((blob.rfind(ch, _start, m.start()) for ch in ".!?\n"),
-                    default=-1)
-        if _last >= _start:
-            _start = _last + 1
-        _end = m.end()
-        _limit = min(len(blob), m.end() + 180)
-        while _end < _limit and blob[_end] not in ".!?\n":
-            _end += 1
-        if _end < len(blob):
-            _end += 1                       # keep the terminator for `_handoff`
-        sent = blob[_start:_end]
-        # "all pages except page 4" excludes a page: not global (F105), and a
-        # quantified phrase narrowed to a figure/page/section subset is not a
-        # whole-package caveat either.
-        if _quantified.search(sent) and not _exception.search(sent) \
-                and not _page_specific.search(sent):
-            return True
-        if _handoff.search(sent):
-            return True
-        if any(w in sent.lower() for w in _unavailable) \
-                and not _page_specific.search(sent):
-            return True
-    return False
-
-
 def visual_tools_available() -> bool:
     return bool([label for label, spec in VISUAL_TOOL_PROBES if probe_available(spec)])
 
@@ -8091,8 +8026,12 @@ def _review_gene_identities(ctx: Ctx, base: Path):
         return None
     try:
         stage = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(base).parent.name)
-        snap = read_json(Path(root) / "reports" / "seed_evidence" / f"{stage}.json",
-                         revive=False, lenient=True)
+        snap = None
+        for _snap_name in seed_evidence_stage_names(stage):
+            snap = read_json(Path(root) / "reports" / "seed_evidence"
+                             / f"{_snap_name}.json", revive=False, lenient=True)
+            if isinstance(snap, dict):
+                break
     except Exception:                                             # noqa: BLE001
         return None
     if not isinstance(snap, dict):
