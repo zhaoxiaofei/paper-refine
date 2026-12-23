@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 03/32 of the pipeline -- executed by the
+# Part 03/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -5600,7 +5600,8 @@ def revision_repair_prompt(sandbox: Path, run_id: str, r: int, rows: int,
 def revision_verify_prompt(sandbox: Path, run_id: str, r: int, rows: int,
                            execution_profile: str = EXECUTION_PROFILE_DEFAULT,
                            artifact_rel: str = "revised",
-                           prior_failure: str = "") -> str:
+                           prior_failure: str = "",
+                           confirmed_ids=None, rejected_rows=None) -> str:
     """The INDEPENDENT REPAIR VERIFIER: plan-scoped, no new defects.
 
     The object is exactly the planned rows: did the bounded repair fix each
@@ -5609,14 +5610,38 @@ def revision_verify_prompt(sandbox: Path, run_id: str, r: int, rows: int,
     that is what keeps the verification from becoming a second audit and the
     repair from becoming a second authoring pass.
     """
+    _conf_ids = [str(x) for x in (confirmed_ids or []) if str(x).strip()]
+    _rej = [x for x in (rejected_rows or []) if isinstance(x, dict)]
+    _verify_ids = _conf_ids if confirmed_ids is not None else None
+    _row_count = len(_verify_ids) if _verify_ids is not None else int(rows)
+    _rej_lines = ""
+    if _rej:
+        _bits = []
+        for _row in _rej:
+            _rid = str(_row.get("id") or "?")
+            _why = str(_row.get("reason") or "").strip()
+            _bits.append(f"{_rid}" + (f" ({_why[:200]})" if _why else ""))
+        _rej_lines = (
+            "Rows the bounded repair REJECTED with evidence in `REPAIR_LEDGER.json` are "
+            "CLOSED, not unresolved: " + "; ".join(_bits) + ". Do not report a rejected "
+            "row as unresolved on the original text alone; report only a regression the "
+            "repair introduced in its edited location.\n")
+    if _verify_ids is not None:
+        _scope_ids = ("Confirmed plan row id(s): " + ", ".join(_verify_ids) + "\n"
+                      if _verify_ids else
+                      "No plan row was confirmed by the repair ledger (all rejected with "
+                      "evidence); verify only that the repair introduced no regression.\n")
+    else:
+        _scope_ids = ""
     text = (
         "INDEPENDENT REPAIR VERIFIER -- a NEW read-only session.\n\n"
         f"Run: {run_id}   round: {int(r)}\n"
         + (prior_failure or PRIOR_FAILURE_NONE) + "\n"
         "The bounded repair derived from this arm has been applied. Verify EXACTLY the "
-        f"{int(rows)} confirmed row(s) of `revision_audit/REPAIR_PLAN.json` against "
+        f"{int(_row_count)} confirmed row(s) of `revision_audit/REPAIR_PLAN.json` against "
         f"`{artifact_rel}/` and `base/`:\n"
-        "  * for each planned row, re-open the cited location and decide whether the defect "
+        + _scope_ids + _rej_lines +
+        "  * for each confirmed row, re-open the cited location and decide whether the defect "
         f"it describes is now FIXED in `{artifact_rel}/` (compare with the plan's evidence);\n"
         "  * check that the repair introduced NO regression in the edited location or its "
         "immediate context (a fact, number, citation or qualifier the base carried and the "
@@ -5624,10 +5649,10 @@ def revision_verify_prompt(sandbox: Path, run_id: str, r: int, rows: int,
         "  * do NOT review the rest of the package and do NOT file a new defect outside the "
         "plan: a defect the original audit did not plan is OUT OF SCOPE here.\n\n"
         "Write `AUDIT.json` in the sandbox root: {\"rows\": [], \"blocked\": []} when every "
-        "planned row is fixed and nothing regressed. Otherwise one row per unresolved plan "
-        "row or regression, with the plan row id, the file, the location, the wrong text, "
-        "the correct text, the basis and re-runnable evidence. Record anything you cannot "
-        "verify in `blocked` with its prerequisite.\n\n"
+        "confirmed row is fixed (or evidenced-rejected) and nothing regressed. Otherwise one "
+        "row per unresolved confirmed plan row or regression, with the plan row id, the file, "
+        "the location, the wrong text, the correct text, the basis and re-runnable evidence. "
+        "Record anything you cannot verify in `blocked` with its prerequisite.\n\n"
         "=== COMPLETION MARKER — WRITE IT AS THE VERY LAST STEP ===\n\n"
         "Write `_pipeline_done.json` in the sandbox ROOT (next to PROMPT.md) carrying\n"
         "`{\"stage\": \"repair_verify\", \"status\": \"complete\", \"error\": null}`; a run that "

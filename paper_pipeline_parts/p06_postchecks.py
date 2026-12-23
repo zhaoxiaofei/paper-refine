@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 06/32 of the pipeline -- executed by the
+# Part 06/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -5053,50 +5053,6 @@ STRUCTURED_OUTPUT_ROOTS = {
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 
 
-def structured_output_files(sb: Path, rec: dict) -> list:
-    """(rel, path) of every JSON/XML/DOCX file the run was supposed to WRITE.
-
-    Difference-tracking auxiliaries (see TRACKING_AUX_NAME_RE) are skipped: they
-    are not submission content anywhere in this pipeline (see AUX_FILES_RULE), so a
-    tracked-changes writer that degrades or emits a marker file must not fail the
-    run. The pipeline's own tracked-changes copies are produced independently under
-    <root>/redlines/ and <root>/tracking/.
-    """
-    kind = rec.get("kind")
-    out, seen = [], set()
-    for _rel in STRUCTURED_OUTPUT_JSON.get(kind, ()):
-        rel = _rel
-        if (kind == "revision_repair"
-                and (sb / REPAIR_POST_DIR).is_dir()
-                and not (sb / REVISED_DIR).is_dir()
-                and str(rel).startswith(REVISED_DIR + "/")):
-            rel = REPAIR_POST_DIR + str(rel)[len(REVISED_DIR):]
-        p = sb / rel
-        if p.is_file() and rel not in seen:
-            seen.add(rel)
-            out.append((rel, p))
-    for root_rel in STRUCTURED_OUTPUT_ROOTS.get(kind, ()):
-        d = sb / root_rel
-        if not d.is_dir():
-            continue
-        for p in sorted(d.rglob("*")):
-            if not p.is_file() or _is_aux_doc(p.name) \
-                    or p.suffix.lower() not in (".json", ".xml", ".docx"):
-                continue
-            rel = p.relative_to(sb).as_posix()
-            if "work" in Path(rel).parts:
-                # Scratch, never a deliverable. A judge reorganizes the blinded
-                # views into `judge_review/work/` (normalized copies, renders,
-                # sweeps) and one of those intermediate .docx can be truncated
-                # mid-write without saying anything about the panel: the 2026-09-23
-                # round-1 panel failed two sessions on
-                # `judge_review/work/norm_*/f000N.docx is malformed DOCX` even
-                # though their scores.json and their frozen views were intact.
-                continue
-            if rel not in seen:
-                seen.add(rel)
-                out.append((rel, p))
-    return out
 
 
 def _structured_problem_for(rel: str, p: Path):
@@ -5156,7 +5112,8 @@ def _structured_output_scan(ctx: Ctx, rec: dict) -> tuple:
     input_digests = _input_digests(rec)
     input_keys = None
     probs, notes = [], []
-    for rel, p in structured_output_files(sb, rec):
+    _walk_gaps = []
+    for rel, p in structured_output_files(sb, rec, gaps=_walk_gaps):
         inherited = False
         if p.is_symlink():
             # Refuse BEFORE hashing: `sha256_file(p)` opened the planted link's
@@ -5183,6 +5140,9 @@ def _structured_output_scan(ctx: Ctx, rec: dict) -> tuple:
                          f"read-only input (not the agent's fault; the author must fix it)")
         else:
             probs.append(problem)
+    for _gap in _walk_gaps:
+        probs.append(f"{_gap}: unreadable directory; structured deliverables under it "
+                     "could not be checked")
     return probs, notes
 
 
@@ -8981,15 +8941,24 @@ def snapshot_repair_guard(sb: Path, rec: dict) -> dict:
             writable[p.relative_to(sb).as_posix()] = sha256_file(p)
         except OSError:
             continue
+    unreadable_tables = []
     for rel in review_repair_table_rel_paths(sb):
         path = sb / GUIDED_REVIEW_DIR / rel
-        text = read_text_bounded(path) or ""
+        text = read_text_bounded(path)
+        if text is None:
+            # Unreadable/oversize/symlinked table: record an explicit gap
+            # instead of pretending it was an empty table (F35).
+            unreadable_tables.append(rel)
+            tables[rel] = {"rows": [], "skeleton": None, "unreadable": True}
+            digests[rel] = ""
+            continue
         tables[rel] = {"rows": _repair_table_rows(text), "skeleton": _repair_table_skeleton(text)}
         try:
             digests[rel] = sha256_file(path)          # the repair's own diff, for the record
         except OSError:
             digests[rel] = ""
     return {"kind": kind, "files": _repair_guard_files(sb, kind), "tables": tables,
+            "unreadable_tables": unreadable_tables,
             "editable": sorted(p.relative_to(sb).as_posix()
                                for p in _repair_writable_files(sb, kind)),
             "writable": writable,
@@ -9032,6 +9001,8 @@ def _repair_row_identity_problems(sb: Path, guard: dict) -> list:
     problems = []
     for rel, pinned in sorted((guard.get("tables") or {}).items()):
         pinned = pinned if isinstance(pinned, dict) else {"rows": pinned, "skeleton": None}
+        if pinned.get("unreadable"):
+            continue
         rows, skeleton = pinned.get("rows") or [], pinned.get("skeleton")
         path = sb / GUIDED_REVIEW_DIR / rel
         if not path.is_file():
@@ -9165,6 +9136,10 @@ def repair_guard_problems(sb: Path, guard: dict, rec: dict = None) -> list:
                 continue
             problems.append(f"it CREATED {rel}, which the stage never wrote (a repair completes "
                             f"the stage's own bookkeeping; it never authors a deliverable)")
+    for rel in sorted(guard.get("unreadable_tables") or ()):
+        problems.append(
+            f"the review repair table {REL_ARTIFACT_PREFIX}{rel} could not be read when "
+            f"the repair started; its row/skeleton constraints were not snapshotted")
     for rel in sorted(set(guard.get("symlinks") or ())
                       | set(_repair_scope_symlinks(sb, kind))):
         problems.append(
@@ -9371,7 +9346,7 @@ def start_repair_session(ctx: Ctx, ex, running: dict, flight: dict, rec: dict, p
         return False
     fut = ex.submit(_execute_attempt_in, ctx.sandbox_of(rec), rec, cmd,
                     min(int(timeout or REPAIR_TIMEOUT_MAX), REPAIR_TIMEOUT_MAX),
-                    REPAIR_PROMPT_FILE, "_agent.log", False)
+                    REPAIR_PROMPT_FILE, "_agent.log", False, ctx=ctx)
     running[fut] = rec["id"]
     flight[fut] = prepared
     ctx.save_state()
@@ -9388,7 +9363,7 @@ def run_repair_session_now(ctx: Ctx, rec: dict, problems: list, cmd: list, timeo
     ctx.save_state()
     res = _execute_attempt_in(ctx.sandbox_of(rec), rec, cmd,
                               min(int(timeout or REPAIR_TIMEOUT_MAX), REPAIR_TIMEOUT_MAX),
-                              REPAIR_PROMPT_FILE, "_agent.log", False)
+                              REPAIR_PROMPT_FILE, "_agent.log", False, ctx=ctx)
     finish_repair_session(ctx, rec, prepared, res)
     return True
 # --- the CONTINUATION of a stopped session ---------------------------------
@@ -9470,7 +9445,7 @@ def start_resume_session(ctx: Ctx, ex, running: dict, flight_map: dict, rec: dic
           + f" (continuation {rec['resume_attempts'][key]}/{RESUME_ATTEMPT_LIMIT})")
     fut = ex.submit(_execute_attempt_in, ctx.sandbox_of(rec), rec, prepared["argv"],
                     resume_timeout(timeout),
-                    RESUME_PROMPT_FILE, "_agent.log", True)
+                    RESUME_PROMPT_FILE, "_agent.log", True, ctx=ctx)
     running[fut] = rec["id"]
     flight_map[fut] = prepared
     ctx.save_state()
@@ -9486,7 +9461,7 @@ def run_resume_session_now(ctx: Ctx, rec: dict, argv: list, key: str, reason: st
     ctx.save_state()
     res = _execute_attempt_in(ctx.sandbox_of(rec), rec, prepared["argv"],
                               resume_timeout(timeout),
-                              RESUME_PROMPT_FILE, "_agent.log", True)
+                              RESUME_PROMPT_FILE, "_agent.log", True, ctx=ctx)
     finish_resume_session(ctx, rec, prepared, res)
     return True
 def _safe_remove_prompt(path: Path) -> None:

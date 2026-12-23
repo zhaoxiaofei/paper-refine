@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 12/32 of the pipeline -- executed by the
+# Part 12/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -1524,55 +1524,8 @@ def _latex_command_bodies(text: str, command: str) -> list:
     return out
 
 
-def _mcb_row_is_header(cells: list) -> bool:
-    """True for a table header row (so it is not reported as an unparsable row)."""
-    tokens = {"method", "metric", "dataset", "label", "cap", "cncap", "n", "p",
-              "r", "ci", "q1", "q3", "mean", "median", "value", "rank",
-              "rankposition", "confidenceinterval", "percent"}
-    hits = 0
-    for c in cells or []:
-        t = re.sub(r"\\[A-Za-z]+", "", str(c or "").lower())
-        t = re.sub(r"[^a-z0-9]+", "", t)
-        if not t:
-            continue
-        if t in tokens or t.startswith("cncap") or t.endswith("ci") \
-                or "confidenceinterval" in t:
-            hits += 1
-    return hits >= max(2, len(cells or []) // 2)
 
 
-def _md_table_captions(lines: list, header_idx: int, table_end_idx: int) -> list:
-    """Caption/rule candidates above or below a Markdown table (F19/R03)."""
-    cap = re.compile(r"(?i)^(?:table|figure|fig\.?)\s*\d")
-    def block(k, step):
-        out = []
-        while 0 <= k < len(lines):
-            s = lines[k].strip()
-            if not s or s.startswith("#") or "|" in s:
-                break
-            out.append(s)
-            k += step
-        return out
-    cap_of = lambda blk: " ".join(
-        blk[next((j for j, x in enumerate(blk) if cap.match(x)), len(blk)):])
-    def near(k, step):
-        while 0 <= k < len(lines):
-            s = lines[k].strip()
-            if s.startswith("#") or "|" in s:
-                return ""
-            if s and cap.match(s):
-                return " ".join(block(k, 1))
-            k += step
-        return ""
-    i = header_idx - 1
-    while i >= 0 and not lines[i].strip(): i -= 1
-    above = block(i, -1)[::-1]
-    j = table_end_idx
-    while j < len(lines) and not lines[j].strip(): j += 1
-    below = block(j, 1)
-    cand = [cap_of(above), near(header_idx - 1, -1), near(table_end_idx, 1),
-            cap_of(below), " ".join(above), " ".join(below)]
-    return [c for n, c in enumerate(cand) if c and c not in cand[:n]]
 
 
 def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
@@ -3417,7 +3370,14 @@ def non_submitted_reference_rows(root: Path, areas, limit: int = 40,
             out["resolves_to"] = list(resolves)[:3]
         return out
 
-    for p in sorted(root.rglob("*")):
+    _pkg2_walk_gaps = []
+    _pkg2_files = sorted(_iter_tree_files(root, gaps=_pkg2_walk_gaps))
+    for _gap in _pkg2_walk_gaps:
+        rows.append({"rule": "PKG-2", "file": str(_gap), "line": 1, "reference": "",
+                     "detail": (f"{_gap}: directory could not be read, so its references "
+                                f"were NOT checked"),
+                     "coverage_gap": True, "fix": "manual"})
+    for p in _pkg2_files:
         if not p.is_file() or p.is_symlink():
             # A FILE symlink is not package content: reading it attributed
             # outside prose to the package (F31).
@@ -4266,7 +4226,8 @@ def strip_dangling_references_in_dir(dirp: Path, areas, label: str,
         return pkg10_reference_exempt(
             dirp, ref, pkg10_exc, areas if shipped_surface else ())[0]
 
-    for p in sorted(dirp.rglob("*")):
+    _pkg2_gaps = []
+    for p in _iter_tree_files(dirp, gaps=_pkg2_gaps):
         if not p.is_file():
             continue
         if p.is_symlink():
@@ -4435,6 +4396,12 @@ def strip_dangling_references_in_dir(dirp: Path, areas, label: str,
                                          extra_roots=_extra_roots,
                                          shipped_surface=shipped_surface)
     report["remaining"] = [r for r in _scan if (r.get("rule") or "PKG-2") == "PKG-2"]
+    for _gap in _pkg2_gaps:
+        report["remaining"].append({
+            "rule": "PKG-2", "file": _gap or str(dirp), "line": 0, "reference": "",
+            "detail": (f"unreadable directory {_gap}; its files were not scanned for "
+                       "dangling references -- make it readable and re-run"),
+            "coverage_gap": True})
     report["advisory"] = [r for r in _scan if (r.get("rule") or "PKG-2") != "PKG-2"]
     # A submitted file that could not be READ for repair (too large, a
     # non-UTF-8 decode, unreadable) was silently absent from both the repair and
@@ -4702,7 +4669,8 @@ def package_document_texts(root: Path, limit_files: int = 25) -> list:
     root = Path(root)
     if not root.is_dir():
         return _DocumentTexts()
-    for p in sorted(root.rglob("*")):
+    _doc_walk_gaps = []
+    for p in sorted(_iter_tree_files(root, gaps=_doc_walk_gaps)):
         # A file symlink is not package content (copy_into refuses it); reading
         # one pulled an outside file's prose into the decision report (F30).
         if p.is_symlink() or not p.is_file() or is_non_document_name(p.name) \
@@ -4742,6 +4710,8 @@ def package_document_texts(root: Path, limit_files: int = 25) -> list:
     for _rel in _unread:
         gaps.append(f"{_rel}: NOT read, so its prose was NOT checked (the package scan is "
                     f"capped at {limit_files} documents)")
+    for _g in _doc_walk_gaps:
+        gaps.append(f"{_g}: unreadable directory, so documents inside it were NOT read")
     return _DocumentTexts(out, gaps)
 
 
@@ -4859,7 +4829,7 @@ def truncated_identifier_rows(texts, limit: int = 8) -> list:
     # prefix relation is compared case-insensitively; the evidence keeps the
     # document's own spelling.
     for rel, text in texts:
-        for m in re.finditer(r"[0-9a-fA-F]{20,64}", text):
+        for m in re.finditer(r"[0-9a-fA-F]{12,64}", text):
             runs.append((rel, m.group(0), m.group(0).lower()))
     by_value = {}
     for rel, tok, low in runs:
@@ -5278,7 +5248,14 @@ def package_display_item_rows(root: Path, areas=None, limit: int = 20) -> list:
     areas = [str(a).lower() for a in (areas or submission_not_carried_areas_plain())]
     _decl, is_submitted = declared_submission_filter(root)
     carried_labels, absent_labels = set(), {}
-    for p in sorted(root.rglob("*")):
+    _display_gaps = []
+    _display_files = sorted(_iter_tree_files(root, gaps=_display_gaps))
+    for _gap in _display_gaps:
+        rows.append({"rule": "PKG-4", "severity": "low", "fix": "none",
+                     "file": str(_gap), "line": 0, "gap": True, "advisory": True,
+                     "detail": (f"{_gap}: unreadable directory; display items there could "
+                                f"not be checked")})
+    for p in _display_files:
         if not p.is_file() or p.is_symlink() or is_non_document_name(p.name):
             # A symlinked figure file is not package-carried artwork (F31).
             continue
@@ -5319,7 +5296,7 @@ def package_display_item_rows(root: Path, areas=None, limit: int = 20) -> list:
         return rows
     cited = {}
     doc_rels = []
-    for p in sorted(root.rglob("*")):
+    for p in _display_files:
         if not p.is_file() or p.is_symlink() \
                 or is_non_document_name(p.name) or _is_aux_doc(p.name):
             continue
@@ -5578,7 +5555,8 @@ def display_provenance_rows(root: Path, areas=None, limit: int = 20) -> list:
     _decl, is_submitted = declared_submission_filter(root)
     claims, producers = {}, {}
     docs = []
-    for p in sorted(root.rglob("*")):
+    _prov_gaps = []
+    for p in sorted(_iter_tree_files(root, gaps=_prov_gaps)):
         if not p.is_file() or p.is_symlink() or is_non_document_name(p.name):
             continue
         rel = p.relative_to(root).as_posix()
@@ -5617,6 +5595,11 @@ def display_provenance_rows(root: Path, areas=None, limit: int = 20) -> list:
                     _tools = ", ".join(c for c in _cells if c is not _items)
                     lines.append(f"{_tools} ({_items})")
             docs.append((rel, list(lines)))
+    for _gap in _prov_gaps:
+        rows.append({"rule": "PKG-5", "severity": "medium", "file": str(_gap),
+                     "line": 0, "gap": True, "advisory": True,
+                     "detail": (f"{_gap}: unreadable directory; display provenance there "
+                                f"could not be checked")})
     for rel, lines in docs:
         for i, line in enumerate(lines):
             # Side A: a resources/software table row. It does NOT start with a
@@ -5791,94 +5774,8 @@ def _stage_dangling_report(ctx: Ctx, final: dict):
     return None
 
 
-def _remap_published_document_roles(ctx: Ctx, counter: dict) -> dict:
-    """Remap carried declared-document paths through the publication counter.
-
-    The generation counter renames the package files after the pin check, so a
-    `documents` role map carried into `paper-refine.config.json` must follow
-    those renames (token-free declarations map to their token-free new name).
-    The in-memory role registry is rebuilt from the remapped declarations so
-    the rest of this decision measures the documents under their new names.
-    """
-    docs = (getattr(ctx, "cfg", None) or {}).get("documents")
-    file_map = (counter or {}).get("file_map") or {}
-    if not docs or not file_map:
-        return {"changed": False, "count": 0}
-    by_tf = {}
-    for old, new in file_map.items():
-        key = document_path_without_token(old)
-        if key and key not in by_tf:
-            by_tf[key] = (str(old), str(new))
-
-    def _map_path(path):
-        text = str(path or "").replace("\\", "/").strip()
-        if not text:
-            return path
-        if text in file_map:
-            return file_map[text]
-        key = document_path_without_token(text)
-        ent = by_tf.get(key)
-        if ent is None:
-            base = Path(key).name
-            for k, pair in by_tf.items():
-                if Path(k).name == base:
-                    ent = pair
-                    break
-        if ent is None:
-            return path
-        old, new = ent
-        if DOC_TOKEN_RE.search(Path(text).stem):
-            return new
-        return document_path_without_token(new)
-
-    def _remap_docs(value):
-        if isinstance(value, dict):
-            out = dict(value)
-            items = out.get("items")
-            if isinstance(items, list):
-                new_items = []
-                for item in items:
-                    if isinstance(item, dict) and "path" in item:
-                        item = dict(item)
-                        item["path"] = _map_path(item["path"])
-                    new_items.append(item)
-                out["items"] = new_items
-            return out
-        if isinstance(value, list):
-            new_list = []
-            for item in value:
-                if isinstance(item, dict) and "path" in item:
-                    item = dict(item)
-                    item["path"] = _map_path(item["path"])
-                new_list.append(item)
-            return new_list
-        return value
-
-    remapped = _remap_docs(docs)
-    changed = remapped != docs
-    ctx.cfg["documents"] = remapped
-    if isinstance(getattr(ctx, "state", None), dict):
-        scfg = ctx.state.get("config")
-        if isinstance(scfg, dict) and "documents" in scfg:
-            scfg["documents"] = remapped
-    report = configure_document_roles(remapped)
-    return {"changed": changed, "count": int(report.get("count") or 0),
-            "installed": bool(report.get("installed"))}
 
 
-def decision_champion_row(agg: dict, stored: dict) -> dict:
-    """The statistics row of the round's JUDGED candidate.
-
-    `stats_row_for` is keyed on the candidate id, but a deduplicated fresh
-    champion is stored as the representative id (`champion_rep`); looking up
-    only `champion` lost the panel statistics (F086). When the post-repair
-    candidate `cr` won, its stats live in `stored["post_repair"]["aggregate"]`,
-    so merge that row into the lookup aggregate first.
-    """
-    stored = stored if isinstance(stored, dict) else {}
-    return stats_row_for(
-        merge_post_repair_agg(agg, stored),
-        stored.get("champion_rep") or stored.get("champion")) or {}
 
 
 def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = "",
@@ -6042,9 +5939,12 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # The pipeline's own by-products never reach the published package (the copy
     # strips them by name, version token included): report which ones the
     # champion carried, so the operator sees the strip instead of guessing.
+    _hygiene_gaps = []
+    _src_files = _iter_tree_files(src, gaps=_hygiene_gaps)
     hygiene["stripped_bookkeeping"] = sorted(
-        {q.name for q in src.rglob("*") if q.is_file() and is_bookkeeping_name(q.name)})
-    for q in sorted(tmp.rglob("*")):
+        {q.name for q in _src_files if q.is_file() and is_bookkeeping_name(q.name)})
+    _tmp_files = _iter_tree_files(tmp, gaps=_hygiene_gaps)
+    for q in _tmp_files:
         if not q.is_file():
             continue
         rel = q.relative_to(tmp).as_posix()
@@ -6052,6 +5952,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
             hygiene["raw_data_untouched"] += 1
         if q.name.lower().endswith(".bbl") and q.stat().st_size:
             hygiene["kept_bbl"].append(rel)
+    hygiene["unreadable_gaps"] = sorted(set(_hygiene_gaps))
     # Publication is a byte-for-byte handoff of the pin. Formatting, Zotero
     # flattening and dangling-reference removal happen in the stage that writes
     # a candidate, before it is judged; doing them here would silently replace
@@ -6110,7 +6011,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # deleted: the file belongs to the author, but the package must not ship it.
     hygiene["present_non_shippable"] = sorted(
         q.relative_to(tmp).as_posix()
-        for q in tmp.rglob("*")
+        for q in _iter_tree_files(tmp, gaps=_hygiene_gaps)
         if q.is_file() and is_non_shippable_name(q.name)
         and not is_evidence_rel(q.relative_to(tmp).as_posix())
     )
@@ -7188,6 +7089,11 @@ def package_readiness(final_clean: dict, residuals: dict = None,
     for r in hyg.get("front_matter_gaps") or []:
         findings.append({"rule": r.get("rule") or "FMT-TP1", "document": r.get("file"),
                          "advisory": True, "detail": r.get("detail")})
+    for _g in hyg.get("unreadable_gaps") or []:
+        findings.append({"rule": "PKG-HYG", "document": _g,
+                         "detail": ("the publication hygiene scan could not read this "
+                                    "directory; hidden bookkeeping/non-shippable files "
+                                    "may remain uninspected")})
     xfa = []
     for r in hyg.get("xfa_exports") or []:
         xfa.append({"document": r.get("document"), "export": r.get("export")})
@@ -8338,6 +8244,17 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         L.extend(history)
         L.append("")
     _gl = load_paper_refine_guideline(ctx)
+    _jst = (ctx.state or {}).get("journal") if isinstance(ctx.state, dict) else None
+    _jadv = _jst.get("response_advisory") if isinstance(_jst, dict) else None
+    if isinstance(_jadv, dict) and _jadv:
+        L.append("## 4a. Journal response advisory (withheld response repair)")
+        L.append("")
+        L.append(f"- reason: {str(_jadv.get('reason') or '')[:400]}")
+        for _it in (_jadv.get("items") or [])[:12]:
+            if isinstance(_it, dict):
+                L.append(f"  - `{_it.get('id') or '?'}`: "
+                         f"{str(_it.get('issue') or _it.get('wrong') or '')[:200]}")
+        L.append("")
     L.extend(author_guideline_report_lines(ctx, _gl))
     L.append("## 5. Human gate (nothing is auto-submitted)")
     L.append("")
@@ -8520,6 +8437,13 @@ def cmd_sync_code(args) -> None:
         ident["synced_at"] = _sync_stamp
         ctx.state["pipeline"] = ident
         _refresh_sync_code_provenance(ctx, root)
+        # A terminal blocked champion audit is only authoritative for the code
+        # bundle that produced it. `sync-code` replaces the bundle, so reset the
+        # blocked per-attempt state on champion audits recorded by an older
+        # bundle; the next run re-audits the champion instead of short-circuiting
+        # on the stale terminal record (F04).
+        _reopened = reset_stale_blocked_champion_audits(ctx, _sync_stamp)
+        _cleared_details = clear_stale_completed_round_incomplete_detail(ctx)
         ctx.save_state()
     print(f"[sync-code] root: {root}")
     print(f"[sync-code] source tree: {src}")
@@ -8547,6 +8471,12 @@ def cmd_sync_code(args) -> None:
               "a new policy key (e.g. min_figure_text_pt / min_image_dpi) stays OFF in this "
               "root until the operator refreshes the venue snapshot (`set-venue`/`setup`); "
               "the formatter treats a missing key as 'not gated', never as a clean result.")
+    if _reopened:
+        print("[sync-code] reset stale terminal champion audit record(s) for re-audit: "
+              + ", ".join(_reopened) + " (the next `run` re-audits the blocked champion; "
+              "the recorded author-work block is cleared)")
+    if _cleared_details:
+        print("[sync-code] cleared stale incomplete_detail on completed round(s): " + ", ".join(_cleared_details))
     print("[sync-code] the next `run`/`decide` in this root executes the copied bundle; "
           "earlier verdicts remain the bytes they were.")
 
@@ -8878,6 +8808,10 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     R = ctx.rounds_count()
     if R < 1:
         die("pipeline_config.json records no rounds")
+    _cleared_details = clear_stale_completed_round_incomplete_detail(ctx)
+    if _cleared_details:
+        ctx.save_state()
+        print("[decide] cleared stale incomplete_detail on completed round(s): " + ", ".join(_cleared_details))
     pok, pdetail = pristine_integrity(ctx)
     perrs = pinned_integrity(ctx)
     evid_changed, evid_missing = evidence_integrity(ctx)
@@ -9660,6 +9594,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     readme_path = write_final_clean_readme(ctx, certification, final, final_clean,
                                            revision_token=win_token,
                                            named_gaps_list=_gaps)
+    _jst = (ctx.state or {}).get("journal") if isinstance(ctx.state, dict) else None
+    _journal_adv = (_jst.get("response_advisory") if isinstance(_jst, dict) else None)
     decision = {
         "generated": utcnow(),
         "pipeline_root": str(ctx.root),
@@ -9677,6 +9613,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                             "failures": list(judge_conflict_failures)},
         "certification": certification,
         "judge_provider": ctx.state.get("judge_provider") or {},
+        "journal": {"response_advisory": _journal_adv},
+        "response_advisory": _journal_adv,
         # The recorded dependency edges of every round's run plan (F49), so a
         # completed root is auditable and replayable against the DAG it ran.
         "run_dag": dict(ctx.state.get("round_run_plans") or {}),
@@ -9726,7 +9664,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                                           else {}).items()
                         if k in ("used", "applied", "audit_mode", "pre_champion",
                                  "post_champion", "final_champion", "judges_per_side",
-                                 "reason", "judge_run_ids", "aggregate", "selection")},
+                                 "reason", "judge_run_ids", "aggregate", "selection",
+                                 "author_work_advisory", "withheld")},
                     "champion_pin": rd["pin"],
                     "stored_champion": rd["stored"].get("champion"),
                     # The arm's own bounded-repair outcome. A `failed` entry
