@@ -4986,7 +4986,7 @@ def _sanitize_svg_bytes(raw: bytes) -> tuple:
     # view with no note (F008).
     dcterms_prefixes = _svg_bound_prefixes(raw, _SVG_DCTERMS_NS)
     iptc_prefixes = _svg_bound_prefixes(raw, _SVG_IPTC_NS)
-    meta_prefixes = list(dict.fromkeys(dc_prefixes + dcterms_prefixes + iptc_prefixes))
+    meta_prefixes = list(dict.fromkeys(dc_prefixes + dcterms_prefixes + iptc_prefixes + [p for _u in _XMP_IDENTITY_URIS if b"adobe.com" in _u for p in _svg_bound_prefixes(raw, _u)]))
     out = _SVG_METADATA_RE.sub(b"", raw)
     out = _SVG_COMMENT_RE.sub(b"", out)
     out = _SVG_TOOL_ATTR_RE.sub(b"", out)
@@ -5015,7 +5015,7 @@ def _sanitize_svg_bytes(raw: bytes) -> tuple:
     # `<g xmlns="http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/">`) puts every
     # unprefixed descendant in that namespace. Remove the declaring element's
     # whole subtree rather than only the Dublin Core local names.
-    _default_identity_uris = (_SVG_DC_NS, _SVG_DCTERMS_NS, _SVG_IPTC_NS)
+    _default_identity_uris = (_SVG_DC_NS, _SVG_DCTERMS_NS, _SVG_IPTC_NS) + tuple(u for u in _XMP_IDENTITY_URIS if b"adobe.com" in u)
     for _uri in _default_identity_uris:
         _q = re.escape(_uri)
         for _ in range(8):
@@ -5042,7 +5042,7 @@ def _sanitize_svg_bytes(raw: bytes) -> tuple:
     for prefix in meta_prefixes + rdf_prefixes:
         if prefix and re.search(rb"(?is)<" + re.escape(prefix) + rb":[A-Za-z_]", out):
             residual = True
-    for _uri in (_SVG_DC_NS, _SVG_DCTERMS_NS, _SVG_IPTC_NS):
+    for _uri in (_SVG_DC_NS, _SVG_DCTERMS_NS, _SVG_IPTC_NS) + tuple(u for u in _XMP_IDENTITY_URIS if b"adobe.com" in u):
         if re.search(rb"(?is)xmlns\s*=\s*[\"']" + re.escape(_uri) + rb"[\"']", out):
             residual = True
     if residual:
@@ -9618,9 +9618,9 @@ def _input_freshness_problems(ctx: Ctx, rec: dict) -> list:
         probs.extend(_discovery_seed_problems(ctx, r, rec, sb))
     elif kind in ("judge", "post_repair_judge"):
         if rec.get("judge_index") is None:
-            # Ctx.load accepts a judge record without judge_index, but the seed
-            # (and therefore the view freshness check) cannot be reconstructed;
-            # int(None) used to escape as TypeError (F17).
+            # Ctx.load now REQUIRES judge_index (F28); this defensive branch
+            # only serves records handed directly to freshness checking, where
+            # the seed and view freshness check cannot be reconstructed.
             probs.append(f"{rec.get('id', 'judge')} does not record judge_index, so its "
                          f"judge-view freshness cannot be revalidated")
             return [p for p in probs if p]

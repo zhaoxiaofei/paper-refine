@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 07/32 of the pipeline -- executed by the
+# Part 07/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -2847,11 +2847,14 @@ def judge_discovery_problems(sb: Path, rec: dict) -> tuple:
                     r"[\w./-]+\.(?:md|txt|tex|docx|doc|json|csv|tsv|py|bib|pdf|xlsx?|"
                     r"html?|xml)\b|\bline\s*\d+|\bp\.?\s*\d+\b", text, re.I))
                 _has_quote = bool(re.search(r"`[^`]{3,}`|[\"'][^\"']{4,}[\"']", text))
+                # Prefer a non-empty explanation-like cell over an earlier
+                # empty `notes`/`comment` column (F29).
                 _expl_cell = next(
                     (str(v or "").strip() for k, v in r.items()
                      if re.match(r"(?i)^(?:explanation|explain|rationale|why|"
                                  r"description|details?|notes?|impact|fix|comment|reason)\b",
-                                 str(k or "").strip())), "")
+                                 str(k or "").strip())
+                     and str(v or "").strip()), "")
                 _has_expl = bool(_expl_cell) or bool(re.search(
                     r"(?i)\b(?:explanation|rationale|because)\b\s*[:=]?\s*\S", text))
                 if not (_has_sev and _has_cat and _has_loc and _has_quote
@@ -3177,8 +3180,8 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
                  "caption_weight_fix", "backfill", "raw_data", "residual",
                  "audit_effect", "revision_token", "captions", "placeholders",
                  "document_set", "repair_regression", "duplicate_documents",
-                 "handoff_readme", "reference_strip", "non_shippable_strip",
-                 "zotero_fields"):
+                 "zotero_fields", "handoff_readme", "non_shippable_strip",
+                 "reference_strip"):
         if (_key in check and check.get(_key) is not None
                 and check.get(_key) is not parent.get(_key)):
             rec[_key] = check[_key]
@@ -8793,20 +8796,35 @@ def _scope_tree_files(root: Path, unreadable: list = None) -> dict:
     out = {}
     if not root.is_dir():
         return out
-    for p in sorted(root.rglob("*")):
-        if not p.is_file() or p.name.startswith("~$") or _is_aux_doc(p.name):
-            continue
-        rel = p.relative_to(root).as_posix()
-        if is_evidence_rel(rel):
-            continue
-        if "work" in rel.split("/")[:-1] or is_bookkeeping_name(p.name):
-            continue
-        try:
-            out[rel] = (rel, sha256_file(p))
-        except OSError:
-            if unreadable is not None:
-                unreadable.append(rel)
-            continue
+    walk_errors = []
+
+    def _walk_error(exc):
+        walk_errors.append(exc)
+        if unreadable is not None:
+            try:
+                rel = Path(getattr(exc, "filename", None) or "").relative_to(
+                    root).as_posix()
+            except (OSError, ValueError, TypeError):
+                rel = str(getattr(exc, "filename", None) or exc)
+            unreadable.append(rel or ".")
+
+    for dirpath, dirnames, filenames in os.walk(str(root), onerror=_walk_error):
+        dirnames.sort()
+        for name in sorted(filenames):
+            p = Path(dirpath) / name
+            if not p.is_file() or p.name.startswith("~$") or _is_aux_doc(p.name):
+                continue
+            rel = p.relative_to(root).as_posix()
+            if is_evidence_rel(rel):
+                continue
+            if "work" in rel.split("/")[:-1] or is_bookkeeping_name(p.name):
+                continue
+            try:
+                out[rel] = (rel, sha256_file(p))
+            except OSError:
+                if unreadable is not None:
+                    unreadable.append(rel)
+                continue
     return out
 
 
@@ -9350,6 +9368,10 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
                  if reference_strip_error else {}),
               "manifest": manifest,
               "created": utcnow()}
+    _jadv = ((ctx.state or {}).get("journal") or {}).get("response_advisory") \
+        if isinstance((ctx.state or {}).get("journal"), dict) else None
+    if isinstance(_jadv, dict) and _jadv:
+        record["response_advisory"] = _jadv
     if readme_dropped:
         print(f"[journal] {len(readme_dropped)} README*.md/README*.txt file(s) are NOT submitted "
               f"(the author's own documentation, treated like {CODE_DIR}/): "
@@ -9506,7 +9528,36 @@ def drive_journal_finalize(ctx: Ctx, *, cmd, timeout: int, jobs: int, retries: i
                     _wq_out = audit_write_output(
                         response_dir, _final_rec, cmd, timeout,
                         output_rel="response", verify_only=True)
-                    if isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
+                    if isinstance(_wq_out, dict) and _wq_out.get("withheld_candidate"):
+                        # The final verification found a residual in the repaired
+                        # letter: withhold the modified candidate and ship the
+                        # intact pre-repair response with the advisory recorded
+                        # (F09), instead of aborting journal publication.
+                        _withheld_sb = response_dir
+                        response_dir = _pre_repair_response
+                        _adv = (_wq_out.get("author_work_advisory")
+                                if isinstance(_wq_out, dict) else None)
+                        _adv = _adv if isinstance(_adv, list) else []
+                        _reason = str(_wq_out.get("withheld_reason") or
+                                      "response verification residual")[:600]
+                        ctx.state.setdefault("journal", {})
+                        ctx.state["journal"]["response_advisory"] = {
+                            "reason": _reason,
+                            "items": _adv,
+                            "recorded": utcnow(),
+                        }
+                        _rr_rec = ctx.run(rid_response_repair(r))
+                        if isinstance(_rr_rec, dict):
+                            _rr_rec["withheld_candidate"] = True
+                            _rr_rec["withheld_reason"] = _reason
+                            _rr_rec["author_work_advisory"] = list(_adv)
+                            _rr_rec["shipped_response"] = _pre_repair_response.name
+                            _rr_rec["withheld_receipt_sandbox"] = _withheld_sb.name
+                        ctx.save_state()
+                        print("[journal] WARNING: the repaired response did not pass final "
+                              "verification; withholding it and publishing the pre-repair "
+                              "response with an author advisory")
+                    elif isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
                         raise ValueError(str(_wq_out.get("error") or "blocked author work"))
                 except (OSError, ValueError, TypeError) as exc:
                     print(f"[journal] the repaired response did not pass the independent "

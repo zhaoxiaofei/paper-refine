@@ -3311,10 +3311,11 @@ def text_source_paragraphs(path: Path, raw: str = None) -> list:
         # the gap read the file first and report "unreadable" themselves.
         return []
     if path.suffix.lower() in (".tex", ".ltx"):
-        raw = strip_tex_comment(raw)
         # Blank listings BEFORE display math: a literal `\begin{equation}` in a
         # code example is not math, and blank_math_environments blanks to EOF
-        # when it cannot find a matching end token (F08).
+        # when it cannot find a matching end token (F08). The shared parser
+        # strips comments AFTER blanking inline \verb, so pre-stripping comments
+        # here truncated a `\verb|50%|` sample (F06).
         raw = blank_math_environments(_blank_tex_verbatim(raw))
         raw = TEX_ENV_TOKEN_RE.sub("\n\n", raw)
         raw = re.sub(r"\\(?:section|subsection|subsubsection|paragraph|chapter)\*?"

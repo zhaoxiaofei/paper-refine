@@ -482,6 +482,29 @@ def _write_text_atomic(path, text, encoding="utf-8", errors=None):
         raise
 
 
+def _symlink_path_component(path):
+    """Return the first symlinked component of `path`, or "" if none.
+
+    Checks every component from the filesystem root, not only the leaf, so an
+    output/work/corpus path under a symlinked ancestor (`<link>/sub`) cannot be
+    followed outside the intended tree before any directory is created (R01).
+    """
+    path = os.path.abspath(path)
+    head, tail = os.path.split(path)
+    parts = []
+    while tail:
+        parts.append(tail)
+        head, tail = os.path.split(head)
+    if head:
+        parts.append(head)
+    cur = ""
+    for part in reversed(parts):
+        cur = os.path.join(cur, part) if cur else part
+        if os.path.islink(cur):
+            return cur
+    return ""
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
@@ -491,10 +514,12 @@ def main():
     out = os.path.abspath(args.out) if args.out else os.path.dirname(work.rstrip("/"))
     corpus = os.path.join(work, "corpus")
     art_dir = os.path.join(out, "artifacts")
-    if os.path.islink(work) or os.path.islink(corpus):
-        print("ERROR: work/corpus path is a symlink; refusing to read outside "
-              "the work tree: %s" % corpus)
-        sys.exit(2)
+    for _label, _path in (("work", work), ("corpus", corpus), ("out", out)):
+        _link = _symlink_path_component(_path)
+        if _link:
+            print("ERROR: %s path has a symlink component; refusing to read "
+                  "or write outside the intended tree: %s" % (_label, _link))
+            sys.exit(2)
     # Validate --work BEFORE creating anything: an invalid WORK used to leave a
     # fresh artifact tree behind (F84). A symlinked artifacts directory is a
     # write outside the work tree; refuse it rather than follow it (F77).
@@ -502,6 +527,11 @@ def main():
         print("ERROR: corpus dir not found: %s. Run convert_corpus.py first." % corpus)
         sys.exit(2)
 
+    # Refuse a non-directory --out leaf as well (F36); symlinked components
+    # (the leaf or any ancestor) were already refused above (R01).
+    if os.path.lexists(out) and not os.path.isdir(out):
+        print("ERROR: output path is not a directory: %s" % out)
+        sys.exit(2)
     # Check EVERY component, not only the leaf: a symlink at an ancestor
     # (`out/work` -> elsewhere) still makes os.makedirs write outside the work
     # tree, and os.path.islink(art_dir) is false for it (F043).

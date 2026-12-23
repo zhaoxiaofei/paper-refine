@@ -273,6 +273,18 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                 errs.append(f"{CONCERN_AUDIT_JSON_REL} is missing or unreadable in this "
                             f"sandbox; the repair ledger cannot be re-validated")
             _cdata = journal_ledger_problems(None, sb, errs, warns, require_seed=True)
+            # Parity with postcheck_concern_repair: the location and author
+            # checks need only sandbox data (F09).
+            errs.extend(_concern_location_problems(_cdata.get("concerns"), sb))
+            for _row in (_cdata.get("concerns") or []):
+                if isinstance(_row, dict) and not str(_row.get("author") or "").strip():
+                    errs.append(f"concern {_row.get('id')!r}: the repaired ledger still "
+                                f"has an empty `author`; the repair must dispose the "
+                                f"attribution")
+            if _cdata.get("unverified_authors"):
+                errs.append("the repaired ledger still has an author the cited source "
+                            "does not support: "
+                            + ", ".join(str(x) for x in _cdata["unverified_authors"][:6]))
             _cferrs, _cfwarns, _ccounts = concerns_finding_list_problems(sb, _cdata)
             errs.extend(_cferrs)
             warns.extend(_cfwarns)
@@ -300,6 +312,39 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                 _rdoc, "rows", RESPONSE_REPAIR_LEDGER_REL)[0] if isinstance(r, dict)]
             errs.extend(response_repair_scope_problems(sb, _rrows))
             errs.extend(response_local_problems(sb, sb / "target"))
+            # Parity with postcheck_response_repair -> postcheck_response: the
+            # letter's Comment must be verbatim and each change span must
+            # match the package (F10); all inputs are staged in this sandbox.
+            _rletter = read_text_bounded(sb / JOURNAL_RESPONSE_MD_REL) or ""
+            _rcomments = response_comment_quotes(_rletter)
+            _rledger = {str(c.get("id")): c for c in journal_concern_rows(sb)}
+            _rmap = read_json(sb / JOURNAL_RESPONSE_MAP_REL, revive=False, lenient=True)
+            _rmap_rows = [r for r in (_rmap.get("rows") or [])
+                          if isinstance(r, dict)] if (
+                isinstance(_rmap, dict) and isinstance(_rmap.get("rows"), list)) else []
+            for _row in _rmap_rows:
+                _cid = str(_row.get("id") or "")
+                _crow = _rledger.get(_cid) or {}
+                _quote = " ".join(str(_crow.get("quote") or "").split())
+                _comment = _rcomments.get(_cid)
+                if not _quote or not _comment:
+                    continue
+                _cnorm = " ".join(_comment.split()).lower()
+                _full = " ".join(_quote.split()).lower() == _cnorm
+                if len(re.findall(r"\S+", _cnorm)) < 4 and not _full:
+                    errs.append(
+                        f"response {_cid!r}: the Comment quotation is shorter than 4 "
+                        f"words ({_comment!r}); quote the reviewer's own wording, not "
+                        f"a label")
+                elif not response_comment_verifies(
+                        None, sb, _crow, _comment, _quote):
+                    errs.append(
+                        f"response {_cid!r}: the Comment quotation is not verbatim from "
+                        f"the reviewer feedback (preserve its typos and punctuation; it "
+                        f"may be a shorter excerpt but must add no words)")
+            if _rmap_rows:
+                errs.extend(_response_change_span_problems(
+                    sb, sb / "target", _rmap_rows))
     elif is_revision_audit_kind(kind):
         # The revision audit's contract is its plan, not a root completion
         # marker (the revise run owns that signal; the linear postcheck judges
