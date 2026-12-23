@@ -618,9 +618,8 @@ def test_f28_f36_f37_display_forms_and_review_scripts():
          "--venue", "generic"], capture_output=True, text=True, timeout=300)
     check("F28 setup builds the test root", setup.returncode == 0,
           (setup.stdout + setup.stderr)[-200:])
-    for args in (["set-dedup-mode", "--show"], ["set-revision-mode"],
+    for args in (["set-revision-mode"],
                  ["set-author-to-complete", "--show"], ["set-placeholder-file"],
-                 ["set-tiebreak-defect-floor", "--show"],
                  ["set-champion-select", "--show"],
                  ["set-cold-start-review", "--show"]):
         for f in list(root.glob(".recovery")) + list(root.glob("RECOVERY.md*")):

@@ -531,13 +531,10 @@ def _informational_set_command(args, command: str) -> bool:
                 and not any(str(x).strip()
                             for x in (getattr(args, "patterns", None) or [])))
     elif command in ("set-revision-mode", "set-author-to-complete",
-                     "set-dedup-mode", "set-champion-select",
-                     "set-cold-start-review"):
+                     "set-champion-select", "set-cold-start-review"):
         # The mode operand is optional; omitting it (with or without --show)
         # prints the current policy and never writes the root.
         return not str(getattr(args, "mode", None) or "").strip()
-    elif command == "set-tiebreak-defect-floor":
-        return getattr(args, "floor", None) is None
     return False
 
 
