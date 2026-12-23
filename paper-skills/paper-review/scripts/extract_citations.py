@@ -49,8 +49,20 @@ try:
     from evidence_names import (EVIDENCE_DIRNAMES,
                                 is_evidence as _is_evidence,
                                 _COVER_WORD_RE)
+    import manuscript_words as _shared_words
 finally:
     sys.path.pop(0)
+
+strip_tex_comment = _shared_words.strip_tex_comment
+latex_source_text = _shared_words.latex_source_text
+NUM_ENTRY_RE = _shared_words.NUM_ENTRY_RE
+BULLET_ENTRY_RE = _shared_words.BULLET_ENTRY_RE
+YEAR_RE = _shared_words.YEAR_RE
+ENTRY_HINT_RE = _shared_words.ENTRY_HINT_RE
+AUTHOR_START_RE = _shared_words.AUTHOR_START_RE
+_ENTRY_AUTHOR_RE = _shared_words._ENTRY_AUTHOR_RE
+NOBILIARY_ENTRY_RE = _shared_words.NOBILIARY_ENTRY_RE
+looks_like_reference_entry = _shared_words.looks_like_reference_entry
 
 # Role words are NAME TOKENS, not substrings: a manuscript named
 # `immune_response.md` or `biofeedback_results.txt` is real prose, while a role
@@ -169,77 +181,8 @@ TEX_MULTICITE_MACROS = frozenset((
     "cites", "parencites", "textcites", "autocites", "footcites", "smartcites",
     "supercites", "fullcites", "notecites", "citeas", "citens"))
 TEX_BIBITEM_RE = re.compile(r"\\bibitem\s*(?:\[[^\]]*\])?\s*\{(?P<key>[^{}]+)\}")
-TEX_BEGIN_VERBATIM_RE = re.compile(
-    r"\\begin\{(?P<env>verbatim|lstlisting|minted|Verbatim|comment)\}")
-# `\verb|...|` / `\lstinline!...!` is an inline code sample, not manuscript
-# content: a `\cite{ghost}` inside one became a real orphan call-out.
-TEX_INLINE_VERB_RE = re.compile(
-    r"\\(?:verb|lstinline)\*?(?P<d>[^\sA-Za-z])(?P<body>.*?)(?P=d)")
-
-
-def strip_tex_comment(line: str) -> str:
-    """`line` up to its first unescaped `%` (the escape pair kept)."""
-    out, i = [], 0
-    while i < len(line):
-        if line[i] == "\\" and i + 1 < len(line):
-            out.append(line[i:i + 2])
-            i += 2
-            continue
-        if line[i] == "%":
-            break
-        out.append(line[i])
-        i += 1
-    return "".join(out)
-
-
-def latex_source_text(text: str) -> str:
-    """The compilable part of a LaTeX source (line count preserved).
-
-    A `%` comment (any unescaped `%` to the end of the line) and a verbatim
-    body are not manuscript text: a commented-out `\\cite{old}` must not enter
-    the key space and a verbatim sample must not become an orphan call-out.
-    Every line is replaced in place, so the reported line numbers stay the
-    source's own.
-    """
-    kept, in_verbatim, ended = [], None, False
-    for line in text.split("\n"):
-        if ended:
-            kept.append("")
-            continue
-        if in_verbatim is not None:
-            if ("\\end{%s}" % in_verbatim) in line:
-                in_verbatim = None
-            kept.append("")
-            continue
-        # Inline verbatim is not source content. Blank it BEFORE the comment
-        # scan, because a `%` inside the sample is still sample text.
-        line = TEX_INLINE_VERB_RE.sub("", line)
-        # Strip the comment BEFORE looking for the environment fence: a
-        # commented-out `% \begin{verbatim}` used to blank the rest of the file.
-        line = strip_tex_comment(line)
-        # TeX stops reading the file at \endinput; text after it (including the
-        # rest of that line) is never compiled.
-        endinput = re.search(r"\\endinput\b", line)
-        if endinput:
-            kept.append(line[:endinput.start()])
-            ended = True
-            continue
-        m = TEX_BEGIN_VERBATIM_RE.search(line)
-        if m:
-            # A one-line `\begin{verbatim}...\end{verbatim}` closes on the
-            # SAME line; leaving the scanner in verbatim mode dropped every
-            # citation after it until a later end marker.
-            end = re.search(r"\\end\{" + re.escape(m.group("env")) + r"\}",
-                            line[m.end():])
-            if end:
-                kept.append(line[: m.start()] + line[m.end() + end.end():])
-            else:
-                in_verbatim = m.group("env")
-                kept.append(line[: m.start()])
-            continue
-        kept.append(line)
-    return "\n".join(kept)
-
+# tail of a wrapped entry: "Nature. 2019;570:1-9." / "Science 2020;11:20-30."
+JOURNAL_TAIL_RE = re.compile(r"^[A-Z][A-Za-z&.\s]{2,40}[.,;:]?\s*\(?(?:19|20)\d{2}\b")
 REF_HEAD_RE = re.compile(
     r"^\s*(?:"
     # LaTeX head forms (F269): without these a \bibitem's "Smith et al. 2019"
@@ -277,51 +220,6 @@ TABLE_CAPTION_RE = re.compile(
 # A bracketed label may be glued to its entry (`[1]Smith`); a bare ordinal
 # still needs whitespace, or a decimal-leading prose sentence (`3.5-fold ...`)
 # reads as a numbered entry and extends the reference region (R01).
-NUM_ENTRY_RE = re.compile(r"^\s*(?:[\[(]\d{1,3}[\].)]\s*|\d{1,3}[.)\]]\s+)")
-BULLET_ENTRY_RE = re.compile(r"^\s*[-*•]\s+\S")
-YEAR_RE = re.compile(r"\b(?:1[5-9]|20)\d{2}[a-z]?\b")
-ENTRY_HINT_RE = re.compile(
-    r"(\bdoi\b|https?://|arxiv|biorxiv|medrxiv|preprint|\bet al\.?\b|\bpp?\.\s*\d+)", re.I)
-AUTHOR_START_RE = re.compile(r"^\s*[A-Z][A-Za-z'\-]+,\s*(?:[A-Z]\.|[A-Z][a-z]+)")
-# tail of a wrapped entry: "Nature. 2019;570:1-9." / "Science 2020;11:20-30."
-JOURNAL_TAIL_RE = re.compile(r"^[A-Z][A-Za-z&.\s]{2,40}[.,;:]?\s*\(?(?:19|20)\d{2}\b")
-# A new entry can start with a lowercase nobiliary particle ("van der Waals,
-# J. (2020). ..."), which the wrapped-entry rule below used to read as a
-# continuation of the previous entry and silently dropped (F114).
-NOBILIARY_ENTRY_RE = re.compile(
-    r"^(?:van|von|de|del|della|der|den|da|di|du|le|la|dos|das)\b"
-    r"[^()]{0,80}\((?:19|20)\d{2}\)")
-
-
-# A reference entry's author block: "Smith J.", "Smith JA,", "Smith, J.".
-# A bare capitalised word is not enough -- "In 2020 ..." starts a sentence too.
-_ENTRY_AUTHOR_RE = re.compile(
-    r"^\s*[A-Z][A-Za-z'\-]+(?:\s+[A-Z]{1,3}[,.]|\s+[A-Z]\.|\s*,\s*(?:[A-Z]\.|[A-Z][a-z]+))")
-
-
-def looks_like_reference_entry(s):
-    if NUM_ENTRY_RE.match(s) or BULLET_ENTRY_RE.match(s):
-        return True
-    # A lowercase nobiliary particle starts a real entry ("van der Waals, J.
-    # (2020). ..."). Without this test the region detector ended the reference
-    # list at such an entry and swept the rest of the bibliography as prose
-    # (F101).
-    if NOBILIARY_ENTRY_RE.match(s):
-        return True
-    # A year or "et al." alone is ordinary prose ("In 2020 we reanalysed ...",
-    # "Smith et al. showed ..."). A reference entry also has an author-name
-    # start, a volume:page marker, a DOI, or an organisation-author shape.
-    if _ENTRY_AUTHOR_RE.match(s) or AUTHOR_START_RE.match(s):
-        return True
-    if re.search(r"\bdoi\b|https?://", s, re.I):
-        return True
-    if YEAR_RE.search(s) and re.search(r"\b\d+\s*[:(]\s*\d+", s):
-        return True
-    if re.match(r"^\s*(?:[A-Z][\w'’\-&.]+\s+){2,}\(?(?:19|20)\d{2}\)?\s*[.;:,)]", s):
-        return True
-    return False
-
-
 def classify_context(fname):
     """Role of a corpus file, derived from its name (falls back to main text)."""
     raw = os.path.basename(fname).lower()

@@ -16,7 +16,8 @@ writing complete artifacts), so non-retry sessions were charged to
   C. summary    the end-of-invocation FAILED cell reports full attempts against
                 the budget and lists the auxiliary sessions separately.
   D. table      the status/DECISION_REPORT cell is `full+aux`.
-  E. reset      `retry --run` resets the per-invocation counters with `attempts`.
+  E. reset      `retry --run` resets the per-invocation counters but keeps
+                `stage_attempts` (the documented lifetime full-launch history).
 
 Run:  python3 .paper_test/test_attempt_count_split.py
 `PAPER_WS` retargets the suite at a baseline (pre-fix -> red) tree.
@@ -116,10 +117,10 @@ check("an ordinary run stays a plain number",
       nb.attempt_split_cell({"attempts": 2, "stage_attempts": 2}))
 
 print()
-print("== E. `retry --run` resets the per-invocation counters ==")
+print("== E. `retry --run` resets per-invocation counters, keeps lifetime stage_attempts ==")
 nb.reset_run_record(mixed)
-check("the next invocation starts at zero on every counter",
-      nb.stage_attempts(mixed) == 0 and nb.auxiliary_sessions(mixed) == 0
+check("the per-invocation counters start at zero; the lifetime full-launch count survives",
+      nb.stage_attempts(mixed) == 2 and nb.auxiliary_sessions(mixed) == 0
       and mixed["attempts"] == 0,
       str({k: mixed.get(k) for k in ("attempts", "stage_attempts", "scoped_repairs",
                                       "continuation_sessions", "reverifications")}))

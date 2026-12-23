@@ -64,7 +64,12 @@ TRACKING_MANIFEST = "manifest.json"
 # the marked-up copy of a version exists as soon as the version does. a1 has no
 # agent stage (it is a byte-identical copy of its source) and the winner
 # directory is published at round close.
-TRACKING_STAGE_KINDS = ("rewrite", "revise", "integrate")
+# Kinds whose accepted output is a submission version. `revision_repair`
+# produces the repaired candidate a{k}r (its package is `revised_postrepair/`
+# after acceptance), so the stage-time tracking hook must fire for it too;
+# previously only rewrite/revise/integrate were tracked, leaving a2r judged
+# without its own manifest entry (F11).
+TRACKING_STAGE_KINDS = ("rewrite", "revise", "integrate", "revision_repair")
 LATEXDIFF_CMD = "latexdiff"
 LATEXDIFF_TIMEOUT = 600
 

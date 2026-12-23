@@ -2691,9 +2691,24 @@ def round_repaired_ids_run(ctx, r: int) -> list:
         vid = repaired_vid(j)
         repair = ctx.run(rid_for_fresh(r, vid))
         verify = ctx.run(rid_repair_verify(r, j))
-        if (repair is not None and repair.get("status") == "done"
+        if not (repair is not None and repair.get("status") == "done"
                 and verify is not None and verify.get("status") == "done"):
-            out.append(vid)
+            continue
+        # The independent verification can complete with unresolved rows or
+        # blocked manual work (recorded as warnings). Such a repaired package
+        # still carries the defect the plan failed to reconcile, so it is NOT
+        # admitted to the judge field: the un-repaired arm stays the candidate
+        # and the warnings remain visible in the decision record (F22).
+        _rv = verify.get("repair_verify")
+        if isinstance(_rv, dict):
+            try:
+                _rows = int(_rv.get("rows") or 0)
+                _blocked = int(_rv.get("blocked") or 0)
+            except (TypeError, ValueError):
+                _rows = _blocked = 1
+            if _rows > 0 or _blocked > 0:
+                continue
+        out.append(vid)
     return out
 
 
@@ -6712,6 +6727,56 @@ def manual_todo_problems(pkg_dir: Path, mode: str = None) -> tuple:
     same `mode` policy, so the pre-flight cannot preview a different verdict).
     """
     return manual_todo_gate(pkg_dir, write=False, mode=mode)
+
+
+def manual_items_reconcile_warnings(pkg_dir: Path, summary: dict,
+                                    revision_report_path: Path = None) -> list:
+    """Warnings when reported `manual_items` disagrees with the classified table.
+
+    The marker's `summary.manual_items` and `revision_report.json`'s
+    `manual_items` are self-reported counts; the authoritative inventory is the
+    package's classified TODO table (`manual_todo_rows`). Accepted packages
+    shipped contradictory counts (marker 88 vs 90 rows, report 88/89) because
+    only integer/non-negative shape was checked (F23). Report every mismatch so
+    the operator sees which number is wrong instead of trusting the marker.
+    """
+    pkg = Path(pkg_dir)
+    try:
+        rows, _problems, sources = manual_todo_rows(pkg)
+    except Exception:                                             # noqa: BLE001
+        return []
+    if not sources:
+        return []
+    actual = len(rows)
+    warns = []
+
+    def _count(value):
+        if isinstance(value, bool) or not isinstance(value, int):
+            return None
+        return value
+
+    summ = summary if isinstance(summary, dict) else {}
+    stated = _count(summ.get("manual_items"))
+    if stated is not None and stated != actual:
+        warns.append(
+            f"marker summary.manual_items={stated} but the classified TODO table carries "
+            f"{actual} row(s) in {', '.join(sources)}; update the marker to match the table")
+
+    rr_path = Path(revision_report_path) if revision_report_path else (
+        pkg / "revision_report.json")
+    if rr_path.is_file():
+        try:
+            rr = read_json(rr_path, revive=False, lenient=True)
+        except Exception:                                         # noqa: BLE001
+            rr = None
+        if isinstance(rr, dict):
+            rstated = _count(rr.get("manual_items"))
+            if rstated is not None and rstated != actual:
+                warns.append(
+                    f"{rr_path.name} manual_items={rstated} but the classified TODO table "
+                    f"carries {actual} row(s) in {', '.join(sources)}; update the report "
+                    f"to match the table")
+    return warns
 
 
 def manual_todo_row_dicts(rows: list) -> list:

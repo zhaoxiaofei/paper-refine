@@ -88,7 +88,7 @@ A plain "review my manuscript" prompt reliably misses low-salience mechanical is
 
 ## Bundled scripts (use them — they exist so enumeration is deterministic)
 
-All stdlib-only Python, runnable anywhere Python 3.8+ exists. Copy them into `WORK/` or invoke them in place; keep any adaptations in `WORK/` so runs are reproducible.
+All stdlib-only Python, runnable anywhere Python 3.9+ exists. Copy them into `WORK/` or invoke them in place; keep any adaptations in `WORK/` so runs are reproducible.
 
 | script | purpose |
 |---|---|

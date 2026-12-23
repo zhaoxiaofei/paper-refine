@@ -3921,7 +3921,11 @@ def blank_pages_in_text(text: str) -> dict:
 # parse (or that fails the `docx` schema check) and a .tex that does not compile
 # are broken deliverables, no matter how good the prose is.
 
-LATEX_ENGINES = (("latexmk", ["latexmk", "-pdf", "-interaction=nonstopmode", "-halt-on-error"]),
+# `-norc` stops latexmk reading a package/user latexmkrc (arbitrary Perl code
+# execution from an agent-writable package; F14). The non-latexmk engines do
+# not read an rc file.
+LATEX_ENGINES = (("latexmk", ["latexmk", "-norc", "-pdf", "-interaction=nonstopmode",
+                              "-halt-on-error"]),
                  ("xelatex", ["xelatex", "-interaction=nonstopmode", "-halt-on-error"]),
                  ("pdflatex", ["pdflatex", "-interaction=nonstopmode", "-halt-on-error"]),
                  ("lualatex", ["lualatex", "-interaction=nonstopmode", "-halt-on-error"]))
@@ -6134,6 +6138,7 @@ def validate_latex(path: Path, workdir: Path = None, timeout: int = 300) -> dict
                 ignore=lambda d, names: [
                     n for n in names
                     if n == "work" or _is_aux_name(n)
+                    or n.lower() in ("latexmkrc", ".latexmkrc")
                     or (Path(d) == path.parent and n == target_dir.name)
                     or os.path.islink(os.path.join(d, n))
                     or not (os.path.isdir(os.path.join(d, n))
@@ -6166,8 +6171,104 @@ def validate_latex(path: Path, workdir: Path = None, timeout: int = 300) -> dict
             shutil.rmtree(scratch, ignore_errors=True)
 
 
+_PDF_UNRESOLVED_REF_RE = re.compile(r"(?<![A-Za-z0-9])\?{2,}(?![A-Za-z0-9])")
+
+
+def _derived_pdf_source(path: Path) -> Path | None:
+    """The LaTeX compile root a shipped derived PDF was built from, or None.
+
+    A PDF paired with a sibling `.tex`/`.ltx` of the same stem is a derived
+    render: the source compiles while the shipped PDF is what a reader opens.
+    """
+    for suffix in (".tex", ".ltx"):
+        cand = path.with_suffix(suffix)
+        if not cand.is_file() or cand.is_symlink():
+            continue
+        try:
+            if _latex_has_documentclass(cand):
+                return cand
+        except OSError:
+            continue
+    return None
+
+
+def validate_pdf(path: Path) -> dict:
+    r"""Validate one shipped PDF: signature, structure, text, unresolved refs.
+
+    A TeX package can compile in the validator's scratch copy without its
+    shipped derived PDF being the compiled output (a one-pass build renders
+    every `\cref` as `??`, and a stale PDF predates its `.tex` source). The
+    validator used to accept any package whose `.tex` compiled, so a broken
+    PDF shipped into the judged/published package (F10).
+    """
+    path = Path(path)
+    errs = []
+    data = _read_pdf_bounded(path)
+    if data is None:
+        return {"file": str(path), "kind": "pdf", "ok": False,
+                "errors": ["not a readable PDF (missing, a symlink/non-regular file, "
+                           "or over the read budget)"],
+                "detail": "not a readable PDF"}
+    if b"%PDF-" not in data[:1024]:
+        errs.append("missing %PDF- signature")
+    if b"%%EOF" not in data[-4096:]:
+        errs.append("missing %%EOF marker (truncated PDF)")
+    source = _derived_pdf_source(path)
+    derived = source is not None
+    detail = "signature ok"
+    if derived:
+        try:
+            if path.stat().st_mtime + 1.0 < source.stat().st_mtime:
+                errs.append(f"stale derived PDF: {path.name} predates its source "
+                            f"{source.name}")
+        except OSError:
+            pass
+    pages = None
+    pdfinfo = shutil.which("pdfinfo")
+    if pdfinfo:
+        try:
+            _rc, out, _err = _run_text_tool([pdfinfo, str(path)], 60)
+            m = re.search(r"^Pages:\s*(\d+)", out or "", re.M)
+            if m:
+                pages = int(m.group(1))
+                if pages < 1:
+                    errs.append("the PDF has zero pages")
+        except (OSError, subprocess.SubprocessError):
+            pass
+    exe = shutil.which("pdftotext")
+    if not exe:
+        if errs:
+            return {"file": str(path), "kind": "pdf", "ok": False, "errors": errs,
+                    "detail": errs[0], "pages": pages}
+        return {"file": str(path), "kind": "pdf", "ok": None, "errors": [],
+                "detail": "pdftotext is not available: the text layer and "
+                          "unresolved-reference check were not verified",
+                "pages": pages}
+    try:
+        rc, out, _err = _run_text_tool([exe, "-layout", str(path), "-"], 60)
+    except (OSError, subprocess.SubprocessError) as e:
+        errs.append(f"pdftotext could not read the PDF ({type(e).__name__})")
+        out, rc = "", 1
+    if rc != 0:
+        errs.append(f"pdftotext failed to read the PDF (rc={rc})")
+    else:
+        text = out or ""
+        markers = _PDF_UNRESOLVED_REF_RE.findall(text)
+        if markers:
+            uniq = sorted(set(markers), key=lambda x: (-len(x), x))
+            errs.append("unresolved reference marker(s) in the rendered text: "
+                        + ", ".join(repr(m) for m in uniq[:4])
+                        + (" ..." if len(uniq) > 4 else ""))
+        elif derived and not text.strip():
+            errs.append("the derived PDF carries no extractable text")
+    if not errs:
+        detail = "validated" + (f" ({pages} page(s))" if pages is not None else "")
+    return {"file": str(path), "kind": "pdf", "ok": not errs, "errors": errs,
+            "detail": errs[0] if errs else detail, "pages": pages}
+
+
 def validate_paths(paths: list, json_out: Path = None, timeout: int = 300) -> dict:
-    """Validate every DOCX (XML/schema) and .tex (compile) under `paths`."""
+    """Validate every DOCX (XML/schema), .tex (compile) and derived PDF under `paths`."""
     files = []
     unreadable = []
     input_dirs = []
@@ -6195,6 +6296,14 @@ def validate_paths(paths: list, json_out: Path = None, timeout: int = 300) -> di
                       # package: compiling it would report the AUXILIARY as a
                       # failed deliverable (a fragment's copy has no preamble).
                       and not _is_aux_name(q.name)]
+            # A shipped derived PDF is validated with its TeX source (F10).
+            files += [q for q in sorted(p.rglob("*"))
+                      if q.is_file() and not q.is_symlink()
+                      and q.suffix.lower() == ".pdf"
+                      if not any(part == "work" for part in rel_of(q))
+                      if not any(is_evidence_part(part) for part in rel_of(q))
+                      if not _is_aux_name(q.name)
+                      and _derived_pdf_source(q) is not None]
         elif not p.is_symlink() and p.is_file():
             files.append(p)
         elif p.exists():
@@ -6212,6 +6321,8 @@ def validate_paths(paths: list, json_out: Path = None, timeout: int = 300) -> di
             results.append(validate_docx_parts(p))
         elif p.suffix.lower() in (".tex", ".ltx"):
             results.append(validate_latex(p, timeout=timeout))
+        elif p.suffix.lower() == ".pdf":
+            results.append(validate_pdf(p))
         else:
             # An explicitly named file of an unsupported type is not a
             # zero-file success: report it as a failure, the false-clean the
@@ -6220,7 +6331,7 @@ def validate_paths(paths: list, json_out: Path = None, timeout: int = 300) -> di
                 "file": str(p), "kind": (p.suffix.lower().lstrip(".") or "file")[:4],
                 "ok": False,
                 "errors": [f"unsupported document type {p.suffix or '(none)'}; "
-                           f"expected .docx, .tex or .ltx"],
+                           f"expected .docx, .tex, .ltx or .pdf"],
                 "detail": "not a document this validator can check"})
     bad = [r for r in results if r["ok"] is False]
     passed = [r for r in results if r["ok"] is True]
@@ -9189,7 +9300,7 @@ def cmd_validate(args) -> int:
         # An existing path that yields no .docx/.tex validated NOTHING; "0
         # file(s), 0 failure(s)" read as a pass for a deliverable gate that is
         # supposed to prove a document compiles. Say what happened, exit 2.
-        print(f"validation: not checked -- no .docx/.tex under "
+        print(f"validation: not checked -- no .docx/.tex/.pdf under "
               + ", ".join(str(p) for p in args.paths))
         return 2
     if not report["ok"] and not report["failed"] and not report.get("passed"):

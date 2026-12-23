@@ -1923,6 +1923,28 @@ def _author_placeholder_suffix(ctx) -> str:
     return "\n\n" + author_placeholder_rule(tokens) if tokens else ""
 
 
+def setup_feedback_candidate(path: Path, source: Path) -> bool:
+    """Is this --source file an auto-detected HUMAN journal-feedback letter?
+
+    Mirrors `journal_feedback_files`' fallback instead of testing the name
+    alone: an author's response/rebuttal or cover letter is not the journal's
+    letter, and original-submission copies, disabled areas, bookkeeping files
+    and the LLM-feedback area never are either (F28).
+    """
+    p = Path(path)
+    try:
+        rel = p.relative_to(source).as_posix()
+    except ValueError:
+        return False
+    if is_bookkeeping_name(p.name) or is_non_submitted_readme_name(p.name):
+        return False
+    if is_original_submission_rel(rel) or is_disabled_evidence_rel(rel):
+        return False
+    if evidence_area_of(rel) == LLM_FEEDBACK_DIR:
+        return False
+    return is_journal_feedback_name(p.name) and not journal_authored_reply_name(p.name)
+
+
 @_cleanup_temp_profile_builds
 def cmd_setup(args) -> None:
     rounds = int(args.rounds)
@@ -3196,9 +3218,7 @@ def cmd_setup(args) -> None:
                   f"{LLM_FEEDBACK_DIR}/ (false positives pre-filtered) drive the concern "
                   f"ledger; no journal decision letter is read.")
         elif not journal_feedback:
-            hits = [p for p in files
-                    if is_journal_feedback_name(p.name)
-                    and evidence_area_of(p.relative_to(source).as_posix()) != LLM_FEEDBACK_DIR]
+            hits = [p for p in files if setup_feedback_candidate(p, source)]
             if hits:
                 print(f"[setup] journal feedback auto-detected in --source: "
                       + ", ".join(sorted(p.name for p in hits)[:4])

@@ -56,6 +56,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from evidence_names import EVIDENCE_DIRNAMES, is_evidence as _is_evidence
+    from manuscript_words import latex_source_text
 finally:
     sys.path.pop(0)
 
@@ -225,24 +226,6 @@ _REPLY_RE = re.compile(
 
 def _non_manuscript(name: str) -> bool:
     return _is_evidence(name, _NON_MANUSCRIPT_RE, _REPLY_RE)
-
-
-_TEX_VERBATIM_RE = re.compile(
-    r"\\begin\{(verbatim\*?|lstlisting|minted|Verbatim\*?)\}"
-    r".*?\\end\{\1\}", re.S)
-# An UNESCAPED `%` starts a comment. The escape count is what matters: `\%`
-# is a literal percent sign, while `\\%` is a line break followed by a comment.
-# The old one-backslash lookbehind kept every `\\%` comment, so a variant named
-# only there entered the M26 ledger (F02).
-_TEX_COMMENT_RE = re.compile(r"(?<!\\)((?:\\\\)*)%.*$", re.M)
-
-
-def latex_source_text(text):
-    """LaTeX text with comments and verbatim/listing bodies blanked in place."""
-    def blank(m):
-        kept = m.group(1)
-        return kept + re.sub(r"[^\n]", " ", m.group(0)[len(kept):])
-    return _TEX_COMMENT_RE.sub(blank, _TEX_VERBATIM_RE.sub(blank, text or ""))
 
 
 def read_text_files(corpus: str):

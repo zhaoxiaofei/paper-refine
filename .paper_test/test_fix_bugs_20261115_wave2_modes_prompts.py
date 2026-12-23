@@ -88,6 +88,10 @@ def scoped_cfg(mode: str = "major") -> dict:
 
 def profile_with(**length_limits) -> "pp.VenueProfile":
     data = copy.deepcopy(pp._DEFAULT_VENUE_PROFILE)
+    # The shipped profile (and its embedded mirror) also carries the
+    # single-type-shape top-level `length_limits`; drop it in this fixture so
+    # a type-level override is not backfilled from the top-level block.
+    data.pop("length_limits", None)
     for art in data["article_types"]:
         if art["id"] == "article":
             art["length_limits"].update(length_limits)

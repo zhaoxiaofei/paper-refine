@@ -297,7 +297,11 @@ INTEGRATION_LEDGER_VERDICTS = ("port", "keep-self", "synthesize", "ignore-cosmet
 # (`drop`). It names the same disposition as keep-self -- do not adopt the donor
 # item -- so it is not an unclassified row; it is NOT part of the documented
 # vocabulary above (the prompt still asks for keep-self).
-INTEGRATION_LEDGER_LEGACY_VERDICTS = ("drop",)
+# The INTEGRATE discovery block separately instructs the session to write one
+# explicit `dropped -- not in force` row per auditor-dropped X id; that row is
+# a deliberate non-edit too, so its token must be accepted here or a compliant
+# ledger fails the postcheck on the very wording the prompt prescribes.
+INTEGRATION_LEDGER_LEGACY_VERDICTS = ("drop", "dropped")
 INTEGRATION_LEDGER_SIZES = ("small", "large")
 
 
@@ -835,16 +839,27 @@ _M30_DISPOSITION_OK_RE = re.compile(
     r"(?i)^(?:ok|contradiction|unable)\s*(?:--|—|–)\s*\S")
 
 
+_M30_IDENTITY_COLUMNS = ("document", "kind", "number", "unit", "sentence")
+
+
 def _m30_row_key(row: dict) -> tuple:
-    """The identity of one seeded M30 row (all non-disposition evidence cells).
+    """The identity of one seeded M30 row (the seed-pin's stable columns).
 
     Row IDENTITY, not the row count: a candidate copy that keeps one seeded
     row and drops the other two is not the same ledger, even though the one row
-    it keeps is disposed (F01).
+    it keeps is disposed (F01). The presentation `#` and the `candidate
+    producer` are NOT identity cells -- the seed pin (p29 `_seed_pin`) keys the
+    row on document/kind/number/unit/sentence, so including `#` here made a
+    row insertion/renumbering drop every later seeded row, and editing the
+    producer changed the identity in one check but not the pin (F26).
     """
-    return tuple(re.sub(r"\s+", " ", str(row.get(c) or "")).strip().lower()
-                 for c in ("#", "document", "kind", "number", "unit", "sentence",
-                           "candidate producer"))
+    vals = []
+    for c in _M30_IDENTITY_COLUMNS:
+        v = row.get(c)
+        if c == "sentence":
+            v = str(v or "")[:110]
+        vals.append(_seed_document_identity(v))
+    return tuple(vals)
 
 
 def _m30_identities_from_pack(scans):
@@ -1088,6 +1103,7 @@ def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
     # that inherited number out of the repair's verdict.
     if check_selfreport:
         tiebreak_selfreport_warnings(ctx, rec, summ, warns)
+        warns.extend(manual_items_reconcile_warnings(rev, summ))
     # Recovery BEFORE the document-set comparison: restore every base file the
     # agent dropped (any type) so the invariant holds by construction, and the
     # drop is reported instead of costing another agent session.
@@ -1212,6 +1228,13 @@ def merge_review_parts(ctx: Ctx, rec_b: dict) -> dict:
             if _value is not None and not isinstance(_value, list):
                 raise ValueError(f"{GUIDED_REVIEW_DIR}/findings.json in session {_label} "
                                  f"has a non-list `{_member}` member")
+        _artifacts = _doc.get("artifacts")
+        if _artifacts is not None and not isinstance(_artifacts, dict):
+            # `dict(a_json.get("artifacts") or {})` below raised an opaque
+            # ValueError on a list/str member instead of the named validation
+            # error the retry/repair path expects (F27).
+            raise ValueError(f"{GUIDED_REVIEW_DIR}/findings.json in session {_label} "
+                             f"has a non-object `artifacts` member")
     a_items = [dict(f) for f in (a_json.get("findings") or []) if isinstance(f, dict)]
     b_items = [dict(f) for f in (b_json.get("findings") or []) if isinstance(f, dict)]
     seen = {str(f.get("id")) for f in a_items}
@@ -1471,6 +1494,7 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
                          f"for the ranking (treated like a missing number) -- check the agent's "
                          f"final report")
     tiebreak_selfreport_warnings(ctx, rec, summ, warns)
+    warns.extend(manual_items_reconcile_warnings(out, summ))
     if is_int(summ.get("donors_read")) and donors and int(summ["donors_read"]) != len(donors):
         warns.append(f"marker summary.donors_read={summ['donors_read']} but this run has "
                      f"{len(donors)} donor(s); the marker's audit number does not match the pool")
@@ -1680,6 +1704,7 @@ def postcheck_rewrite(ctx: Ctx, rec: dict):
                          f"for the ranking (treated like a missing number) -- check the agent's "
                          f"final report")
     tiebreak_selfreport_warnings(ctx, rec, summ, warns)
+    warns.extend(manual_items_reconcile_warnings(out, summ))
     for key in ("reorganized_sections", "problems_surfaced"):
         if not is_int(summ.get(key)):
             warns.append(f"marker summary.{key} is missing/not an integer (reported only; it "
@@ -3185,6 +3210,31 @@ def postcheck_revision_audit(ctx: Ctx, rec: dict):
     return (not errs), errs, warns, None
 
 
+def drop_inherited_tracking_copies(dirp: Path) -> list:
+    """Remove stale inherited tracking auxiliaries from a repaired package.
+
+    The repair sandbox is a copy of the pre-repair revise sandbox, so its
+    package carries the pre-repair arm's `.tracking-*`/`.logging-*` copies.
+    Renaming them with the new a2r token would present stale pre-repair bytes
+    as the repaired version's tracking copies; the stage-time tracking hook
+    rebuilds fresh ones after this postcheck accepts the package (F11).
+    Returns the removed relative paths.
+    """
+    removed = []
+    root = Path(dirp)
+    if not root.is_dir():
+        return removed
+    for p in sorted(root.rglob("*")):
+        if not p.is_file() or p.is_symlink():
+            continue
+        if not TRACKING_AUX_NAME_RE.search(p.name):
+            continue
+        rel = p.relative_to(root).as_posix()
+        p.unlink()
+        removed.append(rel)
+    return removed
+
+
 def postcheck_revision_repair(ctx: Ctx, rec: dict):
     sb = ctx.sandbox_of(rec)
     errs, warns = [], []
@@ -3238,10 +3288,20 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
         errs.extend(perrs)
         warns.extend(pwarns)
         return False, errs, warns, None
-    # The accepted bytes are now final. The repair edited them in place, so the
-    # PRE-repair token is still on every filename; apply the content-derived
-    # token only after the package postcheck has accepted the bytes. The plan
-    # the verifier reads must name the same post-repair files.
+    # The accepted bytes are now final. Inherited difference-tracking copies
+    # from the pre-repair arm are STALE: they describe a2's bytes, and the
+    # token pass below would merely rename them with the a2r token. Drop them
+    # so the stage-time tracking hook rebuilds fresh copies for a2r after this
+    # postcheck accepts the package (F11).
+    try:
+        drop_inherited_tracking_copies(sb / REVISED_DIR)
+    except OSError as e:
+        warns.append(f"stale inherited tracking copies could not be removed: "
+                     f"{type(e).__name__}: {e}")
+    # The repair edited the package in place, so the PRE-repair token is still
+    # on every filename; apply the content-derived token only after the
+    # package postcheck has accepted the bytes. The plan the verifier reads
+    # must name the same post-repair files.
     _tok = apply_revision_token_to_dir(sb / REVISED_DIR)
     if not _tok.get("ok"):
         repair_rec["status"] = "failed"
@@ -9640,6 +9700,9 @@ def postcheck(ctx: Ctx, rec: dict, source: str = "postcheck") -> bool:
         if ok:
             rec["finished"] = utcnow()
             rec["last_error"] = None
+            # A run that has just passed its postcheck is not stale, whatever
+            # a previous revalidation reset wrote on the record (F17).
+            rec.pop("stale_reason", None)
         else:
             rec["postcheck"]["ok"] = False
             rec["postcheck"]["errors"] = errs

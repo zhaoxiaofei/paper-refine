@@ -8435,8 +8435,8 @@ def cmd_sync_code(args) -> None:
                     f"{exc}. Resolve the source tree or the copy error and re-run.")
             changed.append(name + "/")
         ident = pipeline_identity()
-        # Record the ROOT's actual asset digests (copy_asset_dirs preserves
-        # root-only custom profiles, so the maintained manifest disagrees).
+        _sync_stamp = utcnow()  # F05: sync-code records the new freeze instant
+        ident["frozen_at"] = _sync_stamp
         _root_manifest = module_manifest(root)
         for name in (PIPELINE_ASSET_DIRS + PIPELINE_VENUE_ASSET_DIRS
                      + PIPELINE_SKILL_ASSET_DIRS):
@@ -8446,7 +8446,7 @@ def cmd_sync_code(args) -> None:
             ident["modules"][name] = asset_dir_digest(root, name)
         if unmanaged_assets:
             ident["unmanaged_assets"] = list(unmanaged_assets)
-        ident["synced_at"] = utcnow()
+        ident["synced_at"] = _sync_stamp
         ctx.state["pipeline"] = ident
         _refresh_sync_code_provenance(ctx, root)
         ctx.save_state()

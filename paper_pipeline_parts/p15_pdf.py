@@ -372,6 +372,7 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
                         ignore=lambda _d, names: [
                             n for n in names
                             if n == "work" or n.startswith("~$")
+                            or n.lower() in ("latexmkrc", ".latexmkrc")
                             or n in EVIDENCE_DIRNAMES
                             or (_is_aux_doc(n) and not keep_aux)])
         # copytree copies the source package's directory mode onto `work`;
@@ -412,7 +413,10 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
         # `work/sub` made the compile fail with "File `sec.tex' not found".
         _master_dir = Path(rel).parent
         _outdir = "." if str(_master_dir) in ("", ".") else str(_master_dir)
-        argv = [exe, "-pdf", "-interaction=nonstopmode", "-halt-on-error",
+        # `-norc` refuses the package/user latexmkrc: a package-supplied rc
+        # file would execute arbitrary Perl at render time (F14). The build
+        # copy also excludes the rc files above.
+        argv = [exe, "-norc", "-pdf", "-interaction=nonstopmode", "-halt-on-error",
                 f"-outdir={_outdir}", rel]
         _env = dict(os.environ)
         _texinputs = [str(work),

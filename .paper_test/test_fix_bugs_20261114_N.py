@@ -84,7 +84,10 @@ def test_f154_f155_copies_are_runnable() -> None:
           and "abstract: 3 words" in proc.stdout, proc.stdout + proc.stderr)
 
     d2 = scratch("fbn155_")
-    for name in ("extract_occurrences.py", "evidence_names.py"):
+    # SKILL.md says a copied script carries every sibling it imports
+    # (`evidence_names.py`, `manuscript_words.py`); the extractors now import
+    # the shared LaTeX/reference helpers from manuscript_words.py.
+    for name in ("extract_occurrences.py", "evidence_names.py", "manuscript_words.py"):
         shutil.copy(SCRIPTS / name, d2 / name)
     (d2 / "work" / "corpus").mkdir(parents=True)
     (d2 / "work" / "corpus" / "a.txt").write_text("The PCR assay used 5 mg.\n",

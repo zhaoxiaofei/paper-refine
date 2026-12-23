@@ -588,6 +588,43 @@ SINGLE_SENTENCE_SKIP_TEXT_RE = re.compile(
     r"keywords?\s*:|key words\s*:|https?://|doi:|orcid)", re.I)
 
 
+def _md_table_cells(text: str) -> list:
+    r"""Split one Markdown table row on UNESCAPED pipes (F30).
+
+    `line.split("|")` turned a cell's escaped `\|` into a column boundary, so
+    an unoutered GFM row with an escaped pipe looked like extra/malformed
+    cells and was classified as prose. A backslash escapes the next character
+    (`\\` is a literal backslash; `\|` is a literal pipe).
+    """
+    t = str(text or "").strip()
+    cells, cur, i = [], [], 0
+    while i < len(t):
+        ch = t[i]
+        if ch == "\\" and i + 1 < len(t):
+            cur.append(t[i:i + 2])
+            i += 2
+            continue
+        if ch == "|":
+            cells.append("".join(cur).strip())
+            cur = []
+            i += 1
+            continue
+        cur.append(ch)
+        i += 1
+    cells.append("".join(cur).strip())
+    if cells and cells[0] == "":
+        cells = cells[1:]
+    if cells and cells[-1] == "":
+        cells = cells[:-1]
+    return cells
+
+
+def _md_table_delimiter(text: str) -> bool:
+    return bool(re.fullmatch(
+        r"\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*",
+        str(text or "").strip()))
+
+
 def _table_row_like(text: str) -> bool:
     """A table row in a TEXT source -- never a paragraph for FMT-T9k.
 
@@ -608,10 +645,10 @@ def _table_row_like(text: str) -> bool:
     # the caller checks because it has the neighbouring lines.
     if "|" in t and re.search(r"\S\s*\|\s*\S", t) \
             and not re.search(r"[.!?][\"'\u2019\u201d)\]]?$", t):
-        cells = [c.strip() for c in t.strip("|").split("|")]
+        cells = _md_table_cells(t)
         if cells and all(c and len(c.split()) <= 1 for c in cells):
             return True
-    if re.fullmatch(r"\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*", t):
+    if _md_table_delimiter(t):
         return True
     if t.count("&") >= 2 and ("\\\\" in t or t.endswith("\\")):
         return True
@@ -622,8 +659,11 @@ def _table_row_context(paras: list, i: int) -> bool:
     """True when paragraph `i` is a row of the GFM table it belongs to.
 
     `_table_row_like()` reads one line's shape. A multi-word unoutered row is a
-    table row only when a delimiter row is adjacent; otherwise a pipe is
-    ordinary prose and the FMT-T9k one-sentence rule stays eligible (R05).
+    table row when the contiguous pipe block it belongs to carries a delimiter
+    row (not only the adjacent line: rows beyond the delimiter row were
+    classified as prose when a cell held a multiword value and an escaped pipe
+    -- F30). Otherwise a pipe is ordinary prose and the FMT-T9k one-sentence
+    rule stays eligible (R05).
     """
     if i < 0 or i >= len(paras):
         return False
@@ -632,11 +672,19 @@ def _table_row_context(paras: list, i: int) -> bool:
         return False
     if _table_row_like(t):
         return True
-    for j in (i - 1, i + 1):
-        if 0 <= j < len(paras) and re.fullmatch(
-                r"\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*",
-                str(paras[j] or "").strip()):
+    # Walk the contiguous table block: blank lines, headings or non-pipe lines
+    # end it. A delimiter row anywhere in the same block makes this a table row.
+    j = i
+    while j >= 0 and str(paras[j] or "").strip() and "|" in str(paras[j] or ""):
+        if _md_table_delimiter(str(paras[j] or "")):
             return True
+        j -= 1
+    j = i + 1
+    while j < len(paras) and str(paras[j] or "").strip() \
+            and "|" in str(paras[j] or ""):
+        if _md_table_delimiter(str(paras[j] or "")):
+            return True
+        j += 1
     return False
 
 

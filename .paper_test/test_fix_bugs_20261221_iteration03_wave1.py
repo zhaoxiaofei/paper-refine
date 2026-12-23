@@ -378,9 +378,10 @@ def test_f07_shipped_default_warning():
             data = pp._shipped_default_venue_profile()
     finally:
         pp.__file__ = real_file
-    check("F07 missing file in a populated store warns and names the legacy fallback",
+    check("F07 missing file in a populated store warns and the fallback mirrors the shipped profile",
           "WARNING" in err.getvalue() and "nature-biotechnology" in err.getvalue()
-          and len(data.get("article_types") or []) == 8,
+          and data == json.loads((WS / "venue_profiles" / "nature-biotechnology.json")
+                                 .read_text(encoding="utf-8")),
           err.getvalue()[-240:])
 
 

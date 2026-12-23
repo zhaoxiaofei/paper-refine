@@ -5341,6 +5341,38 @@ def _evidence_lookup_incomplete(work: Path) -> bool:
     return False
 
 
+def _validate_stage_pdfs(mod, pkg_dir, input_dir, pdf_fail, res, errs, warns):
+    """Pair failed derived PDFs with the stage input and report them (F10)."""
+    base_by_rel, base_by_key = {}, {}
+    if input_dir.is_dir():
+        brep = mod.validate_paths(_validation_targets(input_dir),
+                                  timeout=VALIDATE_TEX_TIMEOUT)
+        for r in brep["results"]:
+            if r["kind"] != "pdf":
+                continue
+            base_by_rel[_package_rel_path(r["file"], input_dir)] = r
+            base_by_key.setdefault(_package_rel_key(r["file"], input_dir), []).append(r)
+    introduced, inherited = [], []
+    for r in pdf_fail:
+        first = (r.get("errors") or [r.get("detail") or "invalid PDF"])[0]
+        before = base_by_rel.get(_package_rel_path(r["file"], pkg_dir))
+        if before is None:
+            same_key = base_by_key.get(_package_rel_key(r["file"], pkg_dir)) or []
+            before = same_key[0] if len(same_key) == 1 else None
+        (inherited if before is not None and before.get("ok") is False
+         else introduced).append((r, first))
+    if introduced:
+        detail = "; ".join(f"{Path(r['file']).name}: {first}" for r, first in introduced)
+        msg = f"VALIDATION: the shipped PDF is broken ({detail})"
+        res["failures"].append(msg)
+        errs.append(msg)
+    if inherited:
+        detail = "; ".join(f"{Path(r['file']).name}: {first}" for r, first in inherited)
+        warns.append(f"VALIDATION: the shipped PDF is broken ({detail}); the same file was "
+                     f"already broken in the package this stage started from, so this is "
+                     f"reported, not failed")
+
+
 def _evidence_cache_restore(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
                             art: Path, corpus_dir: Path, where: str,
                             corpus_digest: str):
@@ -5434,10 +5466,10 @@ def _evidence_cache_restore(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
             return None
         new_stamp = cached_ev["generated_at"]
         pack = re.sub(r"^# Code-side evidence pack \([^)]*\)$",
-                      f"# Code-side evidence pack ({where}: {sb.name})",
+                      lambda _m: f"# Code-side evidence pack ({where}: {sb.name})",
                       pack, count=1, flags=re.MULTILINE)
         pack = re.sub(r"^Corpus: `[^`]*`  \|  .*$",
-                      f"Corpus: `{corpus_dir}`  |  {new_stamp}",
+                      lambda _m: f"Corpus: `{corpus_dir}`  |  {new_stamp}",
                       pack, count=1, flags=re.MULTILINE)
         if old_corpus:
             pack = pack.replace(old_corpus, str(corpus_dir))

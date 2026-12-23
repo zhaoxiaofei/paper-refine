@@ -39,23 +39,13 @@ try:
     from evidence_names import (EVIDENCE_DIRNAMES,
                                 is_evidence as _is_evidence,
                                 _COVER_WORD_RE)
+    from manuscript_words import (strip_tex_comment,
+                                  latex_source_text as blank_tex_verbatim,
+                                  NUM_ENTRY_RE, BULLET_ENTRY_RE, YEAR_RE,
+                                  ENTRY_HINT_RE, AUTHOR_START_RE, _ENTRY_AUTHOR_RE,
+                                  NOBILIARY_ENTRY_RE, looks_like_reference_entry)
 finally:
     sys.path.pop(0)
-
-
-def strip_tex_comment(line: str) -> str:
-    """`line` up to its first unescaped `%` (the LaTeX comment marker)."""
-    out, i = [], 0
-    while i < len(line):
-        if line[i] == "\\" and i + 1 < len(line):
-            out.append(line[i:i + 2])
-            i += 2
-            continue
-        if line[i] == "%":
-            break
-        out.append(line[i])
-        i += 1
-    return "".join(out)
 
 
 # Role words are NAME TOKENS, not substrings: a manuscript named
@@ -326,36 +316,6 @@ def _caption_line(raw, pattern):
     return not _CAPTION_BODY_PRONOUN_RE.match(rest)
 
 
-NUM_ENTRY_RE = re.compile(r"^\s*(?:\[?\d{1,3}[\].)]|\d{1,3}[.)])\s+")
-BULLET_ENTRY_RE = re.compile(r"^\s*[-*•]\s+\S")
-YEAR_RE = re.compile(r"\b(?:19|20)\d{2}[a-z]?\b")
-ENTRY_HINT_RE = re.compile(
-    r"(\bdoi\b|https?://|arxiv|biorxiv|medrxiv|preprint|\bet al\.?\b|\bpp?\.\s*\d+)", re.I)
-AUTHOR_START_RE = re.compile(r"^\s*[A-Z][A-Za-z'\-]+,\s*(?:[A-Z]\.|[A-Z][a-z]+)")
-
-
-# A reference entry's author block: "Smith J.", "Smith JA,", "Smith, J.".
-# A bare capitalised word is not enough -- "In 2020 ..." starts a sentence too.
-_ENTRY_AUTHOR_RE = re.compile(
-    r"^\s*[A-Z][A-Za-z'\-]+(?:\s+[A-Z]{1,3}[,.]|\s+[A-Z]\.|\s*,\s*(?:[A-Z]\.|[A-Z][a-z]+))")
-
-
-def looks_like_reference_entry(s):
-    if NUM_ENTRY_RE.match(s) or BULLET_ENTRY_RE.match(s):
-        return True
-    # A year or "et al." alone is ordinary prose ("In 2020 we reanalysed ...",
-    # "Smith et al. showed ..."). A reference entry also has an author-name
-    # start, a volume:page marker, a DOI, or an organisation-author shape.
-    if _ENTRY_AUTHOR_RE.match(s) or AUTHOR_START_RE.match(s):
-        return True
-    if re.search(r"\bdoi\b|https?://", s, re.I):
-        return True
-    if YEAR_RE.search(s) and re.search(r"\b\d+\s*[:(]\s*\d+", s):
-        return True
-    if re.match(r"^\s*(?:[A-Z][\w'’\-&.]+\s+){2,}\(?(?:19|20)\d{2}\)?\s*[.;:,)]", s):
-        return True
-    return False
-
 SECTION_PATTERNS = [
     ("cover letter", re.compile(r"^(?:cover letter|dear editor)\b", re.I)),
     ("title page", re.compile(r"^(?:title|title page|running title)\b", re.I)),
@@ -367,6 +327,16 @@ SECTION_PATTERNS = [
     # is not a heading and must stay in the sweep (its numbers were silently
     # dropped when the prefix alone was enough).
     ("references", re.compile(r"^(?:references?|bibliography|reference list|literature cited)\s*$", re.I)),
+    # Back-matter headings the citation/occurrence helpers and the acronym
+    # sweep already recognize: without them a number in an acknowledgement,
+    # contribution, competing-interesting/availability/funding statement kept
+    # the preceding section's context (F29).
+    ("acknowledgements", re.compile(r"^acknowledge?ments?\b", re.I)),
+    ("author contributions", re.compile(r"^author contributions?\b", re.I)),
+    ("competing interests", re.compile(r"^(?:competing interests?|conflicts? of interest|declaration of interests?)\b", re.I)),
+    ("data availability", re.compile(r"^(?:data|code) availability\b", re.I)),
+    ("funding", re.compile(r"^funding\b", re.I)),
+    ("ethics", re.compile(r"^ethics(?:\s+statement)?\b", re.I)),
     ("supplementary", re.compile(r"^(?:supplementary|extended data|appendix)\b", re.I)),
     ("figure legend", re.compile(r"^(?:figure legends?|legends?)\b", re.I)),
     # A heading or the bare word only: "Table 1 shows ..." is a body sentence,
@@ -456,18 +426,6 @@ def classify_context(fname):
     if any(t.startswith(("reporting", "summary")) for t in toks):
         return "reporting summary"
     return "main text"
-
-
-_TEX_VERBATIM_RE = re.compile(
-    r"\\begin\{(verbatim\*?|lstlisting|minted|Verbatim\*?)\}"
-    r".*?\\end\{\1\}", re.S)
-
-
-def blank_tex_verbatim(text):
-    """Blank verbatim/listing/minted bodies in place (line count preserved)."""
-    def blank(m):
-        return re.sub(r"[^\n]", " ", m.group(0))
-    return _TEX_VERBATIM_RE.sub(blank, text or "")
 
 
 def section_label(raw):
@@ -625,14 +583,17 @@ def main():
                 raise OSError("not a regular file")
             _text = open(os.path.join(corpus, fname), encoding="utf-8",
                          errors="replace").read()
-            lines = blank_tex_verbatim(_text).split("\n")
+            if fname.lower().endswith((".tex.txt", ".ltx.txt")):
+                # LaTeX comments/verbatim/\verb are not manuscript prose: a
+                # commented-out `% p = 0.001` must not become an M4 divergence
+                # candidate, and one shared helper keeps M4's source text in
+                # parity with M2/M1/M8 (F13).
+                lines = blank_tex_verbatim(_text).split("\n")
+            else:
+                lines = _text.split("\n")
         except OSError as e:
             print("WARNING: file-unreadable: %s: %s" % (fname, e), file=sys.stderr)
             continue
-        if fname.lower().endswith((".tex.txt", ".ltx.txt")):
-            # A LaTeX comment is not manuscript prose: a commented-out
-            # `% p = 0.001` must not become an M4 divergence candidate.
-            lines = [strip_tex_comment(ln) for ln in lines]
         region = find_reference_region(lines)
         if region:
             reference_notes.append("%s lines %d-%d (%s)" % (

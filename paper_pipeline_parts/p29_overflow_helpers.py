@@ -2069,6 +2069,31 @@ def duplicate_stage_gate(rec: dict, before_dir, pkg_dir, warns: list, errs: list
 # `seeded_identity_problems` is the ONE comparison the postcheck and the session's own
 # pre-flight both run, so their verdicts agree by construction.
 # ======================================================================================
+_SEED_DOC_TOKEN_RE = re.compile(
+    r"(?:-0x[0-9a-fA-F]{12}|-[0-9a-fA-F]{7}|[-_][vV]\d+)(?=\.[A-Za-z0-9]+$)")
+
+
+def _seed_document_identity(value) -> str:
+    """A seed-pin identity cell with any revision token folded out of a file name.
+
+    The revision-token pass renames every document (`main-0xold.docx` ->
+    `main-0xnew.docx`), including a legitimate re-tokenization between the
+    seeded base and the delivered package. The seeded rows cannot be edited
+    ("never edit seeded cells"), so pinning the raw token made every seeded row
+    look dropped after a token change (F03). Only a cell that actually carries a
+    document token is folded, through the SAME document-role identity the format
+    checks use; a sentence or value cell is left untouched.
+    """
+    cell = _seed_cell(value)
+    if not cell or not _SEED_DOC_TOKEN_RE.search(cell):
+        return cell
+    head, sep, name = cell.rpartition("/")
+    folded = format_row_document_identity(name)
+    if not folded or folded == name:
+        return cell
+    return _seed_cell(f"{head}{sep}{folded}")
+
+
 def _seed_pin(rel: str, columns: list, rows, label: str, identity=None) -> dict:
     """One seeded table's pin: the header shape, the count and each row identity."""
     rows = list(rows or [])
@@ -2077,8 +2102,8 @@ def _seed_pin(rel: str, columns: list, rows, label: str, identity=None) -> dict:
         if not isinstance(row, dict):
             identities = []
             break
-        identities.append(list(identity(row) if identity
-                               else _seed_row_identity(row, columns)))
+        vals = list(identity(row) if identity else _seed_row_identity(row, columns))
+        identities.append([_seed_document_identity(v) for v in vals])
     return {"columns": list(columns), "count": len(rows), "label": label,
             "rows": identities}
 
@@ -2293,7 +2318,7 @@ def _identity_hints(missing, cols, want_ids, have_ids, blocks) -> list:
     for row in missing[:3]:
         for block in blocks:
             for candidate in block["rows"]:
-                got = tuple(_seed_cell(candidate.get(c, "")) for c in cols)
+                got = tuple(_seed_document_identity(candidate.get(c, "")) for c in cols)
                 if got == tuple(row) or len(got) != len(row):
                     continue
                 diffs = [k for k in range(len(cols)) if got[k] != row[k]]
@@ -2410,11 +2435,13 @@ def seeded_identity_problems(blocks: list, pins: list,
             # two seeded rows may share an identity (a repeated number/caption in
             # one document), and a set collapsed them so deleting one copy was
             # invisible (F065).
-            want_ids = Counter(tuple(_seed_cell(c) for c in row) for row in seed_ids)
+            want_ids = Counter(tuple(_seed_document_identity(c) for c in row)
+                               for row in seed_ids)
             have_ids = Counter()
             for block in matching:
                 for row in block["rows"]:
-                    have_ids[tuple(_seed_cell(row.get(c, "")) for c in cols)] += 1
+                    have_ids[tuple(_seed_document_identity(row.get(c, ""))
+                                   for c in cols)] += 1
             missing = sorted((want_ids - have_ids).elements())
             if missing:
                 shown = "; ".join(" | ".join(row) for row in missing[:3])

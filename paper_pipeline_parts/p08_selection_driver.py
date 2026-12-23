@@ -4660,6 +4660,32 @@ def _repair_plan_pair_spans(pre_n: str, cur_n: str, opcodes, wrong: str,
                 elif max(p, i1) < min(p_end, i2):
                     changed = (tag, i1, i2, j1, j2)
                     break
+            if changed is None and correct.endswith(wrong) \
+                    and len(correct) > len(wrong):
+                # Token alignment can anchor an insertion opcode BEFORE the
+                # quoted `wrong` occurrence when the inserted tail duplicates
+                # nearby context, so the mapped `q` lands on the unchanged
+                # anchor inside `correct` while the inserted prefix precedes it
+                # (F04: insert X-916 before the X-917 anchor). Bind `correct`
+                # when its unchanged suffix is the mapped occurrence and an
+                # inserted run overlaps the new prefix.
+                q_end_pre = _repair_plan_span_end(p_end, pre_n, cur_n, opcodes)
+                if q_end_pre is not None:
+                    scan = cur_n.find(correct,
+                                      max(0, q_end_pre - len(correct)),
+                                      q_end_pre + 1)
+                    while scan >= 0:
+                        if (scan + len(correct) == q_end_pre and scan < q
+                                and any(tag == "insert"
+                                        and max(scan, j1) < min(q, j2)
+                                        for tag, _i1, _i2, j1, j2 in opcodes)):
+                            spans.append((p, p_end, scan))
+                            break
+                        scan = cur_n.find(correct, scan + 1, q_end_pre + 1)
+                    else:
+                        scan = -1
+                    if scan >= 0:
+                        continue
         if changed is not None:
             q_end = _repair_plan_span_end(p_end, pre_n, cur_n, opcodes)
             if q_end is None or q_end < q:

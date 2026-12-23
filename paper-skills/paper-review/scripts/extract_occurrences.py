@@ -43,6 +43,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from evidence_names import EVIDENCE_DIRNAMES, is_evidence as _is_evidence
+    from manuscript_words import (latex_source_text, NUM_ENTRY_RE, BULLET_ENTRY_RE,
+                                  NOBILIARY_ENTRY_RE, looks_like_reference_entry)
 finally:
     sys.path.pop(0)
 
@@ -91,7 +93,6 @@ REF_END_RE = re.compile(
     r"data availability|code availability|competing interests?|"
     r"conflicts? of interest|funding|supplementary(?:\s+\w+)?|"
     r"figure legends?|tables?)\s*(?::|\s*$))", re.I)
-NUM_ENTRY_RE = re.compile(r"^\s*(?:\[?\d{1,3}[\].)]|\d{1,3}[.)])\s+")
 REF_ROLE_RE = re.compile(r"\brefs?\b|\breferences?\b")
 
 
@@ -102,46 +103,6 @@ def is_reference_file(name: str) -> bool:
     base = re.sub(r"\.[a-z0-9]{1,5}$", "", base)
     return bool(REF_ROLE_RE.search(base) or "bibliograph" in base
                 or re.search(r"\.bib(\.|$)", raw))
-
-
-BULLET_ENTRY_RE = re.compile(r"^\s*[-*\u2022]\s+\S")
-_YEAR_RE = re.compile(r"\b(?:1[5-9]|20)\d{2}[a-z]?\b")
-_ENTRY_AUTHOR_RE = re.compile(
-    r"^\s*[A-Z][A-Za-z'\-]+(?:\s+[A-Z]{1,3}[,.]|\s+[A-Z]\.|\s*,\s*(?:[A-Z]\.|[A-Z][a-z]+))")
-_AUTHOR_START_RE = re.compile(r"^\s*[A-Z][A-Za-z'\-]+,\s*(?:[A-Z]\.|[A-Z][a-z]+)")
-
-
-def looks_like_reference_entry(s):
-    """The siblings' reference-entry test (ported for the F092 region end)."""
-    if NUM_ENTRY_RE.match(s) or BULLET_ENTRY_RE.match(s):
-        return True
-    if _ENTRY_AUTHOR_RE.match(s) or _AUTHOR_START_RE.match(s):
-        return True
-    if re.search(r"\bdoi\b|https?://", s, re.I):
-        return True
-    if _YEAR_RE.search(s) and re.search(r"\b\d+\s*[:(]\s*\d+", s):
-        return True
-    if re.match(r"^\s*(?:[A-Z][\w'\u2019\-&.]+\s+){2,}\(?(?:19|20)\d{2}\)?\s*[.;:,)]", s):
-        return True
-    return False
-
-
-_TEX_VERBATIM_RE = re.compile(
-    r"\\begin\{(verbatim\*?|lstlisting|minted|Verbatim\*?)\}"
-    r".*?\\end\{\1\}", re.S)
-# An UNESCAPED `%` starts a comment. The escape count is what matters: `\%`
-# is a literal percent sign, while `\\%` is a line break followed by a comment.
-# The old one-backslash lookbehind kept every `\\%` comment, so a value named
-# only there was enumerated as a manuscript occurrence (F01).
-_TEX_COMMENT_RE = re.compile(r"(?<!\\)((?:\\\\)*)%.*$", re.M)
-
-
-def latex_source_text(text):
-    """LaTeX text with comments and verbatim/listing bodies blanked in place."""
-    def blank(m):
-        kept = m.group(1)
-        return kept + re.sub(r"[^\n]", " ", m.group(0)[len(kept):])
-    return _TEX_COMMENT_RE.sub(blank, _TEX_VERBATIM_RE.sub(blank, text or ""))
 
 
 def find_reference_region(lines):

@@ -5480,8 +5480,12 @@ def _zotero_result_region(xml: str, frame: dict):
 
 def _zotero_result_run(template_run: str, text: str) -> str:
     """A run cloned from the field's own result run, carrying `text`."""
+    # A callable replacement keeps `text` literal: inserting it into the
+    # replacement STRING let backslashes be interpreted as escapes/group refs,
+    # turning `\alpha` into a control character and crashing on `C:\Users` or
+    # `\1` (F15).
     return re.sub(r"<w:t(?:\s[^>]*)?>.*?</w:t\s*>",
-                  '<w:t xml:space="preserve">' + esc(text) + "</w:t>",
+                  lambda _m: '<w:t xml:space="preserve">' + esc(text) + "</w:t>",
                   template_run, count=1, flags=re.S)
 
 
@@ -6107,7 +6111,7 @@ def zotero_style_reconcile(parts: dict, preferred: str = "") -> dict:
         # `&quot;` right after the id, so the whole URL is replaced by pattern
         # (a literal `https://` replace missed the legacy store entirely).
         new_text = re.sub(r"https?://www\.zotero\.org/styles/" + re.escape(sid) + r"\b",
-                          f"https://www.zotero.org/styles/{target}", text)
+                          lambda _m: "https://www.zotero.org/styles/" + target, text)
         if new_text != text:
             new_parts[name] = _encode(new_text) if isinstance(raw, bytes) else new_text
             out["to"][name] = target

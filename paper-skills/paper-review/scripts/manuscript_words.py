@@ -5,6 +5,114 @@ import math
 import re
 
 
+# ---------------------------------------------------------------------------
+# Shared LaTeX source handling and reference-entry recognition (F12/F13).
+# Every review extractor imports these from their own directory so one corpus
+# produces the same source text and the same reference-region boundary in
+# M1/M2/M4/M8/M26 (the sibling copies had drifted: only citations handled
+# inline \verb, commented fences, unclosed verbatim and \endinput; only
+# citations recognised a lowercase nobiliary author entry).
+# ---------------------------------------------------------------------------
+TEX_BEGIN_VERBATIM_RE = re.compile(
+    r"\\begin\{(?P<env>verbatim|lstlisting|minted|Verbatim|comment)\}")
+TEX_INLINE_VERB_RE = re.compile(
+    r"\\(?:verb|lstinline)\*?(?P<d>[^\sA-Za-z])(?P<body>.*?)(?P=d)")
+
+
+def strip_tex_comment(line: str) -> str:
+    """`line` up to its first unescaped `%` (the escape pair kept)."""
+    out, i = [], 0
+    while i < len(line):
+        if line[i] == "\\" and i + 1 < len(line):
+            out.append(line[i:i + 2])
+            i += 2
+            continue
+        if line[i] == "%":
+            break
+        out.append(line[i])
+        i += 1
+    return "".join(out)
+
+
+def latex_source_text(text: str) -> str:
+    r"""The compilable part of a LaTeX source (line count preserved).
+
+    A `%` comment (any unescaped `%` to the end of the line), an inline
+    `\verb`/`\lstinline` sample and a verbatim/listing/comment body are not
+    manuscript text; text after `\endinput` is never compiled. Every line is
+    replaced in place so reported line numbers stay the source's own.
+    """
+    kept, in_verbatim, ended = [], None, False
+    for line in str(text or "").split("\n"):
+        if ended:
+            kept.append("")
+            continue
+        if in_verbatim is not None:
+            if ("\\end{%s}" % in_verbatim) in line:
+                in_verbatim = None
+            kept.append("")
+            continue
+        # Inline verbatim is not source content. Blank it BEFORE the comment
+        # scan, because a `%` inside the sample is still sample text.
+        line = TEX_INLINE_VERB_RE.sub("", line)
+        # Strip the comment BEFORE looking for the environment fence: a
+        # commented-out `% \begin{verbatim}` used to blank the rest of the file.
+        line = strip_tex_comment(line)
+        endinput = re.search(r"\\endinput\b", line)
+        if endinput:
+            kept.append(line[:endinput.start()])
+            ended = True
+            continue
+        m = TEX_BEGIN_VERBATIM_RE.search(line)
+        if m:
+            end = re.search(r"\\end\{" + re.escape(m.group("env")) + r"\}",
+                            line[m.end():])
+            if end:
+                kept.append(line[: m.start()] + line[m.end() + end.end():])
+            else:
+                in_verbatim = m.group("env")
+                kept.append(line[: m.start()])
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
+NUM_ENTRY_RE = re.compile(
+    r"^\s*(?:[\[(]\d{1,3}[\].)]\s*|\d{1,3}[.)\]]\s+)")
+BULLET_ENTRY_RE = re.compile(r"^\s*[-*\u2022]\s+\S")
+YEAR_RE = re.compile(r"\b(?:1[5-9]|20)\d{2}[a-z]?\b")
+ENTRY_HINT_RE = re.compile(
+    r"(\bdoi\b|https?://|arxiv|biorxiv|medrxiv|preprint|\bet al\.?\b|\bpp?\.\s*\d+)",
+    re.I)
+AUTHOR_START_RE = re.compile(
+    r"^\s*[A-Z][A-Za-z'\-]+,\s*(?:[A-Z]\.|[A-Z][a-z]+)")
+_ENTRY_AUTHOR_RE = re.compile(
+    r"^\s*[A-Z][A-Za-z'\-]+(?:\s+[A-Z]{1,3}[,.]|\s+[A-Z]\.|\s*,\s*(?:[A-Z]\.|[A-Z][a-z]+))")
+# A new entry may start with a lowercase nobiliary particle ("van der Waals,
+# J. (2020). ..."); without this test the reference region ended at that entry
+# and the rest of the bibliography was swept as prose (F12).
+NOBILIARY_ENTRY_RE = re.compile(
+    r"^(?:van|von|de|del|della|der|den|da|di|du|le|la|dos|das|ten|ter|zu)\b"
+    r"[^()]{0,80}\((?:19|20)\d{2}\)")
+
+
+def looks_like_reference_entry(s):
+    """The ONE reference-entry recognizer shared by every review extractor."""
+    if NUM_ENTRY_RE.match(s) or BULLET_ENTRY_RE.match(s):
+        return True
+    if NOBILIARY_ENTRY_RE.match(s):
+        return True
+    if _ENTRY_AUTHOR_RE.match(s) or AUTHOR_START_RE.match(s):
+        return True
+    if re.search(r"\bdoi\b|https?://", s, re.I):
+        return True
+    if YEAR_RE.search(s) and re.search(r"\b\d+\s*[:(]\s*\d+", s):
+        return True
+    if re.match(r"^\s*(?:[A-Z][\w'\u2019\-&.]+\s+){2,}\(?(?:19|20)\d{2}\)?\s*[.;:,)]", s):
+        return True
+    return False
+
+
 def count_words(text: str) -> int:
     """Maximal runs of non-space characters; a newline is a space."""
     return len(re.findall(r"\S+", text or ""))

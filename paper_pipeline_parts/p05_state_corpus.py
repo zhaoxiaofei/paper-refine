@@ -9068,6 +9068,7 @@ def rebuild_sandbox(ctx: Ctx, rec: dict) -> None:
         _resume_attempts.pop("__continue__", None)
     rec["postcheck"] = None
     rec["last_error"] = None
+    rec.pop("stale_reason", None)  # a rebuilt run is no longer stale (F17)
 
 
 def _rec_vid(rec: dict) -> str:
@@ -9097,11 +9098,12 @@ def _vid_index(rec: dict) -> int:
 
 
 def reset_run_record(rec: dict) -> None:
-    """Clear a run's bookkeeping so the next attempt cannot inherit an old result."""
-    rec.update({"status": "pending", "attempts": 0, "stage_attempts": 0,
+    """Clear per-attempt bookkeeping (`stage_attempts` is lifetime history, F16)."""
+    rec.update({"status": "pending", "attempts": 0,
                 "scoped_repairs": 0, "continuation_sessions": 0, "reverifications": 0,
                 "last_error": None, "postcheck": None,
                 "scores": None, "summary": None})
+    rec.setdefault("stage_attempts", 0)
     for k in ("stale_reason", "corpus_digest", "content_fingerprint", "captions",
               "document_set", "placeholders", "critical_findings_input",
               "target_digest", "field_digests",

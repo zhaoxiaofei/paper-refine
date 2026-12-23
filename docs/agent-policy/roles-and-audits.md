@@ -111,9 +111,9 @@ role that owns it.
 * RESPONSE writes the final letter and response map from the admitted ledger and delivered package.
   Its internal self audit is ADVISORY: it flags and repairs as much as it safely can under
   `--response-self-audit` (default off), but an unresolved plan, blocked item or failed repair
-  never fails the response writer. The mandatory response-audit/response-repair chain re-audits
-  the letter and owns its repair path; `--response-audit off` skips that chain and records the
-  named gap.
+  never fails the response writer. The opt-in response-audit/response-repair chain re-audits
+  the letter and owns its repair path when enabled: it is OFF by default, enabled with
+  `--response-audit on`, and an explicit `off` records that chain as a named gap.
 * RESPONSE AUDIT — the independent check of the RESPONSE-TO-REVIEWERS deliverable and the letter's
   claims, against the admitted ledger (as repaired when applicable), the final package, the revision ledger and the feedback:
   every quote, citation and status supported, only admitted concerns answered. It generates no finding
@@ -242,7 +242,8 @@ execution profiles. Bounded repairers have the separate checks in rule 1; REWRIT
 also use this writer audit/repair chain and remain judged candidates. A repairable finding
 triggers bounded repair for a repair-enabled audit. The response writer's internal self audit is
 advisory (it flags and repairs safely repairable items but never fails the writer); the
-response-audit/response-repair chain has its own switch and owns the mandatory response repair.
+response-audit/response-repair chain has its own switch (OFF by default) and owns the response
+repair when it is enabled; an explicit `off` records the skipped response repair as a named gap.
 The recorded `--no-revision-audit` setup opt-out disables only the revision chain and creates a
 named gap. Here an authoring role owns a deliverable, such as a revised package, final response,
 conformed submission or staged venue profile. Covered roles include every

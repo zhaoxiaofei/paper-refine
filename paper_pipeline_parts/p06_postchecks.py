@@ -1136,12 +1136,20 @@ def seed_discovery_findings(ctx: Ctx, r: int, sb: Path) -> dict:
     return seed
 
 
+# The discovery disposition vocabulary, including the integration ledger's own
+# verdict tokens (`port`/`keep-self`/`synthesize`/`ignore-cosmetic`) and the
+# `preserves X-001` finding-effect form the INTEGRATE prompt prescribes. A
+# prompt-compliant integration ledger uses THOSE tokens, not the uppercase
+# discovery-only words; accepting only the uppercase set rejected compliant
+# ledgers (F02).
 _DISCOVERY_DECISIONS_RE = re.compile(
-    r"\b(?:PORTED|KEPT-BASE|NO-DONOR-FIX|IGNORED|LEFT-SHARED|DROPPED)\b", re.I)
+    r"\b(?:PORTED|KEPT-BASE|NO-DONOR-FIX|IGNORED|LEFT-SHARED|DROPPED"
+    r"|PORT|KEEP-SELF|SYNTHESIZE|IGNORE-COSMETIC|PRESERVES)\b", re.I)
 # The DECISION CELL must START with the token: `NOT PORTED -- left unchanged`
 # and `not ported, ignored` record the opposite of a disposition (F024).
 _DISCOVERY_DECISION_START_RE = re.compile(
-    r"^[\s\-\u2013\u2014:|]*(PORTED|KEPT-BASE|NO-DONOR-FIX|IGNORED|LEFT-SHARED|DROPPED)\b",
+    r"^[\s\-\u2013\u2014:|]*(PORTED|KEPT-BASE|NO-DONOR-FIX|IGNORED|LEFT-SHARED|DROPPED"
+    r"|PORT|KEEP-SELF|SYNTHESIZE|IGNORE-COSMETIC|PRESERVES)\b",
     re.I)
 # A NEGATED DISPOSITION is not a disposition: "no disposition is recorded",
 # "no status given", "not PORTED". The phrase must negate the DECISION itself;
@@ -1149,7 +1157,8 @@ _DISCOVERY_DECISION_START_RE = re.compile(
 # why the guard below reads the decision cell, not the whole line.
 _DISCOVERY_NEGATED_RE = re.compile(
     r"(?i)\b(?:no|not)\s+(?:disposition|decision|status|reconcil\w*)\b"
-    r"|\bnot\s+(?:PORTED|KEPT-BASE|NO-DONOR-FIX|IGNORED|LEFT-SHARED|DROPPED)\b")
+    r"|\bnot\s+(?:PORTED|KEPT-BASE|NO-DONOR-FIX|IGNORED|LEFT-SHARED|DROPPED"
+    r"|PORT|KEEP-SELF|SYNTHESIZE|IGNORE-COSMETIC|PRESERVES)\b")
 # After the id (and optional punctuation/auxiliaries) the DISPOSITION must
 # start the remainder of the cell. A decision word that appears later in a
 # sentence ("the donor DROPPED this row") is not this row's disposition (F044).
@@ -1215,6 +1224,45 @@ def _discovery_decision_cell(line: str, pid: str) -> str:
     return "" if _m is None else line[_m.end():]
 
 
+def _integration_ledger_row_indexes(ledger_text: str) -> set:
+    """Line indexes of the data rows of any INTEGRATION_LEDGER-shaped table.
+
+    A ledger may carry a decorative summary table (`| X-001 | ported | ... |`)
+    in addition to the real per-difference ledger. When the real ledger table
+    is present, an id must be reconciled by a row OF THAT TABLE: a bare
+    summary row does not bind the decision to the row's own finding/diff and
+    used to satisfy the gate without any per-difference row (F02).
+    """
+    lines = str(ledger_text or "").splitlines()
+    indexes = set()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if "|" not in line:
+            i += 1
+            continue
+        cells = [c.strip() for c in _table_line_cells(line)]
+        keys = [_ledger_header_key(c) for c in cells]
+        if sum(1 for c in INTEGRATION_LEDGER_COLUMNS if c in keys) >= 2:
+            j = i + 1
+            # The separator row belongs to the table, not to its data rows.
+            while j < len(lines) and "|" in lines[j] and _md_sep_row(lines[j]):
+                j += 1
+            while j < len(lines) and "|" in lines[j] and lines[j].strip():
+                indexes.add(j)
+                j += 1
+            i = j
+            continue
+        i += 1
+    return indexes
+
+
+def _md_sep_row(line: str) -> bool:
+    """True for a Markdown table delimiter row (`|---|---|`)."""
+    return bool(re.fullmatch(r"\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*",
+                             str(line or "").strip()))
+
+
 def discovery_ledger_missing(ledger_text: str, ids) -> list:
     """The discovery ids an integration ledger never DISPOSES OF in a row.
 
@@ -1228,10 +1276,15 @@ def discovery_ledger_missing(ledger_text: str, ids) -> list:
     it a compliant integrator was reported as never reconciling those ids (F117).
     """
     lines = _mask_fenced_blocks(str(ledger_text or "")).splitlines()
+    # When the document carries an integration-ledger-shaped table, only its
+    # data rows reconcile an id (a disconnected summary row does not).
+    ledger_rows = _integration_ledger_row_indexes(ledger_text)
     missing = []
     for pid in (str(i) for i in (ids or ())):
         disposed = False
-        for line in lines:
+        for line_idx, line in enumerate(lines):
+            if ledger_rows and line_idx not in ledger_rows:
+                continue
             if not _finding_id_mentioned(pid, line):
                 continue
             # Scope the negation guard to the cell that carries the decision:
@@ -9441,13 +9494,27 @@ def prepare_resume_session(ctx: Ctx, rec: dict, argv: list, key: str, reason: st
             # The console line names HOW it continues; without this key every
             # continuation (sandbox included) printed "continuing session ...".
             "mode": "cli" if resumed_cli else "sandbox"}
+def _short_session_id(session_id) -> str:
+    """A session id prefix that is actually unique.
+
+    DSH session ids all start with the constant `session-`, so the old
+    `key[:8]` printed `session-` for every continuation and the operator could
+    not correlate the log line with the recorded id (F18). Strip that constant
+    prefix before shortening; ids from other backends keep their leading 8.
+    """
+    text = str(session_id or "")
+    if text.startswith("session-") and len(text) > len("session-"):
+        text = text[len("session-"):]
+    return text[:8]
+
+
 def _resume_mode_line(prepared: dict, key: str) -> str:
     """The console sentence for one continuation, naming HOW it continues."""
     reason = str(prepared.get("reason") or "")
     if str(prepared.get("mode") or "cli") == "sandbox":
         return ("continuing in the SAME SANDBOX with a fresh process (no CLI resume "
                 f"form; artifacts kept) — {reason}")
-    return f"continuing session {key[:8]} — {reason}"
+    return f"continuing session {_short_session_id(key)} — {reason}"
 def start_resume_session(ctx: Ctx, ex, running: dict, flight_map: dict, rec: dict,
                          argv: list, key: str, reason: str, timeout: int,
                          mode: str = "cli") -> bool:
@@ -9512,7 +9579,7 @@ def finish_resume_session(ctx: Ctx, rec: dict, flight: dict, res: dict) -> dict:
         record_attempt(ctx, rec, False, [rec["last_error"]], [],
                        source="continuation (process failed)")
         print_failure(rec["id"], [rec["last_error"]],
-                      note=f"after continuation {flight['session'][:8]}", ctx=ctx)
+                      note=f"after continuation {_short_session_id(flight['session'])}", ctx=ctx)
     else:
         rec["last_failure_kind"] = ""
         postcheck(ctx, rec, source="continuation")

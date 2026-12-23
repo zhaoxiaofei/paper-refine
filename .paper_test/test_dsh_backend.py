@@ -448,8 +448,9 @@ def test_end_to_end_continuation():
     check("the id is recorded on the run (agent_session_id) and its budget is charged",
           rec.get("agent_session_id") == DSH_SID and rec.get("resume_attempts") == {DSH_SID: 1},
           f"{rec.get('agent_session_id')} {rec.get('resume_attempts')}")
-    check("the console names the continuation",
-          "[resume] r1_w1" in out and DSH_SID[:8] in out, out[-200:])
+    check("the console names the continuation with the unique session id prefix",
+          "[resume] r1_w1" in out and DSH_SID.split("-", 1)[1][:8] in out
+          and "session- —" not in out, out[-200:])
 
 
 def main() -> int:

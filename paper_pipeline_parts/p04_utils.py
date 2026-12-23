@@ -6974,7 +6974,7 @@ def _validation_targets(root: Path) -> list:
         out = []
         for rel in decl["files"]:
             q = Path(root) / rel
-            if q.is_file() and q.suffix.lower() in (".docx", ".tex", ".ltx"):
+            if q.is_file() and q.suffix.lower() in (".docx", ".tex", ".ltx", ".pdf"):
                 out.append(q)
         if out:
             return out
@@ -7006,6 +7006,7 @@ def _validate_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, input_dir: Path,
     docx_fail = [r for r in rep["results"] if r["kind"] == "docx" and r["ok"] is False]
     tex_fail = [r for r in rep["results"] if r["kind"] == "tex" and r["ok"] is False]
     tex_done = [r for r in rep["results"] if r["kind"] == "tex" and r["ok"] is True]
+    pdf_fail = [r for r in rep["results"] if r["kind"] == "pdf" and r["ok"] is False]
     res["docx_ok"] = not docx_fail
     res["tex_ok"] = (not tex_fail) if tex_done else None
     for r in docx_fail:
@@ -7045,6 +7046,8 @@ def _validate_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, input_dir: Path,
             warns.append(f"VALIDATION: the LaTeX does not compile ({detail}); the same file did "
                          f"not compile in the package this stage started from either, so this is "
                          f"reported, not failed")
+    if pdf_fail:
+        _validate_stage_pdfs(mod, pkg_dir, input_dir, pdf_fail, res, errs, warns)
     return res
 
 
