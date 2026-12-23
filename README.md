@@ -118,7 +118,7 @@ python paper_refine_pipeline.py run-decide --root ./paper_rounds
 #   ./paper_rounds/reports/DECISION_REPORT.md
 #   ./paper_rounds/reports/decision.json
 #   ./paper_rounds/round<r>_winner/          the champion of each round
-#   ./paper_rounds/corpus_paper_rounds/   the champion, judged names preserved
+#   ./paper_rounds/corpus_paper_rounds/   the champion prepared for the next round
 #   ./paper_rounds/corpus_paper_rounds-0x<digest12>.zip  the corpus, zipped beside it
 #   ./paper_rounds/submission_paper_rounds-0x<digest12>.zip  only the submi* files (journal upload)
 #   ./paper_rounds/corpus.readme.md   its certification status
@@ -221,22 +221,30 @@ Everything lives under the root you passed to `setup`:
 | `reports/round<r>_judge_conflicts.md` (+ `.json`) | the round's cross-judge conflicts (opposite scores, a claim one judge files as `resolved` and another as `introduced`, different numbers for the same fact, clean-vs-findings check dispositions), each a REQUIRED MANUAL CHECK; the cumulative `reports/JUDGE_CONFLICTS_TODO.md` collects every round's open items |
 | `reports/round<r>_review_findings.csv` | the round's review findings (id, check, category, severity, location, evidence, explanation), one row each |
 | `round<r>_winner/` | the champion of each round (content-addressed: identical content is never re-run) |
-| `corpus_<root name>-0x<digest12>/` | the champion corpus, byte-identical to the judged tree (names preserved) and ready as the next run's `--source`; built whenever a publishable champion corpus exists (a champion or pin on disk, a non-empty corpus, and — when the pin records a digest — a matching corpus digest), certified or not. Its bytes are the candidate digest's corpus (including `code/` and the evidence areas it carries); `journal_submission/` is a derived, narrower view and is not the pin. When there is no such corpus — no winner/pin, an empty corpus, or a digest that does not match the pin — nothing is published and `corpus.readme.md` records the skip reason |
+| `corpus_<root name>-0x<digest12>/` | the champion corpus prepared as the next run's `--source`: the judged content is verified against the pin, then every positive generation counter in the file names advances by one and the references are repointed; built whenever a publishable champion corpus exists (a champion or pin on disk, a non-empty corpus, and — when the pin records a digest — a matching corpus digest), certified or not. Its bytes are the candidate digest's corpus (including `code/` and the evidence areas it carries); `journal_submission/` is a derived, narrower view and is not the pin. When there is no such corpus — no winner/pin, an empty corpus, or a digest that does not match the pin — nothing is published and `corpus.readme.md` records the skip reason |
 | `corpus.readme.md` | the package's status document (sibling of the directory): certification verdict, blockers/notes, champion + digests, the M19 LENGTH status against the relaxed caps (with the numbers), and the reuse hint |
 | `redlines/` | the pipeline's tracked-changes `.docx` per candidate and source pair (`from-base/`, `from-original/`, `from-setup-source/`) |
 | `tracking/` | one difference-tracking copy per baseline (`*.tracking-original.*`, `*.tracking-a1.*`, `*.tracking-w<k>.*`, `*.tracking-winner<r>.*`, or the matching `*.logging-*` fallback when a tool failed), mirrored from the version packages and published winners |
 | `pdfs/` | the compiled/converted PDFs per version (LaTeX via `latexmk`, DOCX via Word/MCP) -- persistent: `prune` never touches them |
 
+Publication's generation counter is the first positive integer among the **second** and **third**
+dash-separated words of a filename stem (`submit-cnb-50-1-...` -> `submit-cnb-51-1-...`,
+`neohet-05-...` -> `neohet-06-...`, `submission-english-01...` -> `submission-english-02...`);
+a leading-zero width is preserved. Figures, tables, data files and `raw-data/` keep their own
+numbers, and a filename without such a counter is untouched. The references to a renamed file are
+repointed; the pre-increment digest is the pin and is recorded as `source_digest`.
+
 The selection rule is one incumbent guard plus one ordered default key. Retention
-is applied first: if the key's leader is not the incumbent and ties it exactly on
-(median, mean, IQR), the incumbent is kept. Otherwise the default key decides:
-**ordered defect census** (fewer defects, and a worse severity earlier, wins) →
-**median** → **mean** → **IQR** → content **digest**. The prefix comes from the
-blind panel's own issue ledger; the panel statistics sit below it. See *How a
-round is decided* below for the rationale and the gates.
+applies only when the full numeric key ties: when the field has an incumbent, the
+key's leader is not that incumbent, and their (median, mean, burden, IQR) are
+exactly equal, the incumbent is kept. Otherwise the default key decides:
+**median** descending → **mean** descending → raw severity **burden** ascending →
+**IQR** ascending → content **digest**. The burden is computed from the blind
+panel's own raw, non-deduped defect rows. See *How a round is decided* below for
+the rationale and the gates.
 
 The run's member table prints its columns in exactly that order — `member` (the
-id, a deterministic sort fallback) is the row label, then `defects@K`, median,
+id, a deterministic sort fallback) is the row label, then `burden`, median,
 mean, IQR and the digest; every column after the digest is reported only and
 never ranked. Every
 member carries its own numbers, including the ones the ranking never admits: the
@@ -302,7 +310,7 @@ stage's own hand-off list is copied beside the published directory as
 would become manuscript content in the next run), so the author never has to read
 a path inside `runs/<id>/`. The same hand-off list carries a four-column
 **classified TODO table** (`TODO item ID | importance | author action |
-description`): importance is `fatal`/`critical`/`major`/`minor`, and author
+description`): importance is `critical`/`major`/`minor`, and author
 action is one of:
 
 - `CONFIRM/REJECT correction made by LLMs`
@@ -313,8 +321,8 @@ The orchestrator derives `MANUAL_TODO.csv` from that table in the package (four
 columns, same values) and publishes the sibling
 `corpus.manual_todo.csv`. The sibling mirrors the SAME classified
 rows (one row per item, de-duplicated by finding id), REPLACES the agent table's
-`importance` column with `severity` (the FROZEN finding's rung -- `fatal`,
-`critical`, `major` or `minor`, never the agent's re-rating) and ADDS `scope`
+`importance` column with `severity` (the FROZEN finding's rung -- `critical`,
+`major` or `minor`, never the agent's re-rating) and ADDS `scope`
 (the surface/kind of work: `reporting-summary-field`, `figure-redraw`,
 `bibliography-field`, `source-data-regeneration`, `manuscript-wording`,
 `manuscript-structure`, `git-history`, `author-confirmation`, `unknown`), for
@@ -360,7 +368,7 @@ ship.
 | `setup --source DIR --root ROOT` | copy the pristine corpus read-only, record its hashes, write `pipeline_config.json` + `state.json` |
 | `run --root ROOT` / `run-decide` | run every stage (staged in dependency order) / run and then decide |
 | `decide --root ROOT` | re-derive every round, verify the pin chain, write the report + `decision.json`, build `corpus_<root name>-0x<digest12>/` + its status readme |
-| `status --root ROOT` | the root's config, integrity, ranking floor and dedup mode |
+| `status --root ROOT` | the root's config, integrity and ranking key |
 | `trend --roots A B C` | cross-run chain: per-round medians, margins, censuses and certification |
 | `set-venue` / `set-journal` / `set-article-type` | change the rule set / target journal / content type |
 | `add-venue ID` | an agent writes/updates the venue profile + README row and downloads OA exemplars; the code then derives the pinned structure-only template pack. An existing profile that matches the requested id or `--journal` (case/punctuation-blind, one edit tolerated) is reused read-only unless `--force-rebuild-profile` is given |
@@ -368,7 +376,7 @@ ship.
 | `fetch-venue-templates --venue ID` | download the profile's declared `sources.word_templates` / `sources.latex_templates` archives (only the missing ones), extract them safely into `<venue-id>.official/`, and derive the structure-only pack; `--refresh` forces a re-download, `--offline` uses only the cache. `setup` fills the selected profile's missing templates automatically in the repository's `venue_profiles/` before that store is copied into the new root; `setup --fetch-templates` forces a re-download; `PAPER_TEMPLATE_AUTOFETCH=0` turns the automatic setup download off |
 | `set-revision-mode continue\|init\|transfer\|resubmit\|major\|minor\|llm` | switch the revision mode (`llm` is option 5) |
 | `set-champion-select judge\|revise\|integrate` | how a future round's champion is chosen: the panel (default), or the no-judge auto-promotion of the revised / integrated revised submission (PROVISIONAL; see the champion-selection section) |
-| `set-tiebreak-defect-floor N` / `set-dedup-mode off\|location` | calibration of the selection key |
+
 | `retry --run ID` / `retry --runs SELECTION` / `prune --keep-latest N --yes` | reset one session, or the same subset `run --only` would drive / reclaim disk from old sandboxes (`prune` is a dry run without `--yes`) |
 | `run-decide --compact {auto,reflink,copy,hardlink,prune-only,off}` `--compact-keep-latest N` | reclaim `runs/` space AFTER a successful run-decide only: `auto` (default) reflinks when the filesystem supports copy-on-write, else copies with `cp -a`; `copy` always copies (independent inodes) and `hardlink` is a deprecated alias for `copy` (the integrity checks reject multiply-linked files); the identical `base/`/`non-revised/` trees are grouped by content digest and re-materialized; `prune-only` deletes failed-attempt sandboxes. Every command is printed and written to `reports/compaction.json`; linking during a run stays forbidden |
 | `redline --root ROOT` / `track --root ROOT` | (re)write the tracked-changes `.docx` tree / the difference-tracking copies (`*.tracking-*`) plus the persistent PDF renders |
@@ -961,15 +969,15 @@ manuscript stays the root's read-only evidence (`non-revised/`). `--no-template-
 fallback, so non-Word sources are conformed in their own format; the stage is skipped only by
 `--no-template-stage` (or when the mode does not stage it).
 
-**The bounded write repair corrects visible text only.** The champion audit, the revision audit
-and review-finding filtering are **on by default**; every other write-stage audit is **off by
-default** and enabled by its own `--<stage>-audit on|off` option (`--conform-audit`,
+**The bounded write repair corrects visible text only.** The champion audit (default
+`on-with-both-judged`), the revision audit and review-finding filtering are **on by default**;
+every other write-stage audit is **off by default** and enabled by its own
+`--<stage>-audit on|off|on-with-both-judged` option (`--conform-audit`,
 `--add-venue-audit`, `--config-fill-audit`, `--response-self-audit`, `--response-draft-audit`,
 `--feedback-audit`, `--rewrite-audit`, `--integrate-audit`, `--concerns-audit`,
-`--response-audit`). `--all-audit on|off|auto` sets
-every stage-audit switch together; `auto` (the default) leaves each stage-specific option in
-force. Both lowercase
-`on`/`off` and uppercase `ON`/`OFF` are accepted, and an uppercase choice overrides any lowercase
+`--response-audit`). `--all-audit on|off|on-with-both-judged|auto` sets every stage-audit switch together; `auto`
+(the default) leaves each stage-specific option in force. Lowercase values and uppercase
+`ON`/`OFF`/`ON-WITH-BOTH-JUDGED` are accepted, and an uppercase choice overrides any lowercase
 conflict across flags — for example, `--all-audit off --revision-audit ON` turns every audit off
 except the revision audit. It does not toggle review-finding filtering, which is not an audit.
 An `off` is recorded as a named gap. A non-empty audit plan opens ONE bounded repair session,
@@ -1206,7 +1214,7 @@ with a note, when it does not).
 `--strict-venue` (accepted by every subcommand that works on a root: `setup`,
 `run`, `run-decide`, `decide`, `status`, `trend`, `agents`, `conflicts`,
 `sync-code`, `set-venue`, `set-journal`, `set-article-type`, `set-revision-mode`,
-`set-tiebreak-defect-floor`, `set-dedup-mode`, `set-champion-select`,
+`set-champion-select`,
 `set-author-to-complete`, `set-placeholder-file`,
 `set-cold-start-review`, `add-venue`, `build-venue-templates`,
 `fetch-venue-templates`, `conform`, `retry`, `prune`, `redline`, `track`) makes a missing
@@ -1256,12 +1264,12 @@ exceeds it, so a long-horizon stage still has a bound),
 (enable the defect audit with `--defect-audit <backend>` or `--defect-audit-cmd JSON`).
 Setup-time policy flags:
 `--review-finding-filtering {off,on}` controls the earlier finding-disposition stage;
-`--champion-audit` is on by default, and
+`--champion-audit` defaults to `on-with-both-judged`, and
 `--post-repair-judge N` sets the pre/post champion comparison panel (default: the round's
 `--judges` value).
 The setup option below also applies to major/minor revisions.
-`--revision-audit {on,off}` / `--no-revision-audit` (the post-revise
-chain; **on by default**): `--no-revision-audit` disables the revision audit
+`--revision-audit {on,off,on-with-both-judged}` / `--no-revision-audit` (the post-revise
+chain; **on by default**, or `on-with-both-judged` for a separate pre/post pair panel): `--no-revision-audit` disables the revision audit
 and its bounded repair and verification. The original revised candidate remains available.
 Independent rewrites, integration and judging still follow the configured plan. The opt-out is recorded as a named gap in
 `pipeline_config.json`, the setup summary and `reports/NAMED_GAPS.md`; the
@@ -1466,7 +1474,8 @@ The selection items are comma-separated and combine as a **union**:
 * a **round ordinal** or range — `--only 1,2` runs only the first and second
   rounds, every stage; `--only 1-3` is the same for rounds 1..3;
 * a **stage name** — the stage in every round: `rewrite`, `review`, `audit`,
-  `revise`, `integrate`, `judge`, plus the aliases `w`, `a`/`a2`, `i`, `merge`,
+  `revise`, `integrate`, `judge`, `champion_audit`, `champion_repair`,
+  `post_repair_judge`, plus the aliases `w`, `a`/`a2`, `i`, `merge`,
   `j` (plurals work too); in a journal revision mode the chain's `feedback`,
   `concerns`, `concern_audit`, `concern_repair`, `response_draft`, `response`,
   `response_audit` and `response_repair` stages are selectable as well (`fb`,
@@ -2337,8 +2346,10 @@ formatting used to be invisible to every stage. The pipeline now handles it:
   `guided_review/artifacts/M20_formatting.md` (one row per finding to dispose) and the
   review contract requires an `M20` coverage row, like M18/M19.
 * `decide` re-scans the winner, reports it in `decision.json` /
-  `DECISION_REPORT.md`, and `publish_final_clean` publishes the pin-identical
-  `corpus_<root name>-0x<digest12>/` copy. Formatting and reference repairs run
+  `DECISION_REPORT.md`, and `publish_final_clean` publishes the
+  `corpus_<root name>-0x<digest12>/` copy after verifying its pre-increment digest
+  against the pin; publication then advances the generation counters and repoints
+  the references. Formatting and reference repairs run
   in the producing stages, before the candidate is scored.
 * `decide --format-gate` promotes HIGH-severity findings (break-only
   paragraph/blank page, tracked changes, unreadable package) to decision
@@ -2745,8 +2756,9 @@ is silent. The never-ship names (`:Zone.Identifier`/`.DS_Store`-class OS stubs,
 before its corpus digest is recorded. The same stage-side pass holds a
 revision-session `README*.md` note under `reports/readme_notes/<run>/`, while
 the author's own README stays. `publish_final_clean` reports any residue that a
-package from an older orchestrator still carries, and preserves the judged
-bytes instead of changing the package after the pin.
+package from an older orchestrator still carries, preserves the judged content,
+and changes only the generation-counter names and the references that point at
+them after the pin check.
 
 ## Review finding filtering (`setup --review-finding-filtering on`): review → **filter** → revise
 
@@ -2821,8 +2833,7 @@ The response writer's internal self audit is advisory (flag and repair what it s
 fail the writer); the response-audit and response-repair stages re-audit the letter and own its
 repair when enabled (`--response-audit`). The repaired artifact must pass the role's code-side
 checks. In the linear revision chain,
-completed independent verification reports unresolved items as author warnings; an adverse verification with unresolved rows or blocked work withholds the repaired candidate `a{k}r` from the judge field, while a clean verification admits it. There is no recursive repair chain:
-a failed required gate blocks the affected output. A skipped optional chain step leaves
+completed independent verification reports unresolved items as author warnings; an adverse verification with unresolved rows or blocked work withholds the repaired candidate `a{k}r` from the judge field, while a clean verification admits it. There is no recursive repair chain: a repair-introduced residual is withheld with the pre-repair candidate decided and an author advisory (or handled by a bounded trim/follow-up); only true author-only required work blocks the affected output. A skipped optional chain step leaves
 other eligible candidates available.
 
 The revision chain retains `revision_audit/REPAIR_PLAN.json` and, for the
@@ -2842,8 +2853,9 @@ agent options. The check reuses its verified upstream data. Resume the owning
 workflow to accept the output after all required checks pass.
 
 Setup accepts `--revision-audit off` or `--no-revision-audit` and records the gap.
-The revision audit, the champion audit and review-finding filtering are on by default. The
-other writer-audit switches follow the same `--<stage>-audit on|off` form and default to `off`:
+The revision audit, the champion audit (default `on-with-both-judged`) and review-finding
+filtering are on by default. The other writer-audit switches follow the same
+`--<stage>-audit on|off|on-with-both-judged` form and default to `off`:
 `--config-fill-audit`, `--add-venue-audit`, `--conform-audit`,
 `--response-self-audit`, `--response-audit`, `--response-draft-audit`, `--feedback-audit`,
 `--rewrite-audit`, `--integrate-audit` and `--concerns-audit`. Use
@@ -3049,8 +3061,8 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 | review | 132 KB | 59 KB | 55% |
 | cold_start_review | 64 KB | 29 KB | 55% |
 | audit | 95 KB | 51 KB | 46% |
-| revise | 131 KB | 74 KB | 43% |
-| integrate | 120 KB | 64 KB | 46% |
+| revise | 130 KB | 74 KB | 43% |
+| integrate | 119 KB | 64 KB | 46% |
 | rewrite | 110 KB | 64 KB | 42% |
 | judge | 106 KB | 75 KB | 29% |
 | revision_audit | 44 KB | 22 KB | 50% |
@@ -3471,8 +3483,8 @@ need different treatment:
   cite one of twelve checks (Q1–Q12: premise, logic slip, logic jump, coherence,
   unexplained prerequisite, redundancy, non-academic wording, register, stiff
   phrasing, grammar, typography, segmentation) with a quote and the intended
-  reading. The tier carries the same four severity rungs as every other class
-  (Minor / Major / Critical / Fatal), and the rubric carries no provenance
+  reading. The tier carries the same three severity rungs as every other class
+  (Minor / Major / Critical), and the rubric carries no provenance
   vocabulary, so the panel stays blind.
 
 ## Provenance, identifiers and the residual gate
@@ -3616,20 +3628,19 @@ definition (`paper-skills/paper-revise/references/ledger.md`):
 |---|---|
 | 0 Editor/Reviewer concerns | `correctness` (unsupported claim, overclaim, UNDERCLAIM, rigor, ethics), `completeness` (required information missing) or `preservation` (removed content/limitation) |
 | 1 Completeness & Factual Integrity | `correctness` (factual error, wrong number/DOI/reference key, broken cross-reference) or `completeness` (mandatory item missing) |
-| 2 Writing Quality, Logic, Repetition | `consistency` (the same thing said/spelled/numbered two ways; a convention applied unevenly), `correctness` (the wording changes the meaning), `formatting` (a one-off wording preference) or `writing` (a grammar, punctuation or prose-flow error that changes no meaning; graded on the same four rungs as every class — a slip is Minor, prose a reader must work around is Major, unreadable prose is Critical/Fatal) |
+| 2 Writing Quality, Logic, Repetition | `consistency` (the same thing said/spelled/numbered two ways; a convention applied unevenly), `correctness` (the wording changes the meaning), `formatting` (a one-off wording preference) or `writing` (a grammar, punctuation or prose-flow error that changes no meaning; graded on the same three rungs as every class — a slip is Minor, prose a reader must work around is Major, unreadable prose is Critical) |
 | 3 Plagiarism / AI content | `correctness` (integrity of the content itself) |
-| 4 Technical Formatting | `formatting` (M18/M19/M20; graded on the same four rungs — an M18/M19 length/caption row is always Minor and worth at most ±1, since the venue's relaxed margins make slight over-length intended) |
+| 4 Technical Formatting | `formatting` (M18/M19/M20; graded on the same three rungs — an M18/M19 length/caption row is always Minor and worth at most ±1, since the venue's relaxed margins make slight over-length intended) |
 | 5 Missing / Unneeded Information | `completeness` |
 
-Severity is shared too (FATAL / CRITICAL / MAJOR / MINOR, four rungs) and is a **distance from
+Severity is shared too (CRITICAL / MAJOR / MINOR, three rungs) and is a **distance from
 correct** in every class — a detail that changes nothing a reader depends on is Minor, a changed
-reported fact/attribute/comparison (or prose/formatting a reader must work around) is Major, a
+reported fact/attribute/comparison (or prose/formatting a reader must work around) is Major, and a
 conclusion-changing, data-contradicting or category-impossible error is Critical (a fabricated
 number or citation whose reach is local — it does not underwrite the paper's conclusion — is
-Critical), and an artifact or claim that is unusable (a deliverable that cannot be opened or read,
-a fabricated result or citation presented as established *and* that the conclusion rests on) is
-Fatal; a factual error is not automatically Critical, and prose or formatting is not automatically
-Minor. An
+Critical; an artifact or claim that is unusable, including a fabricated result or citation presented as
+established when the conclusion rests on it, is the top Critical rung). A factual error is not
+automatically Critical, and prose or formatting is not automatically Minor. An
 improvement claim must name the class and the concrete item behind it -- a difference that cannot be
 named in this vocabulary is cosmetic and scores 0. What differs between sessions
 is the *deliverable*, not the vocabulary: an identification session reports
@@ -3696,16 +3707,15 @@ made mechanical where it can be:
   `manual-required`, not compressed.
 
 **The judge's integer is derived from its own ledger, and the TIER ORDER is the
-derivation** (judge contract v4, 2026-09-30; v5, 2026-10-10, adds the judge's OWN
-bounded discovery pass and the scoring of its `X-*` differences, under the same
-six tiers). Every class carries the same four
-severity rungs — Fatal 4 / Critical 3 / Major 2 / Minor 1, a distance from
+derivation** (judge contract v6, 2026-12-24). Every class carries the same three
+severity rungs — Critical 3 / Major 2 / Minor 1, a distance from
 correct — and the six tiers are compared **lexicographically** in the fixed
 priority order `correctness > preservation > completeness > consistency >
 writing > formatting`: the *first* tier whose net is not zero decides the
 comparison (resolved rows add, introduced rows subtract, the net is capped at
 ±4), its magnitude is bounded by the rung its own deciding rows can back (a run
-of MINOR rows reaches ±2, a MAJOR row ±3, a CRITICAL or FATAL row ±4), and every
+of MINOR rows reaches ±2, a MAJOR row ±3, a CRITICAL row ±3, with ±4 reached only
+by multiple strong rows), and every
 lower tier is then ignored — a consistency gain can never offset a correctness
 loss, and a formatting gain can never offset a completeness loss. `basis` names
 that deciding tier (for a net-zero score whose ledger still has rows, the
@@ -3714,7 +3724,7 @@ and a defect that damages the
 delivered artifact — a rendered blank page, an unprinted figure — is scored
 where its damage lives (`completeness` for missing content, graded by extent:
 one displaced page Minor, several pages or a section Major, an unusable artifact
-Fatal), never as cosmetic formatting. The v3 additive sum with differentiated
+Critical), never as cosmetic formatting. The v3 additive sum with differentiated
 caps is superseded: it made `formatting`/`writing` MINOR-only and let lower
 tiers offset higher ones, and its caps could DEMAND a number the rung check
 then forbade. One length rule survives
@@ -3739,54 +3749,26 @@ The artifact *process* is shared as well; the differences are deliberate:
 | `scores.json` (signed comparison items with class + severity) | judge | only the panel scores |
 
 **How a round is decided (one ranking key, every arm on the same terms):**
-the **v2 pairwise `defects@k` comparator** over the panel's canonical 48-cell
-defect census (the canonical cell order is
-`fatal_correctness_peer, fatal_correctness_own, …,
-minor_formatting_own`: fatal, critical, major and minor -- the SAME four severity
-rungs the census, the judge contract and the score model use, tier order, peer
-before own). For each pair (A, B), when both defect totals are at least the
-configured floor k -- default 10, `setup --tiebreak-defect-floor N` /
-`set-tiebreak-defect-floor N` -- compare the ordered per-cell prefix up to
-K = max(kth(A, k), kth(B, k)), where kth(V, k) is the canonical cell where V
-accumulates its k-th defect; if that prefix ties, compare the full defect totals.
-When either version has fewer than k defects, compare the full defect totals;
-missing census evidence is worse than measured evidence, never a zero. Then
-`-median`, then `-mean`, `IQR`, the provenance-free content digest; the run id is
-only a deterministic sort fallback, never a champion input. Retention is applied
-first: if the key's leader is not the incumbent and that leader ties the incumbent
-exactly on (median, mean, IQR), the incumbent is kept; otherwise the key's leader
-wins. The legacy adaptive-prefix `defects@K` column remains a diagnostic, not the
-ranking key. Cross-session
-deduplication IS the default (`dedup_mode` `location`, 2026-12-10): a pairwise
-field files one physical defect once per comparison direction, so without the
-merge the difference between a revised and a repaired package is mostly
-re-attribution and the key cannot resolve the repair's work. `set-dedup-mode
-off` restores the historical counts (each judge sheet's mentions, a repeated row
-inside one sheet counts once), and the peer/own split plus the
-exposure-normalized rates stay in the census for inspection either way. The
-`location` merge matches rows ACROSS sheets only on a structured key the judge
-can state exactly:
-the same defect class (the NORMALIZED CHECK ID the sheet cites -- `M01`, `M02`,
-… are examples, never a closed set: `J1`-`J5`, `FMT-*` (→ `M20`), the
-writing-rubric `Q` ids (→ `J3`) and any other id all work), the SAME
-exact line number parsed from `line N`, and excerpts of at least 7 words whose
-token-set Jaccard is >= 0.8. A row without a parseable line number or with a
-shorter excerpt is never merged, merges never cross the own/peer boundary (each
-source stays normalized by its own opportunities), and every merge is recorded
-in `reports/round<r>_dedup_audit.json` for inspection. The census comes from the panel's own ledgers, so the ranking
-leads on how many defects the panel actually attributed to each version. The
-self-reported `critical_remaining`/`writing_remaining` counts are still
-recorded and cross-checked against the frozen review (a revise arm claiming
-zero while the review lists such findings is warned), but they no longer rank:
-the census replaced them. They are never a score, a gate or a reason to make a
-version ineligible -- and the judge is
-never asked for either number (blinding). An exact tie on `median`, `mean` and
-`IQR` still keeps the incumbent base -- even when a challenger carries a lower
-defect prefix: a better count separates challengers, it does not retire an
-incumbent the panel cannot distinguish from them. `manual_steps`, caption
-lengths and hand-off placeholders are reported in
-`DECISION_REPORT.md` / `decision.json` (the table has `critical` and `writing`
-columns) but never ranked on.
+the champion key is **median descending -> mean descending -> raw severity burden
+ascending -> IQR -> content digest**. The burden is
+`#critical + (1/4 + eps) * #major + (1/16 + eps) * #minor`, computed from the
+**non-deduped** judge-authored defect rows (no cross-sheet, LLM or per-session
+merge). The epsilon gives a higher severity strict priority when the plain
+weights tie: one critical beats four majors, and one major beats four minors.
+The key is an exact scaled integer, not binary float arithmetic. Missing census
+evidence is worse than measured evidence, never a zero. The incumbent is kept
+only on an exact `(median, mean, burden, IQR)` tie; otherwise a better identity
+wins. The old `defects@K` comparator, the defect floor and the dedup modes are
+retired. `critical_remaining`, `writing_remaining`, `manual_steps`, caption
+lengths and hand-off placeholders are reported, never ranked on.
+
+The raw pairwise evidence is reported separately: `reports/round<r>_pairwise_defects.md`
+(rows = target-vs-opponent, columns = judge, cells = the defects that judge
+found), with the same data in `.csv` and `.json`. Pre/post-repair and audit pair
+panels have their own tables and matrices; neither their pair-relative rows nor
+the repaired `cr` candidate are merged into the main field's tables. The final
+champion and `cr`'s post-repair stats are recorded in the separate
+`champion_post_repair` record and the pin/winner.
 
 The numbers behind that table are inspectable per round: `run` writes
 `reports/round<r>_raw_scores.csv` as soon as the round is aggregated (decided or
@@ -3804,55 +3786,26 @@ median and the mean disagree?" is answered from the file alone.
 **The issue census: how many issues of each tier each version still carries.**
 The judge ledger is the only place an issue carries a tier, so `run` and `decide`
 COUNT it, in code, into `reports/round<r>_issue_census.csv` (one row per
-version/tier/severity, the run's name on every row, so a chain of runs
-concatenates into a trend) and into `decision.json` under
-`rounds[i].issue_census`; `DECISION_REPORT.md` prints the same table per round.
+version/tier/severity) and into `decision.json` under `rounds[i].issue_census`.
+Every judge-authored row counts as filed: there is no cross-sheet, LLM or
+per-session deduplication. `DECISION_REPORT.md` prints the same table per round.
 A comparison's `introduced` rows name the TARGET's defects and its `resolved`
-rows the OPPONENT's, so every row is attributed to the version whose defect it
-names, and rows are deduplicated per session (one defect repeated across a
-session's opponent comparisons counts once). The table separates `own` (the
-rows a version's own sweep sessions filed) from `peer` (the rows the other
-versions' comparisons filed against it) -- the panel's scrutiny check, since
-the two sources have different depth -- and normalizes by the sessions that
-could mention the version, which is stable as the field size changes. The
-orchestrator assigns the label from each comparison's target/opponent roles
-after the sheets exist; it is not provenance shown to the judge, and the judge
-never sees another session's findings. Since the
-2026-10-01 calibration it is also the selection's **leading ranking signal**:
-the `run` command accumulates the reported defect counts over the
-canonical severity_tier_category order (fatal, critical, major, minor -- the
-SAME four rungs this table reports, 48 cells) and stops at the first prefix where the
-cleanest ranked version reaches the configured floor (default 10 defects), or
-when every cell is used. The LEADING comparator is the ORDERED PER-CELL CENSUS at
-that prefix, compared cell by cell in the canonical severity/tier order (the panel
-median/mean/IQR are the tie-breaks below it): a smaller count in the first cell
-that differs wins, so one fatal defect does not tie with several minor ones. The
-cumulative total chooses the prefix; it is not the comparator itself, because a
-total would collapse one fatal defect and one minor defect to the same number.
-Two sibling files carry
-the numbers: `reports/round<r>_issue_matrix.csv` (fileA: rows = versions,
-columns = the cells in canonical order, values = reported counts) and
-`reports/round<r>_issue_cumulative.csv` (its prefix sums, same rows/columns); a
-third, `reports/round<r>_dedup_audit.json`, records every merge the default
-`location` mode made (`own`/`peer` in the census are the effective counts;
-`raw_own`/`raw_peer` and `merged_own`/`merged_peer` in the CSV say what was
-merged away).
+rows the OPPONENT's; `own` is the version's own sweep sessions, `peer` the other
+versions' comparisons against it. The rates divide by the sessions/opportunities
+that could mention the version. Three severity rungs remain: critical, major and
+minor. `reports/round<r>_issue_matrix.csv` (rows = versions, columns = the 36
+severity_tier_category cells) and `_issue_cumulative.csv` (its prefix sums) are
+report diagnostics; the ranking key does not read the cell order.
 
 **The defect list: WHICH defects, on which version.** The census counts; beside
 it `run`/`decide` write the long form, `reports/round<r>_defects.csv`: ONE row
-per defect mention the panel filed, carrying the version the row is attributed
-to, whether its own sweep or a peer comparison filed it (`source` +
-`side` + the comparison's `target_version`/`peer_version`), the judging session
-and its judge index, the frozen `check` id, the defect class (`tier`, the six
-scored classes), the `severity` rung (minor/major/critical/fatal) and the
-sheet's own `evidence` sentence as the verbal description. The rows obey the
-same attribution and per-session dedup rules as the census, and under
-`dedup_mode=location` (the default) a merged row stays visible with `counted=no` and
-`merged_into` naming the kept row's session -- so `counted=yes` rows always add
-up to the census's `total`. The round's REVIEW findings (the review pass's own
-defect list, with its `explanation` text) are exported beside it as
-`reports/round<r>_review_findings.csv` whenever the round has an archived
-review.
+per defect mention the panel filed, carrying the version, source/side, the
+comparison's target/peer, the judging session, the frozen `check` id, the tier,
+the three-rung severity and the sheet's `evidence` sentence. No row is merged.
+The round's REVIEW findings are exported beside it as
+`reports/round<r>_review_findings.csv` whenever the round has an archived review.
+The pairwise target-vs-opponent / judge matrix is the visualization of these same
+rows; see above.
 
 The panel-quality diagnostic that reads the same pairs has one fixed rule:
 `direction_flips` lists the pairs where BOTH sides claim to be better (both own
@@ -3906,10 +3859,9 @@ DIAGNOSTIC file family, never the ranking:
 `round<r>_auditedTP_issue_census.csv`, `round<r>_auditedTP_issue_matrix.csv`,
 `round<r>_auditedTP_issue_cumulative.csv`, `round<r>_auditedTP_raw_scores.csv`
 (the score rows are not audited, so this file repeats them under the audited
-name) and `round<r>_auditedTP_dedup_audit.json`, with the audit's own record in
-`round<r>_defect_audit.json`. The round's normal member table is printed as
-before, and a SECOND table then shows the same scores with `defects@K` and the
-severity totals re-counted over the TP rows only. **The champion selection
+name), with the audit's own record in `round<r>_defect_audit.json`. The round's
+normal member table is printed as before, and a SECOND table then shows the same
+scores with `burden` and the severity totals re-counted over the TP rows only. **The champion selection
 still reads the non-audited aggregation**: the audited dict is a copy, `sel` is
 computed before it, and neither the pin nor the winner is touched. The audit is
 OFF by default: enable it explicitly with `--defect-audit
@@ -4387,7 +4339,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 406 suites (a few
+any failure. They are independent, so run them in parallel — 409 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash
@@ -4485,11 +4437,13 @@ compatibility for a root with no `venue`/`article_type` key.
 This tree deliberately keeps **no** compatibility aliases, with the documented
 exceptions below. The breaking changes an older command line or root can hit:
 
-* input areas have ONE canonical name each: `non-revised/` and `raw-data/`.
+* input areas have ONE canonical name each: `non-revised/`, `raw-data/`,
+  `human-review-feedback/` and `llm-review-feedback/`.
   `raw_figs/` is refused by `setup` and by every command that loads a root;
   the pre-rename pristine spelling `non_revised/` is still RESOLVED for reads
-  (a writing command may migrate it). Rename any other legacy spelling once,
-  then re-run; it is not migrated.
+  (a writing command may migrate it), and `setup`/writing commands migrate the
+  legacy `human_review_feedback/` and `llm_review_feedback/` spellings. Rename
+  any other legacy spelling once, then re-run; it is not migrated.
   The OTHER exception is the raw-data area's pre-rename spelling: `setup`
   renames a source's `raw_data/` to `raw-data/` in the new root (repointing
   textual references; `--source` is untouched). After setup every command and

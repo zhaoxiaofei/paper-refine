@@ -73,11 +73,10 @@ def write_docx(path: Path, paragraphs, extra_parts=None) -> None:
 # F212 -- the no-eligible fallback carries the tie-break block
 # ---------------------------------------------------------------------------
 def test_ranking_no_eligible_tiebreak():
-    out = pp.derive_ranking({}, [], None, {}, 10, 1)
-    tb = out.get("tiebreak") or {}
-    check("F212 no-eligible carries tiebreak", tb.get("floor") == 10
-          and tb.get("cells_used") == 0 and tb.get("cell_total", tb.get("cells_total")) > 0,
-          repr(tb))
+    out = pp.derive_ranking({}, [], None, {}, 1)
+    check("F212 no-eligible carries the ranking key",
+          out.get("ranking_key") == "median_mean_weighted_burden_v1"
+          and out.get("ranking") == [], repr(out.get("ranking_key")))
 
 
 # ---------------------------------------------------------------------------
@@ -272,13 +271,13 @@ def test_f208_auto_round_payload():
             return {"id": rid, "corpus_digest": "d" * 64}
     _agg, sel = pp.auto_round_payload(_Ctx(), 1, vid="w1", mode="revise")
     row = (sel.get("ranking") or [{}])[0]
-    check("F208 an auto-promoted row has no fabricated zero-defect total",
-          row.get("defect_prefix_total") is None
-          and row.get("defect_prefix_census") is None, repr(row.get("defect_prefix_total")))
+    check("F208 an auto-promoted row has no fabricated zero-defect burden",
+          row.get("burden") is None and row.get("severity_counts") is None,
+          repr(row.get("burden")))
     check("F208 the auto-promoted round is marked unjudged",
           sel.get("judged") is False and sel.get("auto_promoted") is True, repr(sel.get("judged")))
     check("F208 a missing census sorts as missing evidence, never as zero defects",
-          pp.champion_sort_key(row)[0] == 10 ** 9, repr(pp.champion_sort_key(row)))
+          pp.champion_sort_key(row)[2] == (1, 0), repr(pp.champion_sort_key(row)))
 
 
 # ---------------------------------------------------------------------------

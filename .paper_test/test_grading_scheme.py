@@ -219,91 +219,42 @@ comps[0]["introduced"] = [{"tier": "formatting", "severity": "minor",
                            "evidence": "fixture: a defect this target carries"}]
 agg_b2b = np.aggregate_round(ctx, 2, FIELD)
 sel_b2b = np.select_champion(ctx, 2, agg_b2b)
-check("B2 the census prefix decides before the median/mean/IQR/digest",
-      sel_b2b["champion"] == "i1",
-      f"champion={sel_b2b['champion']} "
-      f"ranking={[(r['id'], r.get('issues', {}).get('minor')) for r in sel_b2b['ranking']]}")
-check("B2 the trace names the ordered per-cell census key",
-      any("per-cell defect census" in ln and "ranking key" in ln
+check("B2 the trace names the median-first raw-burden key",
+      any("ranking key: median desc -> mean desc -> raw severity burden" in ln
           for ln in sel_b2b["trace"]),
       str([ln for ln in sel_b2b["trace"] if "ranking key" in ln])[:220])
-check("B2 the ranking rows carry the prefix total and the cell count",
-      all("defect_prefix_total" in r and "tiebreak_prefix_cells" in r
-          for r in sel_b2b["ranking"]))
+check("B2 the ranking rows carry the measured burden and severity counts",
+      all("burden" in r and "severity_counts" in r for r in sel_b2b["ranking"]))
 
-# The canonical cell order is severity_tier_category: fatal, critical, major,
-# minor -- the SAME four rungs the census reports; tier in the scoring priority
-# order; peer before own. 48 cells.
 _cells = np.tiebreak_cell_names()
-check("B2 the tie-break cells follow severity_tier_category (fatal first, critical second, "
-      "minor last, peer before own)",
-      _cells[:4] == ["fatal_correctness_peer", "fatal_correctness_own",
-                     "fatal_preservation_peer", "fatal_preservation_own"]
-      and _cells[12:14] == ["critical_correctness_peer", "critical_correctness_own"]
+check("B2 the report matrix has 36 cells, critical first and minor last",
+      _cells[:2] == ["critical_correctness_peer", "critical_correctness_own"]
       and _cells[-1] == "minor_formatting_own"
-      and len(_cells) == len(np.TIEBREAK_SEVERITY_GROUPS) * len(np.BASIS_TIERS) * 2 == 48
-      and np.tiebreak_group_severities("fatal") == ("fatal",)
-      and np.tiebreak_group_severities("critical") == ("critical",),
-      str(_cells[:4] + _cells[-2:]))
-# The adaptive stop: keep adding cells until the version with the FEWEST defects
-# reaches the floor, or every cell is used.
-_cum = {"A": [1, 5, 12], "B": [0, 4, 11]}
-check("B2 the prefix stops when the cleanest version reaches the floor",
-      np.tiebreak_prefix_cells(_cum, ["A", "B"], 10) == 3
-      and np.tiebreak_prefix_cells(_cum, ["A", "B"], 30) == 3
-      and np.tiebreak_prefix_cells(_cum, ["A", "B"], 0) == 0,
-      f"{np.tiebreak_prefix_cells(_cum, ['A','B'], 10)}/"
-      f"{np.tiebreak_prefix_cells(_cum, ['A','B'], 30)}/"
-      f"{np.tiebreak_prefix_cells(_cum, ['A','B'], 0)}")
-# The cumulative defect count LEADS the key: it is compared before the median...
-row_better_census = {"median": 1.0, "mean": -9.0, "iqr": 0.0, "digest": "z", "id": "A",
-                     "defect_prefix_census": (0,), "defect_prefix_total": 0}
-row_worse_census = {"median": 1.0, "mean": 9.0, "iqr": 0.0, "digest": "a", "id": "B",
-                    "defect_prefix_census": (1,), "defect_prefix_total": 1}
-check("B2 the cumulative defect count is compared before the median and the mean",
-      np.champion_sort_key(row_better_census) < np.champion_sort_key(row_worse_census))
-# ... and a version with FEWER defects outranks one with a BETTER median (the
-# prefix leads: the median is the first tie-break below it).
-row_bad_median_clean = {"median": -2.0, "mean": -1.0, "iqr": 2.0, "digest": "z", "id": "A",
-                        "defect_prefix_census": (1,), "defect_prefix_total": 1}
-row_good_median_dirty = {"median": 3.0, "mean": 3.0, "iqr": 0.0, "digest": "a", "id": "B",
-                         "defect_prefix_census": (5,), "defect_prefix_total": 5}
-check("B2 the prefix outranks the median (fewer defects wins even with a lower median)",
-      np.champion_sort_key(row_bad_median_clean) < np.champion_sort_key(row_good_median_dirty))
-# The ORDERED census decides, not a single total (F184/Rule 6): one fatal
-# defect outranks two defects that live in a later tier, even though its total
-# is smaller. Collapsing to a total would tie a fatal with a minor.
-row_total_1 = {"median": 1.0, "mean": 1.0, "iqr": 0.0, "digest": "a", "id": "A",
-               "defect_prefix_census": (0, 2), "defect_prefix_total": 2}
-row_total_2 = {"median": 1.0, "mean": 1.0, "iqr": 0.0, "digest": "a", "id": "B",
-               "defect_prefix_census": (1,), "defect_prefix_total": 1}
-check("B2 the ordered census decides (a fatal defect is worse than two minor ones)",
-      np.champion_sort_key(row_total_1) < np.champion_sort_key(row_total_2))
-# ... and equal cumulative totals fall through to the mean.
-row_mean_better = {"median": 1.0, "mean": 2.0, "iqr": 9.0, "digest": "z", "id": "A",
-                   "defect_prefix_census": (1,), "defect_prefix_total": 1}
-row_mean_worse = {"median": 1.0, "mean": 1.0, "iqr": 0.0, "digest": "a", "id": "B",
-                  "defect_prefix_census": (1,), "defect_prefix_total": 1}
-check("B2 equal cumulative totals are broken by the mean",
-      np.champion_sort_key(row_mean_better) < np.champion_sort_key(row_mean_worse))
-# The configured floor changes the stop: floor 0 is the EMPTY prefix (Rule 6),
-# so no census cell leads and the panel statistics/digest decide; the default
-# floor 10 keeps accumulating to the cell that carries the only defect
-# (minor_formatting_own) and i1 wins.
-ctx.cfg["tiebreak_defect_floor"] = 0
-sel_floor0 = np.select_champion(ctx, 2, agg_b2b)
-check("B2 a floor of 0 uses the empty prefix and falls through to the digest",
-      sel_floor0["champion"] == "w1" and sel_floor0["tiebreak"]["cells_used"] == 0,
-      f"champion={sel_floor0['champion']} used={sel_floor0['tiebreak']['cells_used']}")
-ctx.cfg.pop("tiebreak_defect_floor", None)
+      and len(_cells) == 36, str(_cells[:2] + _cells[-1:]))
 
-# The incumbent-retention rule stays strictly statistical: a challenger with a
-# better census cannot dethrone a base the panel cannot distinguish on
+row_better_burden = {"median": 1.0, "mean": 1.0, "iqr": 0.0, "digest": "z",
+                     "burden": 0}
+row_worse_burden = {"median": 1.0, "mean": 1.0, "iqr": 0.0, "digest": "a",
+                    "burden": 16_000_000}
+check("B2 the burden breaks a median/mean tie",
+      np.champion_sort_key(row_better_burden) < np.champion_sort_key(row_worse_burden))
+row_high_median = {"median": 3.0, "mean": 3.0, "iqr": 0.0, "digest": "z",
+                   "burden": 9_999_999}
+row_low_median = {"median": 1.0, "mean": 1.0, "iqr": 0.0, "digest": "a", "burden": 0}
+check("B2 the median leads the burden",
+      np.champion_sort_key(row_high_median) < np.champion_sort_key(row_low_median))
+row_missing = {"median": 1.0, "mean": 1.0, "iqr": 0.0, "digest": "z", "burden": None}
+row_clean = {"median": 1.0, "mean": 1.0, "iqr": 0.0, "digest": "a", "burden": 0}
+check("B2 missing census evidence sorts after measured evidence at the burden rung",
+      np.champion_sort_key(row_clean) < np.champion_sort_key(row_missing))
+
+# The incumbent-retention rule stays a full-key rule: a challenger with a
+# better burden can retire a base the panel cannot distinguish on
 # (median, mean, IQR).
 ctx3 = make_ctx(tmp)
 full_panel(ctx3, {})
 sel3 = np.select_champion(ctx3, 2, np.aggregate_round(ctx3, 2, FIELD))
-check("B2 the census never dethrones the incumbent on an exact statistical tie",
+check("B2 the incumbent is retained only when the full key ties",
       sel3["champion_rep"] == "r1_a2"
       and any("incumbent base is retained" in ln for ln in sel3["trace"]),
       f"champion={sel3['champion']} rep={sel3['champion_rep']}")
@@ -320,8 +271,8 @@ sb = tmp / "runs" / np.rid_for_fresh(2, "a2")
 rec = ctx3.run(np.rid_for_fresh(2, "a2"))
 check("B2 writing_findings_input counts the frozen review's category-2 findings",
       np.writing_findings_input(ctx3, rec) == 2, str(np.writing_findings_input(ctx3, rec)))
-check("B2 critical_findings_input counts Critical AND Fatal severity (not Major/Minor)",
-      np.critical_findings_input(ctx3, rec) == 2, str(np.critical_findings_input(ctx3, rec)))
+check("B2 critical_findings_input counts Critical severity (fatal is retired)",
+      np.critical_findings_input(ctx3, rec) == 1, str(np.critical_findings_input(ctx3, rec)))
 shutil.rmtree(tmp, ignore_errors=True)
 
 # =====================================================================
@@ -495,18 +446,13 @@ sm = (getattr(np, "score_model_doc", lambda: {})() or {})
 check("D4 the score model documents the contract, the rules and the tie-breaks",
       sm.get("judge_contract") == CONTRACT
       and sm.get("tiebreaks") == [
-          "ordered per-cell defect census over the canonical severity_tier_category "
-          "prefix up to K = max(kth_defect_cell(A,k), kth_defect_cell(B,k)) when both "
-          "defect totals are >= k, each cell a separate lexicographic rung "
-          "(fatal->critical->major->minor, tier order, peer then own), ascending",
-          "full defect_total when the prefix ties or when either version is below k",
-          "-median", "-mean", "IQR", "digest",
-          "the incumbent rule is applied before the comparator and digest on an exact "
-          "(median, mean, IQR) tie"]
+          "-median", "-mean", "burden ascending", "IQR", "digest",
+          "the incumbent is retained only on an exact "
+          "(median, mean, burden, IQR) tie"]
       and "critical_remaining" not in " ".join(str(x) for x in sm.get("tiebreaks") or [])
       and any("critical_remaining" in str(x)
               for x in sm.get("reported_but_not_ranked") or [])
-      and sm.get("tiebreak_defect_floor") == np.DEFAULT_TIEBREAK_DEFECT_FLOOR
+      and sm.get("ranking_key") == "median_mean_weighted_burden_v1"
       and sm.get("scale") == [np.SCORE_MIN, np.SCORE_MAX]
       and any("CRITICAL" in r for r in (sm.get("graded_basis") or {}).get("rules") or [])
       and "unused rungs" in sm.get("scale_note", ""),
@@ -550,9 +496,7 @@ for name in ("rewrite", "revise", "integrate"):
 check("D5 the review prompt is not asked for a writing_remaining field",
       "writing_remaining" not in stage_prompts["review"])
 
-# The adaptive defect floor is a CLI parameter: `setup --tiebreak-defect-floor`
-# records it, `set-tiebreak-defect-floor` changes an existing root, `--show`
-# prints it.
+# The adaptive defect floor CLI was retired with the defect@K key.
 _floor_tmp = Path(tempfile.mkdtemp(prefix="paper_floor_"))
 _floor_src = _floor_tmp / "src"
 _floor_src.mkdir()
@@ -563,22 +507,9 @@ r = subprocess.run(_cli + ["setup", "--source", str(_floor_src), "--root",
                            "--rewrites", "0", "--revises", "1",
                            "--tiebreak-defect-floor", "3"],
                    capture_output=True, text=True)
-cfg_f = json.loads((_floor_tmp / "root" / "pipeline_config.json").read_text(encoding="utf-8"))
-check("D6 setup records --tiebreak-defect-floor",
-      r.returncode == 0 and cfg_f.get("tiebreak_defect_floor") == 3,
+check("D6 the retired --tiebreak-defect-floor flag is refused",
+      r.returncode != 0 and "unrecognized" in (r.stderr or r.stdout),
       (r.stderr or r.stdout)[-200:])
-r = subprocess.run(_cli + ["set-tiebreak-defect-floor", "5", "--root",
-                           str(_floor_tmp / "root")],
-                   capture_output=True, text=True)
-cfg_f = json.loads((_floor_tmp / "root" / "pipeline_config.json").read_text(encoding="utf-8"))
-check("D6 set-tiebreak-defect-floor changes an existing root",
-      r.returncode == 0 and cfg_f.get("tiebreak_defect_floor") == 5,
-      (r.stderr or r.stdout)[-200:])
-r = subprocess.run(_cli + ["set-tiebreak-defect-floor", "--show", "--root",
-                           str(_floor_tmp / "root")],
-                   capture_output=True, text=True)
-check("D6 --show prints the current floor", r.returncode == 0 and "floor: 5" in r.stdout,
-      (r.stdout or r.stderr)[-160:])
 shutil.rmtree(_floor_tmp, ignore_errors=True)
 
 # Every EDITING stage must validate what it produced, with a bounded loop, and
@@ -707,19 +638,19 @@ def gcomp(score, basis, resolved=(), introduced=(), checks=None):
     return c
 
 
-# F1: four severity rungs, a distance from correct in EVERY class (judge contract v4).
-check("F1 the judge prompt states the four-rung distance ladder in every tier",
-      "SEVERITY HAS FOUR RUNGS, AND IT IS A DISTANCE FROM CORRECT IN EVERY TIER" in judge_flat2
-      and "FATAL = the artifact or the claim is unusable" in judge_flat2
+# F1: three severity rungs, a distance from correct in EVERY class (judge contract v6).
+check("F1 the judge prompt states the three-rung distance ladder in every class",
+      "SEVERITY HAS THREE RUNGS, AND IT IS A DISTANCE FROM CORRECT IN EVERY CLASS" in judge_flat2
+      and "FATAL" not in judge_flat2
       and "MINOR = a detail that changes nothing a reader depends on" in judge_flat2
       and "MAJOR = the error changes a reported" in judge_flat2
       and "CRITICAL = the error changes a conclusion" in judge_flat2)
-check("F1 the shared class rule states the same four rungs",
-      "Severity has FOUR RUNGS, and it is a DISTANCE FROM CORRECT in EVERY class"
+check("F1 the shared class rule states the same three rungs",
+      "Severity has THREE RUNGS, and it is a DISTANCE FROM CORRECT in EVERY class"
       in " ".join(np.defect_class_rule().split()))
-check("F1 every tier accepts all four severities (the tier order, not a single-rung "
+check("F1 every tier accepts all three severities (the tier order, not a single-rung "
       "policy, keeps the classes apart)",
-      all(not basis_problems(gcomp({"minor": 1, "major": 2, "critical": 3, "fatal": 4}[sev],
+      all(not basis_problems(gcomp({"minor": 1, "major": 2, "critical": 3}[sev],
                                    tier, [grow(tier, sev)]), "c0", True)[0]
           for tier in np.BASIS_TIERS
           for sev in np.SEVERITIES))
@@ -795,7 +726,7 @@ check("F3 a 'clearly better' rung cannot rest on a speculative-AI row",
 ai_minor_same = grow("correctness", "minor", "M4", "abstract: n = 12 vs shipped 13")
 e_ai3, _w = basis_problems(gcomp(4, "correctness", [ai_crit, ai_minor_same]), "c0", True)
 check("F3 the decisive rung needs a non-AI CRITICAL row",
-      any("decisive rung needs a CRITICAL/FATAL item that is not" in x for x in e_ai3),
+      any("decisive rung needs a CRITICAL item that is not" in x for x in e_ai3),
       str(e_ai3)[:160])
 plag = grow("correctness", "critical", "J4",
             "verbatim duplication of a published figure legend")
@@ -866,7 +797,7 @@ check("F6 the blank-page ladder is representable and strictly ordered",
       and np.derived_comparison_score(gcomp(0, "none")) == 0)
 check("F6 a one-off stray empty line is cosmetic (0), not a page-sized defect",
       "is COSMETIC (0)" in judge_flat2 and "A blank LINE is not a blank PAGE" in judge_flat2)
-check("F6 formatting rows are graded on the same four rungs (a MAJOR one reaches +2)",
+check("F6 formatting rows are graded on the same three rungs (a MAJOR one reaches +2)",
       np.derived_comparison_score(gcomp(2, "formatting",
                                         [grow("formatting", "major")])) == 2
       and not basis_problems(gcomp(2, "formatting", [grow("formatting", "major")]),

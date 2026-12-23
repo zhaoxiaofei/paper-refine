@@ -337,9 +337,8 @@ def test_skills():
 def test_pipeline_rules():
     print("\n== pipeline rules ==")
     status_src = (WS / "paper_pipeline_parts/p12_conflicts_decide.py").read_text("utf-8")
-    check("D-007 the k=0 help says the defect layer is disabled",
-          "0 = panel statistics only" in status_src
-          and "0 = one cell only" not in status_src)
+    check("D-007 the status help names the median-first key",
+          "median desc -> mean desc" in status_src)
     tmp = scratch("fixbugs1027c_fp_")
     (tmp / "a.txt").write_text("body\n", encoding="utf-8")
     (tmp / "raw-data.disabled").mkdir()
@@ -385,10 +384,10 @@ def test_pipeline_rules():
     except RuntimeError as e:
         check("G-003 both probe blocks exhausted -> named refusal",
               "X-9001..X-9999" in str(e), str(e))
-    new = {"defect_prefix_census": [0, 5], "defect_prefix_total": 5}
-    old = {"defect_prefix_census": [1, 0], "defect_prefix_total": 1}
-    check("G-004 the no-progress key is the ordered census, not the total",
-          pp.no_progress_measure(new) < pp.no_progress_measure(old),
+    new = {"median": 0, "mean": 0, "iqr": 0, "burden": 5, "digest": "x"}
+    old = {"median": 0, "mean": 0, "iqr": 0, "burden": 1, "digest": "x"}
+    check("G-004 the no-progress key uses the weighted burden",
+          pp.no_progress_measure(new) > pp.no_progress_measure(old),
           f"{pp.no_progress_measure(new)} vs {pp.no_progress_measure(old)}")
     # G-006: the setter refuses to re-open the probe in a scoped mode.
     try:

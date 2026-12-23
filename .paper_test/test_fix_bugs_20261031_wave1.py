@@ -539,7 +539,7 @@ def test_docs() -> None:
           and "qwen38-27b" in readme and "dots3-note-preview" in readme)
     block = readme[readme.index("`--strict-venue` (accepted by every subcommand"):
                    readme.index("makes a missing", readme.index("`--strict-venue` (accepted"))]
-    check("F66 set-dedup-mode appears exactly once", block.count("`set-dedup-mode`") == 1,
+    check("F66 the retired set-dedup-mode is absent", block.count("`set-dedup-mode`") == 0,
           block.count("`set-dedup-mode`"))
     for cmd in ("set-author-to-complete", "set-placeholder-file",
                 "set-cold-start-review", "sync-code"):

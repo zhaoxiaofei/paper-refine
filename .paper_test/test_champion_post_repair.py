@@ -172,6 +172,15 @@ class ChampionAuditTests(unittest.TestCase):
                      "response_draft_audit", "feedback_audit", "rewrite_audit",
                      "integrate_audit"):
             self.assertEqual(getattr(on, dest), "on", dest)
+        both = parser.parse_args(["setup", "--source", "x", "--all-audit",
+                                   "on-with-both-judged"])
+        self.assertEqual(both.champion_audit, "on-with-both-judged")
+        self.assertEqual(both.revision_audit_chain, "on-with-both-judged")
+        self.assertEqual(both.template_audit, "on-with-both-judged")
+        both_upper = parser.parse_args(["setup", "--source", "x", "--all-audit", "off",
+                                        "--revision-audit", "ON-WITH-BOTH-JUDGED"])
+        self.assertEqual(both_upper.revision_audit_chain, "on-with-both-judged")
+        self.assertEqual(both_upper.champion_audit, "off")
         # Uppercase wins over a lowercase conflict, including across --all-audit.
         example = parser.parse_args(["setup", "--source", "x", "--all-audit", "off",
                                       "--revision-audit", "ON"])
@@ -188,12 +197,12 @@ class ChampionAuditTests(unittest.TestCase):
         self.assertEqual(specific_upper.champion_audit, "on")
         auto = parser.parse_args(["setup", "--source", "x", "--all-audit", "auto"])
         self.assertEqual(auto.all_audit, "auto")
-        self.assertEqual(auto.champion_audit, "on")
+        self.assertEqual(auto.champion_audit, "on-with-both-judged")
         self.assertEqual(auto.template_audit, "off")
         auto_reset = parser.parse_args(["setup", "--source", "x", "--all-audit", "off",
                                         "--revision-audit", "ON", "--all-audit", "auto"])
         self.assertEqual(auto_reset.revision_audit_chain, "on")
-        self.assertEqual(auto_reset.champion_audit, "on")
+        self.assertEqual(auto_reset.champion_audit, "on-with-both-judged")
         self.assertEqual(auto_reset.template_audit, "off")
         with self.assertRaises(SystemExit):
             parser.parse_args(["setup", "--source", "x", "--all-audit", "none"])
@@ -214,13 +223,15 @@ class ChampionAuditTests(unittest.TestCase):
         a = parser.parse_args(["setup", "--source", "x", "--judges", "2"])
         self.assertEqual(a.audit, "on")                    # review finding filter
         self.assertEqual(a.revision_audit_chain, "on")     # revision audit
-        self.assertEqual(a.champion_audit, "on")           # champion audit
+        self.assertEqual(a.champion_audit, "on-with-both-judged")  # champion audit
         for name in pp.WRITE_AUDIT_CONFIG_KEYS:
-            expected = "on" if name in ("champion", "champion_audit") else "off"
+            expected = ("on-with-both-judged"
+                        if name in ("champion", "champion_audit") else "off")
             self.assertEqual(pp.write_audit_policy(None, a,
                                                    pp.WRITE_AUDIT_CONFIG_KEYS[name]),
                              expected, name)
-        self.assertEqual(pp.write_audit_policy(None, {}, "champion_audit"), "on")
+        self.assertEqual(pp.write_audit_policy(None, {}, "champion_audit"),
+                         "on-with-both-judged")
         self.assertEqual(pp.round_post_repair_judges(self.ctx, 1), 1)
 
 

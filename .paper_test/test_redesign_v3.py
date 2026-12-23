@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The 2026-09-21 redesign, extended 2026-09-30 and 2026-10-10: judge contract v5 (four severity
+"""The 2026-09-21 redesign, extended 2026-09-30 and 2026-10-10: judge contract v6 (three severity
 rungs in every tier, lexicographic tier order, discovery X-* coverage), writing class,
 incumbent-margin ranking.
 
@@ -51,21 +51,21 @@ def comp(score, resolved=(), introduced=(), checks=True, basis="consistency"):
 
 
 def test_contract_v4():
-    print("== judge contract: four rungs in EVERY tier, lexicographic tier order, coverage ==")
-    check("the contract version is 5", np.JUDGE_CONTRACT_VERSION == 5,
+    print("== judge contract: three rungs in EVERY tier, lexicographic tier order, coverage ==")
+    check("the contract version is 6", np.JUDGE_CONTRACT_VERSION == 6,
           str(np.JUDGE_CONTRACT_VERSION))
     check("`writing` is a scored class", "writing" in np.BASIS_TIERS, str(np.BASIS_TIERS))
-    # 2026-09-30: EVERY tier is on the same four-rung scale (a distance from correct). The v3
-    # MINOR-only presentation classes are gone: a tier whose worst row is a MAJOR/CRITICAL/FATAL
+    # EVERY tier is on the same three-rung scale (a distance from correct). The v3
+    # MINOR-only presentation classes are gone: a tier whose worst row is a MAJOR/CRITICAL
     # one reaches +-3/+-4 like any other, and the TIER ORDER is what keeps correctness ahead.
-    check("every tier carries the same four severity rungs",
-          list(np.SEVERITIES) == ["minor", "major", "critical", "fatal"]
-          and np.SEVERITY_WEIGHTS == {"minor": 1, "major": 2, "critical": 3, "fatal": 4}
+    check("every tier carries the same three severity rungs",
+          list(np.SEVERITIES) == ["minor", "major", "critical"]
+          and np.SEVERITY_WEIGHTS == {"minor": 1, "major": 2, "critical": 3}
           and all(np.TIER_ROW_WEIGHTS[t] == np.SEVERITY_WEIGHTS for t in np.BASIS_TIERS)
           and all(np.TIER_CAPS[t] == 4 for t in np.BASIS_TIERS)
           and not hasattr(np, "MINOR_ONLY_TIERS"))
     for tier in np.BASIS_TIERS:
-        for sev, want in (("minor", 1), ("major", 2), ("critical", 3), ("fatal", 4)):
+        for sev, want in (("minor", 1), ("major", 2), ("critical", 3)):
             c = comp(want, [row(tier, sev)], basis=tier)
             e, _w = np.judge_basis_problems(c, "c[0]", strict=True)
             check(f"a {tier} {sev.upper()} row derives {want:+d} and passes",
@@ -260,12 +260,9 @@ def test_field_wide_ranking_and_reported_margin():
     sel2 = np.select_champion(ctx, 2, agg)
     check("flipping the incumbent pair does not change the champion (it is not a ranking key)",
           sel2["champion"] == "w1", f"champion={sel2['champion']}")
-    check("the trace documents the field-wide key and the reported-only margin",
-          any("ranking key: pairwise defect comparator (v2)" in ln
-              and "ordered per-cell defect census" in ln
-              and "severity_tier_category" in ln
-              and "each cell a separate lexicographic rung" in ln
-              and "then -median, -mean, IQR, digest" in ln for ln in sel2["trace"])
+    check("the trace documents the field-wide median-first key and the reported-only margin",
+          any("ranking key: median desc -> mean desc -> raw severity burden" in ln
+              and "IQR -> digest" in ln for ln in sel2["trace"])
           and any("vs_base is reported but NOT a ranking key" in ln for ln in sel2["trace"]),
           str(sel2["trace"][-1:])[:200])
 

@@ -180,8 +180,8 @@ def test_cosmetic_rule_is_one_rule():
           "-> IGNORE" not in P["integrate"] and "cosmetic-only difference" not in P["integrate"])
     check("the integration rule tells the session what a drop requires",
           "not nameable" in P["integrate"] and "Dropping a NAMEABLE difference" in P["integrate"])
-    check("the comparison session scores formatting/writing rows on the same four rungs",
-          "graded on the same four rungs as every other class" in P["judge"]
+    check("the comparison session scores formatting/writing rows on the same three rungs",
+          "graded on the same three rungs as every other class" in P["judge"]
           and "counted at its own class and rung" in P["judge"])
     check("both sessions read the same cosmetic sentence from the shared rules",
           P["judge"].count("cannot be named in this vocabulary is COSMETIC") == 1

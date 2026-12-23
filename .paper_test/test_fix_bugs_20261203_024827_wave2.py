@@ -357,7 +357,7 @@ def test_f29_original_representative():
                 "digest": digest, "vs_base": None, "caption_gate_ok": None}
     res = pp.derive_ranking({"orig": row(vs=False, digest="orig"),
                              "a1": row(digest="a1")},
-                            ["a2"], "a1", {}, 10, 1,
+                            ["a2"], "a1", {}, 1,
                             representatives={"a2": "orig"})
     check("F29 a representative that is `orig` is eligible, not rejected by a "
           "self-comparison it cannot have",

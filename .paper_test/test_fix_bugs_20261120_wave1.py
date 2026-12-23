@@ -229,12 +229,12 @@ def test_f031_todo_inside_prose_is_a_claim() -> None:
 
 # ---------------------------------------------------------------- F035
 def test_f035_legacy_dedup_default() -> None:
-    print("\n== F035: a legacy round re-aggregates under the recorded default ==")
+    print("\n== F035: legacy rounds no longer re-aggregate under a dedup mode ==")
     seen = {}
     real = pp.aggregate_round
 
-    def spy(c, r, field, dedup=None, rule=None):
-        seen["dedup"] = dedup
+    def spy(c, r, field, **kw):
+        seen["dedup_passed"] = "dedup" in kw
         return {"issue_census": {}, "issue_rows": [], "field": field}
 
     try:
@@ -243,30 +243,30 @@ def test_f035_legacy_dedup_default() -> None:
                       round_rec=lambda r: {"field": ["a", "b"]})
         pp._issue_file_agg(ctx, 1)
         pp._defect_rows_by_reaggregation(ctx, 1)
-        seen_rows = seen.get("dedup")
+        seen_rows = seen.get("dedup_passed")
         ctx2 = FakeCtx(cfg={"dedup_mode": "location"},
                        round_rec=lambda r: {"field": ["a", "b"]},
                        runs=lambda **kw: [])
         pp.write_round_defect_audit(ctx2, 1, agg=None, agent_cmd=None)
-        seen_audit = seen.get("dedup")
+        seen_audit = seen.get("dedup_passed")
     finally:
         pp.aggregate_round = real
-    check("F035 a round with no recorded dedup_mode uses the historical default 'off'",
-          seen.get("dedup") is not None and seen_rows == "off" and seen_audit == "off",
+    check("F035 no re-aggregation passes a dedup mode",
+          seen_rows is False and seen_audit is False,
           (seen_rows, seen_audit))
     # The census and its long-form defect list must re-aggregate under the SAME
     # mode; so must decision.json's score_model (F035 follow-up).
     p10 = (ROOT / "paper_pipeline_parts" / "p10_reports.py").read_text("utf-8")
-    check("F035 the defect-list re-aggregation uses the same default",
-          'dedup=rec.get("dedup_mode") or "off"' in p10, "p10 defect rows")
+    check("F035 the defect-list re-aggregation no longer passes a dedup mode",
+          'dedup=rec.get("dedup_mode")' not in p10, "p10 defect rows")
     p11 = (ROOT / "paper_pipeline_parts" / "p11_defect_audit.py").read_text("utf-8")
-    check("F035 the defect audit re-aggregates under the same default",
-          'dedup=rec.get("dedup_mode") or "off"' in p11, "p11 audit")
+    check("F035 the defect audit no longer passes a dedup mode",
+          'dedup=rec.get("dedup_mode")' not in p11, "p11 audit")
     p12 = (ROOT / "paper_pipeline_parts" / "p12_conflicts_decide.py").read_text("utf-8")
-    check("F035 decide re-derives a legacy round under the same default",
-          'dedup=rrec.get("dedup_mode") or "off"' in p12, "p12 fallback")
-    check("F035 decision.json's score_model records the same historical default",
-          'dedup=(final["stored"] or {}).get("dedup_mode") or "off"' in p12,
+    check("F035 decide no longer passes a dedup mode",
+          'dedup=rrec.get("dedup_mode")' not in p12, "p12 fallback")
+    check("F035 decision.json's score_model no longer records a dedup mode",
+          'dedup=(final["stored"] or {}).get("dedup_mode")' not in p12,
           "p12 score_model")
 
 

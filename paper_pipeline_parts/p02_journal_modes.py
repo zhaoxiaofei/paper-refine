@@ -29,19 +29,22 @@ VS_ORIGINAL_TOLERANCE = _ranking.VS_ORIGINAL_TOLERANCE
 TIEBREAK_SEVERITY_GROUPS = _ranking.TIEBREAK_SEVERITY_GROUPS
 SEVERITY_TIE_ORDER = _ranking.SEVERITY_TIE_ORDER
 TIEBREAK_SOURCES = _ranking.TIEBREAK_SOURCES
-DEFAULT_TIEBREAK_DEFECT_FLOOR = _ranking.DEFAULT_TIEBREAK_DEFECT_FLOOR
 tiebreak_cell_specs = _ranking.tiebreak_cell_specs
 tiebreak_cell_names = _ranking.tiebreak_cell_names
 tiebreak_group_severities = _ranking.tiebreak_group_severities
 _census_row = _ranking._census_row
 _census_row_measured = _ranking._census_row_measured
 issue_matrix_and_cumulative = _ranking.issue_matrix_and_cumulative
-tiebreak_prefix_cells = _ranking.tiebreak_prefix_cells
 _issue_summary_from_census = _ranking._issue_summary_from_census
+severity_counts_from_census = _ranking.severity_counts_from_census
+burden_int_from_counts = _ranking.burden_int_from_counts
+BURDEN_EPS_DEN = _ranking.BURDEN_EPS_DEN
+BURDEN_SCALE = _ranking.BURDEN_SCALE
+BURDEN_CRITICAL = _ranking.BURDEN_CRITICAL
+BURDEN_MAJOR = _ranking.BURDEN_MAJOR
+BURDEN_MINOR = _ranking.BURDEN_MINOR
 champion_sort_key = _ranking.champion_sort_key
 derive_ranking = _ranking.derive_ranking
-kth_defect_cell = _ranking.kth_defect_cell
-compare_defect_profiles = _ranking.compare_defect_profiles
 lenient_word_limit = _load_pipeline_module(MANUSCRIPT_WORDS_FILE).lenient_cap
 
 # =====================================================================
@@ -2740,8 +2743,8 @@ SCORE_MAX = 4
 # scores, 2026-09-17) used -3..3 and never once used +-4, so widening the range
 # would add rungs nobody uses instead of making the existing ones mean
 # something; the tier ledger is what fixes the calibration problem.
-# v4 (2026-09-30): the tier ORDER is the score. Every tier carries the same FOUR
-# severity rungs (minor 1 / major 2 / critical 3 / fatal 4, a distance from
+# v4 (2026-09-30): the tier ORDER is the score. Every tier carries the same THREE
+# severity rungs (minor 1 / major 2 / critical 3, a distance from
 # correct), the tiers are compared LEXICOGRAPHICALLY in
 # correctness > preservation > completeness > consistency > writing > formatting
 # order, and the first tier whose net is not zero decides the comparison -- a
@@ -2759,7 +2762,7 @@ SCORE_MAX = 4
 # silently ignore that class of findings again, and a version that resolved one
 # would not be ranked ahead of the version that still carried it. (v4 and
 # earlier: no discovery pass.)
-JUDGE_CONTRACT_VERSION = 5
+JUDGE_CONTRACT_VERSION = 6
 # The scoring classes, in priority order (2026-10-01 calibration):
 #   correctness  -- the truth of what is asserted (wrong claim, strength mismatch)
 #   preservation -- content lost or invented between the two versions
@@ -2772,12 +2775,12 @@ JUDGE_CONTRACT_VERSION = 5
 # outranked by) mechanical layout. Meaning-changing rows are refiled to
 # correctness by the class rule, so `consistency` here is the residual class.
 BASIS_VALUES = BASIS_TIERS + ("none",)
-# FOUR severity rungs, weakest first, and EVERY tier carries all four: minor 1 /
-# major 2 / critical 3 / fatal 4. The rungs are a DISTANCE FROM CORRECT (a
+# THREE severity rungs, weakest first, and EVERY tier carries all three: minor 1 /
+# major 2 / critical 3. The rungs are a DISTANCE FROM CORRECT (a
 # detail / a reported fact / a conclusion / an unusable artifact-or-claim), not
 # a factual-only scale, and each tier can reach the whole -4..+4 range.
-SEVERITIES = ("minor", "major", "critical", "fatal")
-SEVERITY_WEIGHTS = {"minor": 1, "major": 2, "critical": 3, "fatal": 4}
+SEVERITIES = ("minor", "major", "critical")
+SEVERITY_WEIGHTS = {"minor": 1, "major": 2, "critical": 3}
 TIER_ROW_WEIGHTS = {tier: dict(SEVERITY_WEIGHTS) for tier in BASIS_TIERS}
 # The per-tier net is capped at +-4: the scale's own bound. What keeps
 # correctness ahead of consistency is the LEXICOGRAPHIC tier order, not a
@@ -4143,7 +4146,7 @@ def caption_rule_template(profile=None, limit=None) -> str:
     NEVER by deleting scientific content, claims, limitations, or necessary methodological
     detail. A cut that removes content is a preservation defect and is worse than the long
     caption. A length/caption row is a formatting-tier MINOR row -- the venue's relaxed margins
-    make slight over-length intended, so it is never Major/Critical/Fatal: FORMATTING is the
+    make slight over-length intended, so it is never Major/Critical: FORMATTING is the
     lowest scoring tier, so a length row can decide only when every other tier (including
     writing) is zero; it must never inflate a candidate's critical-finding count.
   * If a caption cannot be brought under @@CAPTION_LIMIT@@ words without losing content, do not
@@ -5374,7 +5377,7 @@ MANUAL_TODO_RULE = """
         above) with these four columns, in this order:
         | TODO item ID | importance | author action | description |
         | T-001 | minor | CONFIRM/REJECT correction made by LLMs | <one line; escape any literal pipe> |
-        `importance` is exactly one of: fatal, critical, major, minor.
+        `importance` is exactly one of: critical, major, minor.
         `author action` is exactly one of:
           CONFIRM/REJECT correction made by LLMs
           MANUALLY DO/DO_NOT correct with LLMs-recommended corrections provided
@@ -6210,7 +6213,7 @@ def ensure_handoff_readme(ctx: Ctx, pkg_dir: Path, warns: list = None,
 MANUAL_TODO_CSV_NAME = "MANUAL_TODO.csv"
 MANUAL_TODO_COLUMNS = ("TODO item ID", "importance", "author_action", "description")
 MANUAL_TODO_MAX_BYTES = 8 * 1024 * 1024
-MANUAL_IMPORTANCES = ("fatal", "critical", "major", "minor")
+MANUAL_IMPORTANCES = ("critical", "major", "minor")
 # The DELIVERED (sibling) CSV beside `corpus.author_to_complete.md`.
 # It mirrors the README's classified rows and adds the two columns the author
 # needs to triage: the authoritative severity (the frozen finding's rung, never
@@ -6779,7 +6782,7 @@ def manual_todo_gate(pkg_dir: Path, write: bool = True, mode: str = None) -> tup
             warns.append(
                 f"{pkg.name}: the manual list has {counts} actionable item(s) but no classified "
                 f"TODO table; add one table with columns TODO item ID | importance | author "
-                f"action | description (T-001, fatal/critical/major/minor, one of the three "
+                f"action | description (T-001, critical/major/minor, one of the three "
                 f"author-action labels) -- MANUAL_TODO.csv is not generated until then")
         if csv_path.is_file():
             removed = ""
@@ -7191,8 +7194,9 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
     the author work recorded in the revision ledger and in the residual gate.
     This publisher-side pass copies those recorded items into ONE checklist.
     Publication passes `target_path` to keep it as a SIBLING of the judged
-    directory, so the delivered corpus stays byte-identical to the pin. It never
-    edits a document and never invents an item: every row is derived from a
+    directory, so this checklist pass never edits the judged content (the final
+    clean copy's generation counters are the separate, deliberate naming step).
+    It never invents an item: every row is derived from a
     ledger/residual/marker row in the package itself. The rows it owns sit in a
     marked block that is REPLACED on every publish, so resolved items disappear;
     author text and bullets outside that block are preserved.
@@ -7955,10 +7959,10 @@ SHARED_DECISION_BLOCK = """
 === THE SHARED DECISION RULES (identical in every session; only YOUR deliverable differs) ===
 D1. ONE vocabulary. Every difference, finding and residual is named by its CLASS and SEVERITY.
     Classes, highest priority first: correctness > preservation > completeness > consistency >
-    writing > formatting. Severities, a DISTANCE FROM CORRECT in every class: Fatal > Critical >
-    Major > Minor. A difference that cannot be named in that vocabulary is COSMETIC and counts 0 --
+    writing > formatting. Severities, a DISTANCE FROM CORRECT in every class: Critical > Major >
+    Minor. A difference that cannot be named in that vocabulary is COSMETIC and counts 0 --
     for everyone. A difference that CAN be named is never cosmetic: `formatting` and `writing` rows
-    are graded on the same four rungs as every other class, and always counted by whichever session
+    are graded on the same three rungs as every other class, and always counted by whichever session
     stands in front of the package.
     EVERY TWO-SIDED CHECK IS RUN IN BOTH DIRECTIONS, and a check reported from ONE side has not
     been run: a claim can be too strong (an overclaim) or too weak (an underclaim -- a supported
@@ -8175,9 +8179,9 @@ defect the same way; only the deliverable differs):
         @@T_WRITING@@ when it is a word, verb or connector that is less precise, less idiomatic
         or less academic than the alternative the register itself uses, or a grammar, spelling,
         punctuation, logic, coherence, redundancy or segmentation slip that changes no MEANING
-        (graded on the same four rungs as every class: a slip that costs the reader nothing is
+        (graded on the same three rungs as every class: a slip that costs the reader nothing is
         Minor, one that recurs or leaves a scope's topic unclear is Major, prose nobody can follow
-        is Critical/Fatal; a row whose evidence shows the meaning changed is refiled to
+        is Critical; a row whose evidence shows the meaning changed is refiled to
         @@T_CORRECTNESS@@); @@T_FORMATTING@@ only when the difference is purely mechanical
         (character spacing, line or paragraph breaks) and carries no prose quality -- those are
         the format sweep's own rows;
@@ -8186,19 +8190,16 @@ defect the same way; only the deliverable differs):
         COSMETIC rows, or @@T_COMPLETENESS@@ / @@T_CORRECTNESS@@ when the row damages the delivered
         artifact (see the artifact-damage rule above); category 5 (Missing / Unneeded
         Information) -> @@T_COMPLETENESS@@.
- * Severity has FOUR RUNGS, and it is a DISTANCE FROM CORRECT in EVERY class -- correctness,
-   preservation, completeness, consistency, prose and formatting alike. FATAL = the artifact or
+ * Severity has THREE RUNGS, and it is a DISTANCE FROM CORRECT in EVERY class -- correctness,
+   preservation, completeness, consistency, prose and formatting alike. CRITICAL = the artifact or
     the claim is unusable (a deliverable that cannot be opened or read, a rendering with no
     readable text, a fabricated result or citation that is presented as established AND that the
-    submission's conclusion rests on) AND no usable copy of that content ships elsewhere in the
-    package (a broken render beside an intact editable source is a packaging/completeness item,
-    not a fatal one); CRITICAL = the error changes a conclusion, contradicts the data, or is a
-    category impossibility (a fabricated number or citation whose reach is LOCAL -- it does not
-    underwrite the paper's conclusion, so the fabrication is Critical, not Fatal -- a claim the
-    data refute, a wrong species or kind); the decisive test for a fabrication is what depends on
-    it: a localized fabrication is Critical, the same fabrication carrying the conclusion is
-    Fatal; MAJOR = the error changes a reported fact, attribute, comparison or sample set, but
-    not the paper's conclusion (a wrong age
+    submission's conclusion rests on) or the error changes a conclusion, contradicts the data, or
+    is a category impossibility (a fabricated number or citation whose reach is LOCAL -- it does
+    not underwrite the paper's conclusion -- a claim the data refute, a wrong species or kind);
+    the decisive test for a fabrication is what depends on it: a localized fabrication is Critical,
+    the same fabrication carrying the conclusion is also Critical; MAJOR = the error changes a
+    reported fact, attribute, comparison or sample set, but not the paper's conclusion (a wrong age
     band, sex, unit or cohort label is the typical case), or a prose/formatting failure a reader
     must work around -- a slip that RECURS through a paragraph or section, or that leaves a scope's
     topic unclear, is MAJOR rather than several more MINOR rows, because the structural level a
@@ -8207,7 +8208,7 @@ defect the same way; only the deliverable differs):
     meaning survives). A finding's
     (category, severity) and a compared item's (class, severity) must come from the SAME defect and
     the SAME rung; "it is a factual error" alone does NOT make every rung CRITICAL, and a prose or
-    formatting defect is NOT thereby barred from MAJOR, CRITICAL or FATAL.
+    formatting defect is NOT thereby barred from MAJOR or CRITICAL.
   * A claim BOTH versions get wrong is scored by the DISTANCE between the two errors: file the
     opponent's error as a `resolved` row and the target's error, when it still has one, as an
     `introduced` row, each at its OWN rung. Two rows of the same rung cancel -- which is exactly
@@ -8216,14 +8217,14 @@ defect the same way; only the deliverable differs):
     not print, or an unreadable rendering is classified by what it DAMAGES, never filed as a
     cosmetic formatting row -- content missing from the delivered artifact is @@T_COMPLETENESS@@
     (one displaced page/figure = minor, several pages or a whole section = major, an artifact with
-    no usable copy of its content = fatal), and an artifact that is corrupt or not what the authors believe they
+    no usable copy of its content = critical), and an artifact that is corrupt or not what the authors believe they
     submitted is @@T_CORRECTNESS@@. A figure embedded at a size whose width-to-height ratio does
     not match its own image file is artifact damage too: the delivered figure no longer shows the
     geometry its source encodes (a visibly distorted figure is at least major; a distortion that
     changes the apparent data is correctness-tier). A ONE-OFF stray empty line, a spacing slip, an
     italic/quotation treatment or a mixed URL style is COSMETIC (0) -- it becomes
     @@T_CONSISTENCY@@ when the same convention is broken repeatedly instead -- and a
-    @@T_FORMATTING@@ row is graded by the same four rungs (a cosmetic slip that is filed at all
+    @@T_FORMATTING@@ row is graded by the same three rungs (a cosmetic slip that is filed at all
     stays minor; damage a reader must work around is major). A blank line is not a blank PAGE: the
     break-only paragraph that pushes a page break is artifact damage, graded by the extent of
     what it displaces. A length/caption row (`M18`/`M19`) is always a @@T_FORMATTING@@ MINOR row:
@@ -9204,7 +9205,7 @@ DISCOVERY_MIN_GAP_ROWS = 25          # D1's floor ("target >= 25 rows total")
 DISCOVERY_PROPOSAL_MIN = 37          # M18-M20 reserved by the pipeline, M21-M36 adopted
 DISCOVERY_PROBE_ID_RE = re.compile(r"\bP2-\d{2,}\b")
 DISCOVERY_X_ID_RE = re.compile(r"^X-\d+$")
-DISCOVERY_SEVERITIES = ("fatal", "critical", "major", "minor")
+DISCOVERY_SEVERITIES = ("critical", "major", "minor")
 # D5's zero-proposal escape: the file must SAY there were no proposals (and
 # why), never just be a placeholder -- the honest-limits rule of the round.
 DISCOVERY_NO_PROPOSAL_RE = re.compile(

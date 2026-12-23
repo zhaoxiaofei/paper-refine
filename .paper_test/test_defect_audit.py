@@ -233,9 +233,14 @@ def main() -> int:
               and audited["stats"] is agg["stats"])
         check("the audited census counts only the TP rows",
               total(audited["issue_census"]) == 2, total(audited["issue_census"]))
-        # The audited dedup file lists the merges whose KEPT row is a TP. The
-        # judge sheets quote `line N: <quote>` (the documented location-dedup
-        # format), so the matcher must normalize both sides the same way.
+        sel_dirty = {"champion": "a", "ranking": [
+            {"id": "a", "issues": {"minor": {"own": 9, "peer": 0}}, "burden": 999},
+            {"id": "b", "issues": {"minor": {"own": 0, "peer": 0}}, "burden": 0}]}
+        stripped = pd.audited_table_sel(sel_dirty)
+        check("the audited table drops the non-audited burden and issues",
+              all("burden" not in r and "issues" not in r for r in stripped["ranking"])
+              and stripped["champion"] == "a", str(stripped))
+        # No deduplication: both mentions are counted and no dedup audit exists.
         dedup_obs = [
             ("judge_d1", "a", "b", {
                 "score": 1, "basis": "correctness",
@@ -251,60 +256,21 @@ def main() -> int:
                 "resolved": []}),
         ]
         d_agg = {"field": ["a", "b"],
-                 "issue_rows": pd.build_issue_ledger_rows(dedup_obs, ["a", "b"],
-                                                          dedup="location"),
+                 "issue_rows": pd.build_issue_ledger_rows(dedup_obs, ["a", "b"]),
                  "issue_census": pd.build_issue_census(dedup_obs, ["a", "b"],
-                                                       sessions_expected=2,
-                                                       dedup="location")}
+                                                       sessions_expected=2)}
         d_rows = pd.defect_list_rows(ctx, 1, d_agg)
-        check("the location-dedup fixture merges one duplicate",
-              [r["counted"] for r in d_rows] == ["yes", "no"] and len(d_rows) == 2, d_rows)
-        d_labelled = pd.apply_defect_audit(d_rows, {r["defect_id"]: ("TP", "stub")
-                                                    for r in d_rows})
-        d_payload = pd._audited_dedup_payload(ctx, 1, d_agg, d_labelled)
-        check("the audited dedup file keeps the merge when its kept row is a TP",
-              d_payload.get("merged_rows") == 1 and len(d_payload.get("merges") or []) == 1,
-              d_payload.get("merged_rows"))
-        d_kept_fp = pd.apply_defect_audit(d_rows, {
-            d_rows[0]["defect_id"]: ("FP", "stub"), d_rows[1]["defect_id"]: ("TP", "stub")})
-        d_payload_fp = pd._audited_dedup_payload(ctx, 1, d_agg, d_kept_fp)
-        check("a merged row whose KEPT row is an FP is not listed",
-              d_payload_fp.get("merged_rows") == 0, d_payload_fp.get("merged_rows"))
-        # The audited TABLE must re-read defects@K / the severity totals from the
-        # audited census, not from the ranking rows `select_champion` wrote.
-        sel = {"champion": "a",
-               "ranking": [
-                   {"id": "a", "issues": {"minor": {"own": 3, "peer": 0}},
-                    "defect_prefix_total": 3, "writing_remaining": 0,
-                    "is_base": False},
-                   {"id": "b", "issues": {"minor": {"own": 0, "peer": 0}},
-                    "defect_prefix_total": 0, "writing_remaining": 0,
-                    "is_base": False}],
-               "tiebreak": {"cells_used": 48, "cells_total": 48, "floor": 10}}
-        def member_row(rows, mid):
-            return next(r for r in rows[1:] if r[0] == mid)
-        plain_row = member_row(pd.round_member_table_rows(
-            ctx, 1, [{"id": "a"}, {"id": "b"}], agg, sel, "a"), "a")
-        aud_row = member_row(pd.round_member_table_rows(
-            ctx, 1, [{"id": "a"}, {"id": "b"}], audited,
-            pd.audited_table_sel(sel), "a"), "a")
-        check("the non-audited table keeps the ranking row's defect numbers",
-              plain_row[1] == "3" and plain_row[9].endswith("/3"),
-              (plain_row[1], plain_row[9]))
-        check("the audited table re-reads defects@K from the audited census",
-              aud_row[1] == "2" and aud_row[9].endswith("/2"),
-              (aud_row[1], aud_row[9]))
-        check("the audited table keeps the score columns and the champion note",
-              plain_row[2:9] == aud_row[2:9] and plain_row[-1] == aud_row[-1] == "CHAMPION",
-              (plain_row[2:9], aud_row[2:9]))
+        check("the no-dedup fixture keeps both mentions",
+              [r["counted"] for r in d_rows] == ["yes", "yes"] and len(d_rows) == 2, d_rows)
         files = pd.write_defect_audit_reports(ctx, 1, agg, labelled, audited=audited)
         names = sorted(p.name for p in files)
         for want in ("round1_auditedTP_defects.csv", "round1_auditedTP_issue_census.csv",
                      "round1_auditedTP_issue_matrix.csv",
                      "round1_auditedTP_issue_cumulative.csv",
-                     "round1_auditedTP_raw_scores.csv",
-                     "round1_auditedTP_dedup_audit.json"):
+                     "round1_auditedTP_raw_scores.csv"):
             check(F"wrote {want}", (ctx.reports_dir / want).is_file())
+        check("no dedup audit artifact is written",
+              not (ctx.reports_dir / "round1_auditedTP_dedup_audit.json").is_file())
         fields = (ctx.reports_dir / "round1_auditedTP_defects.csv") \
             .read_text(encoding="utf-8").splitlines()
         check("the audited defect list keeps the TP rows and the audit columns",

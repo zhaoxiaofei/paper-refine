@@ -366,7 +366,7 @@ def test_ranking_representative() -> None:
     stats = {"orig": stat(digest="dorig"), "r1_pin": stat(digest="d1", median=2.0),
              "r2_pin": stat(digest="d2", is_base=True, median=1.0),
              "a2": stat(digest="d2b")}
-    sel = pp.derive_ranking(stats, ["w1"], "r2_pin", {}, 0, 2,
+    sel = pp.derive_ranking(stats, ["w1"], "r2_pin", {}, 2,
                             representatives={"w1": "r1_pin"})
     # Rule 5: identity is the content digest, and a version that was not judged
     # cannot win. `w1` has no panel row of its own (its bytes differ from the

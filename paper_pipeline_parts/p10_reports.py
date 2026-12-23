@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 10/32 of the pipeline -- executed by the
+# Part 10/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -509,15 +509,13 @@ def write_round_raw_scores(ctx: Ctx, r: int, agg: dict = None, name: str = None)
 # the pipeline root's name so rows from several runs can be told apart.
 ISSUE_CENSUS_FIELDS = ("run", "round", "version", "tier", "severity", "own", "peer",
                        "total", "per_session",
-                       # The counts are per-session mentions (the default
-                       # `dedup_mode` location merges structured-location rows
-                       # across sheets); the rates divide them by the
-                       # opportunities.
+                       # The counts are raw per-session mentions (no
+                       # cross-sheet or per-session deduplication); the rates
+                       # divide them by the opportunities.
                        "own_rate", "peer_rate",
-                       # `own`/`peer` are the EFFECTIVE counts. With the default
-                       # `dedup_mode` "location" the *_raw columns are what the
-                       # sheets filed and *_merged how many rows were merged
-                       # away; both equal their effective counterparts when off.
+                       # `own`/`peer` are the raw counts; the *_raw columns are
+                       # retained as compatibility aliases and the *_merged
+                       # columns stay zero because no dedup mode is active.
                        "raw_own", "raw_peer", "merged_own", "merged_peer",
                        "dedup_mode",
                        "own_sessions", "peer_sessions", "own_opps", "peer_opps",
@@ -562,10 +560,9 @@ def write_round_issue_census(ctx: Ctx, r: int, agg: dict = None,
 
     It answers "how many issues of each tier does each version carry, and who
     found them (own sweep vs peer comparison)" -- the number a chain of runs
-    compares across rounds. The selection's LEADING comparator reads the reported
-    per-source counts through the two sibling files this module also writes:
-    `round<r>_issue_matrix.csv` (each severity_tier_category cell) and
-    `round<r>_issue_cumulative.csv` (their prefix sums).
+    compares across rounds. The census feeds the raw severity burden of the
+    median-first ranking key; the sibling `round<r>_issue_matrix.csv` and
+    `round<r>_issue_cumulative.csv` are report diagnostics over the raw counts.
     ONE row per (version, tier, severity), zeros included, so the file's shape
     is stable across rounds and runs even when a round's sheets carry no ledger
     rows.
@@ -581,13 +578,10 @@ def _issue_file_agg(ctx: Ctx, r: int, agg: dict = None) -> tuple:
     if agg is None:
         rec = ctx.round_rec(r)
         field = [str(v) for v in (rec.get("field") or [])]
-        # Re-aggregate with the mode the round was DECIDED with, not today's
-        # config: a `--dedup-mode location` round back-filled here must produce
-        # the same census/dedup audit its decision read (F166). A legacy round
-        # that predates the record was decided with the historical default
-        # (`off`); passing None made `aggregate_round` read the LIVE config, so
-        # changing today's mode re-aggregated a past round under it (F035).
-        agg = (aggregate_round(ctx, r, field, dedup=rec.get("dedup_mode") or "off")
+        # Re-aggregate the recorded field. The census is raw: there is no
+        # dedup mode to read from today's configuration, and no legacy round
+        # is re-ranked under a mode it was never decided with.
+        agg = (aggregate_round(ctx, r, field)
                if field else {"issue_census": {}, "field": []})
     return r, agg
 
@@ -597,10 +591,9 @@ def _issue_file_agg(ctx: Ctx, r: int, agg: dict = None) -> tuple:
 # per defect -- the version it belongs to, who found it (own sweep vs peer
 # comparison), the sheet it came from and the target/opponent of that
 # comparison, the frozen check id, the defect class (`tier`), the severity rung,
-# and the sheet's own evidence sentence as the verbal description. `counted`
-# separates the mentions the census counted (`yes`) from the ones the OPT-IN
-# `dedup_mode` "location" merged into an earlier row (`no`, with `merged_into`
-# naming the kept row's session), so the two files stay consistent.
+# and the sheet's own evidence sentence as the verbal description. `counted`/
+# `merged_into` are compatibility columns: every row is counted (`yes`) and no
+# row is merged, so the two files stay consistent with the no-dedup contract.
 DEFECT_LIST_FIELDS = ("run", "round", "defect_id", "version", "source", "side",
                       "target_version", "peer_version", "session", "judge_index",
                       "check", "tier", "severity", "evidence",
@@ -655,12 +648,9 @@ def _defect_rows_by_reaggregation(ctx: Ctx, r: int) -> list:
     field = [str(v) for v in (rec.get("field") or [])]
     if not field:
         return []
-    # The defect list is the census's long form, so it must re-aggregate under
-    # the SAME historical mode: a legacy round (no recorded dedup_mode) was
-    # decided with the documented default "off", never today's live config
-    # (F035).
-    return list(aggregate_round(ctx, int(r), field,
-                                dedup=rec.get("dedup_mode") or "off").get("issue_rows") or [])
+    # The defect list is the census's raw long form; there is no dedup mode to
+    # preserve across a re-decision.
+    return list(aggregate_round(ctx, int(r), field).get("issue_rows") or [])
 
 
 def write_round_defects(ctx: Ctx, r: int, agg: dict = None, name: str = None) -> Path:
@@ -672,16 +662,310 @@ def write_round_defects(ctx: Ctx, r: int, agg: dict = None, name: str = None) ->
     defect mention, with the version it is attributed to, its source (own/peer),
     the comparison's target and opponent, the frozen check id, the defect class
     (`tier`), the severity rung, and the sheet's own evidence sentence as the
-    verbal description. `counted`/`merged_into` keep the file consistent with
-    the census under the default `dedup_mode` "location" (`off` is the opt-in
-    legacy mode that counts every sheet's rows separately). Rows are ordered by
-    the version (field order), then severity (fatal first), then defect class in
+    verbal description. `counted`/`merged_into` are retained as compatibility
+    columns; every row is counted and no row is merged. Rows are ordered by
+    the version (field order), then severity (critical first), then defect class in
     the scoring priority order.
     """
     r, agg = _issue_file_agg(ctx, r, agg)
     rows = defect_list_rows(ctx, r, agg)
     p = ctx.reports_dir / (name or f"round{r}_defects.csv")
     return write_csv_atomic(p, DEFECT_LIST_FIELDS, rows)
+
+
+PAIRWISE_DEFECT_FIELDS = ("run", "round", "target", "opponent", "judge", "side",
+                          "severity", "tier", "check", "evidence", "comparison_score",
+                          "comparison_basis")
+
+
+def _pairwise_judged_cells(agg: dict) -> set:
+    """(target, opponent, judge) triples that actually received a score."""
+    out = set()
+    for row in (agg or {}).get("score_rows") or []:
+        target = str(row.get("sheet_target") or "")
+        if str(row.get("direction") or "") == "received":
+            opponent = str(row.get("member") or "")
+        else:
+            opponent = str(row.get("opponent_id") or "")
+        judge = str(row.get("source_judge_run") or "")
+        if target and opponent and judge and target != opponent:
+            out.add((target, opponent, judge))
+    return out
+
+
+def pairwise_defect_matrix(agg: dict, r: int) -> dict:
+    """Build the target-vs-opponent / judge / defects matrix from RAW rows."""
+    field = [str(v) for v in (agg or {}).get("field") or []]
+    issues = list((agg or {}).get("issue_rows") or [])
+    judged = _pairwise_judged_cells(agg)
+    judges = sorted({str(x.get("session") or "") for x in issues} |
+                    {j for _t, _o, j in judged})
+    judges = [j for j in judges if j]
+    by_cell = {}
+    for row in issues:
+        key = (str(row.get("target_version") or ""), str(row.get("peer_version") or ""),
+               str(row.get("session") or ""))
+        by_cell.setdefault(key, []).append(row)
+    matrix = {}
+    markdown_rows = []
+    for target in field:
+        matrix[str(target)] = {}
+        for opponent in field:
+            if opponent == target:
+                continue
+            cells = {}
+            md_cells = []
+            for judge in judges:
+                key = (str(target), str(opponent), judge)
+                got = by_cell.get(key) or []
+                is_judged = key in judged
+                cells[judge] = {
+                    "judged": is_judged,
+                    "defects": [
+                        {"side": str(x.get("side") or ""),
+                         "severity": str(x.get("severity") or ""),
+                         "tier": str(x.get("tier") or ""),
+                         "check": str(x.get("check") or ""),
+                         "evidence": str(x.get("evidence") or "")}
+                        for x in got],
+                }
+                md_cells.append(_pairwise_md_cell(got, is_judged))
+            matrix[str(target)][str(opponent)] = cells
+            markdown_rows.append((target, opponent, md_cells))
+    summary = []
+    for vid in field:
+        counts = severity_counts_from_census(vid, (agg or {}).get("issue_census") or {})
+        summary.append({"version": vid,
+                        "critical": (counts or {}).get("critical"),
+                        "major": (counts or {}).get("major"),
+                        "minor": (counts or {}).get("minor"),
+                        "burden": burden_int_from_counts(counts)})
+    return {"run": None, "round": int(r), "field": field, "judges": judges,
+            "matrix": matrix, "rows": [{"target": t, "opponent": o, "cells": c}
+                                       for t, o, c in markdown_rows],
+            "summary": summary}
+
+
+def _pairwise_md_cell(defects, judged: bool) -> str:
+    if not judged:
+        return "—"
+    if not defects:
+        return ""
+    parts = []
+    for d in defects:
+        side = "T" if str(d.get("side")) == "introduced" else "O"
+        text = (f"{side}: {d.get('severity')}/{d.get('tier')} "
+                f"{d.get('check')} — {d.get('evidence')}")
+        parts.append(md_table_cell(text))
+    return "<br>".join(parts)
+
+
+def pairwise_defect_markdown(matrix: dict) -> str:
+    judges = matrix.get("judges") or []
+    lines = ["| target vs opponent | " + " | ".join(judges) + " |",
+             "|---|" + "|".join("---" for _ in judges) + "|"]
+    for row in matrix.get("rows") or []:
+        label = f"{row['target']} vs {row['opponent']}"
+        lines.append("| " + label + " | " + " | ".join(row.get("cells") or []) + " |")
+    if matrix.get("summary"):
+        lines += ["", "| version | #critical | #major | #minor | burden |",
+                  "|---|---|---|---|---|"]
+        for s in matrix["summary"]:
+            lines.append("| {version} | {critical} | {major} | {minor} | {burden} |".format(
+                **{k: ("-" if s.get(k) is None else s.get(k))
+                   for k in ("version", "critical", "major", "minor", "burden")}))
+    return "\n".join(lines) + "\n"
+
+
+def write_round_pairwise_defects(ctx: Ctx, r: int, agg: dict = None,
+                                 name_prefix: str = None) -> dict:
+    """Write the raw pairwise defect matrix (Markdown, CSV, JSON)."""
+    r, agg = _issue_file_agg(ctx, r, agg)
+    matrix = pairwise_defect_matrix(agg, r)
+    matrix["run"] = getattr(getattr(ctx, "root", None), "name", "unknown")
+    prefix = name_prefix or f"round{r}"
+    reports_dir = getattr(ctx, "reports_dir", None)
+    if reports_dir is None:
+        root = getattr(ctx, "root", None)
+        if root is None:
+            return {"matrix": matrix, "markdown": None, "csv": None, "json": None}
+        reports_dir = Path(root) / "reports"
+    reports_dir = Path(reports_dir)
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    md_path = reports_dir / f"{prefix}_pairwise_defects.md"
+    write_text_atomic(md_path, pairwise_defect_markdown(matrix))
+    csv_rows = []
+    _run_name = matrix.get("run") or getattr(getattr(ctx, "root", None), "name", "unknown")
+    for x in (agg or {}).get("issue_rows") or []:
+        csv_rows.append({"run": _run_name, "round": int(r),
+                         "target": x.get("target_version"),
+                         "opponent": x.get("peer_version"),
+                         "judge": x.get("session"),
+                         "side": x.get("side"), "severity": x.get("severity"),
+                         "tier": x.get("tier"), "check": x.get("check"),
+                         "evidence": x.get("evidence"),
+                         "comparison_score": x.get("comparison_score"),
+                         "comparison_basis": x.get("comparison_basis")})
+    csv_path = reports_dir / f"{prefix}_pairwise_defects.csv"
+    write_csv_atomic(csv_path, PAIRWISE_DEFECT_FIELDS, csv_rows)
+    json_path = reports_dir / f"{prefix}_pairwise_defects.json"
+    write_json_atomic(json_path, matrix)
+    return {"matrix": matrix, "markdown": md_path, "csv": csv_path, "json": json_path}
+
+
+def _panel_num(value, fmt: str) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "-"
+    try:
+        return format(value, fmt)
+    except (TypeError, ValueError):
+        return "-"
+
+
+def post_repair_panel_lines(r: int, rrec: dict) -> list:
+    """Markdown lines for the separate pre/post-repair panel, if recorded."""
+    pr = rrec.get("post_repair") if isinstance(rrec, dict) else None
+    if not isinstance(pr, dict) or not (
+            pr.get("used") or pr.get("aggregate") or pr.get("withheld")
+            or pr.get("author_work_advisory")):
+        return []
+    raw_agg = pr.get("aggregate")
+    agg = raw_agg if isinstance(raw_agg, dict) else {}
+    stats = agg.get("stats") if isinstance(agg.get("stats"), dict) else {}
+    census = agg.get("issue_census") if isinstance(agg.get("issue_census"), dict) else {}
+    pre, post = str(pr.get("pre_champion") or ""), str(pr.get("post_champion") or "")
+    final = str(pr.get("final_champion") or pre)
+    L = ["#### Champion pre/post-repair panel (separate from the main field)", "",
+         f"- audit mode: `{pr.get('audit_mode') or 'on-with-both-judged'}`; "
+         f"panel: `{pre}` (pre-repair)"
+         + (f" vs `{post}` (post-repair)" if post else "")
+         + f"; judges per side: {pr.get('judges_per_side')}",
+         f"- final champion: **{final}**"
+         + (f"; reason: {pr.get('reason')}" if pr.get("reason") else ""),
+         "- the scores below are **pair-relative** and are not comparable with the main "
+         "field's medians.", ""]
+    _wh = pr.get("withheld")
+    if isinstance(_wh, dict) and _wh:
+        L.append(f"- withheld repaired candidate: {str(_wh.get('reason') or '')[:400]}"
+                 + (f"; candidate kept: `{_wh.get('candidate_kept')}`"
+                    if _wh.get("candidate_kept") else ""))
+        L.append("")
+    _adv = pr.get("author_work_advisory")
+    if isinstance(_adv, list) and _adv:
+        L.append(f"- author-work advisory: {len(_adv)} item(s) recorded with the "
+                 "decision (full list in the decision JSON and the champion run "
+                 "record).")
+        for item in _adv[:12]:
+            if isinstance(item, dict):
+                L.append(f"  - `{item.get('id') or '?'}`: "
+                         f"{str(item.get('issue') or item.get('wrong') or '')[:200]}")
+        if len(_adv) > 12:
+            L.append(f"  - ... (+{len(_adv) - 12} more)")
+        L.append("")
+    if raw_agg is not None and not isinstance(raw_agg, dict):
+        L.append(f"- WARNING: the post-repair aggregate is malformed "
+                 f"({type(raw_agg).__name__}); the panel table is omitted.")
+        L.append("")
+        return L
+    raw_stats = agg.get("stats")
+    if raw_stats is not None and not isinstance(raw_stats, dict):
+        L.append(f"- WARNING: the post-repair aggregate stats are malformed "
+                 f"({type(raw_stats).__name__}); the panel table is omitted.")
+        L.append("")
+        return L
+    if not (stats and pre and post
+            and any(isinstance(stats.get(v), dict) for v in (pre, post))):
+        if pr.get("applied"):
+            L.append("- WARNING: the post-repair panel aggregate is missing or incomplete; "
+                     "the table is omitted.")
+            L.append("")
+        return L
+    rows = []
+    for vid in (pre, post):
+        st = stats.get(vid) if isinstance(stats.get(vid), dict) else {}
+        counts = severity_counts_from_census(vid, census) or {}
+        rows.append([vid,
+                     _panel_num(st.get("median"), "g"),
+                     _panel_num(st.get("mean"), ".2f"),
+                     _panel_num(st.get("iqr"), "g"),
+                     str(counts.get("critical")) if counts else "-",
+                     str(counts.get("major")) if counts else "-",
+                     str(counts.get("minor")) if counts else "-",
+                     str(burden_int_from_counts(counts)) if counts else "-",
+                     "pre-repair champion" if vid == pre else "post-repair champion"])
+    L.append(_tbl(rows, ["member", "median", "mean", "IQR", "#critical", "#major", "#minor",
+                         "burden", "note"]))
+    L.append("")
+    sel = pr.get("selection") if isinstance(pr.get("selection"), dict) else {}
+    for line in (sel.get("trace") or []):
+        L.append(f"- {line}")
+    L.append("")
+    L.append(f"Pairwise defects for this panel: "
+             f"`reports/round{int(r)}_post_repair_pairwise_defects.md`; "
+             f"raw data: `reports/round{int(r)}_post_repair_pairwise_defects.csv`.")
+    L.append("")
+    L.append(pairwise_defect_markdown(pairwise_defect_matrix(agg, int(r))))
+    return L
+
+
+def audit_panel_lines(r: int, sel: dict) -> list:
+    """Markdown lines for the separate audit pre/post pair panels."""
+    out = []
+    panels = (sel or {}).get("audit_panels") if isinstance(sel, dict) else None
+    if not isinstance(panels, dict):
+        return out
+    for key, panel in panels.items():
+        if not isinstance(panel, dict):
+            out += ["", f"#### Audit pair panel `{key}` (malformed)", "",
+                    f"- WARNING: panel record is not an object "
+                    f"({type(panel).__name__}); panel omitted.", ""]
+            continue
+        raw_agg = panel.get("aggregate")
+        if raw_agg is not None and not isinstance(raw_agg, dict):
+            out += ["", f"#### Audit pair panel `{key}` (malformed)", "",
+                    f"- WARNING: panel aggregate is not an object "
+                    f"({type(raw_agg).__name__}); panel table omitted.", ""]
+            continue
+        agg = raw_agg if isinstance(raw_agg, dict) else {}
+        raw_stats = agg.get("stats")
+        stats = raw_stats if isinstance(raw_stats, dict) else {}
+        census = agg.get("issue_census") if isinstance(agg.get("issue_census"), dict) else {}
+        if raw_stats is not None and not isinstance(raw_stats, dict):
+            out += ["", f"#### Audit pair panel `{key}` (malformed)", "",
+                    f"- WARNING: panel aggregate stats are not an object "
+                    f"({type(raw_stats).__name__}); panel table omitted.", ""]
+            continue
+        pre, post = str(panel.get("pre_champion") or ""), str(panel.get("post_champion") or "")
+        if not pre or not post:
+            continue
+        out += ["", f"#### Audit pair panel `{key}` (separate from the main field)", "",
+                f"- panel: `{pre}` (pre-repair) vs `{post}` (post-repair); "
+                f"final panel verdict: **{panel.get('final_champion')}**",
+                "- report-only; pair-relative scores, not comparable with the main field.", ""]
+        rows = []
+        for vid in (pre, post):
+            st = stats.get(vid) if isinstance(stats.get(vid), dict) else {}
+            counts = severity_counts_from_census(vid, census) or {}
+            rows.append([vid,
+                         _panel_num(st.get("median"), "g"),
+                         _panel_num(st.get("mean"), ".2f"),
+                         _panel_num(st.get("iqr"), "g"),
+                         str(counts.get("critical")) if counts else "-",
+                         str(counts.get("major")) if counts else "-",
+                         str(counts.get("minor")) if counts else "-",
+                         str(burden_int_from_counts(counts)) if counts else "-"])
+        out.append(_tbl(rows, ["member", "median", "mean", "IQR", "#critical",
+                               "#major", "#minor", "burden"]))
+        out.append("")
+        _sel2 = panel.get("selection") if isinstance(panel.get("selection"), dict) else {}
+        for line in (_sel2.get("trace") or []):
+            out.append(f"- {line}")
+        out.append("")
+        prefix = panel.get("artifact_prefix") or f"round{int(r)}_{key}"
+        out.append(f"Pairwise defects: `reports/{prefix}_pairwise_defects.md`.")
+        out.append("")
+        out.append(pairwise_defect_markdown(pairwise_defect_matrix(agg, int(r))))
+    return out
 
 
 def archive_review_outputs(ctx: Ctx, r: int) -> Path:
@@ -1289,11 +1573,11 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
         # cover letter's 498-word preference count into 580 and reported
         # `no_venue_limit`, dropping min/max/within_preference (F17).
         words = r.get("words")
-        if not isinstance(words, int):
+        if isinstance(words, bool) or not isinstance(words, int):
             words = r.get("total_words")
         base, cap = r.get("base"), r.get("cap")
         pmin, pmax = r.get("min"), r.get("max")
-        if not isinstance(words, int):
+        if isinstance(words, bool) or not isinstance(words, int):
             continue
         if base is None and pmax is not None:
             if r.get("within_preference") is True:
@@ -1314,7 +1598,8 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
                "limit_base": base, "limit_relaxed": cap,
                "delta_base": (words - base) if base is not None else None,
                "status": status}
-        if isinstance(r.get("total_words"), int):
+        if (not isinstance(r.get("total_words"), bool)
+                and isinstance(r.get("total_words"), int)):
             row["total_words"] = r["total_words"]
         if pmin is not None:
             row["min"] = pmin
@@ -1390,6 +1675,7 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
                     "path": str(pkg_dir) if pkg_dir else None,
                     "files": fc.get("files"),
                     "digest": fc.get("digest"),
+                    "source_digest": fc.get("source_digest"),
                     "pin_digest": fc.get("pin_digest"),
                     "archive": fc.get("zip"),
                     "submission_archive": fc.get("submission_zip"),
@@ -1886,17 +2172,20 @@ def manifest_record_problems(doc) -> list:
     if not isinstance(doc, dict):
         return ["the manifest is not a JSON object"]
     problems = []
-    if doc.get("schema") != 1:
+    if type(doc.get("schema")) is not int or doc.get("schema") != 1:
         problems.append(f"manifest.schema is {doc.get('schema')!r}, expected 1")
     pkg = doc.get("package") or {}
-    if isinstance(pkg, dict) and pkg.get("digest") and pkg.get("pin_digest") \
-            and str(pkg["digest"]) != str(pkg["pin_digest"]):
-        problems.append("package.digest does not equal package.pin_digest")
+    _pkg_identity = (pkg.get("source_digest") or pkg.get("digest")
+                     if isinstance(pkg, dict) else None)
+    if isinstance(pkg, dict) and _pkg_identity and pkg.get("pin_digest") \
+            and str(_pkg_identity) != str(pkg["pin_digest"]):
+        problems.append("package source digest does not equal package.pin_digest")
     dec = doc.get("decision")
     if dec is None:
         dec = {}
     elif not isinstance(dec, dict):
-        problems.append("decision is not an object")
+        problems.append(f"decision is not an object; decision is "
+                        f"{type(dec).__name__}, expected an object")
         dec = {}
     integ = str((dec or {}).get("integrity") or "")
     if integ and integ not in _INTEGRITY_VALUES:

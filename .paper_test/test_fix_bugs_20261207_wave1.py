@@ -10,6 +10,7 @@ Run: python3 .paper_test/test_fix_bugs_20261207_wave1.py
 from __future__ import annotations
 
 import contextlib
+import inspect
 import io
 import json
 import os
@@ -299,26 +300,9 @@ def test_f21_state_infinity():
 
 
 def test_f22_nonfinite_floor():
-    print("\n== non-finite defect floor ==")
-    old_c = pipe.round_candidate_ids_run
-    old_f = pipe.tiebreak_defect_floor_of
-    pipe.round_candidate_ids_run = lambda ctx, r: []
-    pipe.tiebreak_defect_floor_of = lambda ctx: 7
-    try:
-        sel_inf = pipe.select_champion(object(), 1, {"stats": {}, "base_rep": None},
-                                       floor=float("inf"))
-        sel_zero = pipe.select_champion(object(), 1, {"stats": {}, "base_rep": None},
-                                        floor=0)
-    finally:
-        pipe.round_candidate_ids_run = old_c
-        pipe.tiebreak_defect_floor_of = old_f
-    # With no candidates both rankings are [] for ANY floor, so asserting the
-    # ranking alone (the old check) could not observe the fallback. The
-    # recorded tiebreak.floor is the observable that distinguishes them: a
-    # regression that stopped falling back would record inf here (F25).
-    check("F22 select_champion falls back on a non-finite floor",
-          lambda: (eq(sel_inf.get("tiebreak", {}).get("floor"), 7),
-                   eq(sel_zero.get("tiebreak", {}).get("floor"), 0)))
+    print("\n== retired defect floor ==")
+    check("F22 select_champion no longer takes a floor parameter",
+          lambda: "floor" not in inspect.signature(pipe.select_champion).parameters)
 
 
 def test_f23_nonfinite_rounds():

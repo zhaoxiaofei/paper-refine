@@ -755,17 +755,17 @@ def audited_defect_agg(ctx: Ctx, r: int, agg: dict, labelled: list) -> dict:
 def audited_table_sel(sel: dict) -> dict:
     """`sel` with its DEFECT-derived ranking fields stripped.
 
-    The audited member table must show `defects@K` and the severity totals of the
-    TP-only census, but `round_member_table_rows` prefers the ranking row's own
-    `issues`/`defect_prefix_total` (the NON-audited numbers `select_champion`
-    wrote).  This copy keeps the champion, the tie-break cell count and the
-    writing/hand-off metadata while removing exactly those two defect fields, so
-    the table re-reads them from the audited aggregation; the score columns and
-    the champion note are untouched.
+    The audited member table must show the raw weighted burden and severity
+    totals of the TP-only census, but `round_member_table_rows` prefers the
+    ranking row's own `issues`/`burden` (the NON-audited numbers
+    `select_champion` wrote). This copy keeps the champion, the writing and the
+    hand-off metadata while removing those defect fields, so the table re-reads
+    them from the audited aggregation; the score columns and the champion note
+    are untouched.
     """
     out = dict(sel or {})
     out["ranking"] = [{k: v for k, v in row.items()
-                       if k not in ("issues", "defect_prefix_total")}
+                       if k not in ("issues", "burden")}
                       if isinstance(row, dict) else row
                       for row in (sel or {}).get("ranking") or []]
     return out
@@ -833,15 +833,12 @@ def write_defect_audit_reports(ctx: Ctx, r: int, agg: dict, labelled: list,
         write_round_raw_scores(ctx, r, audited,
                                name=f"round{int(r)}_auditedTP_raw_scores.csv"),
     ]
-    p = ctx.reports_dir / f"round{int(r)}_auditedTP_dedup_audit.json"
-    write_json_atomic(p, _audited_dedup_payload(ctx, r, agg, labelled))
-    out.append(p)
     return out
 
 
 _AUDITED_DEFECT_REPORT_SUFFIXES = (
     "defects.csv", "issue_census.csv", "issue_matrix.csv",
-    "issue_cumulative.csv", "raw_scores.csv", "dedup_audit.json",
+    "issue_cumulative.csv", "raw_scores.csv",
 )
 
 
@@ -879,11 +876,7 @@ def write_round_defect_audit(ctx: Ctx, r: int, agg: dict = None,
     if agg is None:
         rec = ctx.round_rec(r)
         field = [str(v) for v in (rec.get("field") or [])]
-        # The audit re-derives the same defect list as the census, so a legacy
-        # round uses the documented historical default "off" rather than
-        # today's live config (F035).
-        agg = (aggregate_round(ctx, r, field,
-                               dedup=rec.get("dedup_mode") or "off")
+        agg = (aggregate_round(ctx, r, field)
                if field else {"issue_rows": [], "field": []})
     rows = defect_list_rows(ctx, r, agg)
     # An explicit disable (--no-defect-audit / agent_cmd None) wins over a stored

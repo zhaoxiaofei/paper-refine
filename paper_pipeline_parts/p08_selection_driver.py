@@ -37,10 +37,8 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
         throw away that independence. The median is a coarse statistic on a
         -4..+4 integer scale and ties are common, so the arithmetic mean of the
         SAME score list is the panel-statistic fallback when a median ties
-        (never a different statistic, never a re-judgement). The v2 ranking key
-        is the pairwise defects@k comparator (`compare_defect_profiles`); the
-        legacy adaptive-prefix key remains in `champion_sort_key` for the
-        no-progress measure and for frozen historical roots.
+        (never a different statistic, never a re-judgement). The champion key
+        is median -> mean -> raw weighted severity burden -> IQR -> digest.
     D3  vs_original = median over the directed scores involving the pristine
         original (own + negated received); anti_regression_ok = vs_original
         >= VS_ORIGINAL_TOLERANCE (0 here; see the constant's comment).
@@ -55,12 +53,8 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
     k0 = len(field_ids)
     slot_problems = set()          # versions whose panel has a dup/missing opponent
     sheet_slots = {}               # (target, judge index) -> set(opponents seen)
-    # `dedup` is the mode the round was DECIDED with when a decision is being
-    # re-derived. `decide` passes the recorded value: reading today's config
-    # here re-counted a past round under a mode the operator changed afterwards
-    # (the 2026-10-28 audit's F19).
-    if dedup is None:
-        dedup = dedup_mode_of(ctx)
+    # No deduplication: every judge-authored ledger row counts as filed.
+    dedup = "off"
     # The anti-regression RULE is frozen with the round exactly like `dedup`:
     # replaying a past decision under a rule the operator changed afterwards
     # re-ranked it (F-027). A caller that has the round record passes it in.
@@ -474,9 +468,7 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
                     pq["direction_flips"].append(f"{v} vs {w}: {mv:g} vs {mw:g}")
     diags["panel_quality"] = pq
     # The issue census: how many issues of each tier and severity the panel
-    # attributed to each version. It is the census the v2 pairwise defects@k
-    # comparator reads; the adaptive-prefix defects@K column is retained as a
-    # historical diagnostic.
+    # attributed to each version. Every judge-authored row counts as filed.
     census = build_issue_census(census_obs, field_ids,
                                 sessions_expected=sum(per_judges.values()),
                                 dedup=dedup,
@@ -493,7 +485,7 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
             "scores_per_version_by_version": dict(expected_for),
             "stats": stats, "diagnostics": diags,
             "score_rows": score_rows, "issue_census": census,
-            "issue_rows": issue_rows, "dedup_mode": dedup,
+            "issue_rows": issue_rows,
             "anti_regression_rule": rule,
             "base_id": A1_ID, "base_rep": base_rep,
             "generated": utcnow()}
@@ -609,48 +601,6 @@ def _valid_count(v):
     return int(v) if int(v) >= 0 else MISSING_TIEBREAK
 
 
-def tiebreak_defect_floor_of(ctx) -> int:
-    """The configured prefix floor (>= 0); DEFAULT_TIEBREAK_DEFECT_FLOOR when unset."""
-    raw = (getattr(ctx, "cfg", None) or {}).get("tiebreak_defect_floor")
-    try:
-        floor = int(raw) if raw is not None else DEFAULT_TIEBREAK_DEFECT_FLOOR
-    except (TypeError, ValueError, OverflowError):
-        # JSON `1e400` loads as float('inf'); int(inf) raises OverflowError and
-        # aborted pinning/decision re-derivation (see also p29's guards).
-        floor = DEFAULT_TIEBREAK_DEFECT_FLOOR
-    return max(0, floor)
-
-
-def census_prefix_total(agg: dict, sel: dict, vid: str):
-    """The legacy `defects@K` diagnostic for ONE member, over the adaptive prefix.
-
-    The v2 champion comparator is pairwise and does not read this scalar; the
-    column is retained so historical reports and the run table stay comparable.
-    Every field member carries census counts -- including the members that never
-    enter the ranking (the pristine original, an ineligible arm). None when the member has
-    no census row at all (the cell then stays '-', never a fabricated 0).
-    None the same way when the decision carries no ranking prefix to accumulate
-    over -- an absent `cells_used` cannot be read as "zero defects".
-    """
-    census = (agg or {}).get("issue_census") or {}
-    # A PRESENT but empty row is not a measured census: it used to yield a
-    # fabricated 0 instead of the docstring's '-' (F045).
-    if not _census_row_measured(_census_row(str(vid), census)):
-        return None
-    _, _, cumulative = issue_matrix_and_cumulative(census, [str(vid)])
-    row = cumulative.get(str(vid)) or []
-    raw_cells = ((sel or {}).get("tiebreak") or {}).get("cells_used")
-    try:
-        cells = int(raw_cells) if raw_cells not in (None, "") else 0
-    except (TypeError, ValueError):
-        return None
-    if isinstance(raw_cells, bool) or cells < 1 or not row:
-        # A negative/non-numeric cells_used used to index from the end (or
-        # raise) and show the whole-census total instead of '-' (F151).
-        return None
-    return int(row[min(cells, len(row)) - 1])
-
-
 def champion_issue_summary(vid, agg) -> dict:
     """Per severity: counts and rates (for the report/trace)."""
     return _issue_summary_from_census(vid, (agg or {}).get("issue_census") or {})
@@ -714,9 +664,8 @@ def auto_round_payload(ctx: Ctx, r: int, vid: str = None, mode: str = None,
                    "vs_original": None, "vs_base": None, "vs_base_vals": [],
                    # An unjudged round has NO defect census: 0 would read as a
                    # perfect score. None renders '-' and champion_sort_key maps
-                   # a missing total to missing evidence, never zero (F208).
-                   "digest": digest, "defect_prefix_total": None,
-                   "tiebreak_prefix_cells": 0,
+                   # missing evidence, never zero (F208).
+                   "digest": digest, "severity_counts": None, "burden": None,
                    "critical_remaining": MISSING_TIEBREAK,
                    "writing_remaining": MISSING_TIEBREAK,
                    "manual_steps": MISSING_TIEBREAK,
@@ -724,7 +673,7 @@ def auto_round_payload(ctx: Ctx, r: int, vid: str = None, mode: str = None,
     sel = {"champion": target, "champion_rep": target, "base_rep": None,
            "eligible": [target], "ranking": [ranking_row], "trace": trace,
            "auto_promoted": True, "judged": False, "champion_select": mode,
-           "tiebreak": {"floor": 0, "cells_used": 0, "cell_order": [], "cells_total": 0}}
+           "ranking_key": "median_mean_weighted_burden_v1"}
     return agg, sel
 
 
@@ -744,14 +693,67 @@ def selection_with_tolerated(sel: dict, rrec: dict) -> dict:
     return out
 
 
-def select_champion(ctx: Ctx, r: int, agg: dict, floor: int = None) -> dict:
+def materialize_revision_pair_panels(ctx: Ctx, r: int, agg: dict, field: list) -> dict:
+    """Separate a{k}-vs-a{k}r pair panels when the revision audit is
+    `on-with-both-judged`.
+
+    These panels reuse the main judge sessions restricted to the two versions;
+    they are diagnostic and never change the round's champion.
+    """
+    try:
+        policy = write_audit_policy(ctx, None, "revision_audit_chain")
+    except Exception:                                            # noqa: BLE001
+        return {}
+    if policy != "on-with-both-judged":
+        return {}
+    field_ids = {str(e.get("id")) for e in (field or []) if isinstance(e, dict)}
+    try:
+        _m, n = round_counts(ctx, r)
+    except Exception:                                            # noqa: BLE001
+        return {}
+    panels = {}
+    for j in range(1, int(n or 0) + 1):
+        pre, post = revise_vid(j), repaired_vid(j)
+        if pre not in field_ids or post not in field_ids:
+            continue
+        try:
+            pair_agg = aggregate_round(ctx, r, [pre, post])
+            stats = {k: dict(v) for k, v in (pair_agg.get("stats") or {}).items()}
+            if post in stats:
+                stats[post]["vs_original_complete"] = True
+                stats[post]["anti_regression_ok"] = True
+            pair_sel = derive_ranking(stats, [post], pre,
+                                      pair_agg.get("issue_census") or {}, r)
+            prefix = f"round{r}_revision_pair_a{j + 1}"
+            write_round_raw_scores(ctx, r, pair_agg, name=f"{prefix}_raw_scores.csv")
+            write_round_issue_census(ctx, r, pair_agg,
+                                     name=f"{prefix}_issue_census.csv")
+            write_round_issue_matrix(ctx, r, pair_agg,
+                                     name=f"{prefix}_issue_matrix.csv")
+            write_round_issue_cumulative(ctx, r, pair_agg,
+                                         name=f"{prefix}_issue_cumulative.csv")
+            write_round_defects(ctx, r, pair_agg, name=f"{prefix}_defects.csv")
+            write_round_pairwise_defects(ctx, r, pair_agg, name_prefix=prefix)
+            panels[f"revision_a{j + 1}"] = {
+                "label": f"revision audit: {pre} vs {post}",
+                "pre_champion": pre, "post_champion": post,
+                "final_champion": (pre if pair_sel.get("champion") == A1_ID
+                                   else pair_sel.get("champion")),
+                "aggregate": pair_agg, "selection": pair_sel,
+                "report_only": True, "artifact_prefix": prefix,
+            }
+        except Exception as e:                                    # noqa: BLE001
+            print(f"[run] r{r} WARNING: could not build the {pre}/{post} pair panel: {e}")
+    return panels
+
+
+def select_champion(ctx: Ctx, r: int, agg: dict) -> dict:
     """D5: rank the round's fresh candidates AND its own base.
 
     The ranking itself is `derive_ranking`, a pure function of the round's
-    recorded inputs (Rule 6's purity requirement). This adapter only resolves the ROUND'S structural inputs
-    from `ctx` -- which fresh arms exist and which floor the round was decided
-    with -- and attaches the REPORTED-only tiebreak inputs; it never decides the
-    order.
+    recorded inputs (Rule 6's purity requirement). This adapter only resolves
+    the ROUND'S structural inputs from `ctx` -- which fresh arms exist -- and
+    attaches the REPORTED-only tiebreak inputs; it never decides the order.
 
     The fresh arms are this round's pool (M rewritten candidates w1..wM and N
     reviewed-and-revised candidates a2..a{1+N}) plus the K integrated candidates
@@ -773,19 +775,6 @@ def select_champion(ctx: Ctx, r: int, agg: dict, floor: int = None) -> dict:
     stats = agg["stats"]
     base_rep = agg.get("base_rep")
     candidates = round_candidate_ids_run(ctx, r)
-    # `floor` is the value the round was DECIDED with when a decision is
-    # re-derived; reading the mutable config here changed a past round's ranking
-    # key after `set-tiebreak-defect-floor` (F18).
-    if floor is None:
-        floor = tiebreak_defect_floor_of(ctx)
-    else:
-        try:
-            floor = max(0, int(floor))
-        except (TypeError, ValueError, OverflowError):
-            # A stored "Infinity"/1e400 revives to inf; int(inf) raises
-            # OverflowError and tiebreak_defect_floor_of already catches it,
-            # so the two floor readers must agree (F22).
-            floor = tiebreak_defect_floor_of(ctx)
     # Resolve a fresh arm that deduplicated into a field member so that member
     # can compete in the arm's place (F005): `build_field`'s dropped map carries
     # the representative. Only pay for the walk when a candidate has no stats
@@ -796,13 +785,12 @@ def select_champion(ctx: Ctx, r: int, agg: dict, floor: int = None) -> dict:
         _representatives = {str(d.get("id")): str(d.get("representative"))
                             for d in (_dropped or [])
                             if d.get("representative") and d.get("id") is not None}
+    _census = (agg or {}).get("issue_census") or {}
     if _representatives:
-        sel = derive_ranking(stats, candidates, base_rep,
-                             (agg or {}).get("issue_census") or {}, floor, r,
+        sel = derive_ranking(stats, candidates, base_rep, _census, r,
                              representatives=_representatives)
     else:
-        sel = derive_ranking(stats, candidates, base_rep,
-                             (agg or {}).get("issue_census") or {}, floor, r)
+        sel = derive_ranking(stats, candidates, base_rep, _census, r)
     for t in sel["ranking"]:
         crit, writing, manual = candidate_tiebreak_inputs(ctx, r, t["id"])
         t["critical_remaining"] = crit
@@ -811,7 +799,6 @@ def select_champion(ctx: Ctx, r: int, agg: dict, floor: int = None) -> dict:
     # The per-row trace is built AFTER the enrichment: these three values are
     # reported there, and none of them ranks.
     if sel["ranking"]:
-        prefix_cells = int((sel.get("tiebreak") or {}).get("cells_used") or 0)
         for i, t in enumerate(sel["ranking"], 1):
             # A complete row can still carry a missing panel statistic (a legacy
             # or partial stats provider); format through guards so the report
@@ -822,11 +809,11 @@ def select_champion(ctx: Ctx, r: int, agg: dict, floor: int = None) -> dict:
             sel["trace"].append(
                 f"  {i}. {t['id']}: median={_g(_med)} mean={_mean} "
                 f"vs_original={_g(t['vs_original'])} vs_base={_g(t['vs_base'])} "
-                f"defects@{prefix_cells}={t['defect_prefix_total']} "
-                + ("(cf/maj/min peer+own=-) " if not t.get("issues") else
-                   "(cf/maj/min peer+own="
-                   + "/".join(f"{t['issues'][g]['peer']}+{t['issues'][g]['own']}"
-                              for g in ("fatal", "critical", "major", "minor"))
+                f"burden={t.get('burden') if t.get('burden') is not None else 'n/a'} "
+                + ("(crit/maj/min=-) " if not t.get("issues") else
+                   "(crit/maj/min own/peer="
+                   + "/".join(f"{t['issues'][g]['own']}/{t['issues'][g]['peer']}"
+                              for g in ("critical", "major", "minor"))
                    + ") ")
                 + f"iqr={_g(_iqr)} critical_remaining={t['critical_remaining']} "
                 f"writing_remaining={t['writing_remaining']} "
@@ -871,10 +858,8 @@ def round_member_table_rows(ctx: Ctx, r: int, field: list, agg: dict, sel: dict,
     """The run's per-member summary table (header row, then one row per member).
 
     Every member gets its three evidence columns filled from the round's own
-    records: `defects@K` is the legacy adaptive-prefix diagnostic, while the
-    severity totals are the WHOLE issue census (all cells, not the prefix),
-    so a row can legitimately show defects@K=2 beside totals summing to 30 --
-    they answer different questions. `writing*` falls back to the round's frozen
+    records: `burden` is the exact weighted severity burden and the severity
+    totals are the WHOLE raw issue census. `writing*` falls back to the round's frozen
     review for the rows that have no producing session to self-report it (the
     pristine original, the round's base), then to the producing run's own marker
     for an arm the ranking did not admit. A '-' therefore means "this root
@@ -887,11 +872,10 @@ def round_member_table_rows(ctx: Ctx, r: int, field: list, agg: dict, sel: dict,
             # the base row carries the stats of the content-identical member it
             # stands for (a1 -> orig in round 1, a1 -> the previous champion later)
             ranking_by_id.setdefault(str(row["rep"]), row)
-    # Column order = the legacy reporting order; the v2 champion ranking is the
-    # pairwise defects@k comparator. The `member` column is the row label; every
-    # column after the digest is REPORTED only and never ranked.
-    rows = [["member", "defects@K", "median", "mean", "IQR", "digest", "n/expected",
-             "vs_orig", "vs_base", "severity totals f/c/maj/min", "writing*", "hand-off",
+    # Column order = the reporting order. The `member` column is the row
+    # label; every column after the digest is REPORTED only and never ranked.
+    rows = [["member", "burden", "median", "mean", "IQR", "digest", "n/expected",
+             "vs_orig", "vs_base", "severity totals crit/maj/min", "writing*", "hand-off",
              "note"]]
     census = (agg or {}).get("issue_census") or {}
     for e in field:
@@ -911,7 +895,7 @@ def round_member_table_rows(ctx: Ctx, r: int, field: list, agg: dict, sel: dict,
         rank_nonzero = any(
             (int((rank_issues.get(sev) or {}).get("own") or 0)
              + int((rank_issues.get(sev) or {}).get("peer") or 0))
-            for sev in ("fatal", "critical", "major", "minor"))
+            for sev in ("critical", "major", "minor"))
         if rank_issues and (in_census or rank_nonzero):
             iss = rank_issues
         elif in_census:
@@ -925,12 +909,13 @@ def round_member_table_rows(ctx: Ctx, r: int, field: list, agg: dict, sel: dict,
                 d = iss.get(sev) or {}
                 return int(d.get("own") or 0) + int(d.get("peer") or 0)
             severity_cell = "/".join(str(_iss(sev))
-                                     for sev in ("fatal", "critical", "major", "minor"))
+                                     for sev in ("critical", "major", "minor"))
         else:
             severity_cell = "-"
-        prefix = rank_row.get("defect_prefix_total")
-        if prefix is None:
-            prefix = census_prefix_total(agg, sel, e["id"])
+        burden = rank_row.get("burden")
+        if burden is None and in_census:
+            burden = burden_int_from_counts(
+                severity_counts_from_census(e["id"], census))
         writing = rank_row.get("writing_remaining")
         if _missing_count(writing):
             if rank_row.get("is_base") or e["id"] == A1_ID:
@@ -941,7 +926,7 @@ def round_member_table_rows(ctx: Ctx, r: int, field: list, agg: dict, sel: dict,
             elif is_fresh_vid(e["id"]):
                 writing = candidate_tiebreak_inputs(ctx, r, e["id"])[1]
         rows.append([e["id"],
-                     f"{prefix}" if prefix is not None else "-",
+                     f"{burden}" if burden is not None else "-",
                      f"{s['median']:g}" if s.get("median") is not None else "-",
                      f"{s['mean']:.2f}" if s.get("mean") is not None else "-",
                      f"{s['iqr']:g}" if s.get("iqr") is not None else "-",
@@ -1158,13 +1143,6 @@ def finalize_round(ctx: Ctx, r: int, field: list, dropped: list, agg: dict,
     integrated = round_integrated_run_ids(ctx, r, m, n)
     csel = str(sel.get("champion_select") or round_champion_select(ctx, r))
     auto_promoted = bool(sel.get("auto_promoted"))
-    # Freeze the floor the ranking ACTUALLY used: `select_champion` accepts an
-    # explicit floor, and a config change between selection and finalize must
-    # not be recorded in its place -- `decide` re-derives with the recorded
-    # value, so a wrong freeze re-ranks a past round.
-    used_floor = (sel.get("tiebreak") or {}).get("floor")
-    if used_floor is None:
-        used_floor = tiebreak_defect_floor_of(ctx)
     # Keep this round's review deliverables (finding list, discovery output) so the
     # next round can carry them forward and the operator keeps them after a prune.
     # Done BEFORE the record is frozen: the archive is best-effort (it must never
@@ -1204,8 +1182,11 @@ def finalize_round(ctx: Ctx, r: int, field: list, dropped: list, agg: dict,
         # name what was salvaged instead of presenting a clean round.
         sel = dict(sel)
         sel["tolerated_fail"] = dict(rrec["tolerated_fail"])
+    _audit_both_gaps = audit_both_judged_gaps(ctx)
     rrec.update({
         "status": "done", "completed": utcnow(),
+        "audit_both_judged_gaps": list(_audit_both_gaps),
+        "audit_panels": sel.get("audit_panels") or {},
         "plan": {"rewrites": m, "small_rewrites": small_m,
                  "large_rewrites": large_m, "revises": n,
                  "pool": round_pool_ids(m, n),
@@ -1232,11 +1213,6 @@ def finalize_round(ctx: Ctx, r: int, field: list, dropped: list, agg: dict,
         "winner_dir": winner.get("directory"),
         "winner_digest": winner.get("digest"),
         "tiebreak_inputs": tiebreak_inputs,
-        # The ranking key's two MUTABLE inputs are frozen on the record: a later
-        # `set-tiebreak-defect-floor`/`set-dedup-mode --force` must not change
-        # what `decide` re-derives for this round (F18/F19).
-        "tiebreak_defect_floor": used_floor,
-        "dedup_mode": agg.get("dedup_mode") or dedup_mode_of(ctx),
         "anti_regression_rule": agg.get("anti_regression_rule")
         or vs_original_rule_of(ctx),
         "pipeline_version": VERSION,
@@ -7337,19 +7313,19 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
         _im = write_round_issue_matrix(ctx, r, agg)
         artifact = "cumulative issue counts"
         _icm = write_round_issue_cumulative(ctx, r, agg)
-        artifact = "deduplication audit"
-        _ida = write_round_dedup_audit(ctx, r, agg)
         artifact = "defect list"
         _df = write_round_defects(ctx, r, agg)
+        artifact = "pairwise defect matrix"
+        _pw = write_round_pairwise_defects(ctx, r, agg)
         print(f"[run] r{r} issue census: {_ic.relative_to(ctx.root).as_posix()} "
               f"({sum((v.get('total') or 0) for v in (agg.get('issue_census') or {}).values())} "
               f"issue row(s) attributed across {len(agg.get('issue_census') or {})} version(s)); "
               f"severity_tier_category matrix + prefix sums -> "
-              f"{_im.name}, {_icm.name}; dedup audit ({dedup_mode_of(ctx)}) -> {_ida.name}; "
+              f"{_im.name}, {_icm.name}; "
               f"defect list -> {_df.relative_to(ctx.root).as_posix()} "
-              f"({len(agg.get('issue_rows') or [])} defect row(s), "
-              f"{sum(1 for x in (agg.get('issue_rows') or []) if x.get('counted') == 'yes')} "
-              f"counted)")
+              f"({len(agg.get('issue_rows') or [])} defect row(s)); "
+              f"pairwise defect matrix -> "
+              + (str(_pw['markdown']) if _pw.get('markdown') is not None else "(not written)"))
     except OSError as e:
         print(f"[run] r{r} WARNING: could not write the round's issue census: {e}")
         recover_stage_incident("ARTIFACT_INCOMPLETE", f"round {r} {artifact}", e,
@@ -7474,11 +7450,15 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
         return False, False
 
     sel = select_champion(ctx, r, agg)
+    _audit_panels = materialize_revision_pair_panels(ctx, r, agg, field)
+    if _audit_panels:
+        sel = dict(sel)
+        sel["audit_panels"] = _audit_panels
     _pre_sel = dict(sel)
     _pre_champion = str(sel.get("champion"))
     post_repair = {"used": False, "pre_champion": _pre_champion,
                    "post_champion": None, "final_champion": _pre_champion}
-    if champion_audit_of(ctx) == "on" and len(field) >= 2:
+    if champion_audit_of(ctx) != "off" and len(field) >= 2:
         _ok, sel, post_repair = run_champion_post_repair_chain(
             ctx, r, sel, field, agg, cmd=cmd, timeout=timeout,
             retries=retries, retry_backoff=retry_backoff,
@@ -7499,7 +7479,7 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
                   f"pinned and the round is not decided")
             return False, False
     else:
-        post_repair["reason"] = ("champion audit off" if champion_audit_of(ctx) != "on"
+        post_repair["reason"] = ("champion audit off" if champion_audit_of(ctx) == "off"
                                  else "no judged champion field")
     rrec = ctx.round_rec(r)
     rrec["pre_repair_champion"] = _pre_champion
@@ -7511,12 +7491,6 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
         if _pd and recorded_version_digest(ctx, r, CHAMPION_REPAIRED_ID) != _pd:
             die("champion repair: the post-repair package digest does not match the "
                 "bytes the pre/post panel scored; refusing to pin a different artifact")
-    _tb = sel.get("tiebreak") or (sel.get("post_repair_selection") or {}).get("tiebreak") or {}
-    print(f"[run] r{r} defect-prefix tie-break: floor {_tb.get('floor', '?')}, used "
-          f"{_tb.get('cells_used', '?')} of {_tb.get('cells_total', '?')} "
-          f"severity_tier_category cell(s)"
-          + (f" (last: {_tb.get('cell_order', [])[-1]})"
-             if _tb.get("cell_order") else ""))
     _pin_agg = agg
     if (sel.get("champion") == CHAMPION_REPAIRED_ID
             and isinstance((post_repair.get("aggregate") or {}).get("stats"), dict)):
@@ -7525,27 +7499,13 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
                                     post_repair["aggregate"]["stats"][CHAMPION_REPAIRED_ID]})
     pin = pin_champion(ctx, r, sel["champion"], _pin_agg, sel)
     winner = publish_winner(ctx, r, sel["champion"], pin, _pin_agg)
-    # The post-repair champion `cr` is a judged member too: record its row in
-    # the round's field/stats (and the member table) instead of only in the pin.
-    _final_agg = merge_post_repair_agg(agg, rrec)
-    if (sel.get("champion") == CHAMPION_REPAIRED_ID
-            and CHAMPION_REPAIRED_ID not in (_final_agg.get("field") or [])):
-        _final_agg = merge_post_repair_agg(
-            dict(_final_agg, field=list(_final_agg.get("field") or [])),
-            rrec)
-    _final_field = list(field)
-    if (CHAMPION_REPAIRED_ID in (_final_agg.get("field") or [])
-            and not any(isinstance(e, dict) and e.get("id") == CHAMPION_REPAIRED_ID
-                        for e in _final_field)):
-        _cr_rec = ctx.run(rid_champion_repair(r)) or {}
-        _final_field.append({"id": CHAMPION_REPAIRED_ID,
-                             "digest": _cr_rec.get("corpus_digest"),
-                             "kind": "fresh", "run": rid_champion_repair(r),
-                             "arm": "champion"})
-    finalize_round(ctx, r, _final_field, dropped, _final_agg, sel, pin)
+    # The post-repair champion `cr` is recorded in its own `post_repair`
+    # block and in the pin/winner. It is NOT added to the main field's
+    # member table or main-field matrices: those stay the pre-repair panel.
+    finalize_round(ctx, r, field, dropped, agg, sel, pin)
     ctx.save_state()
     champ_rep = sel.get("champion_rep") or sel["champion"]
-    rows = round_member_table_rows(ctx, r, _final_field, _final_agg, sel, champ_rep)
+    rows = round_member_table_rows(ctx, r, field, agg, sel, champ_rep)
     print()
     print(_tbl(rows[1:], rows[0]))
     # The audited member table is a DIAGNOSTIC view: the same score columns and
@@ -7561,16 +7521,9 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
             print(_tbl(arows[1:], arows[0]))
         except Exception as e:                                       # noqa: BLE001
             print(f"[run] r{r} WARNING: could not print the audited member table: {e}")
-    _tb = (sel or {}).get("tiebreak") or {}
-    print(f"[run] ranking key: v2 pairwise defects@k comparator (k={_tb.get('defect_k', _tb.get('floor', '?'))}): "
-          f"for a pair with both defect totals >= k, compare the ordered "
-          f"severity_tier_category cell prefix up to max(kth_defect_cell(A,k), "
-          f"kth_defect_cell(B,k)); if that ties, compare full defect totals; below k compare "
-          f"full defect totals; then -median -> -mean -> IQR -> digest. The legacy "
-          f"defects@K table column is a diagnostic "
-          f"(used {_tb.get('cells_used', '?')} of {_tb.get('cells_total', '?')} cells at floor "
-          f"{_tb.get('floor', '?')}); every column after the digest is reported only, never "
-          f"ranked, and the per-severity totals are counts, not the tie-break ordering.")
+    print(f"[run] ranking key: median desc -> mean desc -> raw severity burden "
+          f"(#critical + (1/4+eps)*#major + (1/16+eps)*#minor) -> IQR -> digest; "
+          f"counts are non-deduped and every column after the digest is reported only.")
     if sel["champion"] == A1_ID and champ_rep != A1_ID:
         print(f"[run] round {r}: no fresh arm outranked the round's base -- the champion is the "
               f"incumbent base A1 (scored here as the content-identical member '{champ_rep}'), "

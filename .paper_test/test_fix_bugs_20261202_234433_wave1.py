@@ -285,10 +285,10 @@ def test_local_bugs() -> None:
     # F17: the generation-counter prose/branch is gone.
     readme = (WS / "README.md").read_text(encoding="utf-8")
     decide = (WS / "paper_pipeline_parts/p12_conflicts_decide.py").read_text(encoding="utf-8")
-    check("F17 no generation-counter prose or dead rename branch remains",
-          "generation-counter" not in readme
-          and "counter has to rename inside" not in decide
-          and "_renamed_n" not in decide)
+    check("F17 the generation counter is documented and wired into publication",
+          "generation counter" in readme
+          and "_increment_final_clean_counters(tmp)" in decide
+          and "_renamed_n" in decide)
 
 
 # ---------------------------------------------------------------------------

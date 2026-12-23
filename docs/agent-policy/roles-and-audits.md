@@ -144,7 +144,11 @@ role that owns it.
   repaired package is a new candidate (`cr`), while the pre-repair champion stays intact. The
   pre-repaired and post-repaired champions are then compared by `--post-repair-judge` judges per
   side (default: the round's `--judges` value), and the round's final champion is the winner of
-  that comparison. The audit and repair edit no base, evidence or prior candidate.
+  that comparison. The audit and repair edit no base, evidence or prior candidate. The pair panel
+  is reported in its own labeled section, printed/logged, and recorded separately in
+  `decision.json`; neither its pair-relative rows nor the repaired `cr` candidate are added to the
+  main field's table or pairwise defect matrix. The final champion and `cr`'s post-repair stats are
+  recorded in the separate `champion_post_repair` record and the pin/winner.
 * JUDGE OUTPUT IS CHECKED BY THE PANEL, NOT BY A SEPARATE AUDIT — a judge is read-only and writes
   only its score sheet; each configured judge scores independently. Where multiple judges run,
   their sheets can be checked for conflicts. The orchestrator selects the champion under rule 6. No separate audit or repair stage is added for a score sheet.
@@ -293,13 +297,18 @@ records the tolerated markers as a named gap. Without that record the strict ref
 There is at most ONE bounded-repair PASS per accepted writer attempt: one bounded plan, re-executed
 against the same confirmed rows at most a fixed number of times, never re-planned by the repairer.
 **The champion audit, the revision audit and review-finding filtering are ON by default;
-every other write-stage audit is OFF by default with its own `--<stage>-audit on|off` option**
+every other write-stage audit is OFF by default with its own
+`--<stage>-audit on|off|on-with-both-judged` option**
 (`--config-fill-audit`, `--add-venue-audit`, `--conform-audit`,
 `--response-self-audit`, `--response-audit`, `--response-draft-audit`, `--feedback-audit`,
-`--rewrite-audit`, `--integrate-audit`, `--concerns-audit`). `--champion-audit` and
-`--revision-audit` are on by
-default; `--review-finding-filtering` is the review-disposition stage. An `off` value records
-a named gap and the affected output is reported unaudited.
+`--rewrite-audit`, `--integrate-audit`, `--concerns-audit`). `--champion-audit` defaults to
+`on-with-both-judged`; `--revision-audit` is on by default;
+`--review-finding-filtering` is the review-disposition stage. `on-with-both-judged` performs the
+audit and repair and judges both the pre- and post-repaired versions in a separate blinded pair
+panel; it is applicable only where both artifacts are judgeable manuscript/package versions
+(champion, revision, conform, rewrite, integrate). The v1 pair panel is implemented for the champion and revision audits; the other applicable stages currently record a named gap. Other audits record a named gap. Uppercase
+`ON`/`OFF`/`ON-WITH-BOTH-JUDGED` override lowercase conflicts. An `off` value records a named
+gap and the affected output is reported unaudited.
 
 The session that fills the run's configuration record (`config/venue.json`) is a WRITER and is
 audited on the same terms as the other write roles. **Configuration filling is three stages**:

@@ -286,12 +286,12 @@ def test_documentation_contracts():
     roles = (WS / "docs/agent-policy/roles-and-audits.md").read_text(encoding="utf-8")
     todo = (WS / "TODO-ITEMS-TO-BE-MANUALLY-COMPLETED-BY-AUTHORS.md").read_text(
         encoding="utf-8")
-    check("F16 policy Rule 6 describes the v2 pairwise defects@k comparator",
-          "v2 pairwise `defects@k`" in pol
-          and "adaptive prefix: counted per severity" not in pol)
-    check("F16 README describes the v2 pairwise comparator",
-          "v2 pairwise `defects@k` comparator" in readme
-          and "ordered per-cell defect census over the adaptive" not in readme)
+    check("F16 policy Rule 6 describes the median-first raw-burden key",
+          "median descending" in pol and "raw severity burden" in pol
+          and "v2 pairwise `defects@k`" not in pol)
+    check("F16 README describes the median-first key",
+          "median descending" in readme and "raw severity burden" in readme
+          and "v2 pairwise `defects@k` comparator" not in readme)
     check("F18 Rule 1C documents the operation=style exception",
           'operation: "style"' in roles and "style-bearing" in roles)
     check("F19 CLI usage no longer claims a built-in venue default",

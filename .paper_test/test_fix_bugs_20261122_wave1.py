@@ -600,12 +600,11 @@ def test_harness_and_docs() -> None:
     check("F093 the README check count matches the unique receipts",
           "# 52 checks" in src("paper-skills/README.md"))
     ranking = src("paper_pipeline_parts/ranking.py")
-    check("F102 the docs name the ordered census as the leading key",
-          "compare_defect_profiles" in ranking
-          and "ordered per-cell census" in ranking
-          and "defect prefix" in ranking.lower())
-    check("F103 the docs no longer promise an `id` final rung",
-          "then the mean, IQR and\n#     digest." in ranking)
+    check("F102 the ranking docs name the median-first raw-burden key",
+          "median desc" in ranking and "raw severity burden" in ranking
+          and "compare_defect_profiles" not in ranking)
+    check("F103 the docs name the digest as the final rung",
+          "median desc -> mean desc -> raw burden -> IQR desc -> digest" in ranking)
 
 
 def main() -> int:

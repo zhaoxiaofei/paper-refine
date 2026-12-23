@@ -91,9 +91,9 @@ WRITING_RUBRIC = """WRITING RUBRIC — use it to justify every `writing`-tier ro
   A row names its rubric item (`Q7` -- the row's `check` cell carries the FROZEN check id this
   rubric belongs to, `J3`: the Q1-Q12 items are the twelve faces OF J3, not check ids of their
   own, and a ledger row's `check` cell is always one of M1-M24/J1-J4), quotes the offending words
-  and says what the sentence should read as. The tier carries the same four severity rungs as every
+  and says what the sentence should read as. The tier carries the same three severity rungs as every
   other class: one slip is a MINOR row, prose a reader must work around is MAJOR, prose nobody can
-  follow is CRITICAL/FATAL -- but every row counts, and ten unfixed rows are ten rows.
+  follow is CRITICAL -- but every row counts, and ten unfixed rows are ten rows.
   Q1-Q11 correspond one-to-one to the eleven checks of the language pass every
   package-producing session runs from the same list
   (premise, logic slip, logic jump, coherence, unexplained prerequisite, redundancy, non-academic
@@ -1881,14 +1881,8 @@ def tier_net_scores(items) -> dict:
 #   * `peer` rows the OTHER versions' sessions attribute to it (a session whose
 #            target is W lists V's defects in the (W vs V) comparison's
 #            `resolved` rows);
-#   * rows are DEDUPLICATED per (session, version, tier, severity, check,
-#     normalized evidence): the same defect a judge repeats in every opponent
-#     comparison of one session is ONE issue, never |field|-1 of them. The
-#     default "location" mode merges rows across sheets only on a structured
-#     key (defect class + exact line +
-#     fuzzy-matchable >= 7-word excerpt); the opt-in "off" mode performs NO
-#     cross-sheet matching, so a row two sessions both filed counts twice. See
-#     DEDUP_MODES below.
+#   * every judge-authored row counts as filed. There is no cross-sheet or
+#     per-session deduplication; the raw pairwise defect matrix exposes repeats.
 # The own/peer split is deliberate: the two sources have different scrutiny
 # depth (own = an artifact-backed sweep of the version, peer = a read-only
 # comparison against it), so a large own/peer gap is the visible symptom of a
@@ -1903,26 +1897,12 @@ def _issue_row_key(tier, severity, evidence, check) -> tuple:
     return (str(tier), str(severity), str(check or ""),
             " ".join(str(evidence or "").split()).lower())
 
-# ---- structured-location dedup (default `location`; `off` is opt-in) --------
-# Cross-sheet matching by free-text evidence was removed because it is a noise
-# source. This optional mode instead matches on a STRUCTURED key the judge rows
-# already carry in prose: the defect CLASS -- the NORMALIZED CHECK ID the sheet
-# cites, whatever it is (the numeric `M`-ids are examples, never a closed set:
-# `J1`-`J5`, `FMT-*` -> `M20`, the writing-rubric `Q` ids -> `J3`, and any other
-# id is its own class) --, an exact LINE number, and the excerpt (at least
-# DEDUP_MIN_WORDS words) matched
-# FUZZILY (token-set Jaccard >= DEDUP_FUZZY_THRESHOLD). Rows without a parseable
-# line number, or with a shorter excerpt, are NEVER merged (the conservative
-# direction). Enabled with `setup --dedup-mode location` / `set-dedup-mode
-# location`; the DEFAULT is `location` (2026-12-10): a pairwise field files the
-# same physical defect once per comparison direction (`a{k}` vs `a{k}r`), and
-# without the merge the difference between a revised and a repaired package is
-# mostly re-attribution, so the champion key cannot resolve the repair's work
-# (the 2026-12-09/10 operator runs). `off` is kept for an operator who wants
-# every sheet's row counted separately; the chosen mode is recorded in
-# `pipeline_config.json` and in every round's aggregation.
-DEDUP_MODES = ("off", "location")
-DEFAULT_DEDUP_MODE = "location"
+# ---- retired location dedup -------------------------------------------------
+# There is no defect-row deduplication any more. The helper names below are
+# retained only because historical reports/tests import them; they are never
+# used by the live selection path. The census counts every judge-authored row.
+DEDUP_MODES = ("off",)
+DEFAULT_DEDUP_MODE = "off"
 DEDUP_MIN_WORDS = 7
 DEDUP_FUZZY_THRESHOLD = 0.8
 DEDUP_LINE_RE = re.compile(r"(?:\blines?\b|\bln\b|\bl\.)\s*[:#]?\s*(\d+)\b", re.I)
@@ -1939,20 +1919,8 @@ _FROZEN_NUMERIC_CHECK_RE = re.compile(r"^([MJ])0*(\d{1,18})$", re.I)
 
 
 def dedup_mode_of(ctx=None) -> str:
-    """The configured dedup mode (`location` when unset; an operator typo dies).
-
-    `location` is the default so a pairwise field merges one physical defect
-    filed by two comparisons; the merge is conservative (structured check id +
-    exact line + a >= 7-word excerpt), and every merged row records what it
-    merged into.
-    """
-    raw = (getattr(ctx, "cfg", None) or {}).get("dedup_mode")
-    mode = str(raw or DEFAULT_DEDUP_MODE).strip().lower()
-    if mode not in DEDUP_MODES:
-        die(f"pipeline_config.json records dedup_mode {mode!r}, which is not one of "
-            f"{', '.join(DEDUP_MODES)}. Fix it with `set-dedup-mode <mode>` or start a fresh "
-            f"root.")
-    return mode
+    """Compatibility shim: the pipeline no longer deduplicates judge rows."""
+    return "off"
 
 
 def dedup_class_id(check) -> str:
@@ -2099,36 +2067,24 @@ def build_issue_census(observations, field_ids, sessions_expected=None,
     have mentioned a version (the round's total); without it the rate falls back
     to the sessions that actually contributed.
 
-    Cross-sheet dedup uses the DEFAULT `dedup="location"` mode: rows are merged
-    ACROSS sheets when the structured key matches -- the same defect CLASS (the
-    NORMALIZED CHECK ID -- `M01`/`M02`/... are examples, never a closed set;
-    `J1`-`J5`, `FMT-*` -> `M20`, the writing-rubric `Q` ids -> `J3`, and any
-    other id is its own class), the SAME exact line number, and evidence excerpts
-    of at least DEDUP_MIN_WORDS words whose token-set Jaccard is >=
-    dedup_threshold (DEDUP_FUZZY_THRESHOLD when None). Rows without a parseable
-    line number or with a shorter excerpt are never merged; every merge is
-    recorded under the version's `dedup_audit` for inspection. The opt-in
-    `dedup="off"` mode counts the mentions each sheet filed, collapsed only per
-    (session, version) -- a judge sheet that repeats the same row for several
-    opponent comparisons counts it once.
+    There is no per-session or cross-sheet deduplication: every judge-authored
+    row counts as filed. The `raw_*` columns equal the effective counts and the
+    `merged_*` columns stay zero; the pairwise defect matrix is the raw view.
 
-    Per (version, tier, severity): `own`/`peer`/`total` are the EFFECTIVE counts
-    (deduplicated when the mode is on), `raw_own`/`raw_peer` the pre-dedup
-    counts, and `merged_own`/`merged_peer` the number of rows merged away; the
-    `peer_rate`/`own_rate` divide the effective counts by the OPPORTUNITIES.
+    Per (version, tier, severity): `own`/`peer`/`total` are the reported counts,
+    `raw_own`/`raw_peer` are retained as aliases, and `merged_own`/`merged_peer`
+    stay zero. The `peer_rate`/`own_rate` divide the counts by the OPPORTUNITIES.
     """
     field_ids = [str(v) for v in field_ids]
-    mode = str(dedup or "off").strip().lower()
-    if mode not in DEDUP_MODES:
-        mode = "off"
+    # No deduplication: every judge-authored ledger row is counted as filed.
+    # The report's pairwise matrix is the visualization of those raw rows.
+    mode = "off"
     census = {vid: {"tiers": {t: {s: {"own": 0, "peer": 0, "raw_own": 0, "raw_peer": 0,
                                      "merged_own": 0, "merged_peer": 0}
                               for s in SEVERITIES} for t in BASIS_TIERS},
                     "own_sessions": set(), "peer_sessions": set(),
                     "own_opps": set(), "peer_opps": set(),
                     "dedup_audit": []} for vid in field_ids}
-    seen = {}                       # (session, version) -> row keys already counted
-    accepted = {}                   # (version, source) -> [(class, (line, words), session)]
     for sess, target, opp, comp in observations:
         if target in census:
             # OPPORTUNITIES are one per (session, opponent) COMPARISON, not per
@@ -2148,38 +2104,10 @@ def build_issue_census(observations, field_ids, sessions_expected=None,
             c = census.get(vid)
             if c is None or tier not in c["tiers"] or severity not in SEVERITIES:
                 continue
-            bucket = seen.setdefault((sess, vid), set())
-            key = _issue_row_key(tier, severity, evidence, check)
-            if key in bucket:
-                continue
-            bucket.add(key)
             src = "own" if vid == target else "peer"
             c["tiers"][tier][severity]["raw_" + src] += 1
             (c["own_sessions"] if src == "own" else c["peer_sessions"]).add(sess)
-            effective = True
-            if mode == "location":
-                class_id = dedup_class_id(check)
-                loc = dedup_location_of(evidence)
-                entries = accepted.setdefault((vid, src), [])
-                for kept_class, kept_loc, kept_sess, kept_severity in entries:
-                    if dedup_rows_match(class_id, loc, kept_class, kept_loc,
-                                        severity, kept_severity,
-                                        threshold=dedup_threshold):
-                        effective = False
-                        c["tiers"][tier][severity]["merged_" + src] += 1
-                        c["dedup_audit"].append({
-                            "version": vid, "source": src, "session": str(sess),
-                            "class": class_id, "line": loc[0], "document": loc[2],
-                            "severity": severity,
-                            "excerpt": " ".join(str(evidence or "").split())[:200],
-                            "kept_session": str(kept_sess),
-                            "kept_severity": kept_severity,
-                            "kept_excerpt": " ".join(kept_loc[1])[:200]})
-                        break
-                else:
-                    entries.append((class_id, loc, sess, severity))
-            if effective:
-                c["tiers"][tier][severity][src] += 1
+            c["tiers"][tier][severity][src] += 1
     n_expected = (int(sessions_expected) if is_int(sessions_expected) else None)
     out = {}
     for vid in field_ids:
@@ -2281,11 +2209,8 @@ def build_issue_ledger_rows(observations, field_ids, dedup: str = "off",
     sentence as the verbal description.
     """
     field_ids = [str(v) for v in field_ids]
-    mode = str(dedup or "off").strip().lower()
-    if mode not in DEDUP_MODES:
-        mode = "off"
+    mode = "off"
     known = set(field_ids)
-    seen, accepted = {}, {}
     rows = []
     for sess, target, opp, comp in observations:
         items = ledger_items(comp)
@@ -2296,25 +2221,7 @@ def build_issue_ledger_rows(observations, field_ids, dedup: str = "off",
             vid = target if side == "introduced" else opp
             if vid not in known or tier not in BASIS_TIERS or severity not in SEVERITIES:
                 continue
-            bucket = seen.setdefault((sess, vid), set())
-            key = _issue_row_key(tier, severity, evidence, check)
-            if key in bucket:
-                continue                    # the sheet repeats it in this session
-            bucket.add(key)
             src = "own" if vid == target else "peer"
-            counted, merged_into = True, ""
-            if mode == "location":
-                class_id = dedup_class_id(check)
-                loc = dedup_location_of(evidence)
-                entries = accepted.setdefault((vid, src), [])
-                for kept_class, kept_loc, kept_sess, kept_severity in entries:
-                    if dedup_rows_match(class_id, loc, kept_class, kept_loc,
-                                        severity, kept_severity,
-                                        threshold=dedup_threshold):
-                        counted, merged_into = False, str(kept_sess)
-                        break
-                else:
-                    entries.append((class_id, loc, sess, severity))
             rows.append({
                 "session": str(sess), "target_version": target, "peer_version": opp,
                 "version": vid, "source": src, "side": side, "check": check,
@@ -2323,8 +2230,8 @@ def build_issue_ledger_rows(observations, field_ids, dedup: str = "off",
                 "comparison_score": comp.get("score"),
                 "comparison_basis": (str(comp.get("basis")) if comp.get("basis") else ""),
                 "dedup_mode": mode,
-                "counted": "yes" if counted else "no",
-                "merged_into": merged_into})
+                "counted": "yes",
+                "merged_into": ""})
     return rows
 
 
@@ -2355,11 +2262,12 @@ def derived_comparison_score(comp: dict):
     LEXICOGRAPHIC: the six tiers are compared IN THE FIXED PRIORITY ORDER
     correctness > preservation > completeness > consistency > writing >
     formatting. Within one tier, resolved rows add and introduced rows subtract
-    (minor 1 / major 2 / critical 3 / fatal 4) and the net is capped at +-4. The
+    (minor 1 / major 2 / critical 3) and the net is capped at +-4. The
     FIRST tier whose net is not zero DECIDES the comparison: the sign is its
     sign, and the magnitude is its |net|, bounded by the rung its own deciding
     rows can back -- a run of MINOR rows reaches +-2, a tier with a MAJOR row
-    reaches +-3, a tier with a CRITICAL or FATAL row reaches +-4. Every lower
+    reaches +-3, a CRITICAL row contributes 3, and +-4 is reached only when the
+    net itself reaches 4 (multiple strong rows). Every lower
     tier is then IGNORED: a consistency improvement can never offset a
     correctness loss, and a formatting improvement can never offset a
     completeness loss. A comparison whose six nets are all zero is 0.
@@ -2375,7 +2283,7 @@ def derived_comparison_score(comp: dict):
         side = "resolved" if net > 0 else "introduced"
         severities = [sev for row_side, t, sev, _e, _c, _ai in items
                       if row_side == side and t == tier]
-        if any(sev in ("critical", "fatal") for sev in severities):
+        if "critical" in severities:
             rung = 4
         elif "major" in severities:
             rung = 3
@@ -2597,14 +2505,14 @@ def judge_basis_problems(comp: dict, where: str, strict: bool) -> tuple:
         (tier, severity, <=25-word evidence); an empty ledger means "no content
         difference", which is exactly a 0;
       * the score is DERIVED lexicographically: rows weigh minor 1 / major 2 /
-        critical 3 / fatal 4, resolved add and introduced subtract, the first
+        critical 3, resolved add and introduced subtract, the first
         non-zero tier's net decides (capped at +-4) and its magnitude is bounded
-        by its own rows (MINOR-only <= 2, a MAJOR row <= 3, a CRITICAL/FATAL row
+        by its own rows (MINOR-only <= 2, a MAJOR row <= 3, a CRITICAL row
         <= 4);
       * a non-zero score needs at least one item on its own side IN that deciding
         tier;
-      * |score| >= 3 needs a MAJOR/CRITICAL/FATAL item there, and |score| = 4 a
-        CRITICAL/FATAL one;
+      * |score| >= 3 needs a MAJOR/CRITICAL item there, and |score| = 4 a
+        CRITICAL one;
       * a length/caption row (M18/M19) is a formatting-tier MINOR row: length
         moves a comparison by at most +-1 and is never a scoring tier.
 
@@ -2697,7 +2605,7 @@ def judge_basis_problems(comp: dict, where: str, strict: bool) -> tuple:
         emit(f"{prefix}{where}: score {score:+d} contradicts its own ledger, from which it is "
              f"DERIVED -- the rows support {derived:+d} under the lexicographic tier order: the "
              f"first tier whose net is not zero decides the comparison (minor 1 / major 2 / "
-             f"critical 3 / fatal 4, net capped at +-4 per tier, and the deciding tier's rows "
+             f"critical 3, net capped at +-4 per tier, and the deciding tier's rows "
              f"bound the magnitude)")
     if score is None:
         return out_e, out_w
@@ -2715,17 +2623,17 @@ def judge_basis_problems(comp: dict, where: str, strict: bool) -> tuple:
              f"or score 0")
     if score != 0 and abs(score) >= 3:
         strong = [(t, s, ai) for t, s, ai in supporting
-                  if s in ("major", "critical", "fatal")]
+                  if s in ("major", "critical")]
         if strong and not any(not ai for _t, _s, ai in strong):
             emit(f"{prefix}{where}: |score| = {abs(score)} rests only on speculative AI-content "
                  f"rows (`J4` with evidence starting 'possible AI ...'); the standing exemption "
                  f"forbids such a row from deciding a comparison on its own")
     if abs(score) >= 4:
         crit = [(t, s, ai) for t, s, ai in supporting
-                if s in ("critical", "fatal")]
+                if s == "critical"]
         if crit and not any(not ai for _t, _s, ai in crit):
             emit(f"{prefix}{where}: |score| = 4 leans on a critical speculative AI-content row "
-                 f"alone; the decisive rung needs a CRITICAL/FATAL item that is not a "
+                 f"alone; the decisive rung needs a CRITICAL item that is not a "
                  f"'possible AI ...' row")
     if items and basis and deciding is not None:
         if basis == "none":
@@ -2955,7 +2863,7 @@ def judge_discovery_problems(sb: Path, rec: dict) -> tuple:
                 # A finding row carries location, category (0-5), severity and
                 # a verbatim evidence quote (F038). A bare digit is not a
                 # category: `p. 2`/`line 4` used to satisfy the check (F12).
-                _has_sev = bool(re.search(r"(?i)\b(?:fatal|critical|major|minor)\b", text))
+                _has_sev = bool(re.search(r"(?i)\b(?:critical|major|minor)\b", text))
                 _cat_cell = next((str(v or "").strip() for k, v in r.items()
                                   if re.match(r"(?i)^cat(?:egory)?\b",
                                               str(k or "").strip())), "")

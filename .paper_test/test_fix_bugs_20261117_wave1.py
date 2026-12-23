@@ -180,8 +180,8 @@ def main() -> int:
           str(cert))
     row = {"defect_prefix_total": 1, "median": 9.0, "mean": 9.0, "iqr": 0.0,
            "digest": "aa"}
-    check("F184 a one-total census is not used as the leading key",
-          pp.champion_sort_key(row)[0] == 10 ** 9, str(pp.champion_sort_key(row)))
+    check("F184 a total-only row has no measured burden",
+          pp.champion_sort_key(row)[2] == (1, 0), str(pp.champion_sort_key(row)))
     stats = {
         "w1": {"n": 6, "complete": True, "vs_original_complete": True,
                "anti_regression_ok": True, "digest": "w1", "median": 2.0,
@@ -189,7 +189,7 @@ def main() -> int:
         "r1": {"n": 0, "complete": False, "digest": "r1", "median": 2.0,
                "mean": 2.0, "iqr": 0.0},
     }
-    got = pp.derive_ranking(stats, ["w1"], "r1", {}, 0, 1)
+    got = pp.derive_ranking(stats, ["w1"], "r1", {}, 1)
     check("F185 the incumbent is retained when its panel is incomplete",
           got["champion"] == pp.A1_ID, str(got)[:300])
 
@@ -281,13 +281,10 @@ def main() -> int:
 
     print("\n== F151: a corrupt cells_used is not indexed from the end ==")
     census = {"r1_a2": {"tiers": {"correctness": {"severities": {
-        "fatal": {"own": 1, "peer": 0}, "critical": {"own": 0, "peer": 0},
-        "major": {"own": 0, "peer": 0}, "minor": {"own": 0, "peer": 0}}}}}}
-    agg = {"issue_census": census}
-    check("F151 a negative cells_used reports None",
-          pp.census_prefix_total(agg, {"tiebreak": {"cells_used": -1}}, "r1_a2") is None)
-    check("F151 a non-numeric cells_used reports None",
-          pp.census_prefix_total(agg, {"tiebreak": {"cells_used": "x"}}, "r1_a2") is None)
+        "critical": {"own": 1, "peer": 0}, "major": {"own": 0, "peer": 0},
+        "minor": {"own": 0, "peer": 0}}}}}}
+    check("F151 a partial census row is not measured evidence",
+          pp.severity_counts_from_census("r1_a2", census) is None)
 
     print("\n== F099: cold-start inventory never drops the coverage row ==")
     d = pkg({"a.txt": "a", "b.txt": "b", "c.txt": "c"})

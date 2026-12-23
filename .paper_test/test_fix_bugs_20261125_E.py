@@ -121,21 +121,13 @@ def test_f007_symlinked_staged_store():
 # ---------------------------------------------------------------- F009
 def test_f009_missing_census():
     print("\n== F009: a missing defect census is MISSING EVIDENCE, not zero ==")
-    missing = pp.no_progress_measure(
-        {"defect_prefix_census": None, "defect_prefix_total": 0,
-         "median": 1, "mean": 1, "iqr": 0})
-    clean = pp.no_progress_measure(
-        {"defect_prefix_census": [0], "defect_prefix_total": 0,
-         "median": 1, "mean": 1, "iqr": 0})
-    sentinel = pp.champion_sort_key(
-        {"defect_prefix_census": None, "median": 1, "mean": 1, "iqr": 0})
-    # ONE implementation now: `no_progress_measure` IS `champion_sort_key` minus
-    # the digest term, so the two keys have the same shape and the same
-    # missing-evidence sentinel (an int at position 0, not a 1-tuple).
-    check("F009 no census sorts as the worst key, like champion_sort_key",
-          missing is not None and missing[0] == sentinel[0] == 10 ** 9
+    missing = pp.no_progress_measure({"median": 1, "mean": 1, "iqr": 0})
+    clean = pp.no_progress_measure({"median": 1, "mean": 1, "iqr": 0, "burden": 0})
+    sentinel = pp.champion_sort_key({"median": 1, "mean": 1, "iqr": 0})
+    check("F009 no census sorts as missing evidence, like champion_sort_key",
+          missing is not None and missing[2] == sentinel[2] == (1, 0)
           and missing > clean,
-          f"{missing} vs clean {clean}, champion census {sentinel[0]}")
+          f"{missing} vs clean {clean}, sentinel {sentinel[2]}")
 
 
 # ---------------------------------------------------------------- F011

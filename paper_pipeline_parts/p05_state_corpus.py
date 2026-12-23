@@ -198,7 +198,7 @@ def review_split_for_round(ctx: Ctx, r: int) -> str:
 # COMPUTATION, the finding declares a small re-runnable script and the value it
 # prints, and the orchestrator re-runs it. A computation that does not
 # reproduce is a hard failure; the findings (any class, category 0-5,
-# Fatal..Minor) become `X-9xx` rows of the same standing as the discovery
+# Critical..Minor) become `X-9xx` rows of the same standing as the discovery
 # round's `X-*` findings: the reviser must resolve them, the auditor may only
 # drop them with evidence, the integrator must reconcile them, and the JUDGE
 # panel stays blind to the list (it re-derives its own generic pass).
@@ -855,6 +855,12 @@ class Ctx:
             die(f"missing/corrupt {self.cfg_path}  (run `setup` first)")
         self.cfg = cfg or {}
         if cfg is not None:
+            _ver = str(cfg.get("version") or "").strip()
+            if _ver and _ver != VERSION:
+                _msg = (f"this root was created by pipeline v{_ver}; v{VERSION} no longer "
+                        f"supports the retired severity/ranking schema; use the older "
+                        f"pipeline version/commit or start a new root.")
+                (print(f"[venue] WARNING: {_msg}") if read_only else die(_msg, code=2))
             # The 2026-10 review-role rename replaced these policy keys. Reading
             # only the new names silently ignored a root that still carried one:
             # `probe_review: off` ran the probe anyway and `targeted_review: off`

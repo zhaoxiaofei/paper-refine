@@ -621,8 +621,23 @@ def _agent_model_arg(value):
         raise argparse.ArgumentTypeError(str(exc)) from None
 
 
-AUDIT_SWITCH_CHOICES = ("on", "off", "ON", "OFF")
+AUDIT_SWITCH_CHOICES = ("on", "off", "on-with-both-judged",
+                        "ON", "OFF", "ON-WITH-BOTH-JUDGED")
 ALL_AUDIT_CHOICES = AUDIT_SWITCH_CHOICES + ("auto",)
+_AUDIT_STATE_OF = {
+    "on": "on", "ON": "on",
+    "off": "off", "OFF": "off",
+    "on-with-both-judged": "on-with-both-judged",
+    "ON-WITH-BOTH-JUDGED": "on-with-both-judged",
+}
+
+
+def _audit_state(value) -> str:
+    """Normalize one case-sensitive audit-switch value to its state."""
+    raw = str(value)
+    if raw in _AUDIT_STATE_OF:
+        return _AUDIT_STATE_OF[raw]
+    return "off"
 _AUDIT_SWITCH_DESTS = ("champion_audit", "revision_audit_chain", "concern_audit",
                        "response_audit", "config_audit", "add_venue_audit",
                        "template_audit", "response_writer_audit",
@@ -653,10 +668,10 @@ def _record_audit_switch(namespace, dest, value):
             setattr(namespace, d, v)
         for phase in ("lower", "upper"):
             for d, raw in log:
-                upper = raw in ("ON", "OFF")
+                upper = raw in ("ON", "OFF", "ON-WITH-BOTH-JUDGED")
                 if (phase == "upper") != upper:
                     continue
-                resolved = "on" if raw in ("on", "ON") else "off"
+                resolved = _audit_state(raw)
                 setattr(namespace, d, resolved)
         setattr(namespace, "all_audit", "auto")
         return
@@ -666,10 +681,10 @@ def _record_audit_switch(namespace, dest, value):
     log = namespace._audit_switch_log
     for phase in ("lower", "upper"):
         for d, raw in log:
-            upper = raw in ("ON", "OFF")
+            upper = raw in ("ON", "OFF", "ON-WITH-BOTH-JUDGED")
             if (phase == "upper") != upper:
                 continue
-            resolved = "on" if raw in ("on", "ON") else "off"
+            resolved = _audit_state(raw)
             if d == "all_audit":
                 for dest in _AUDIT_SWITCH_DESTS:
                     setattr(namespace, dest, resolved)
@@ -945,16 +960,6 @@ def build_parser() -> argparse.ArgumentParser:
                          f"{','.join(DEFAULTS['review_scope'])}). Use it (e.g. "
                          f"--review-scope full,full,formatting-writing) to make a later round a "
                          f"polish pass instead of another full review")
-    ps.add_argument("--dedup-mode", default=None, metavar="MODE",
-                    help="location (default) merges rows ACROSS sheets when they carry the "
-                         "same defect class (the NORMALIZED CHECK ID the sheet cites "
-                         "-- M01/M02/... are examples, never a closed set: J1-J5, FMT-* (-> M20), "
-                         "the writing-rubric Q ids (-> J3) and any other id all work), the SAME exact line "
-                         "number and >= 7-word excerpts whose token-set Jaccard is >= 0.8. "
-                         "Only rows with both a parseable line number and a long enough excerpt "
-                         "are ever merged; every merge is recorded in "
-                         "reports/round<r>_dedup_audit.json. `off` counts every judge sheet's "
-                         "issue rows as separate mentions (the historical behaviour)")
     ps.add_argument("--revision-mode", default=None, metavar="MODE",
                     help="revise against a REAL journal decision letter instead of the "
                          "pipeline's own review rounds. One of: continue (default; the "
@@ -1047,16 +1052,6 @@ def build_parser() -> argparse.ArgumentParser:
                          "and the smallest attainable one-sided p (4/4 losses) is 0.0625, so "
                          "setup refuses that combination instead of shipping a gate that can "
                          "never reject")
-    ps.add_argument("--tiebreak-defect-floor", type=int, default=DEFAULT_TIEBREAK_DEFECT_FLOOR,
-                    metavar="N",
-                    help=f"the k threshold of the v2 pairwise defects@k comparator (default "
-                         f"{DEFAULT_TIEBREAK_DEFECT_FLOOR}; historical flag name retained). For "
-                         f"a pair A,B, if both defect totals are >= N, compare the ordered "
-                         f"severity_tier_category cell prefix up to max(kth_defect_cell(A,N), "
-                         f"kth_defect_cell(B,N)); if that prefix ties, compare the full defect "
-                         f"totals. If either total is below N, compare the full defect totals. "
-                         f"Then -median, -mean, IQR and digest. 0 disables the defect layer and "
-                         f"compares the panel statistics only")
     ps.add_argument("--stop-after-no-progress", type=int, default=0, metavar="K",
                     help="adaptive stop (default 0 = off): once K CONSECUTIVE rounds pin the "
                          "round's own base (no demonstrable, non-regressing progress), `run` "
@@ -1116,10 +1111,10 @@ def build_parser() -> argparse.ArgumentParser:
                          "toggle review-finding filtering (it is finding disposition, not "
                          "an audit) or the separate diagnostic defect/conflict passes. A "
                          "specific --*-audit flag after this option overrides it for that stage. "
-                         "Uppercase ON/OFF overrides lowercase on/off in a conflict: for example "
-                         "`--all-audit off --revision-audit ON` leaves every other audit off and "
-                         "turns the revision audit on; `auto` (the default) leaves each "
-                         "stage-specific decision in force")
+                         "Values: on, off, on-with-both-judged (audit/repair and judge both the "
+                         "pre- and post-repaired versions where applicable). Uppercase "
+                         "ON/OFF/ON-WITH-BOTH-JUDGED override lowercase values in a conflict. "
+                         "`auto` (the default) leaves each stage-specific decision in force")
     ps.add_argument("--review-finding-filtering", dest="audit",
                     choices=list(REVIEW_FINDING_FILTERING_MODES),
                     default=DEFAULT_REVIEW_FINDING_FILTERING,
@@ -1135,11 +1130,11 @@ def build_parser() -> argparse.ArgumentParser:
                          "--review-finding-filtering off)")
     ps.add_argument("--champion-audit", dest="champion_audit",
                     action=_AuditSwitchAction,
-                    choices=list(AUDIT_SWITCH_CHOICES), default="on",
+                    choices=list(AUDIT_SWITCH_CHOICES), default="on-with-both-judged",
                     help="audit and bounded-repair each round's selected champion before the "
-                         "pre/post comparison. ON by default. The champion audit uses the "
-                         "producer-side agent command and writes the repaired champion as a new "
-                         "candidate; `--no-champion-audit` records the omitted check.")
+                         "pre/post comparison. Default: on-with-both-judged (audit/repair and "
+                         "judge both pre- and post-repaired versions). `on` audits/repairs; "
+                         "`off` records the omitted check.")
     ps.add_argument("--no-champion-audit", dest="champion_audit",
                     action=_AuditOffAction,
                     help="disable the champion audit and its bounded repair")
@@ -1856,35 +1851,6 @@ def build_parser() -> argparse.ArgumentParser:
     phf.add_argument("--force", action="store_true",
                      help="change the evidence policy although this root already has run records")
     phf.set_defaults(func=cmd_set_placeholder_file)
-
-    ptf = sub.add_parser("set-tiebreak-defect-floor", parents=[common],
-                         help="set (or show) the k threshold of the v2 pairwise defects@k "
-                              "comparator (the historical name is retained)")
-    ptf.add_argument("floor", nargs="?", type=int, default=None, metavar="N",
-                     help=f"the k threshold used by the v2 pairwise defects@k comparator "
-                          f"(default {DEFAULT_TIEBREAK_DEFECT_FLOOR}; 0 disables the defect "
-                          f"layer and leaves the panel statistics). Omit, or pass "
-                          f"--show, to print the current value")
-    ptf.add_argument("--show", action="store_true",
-                     help="print the root's current floor and exit")
-    ptf.add_argument("--force", action="store_true",
-                     help="change the floor although this root already has run records")
-    ptf.set_defaults(func=cmd_set_tiebreak_defect_floor)
-
-    pdm = sub.add_parser("set-dedup-mode", parents=[common],
-                         help="set (or show) the issue-census dedup mode: location (default; "
-                              "merge rows on defect class + exact line number + a fuzzy-matched "
-                              ">= 7-word excerpt) or off (every sheet's rows are separate "
-                              "mentions, no cross-sheet merging)")
-    pdm.add_argument("mode", nargs="?", default=None, choices=list(DEDUP_MODES), metavar="MODE",
-                     help="location (merge across sheets on the structured location key; the "
-                          "default) or off (every sheet's rows are separate mentions). Omit, or "
-                          "pass --show, to print the current mode")
-    pdm.add_argument("--show", action="store_true",
-                     help="print the root's current dedup mode and exit")
-    pdm.add_argument("--force", action="store_true",
-                     help="change the mode although this root already has run records")
-    pdm.set_defaults(func=cmd_set_dedup_mode)
 
     pcs = sub.add_parser("set-champion-select", parents=[common],
                          help="set (or show) how future round champions are chosen: judge "

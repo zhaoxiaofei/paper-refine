@@ -849,6 +849,11 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         L.append(f"- `{_pub}/`: {fc.get('action', 'published')}; "
                  f"{fc.get('files', '?')} file(s), digest `{str(fc.get('digest'))[:12]}`"
                  + f", {fc.get('raw_data_untouched', 0)} raw-data file(s) untouched")
+        _renamed_n = int(fc.get("renamed") or 0)
+        if _renamed_n:
+            L.append(f"- publication advanced the generation counter on {_renamed_n} "
+                     f"file(s) and repointed their references (the pin records the "
+                     f"pre-increment scored bytes)")
         _zip = fc.get("zip")
         _zip = _zip if isinstance(_zip, dict) else {}
         if _zip.get("ok") and _zip.get("path"):
@@ -924,7 +929,11 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         for _row in _pkg2_gap[:8]:
             L.append(f"  - `{_row.get('file')}`: {_row.get('detail')}")
     if _pkg2:
-        _pub_rule = "publication preserves the scored digest"
+        _renamed_n = int((fc or {}).get("renamed") or 0)
+        _pub_rule = ("publication advanced the generation counter and repointed "
+                     "references (scored content unchanged)"
+                     if _renamed_n else
+                     "publication preserves the scored digest")
         L.append(f"- **{len(_pkg2)} dangling reference(s) (PKG-2) remain in the judged "
                  f"bytes** -- {_pub_rule}, so the author must repair these before upload:")
         for _row in _pkg2[:12]:

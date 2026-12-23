@@ -758,7 +758,7 @@ def t_f29():
 def t_f30():
     if not want("F30"):
         return
-    print("\n== F30: post-repair champion stats are in the recorded field ==")
+    print("\n== F30: post-repair champion stats live in the separate post_repair record ==")
     # The decision report merges stored post-repair stats into its aggregate.
     tmp = scratch("f30_")
     # Build a synthetic round record and check the aggregation merge path.
@@ -776,8 +776,8 @@ def t_f30():
     check("F30 the merge keeps cr's post-repair stats",
           (merged.get("stats") or {}).get("cr", {}).get("median") == 0.5,
           str(merged.get("stats", {}).get("cr")))
-    # R02: drive_round must pass the cr-inclusive field/agg to finalize_round
-    # and to the member table, not only merge the helper's return value.
+    # R02: drive_round must keep cr out of the main field/aggregate and member
+    # table; the post_repair record carries it separately.
     from types import SimpleNamespace
     from unittest.mock import patch
     tmp2 = scratch("r02_")
@@ -805,6 +805,7 @@ def t_f30():
     def _fake_finalize(_ctx, _r, f, _dropped, a, _sel, _pin):
         captured["field"] = list(f)
         captured["agg"] = a
+        captured["sel"] = _sel
         rrec2["field"] = [e["id"] for e in f]
         rrec2["field_entries"] = list(f)
         rrec2["stats"] = a["stats"]
@@ -868,21 +869,27 @@ def t_f30():
     finally:
         for p in reversed(patches):
             p.stop()
-    check("R02 the finalized round field includes the cr entry",
-          any(isinstance(e, dict) and e.get("id") == "cr"
-              for e in (captured.get("field") or [])),
+    check("R02 the finalized round field stays the pre-repair main field",
+          not any(isinstance(e, dict) and e.get("id") == "cr"
+                  for e in (captured.get("field") or [])),
           str(captured.get("field")))
-    check("R02 the finalized round aggregate field/stats include cr",
-          "cr" in ((captured.get("agg") or {}).get("field") or [])
-          and (((captured.get("agg") or {}).get("stats") or {}).get("cr") or {}
-               ).get("median") == 1.0
-          and (captured.get("agg") or {}).get("field_size") == 3,
+    check("R02 the finalized round aggregate keeps cr out of the main field/stats",
+          "cr" not in ((captured.get("agg") or {}).get("field") or [])
+          and "cr" not in ((captured.get("agg") or {}).get("stats") or {})
+          and (captured.get("agg") or {}).get("field_size") == 2,
           str(captured.get("agg")))
-    check("R02 the member table receives the cr-inclusive field",
-          any(isinstance(e, dict) and e.get("id") == "cr"
-              for e in (captured.get("table_field") or []))
-          and "cr" in ((captured.get("table_agg") or {}).get("field") or []),
+    check("R02 the member table receives the main field, not cr",
+          not any(isinstance(e, dict) and e.get("id") == "cr"
+                  for e in (captured.get("table_field") or []))
+          and "cr" not in ((captured.get("table_agg") or {}).get("field") or []),
           f"{captured.get('table_field')} / {(captured.get('table_agg') or {}).get('field')}")
+    check("R02 the cr champion lives in the separate post-repair record",
+          (captured.get("sel") or {}).get("champion") == "cr"
+          and ((captured.get("sel") or {}).get("post_repair") or {}).get(
+              "final_champion") == "cr"
+          and (((captured.get("sel") or {}).get("post_repair") or {}).get(
+              "aggregate") or {}).get("stats", {}).get("cr", {}).get("median") == 1.0,
+          str((captured.get("sel") or {}).get("post_repair")))
 
 
 # --------------------------------------------------------------------------- F31

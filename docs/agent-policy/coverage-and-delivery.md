@@ -113,17 +113,21 @@ publishable champion corpus exists — a champion or pin on disk, a non-empty co
 pin records a digest, a corpus digest that matches it — and its sibling
 `corpus.readme.md` records, when publication reporting completes, the certification verdict or the reason
 no package was published. Neither means the decision passed. `decide` refuses
-`--unlink-zotero-fields`: `corpus_<root name>-0x<digest12>/` must be the champion pin's bytes, and a
-post-pin flatten would publish a different artifact (that refusal names the reason and the
-pre-run route). Request field flattening before `run` with
+`--unlink-zotero-fields`: the judged content of `corpus_<root name>-0x<digest12>/` must match the
+champion pin, and a post-pin flatten would publish different content (that refusal names the
+reason and the pre-run route). The only post-pin naming step is the generation counter: the first
+positive integer among the second and third dash-separated words advances by one (leading-zero
+width preserved), the references are repointed, and the pre-increment digest is the judged
+identity. Figures, tables, data files and `raw-data/` keep their numbers. Request field flattening
+before `run` with
 `format_policy.unlink_zotero_fields` (or its compatibility key
 `format_policy.unlink_zotero_fields_at_publish`), so every candidate is flattened before it is
 scored.
 
 When there is no publishable champion corpus the directory is not written, the sibling readme says
 why, and no unjudged bytes are presented as the champion. Certified means the panel was complete,
-the champion re-derives from the panel's ledger, the round's recorded deduplication mode, defect floor,
-anti-regression rule, digests and incumbent identity under rule 6, the
+the champion re-derives from the panel's raw ledger, anti-regression rule, digests and incumbent
+identity under rule 6, the
 evidence is unchanged, and the enabled gates are clean. Certification is a verdict on the integrity
 of that decision, not a claim that the package is clean: a certified round whose guided review was
 replaced by a named gap is reported with that gap in the verdict and the report, and no output calls
@@ -134,7 +138,10 @@ historical names for one release; `certification.integrity` carries the same ver
 2026-12-13 name. A post-repair verification record that leaves an unrepaired defect is reported
 with the round's decision, as an author warning in the linear chain. A separate failed acceptance or certification
 gate retains its own effect. A skipped integrity check is reported as skipped. Provisional and blocked results stay
-labelled and are never presented as a signed answer.
+labelled and are never presented as a signed answer. The report and the run/decide logs carry the
+raw pairwise defect matrix (target-vs-opponent rows, judge columns, one cell per judge) and, when a
+champion/audit pair panel ran, its separate pre/post table and pairwise matrix. Those separate
+panels are not merged into the main field's tables; their scores are pair-relative.
 
 **Readiness is judged on what is submitted.** `corpus.readme.md` lists the
 package-level findings the submission still owes, and the submitted set is every carried path

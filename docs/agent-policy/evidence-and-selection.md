@@ -101,34 +101,27 @@ an input manifest.
 ## Rule 6.
 
 **There is one ranking function, and it is pure.** Every scored defect lands in the same six tiers —
-correctness, preservation, completeness, consistency, writing, formatting — and the same four
-severities: fatal, critical, major, minor. A newly noticed phenomenon is mapped into that scale; it
-never becomes a seventh ranked class. Given the panel's own ledger (the score sheets and the defect
-rows they contain), the recorded defect-count deduplication mode, the operator's recorded defect floor,
-the recorded `--vs-original-rule`, the
-content digests and which digest is the incumbent base, the champion is a pure function of those
-inputs and of nothing else. Self-reported totals, conflict notes and a defect audit may annotate
-that result; they never replace its inputs.
+correctness, preservation, completeness, consistency, writing, formatting — and the same three
+severities: critical, major, minor. A newly noticed phenomenon is mapped into that scale; it never
+becomes a seventh ranked class. Given the panel's own ledger (the score sheets and the defect rows
+they contain), the recorded `--vs-original-rule`, the content digests and which digest is the
+incumbent base, the champion is a pure function of those inputs and of nothing else. Self-reported
+totals, conflict notes and a defect audit may annotate that result; they never replace its inputs.
 
 Before the order key applies, a fresh (non-incumbent) arm whose original-only result fails the
 recorded anti-regression rule is ineligible and ranks below every eligible arm; the incumbent is
 exempt from that gate, and its identity is the orchestrator's input, not a label on a judge's sheet.
-The champion decision applies retention before the order key: when the field has an incumbent, the
-order key's leader is not that incumbent, and their (median, mean, IQR) are exactly equal, the
-incumbent is kept; when they differ, the leader wins; with no incumbent, the key stands.
+The champion decision applies retention only when the full numeric key ties: when the field has an
+incumbent, the order key's leader is not that incumbent, and their (median, mean, burden, IQR) are
+exactly equal, the incumbent is kept; otherwise the order key's leader wins.
 
-The order key, applied to every candidate including the incumbent, is the v2 pairwise `defects@k`
-comparator over the panel's canonical 48-cell defect census (severity, tier and source: severities
-fatal, critical, major, minor; within a severity the tier order above; within a tier peer before
-own). For each pair (A, B): when both defect totals are at least the operator's recorded floor k
-(default 10), compare the ordered per-cell prefix up to K = max(kth(A, k), kth(B, k)), where
-kth(V, k) is the canonical cell where V accumulates its k-th defect; if that prefix ties, compare
-the full defect totals. When either version has fewer than k defects, compare the full defect
-totals; missing census evidence is worse than measured evidence, never a zero; and the census is
-never collapsed to one total, which would tie one fatal defect with one minor one. Then the
-panel's median, mean and IQR of its per-version scores (median and mean higher better, IQR lower
-better), then the digest (lexicographic). The legacy adaptive-prefix `defects@K` column remains a
-diagnostic, not the ranking key.
+The order key, applied to every candidate including the incumbent, is: median descending, mean
+descending, the raw severity burden ascending, IQR ascending, then the content digest (lexicographic).
+The burden is `#critical + (1/4 + eps) * #major + (1/16 + eps) * #minor`, computed from the
+non-deduped judge-authored defect rows; one critical beats four majors and one major beats four
+minors. Missing census evidence is worse than measured evidence, never a zero. The old
+`defects@K` comparator and the defect floor are retired. `critical_remaining`, `writing_remaining`,
+`manual_steps`, caption length and hand-off placeholders are reported, never ranked.
 
 A comparison's `introduced` row names the TARGET version's defect and its `resolved` row names the
 OPPONENT version's defect. Every row is counted against the version whose defect it names, never

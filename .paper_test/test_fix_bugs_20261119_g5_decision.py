@@ -264,17 +264,14 @@ class _CfgCtx:
 def test_f029_score_model_recorded_config():
     ctx = _CfgCtx()
     live = pp.score_model_doc(ctx)
-    check("F029 the documentation call still reads the live config",
-          live["tiebreak_defect_floor"] == 10 and live["dedup_mode"] == "off")
-    recorded = pp.score_model_doc(ctx, floor=3, dedup="location")
-    check("F029 an explicit recorded floor/dedup wins",
-          recorded["tiebreak_defect_floor"] == 3 and recorded["dedup_mode"] == "location",
-          f"{recorded['tiebreak_defect_floor']}/{recorded['dedup_mode']}")
-    check("F029 a corrupt recorded floor falls back to the live config",
-          pp.score_model_doc(ctx, floor="x")["tiebreak_defect_floor"] == 10)
-    check("F029 decide passes the round's recorded values",
-          'floor=(final["stored"] or {}).get("tiebreak_defect_floor")' in P12_TEXT
-          and 'dedup=(final["stored"] or {}).get("dedup_mode")' in P12_TEXT)
+    check("F029 score_model_doc names the median-first burden key",
+          live["ranking_key"] == "median_mean_weighted_burden_v1"
+          and "burden" in live and "tiebreak_defect_floor" not in live
+          and "dedup_mode" not in live)
+    check("F029 decide does not pass the retired floor/dedup values",
+          'floor=(final["stored"] or {}).get("tiebreak_defect_floor")' not in P12_TEXT
+          and 'dedup=(final["stored"] or {}).get("dedup_mode")' not in P12_TEXT)
+
 
 
 # ---------------------------------------------------------------------------
@@ -473,9 +470,9 @@ def _stat(median=1.0, digest="a" * 40):
             "digest": digest, "vs_original": 0.0, "vs_base": 0.0}
 
 
-def _census_row(sev="fatal", tier="correctness", source="own", n=1):
+def _census_row(sev="critical", tier="correctness", source="own", n=1):
     row = {"tiers": {t: {"severities": {s: {"own": 0, "peer": 0}
-                                       for s in ("fatal", "critical", "major", "minor")}}
+                                       for s in ("critical", "major", "minor")}}
                      for t in pp.BASIS_TIERS}}
     row["tiers"][tier]["severities"][sev][source] = n
     return row
@@ -484,18 +481,18 @@ def _census_row(sev="fatal", tier="correctness", source="own", n=1):
 def test_f090_missing_census_row():
     stats = {"w1": _stat(), "w2": _stat()}
     census = {"w1": _census_row()}
-    sel = pp.derive_ranking(stats, ["w1", "w2"], None, census, 10, 2)
+    sel = pp.derive_ranking(stats, ["w1", "w2"], None, census, 2)
     row2 = next(r for r in sel["ranking"] if r["id"] == "w2")
     check("F090 a version with no census row cannot beat a fatal-defect version",
           sel["champion"] == "w1", f"champion={sel['champion']}")
-    check("F090 its ordered census is missing evidence, not a zero row",
-          row2.get("defect_prefix_census") is None
-          and pp.champion_sort_key(row2)[0] == 10 ** 9,
-          str(row2.get("defect_prefix_census")))
+    check("F090 its census is missing evidence, not a zero row",
+          row2.get("severity_counts") is None and row2.get("burden") is None
+          and pp.champion_sort_key(row2)[2] == (1, 0),
+          str(row2.get("severity_counts")))
     # A genuine all-zero census row still ranks ahead of a defect: the fix must
     # distinguish "no row" from "clean row".
     sel2 = pp.derive_ranking({"w1": _stat(), "w2": _stat()}, ["w1", "w2"], None,
-                             {"w1": _census_row(), "w2": _census_row(n=0)}, 10, 2)
+                             {"w1": _census_row(), "w2": _census_row(n=0)}, 2)
     check("F090 a genuine all-zero census row still wins", sel2["champion"] == "w2",
           str(sel2["champion"]))
 
@@ -504,7 +501,7 @@ def test_f091_partial_stats_row():
     stats = {"w1": _stat()}
     del stats["w1"]["vs_base"]
     try:
-        sel = pp.derive_ranking(stats, ["w1"], None, {}, 10, 2)
+        sel = pp.derive_ranking(stats, ["w1"], None, {}, 2)
         raised = ""
     except Exception as e:                                            # noqa: BLE001
         sel, raised = {}, f"{type(e).__name__}: {e}"
@@ -513,7 +510,7 @@ def test_f091_partial_stats_row():
     stats2 = {"w1": _stat()}
     del stats2["w1"]["median"]
     try:
-        sel2 = pp.derive_ranking(stats2, ["w1"], None, {}, 10, 2)
+        sel2 = pp.derive_ranking(stats2, ["w1"], None, {}, 2)
         raised = ""
     except Exception as e:                                            # noqa: BLE001
         sel2, raised = {}, f"{type(e).__name__}: {e}"

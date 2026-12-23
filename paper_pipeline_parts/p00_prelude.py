@@ -505,7 +505,7 @@ def _style_id_is_heading(style) -> bool:
 # credential_names.json).  model_runtime imports all of them at module load, so
 # a bundle trimmed to the 0.9.3 list passed the preflight and then died with
 # ModuleNotFoundError instead of the named refusal.
-VERSION = "3.11.15"
+VERSION = "3.12.0"
 STATE_VERSION = 3
 # The driver executes these siblings; a root freezes all of them. Recording only
 # the driver let a root run new code with an old formatter (the round-2 case).

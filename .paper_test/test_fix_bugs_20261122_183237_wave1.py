@@ -52,10 +52,10 @@ def _stat(median=5.0, mean=None, iqr=0.0, digest="d", complete=True, n=2):
             "anti_regression_ok": True, "digest": digest}
 
 
-def _census(fatal_own=0):
+def _census(critical_own=0):
     tiers = {t: {"severities": {s: {"own": 0, "peer": 0} for s in pp.SEVERITIES}}
              for t in pp.BASIS_TIERS}
-    tiers["correctness"]["severities"]["fatal"]["own"] = fatal_own
+    tiers["correctness"]["severities"]["critical"]["own"] = critical_own
     return {"tiers": tiers}
 
 
@@ -64,19 +64,20 @@ def test_ranking() -> None:
     print("\n== ranking: F004/F028/F030 ==")
     r = pp.derive_ranking({"BASE": _stat(5.0, complete=False, digest="b"),
                            "w1": _stat(5.0, digest="w")},
-                          ["w1"], "BASE", {}, 1, 1)
+                          ["w1"], "BASE", {}, 1)
     check("F185 an incomplete base panel is retained when the leader ties it",
           r["champion"] == "a1", r["champion"])
-    r = pp.derive_ranking({"a1": _stat("5"), "w1": _stat("5")}, ["w1"], "a1", {}, 1, 1)
+    r = pp.derive_ranking({"a1": _stat("5"), "w1": _stat("5")}, ["w1"], "a1", {}, 1)
     check("F028 a non-numeric median is ineligible, not a crash",
           r["champion"] == "a1" and any("missing panel statistic" in t for t in r["trace"]),
           r["champion"])
     r = pp.derive_ranking({"a1": _stat(2.0, digest="b"), "w1": _stat(5.0, digest="w")},
-                          ["w1"], "a1", {"a1": _census(3), "w1": {}}, 1, 1)
-    check("F030 a present-but-empty census row is missing evidence",
-          r["champion"] == "a1"
-          and next(t for t in r["ranking"] if t["id"] == "w1")["defect_prefix_census"] is None,
-          [(t["id"], t.get("defect_prefix_census")) for t in r["ranking"]])
+                          ["w1"], "a1", {"a1": _census(3), "w1": {}}, 1)
+    check("F030 a present-but-empty census row is missing evidence at the burden rung",
+          r["champion"] == "w1"
+          and next(t for t in r["ranking"] if t["id"] == "w1")["severity_counts"] is None
+          and next(t for t in r["ranking"] if t["id"] == "w1")["burden"] is None,
+          [(t["id"], t.get("severity_counts")) for t in r["ranking"]])
 
 
 # ---------------------------------------------------------------- coverage gates

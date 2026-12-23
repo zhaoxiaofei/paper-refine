@@ -297,7 +297,7 @@ def test_modes_and_prompts():
     check("F30 the judge directives derive the contract version",
           "@@JUDGE_CONTRACT_VERSION@@" in pp.JUDGE_DIRECTIVES
           and "judge contract v4" not in pp.JUDGE_DIRECTIVES
-          and pp.JUDGE_CONTRACT_VERSION == 5)
+          and pp.JUDGE_CONTRACT_VERSION == 6)
     check("F31 the revise acceptance contract does not expect DIFF_LEDGER.md",
           "revised/DIFF_LEDGER.md" not in pp.STAGE_DELIVERABLES["revise"]["expected"])
 

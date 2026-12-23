@@ -631,18 +631,15 @@ def test_f24_docs_describe_default_location_dedup():
     p10 = (WS / "paper_pipeline_parts" / "p10_reports.py").read_text(encoding="utf-8")
     p12 = (WS / "paper_pipeline_parts" / "p12_conflicts_decide.py").read_text(encoding="utf-8")
     ranking = (WS / "paper_pipeline_parts" / "ranking.py").read_text(encoding="utf-8")
-    check("F24 p07 header no longer says default OFF",
-          "OPT-IN structured-location dedup (default OFF)" not in p07
-          and "default `location`" in p07)
-    check("F24 p12 decision report names the default location dedup",
-          "no cross-session matching" not in p12
-          and "DEFAULT `dedup_mode`" in p12 and "location" in p12)
-    check("F24 ranking.py names location as default",
-          "never matched across sheets by default" not in ranking
-          and 'DEFAULT' in ranking and 'dedup_mode' in ranking)
+    check("F24 p07 header no longer documents a dedup default",
+          "default `location`" not in p07 and "structured-location dedup" not in p07)
+    check("F24 p12 decision report no longer documents a dedup mode",
+          "DEFAULT `dedup_mode`" not in p12)
+    check("F24 ranking.py no longer documents a dedup mode",
+          "dedup_mode" not in ranking)
     check("F24 p10 issue census comment no longer claims no cross-session matching",
           "no cross-session matching" not in p10)
-    check("F24 DEFAULT_DEDUP_MODE is still location", pp.DEFAULT_DEDUP_MODE == "location")
+    check("F24 DEFAULT_DEDUP_MODE is the no-dedup shim", pp.DEFAULT_DEDUP_MODE == "off")
 
 
 # ------------------------------------------------------------------ F28

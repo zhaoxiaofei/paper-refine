@@ -208,14 +208,13 @@ def test_contracts() -> None:
           pp._revised_repair_violations(pre, cur, rows, {"RP-1", "RP-2"}) == ["main.txt"])
 
     decide_src = (WS / "paper_pipeline_parts/p12_conflicts_decide.py").read_text()
-    check("F18 the selection reads a passable/recorded defect floor",
-          inspect.signature(pp.select_champion).parameters["floor"].default is None
-          and '"tiebreak_defect_floor"' in inspect.getsource(pp.finalize_round)
-          and 'floor=rrec.get("tiebreak_defect_floor")' in decide_src)
-    check("F19 the aggregation reads a passable/recorded dedup mode",
-          inspect.signature(pp.aggregate_round).parameters["dedup"].default is None
-          and '"dedup_mode"' in inspect.getsource(pp.finalize_round)
-          and 'dedup=rrec.get("dedup_mode")' in decide_src)
+    check("F18 the selection no longer takes or reads a defect floor",
+          "floor" not in inspect.signature(pp.select_champion).parameters
+          and '"tiebreak_defect_floor"' not in inspect.getsource(pp.finalize_round)
+          and 'floor=rrec.get("tiebreak_defect_floor")' not in decide_src)
+    check("F19 the selection no longer records or reads a dedup mode",
+          '"dedup_mode"' not in inspect.getsource(pp.finalize_round)
+          and 'dedup=rrec.get("dedup_mode")' not in decide_src)
     sync_src = inspect.getsource(pp.cmd_sync_code)
     check("F25 sync-code no longer writes through a fixed .sync-tmp name",
           "_atomic_write_bytes" in sync_src
