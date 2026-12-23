@@ -363,7 +363,7 @@ def test_judge_discovery_contract():
           census["a1"]["tiers"]["consistency"]["severities"]["major"]["total"] == 1
           and census["a2"]["tiers"]["consistency"]["severities"]["major"]["total"] == 0,
           str({v: census[v]["tiers"]["consistency"]["total"] for v in ("a1", "a2")}))
-    check("P3k the contract version is 5", nb.JUDGE_CONTRACT_VERSION == 5,
+    check("P3k the contract version is 6", nb.JUDGE_CONTRACT_VERSION == 6,
           str(nb.JUDGE_CONTRACT_VERSION))
 
 

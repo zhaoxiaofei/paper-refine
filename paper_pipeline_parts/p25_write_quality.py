@@ -45,8 +45,57 @@ WRITE_AUDIT_CONFIG_KEYS = {
     "champion_audit": "champion_audit",
 }
 _WRITE_AUDIT_OFF = {"off", "0", "no", "false", "none"}
+_WRITE_AUDIT_BOTH = {"on-with-both-judged"}
 _WRITE_AUDIT_DEFAULT_ON = frozenset({"champion_audit", "revision_audit_chain",
                                      "review_finding_filtering"})
+_WRITE_AUDIT_DEFAULT_BOTH = frozenset({"champion_audit"})
+# Audits whose pre/post artifacts are both judgeable manuscript/package
+# versions. Every other audit accepts `on-with-both-judged` in the CLI grammar
+# but records a named gap instead of pretending a pair panel exists.
+AUDIT_BOTH_JUDGED_APPLICABLE = frozenset({
+    "champion_audit", "revision_audit_chain", "template_audit",
+    "rewrite_audit", "integrate_audit",
+})
+# Pair panels currently implemented: the champion audit's existing pre/post
+# panel and the revision audit's derived a{k}/a{k}r panel. The other applicable
+# stages record a named gap rather than pretending a panel ran.
+AUDIT_BOTH_JUDGED_IMPLEMENTED = frozenset({"champion_audit", "revision_audit_chain"})
+ALL_AUDIT_CONFIG_KEYS = (
+    "champion_audit", "revision_audit_chain", "concern_audit", "response_audit",
+    "config_audit", "add_venue_audit", "template_audit",
+    "response_writer_audit", "response_draft_audit", "feedback_audit",
+    "rewrite_audit", "integrate_audit",
+)
+
+
+def audit_both_judged_gaps(ctx=None, args=None, cfg=None) -> list:
+    """Named gaps for `on-with-both-judged` on a non-judgeable audit."""
+    out = []
+    for key in ALL_AUDIT_CONFIG_KEYS:
+        if write_audit_policy(ctx, args, key, cfg=cfg) != "on-with-both-judged":
+            continue
+        if key not in AUDIT_BOTH_JUDGED_APPLICABLE:
+            out.append(f"{key}=on-with-both-judged -> no manuscript pre/post pair; "
+                       f"the audit runs as on and no pair panel is recorded")
+        elif key not in AUDIT_BOTH_JUDGED_IMPLEMENTED:
+            out.append(f"{key}=on-with-both-judged -> pair panel not implemented for "
+                       f"this stage; the audit runs as on and no pair panel is recorded")
+    return out
+
+
+def _write_audit_state(value, setting=None) -> str:
+    """Resolve one audit policy value to off / on / on-with-both-judged."""
+    if value is None:
+        return "on" if setting in _WRITE_AUDIT_DEFAULT_BOTH else (
+            "on" if setting in _WRITE_AUDIT_DEFAULT_ON else "off")
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    raw = str(value).strip().lower()
+    if raw in _WRITE_AUDIT_OFF:
+        return "off"
+    if raw in _WRITE_AUDIT_BOTH:
+        return "on-with-both-judged"
+    return "on"
 
 
 def write_audit_off_value(value) -> bool:
@@ -73,7 +122,7 @@ def write_audit_policy(ctx=None, args=None, setting: str = None, cfg=None) -> st
     if args is not None and setting and hasattr(args, setting):
         value = getattr(args, setting)
         if value is not None:
-            return "off" if write_audit_off_value(value) else "on"
+            return _write_audit_state(value, setting)
     if cfg is None:
         if isinstance(ctx, dict):
             cfg = ctx
@@ -89,9 +138,11 @@ def write_audit_policy(ctx=None, args=None, setting: str = None, cfg=None) -> st
         except (OSError, TypeError, ValueError):
             cfg = None
     if isinstance(cfg, dict) and setting and setting in cfg:
-        return "off" if write_audit_off_value(cfg.get(setting)) else "on"
+        return _write_audit_state(cfg.get(setting), setting)
     # The documented ON-by-default diagnostics keep their default when a
     # legacy/partial config omits the key; every other writer audit is OFF.
+    if setting in _WRITE_AUDIT_DEFAULT_BOTH:
+        return "on-with-both-judged"
     if setting in _WRITE_AUDIT_DEFAULT_ON:
         return "on"
     return "off"
@@ -613,6 +664,20 @@ def _write_receipt_key_path(anchor: Path):
                 continue
             if stat.S_IMODE(st.st_mode) & 0o077:
                 os.chmod(directory, 0o700)
+            # A read-only mount can pass the stat check while refusing the
+            # receipt-key create. Probe with a short-lived file so a later
+            # candidate (the operator store, then the temp fallback) is tried
+            # before the process-local key makes receipts unreusable across
+            # processes.
+            probe_fd, probe_path = tempfile.mkstemp(prefix=".write-probe-",
+                                                    dir=str(directory))
+            try:
+                os.close(probe_fd)
+            finally:
+                try:
+                    os.unlink(probe_path)
+                except OSError:
+                    pass
         except (OSError, RuntimeError, ValueError):
             continue
         return directory / f"{token}.key"

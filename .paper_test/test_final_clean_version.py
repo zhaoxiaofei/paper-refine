@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""`decide` publishes <root>/corpus_<root name>/ (plus a sibling
-zip) byte-identical to the judged champion.
+"""`decide` publishes <root>/corpus_<root name>/ (plus a sibling zip) after
+verifying the judged champion against the pin and advancing its generation
+counters.
 
 Run:  python3 .paper_test/test_final_clean_version.py
 
-AGENTS.md rule 5 makes the published package the bytes the panel scored: the
-generation counter in the user's file names (cnb-11-2-mainText-b.docx -> field
-"11") is PRESERVED, not incremented, and the references inside the text files
-still name the judged files. The publication must stay byte-stable across a
+AGENTS.md rule 5 makes the pin the scored identity: the judged bytes are
+verified first, then the generation counter in the user's file names
+(cnb-11-2-mainText-b.docx -> cnb-12-2-mainText-b.docx) advances by one and the
+references are repointed. The publication must stay byte-stable across a
 second `decide` and be usable directly as the next run's --source.
 
 `PAPER_WS` retargets the suite at another copy of the tree.
@@ -61,7 +62,7 @@ def cleanup():
 
 def main() -> int:
     print()
-    print("== FCV: corpus preserves the judged cnb-<N>- names ==")
+    print("== FCV: corpus advances the generation counter ==")
     tmp = scratch("paper_fcv_")
     source = tmp / "source"
     write(source / "cnb-11-2-mainText-b.md", "Abstract\n\n" + ("word " * 100).strip()
@@ -129,23 +130,24 @@ def main() -> int:
         _cj = json.loads(_cfg.read_text())
         check("FCV the carried config names the resolved venue",
               bool(_cj.get("venue")) and _cj.get("schema") == 1, _cj)
-    check("FCV publication preserves the judged cnb-11-* names",
-          any(n.startswith("cnb-11-") for n in names)
-          and not any(n.startswith("cnb-12-") for n in names), str(names))
-    check("FCV the judged reporting-summary name is preserved",
-          any(n.startswith("cnb-11-nr-reporting-summary") for n in names), str(names))
+    check("FCV publication advances the cnb-11-* generation names",
+          any(n.startswith("cnb-12-") for n in names)
+          and not any(n.startswith("cnb-11-") for n in names), str(names))
+    check("FCV the reporting-summary generation advances too",
+          any(n.startswith("cnb-12-nr-reporting-summary") for n in names), str(names))
     check("FCV a name whose second dash-field is not an integer is untouched",
           "refs.bib" in names and "notes-final.md" in names)
     tex = next((p for p in final.rglob("*.tex")), None)
     tex_text = tex.read_text(encoding="utf-8") if tex else ""
-    check("FCV the LaTeX references still name the judged bib",
-          "cnb-11-3-supp" in tex_text and "cnb-12-" not in tex_text, tex_text[:120])
+    check("FCV the LaTeX references are repointed to the incremented bib",
+          "cnb-12-3-supp" in tex_text and "cnb-11-" not in tex_text, tex_text[:120])
     decision = json.loads((root / "reports" / "decision.json").read_text(encoding="utf-8"))
     info = decision["final"]["final_clean_version"]
-    check("FCV decision.json records the pin-identical publication",
-          info.get("renamed", 0) == 0
+    check("FCV decision.json records the next-generation publication",
+          info.get("renamed", 0) == 4
           and bool(info.get("pin_digest"))
-          and info.get("pin_digest") == info.get("digest"),
+          and info.get("pin_digest") == info.get("source_digest")
+          and info.get("pin_digest") != info.get("digest"),
           json.dumps(info)[:200])
     cert = decision.get("certification") or {}
     check("FCV the decision records itself as CERTIFIED and the clean copy as published",
@@ -166,14 +168,14 @@ def main() -> int:
     if zpath.is_file():
         with zipfile.ZipFile(zpath) as zf:
             znames = sorted(zf.namelist())
-            zdoc = zf.read(f"{final.name}/cnb-11-2-mainText-b.md") \
-                if f"{final.name}/cnb-11-2-mainText-b.md" in znames else b""
+            zdoc = zf.read(f"{final.name}/cnb-12-2-mainText-b.md") \
+                if f"{final.name}/cnb-12-2-mainText-b.md" in znames else b""
     check("FCV the package is compressed into a sibling zip (directory KEPT)",
           zpath.is_file() and final.is_dir()
           and znames and all(n.startswith(f"{final.name}/")
                              for n in znames)
-          and any(n.endswith("cnb-11-2-mainText-b.md") for n in znames)
-          and zdoc == (final / "cnb-11-2-mainText-b.md").read_bytes(),
+          and any(n.endswith("cnb-12-2-mainText-b.md") for n in znames)
+          and zdoc == (final / "cnb-12-2-mainText-b.md").read_bytes(),
           str(znames))
     check("FCV decision.json and the readme record the zip",
           (info.get("zip") or {}).get("path") == str(zpath)

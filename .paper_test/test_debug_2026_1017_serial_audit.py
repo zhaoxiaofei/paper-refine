@@ -484,13 +484,12 @@ def test_champion_prefix() -> None:
     # leader tie exactly on (median, mean, IQR): a better defect count separates
     # CHALLENGERS, it does not retire a base the panel cannot distinguish from
     # them. See AGENTS.md rule 6 and README "an exact ... tie keeps the incumbent".
-    check("C21 the prefix orders the field and an exact panel tie keeps the incumbent base",
-          selected["champion"] == "a1"
-          and ranking["a1"]["defect_prefix_total"] == 8
-          and min(row["defect_prefix_total"] for row in selected["ranking"]) == 0
-          and any("incumbent base is retained" in ln for ln in selected["trace"]),
+    check("C21 the weighted burden orders the field and retires a burden-worse base",
+          selected["champion"] != "a1"
+          and ranking["a1"]["burden"] > 0
+          and min(row["burden"] for row in selected["ranking"]) == 0,
           f"champion={selected['champion']} ranking="
-          f"{[(r['id'], r['defect_prefix_total']) for r in selected['ranking']]}")
+          f"{[(r['id'], r.get('burden')) for r in selected['ranking']]}")
 
 
 def test_publication_identity() -> None:
@@ -519,10 +518,11 @@ def test_publication_identity() -> None:
     names = sorted(p.name for p in published.rglob("*")
                    if p.is_file() and not pp.is_bookkeeping_name(p.name)) \
         if published.is_dir() else []
-    check("C22 publication serves the pinned names and digest",
-          result.get("digest") == pin_digest
+    check("C22 publication advances the generation name after the pin check",
+          result.get("digest") != pin_digest
+          and result.get("source_digest") == pin_digest
           and result.get("pin_digest") == pin_digest
-          and names == ["cnb-11-main-b.docx"],
+          and names == ["cnb-12-main-b.docx"],
           f"digest={result.get('digest')} pin={result.get('pin_digest')} "
           f"names={names}")
     refused = pp.publish_final_clean(

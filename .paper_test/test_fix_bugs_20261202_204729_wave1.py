@@ -88,26 +88,28 @@ def test_publication_is_the_pin() -> None:
     names = sorted(p.name for p in published.rglob("*")
                    if p.is_file() and not pp.is_bookkeeping_name(p.name)) \
         if published.is_dir() else []
-    check("F11 publication returns the pin digest and the pinned names",
-          result.get("digest") == pin_digest
+    check("F11 publication returns the next-generation names and the pin source digest",
+          result.get("digest") != pin_digest
           and result.get("pin_digest") == pin_digest
-          and names == ["Fig-1.png", "cnb-11-main-b.md", "data-2024-05.tsv"],
+          and result.get("source_digest") == pin_digest
+          and names == ["Fig-1.png", "cnb-12-main-b.md", "data-2024-05.tsv"],
           f"digest={result.get('digest')} pin={result.get('pin_digest')} names={names}")
     check("F10/J11 no ordinary figure/table/date name is renamed",
-          result.get("renamed", -1) == 0
-          and all("cnb-12-" not in n for n in names), str(names))
+          result.get("renamed", -1) == 1
+          and "Fig-1.png" in names and "data-2024-05.tsv" in names
+          and "cnb-12-main-b.md" in names, str(names))
     check("F39 the publication gate refuses a digest that differs from the pin",
           bool(pp.final_clean_publication_problems(
               {"digest": "a", "pin_digest": "b", "files": 1})))
     check("F39 ... and accepts the published pin",
           pp.final_clean_publication_problems(result) == [], str(result.get("digest")))
     doc = (WS / "paper_pipeline_parts/p12_conflicts_decide.py").read_text(encoding="utf-8")
-    check("F13 the publish path no longer calls the generation counter",
-          "_increment_final_clean_counters(tmp)" not in doc)
+    check("F13 the publish path uses the generation counter",
+          "_increment_final_clean_counters(tmp)" in doc)
     fcv = (WS / ".paper_test/test_final_clean_version.py").read_text(encoding="utf-8")
-    check("F12 the FCV suite encodes the pin-identical contract",
-          "cnb-12-2-mainText-b.md" not in fcv
-          and 'info.get("pin_digest") != info.get("digest")' not in fcv)
+    check("F12 the FCV suite encodes the next-generation contract",
+          "cnb-12-2-mainText-b.md" in fcv
+          and 'info.get("pin_digest") != info.get("digest")' in fcv)
 
 
 # ---------------------------------------------------------------------------

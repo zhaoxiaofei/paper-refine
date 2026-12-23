@@ -169,7 +169,7 @@ def _conflict_item_cell(item) -> str:
 
 
 def _conflict_item_severity(item) -> int:
-    return {"minor": 1, "major": 2, "critical": 3, "fatal": 4}.get(
+    return {"minor": 1, "major": 2, "critical": 3}.get(
         str((item or {}).get("severity") or "").lower(), 0)
 
 
@@ -1657,8 +1657,8 @@ def write_round_issue_matrix(ctx: Ctx, r: int, agg: dict = None,
     """`reports/round<r>_issue_matrix.csv` (fileA): rows = versions, columns =
     the severity_tier_category cells in canonical order, values = the reported
     defect counts per cell (peer/own as separate cells). The lattice uses the
-    SAME four severity rungs as the long-form census (fatal, critical, major,
-    minor; 48 cells), so every artifact speaks one vocabulary."""
+    SAME three severity rungs as the long-form census (critical, major,
+    minor; 36 cells), so every artifact speaks one vocabulary."""
     r, agg = _issue_file_agg(ctx, r, agg)
     names, rows = issue_matrix_rows(ctx, r, agg)
     return _write_issue_matrix_file(
@@ -1715,7 +1715,7 @@ def write_round_dedup_audit(ctx: Ctx, r: int, agg: dict = None,
 # are totals over severities and the severity columns are totals over tiers, so
 # the two blocks overlap on purpose: one answers "what is left and where", the
 # other "how bad is it". The severity columns follow the RANKING's rung order
-# (fatal, critical, major, minor -- the walk order), not the judge's weakest-
+# (critical, major, minor -- the walk order), not the judge's weakest-
 # first `SEVERITIES` vocabulary, so the table reads like the key it feeds.
 ISSUE_CENSUS_TABLE_HEAD = (["member"] + list(BASIS_TIERS) + list(SEVERITY_TIE_ORDER)
                            + ["own/peer", "per session", "sessions o/p/expected"])
@@ -1776,7 +1776,6 @@ def backfill_round_raw_scores(ctx: Ctx) -> list:
                              (f"round{r}_issue_census.csv", write_round_issue_census),
                              (f"round{r}_issue_matrix.csv", write_round_issue_matrix),
                              (f"round{r}_issue_cumulative.csv", write_round_issue_cumulative),
-                             (f"round{r}_dedup_audit.json", write_round_dedup_audit),
                              (f"round{r}_defects.csv", write_round_defects)):
             if (ctx.reports_dir / name).is_file():
                 continue
@@ -1784,6 +1783,11 @@ def backfill_round_raw_scores(ctx: Ctx) -> list:
                 out.append(writer(ctx, r))
             except Exception as e:                               # noqa: BLE001
                 print(f"[run] r{r} WARNING: could not write reports/{name}: {e}")
+        if not (ctx.reports_dir / f"round{r}_pairwise_defects.md").is_file():
+            try:
+                write_round_pairwise_defects(ctx, r)
+            except Exception as e:                               # noqa: BLE001
+                print(f"[run] r{r} WARNING: could not write reports/round{r}_pairwise_defects: {e}")
         # The review's own finding list (verbal descriptions included) is only
         # written when the round actually has an archived review. A header-only
         # CSV can also be the residue of a malformed archive, so re-derive it
@@ -1812,32 +1816,8 @@ def backfill_round_raw_scores(ctx: Ctx) -> list:
     return out
 
 
-def _score_model_floor(ctx, floor) -> int:
-    """The RECORDED floor when usable, else the live config (as select_champion does)."""
-    if floor is None:
-        return tiebreak_defect_floor_of(ctx)
-    try:
-        return max(0, int(floor))
-    except (TypeError, ValueError, OverflowError):
-        # JSON `Infinity`/`1e400` revives as inf and int(inf) raises
-        # OverflowError; a recorded non-finite floor must fall back to the
-        # live config, exactly as the sibling readers already do.
-        return tiebreak_defect_floor_of(ctx)
-
-
-def score_model_doc(ctx=None, floor=None, dedup=None, rule=None) -> dict:
-    """The machine-readable description of how a round is scored and ranked.
-
-    Factored out of build_decision_report so the score model is one object with
-    one definition (decision.json, the report and the tests all read it) instead
-    of a dict literal buried in a larger literal.
-
-    `floor`/`dedup` are the values the decision ACTUALLY ranked with (a
-    re-derived round's RECORDED floor/dedup mode). When omitted (the pure
-    documentation call) they fall back to the live configuration; a decision
-    must pass them, or a later config edit makes decision.json's score_model
-    contradict the ranking it describes (F029).
-    """
+def score_model_doc(ctx=None, rule=None) -> dict:
+    """The machine-readable description of how a round is scored and ranked."""
     return {
         "scores_per_version": "2*judges*(|field|-1) "
                               "(= 4*(|field|-1) at the default 2 judges)",
@@ -1852,13 +1832,15 @@ def score_model_doc(ctx=None, floor=None, dedup=None, rule=None) -> dict:
             "rules": ["the six tiers are compared LEXICOGRAPHICALLY in the priority order; the "
                       "FIRST tier whose net is not zero decides the comparison, and no "
                       "lower-priority tier can offset it",
-                      "rows weigh minor 1 / major 2 / critical 3 / fatal 4; resolved add, "
+                      "rows weigh minor 1 / major 2 / critical 3; resolved add, "
                       "introduced subtract; the deciding tier's net is capped at +-4",
                       "the magnitude is bounded by the deciding tier's own rows: MINOR-only <= 2, "
-                      "a MAJOR row reaches 3, a CRITICAL/FATAL row reaches 4",
+                      "a MAJOR row reaches 3, a CRITICAL row contributes 3, and 4 is reached "
+                      "only when the net itself reaches 4 (multiple strong rows)",
                       "a non-zero score needs a ledger item on its own side in the deciding tier",
-                      "|score| >= 3 needs a MAJOR/CRITICAL/FATAL item there, and |score| = 4 a "
-                      "CRITICAL/FATAL one",
+                      "|score| >= 3 needs a MAJOR/CRITICAL item there, and |score| = 4 needs "
+                      "multiple strong rows (for example two CRITICAL rows or a CRITICAL plus "
+                      "a MAJOR)",
                       "a length/caption row (`M18`/`M19`) is a formatting-tier MINOR row: length "
                       "moves a comparison by at most +-1 and is never a scoring tier",
                       "every comparison carries a `checks` disposition for every frozen check id",
@@ -1867,16 +1849,10 @@ def score_model_doc(ctx=None, floor=None, dedup=None, rule=None) -> dict:
             "legacy_policy": "sheets from sandboxes materialized before the contract are "
                              "accepted with a warning and counted as uncalibrated; they are "
                              "never silently mixed into a calibrated panel"},
-        "ranking": "the v2 PAIRWISE defects@k comparator LEADS: for each pair (A,B), when "
-                   "both defect totals are >= the configured k (`tiebreak_defect_floor`), "
-                   "compare the ORDERED per-cell reported defect census over the canonical "
-                   "severity_tier_category cells (fatal -> critical -> major -> minor, tier by "
-                   "tier in scoring priority order, peer before own) up to K = "
-                   "max(kth_defect_cell(A,k), kth_defect_cell(B,k)); if that prefix ties, "
-                   "compare the full defect totals; when the pair is below k, compare the full "
-                   "defect totals; then the median of the flat directed-score list, the "
-                   "arithmetic mean, the IQR and the content digest; an exact "
-                   "(median, mean, IQR) tie still keeps the incumbent base",
+        "ranking": "median desc -> mean desc -> raw severity burden "
+                   "(#critical + (1/4+eps)*#major + (1/16+eps)*#minor) -> IQR -> digest. "
+                   "The burden uses NON-DEDUPED judge-authored defect counts. An exact "
+                   "(median, mean, burden, IQR) tie keeps the incumbent base.",
         "cross_round_comparability": "per-round champion statistics come from different panels "
                                      "and different fields and are NOT comparable across rounds; "
                                      "the vs_base margin of the final round is the only paired "
@@ -1888,50 +1864,26 @@ def score_model_doc(ctx=None, floor=None, dedup=None, rule=None) -> dict:
                                 f"over the pair's 2*judges directed scores is significant at "
                                 f"{VS_ORIGINAL_ALPHA}; with so few scores NEITHER rule is "
                                 f"well-powered, and every row reports its wins/losses/ties and p",
-        "tiebreak_defect_floor": _score_model_floor(ctx, floor),
-        "dedup_mode": (dedup_mode_of(ctx) if dedup is None else str(dedup)),
-        "tiebreaks": ["ordered per-cell defect census over the canonical "
-                      "severity_tier_category prefix up to K = max(kth_defect_cell(A,k), "
-                      "kth_defect_cell(B,k)) when both defect totals are >= k, each cell a "
-                      "separate lexicographic rung (fatal->critical->major->minor, tier order, "
-                      "peer then own), ascending",
-                      "full defect_total when the prefix ties or when either version is below k",
-                      "-median", "-mean", "IQR", "digest",
-                      "the incumbent rule is applied before the comparator and digest on an exact "
-                      "(median, mean, IQR) tie"],
-        "tiebreak_notes": "median/mean/IQR are PANEL statistics (verifiable); the cumulative "
-                          "counts come from the panel's own ledger rows: each cell is the "
-                          "count of one (severity, tier, source) combination "
-                          "(reports/round<r>_issue_matrix.csv) on the same four severity rungs "
-                          "the long-form census reports (fatal, critical, major, minor); the "
-                          "v2 comparator compares the ordered cells in the canonical "
-                          "severity_tier_category order (reports/round<r>_"
-                          "issue_cumulative.csv) up to the pair's kth-defect cell when both "
-                          "defect totals are >= k (`tiebreak_defect_floor`, default 10), or "
-                          "compares the full defect totals when the prefix ties or either "
-                          "version is below k; the median, then the mean, the IQR and the digest "
-                          "are the fallbacks below it, so a fatal defect never ties the same "
-                          "total of minor ones; "
-                          "`dedup_mode` location (the default) merges rows across sheets ONLY on "
-                          "the structured key; the opt-in `dedup_mode` off performs NO "
-                          "cross-sheet matching (a judge sheet that repeats a row in the same "
-                          "sheet counts it once, a row two sheets both filed counts twice). The "
-                          "structured key is the same "
-                          "defect class -- the NORMALIZED CHECK ID, whatever the sheet cites, "
-                          "e.g. M01/M02/J3/FMT-*, never a closed set --, the same exact line "
-                          "number, both excerpts >= DEDUP_MIN_WORDS words "
-                          "with token-set Jaccard >= DEDUP_FUZZY_THRESHOLD), never merges rows "
-                          "without a parseable line or a short excerpt, and records every merge "
-                          "in reports/round<r>_dedup_audit.json; vs_base is reported (the incumbent margin a human reads) "
-                          "but is deliberately NOT a ranking key: its 2*judges directed scores "
-                          "are few enough that one outlier session flips its sign statistic; "
-                          "critical_remaining and writing_remaining are SELF-REPORTED by the "
-                          "producing agent, reported and cross-checked but NOT ranked; an exact "
-                          "tie on median, mean and IQR keeps the incumbent base (the census "
-                          "rungs and the digest never dethrone it); the content digest is the "
-                          "provenance-free fallback so an arm's NAME never decides a tie; "
-                          "manual_steps, caption length and hand-off placeholders are reported, "
-                          "never ranked",
+        "ranking_key": "median_mean_weighted_burden_v1",
+        "burden": {
+            "formula": "#critical + (1/4+eps)*#major + (1/16+eps)*#minor",
+            "epsilon_denominator": BURDEN_EPS_DEN,
+            "scale": BURDEN_SCALE,
+            "weights": {"critical": BURDEN_CRITICAL, "major": BURDEN_MAJOR,
+                        "minor": BURDEN_MINOR},
+            "counts": "non-deduped: every judge-authored defect row counts as filed",
+        },
+        "tiebreaks": ["-median", "-mean", "burden ascending", "IQR", "digest",
+                      "the incumbent is retained only on an exact "
+                      "(median, mean, burden, IQR) tie"],
+        "tiebreak_notes": "median/mean/IQR are PANEL statistics (verifiable); the burden "
+                          "uses the raw judge-authored severity counts from the panel's own "
+                          "ledger rows (reports/round<r>_issue_matrix.csv and "
+                          "reports/round<r>_pairwise_defects.*). No cross-sheet or per-session "
+                          "deduplication is performed. vs_base is reported but deliberately NOT "
+                          "a ranking key; critical_remaining and writing_remaining are "
+                          "SELF-REPORTED and not ranked; manual_steps, caption length and "
+                          "hand-off placeholders are reported, never ranked",
         "reported_but_not_ranked": ["manual_steps", "figure-caption length (M18)",
                                     "hand-off placeholders",
                                     "critical_remaining (self-reported)",
@@ -1957,13 +1909,22 @@ def _increment_counter_name(name: str):
     ("cnb-11-3-suppAll-i.tex" -> "cnb-12-3-suppAll-i.tex"). A submit-prefixed
     name may put its project label before the counter
     ("submit-cnb-11-..."), so when the SECOND word is not a POSITIVE integer,
-    the THIRD word is used instead ("submit-cnb-12-..."). Nothing is renamed
+    the THIRD word is used instead ("submit-cnb-12-..."). A leading-zero width
+    is preserved ("neohet-05-..." -> "neohet-06-...",
+    "submission-english-01..." -> "submission-english-02..."). Nothing is renamed
     when neither candidate is a positive integer: a zero value, an empty field
     and a non-numeric label are all left exactly as they are.
     """
     stem = Path(name).stem
     suffix = name[len(stem):]
     parts = stem.split("-")
+    # Figures, tables and data files keep their own identifying numbers; only
+    # manuscript/package generation names advance. The first token is the
+    # label (Fig-1, Table-2, data-2024-05, plot-3, ...).
+    if parts and re.fullmatch(
+            r"(?:fig|figure|table|tab|data|dataset|plot|chart|graph|image|img)"
+            r"(?:s?\d+)?", parts[0] or "", re.IGNORECASE):
+        return None
     index = None
     for candidate in (1, 2):
         if candidate < len(parts) and re.fullmatch(r"0*[1-9]\d*", parts[candidate] or ""):
@@ -1975,7 +1936,11 @@ def _increment_counter_name(name: str):
         number = int(parts[index])
     except ValueError:
         return None
-    parts[index] = str(number + 1)
+    raw = parts[index]
+    new = str(number + 1)
+    if raw.startswith("0") and len(raw) > len(str(number)):
+        new = new.zfill(len(raw))
+    parts[index] = new
     return "-".join(parts) + suffix
 
 
@@ -1989,19 +1954,19 @@ def _increment_final_clean_counters(dirp: Path) -> dict:
     \\graphicspath, build scripts, derived .aux/.bcf/.bbl text), so the
     incremented package stays buildable as the next run's --source.
 
-    Two sources that increment to the SAME name (for example "cnb-011-x" and
-    "cnb-11-x", both -> "cnb-12-x") are not renamed at all: the pairs are
-    returned under "collisions" and the caller aborts the publication, because
-    renaming them would destroy one of them. Ordinary transient occupancy
+    Two sources that increment to the SAME name are not renamed at all: the pairs
+    are returned under "collisions" and the caller aborts the publication,
+    because renaming them would destroy one of them. Ordinary transient occupancy
     ("cnb-11-x" -> "cnb-12-x" while "cnb-12-x" itself is moving to "cnb-13-x")
     is handled by renaming every source to a unique temporary name first and
     then to its final name.
 
-    `raw-data/` is EXCLUDED, in both directions: the
+    Figure, table and data names (`Fig-1`, `Table-2`, `data-2024-05`, ...)
+    keep their own numbers. `raw-data/` is EXCLUDED, in both directions: the
     author's data files keep their names (renaming one inside the read-only tree
     would both fail and silently change an input), and their text is never
-    rewritten. References INTO raw-data from the manuscript's own files are
-    still repointed, because the callee's file_map carries their relative paths.
+    rewritten. References INTO raw-data are left unchanged because no raw-data
+    path enters the rename map.
     """
     raw_data_skipped = 0
     files = []

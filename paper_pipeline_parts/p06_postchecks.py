@@ -1372,7 +1372,7 @@ def critical_findings_input(ctx: Ctx, rec: dict):
         # Present but malformed: the zero self-report cannot be cross-checked.
         return None
     return sum(1 for f in findings
-               if str(f.get("severity") or "").strip().lower() in ("critical", "fatal"))
+               if str(f.get("severity") or "").strip().lower() == "critical")
 
 
 def writing_findings_input(ctx: Ctx, rec: dict):
@@ -3845,7 +3845,7 @@ def discovery_contract_problems(sb: Path) -> tuple:
                         bad.append(f"{fid}: no {key}")
                 if str(f.get("severity") or "").strip().lower() not in DISCOVERY_SEVERITIES:
                     bad.append(f"{fid}: severity {f.get('severity')!r} is not one of "
-                               f"Fatal/Critical/Major/Minor")
+                               f"Critical/Major/Minor")
                 # Mirror the review gate: a JSON string/float/bool is not a
                 # category by being convertible.
                 _cat = f.get("category")
@@ -4511,7 +4511,7 @@ def check_review_contract(ctx: Ctx, sb: Path, fj, errs: list, warns: list,
                     f"give the discovery rows their own X-* namespace")
         # The review's row shape is the SAME contract the cold-start review's findings are
         # held to: a finding needs location, check, evidence, explanation, a
-        # category 0-5 and one of the four severity rungs. Without this loop a
+        # category 0-5 and one of the three severity rungs. Without this loop a
         # malformed review row passed the review gate, was "confirmed" by the
         # audit, and then vanished from (or corrupted) the census because the
         # severity did not parse.
@@ -4535,7 +4535,7 @@ def check_review_contract(ctx: Ctx, sb: Path, fj, errs: list, warns: list,
                 malformed.append(f"{fid}: check {f.get('check')!r} is not an M/J check id")
             if str(f.get("severity") or "").strip().lower() not in DISCOVERY_SEVERITIES:
                 malformed.append(f"{fid}: severity {f.get('severity')!r} is not one of "
-                                 f"Fatal/Critical/Major/Minor")
+                                 f"Critical/Major/Minor")
             _cat = f.get("category")
             # An agent-written JSON value is not a count by being convertible:
             # int(1.5) truncates and int("2") accepts a string, both of which
@@ -4560,7 +4560,7 @@ def check_review_contract(ctx: Ctx, sb: Path, fj, errs: list, warns: list,
                 f"{FINDINGS_REL} carries malformed finding(s): "
                 + "; ".join(malformed[:6]) + (" ..." if len(malformed) > 6 else "")
                 + " (every review finding carries location, check, category 0-5, severity "
-                  "Fatal/Critical/Major/Minor, evidence and explanation, exactly like a probe "
+                  "Critical/Major/Minor, evidence and explanation, exactly like a probe "
                   "finding)")
         j5_missing = [str(f.get("id") or "?") for f in findings
                       if isinstance(f, dict)
@@ -7171,7 +7171,7 @@ FMT_CL1_CONSIDERATION_RE = re.compile(
     r"affected|present|found|raised|reported|fixed|reformatted|remediat(?:ed|ion)|"
     r"penal(?:ty|ized)|lost|loses)\b")
 FMT_CL1_TIER_RE = re.compile(
-    r"(?i)\b(?:format(?:ting)?|tier|minor|major|fatal|critical|severity|weight|weighs|"
+    r"(?i)\b(?:format(?:ting)?|tier|minor|major|critical|severity|weight|weighs|"
     r"template|FMT-[A-Z0-9]+|F-\d+|X-\d+)\b")
 
 
@@ -9166,7 +9166,7 @@ def _repair_judge_problems(sb: Path, guard: dict) -> list:
     """The judge profile's guard: the ledger is the judgement and stays untouched.
 
     The integer `score` is a FUNCTION of the ledger, derived lexicographically
-    (minor 1 / major 2 / critical 3 / fatal 4 in the first non-zero tier, whose
+    (minor 1 / major 2 / critical 3 in the first non-zero tier, whose
     net is capped at +-4 and bounded by its own rows), and `basis` names that
     deciding tier, so the repair may recompute both. Everything the judge actually decided --
     resolved/introduced rows, the comparison set, existing coverage entries --
@@ -9349,9 +9349,9 @@ Everything else must stay BYTE-IDENTICAL, above all:
 --- WHAT TO FILL (the sheet must be consistent WITH ITSELF) ---
   * The integer `score` is a FUNCTION of the sheet's own resolved/introduced ledger, derived
     LEXICOGRAPHICALLY: the FIRST tier in the priority order whose net is not zero decides the
-    comparison (rows there weigh minor 1 / major 2 / critical 3 / fatal 4, resolved add and
+    comparison (rows there weigh minor 1 / major 2 / critical 3, resolved add and
     introduced subtract, the net is capped at +-4, and |net| is bounded by the deciding rows --
-    MINOR-only reaches +-2, a MAJOR row +-3, a CRITICAL/FATAL row +-4; every lower tier is
+    MINOR-only reaches +-2, a MAJOR row +-3, a CRITICAL row +-4; every lower tier is
     ignored; six zero nets = a clean 0), and `basis` names that deciding tier. If they disagree,
     recompute them from the ledger -- that is the only arithmetic you may do. Never change a
     ledger row, and never re-judge: if the ledger itself cannot support a score, that is not

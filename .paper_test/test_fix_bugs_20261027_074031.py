@@ -76,17 +76,12 @@ def mini_docx(path: Path, body: str, styles: str = "") -> Path:
 # ---------------------------------------------------------------- F01
 def test_f01_floor_zero_empty_prefix():
     print()
-    print("== F01: --tiebreak-defect-floor 0 uses the empty prefix ==")
-    check("floor 0 stops at the empty prefix (no census cell leads)",
-          pp.tiebreak_prefix_cells({"v": [0, 5]}, ["v"], 0) == 0,
-          pp.tiebreak_prefix_cells({"v": [0, 5]}, ["v"], 0))
-    check("floor 1 still needs the first cell",
-          pp.tiebreak_prefix_cells({"v": [1, 5]}, ["v"], 1) == 1)
-    key_a = pp.champion_sort_key({"defect_prefix_census": (),
-                                  "median": 2.0, "mean": 2.0, "iqr": 0.0, "digest": "a"})
-    key_b = pp.champion_sort_key({"defect_prefix_census": (),
-                                  "median": 1.0, "mean": 1.0, "iqr": 0.0, "digest": "b"})
-    check("floor 0 makes the median decide (higher median wins the sort key)",
+    print("== F01: the median leads the new key ==")
+    key_a = pp.champion_sort_key({"median": 2.0, "mean": 2.0, "iqr": 0.0,
+                                  "digest": "a", "burden": 9})
+    key_b = pp.champion_sort_key({"median": 1.0, "mean": 1.0, "iqr": 0.0,
+                                  "digest": "b", "burden": 0})
+    check("the median decides before the burden",
           key_a < key_b, f"{key_a} vs {key_b}")
 
 
@@ -97,10 +92,8 @@ def test_f02_ranking_text():
     model = pp.score_model_doc()
     blob = " ".join(str(model.get(k) or "") for k in
                     ("ranking", "tiebreaks", "tiebreak_notes"))
-    check("the score model no longer says a per-cell count is not a rung",
-          "never a rung of its own" not in blob)
-    check("the score model describes the ordered census at the prefix",
-          "per-cell" in blob or "census" in blob, blob[:200])
+    check("the score model names the median-first weighted-burden key",
+          "median desc" in blob and "raw severity burden" in blob, blob[:200])
 
 
 # ---------------------------------------------------------------- F09

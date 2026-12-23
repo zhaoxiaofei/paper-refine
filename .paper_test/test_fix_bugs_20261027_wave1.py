@@ -195,10 +195,10 @@ def test_documentation_consistency():
     check("F16 the test README documents `--author-to-complete`, not the removed aliases",
           "`--author-to-complete readme|document|off`" in test_readme
           and "the default is `--with-author-to-complete-in-readme`" not in test_readme)
-    check("F17 the final-clean docs describe pin-identical names, not an increment",
-          "generation counter +1" not in fcv
-          and "byte-identical to the judged champion" in fcv
-          and "generation counter INCREMENTED" not in test_readme)
+    check("F17 the final-clean docs describe the generation-counter increment",
+          "generation counter" in fcv and "advances by one" in fcv
+          and "PRESERVED, not incremented" not in fcv
+          and "generation counter advanced" in test_readme)
 
 
 def test_pipeline_fixes():

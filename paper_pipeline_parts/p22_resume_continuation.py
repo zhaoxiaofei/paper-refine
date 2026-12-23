@@ -384,7 +384,7 @@ def resume_prompt(rec: dict, problems: list, reason: str, used: int,
 # =====================================================================
 
 AUDIT_VERDICTS = ("confirm", "drop")
-AUDIT_SEVERITIES = ("critical", "major", "minor", "fatal")
+AUDIT_SEVERITIES = ("critical", "major", "minor")
 # The audit prompt's own coverage contract: every adopted check (M1-M36 and
 # J1-J5) gets a coverage row. The list is the same one the review prompt and
 # the sweep documents name (README, p03_prompts.py).
@@ -866,7 +866,7 @@ def audit_artifact_problems(audit, frozen_ids, expected_round=None, base_dir=Non
             _sev = str(row.get("severity_after") or "").strip()
             if _sev and _sev.lower() not in AUDIT_SEVERITIES:
                 problems.append(f"{fid}: severity_after {_sev!r} is not "
-                                f"Critical|Major|Minor|Fatal")
+                                f"Critical|Major|Minor")
         if verdict == "drop":
             if len(reason) < 20:
                 problems.append(f"{fid}: a drop needs a reason (>=20 characters) the human "
@@ -996,7 +996,7 @@ def audit_artifact_problems(audit, frozen_ids, expected_round=None, base_dir=Non
             if len(str(row.get(field) or "").strip()) < minimum:
                 problems.append(f"{aid}: '{field}' is missing or too short")
         if str(row.get("severity") or "").strip().lower() not in AUDIT_SEVERITIES:
-            problems.append(f"{aid}: severity must be Critical|Major|Minor|Fatal")
+            problems.append(f"{aid}: severity must be Critical|Major|Minor")
         cat = row.get("category")
         if isinstance(cat, str) and cat.strip().isascii() and cat.strip().isdecimal():
             digits = cat.strip()

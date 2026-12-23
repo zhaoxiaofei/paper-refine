@@ -428,7 +428,7 @@ under the readme hand-off mode), with these four columns in order:
 |---|---|---|---|
 | T-001 | minor | CONFIRM/REJECT correction made by LLMs | one line, escape a literal pipe |
 
-`importance` is exactly `fatal`, `critical`, `major` or `minor`.
+`importance` is exactly `critical`, `major` or `minor`.
 `author action` is exactly one of:
 
 - `CONFIRM/REJECT correction made by LLMs` — a correction was already applied;

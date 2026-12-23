@@ -372,10 +372,9 @@ def f019():
 # F020 -- an overflowing floor does not abort selection
 # ---------------------------------------------------------------------------
 def f020():
-    got = pp.tiebreak_defect_floor_of(SimpleNamespace(
-        cfg={"tiebreak_defect_floor": float("inf")}))
-    check("F020 an overflowing tiebreak floor falls back instead of raising",
-          got == pp.DEFAULT_TIEBREAK_DEFECT_FLOOR, str(got))
+    check("F020 the retired tiebreak-floor helper is gone",
+          not hasattr(pp, "tiebreak_defect_floor_of")
+          and not hasattr(pp, "DEFAULT_TIEBREAK_DEFECT_FLOOR"))
 
 
 # ---------------------------------------------------------------------------

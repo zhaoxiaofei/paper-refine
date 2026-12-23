@@ -306,14 +306,14 @@ def t_f06_f10_f12():
     check("F06 a terminal blocked champion audit is not relaunched",
           raised_second and len(calls) == 1, f"calls={len(calls)}")
 
-    check("F10 write_audit_policy defaults champion_audit on when the key is absent",
-          pp.write_audit_policy(None, {}, "champion_audit") == "on",
+    check("F10 write_audit_policy defaults champion_audit on-with-both-judged when the key is absent",
+          pp.write_audit_policy(None, {}, "champion_audit") == "on-with-both-judged",
           pp.write_audit_policy(None, {}, "champion_audit"))
     check("F11 champion_audit_of treats JSON false and 0 as off",
           pp.champion_audit_of(SimpleNamespace(cfg={"champion_audit": False})) == "off"
           and pp.champion_audit_of(SimpleNamespace(cfg={"champion_audit": 0})) == "off"
           and pp.champion_audit_of(SimpleNamespace(cfg={"champion_audit": "0"})) == "off"
-          and pp.champion_audit_of(SimpleNamespace(cfg={})) == "on")
+          and pp.champion_audit_of(SimpleNamespace(cfg={})) == "on-with-both-judged")
     states = {False: False, 0: False, "0": False, "false": False,
               "no": False, "none": False, "off": False, None: True,
               "on": True, "true": True}

@@ -307,7 +307,7 @@ def test_counts_and_xmp():
     agg = {"issue_census": {"v1": {}, "v2": {"tiers": {t: {"own": 0, "peer": 0}
                                                        for t in pp.BASIS_TIERS}}}}
     check("F045 a present-but-empty census row is not a measured 0",
-          pp.census_prefix_total(agg, {"tiebreak": {"cells_used": 1}}, "v1") is None)
+          pp.severity_counts_from_census("v1", agg["issue_census"]) is None)
     xmp = (b'<rdf:Description xmp:CreatorTool="Laptop" pdf:Producer="Word" '
            b'dc:title="Secret"/>')
     out = pp._blank_xmp_fields(xmp)

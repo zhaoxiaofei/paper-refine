@@ -5680,16 +5680,19 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     """Publish <root>/corpus_<root dir name>/: the champion corpus
     for a new run.
 
-    The copy starts byte-identical to the pinned champion's corpus and remains
-    byte-identical through publication. The winner
+    The copy starts byte-identical to the pinned champion's corpus; the scored
+    bytes are verified against the pin before the generation counters advance.
+    The winner
     directory is already materialized by build_corpus_dir(), which strips the
     process scratch (work/), the difference-tracking auxiliaries (see
     TRACKING_AUX_NAME_RE) and the pipeline's own bookkeeping
     (CHANGELOG.md, MANUAL_STEPS.md, REVISION_REPORT.md, revision_report.json,
     DIFF_LEDGER.md, REWRITE_REPORT.md, VISUAL_CHECK.md). Copying it therefore
-    gives the champion corpus exactly what `setup --source <dir>` needs.
-    Filenames and references are preserved as judged; the author checklist and
-    every other status document remain siblings of the directory.
+    gives the champion corpus exactly what `setup --source <dir>` needs. The
+    judged bytes are checked against the pin; publication then advances every
+    positive generation counter by one and repoints the references to the
+    renamed files, so the next run reads the next generation. The author
+    checklist and every other status document remain siblings of the directory.
 
     The copy is ALWAYS attempted (2026-10-01): an uncertified champion's corpus
     is still materialized, and its certification verdict travels in the SIBLING
@@ -5703,12 +5706,13 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     for handing the package over; the directory itself is KEPT in place and is
     still the next run's `--source`.
 
-    Returns {"path", "digest", "pin_digest", "files", "renamed", "action",
-    "certified", "certification_note", "zip"} or {"skipped": <reason>, ...}
+    Returns {"path", "digest", "pin_digest", "source_digest", "files", "renamed",
+    "action", "certified", "certification_note", "zip"} or {"skipped": <reason>, ...}
     when the corpus itself cannot be built (no winner/pin on disk, empty
-    corpus, or a digest mismatch). The write is idempotent: an existing copy
-    that already hashes to the pinned tree is left untouched; a superseded
-    copy is archived under _superseded/, never deleted.
+    corpus, a digest mismatch, or an after-increment filename collision). The
+    write is idempotent: an existing copy that already hashes to the delivered
+    tree is left untouched; a superseded copy is archived under _superseded/,
+    never deleted.
     """
     pin = final.get("pin") or {}
     _pin_round = int(final.get("round") or pin.get("round") or 0)
@@ -5779,30 +5783,40 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # its modes -- and its content -- untouched; the rest of the tree is ours to
     # write.
     chmod_plan = make_tree_writable(tmp, skip_top=EVIDENCE_DIRNAMES)
-    manifest = corpus_dir_manifest(tmp)
-    if not manifest["count"]:
+    source_manifest = corpus_dir_manifest(tmp)
+    if not source_manifest["count"]:
         rmtree_force(tmp, ignore_errors=True)
         return _skip("the champion corpus is empty")
-    digest = manifest_digest(manifest)
-    pin_digest = (_resolved_pin_digest(ctx, _pin_round, pin, current=digest)
+    source_digest = manifest_digest(source_manifest)
+    pin_digest = (_resolved_pin_digest(ctx, _pin_round, pin, current=source_digest)
                   if pin else None)
-    if pin_digest and digest != pin_digest:
+    if pin_digest and source_digest != pin_digest:
         rmtree_force(tmp, ignore_errors=True)
-        return _skip(f"the clean copy hashes to {digest[:12]} but the pin "
+        return _skip(f"the clean copy hashes to {source_digest[:12]} but the pin "
                      f"recorded {str(pin_digest)[:12]}")
     if not pin_digest:
         # There was no pin digest to compare against; returning the COPY's own
         # digest as `pin_digest` made the report claim an unverified identity.
         pin_digest = None
-    # The delivered tree is the judged tree. Everything below SCANS that tree;
-    # none of the scans is allowed to rewrite it. Publication must serve the
-    # exact eligible bytes (AGENTS.md rule 5): a generation-counter rename after
-    # the pin check changed the delivered names/digest and returned a package
-    # that could never equal the pin.
+    # The pin check is on the judged bytes, before the one deliberate naming
+    # step: publication advances every positive generation counter by one and
+    # repoints the references to the renamed files. The delivered tree is the
+    # judged content with next-generation names, never a different manuscript.
+    counter = _increment_final_clean_counters(tmp)
+    if counter.get("collisions"):
+        rmtree_force(tmp, ignore_errors=True)
+        return _skip("filenames collide after the +1 increment (nothing was "
+                     "published): " + "; ".join(counter["collisions"][:4]))
+    renamed = int(counter.get("renamed") or 0)
+    manifest = corpus_dir_manifest(tmp)
+    digest = manifest_digest(manifest)
     hygiene = {"removed": [], "kept_bbl": [], "raw_data_untouched": 0,
                "removed_word_owner_files": [], "removed_platform_junk": [],
                "removed_bytecode_cache": [],
-               "publication_bytes": "the pinned bytes, preserved through publication"}
+               "publication_bytes": (
+                   "counter-incremented after the pin check "
+                   "(names/references repointed; scored content unchanged)"
+                   if renamed else "the pinned bytes, preserved through publication")}
     hygiene["held_internal_readme_notes"] = []
     # Build by-products are REPORTED below, never removed here. If they should
     # not ship, the stage that produced the version must remove them before the
@@ -6172,7 +6186,8 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         rmtree_force(tmp, ignore_errors=True)
         _archive_superseded_corpora(ctx, fc_name)
         return dict(_meta, path=str(dst), digest=final_digest, pin_digest=pin_digest,
-                    files=manifest["count"], renamed=0,
+                    files=manifest["count"], renamed=renamed,
+                    source_digest=source_digest,
                     raw_data_untouched=hygiene["raw_data_untouched"],
                     modes_cleared=len(chmod_plan),
                     format_fix=format_fix, hygiene=hygiene, open_items=open_items,
@@ -6199,7 +6214,8 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     os.replace(tmp, dst)
     _archive_superseded_corpora(ctx, fc_name)
     return dict(_meta, path=str(dst), digest=final_digest, pin_digest=pin_digest,
-                files=manifest["count"], renamed=0,
+                files=manifest["count"], renamed=renamed,
+                source_digest=source_digest,
                 raw_data_untouched=hygiene["raw_data_untouched"],
                 modes_cleared=len(chmod_plan),
                 format_fix=format_fix, hygiene=hygiene, open_items=open_items,
@@ -6279,8 +6295,11 @@ def final_clean_publication_problems(final_clean: dict) -> list:
                         + str(fc.get("skipped")))
     # The hand-over package must BE the corpus the panel scored (rule 5): the
     # gate never re-read the digest/pin pair, so a package mutated after the
-    # pin check could be signed as certified.
-    _digest, _pin = fc.get("digest"), fc.get("pin_digest")
+    # pin check could be signed as certified. The generation-counter rename is
+    # the one allowed post-pin naming step; its pre-increment digest is the
+    # scored identity, while `digest` names the delivered post-increment tree.
+    _digest = fc.get("source_digest") or fc.get("digest")
+    _pin = fc.get("pin_digest")
     if _digest and _pin and str(_digest) != str(_pin):
         problems.append(
             f"the published package digest {str(_digest)[:16]}… differs from the "
@@ -7387,10 +7406,21 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
     L.append("")
     if final_clean and final_clean.get("path"):
         _pin_digest = final_clean.get("pin_digest")
-        _identity = (f"the judged payload is digest-identical to the pin `{str(_pin_digest)[:16]}…`"
-                     if _pin_digest else
-                     "the pin record carries no digest, so digest-identity to a pin was NOT "
-                     "verified")
+        _renamed_n = int(final_clean.get("renamed") or 0)
+        if _renamed_n:
+            _identity = (
+                f"the judged payload's pre-increment digest matches the pin "
+                f"`{str(_pin_digest)[:16]}…`; publication then advanced {_renamed_n} "
+                f"generation counter(s) and repointed the references"
+                if _pin_digest else
+                "publication advanced the generation counter, but the pin record carries "
+                "no digest, so identity to a pin was NOT verified")
+        else:
+            _identity = (f"the judged payload is digest-identical to the pin "
+                         f"`{str(_pin_digest)[:16]}…`"
+                         if _pin_digest else
+                         "the pin record carries no digest, so digest-identity to a pin was "
+                         "NOT verified")
         _judged_n, _book_n, _total_n = _final_clean_file_counts(final_clean)
         _count_text = f"{_judged_n} judged file(s)"
         if _book_n:
@@ -7542,6 +7572,7 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         L.append("")
         L.append(f"- field: {agg['field_size']} member(s) — "
                  f"`{', '.join(agg['field'])}`")
+        L.append("- the member table below reports each member's scores, burden and digest.")
         if (agg.get("diagnostics") or {}).get("auto_promoted"):
             L.append("- judge panel: **SKIPPED** — the round was auto-promoted by "
                      "`--champion-select`; no directed scores exist and no ranking key was "
@@ -7652,53 +7683,21 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         L.append(_tbl(rows, ["member", "scores", "median", "mean", "IQR", "vs_original",
                              "vs_base", "critical", "writing", "eligible", "judges",
                              "hand-off", "note"]))
-        # The ISSUE CENSUS: how many issues of each tier and severity the
-        # panel attributed to each version, counted from the judges' OWN ledger
-        # rows. It is BOTH the number a chain of runs compares across rounds
-        # ("fewer correctness/major issues than last round") and the input to the
-        # v2 pairwise defects@k comparator; the adaptive-prefix defects@K column
-        # remains a historical diagnostic.
+        # The ISSUE CENSUS: raw judge-ledger rows, counted per version, tier
+        # and severity. No deduplication is applied.
         census = agg.get("issue_census") or {}
         if census:
             L.append("")
-            L.append("**Issue census (the v2 comparator's ranking signal; the legacy "
-                     "adaptive-prefix `defects@K` diagnostic is reported in the member "
-                     "table above):** the "
-                     "judges' own "
-                     "ledger rows, counted per version, tier and severity. `own` = the "
+            L.append("**Issue census (raw judge ledger rows, no dedup):** `own` = the "
                      "version's own sweep sessions (`introduced` rows), `peer` = the other "
-                     "versions' comparisons against it (`resolved` rows); rows are "
-                     "deduplicated per session, so one defect repeated across a session's "
-                     "opponent comparisons counts once. The default `dedup_mode` location "
-                     "merges across sheets only on the structured key "
-                     "(same defect class, same exact line number, both excerpts >= 7 words "
-                     "with token-set Jaccard >= 0.8) and audits every merge in "
-                     f"`reports/round{r}_dedup_audit.json`; the opt-in `dedup_mode` off "
-                     "performs NO cross-session matching (merging rows across judge sheets by "
-                     "their evidence text alone is a noise source of its own). `per session` "
-                     "divides by the sessions that COULD mention the "
-                     "version (field-size-stable); `own rate`/`peer rate` divide the "
-                     "counts by the OPPORTUNITIES (own judge sessions vs "
-                     "opponent slots). Tier columns and severity columns overlap (a tier "
-                     "total already contains its severities), and the census is not a score "
-                     "by itself: it answers \"what is left and where\", and the selection "
-                     "reads it through two sibling matrices: "
-                     f"`reports/round{r}_issue_matrix.csv` (rows = versions, columns = the "
-                     "canonical severity_tier_category cells fatal_correctness_peer, "
-                     "fatal_correctness_own, ..., minor_formatting_own -- the SAME four severity "
-                     "rungs the long-form census below reports; "
-                     "values = the reported counts) and "
-                     f"`reports/round{r}_issue_cumulative.csv` (the PREFIX SUMS of the same "
-                     "rows and columns). The v2 comparator uses the full defect total and, "
-                     "when both versions have at least k defects, the ordered cell prefix up to "
-                     "the later of their kth-defect cells; when that prefix ties it compares "
-                     "the full defect total; below k it compares the full defect total; the "
-                     f"panel median/mean/IQR/digest break an exact tie. The long-form table is "
-                     f"`reports/round{r}_issue_census.csv` (one "
-                     "row per version/tier/severity) for concatenation across runs, and "
-                     f"`reports/round{r}_dedup_audit.json` records every cross-sheet merge the "
-                     "default `dedup_mode` location made (zero merges when the opt-in `off` "
-                     "mode is selected).")
+                     "versions' comparisons against it (`resolved` rows). Every judge-authored "
+                     "row counts as filed; nothing is merged across sessions or sheets. "
+                     "`per session` divides by the sessions that COULD mention the version "
+                     "(field-size-stable); `own rate`/`peer rate` divide by the opportunities. "
+                     f"Tier and severity tables: `reports/round{r}_issue_census.csv`; the "
+                     f"canonical severity_tier_category matrix is "
+                     f"`reports/round{r}_issue_matrix.csv`, and the pairwise target/opponent/"
+                     f"judge table is `reports/round{r}_pairwise_defects.md`.")
             L.append(_tbl(issue_census_table(agg), list(ISSUE_CENSUS_TABLE_HEAD)))
         # The incumbent margin is the number a human reads before trusting a
         # "progress" claim, but it is deliberately NOT a ranking key (a 2*judges
@@ -7810,6 +7809,20 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
             for d in diags["unresolved"][:20]:
                 L.append(f"- {d}")
             L.append("")
+        _ap_lines = audit_panel_lines(r, sel)
+        if _ap_lines:
+            L.append("")
+            L.extend(_ap_lines)
+            L.append("")
+        _pr_lines = post_repair_panel_lines(r, stored)
+        if _pr_lines:
+            L.append("")
+            L.extend(_pr_lines)
+            L.append("")
+        L.append("#### Pairwise defects (main field)")
+        L.append("")
+        L.append(pairwise_defect_markdown(pairwise_defect_matrix(agg, r)))
+        L.append("")
 
     L.append("## 3. Method (deterministic; no LLM arithmetic)")
     L.append("")
@@ -7852,11 +7865,11 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
              f"(tier, severity, short evidence), and the orchestrator checks the derivation: the "
              f"tiers are compared LEXICOGRAPHICALLY and the FIRST tier whose net is not zero "
              f"decides the comparison, so no lower-priority gain can offset a higher-priority "
-             f"loss. Rows weigh minor 1 / major 2 / critical 3 / fatal 4 (resolved add, introduced "
+             f"loss. Rows weigh minor 1 / major 2 / critical 3 (resolved add, introduced "
              f"subtract), the deciding tier's net is capped at +-4 and its magnitude is bounded by "
-             f"its own rows (MINOR-only <= 2, a MAJOR row <= 3, a CRITICAL/FATAL row <= 4), and a "
+             f"its own rows (MINOR-only <= 2, a MAJOR row <= 3, a CRITICAL row <= 4), and a "
              f"non-zero score needs an item on its own side in the deciding tier -- |score| >= 3 "
-             f"needs a MAJOR/CRITICAL/FATAL row there and |score| = 4 a CRITICAL/FATAL one. A "
+             f"needs a MAJOR/CRITICAL row there and |score| = 4 a CRITICAL one. A "
              f"sheet that contradicts its own ledger is a failed run, not a data point. The SCORE "
              f"range is deliberately NOT widened: the production panel used -3..+3 and never +-4, "
              f"so extra score rungs would add unused resolution instead of meaning; the ledger is "
@@ -7864,35 +7877,21 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
              f"absent (weights are arbitrary and the tier order IS the aggregation: "
              f"correctness > preservation > completeness > consistency > writing > formatting).")
     L.append("")
-    L.append("**Ranking key.** The selection key is the v2 pairwise `defects@k` "
-             "comparator. For each pair (A, B): when both defect totals are at least the "
-             f"configured k (`tiebreak_defect_floor`, default {DEFAULT_TIEBREAK_DEFECT_FLOOR}), "
-             "compare the ORDERED per-cell defect census over the canonical "
-             "severity_tier_category cells (fatal -> critical -> major -> minor, tier order, "
-             "peer before own) up to K = max(kth_defect_cell(A,k), kth_defect_cell(B,k)); if "
-             "that prefix ties, compare the full defect totals. If either version has fewer "
-             "than k defects, compare the full defect totals. If those tie, use -median, "
-             "-mean, IQR and the content digest. Missing census is missing evidence, never a "
-             "zero. Counts are the mentions each judge sheet filed; the DEFAULT `dedup_mode` "
-             "is `location`, which merges rows across sheets on the structured key (check id + "
-             "location line + excerpt), while the opt-in `off` mode counts every sheet's "
-             "mention separately (see the round's dedup audit). The incumbent-retention rule still "
-             "fires on an exact (median, mean, IQR) tie and KEEPS the base even when a "
-             "challenger has fewer defects (a better defect count separates challengers, it "
-             "does not retire an incumbent the panel cannot distinguish from them). The "
-             "self-reported `critical_remaining`/`writing_remaining` values are reported and "
-             "cross-checked but are NOT ranking inputs. The legacy adaptive-prefix "
-             "diagnostic (`defects@K`) is reported in the round's member table, not in "
-             "the issue census table, and is not the v2 ranking key.")
+    L.append("**Ranking key.** median desc -> mean desc -> raw severity burden "
+             "(`#critical + (1/4+eps)*#major + (1/16+eps)*#minor`) -> IQR -> digest. "
+             "The burden uses the NON-DEDUPED judge-authored defect counts; every row the "
+             "panel filed counts as filed. Missing census is missing evidence, never a zero. "
+             "The incumbent is retained only on an exact (median, mean, burden, IQR) tie. "
+             "The self-reported `critical_remaining`/`writing_remaining` values are reported "
+             "and cross-checked but are NOT ranking inputs.")
     L.append("")
     _rw = list((sel or {}).get("ranking_warnings") or ())
     if _rw:
         L.append("**SEVERE WARNING (non-fatal) — the single-dimension rankings "
                  "disagree.** The champion is still decided by the pre-registered "
-                 "v2 pairwise `defects@k` comparator, but "
-                 "the same field ordered by defect count, by median and by mean does "
-                 "not agree with itself. Read the packages and the panel's sheets by "
-                 "hand before accepting the champion:")
+                 "median-first key, but the same field ordered by burden, by median and "
+                 "by mean does not agree with itself. Read the packages and the panel's "
+                 "sheets by hand before accepting the champion:")
         L.append("")
         for _w in _rw:
             L.append(f"- {_w['note']}")
@@ -7948,21 +7947,15 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
              "base wins the round honestly reports no demonstrable, non-regressing progress "
              "(exactly as the no-eligible-candidate fallback always did). A fresh arm must also "
              "clear the anti-regression gate; the base row needs only a complete panel. The "
-             "winner is the first under the v2 pairwise `defects@k` comparator: when both "
-             "defect totals are at least k (`tiebreak_defect_floor`), compare the ordered "
-             "severity_tier_category cell prefix up to K = max(kth_defect_cell(A,k), "
-             "kth_defect_cell(B,k)); if the prefix ties, compare the full defect totals; below "
-             "k, compare the full defect totals; then `-median`, `-mean`, `IQR`, the CONTENT "
-             "DIGEST (provenance-free: a perfect tie must never be decided by the arm's name). "
-             "An exact (median, mean, IQR) tie is applied as retention BEFORE the comparator "
-             "and digest. `critical_remaining`/`writing_remaining` are reported and "
-             "cross-checked (self-reported marker values, +inf when absent) but are NOT ranking "
-             "keys. "
+             "winner is the first under the median-first key: `median`, `mean`, the RAW "
+             "severity burden, `IQR`, then the CONTENT DIGEST (provenance-free: a perfect tie "
+             "must never be decided by the arm's name). The burden is "
+             "`#critical + (1/4+eps)*#major + (1/16+eps)*#minor` over non-deduped counts. "
+             "An exact (median, mean, burden, IQR) tie keeps the incumbent base. "
+             "`critical_remaining`/`writing_remaining` are reported and cross-checked "
+             "(self-reported marker values, +inf when absent) but are NOT ranking keys. "
              "`vs_base` -- the panel's own head-to-head median against the round's incumbent -- is "
-             "REPORTED (and is what the incumbent rule is about) but is deliberately not a second "
-             "ranking key: it is one of the pairs already inside the flat list. An exact tie on "
-             "`median`, `mean` and `IQR` keeps the incumbent base: a challenger must be "
-             "measurably better, not merely different. "
+             "REPORTED but is deliberately not a second ranking key. "
              "`manual_steps` (counted from the producing run's own package: "
              f"`revised/{handoff_target(author_to_complete_mode_of(ctx))}`, "
              f"`rewritten/{handoff_target(author_to_complete_mode_of(ctx))}` or "
@@ -8387,12 +8380,9 @@ def cmd_status(args) -> None:
         print(f"round indices: pipeline rounds 1..{len(_round_indices)} follow built-in "
               f"schedule round(s) {', '.join(str(i) for i in _round_indices)}")
     _jmode = journal_mode_of(ctx)
-    print(f"ranking:       v2 pairwise defects@k comparator; k="
-          f"{tiebreak_defect_floor_of(ctx)} "
-          f"(`set-tiebreak-defect-floor N`; 0 = panel statistics only; "
-          f"the prefix is per pair)")
-    print(f"dedup mode:    {dedup_mode_of(ctx)} "
-          f"(`set-dedup-mode off|location`; off counts every sheet's rows)")
+    print("ranking:       median desc -> mean desc -> raw severity burden "
+          "(#critical + 1/4*#major + 1/16*#minor, epsilon tie-break) -> IQR -> digest; "
+          "counts are non-deduped")
     print(f"champion:      {champion_select_of(ctx)} "
           f"(`set-champion-select judge|revise|integrate`; the no-judge modes are "
           f"PROVISIONAL and need N=1)")
@@ -8581,7 +8571,7 @@ def cmd_status(args) -> None:
 TREND_ROUND_FIELDS = ("run", "round", "champion", "median", "mean", "n", "vs_input",
                       "vs_incumbent", "correctness", "consistency", "preservation",
                       "completeness", "formatting", "writing", "minor", "major",
-                      "critical", "fatal")
+                      "critical")
 TREND_RUN_FIELDS = ("run", "rounds", "champion", "format_rows", "format_high",
                     "format_medium", "format_low", "over_length", "placeholders",
                     "generated", "certified")
@@ -8751,13 +8741,9 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         field = status_round_field(rrec)
         # cr is judged by the post-repair pool, not the regular field.
         _pre_recompute_field = [v for v in field if str(v) != CHAMPION_REPAIRED_ID]
-        # Re-derive the round with the ranking key it was DECIDED with. These
-        # two values are mutable configuration (`set-dedup-mode`,
-        # `set-tiebreak-defect-floor`); reading today's config re-ranked a past
-        # decision after an operator change (F18/F19). A legacy round that
-        # predates the record was decided with the historical default (`off`);
-        # passing None made `aggregate_round` read the LIVE config, so changing
-        # today's mode re-aggregated a past round under it (F035).
+        # Re-derive the round with the recorded anti-regression rule. The
+        # ranking has no floor or dedup mode now; both were removed, so a
+        # re-decision cannot read a mutable mode from today's configuration.
         _round_stats = state_dict(rrec.get("stats"))
         _recorded_rule = rrec.get("anti_regression_rule") or next(
             (s.get("anti_regression_rule") for s in _round_stats.values()
@@ -8765,9 +8751,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         # A legacy round that predates the record was decided with the
         # historical default. Passing None made `aggregate_round` read TODAY's
         # config, so changing `--vs-original-rule` re-ranked a past decision
-        # (the sibling `dedup` is defaulted the same way) (F27).
+        # (F27). The ranking has no dedup mode to read.
         agg = aggregate_round(ctx, r, _pre_recompute_field,
-                              dedup=rrec.get("dedup_mode") or "off",
                               rule=_recorded_rule or VS_ORIGINAL_RULE)
         # Keep every decided round's own raw-score file present and current, even
         # for roots whose round predates it (the same file `run` writes at
@@ -8781,13 +8766,13 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             _icp = write_round_issue_census(ctx, r, agg)
             _imp = write_round_issue_matrix(ctx, r, agg)
             _icup = write_round_issue_cumulative(ctx, r, agg)
-            _idap = write_round_dedup_audit(ctx, r, agg)
             _dfp = write_round_defects(ctx, r, agg)
+            _pwp = write_round_pairwise_defects(ctx, r, agg)
             print(f"[decide] round {r} issue census -> {_icp.relative_to(ctx.root)}"
                   f"; severity_tier_category matrix -> {_imp.relative_to(ctx.root)}"
                   f"; prefix sums -> {_icup.relative_to(ctx.root)}"
-                  f"; dedup audit -> {_idap.relative_to(ctx.root)}"
-                  f"; defects -> {_dfp.relative_to(ctx.root)}")
+                  f"; defects -> {_dfp.relative_to(ctx.root)}"
+                  f"; pairwise defects -> {_pwp['markdown'].relative_to(ctx.root)}")
         except OSError as e:
             print(f"[decide] round {r} WARNING: could not write its issue census: {e}")
         # The LLM defect audit (diagnostic; the same flags as `run`).  The stored
@@ -8894,19 +8879,10 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             if _stale_gaps.exists():
                 with contextlib.suppress(OSError):
                     _stale_gaps.unlink()
-        # A round record that PREDATES `tiebreak_defect_floor` (a legacy root
-        # decided before the field existed) was decided with the historical
-        # default, not with today's mutable config. Leaving it None made both
-        # `select_champion` and `score_model_doc` fall back to
-        # `tiebreak_defect_floor_of(ctx)`, so `set-tiebreak-defect-floor`
-        # re-ranked a past round under a key it never used (F013). Backfill the
-        # recorded floor the round was actually decided with, on the record the
-        # decision's own report/score_model read.
-        if "tiebreak_defect_floor" not in rrec or \
-                rrec.get("tiebreak_defect_floor") is None:
-            rrec["tiebreak_defect_floor"] = DEFAULT_TIEBREAK_DEFECT_FLOOR
-            _panel_gaps_dirty = True
-        sel = select_champion(ctx, r, agg, floor=rrec.get("tiebreak_defect_floor"))
+        sel = select_champion(ctx, r, agg)
+        if isinstance(rrec.get("audit_panels"), dict) and rrec.get("audit_panels"):
+            sel = dict(sel)
+            sel["audit_panels"] = rrec["audit_panels"]
         # `select_champion` derives the winner from the field and cannot know a
         # tolerated stage; `finalize_round` recorded it on the round. Re-derive
         # it into the decision's selection, exactly as the auto branch does, or
@@ -8927,7 +8903,6 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         elif rrec.pop("ranking_warnings", None) is not None:
             _panel_gaps_dirty = True
         sel, mismatch = decision_champion_selection(ctx, r, agg, sel, rrec)
-        agg = merge_post_repair_agg(agg, rrec)  # report/decision cr row
         if mismatch:
             problems.append(f"round {r}: {mismatch}; the pinned chain is NOT re-derived "
                             f"silently -- inspect the judge sheets or `retry` the round")
@@ -9496,13 +9471,10 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         "guideline_gate_overrides": list(
             (getattr(ctx, "state", {}) or {}).get("guideline_gate_overrides") or []),
         # The score model must document the ranking THIS decision re-derived:
-        # a re-derived past round ranks under its RECORDED floor/dedup mode, so
-        # reading today's config here contradicted the decision it describes
-        # (F029).
+        # the median-first key has no mutable floor/dedup mode, so this record
+        # cannot drift from the decision it describes.
         "score_model": score_model_doc(
             ctx,
-            floor=(final["stored"] or {}).get("tiebreak_defect_floor"),
-            dedup=(final["stored"] or {}).get("dedup_mode") or "off",
             rule=(final["stored"] or {}).get("anti_regression_rule")),
         "rounds": [{"round": rd["round"],
                     "field": rd["agg"]["field"],
@@ -9511,13 +9483,26 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                     "stats": rd["agg"]["stats"],
                     "diagnostics": rd["agg"]["diagnostics"],
                     # The issue census (issues per version/tier/severity, from
-                    # the judges' own ledger rows). It is the selection's
-                    # LEADING ranking input: champion_sort_key reads the adaptive
-                    # severity_tier_category prefix of this census first, before
-                    # the panel median/mean/IQR/digest. The same data is in
+                    # the judges' own ledger rows). It is the selection's raw
+                    # severity-burden input, after median and mean and before
+                    # IQR/digest. The same data is in
                     # reports/round<r>_issue_census.csv.
                     "issue_census": rd["agg"].get("issue_census") or {},
                     "selection": rd["sel"],
+                    "audit_panels": {
+                        k: {kk: vv for kk, vv in v.items()
+                            if kk in ("label", "pre_champion", "post_champion",
+                                      "final_champion", "report_only", "artifact_prefix")}
+                        for k, v in ((rd["sel"].get("audit_panels") or {})
+                                     if isinstance(rd["sel"].get("audit_panels"), dict)
+                                     else {}).items() if isinstance(v, dict)},
+                    "champion_post_repair": {
+                        k: v for k, v in ((rd["sel"].get("post_repair") or {})
+                                          if isinstance(rd["sel"].get("post_repair"), dict)
+                                          else {}).items()
+                        if k in ("used", "applied", "audit_mode", "pre_champion",
+                                 "post_champion", "final_champion", "judges_per_side",
+                                 "reason", "judge_run_ids")},
                     "champion_pin": rd["pin"],
                     "stored_champion": rd["stored"].get("champion"),
                     # The arm's own bounded-repair outcome. A `failed` entry

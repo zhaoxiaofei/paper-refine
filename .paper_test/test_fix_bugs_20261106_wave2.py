@@ -90,7 +90,7 @@ def test_judge_validators() -> None:
     check("F-058 the wrong deciding tier is an error under the strict contract",
           any("tier that decides" in x for x in e), e[:1])
 
-    c = comp(score=4, resolved=[{"tier": "correctness", "severity": "fatal",
+    c = comp(score=4, resolved=[{"tier": "correctness", "severity": "critical",
                                  "check": "M19x",
                                  "evidence": "a caption far longer than the venue cap"}])
     e, _w = pp.judge_basis_problems(c, "c", strict=True)

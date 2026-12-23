@@ -392,8 +392,9 @@ def test_f10():
 
 
 def test_f11_f12_f15_f18_f20_f38():
-    check("F11 a non-finite recorded floor falls back",
-          isinstance(pp.score_model_doc(None, floor=float("inf")), dict))
+    check("F11 score_model_doc exposes the median-first key",
+          isinstance(pp.score_model_doc(None), dict)
+          and pp.score_model_doc(None).get("ranking_key") == "median_mean_weighted_burden_v1")
     check("F12 a 400-digit judge token is skipped",
           pp._conflict_numbers("n = " + "9" * 400) == set())
     ids = pp._concern_location_ids(

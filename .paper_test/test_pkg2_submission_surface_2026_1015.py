@@ -511,8 +511,10 @@ def test_end_to_end_publish():
     supp = next((p for k, p in docs.items() if k.endswith("supplement.md")), None)
     decision = json.loads((root / "reports" / "decision.json").read_text(encoding="utf-8"))
     info = decision["final"]["final_clean_version"]
-    check("K7 publication serves the scored pin byte-for-byte",
-          info.get("digest") == info.get("pin_digest"), json.dumps(info)[:240])
+    check("K7 publication advances the generation names after the pin check",
+          info.get("source_digest") == info.get("pin_digest")
+          and info.get("digest") != info.get("pin_digest"),
+          json.dumps(info)[:240])
     check("K7 the main document is present in the published package",
           main is not None, main.read_text(encoding="utf-8")[:200] if main else "?")
     check("K7 the supplementary document is published as scored",

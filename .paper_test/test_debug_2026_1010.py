@@ -528,7 +528,6 @@ def main() -> int:
                 ("gate_identity_and_parts", test_gate_identity_and_parts),
                 ("zotero_check_structural", test_zotero_check_structural_fault),
                 ("reference_availability", test_reference_and_availability_shapes),
-                ("census_prefix_total", test_census_prefix_total_no_fabricated_zero),
                 ("flatten_refuses_stale", test_flatten_refuses_stale_document),
                 ("field_check_collisions", test_field_check_covers_colliding_documents),
                 ("pin_prefix", test_availability_pin_prefix),

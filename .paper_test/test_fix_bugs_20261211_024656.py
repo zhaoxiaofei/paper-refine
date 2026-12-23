@@ -221,9 +221,8 @@ def test_role_key_and_dedup_default():
     root = make_root(scratch("fb_dedup_"))
     r = cli("set-dedup-mode", "--show", "--root", str(root))
     out = r.stdout + r.stderr
-    check("F11 --show names location as the default",
-          r.returncode == 0 and "mode: location" in out
-          and "(default location;" in out and "default off" not in out, out[-300:])
+    check("F11 the retired set-dedup-mode command is gone",
+          r.returncode != 0 and "invalid choice" in out, out[-300:])
 
 
 def test_driver_rename():

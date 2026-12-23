@@ -160,7 +160,7 @@ def test_f101() -> None:
     first = pp.write_round_defect_audit(ctx, 1, agg=agg, agent_cmd=stub_audit(),
                                         timeout=60)
     check("F101 the first audit succeeds and writes the family",
-          first.get("ok") is True and len(audited_files(ctx)) == 6,
+          first.get("ok") is True and len(audited_files(ctx)) == 5,
           (first.get("ok"), audited_files(ctx)))
     failed = pp.write_round_defect_audit(ctx, 1, agg=agg,
                                          agent_cmd=[sys.executable, "-c", "pass"],

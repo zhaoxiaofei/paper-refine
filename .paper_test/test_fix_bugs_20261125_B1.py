@@ -207,9 +207,8 @@ def check_f013() -> None:
     # change today's mutable config, as `set-tiebreak-defect-floor` does.
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
     rrec = state["rounds"]["1"]
-    check("F013 the fixture round was decided with a recorded floor",
-          rrec.get("tiebreak_defect_floor") == pp.DEFAULT_TIEBREAK_DEFECT_FLOOR,
-          str(rrec.get("tiebreak_defect_floor")))
+    check("F013 the fixture round records no defect floor",
+          "tiebreak_defect_floor" not in rrec, str(rrec.get("tiebreak_defect_floor")))
     rrec.pop("tiebreak_defect_floor", None)
     (root / "state.json").write_text(json.dumps(state), encoding="utf-8")
     cfg = json.loads((root / "pipeline_config.json").read_text(encoding="utf-8"))
@@ -222,13 +221,12 @@ def check_f013() -> None:
     except SystemExit:
         pass
     decision = json.loads((root / "reports" / "decision.json").read_text(encoding="utf-8"))
-    sel_floor = ((decision["rounds"][0].get("selection") or {}).get("tiebreak") or {}).get("floor")
-    check("F013 a legacy record ranks under the historical default, not today's config",
-          sel_floor == pp.DEFAULT_TIEBREAK_DEFECT_FLOOR, str(sel_floor))
-    check("F013 decision.json's score_model documents that same historical floor",
-          (decision.get("score_model") or {}).get("tiebreak_defect_floor")
-          == pp.DEFAULT_TIEBREAK_DEFECT_FLOOR,
-          str((decision.get("score_model") or {}).get("tiebreak_defect_floor")))
+    check("F013 the selection no longer carries a defect-floor block",
+          "tiebreak" not in (decision["rounds"][0].get("selection") or {}))
+    check("F013 decision.json's score_model uses the new ranking key",
+          (decision.get("score_model") or {}).get("ranking_key")
+          == "median_mean_weighted_burden_v1",
+          str((decision.get("score_model") or {}).get("ranking_key")))
 
 
 # ---------------------------------------------------------------------------

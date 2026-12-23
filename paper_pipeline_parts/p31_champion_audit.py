@@ -35,8 +35,11 @@ def rid_post_repair_judge(r: int, token: str, j: int) -> str:
 
 def champion_audit_of(ctx) -> str:
     cfg = getattr(ctx, "cfg", None)
-    raw = cfg.get("champion_audit", "on") if isinstance(cfg, dict) else "on"
-    return "off" if write_audit_off_value(raw) else "on"
+    raw = cfg.get("champion_audit", "on-with-both-judged") if isinstance(cfg, dict) \
+        else "on-with-both-judged"
+    if write_audit_off_value(raw):
+        return "off"
+    return "on-with-both-judged" if str(raw).strip().lower() in _WRITE_AUDIT_BOTH else "on"
 
 
 def _champion_package_dir(ctx: Ctx, r: int, vid: str) -> Path:
@@ -312,9 +315,8 @@ def _select_post_repair_champion(ctx: Ctx, r: int, agg: dict,
     if post_vid in stats:
         stats[post_vid]["vs_original_complete"] = True
         stats[post_vid]["anti_regression_ok"] = True
-    floor = tiebreak_defect_floor_of(ctx)
     sel = derive_ranking(stats, [post_vid], pre_vid,
-                         agg.get("issue_census") or {}, floor, r)
+                         agg.get("issue_census") or {}, r)
     final = post_vid if sel.get("champion") == post_vid else pre_vid
     # `derive_ranking` names the incumbent row A1; resolve it back to the
     # actual pre-repair champion id for the rest of the pipeline.
@@ -375,9 +377,10 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
     base_block = {"used": False, "applied": False,
                   "pre_champion": pre, "post_champion": None,
                   "final_champion": pre,
+                  "audit_mode": champion_audit_of(ctx),
                   "judges_per_side": int(round_post_repair_judges(ctx, r)),
                   "reason": "champion audit off"}
-    if not champion_audit_of(ctx):
+    if champion_audit_of(ctx) == "off":
         return True, dict(pre_sel), base_block
     if manual:
         # The generic write-audit chain has no manual staging mode. Never launch
@@ -410,6 +413,7 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
             reason=f"champion audit failed: {exc}"[:400], error=str(exc))
     post = chain.get("post_champion")
     block = dict(base_block, used=True, post_champion=post,
+                 audit_mode=champion_audit_of(ctx),
                  audit_run=rid_champion_audit(r),
                  repair_run=rid_champion_repair(r) if post else None,
                  reason=("no repairable champion defect" if not post
@@ -434,6 +438,20 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
     agg = aggregate_round(ctx, r, [pre, post],
                           judge_kind=POST_REPAIR_JUDGE_KIND,
                           judges_override=judges, base_rep_override=pre)
+    # Dedicated pre/post artifacts: the pair-relative rows are a separate table
+    # and are never merged into the main round's tables. The final `cr` champion
+    # is recorded in the separate post_repair record and the pin/winner.
+    try:
+        write_round_raw_scores(ctx, r, agg, name=f"round{r}_post_repair_raw_scores.csv")
+        write_round_issue_census(ctx, r, agg, name=f"round{r}_post_repair_issue_census.csv")
+        write_round_issue_matrix(ctx, r, agg, name=f"round{r}_post_repair_issue_matrix.csv")
+        write_round_issue_cumulative(ctx, r, agg,
+                                     name=f"round{r}_post_repair_issue_cumulative.csv")
+        write_round_defects(ctx, r, agg, name=f"round{r}_post_repair_defects.csv")
+        write_round_pairwise_defects(ctx, r, agg,
+                                     name_prefix=f"round{r}_post_repair")
+    except Exception as e:                                       # noqa: BLE001
+        print(f"[run] r{r} WARNING: could not write the post-repair panel artifacts: {e}")
     complete = all((agg.get("stats", {}).get(v) or {}).get("complete")
                    for v in (pre, post))
     if not complete:
@@ -451,6 +469,15 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
                                  else (pre_sel.get("champion_rep") or pre))
     final_sel["post_repair_selection"] = sel2
     final_sel["post_repair"] = block
+    _census = agg.get("issue_census") or {}
+    print(f"[run] r{r} post-repair panel (separate from the main field; pair-relative):")
+    for _vid in (pre, post):
+        _st = (agg.get("stats") or {}).get(_vid) or {}
+        _counts = severity_counts_from_census(_vid, _census) or {}
+        print(f"  {_vid}: median={_st.get('median')} mean={_st.get('mean')} "
+              f"iqr={_st.get('iqr')} #critical={_counts.get('critical')} "
+              f"#major={_counts.get('major')} #minor={_counts.get('minor')} "
+              f"burden={burden_int_from_counts(_counts)}")
     print(f"[run] r{r} pre-repair champion {pre} vs post-repair {post}: "
           f"post-repair judge chose {final}")
     return True, final_sel, block

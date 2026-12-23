@@ -947,7 +947,7 @@ Skill discipline that the orchestrator will check for:
                           ones are not):
     {"submission_dir": "./base", "guidelines_source": "<string>",
      "findings": [{"id": "F-001", "location": "...", "category": 0, "check": "M1",
-                   "severity": "Critical|Major|Minor|Fatal", "evidence": "...",
+                   "severity": "Critical|Major|Minor", "evidence": "...",
                    "explanation": "...", "status": "resolvable|unresolvable|guideline-dependent"}],
      "artifacts": {"M1_acronyms": [...], "M2_citations": {...}, "...": "..."},
      "coverage": [{"check": "M1", "disposition": "2 findings", "detail": "F-003, F-004"},
@@ -1891,7 +1891,7 @@ other (an overclaim "fixed" into a hedge is a new underclaim, and a hedge "fixed
 a new overclaim), and a claim edit with no calibration finding behind it stays frozen under E6.
 `critical_remaining` is reported in the decision record (the ranking's leading comparator is the panel's
 own issue census, not this self-report) and is cross-checked against the frozen review, so report
-it honestly: the number of CRITICAL/FATAL-severity findings still open after your revision (0 when
+it honestly: the number of CRITICAL-severity findings still open after your revision (0 when
 none remain). `writing_remaining` is reported and cross-checked the same way and is never a score
 or a gate: the number of the frozen review's CATEGORY-2 findings (writing quality, logic,
 repetition -- see the class mapping) still open after your revision, 0 when none remain; the
@@ -2388,7 +2388,7 @@ root with exactly this structure:
    "summary": {"ported": <int>, "kept_base": <int>, "ignored_cosmetic": <int>,
                "shared_defects_left": <int>, "donors_read": <int>,
                "critical_remaining": <int>, "writing_remaining": <int>, "manual_items": <int>}}
-`critical_remaining` (CRITICAL/FATAL-severity issues still open after your run; 0 when none) is
+`critical_remaining` (CRITICAL-severity issues still open after your run; 0 when none) is
 reported and cross-checked (the ranking's leading comparator is the panel's own issue census, not this
 self-report); `writing_remaining` is reported the same way and is never a score or a gate: the
 number of CATEGORY-2 writing-quality/logic/repetition issues still open in your package (0 when
@@ -2620,7 +2620,7 @@ structure:
    "status": "complete" | "failed", "error": null | "<short reason>",
    "summary": {"reorganized_sections": <int>, "problems_surfaced": <int>,
                "critical_remaining": <int>, "writing_remaining": <int>, "manual_items": <int>}}
-`critical_remaining` (CRITICAL/FATAL-severity issues still open in the candidate; 0 when none) is
+`critical_remaining` (CRITICAL-severity issues still open in the candidate; 0 when none) is
 reported and cross-checked (the ranking's leading comparator is the panel's own issue census, not this
 self-report); `writing_remaining` is reported the same way and is never a score or a gate: the
 number of CATEGORY-2 writing-quality/logic/repetition issues still open in your candidate (0 when
@@ -3028,9 +3028,9 @@ only.
 
 === SCALE (integer -4..+4, FIXED -- no halves, no other rungs; positive = the target is
     better than THIS opponent) ===
-  +4  decisive advantage  — the deciding tier's net reaches +4: the target resolves a FATAL or
-                            CRITICAL defect the opponent leaves entirely unresolved (or the
-                            opponent introduces one), and no higher-priority tier offsets it
+  +4  decisive advantage  — the deciding tier's net reaches +4 under the weighted arithmetic
+                            (for example two CRITICAL rows, or one CRITICAL plus a MAJOR), and
+                            no higher-priority tier offsets it
   +3  clearly better      — the decisive difference includes a MAJOR defect resolved that the
                             opponent still carries; the deciding tier's net reaches +3 under the
                             arithmetic below (a countervailing introduced MINOR row can take a
@@ -3079,7 +3079,7 @@ severity rung, so the ledger shows both errors and the net is the distance betwe
 file both at one severity, and do not drop the target's row.
 
 Each item is {"check": "M8", "tier": <one of the six tiers>,
-"severity": "minor"|"major"|"critical"|"fatal",
+"severity": "minor"|"major"|"critical",
 "evidence": "<=25 words, with a location, e.g. 'Fig. 2 legend: five vs six metrics'"}. The optional
 `check` names the frozen check the row belongs to; a formatting-sweep RULE id is read as the
 check that owns it (`FMT-*` -> M20), so citing the rule you actually read is fine. List EVERY
@@ -3092,7 +3092,7 @@ and never a tier the integer did not win in.
 A SPECULATIVE AI-CONTENT ROW (the standing exemption's "possible AI-generated" case) must cite
 `J4` and BEGIN its evidence with the literal words `possible AI`; it can never decide a comparison
 on its own. A non-zero score therefore needs at least one item on its side that is not such a row,
-and the |3|/|4| rungs need their MAJOR/CRITICAL/FATAL backing from a row that is not such a row.
+and the |3|/|4| rungs need their MAJOR/CRITICAL backing from a row that is not such a row.
 
 THE INTEGER IS DERIVED FROM THOSE ROWS, LEXICOGRAPHICALLY (contract v@@JUDGE_CONTRACT_VERSION@@). The six tiers are compared
 IN THEIR PRIORITY ORDER (correctness > preservation > completeness > consistency > writing >
@@ -3100,16 +3100,17 @@ formatting) and the FIRST tier whose net is not zero DECIDES the comparison: its
 magnitude is |net| bounded by the rung its OWN deciding rows can back, and every lower tier is then
 IGNORED (a consistency improvement can never offset a correctness loss; a formatting improvement
 can never offset a writing loss). Within a tier the rows weigh minor 1 / major 2 / critical 3
-/ fatal 4 (resolved add, introduced subtract) and the net is capped at +-4. The magnitude bound: a
+(resolved add, introduced subtract) and the net is capped at +-4. The magnitude bound: a
 run of MINOR rows reaches +-2 and no further, a tier whose deciding rows include a MAJOR row
-reaches +-3, and a tier whose deciding rows include a CRITICAL or FATAL row reaches +-4. A
-comparison whose six nets are all zero is 0. Write the integer the rows support -- a sheet whose
+reaches +-3, and a CRITICAL row contributes 3; the +-4 cap is reached only when the net itself
+reaches 4, for example two CRITICAL rows or a CRITICAL plus a MAJOR. A comparison whose six nets
+are all zero is 0. Write the integer the rows support -- a sheet whose
 number disagrees with its own ledger fails its run.
 
 The orchestrator enforces all of it: a non-zero score needs at least one item on its own side IN
 THE DECIDING TIER (resolved for a positive score, introduced for a negative one); |score| >= 3
-("clearly better/worse") needs a MAJOR, CRITICAL or FATAL row there; and |score| = 4 ("decisive")
-needs a CRITICAL or FATAL row. A length/caption row (`M18`/`M19`) is a formatting-tier MINOR row --
+("clearly better/worse") needs a MAJOR or CRITICAL row there; and |score| = 4 ("decisive")
+needs a CRITICAL row. A length/caption row (`M18`/`M19`) is a formatting-tier MINOR row --
 length may move a comparison by at most one point and is never a scoring tier of its own. This is
 how the panel stays calibrated across independent sessions: the number is a claim about defect
 classes, and the claim is checked, not trusted.
@@ -3168,28 +3169,27 @@ FORMATTING IS GRADED BY WHAT IT DAMAGES, NOT BY ITS OWN TIER. A rendered blank p
 table that did not print, or a rendering whose text is unreadable is NOT a cosmetic formatting
 row: it is a `completeness` defect (content missing from the delivered artifact), graded by extent
 -- one displaced page/figure = MINOR, several pages or a whole section/figure = MAJOR, an artifact
-that cannot be used AND has no usable copy of its content anywhere in the package = FATAL (an
-unreadable render beside an intact editable source is a packaging note, not a fatal defect). A
+that cannot be used AND has no usable copy of its content anywhere in the package = CRITICAL (an
+unreadable render beside an intact editable source is a packaging note, not a Critical defect). A
 ONE-OFF stray line, spacing slip, italic/quotation treatment or
 mixed URL style is COSMETIC (0) -- repeated, it becomes `consistency` as a broken convention --
-and a `formatting` row is graded on the same four rungs as everything else (a cosmetic slip that is
+and a `formatting` row is graded on the same three rungs as everything else (a cosmetic slip that is
 recorded at all stays MINOR and the venue's relaxed length margins keep `M18`/`M19` rows there
 too). A blank LINE is not a blank PAGE: a break-only paragraph that displaces a page is artifact
 damage, graded by the extent of what it displaces. The scale is a scale of DAMAGE, never of which
 tier the damage happens to live in.
 
-SEVERITY HAS FOUR RUNGS, AND IT IS A DISTANCE FROM CORRECT IN EVERY TIER -- correctness,
-preservation, completeness, consistency, writing and formatting alike: FATAL = the artifact or the
-claim is unusable (a deliverable that cannot be opened or read, a rendering with no readable text,
-a fabricated result or citation that is presented as established AND that the conclusion rests on)
-AND no usable copy of that content ships elsewhere in the package; CRITICAL = the error changes a
-conclusion, contradicts the data, or is a category impossibility (a fabricated number or citation
-whose reach is LOCAL -- the same fabrication carrying the conclusion is Fatal); MAJOR = the error
-changes a reported fact/attribute/comparison without changing the conclusion, or a prose/formatting
-failure a reader
+SEVERITY HAS THREE RUNGS, AND IT IS A DISTANCE FROM CORRECT IN EVERY CLASS -- correctness,
+preservation, completeness, consistency, writing and formatting alike: CRITICAL = the error
+changes a conclusion, contradicts the data, is a category impossibility, or makes the artifact
+or claim unusable (a deliverable that cannot be opened or read, a rendering with no readable text,
+a fabricated result or citation whose reach is LOCAL -- it does not underwrite the paper's
+conclusion -- is Critical, as is the same fabrication presented as established when the
+conclusion rests on it, with no usable copy of that content elsewhere in the package); MAJOR = the error changes a reported
+fact/attribute/comparison without changing the conclusion, or a prose/formatting failure a reader
 must work around (a slip that recurs through a paragraph or section is MAJOR, not several more
-MINOR rows: the structural level a defect reaches is part of its distance from correct); MINOR = a
-detail that changes nothing a reader depends on (terminology, missing
+MINOR rows: the structural level a defect reaches is part of its distance from correct);
+MINOR = a detail that changes nothing a reader depends on (terminology, missing
 information and artifact damage are graded by the same rungs, and so are prose and formatting).
 Because the tiers are compared LEXICOGRAPHICALLY, a bigger row in a LOWER tier never outweighs a
 smaller one above it: a formatting gain cannot answer a completeness loss, and a consistency gain
@@ -3286,9 +3286,10 @@ CONTRACT v5 -- three additions, all ENFORCED:
     sweep owns are re-derived and scored in the same six-class vocabulary as everything else.
   * the integer is DERIVED from the rows, LEXICOGRAPHICALLY: the six tiers are compared in their
     priority order and the FIRST tier whose net is not zero decides the comparison (rows weigh
-    minor 1 / major 2 / critical 3 / fatal 4; resolved add, introduced subtract; the deciding
+    minor 1 / major 2 / critical 3; resolved add, introduced subtract; the deciding
     tier's net is capped at +-4; its |net| is bounded by its own rows -- MINOR-only reaches +-2, a
-    MAJOR row reaches +-3, a CRITICAL/FATAL row reaches +-4 -- and every lower tier is ignored).
+    MAJOR row reaches +-3, and a CRITICAL row contributes 3, with +-4 reached only when the net
+    itself reaches 4 (multiple strong rows) -- and every lower tier is ignored).
     A length/caption row (`M18`/`M19`) is a `formatting`-tier MINOR row: length moves a comparison
     by at most one point and is never a scoring tier of its own.
 The graded-basis arithmetic above is ENFORCED: a sheet
@@ -4803,7 +4804,7 @@ Layout (paths relative to the sandbox root):
 
    {"id": "X-901...", "location": "<document/section, figure/legend, or file:line>",
     "category": <0-5>, "check": "<short class label, e.g. 'stale sidecar'>",
-    "severity": "Fatal" | "Critical" | "Major" | "Minor",
+    "severity": "Critical" | "Major" | "Minor",
     "evidence": "<verbatim quote, or a file:line reference>",
     "explanation": "<what is wrong and the one-line fix route; `raw-data/` is read-only>",
     "status": "resolvable" | "unresolvable",

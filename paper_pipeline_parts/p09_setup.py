@@ -2705,23 +2705,12 @@ def cmd_setup(args) -> None:
     if caption_limit < 0:
         die("--caption-limit must be >= 0 (0 = no caption suggestion at all, the default)",
             code=2)
-    _floor_arg = getattr(args, "tiebreak_defect_floor", None)
-    tiebreak_floor = int(_floor_arg if _floor_arg is not None
-                         else DEFAULT_TIEBREAK_DEFECT_FLOOR)
-    if tiebreak_floor < 0:
-        die("--tiebreak-defect-floor must be >= 0 (it is the k threshold of the v2 "
-            "pairwise defects@k comparator; default 10; 0 disables the defect layer)", code=2)
     _stop_k = int(getattr(args, "stop_after_no_progress", 0) or 0)
     if _stop_k < 0:
         # `streak >= K` is true for every streak when K is negative, so a
         # negative value silently stopped the run after round 1 (F26).
         die("--stop-after-no-progress must be >= 0 (0 = off), got "
             f"{_stop_k}", code=2)
-    dedup_mode = str(getattr(args, "dedup_mode", None) or DEFAULT_DEDUP_MODE).strip().lower()
-    if dedup_mode not in DEDUP_MODES:
-        die(f"--dedup-mode must be one of {', '.join(DEDUP_MODES)} (got {dedup_mode!r}); "
-            f"the default '{DEFAULT_DEDUP_MODE}' merges one physical defect filed by two "
-            f"comparison directions, 'off' counts every sheet's row separately", code=2)
     if zotero not in ZOTERO_MODES:
         die(f"--zotero must be one of {', '.join(ZOTERO_MODES)} (got {zotero!r})", code=2)
     if round_indices:
@@ -2862,8 +2851,7 @@ def cmd_setup(args) -> None:
                    or DEFAULT_REVIEW_FINDING_FILTERING),
                "audit": str(getattr(args, "audit", DEFAULT_REVIEW_FINDING_FILTERING)
                             or DEFAULT_REVIEW_FINDING_FILTERING),
-               "champion_audit": str(getattr(args, "champion_audit", "on")
-                                     or "on").lower(),
+               "champion_audit": write_audit_policy(None, args, "champion_audit"),
                 "revision_audit_chain": str(getattr(args, "revision_audit_chain", "on")
                                             or "on").lower(),
                 "cold_start_review": str(getattr(args, "cold_start_review", COLD_START_REVIEW_DEFAULT)
@@ -3732,14 +3720,6 @@ def cmd_setup(args) -> None:
                "venue_profile": _venue_snapshot,
                "caption_limit": caption_limit, "zotero": zotero,
                "vs_original_rule": str(getattr(args, "vs_original_rule", VS_ORIGINAL_RULE)),
-               # The k threshold of the v2 pairwise defects@k comparator (the
-               # historical config name is retained).
-               "tiebreak_defect_floor": tiebreak_floor,
-               # The issue-census dedup mode: "location" (default) merges one
-               # physical defect filed by two comparison directions on the
-               # structured key (defect class + exact line + fuzzy excerpt);
-               # "off" counts every sheet's row separately.
-               "dedup_mode": dedup_mode,
                # The RECORDED panel-resolution gap: a round that plans the
                # revision-audit chain with one judge session per version cannot
                # resolve the repaired candidate (see
@@ -3754,8 +3734,7 @@ def cmd_setup(args) -> None:
                # The historical key is kept in step for readers of old roots.
                "audit": str(getattr(args, "audit", DEFAULT_REVIEW_FINDING_FILTERING)
                             or DEFAULT_REVIEW_FINDING_FILTERING),
-               "champion_audit": str(getattr(args, "champion_audit", "on")
-                                     or "on").lower(),
+               "champion_audit": write_audit_policy(None, args, "champion_audit"),
                # The REVISION AUDIT's recorded policy: "on" (default) audits the
                # revised package and runs one bounded repair when the plan is
                # non-empty; "off" (--no-revision-audit) disables the audit and
@@ -3768,8 +3747,8 @@ def cmd_setup(args) -> None:
                # one-pass repair. Both are OFF by default (enabled by
                # --concerns-audit on / --response-audit on); `off` records the
                # skip and the deliverable is then reported as unaudited.
-               "concern_audit": str(getattr(args, "concern_audit", "off") or "off").lower(),
-               "response_audit": str(getattr(args, "response_audit", "off") or "off").lower(),
+               "concern_audit": write_audit_policy(None, args, "concern_audit"),
+               "response_audit": write_audit_policy(None, args, "response_audit"),
                # Every auditable writer stage has its own recorded on/off policy
                # and CLI option. Each defaults to OFF except the champion audit,
                # the revision audit and review-finding filtering; an explicit off
@@ -6807,43 +6786,6 @@ def cmd_fetch_venue_templates(args) -> None:
                 "failed", "partial", "partial-failed", "disabled"):
             raise SystemExit(1)
 
-def cmd_set_tiebreak_defect_floor(args) -> None:
-    """Set (or show) the k threshold of the v2 pairwise defects@k comparator.
-
-    The historical config name `tiebreak_defect_floor` is retained; it takes
-    effect on the next round decided by `run` (past decisions keep the key
-    they were made with).
-    """
-    ctx = Ctx(_venue_command_root(args, "set-tiebreak-defect-floor"),
-              strict_venue=bool(getattr(args, "strict_venue", False)))
-    ctx.load()
-    value = getattr(args, "floor", None)
-    # `--show` with a value must apply it, not discard it (see set-venue).
-    show = value is None
-    if show:
-        print(f"[set-tiebreak-defect-floor] floor: {tiebreak_defect_floor_of(ctx)} "
-              f"(default {DEFAULT_TIEBREAK_DEFECT_FLOOR}; 0 = the EMPTY prefix (no "
-              f"census cell leads), so the median/mean/IQR/digest decide; a huge value such "
-              f"as 999999 uses every cell)")
-        return
-    try:
-        floor = int(value)
-    except (TypeError, ValueError):
-        die(f"set-tiebreak-defect-floor needs an integer >= 0 (got {value!r})", code=2)
-    if floor < 0:
-        die("the tie-break defect floor must be >= 0", code=2)
-    begin_run_log("set-tiebreak-defect-floor", ctx.root, sys.argv)
-    if ctx.state.get("runs") and not getattr(args, "force", False):
-        die(f"this root already has {len(ctx.state['runs'])} run record(s): the floor changes how "
-            f"a future round is decided.\n"
-            f"       Re-run `set-tiebreak-defect-floor {floor} --force` if the change is intended.")
-    with ctx.lock("set-tiebreak-defect-floor"):
-        ctx.cfg["tiebreak_defect_floor"] = floor
-        _save_root_config(ctx, "set-tiebreak-defect-floor", detail=str(floor))
-    print(f"[set-tiebreak-defect-floor] floor: {floor} (k for the v2 pairwise defects@k "
-          f"comparator; 0 disables the defect layer)")
-
-
 def cmd_set_cold_start_review(args) -> None:
     """Set (or show) the COLD-START REVIEW policy of an existing root.
 
@@ -7061,47 +7003,6 @@ def cmd_set_placeholder_file(args) -> None:
           f"ignored as evidence: "
           + (", ".join(report.get("declared") or []) or "(none yet -- the pattern matches no "
              "carried file; the next `run` re-checks it)"))
-
-
-def cmd_set_dedup_mode(args) -> None:
-    """Set (or show) the issue-census dedup mode of an existing root.
-
-    `DEFAULT_DEDUP_MODE` is "location": it merges rows ACROSS sheets on the
-    structured key (the NORMALIZED CHECK ID the sheet cites -- `M01`/`M02`/...
-    are examples, never a closed set -- plus exact line number and a >= 7-word
-    excerpt with token-set Jaccard >= DEDUP_FUZZY_THRESHOLD). "off" is the
-    opt-in legacy mode that counts every judge sheet's rows as separate
-    mentions. The change takes effect on the next round decided by `run`, and
-    every merge is recorded in reports/round<r>_dedup_audit.json.
-    """
-    ctx = Ctx(_venue_command_root(args, "set-dedup-mode"),
-              strict_venue=bool(getattr(args, "strict_venue", False)))
-    ctx.load()
-    mode_arg = str(getattr(args, "mode", None) or "").strip().lower()
-    # `--show` is a display request only when no operand is present: with a
-    # value it must apply it like `set-venue --show <id>` does, never
-    # silently discard the operand and exit 0.
-    show = not mode_arg
-    if show:
-        print(f"[set-dedup-mode] mode: {dedup_mode_of(ctx)} (default {DEFAULT_DEDUP_MODE}; "
-              f"'location' merges rows across sheets on the normalized check id (any id "
-              f"works; M01/M02 are examples) + exact line number + a >= "
-              f"{DEDUP_MIN_WORDS}-word excerpt with token-set Jaccard >= "
-              f"{DEDUP_FUZZY_THRESHOLD:g})")
-        return
-    if mode_arg not in DEDUP_MODES:
-        die(f"set-dedup-mode needs one of {', '.join(DEDUP_MODES)} (got {mode_arg!r})", code=2)
-    begin_run_log("set-dedup-mode", ctx.root, sys.argv)
-    if ctx.state.get("runs") and not getattr(args, "force", False):
-        die(f"this root already has {len(ctx.state['runs'])} run record(s): the dedup mode "
-            f"changes how a future round's census counts issues.\n"
-            f"       Re-run `set-dedup-mode {mode_arg} --force` if the change is intended.")
-    with ctx.lock("set-dedup-mode"):
-        ctx.cfg["dedup_mode"] = mode_arg
-        _save_root_config(ctx, "set-dedup-mode", detail=mode_arg)
-    detail = ("every sheet's rows are separate mentions" if mode_arg == "off"
-              else "rows across sheets merge on the structured location key")
-    print(f"[set-dedup-mode] mode: {mode_arg} ({detail})")
 
 
 def cmd_set_champion_select(args) -> None:
@@ -7738,14 +7639,13 @@ def validate_only_selectors(ctx: Ctx, only, flag: str = "--only") -> None:
 
 
 def no_progress_measure(row: dict):
-    """The legacy per-row progress key for `--stop-after-no-progress`.
+    """The per-row progress key for `--stop-after-no-progress`.
 
-    This is the legacy adaptive-prefix `champion_sort_key()` minus the digest;
-    the live champion ranking is the v2 pairwise `compare_defect_profiles`.
-    Only the DIGEST term is dropped -- an identity choice is not evidence of
-    progress. A missing ordered census stays MISSING EVIDENCE (the shared key's
-    sentinel), never a total or a zero: substituting one made an unmeasured row
-    the cleanest possible key and silently disabled the flag (F009).
+    This is the live `champion_sort_key()` minus the digest. Only the DIGEST
+    term is dropped -- an identity choice is not evidence of progress. A missing
+    ordered census stays MISSING EVIDENCE (the shared key's sentinel), never a
+    total or a zero: substituting one made an unmeasured row the cleanest
+    possible key and silently disabled the flag (F009).
     """
     if not row:
         return None

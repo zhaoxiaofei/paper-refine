@@ -75,8 +75,8 @@ def test_policy_text():
     check("p02 defines the classified table and CSV",
           "MANUAL_TODO_RULE" in p02 and "MANUAL_TODO_COLUMNS" in p02
           and "MANUAL_TODO.csv" in p02)
-    check("all four importances are named",
-          all(x in p02 for x in ("fatal", "critical", "major", "minor")))
+    check("the three importances are named (fatal is retired)",
+          all(x in p02 for x in ("critical", "major", "minor")))
     check("all three author actions are named",
           all(a in p02 for a in ACTIONS))
     check("all three author-to-complete modes insert the table rule",

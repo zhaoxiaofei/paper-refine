@@ -189,8 +189,8 @@ def test_f166_recorded_dedup():
     seen = {}
     real = pp.aggregate_round
 
-    def spy(c, r, field, dedup=None, rule=None):
-        seen["dedup"] = dedup
+    def spy(c, r, field, **kw):
+        seen["dedup_passed"] = "dedup" in kw
         return {"issue_census": {}, "field": field}
 
     try:
@@ -198,15 +198,15 @@ def test_f166_recorded_dedup():
         pp.write_round_issue_census(ctx, 1)
     finally:
         pp.aggregate_round = real
-    check("F166 the agg=None census back-fill uses the round's recorded dedup_mode",
-          seen.get("dedup") == "location", seen)
+    check("F166 the census back-fill passes no dedup mode",
+          seen.get("dedup_passed") is False, seen)
     try:
         pp.aggregate_round = spy
         pp._defect_rows_by_reaggregation(ctx, 1)
     finally:
         pp.aggregate_round = real
-    check("F166 the defect-row re-aggregation uses the recorded dedup_mode too",
-          seen.get("dedup") == "location", seen)
+    check("F166 the defect-row re-aggregation passes no dedup mode",
+          seen.get("dedup_passed") is False, seen)
 
 
 # ------------------------------------------------------------------ F167
@@ -339,19 +339,19 @@ def test_ranking_fixes():
     # A total-only row is MISSING the ordered severity/tier census the rule
     # requires (F184), so both it and a row with neither input are unrankable:
     # neither may be read as a low-defect row.
-    check("F174 a row without an ordered census is never ranked as zero defects",
-          pp.champion_sort_key(no_census)[0] == 10 ** 9
-          and pp.champion_sort_key(one)[0] == 10 ** 9,
-          (pp.champion_sort_key(no_census)[:1], pp.champion_sort_key(one)[:1]))
+    check("F174 a row without a measured census is never ranked as zero burden",
+          pp.champion_sort_key(no_census)[2] == (1, 0)
+          and pp.champion_sort_key(one)[2] == (1, 0),
+          (pp.champion_sort_key(no_census)[2], pp.champion_sort_key(one)[2]))
 
     stats = {"w1": stat(vs_original_complete=None, anti_regression_ok=True, median=2.0),
              "a2": stat(median=1.0), "base": stat(median=0.0)}
-    sel = pp.derive_ranking(stats, ["w1", "a2"], "base", {}, 10, 2)
+    sel = pp.derive_ranking(stats, ["w1", "a2"], "base", {}, 2)
     check("F176 a fresh arm with no recorded vs_original_complete is ineligible",
           "w1" not in sel["eligible"] and sel["champion"] != "w1", sel["eligible"])
 
     try:
-        sel = pp.derive_ranking({"a2": stat(median=1.0)}, ["a2"], "missingbase", {}, 10, 2)
+        sel = pp.derive_ranking({"a2": stat(median=1.0)}, ["a2"], "missingbase", {}, 2)
         raised = None
     except KeyError as e:
         sel, raised = None, e
@@ -360,7 +360,7 @@ def test_ranking_fixes():
           raised or (sel or {}).get("trace"))
 
     sel = pp.derive_ranking({"a2": stat(digest=None), "i1": stat(digest=None)},
-                            ["a2", "i1"], None, {}, 0, 2)
+                            ["a2", "i1"], None, {}, 2)
     check("F179 undigested rows are ineligible instead of tie-broken by input order",
           sel["eligible"] == [] and sel["champion"] == pp.A1_ID, sel["eligible"])
 

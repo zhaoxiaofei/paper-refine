@@ -159,7 +159,7 @@ FOREIGN_GUARD_COMMANDS = (
     "adopt-sweep",
     "set-venue", "set-journal", "set-article-type", "set-revision-mode",
     "set-author-to-complete", "set-placeholder-file",
-    "set-tiebreak-defect-floor", "set-dedup-mode", "set-cold-start-review",
+    "set-cold-start-review",
     "set-champion-select",
 )
 # The path of the invocation's run log (set by `main`, recorded by

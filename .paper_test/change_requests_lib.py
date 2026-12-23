@@ -525,16 +525,9 @@ def test_field_and_selection():
           sel["champion"] == "i1", f"champion={sel['champion']} "
           f"ranking={[(r['id'], r['median']) for r in sel['ranking']]}")
     _trace = " ".join(sel["trace"])
-    check("CR1d the ranking key keeps every arm on the same terms (the v2 pairwise "
-          "defects@k comparator leads: ordered per-cell defect census over the "
-          "severity_tier_category cells, then full defect totals, then median/mean/IQR/digest; "
-          "the self-reported counts no longer rank)",
-          "ranking key: pairwise defect comparator (v2)" in _trace
-          and "ordered per-cell defect census" in _trace
-          and "severity_tier_category" in _trace
-          and "each cell a separate lexicographic rung" in _trace
-          and "compare the full defect totals" in _trace
-          and "then -median, -mean, IQR, digest" in _trace)
+    check("CR1d the ranking key keeps every arm on the same median-first terms",
+          "ranking key: median desc -> mean desc -> raw severity burden" in _trace
+          and "non-deduped" in _trace and "digest" in _trace)
 
 
 # =====================================================================

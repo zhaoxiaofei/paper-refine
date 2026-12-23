@@ -276,8 +276,8 @@ def test_operational_contract():
           and "When no bounded repair runs, or the plan is empty, the arm’s revised "
               "version is its only candidate" in flat_agents
           and "The pre-repair package is not scored" not in flat_agents)
-    check("AGENTS.md applies retention before the order key",
-          "The champion decision applies retention before the order key" in flat_agents
+    check("AGENTS.md applies retention only on a full numeric-key tie",
+          "The champion decision applies retention only when the full numeric key ties" in flat_agents
           and "this retention overrides the prefix and the digest" not in flat_agents)
     check("AGENTS.md ranges the review over the ENTIRE round corpus",
           "take the ENTIRE round corpus as their object" in flat_agents

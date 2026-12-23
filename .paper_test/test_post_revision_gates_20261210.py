@@ -65,21 +65,15 @@ class Cfg:
 def test_dedup_default():
     print()
     print("== DEDUP-DEFAULT: location unless the operator recorded a mode ==")
-    check("DD1 an unset dedup_mode reads location",
-          pp.dedup_mode_of(Cfg()) == "location", pp.dedup_mode_of(Cfg()))
-    check("DD2 a missing ctx reads location",
-          pp.dedup_mode_of(None) == "location")
+    check("DD1 the dedup shim is always off",
+          pp.dedup_mode_of(Cfg()) == "off", pp.dedup_mode_of(Cfg()))
+    check("DD2 a missing ctx reads off", pp.dedup_mode_of(None) == "off")
     check("DD3 an explicit off is honoured",
           pp.dedup_mode_of(Cfg(dedup_mode="off")) == "off")
-    check("DD4 an explicit location is honoured",
-          pp.dedup_mode_of(Cfg(dedup_mode="location")) == "location")
-    # The setup validator owns the die(); the reader must reject a typo too.
-    try:
-        pp.dedup_mode_of(Cfg(dedup_mode="on"))
-        died = False
-    except SystemExit:
-        died = True
-    check("DD5 an unknown recorded mode dies (no silent default)", died)
+    check("DD4 the retired location mode reads off",
+          pp.dedup_mode_of(Cfg(dedup_mode="location")) == "off")
+    check("DD5 a retired/unknown mode reads off",
+          pp.dedup_mode_of(Cfg(dedup_mode="on")) == "off")
 
 
 def test_judge_resolution():

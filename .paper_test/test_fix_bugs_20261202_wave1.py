@@ -586,7 +586,7 @@ def test_docs():
     check("F145 the Zotero flatten condition is documented",
           "decide` refuses" in coverage
           and "--unlink-zotero-fields" in coverage
-          and "post-pin flatten would publish a different artifact" in coverage
+          and "post-pin flatten would publish different content" in coverage
           and "unlink_zotero_fields" in coverage)
     p10 = (WS / "paper_pipeline_parts/p10_reports.py").read_text(encoding="utf-8")
     check("F147 the guided-review gap is a named gap",

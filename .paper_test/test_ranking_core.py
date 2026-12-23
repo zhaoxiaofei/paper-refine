@@ -5,7 +5,7 @@
 live-config reads and report formatting. The decision itself is now
 `derive_ranking`, a function of recorded inputs only:
 
-    (panel stats, fresh-arm ids, base representative, issue census, floor)
+    (panel stats, fresh-arm ids, base representative, issue census, round)
 
 and `select_champion` is an adapter that resolves the round's structural inputs
 and attaches the REPORTED-only tiebreak values.
@@ -14,11 +14,9 @@ This suite pins the properties that make that split worth having:
 
   * the input contract -- no `ctx`, no file or config read inside the core, so a
     later config edit cannot change a past round's champion (F18/F19);
-  * the ranking semantics the tier/severity scale and Rule 6 require: the
-    adaptive defect prefix leads, per-cell counts keep a fatal defect worse than
-    a minor one, an exact (median, mean, IQR) tie retains the incumbent, the
-    digest is the name-free final rung, a partial panel is ineligible, no
-    eligible row falls back to the base, and floor 0 disables the prefix;
+  * the median-first key, its raw weighted burden (critical 3, major 2, minor 1,
+    with the epsilon tie-break), the full-key incumbent retention, the digest as
+    the name-free final rung, and the eligibility gates;
   * that the core does not mutate its inputs; and
   * that a later part cannot silently shadow a top-level name an earlier part
     defined (the loader's one structural hazard).
@@ -50,7 +48,7 @@ np = importlib.util.module_from_spec(spec)
 sys.modules["paperp_rank"] = np
 spec.loader.exec_module(np)
 
-SEVERITIES = ("fatal", "critical", "major", "minor")
+SEVERITIES = ("critical", "major", "minor")
 BASE_REP = "r1_a2"
 CANDIDATES = ["w1", "a2"]
 
@@ -76,9 +74,9 @@ def census_row(counts=None, source="own"):
     return row
 
 
-def run_rank(stats, candidates=None, base_rep=BASE_REP, census=None, floor=10):
+def run_rank(stats, candidates=None, base_rep=BASE_REP, census=None):
     return np.derive_ranking(stats, CANDIDATES if candidates is None else candidates,
-                             base_rep, census or {}, floor, 2)
+                             base_rep, census or {}, 2)
 
 
 # =====================================================================
@@ -87,9 +85,8 @@ def run_rank(stats, candidates=None, base_rep=BASE_REP, census=None, floor=10):
 def test_contract():
     params = list(inspect.signature(np.derive_ranking).parameters)
     check("A1 derive_ranking's inputs are exactly the recorded data",
-          params == ["stats", "candidates", "base_rep", "census", "floor", "round_no",
-                     "representatives"],
-          str(params))
+          params == ["stats", "candidates", "base_rep", "census", "round_no",
+                     "representatives"], str(params))
     check("A1 derive_ranking does not take a Ctx",
           "ctx" not in params, str(params))
 
@@ -108,9 +105,8 @@ def test_contract():
           not forbidden, str(forbidden))
 
     sig = inspect.signature(np.select_champion)
-    check("A2 select_champion keeps its public signature",
-          list(sig.parameters) == ["ctx", "r", "agg", "floor"]
-          and sig.parameters["floor"].default is None, str(sig))
+    check("A2 select_champion has no ranking-key parameter",
+          list(sig.parameters) == ["ctx", "r", "agg"], str(sig))
     check("A2 the module exposes the pure core", callable(np.derive_ranking))
 
 
@@ -124,159 +120,103 @@ def test_semantics():
           sel["champion"] == "w1" and sel["eligible"] == ["w1", "a2", "a1"],
           f"champion={sel['champion']} eligible={sel['eligible']}")
 
-    # The defect prefix leads: w1 has the better panel median but one more
-    # major/correctness defect, so a2 must win.
-    stats = {"w1": stat(2.0), "a2": stat(1.0), BASE_REP: stat(0.0)}
-    cen = {"w1": census_row({("major", "correctness"): 1}), "a2": census_row(),
+    # The median is the leading key: a burden no longer overrides it.
+    cen = {"w1": census_row({("major", "correctness"): 5}), "a2": census_row(),
            BASE_REP: census_row()}
-    sel = run_rank(stats, census=cen, floor=1)
-    check("B2 the adaptive defect prefix leads the panel median",
-          sel["champion"] == "a2",
+    sel = run_rank(stats, census=cen)
+    check("B2 the median leads the raw defect burden",
+          sel["champion"] == "w1",
           f"champion={sel['champion']} ranking={[r['id'] for r in sel['ranking']]}")
 
-    # A fatal defect is worse than a minor one even when the minor count is
-    # larger: the per-cell census preserves the rung, it never collapses to a
-    # total.
-    stats = {"w1": stat(1.0), "a2": stat(1.0), BASE_REP: stat(0.0)}
-    cen = {"w1": census_row({("fatal", "correctness"): 1}),
+    stats_tie = {"w1": stat(1.0), "a2": stat(1.0), BASE_REP: stat(1.0)}
+    cen = {"w1": census_row({("major", "correctness"): 1}),
            "a2": census_row({("minor", "formatting"): 3}), BASE_REP: census_row()}
-    # No base row here: a clean base would win the census outright and hide the
-    # w1/a2 comparison this check is about.
-    sel = run_rank(stats, base_rep=None, census=cen, floor=1)
-    check("B3 one fatal defect loses to three minor ones",
+    sel = run_rank(stats_tie, base_rep=None, census=cen)
+    check("B3 the lower weighted burden wins a median/mean tie",
           sel["champion"] == "a2",
           f"champion={sel['champion']} ranking={[r['id'] for r in sel['ranking']]}")
+    cen = {"w1": census_row({("critical", "correctness"): 1}),
+           "a2": census_row({("major", "correctness"): 4}), BASE_REP: census_row()}
+    sel = run_rank(stats_tie, base_rep=None, census=cen)
+    check("B4 one critical beats four majors (epsilon)",
+          sel["champion"] == "w1",
+          f"champion={sel['champion']} ranking={[r['id'] for r in sel['ranking']]}")
 
-    # An exact panel-statistic tie is not improvement: the incumbent is kept even
-    # when the challenger carries a better census.
-    stats = {"w1": stat(1.0, mean=1.0, iqr=0.0), "a2": stat(1.0, mean=1.0, iqr=0.0),
-             BASE_REP: stat(1.0, mean=1.0, iqr=0.0)}
-    cen = {"w1": census_row(), "a2": census_row(),
-           BASE_REP: census_row({("major", "correctness"): 1})}
-    sel = run_rank(stats, census=cen, floor=1)
-    check("B4 an exact (median, mean, IQR) tie retains the incumbent base",
+    # Exact full-key tie retains the incumbent; a better burden does not.
+    cen = {"w1": census_row(), "a2": census_row(), BASE_REP: census_row()}
+    sel = run_rank(stats_tie, census=cen)
+    check("B5 an exact (median, mean, burden, IQR) tie retains the incumbent base",
           sel["champion"] == "a1" and sel["champion_rep"] == BASE_REP,
           f"champion={sel['champion']} rep={sel['champion_rep']}")
-    check("B4 the retention is explained in the trace",
+    check("B5 the retention is explained in the trace",
           any("incumbent base is retained" in ln for ln in sel["trace"]), str(sel["trace"]))
+    cen = {"w1": census_row(), "a2": census_row(),
+           BASE_REP: census_row({("major", "correctness"): 1})}
+    sel = run_rank(stats_tie, census=cen)
+    check("B5 a better burden can retire the incumbent",
+          sel["champion"] != "a1", str(sel["champion"]))
 
-    # A perfect statistical tie is decided by the content digest, never the id.
     stats = {"w1": stat(1.0, digest="b" * 40), "a2": stat(1.0, digest="a" * 40),
              BASE_REP: stat(0.0)}
     sel = run_rank(stats)
-    check("B5 the content digest is the final, name-free rung",
+    check("B6 the content digest is the final, name-free rung",
           sel["champion"] == "a2",
           f"champion={sel['champion']} (id order would pick w1)")
-    check("B5 the ranking key names the provenance-free tie-break",
+    check("B6 the trace names the provenance-free tie-break",
           any("NAME never decides" in ln for ln in sel["trace"]), str(sel["trace"])[:200])
 
-    # Eligibility: a partial panel can never win; with no eligible row the base
-    # is the answer.
     stats = {"w1": stat(3.0, complete=False), "a2": stat(1.0), BASE_REP: stat(0.0)}
     sel = run_rank(stats)
-    check("B6 an incomplete panel is ineligible",
+    check("B7 an incomplete panel is ineligible",
           "w1" not in sel["eligible"] and sel["champion"] == "a2",
           f"eligible={sel['eligible']} champion={sel['champion']}")
     stats = {"w1": stat(3.0, complete=False), "a2": stat(1.0, complete=False),
              BASE_REP: stat(0.0, complete=False)}
     sel = run_rank(stats)
-    check("B7 no eligible row falls back to the round's base",
-          sel["champion"] == "a1" and sel["ranking"] == []
-          and (sel.get("tiebreak") or {}).get("cells_used") == 0,
-          str(sel.get("champion")))
-    check("B7 the fallback is explained", any("no eligible rows" in ln for ln in sel["trace"]))
+    check("B8 no eligible row falls back to the round's base",
+          sel["champion"] == "a1" and sel["ranking"] == [], str(sel.get("champion")))
+    check("B8 the fallback is explained", any("no eligible rows" in ln for ln in sel["trace"]))
 
-    # A fresh arm below the pristine original is ineligible; the base is exempt
-    # from that gate (it is the status quo, and the fallback must be able to
-    # crown it).
     stats = {"w1": stat(3.0, anti=False, vs_orig=-1.0), "a2": stat(1.0),
              BASE_REP: stat(0.0, anti=False, vs_orig=-2.0)}
     sel = run_rank(stats)
-    check("B8 a fresh arm that regresses the original is ineligible",
+    check("B9 a fresh arm that regresses the original is ineligible",
           "w1" not in sel["eligible"] and sel["champion"] == "a2",
           f"eligible={sel['eligible']}")
-    check("B8 the base is exempt from the anti-regression gate",
+    check("B9 the base is exempt from the anti-regression gate",
           sel["eligible"] == ["a2", "a1"], str(sel["eligible"]))
 
-    # floor 0 disables the prefix: the panel statistics decide even when the
-    # leader carries more defects.
-    stats = {"w1": stat(2.0), "a2": stat(1.0), BASE_REP: stat(0.0)}
-    cen = {"w1": census_row({("major", "correctness"): 5}), "a2": census_row(),
-           BASE_REP: census_row()}
-    sel = run_rank(stats, census=cen, floor=0)
-    check("B9 floor 0 disables the defect prefix (the panel statistics decide)",
-          sel["champion"] == "w1" and sel["tiebreak"]["cells_used"] == 0,
-          f"champion={sel['champion']} cells={sel['tiebreak']['cells_used']}")
-
-    # The core must not mutate the recorded inputs it ranks.
     stats = {"w1": stat(2.0), "a2": stat(1.0), BASE_REP: stat(0.0)}
     cen = {"w1": census_row({("major", "correctness"): 1}), "a2": census_row(),
            BASE_REP: census_row()}
     before = (copy.deepcopy(stats), copy.deepcopy(cen))
-    run_rank(stats, census=cen, floor=1)
+    run_rank(stats, census=cen)
     check("B10 the core does not mutate its inputs", (stats, cen) == before)
 
 
-def test_pairwise_defect_comparator():
-    """The v2 pairwise comparator (defects@k + total fallback) is used directly."""
-    def row(cells, median=0.0, mean=None, digest="0" * 40):
-        cells = tuple(cells) + (0,) * (48 - len(cells))
-        return {"defect_cells": cells, "defect_total": sum(cells),
-                "median": median, "mean": median if mean is None else mean,
-                "iqr": 0.0, "digest": digest}
-
-    # k-th cell is the canonical cell where the cumulative count reaches k.
-    check("P1 kth_defect_cell returns the canonical 1-based cell",
-          np.kth_defect_cell((1, 0, 1, 0), 2) == 3
-          and np.kth_defect_cell((1, 0, 1, 0), 4) is None,
-          str(np.kth_defect_cell((1, 0, 1, 0), 2)))
-
-    # Both totals >= k: prefix tie, then total.  A has an extra late defect;
-    # B's better panel median must not mask the extra defect.
-    a = row((1, 1, 1), median=0.0)
-    b = row((1, 1, 0), median=2.0)
-    check("P2 prefix tie then total defect count (B has fewer)",
-          np.compare_defect_profiles(a, b, 2) == 1,
-          str(np.compare_defect_profiles(a, b, 2)))
-
-    # Both totals >= k: a prefix difference decides before capacity/median.
-    a = row((1, 0, 1), median=2.0)          # first cell 1
-    b = row((0, 1, 1), median=0.0)          # first cell 0 -> better
-    check("P3 ordered prefix beats panel median",
-          np.compare_defect_profiles(a, b, 2) == 1,
-          str(np.compare_defect_profiles(a, b, 2)))
-
-    # Below k the comparator uses total defects (the 1-major vs 5-minor case
-    # settles on total count, as specified for v2).
-    major_1 = row((0,) * 24 + (1,))          # one major
-    minor_5 = row((0,) * 36 + (1, 1, 1, 1, 1))
-    check("P4 below k the total defects decide (1 major beats 5 minor)",
-          np.compare_defect_profiles(major_1, minor_5, 10) == -1,
-          str(np.compare_defect_profiles(major_1, minor_5, 10)))
-
-    # Exact ties in the defect layers fall through to the panel statistics.
-    a = row((1, 0, 1), median=2.0, digest="a" * 40)
-    same = row((1, 0, 1), median=2.0, digest="a" * 40)
-    lower = row((1, 0, 1), median=0.0, digest="a" * 40)
-    check("P5 a total/prefix tie falls to the panel/digest tie-breakers",
-          np.compare_defect_profiles(a, same, 2) == 0
-          and np.compare_defect_profiles(a, lower, 2) == -1,
-          f"{np.compare_defect_profiles(a, same, 2)}, {np.compare_defect_profiles(a, lower, 2)}")
-
-    # Missing census is missing evidence, never a zero.
-    missing = {"median": 9.0, "mean": 9.0, "iqr": 0.0, "digest": "~"}
-    measured = row((1,), median=-2.0)
-    check("P6 measured census beats missing census",
-          np.compare_defect_profiles(measured, missing, 10) == -1
-          and np.compare_defect_profiles(missing, measured, 10) == 1,
-          str(np.compare_defect_profiles(measured, missing, 10)))
-
-    # floor 0 disables the defect layer but keeps the missing-evidence rule.
-    a = row((1,), median=2.0)
-    b = row((0,), median=0.0)
-    check("P7 k=0 compares the panel statistics only",
-          np.compare_defect_profiles(a, b, 0) == -1,
-          str(np.compare_defect_profiles(a, b, 0)))
+def test_weighted_burden():
+    """The raw weighted burden and the missing-evidence sentinel."""
+    check("P1 the burden is exact integer and critical-weighted",
+          np.burden_int_from_counts({"critical": 1, "major": 0, "minor": 0})
+          == np.BURDEN_CRITICAL
+          and np.burden_int_from_counts({"critical": 0, "major": 1, "minor": 0})
+          == np.BURDEN_MAJOR
+          and np.burden_int_from_counts({"critical": 0, "major": 0, "minor": 1})
+          == np.BURDEN_MINOR,
+          str((np.BURDEN_CRITICAL, np.BURDEN_MAJOR, np.BURDEN_MINOR)))
+    check("P2 one critical beats four majors (the epsilon keeps the rungs apart)",
+          np.burden_int_from_counts({"critical": 1, "major": 0, "minor": 0})
+          < np.burden_int_from_counts({"critical": 0, "major": 4, "minor": 0}))
+    check("P3 one major beats four minors",
+          np.burden_int_from_counts({"critical": 0, "major": 1, "minor": 0})
+          < np.burden_int_from_counts({"critical": 0, "major": 0, "minor": 4}))
+    row = {"median": 1.0, "mean": 1.0, "iqr": 0.0, "digest": "a", "burden": 0}
+    missing = {"median": 1.0, "mean": 1.0, "iqr": 0.0, "digest": "z", "burden": None}
+    check("P4 measured census evidence sorts before missing evidence",
+          np.champion_sort_key(row) < np.champion_sort_key(missing))
+    stale = {"median": 2.0, "mean": 2.0, "iqr": 0.0, "digest": "a", "burden": 0}
+    check("P5 the median leads a measured burden",
+          np.champion_sort_key(stale) < np.champion_sort_key(row))
 
 
 def test_adapter():
@@ -284,28 +224,28 @@ def test_adapter():
     stats = {"w1": stat(2.0), "a2": stat(1.0), BASE_REP: stat(0.0)}
     agg = {"stats": stats, "base_rep": BASE_REP, "issue_census": {}}
     calls = {}
-    originals = (np.round_candidate_ids_run, np.tiebreak_defect_floor_of,
-                 np.candidate_tiebreak_inputs, np.derive_ranking)
+    originals = (np.round_candidate_ids_run, np.candidate_tiebreak_inputs,
+                 np.derive_ranking)
     real_core = np.derive_ranking
 
-    def spy(core_stats, candidates, base_rep, census, floor, round_no):
+    def spy(core_stats, candidates, base_rep, census, round_no, representatives=None):
         calls.update(stats=core_stats, candidates=candidates, base_rep=base_rep,
-                     census=census, floor=floor, round_no=round_no)
-        return real_core(core_stats, candidates, base_rep, census, floor, round_no)
+                     census=census, round_no=round_no)
+        return real_core(core_stats, candidates, base_rep, census, round_no,
+                         representatives=representatives)
 
     try:
         np.round_candidate_ids_run = lambda ctx, r: ["w1", "a2"]
-        np.tiebreak_defect_floor_of = lambda ctx: 10
         np.candidate_tiebreak_inputs = lambda ctx, r, cid: (4, 5, 6)
         np.derive_ranking = spy
         sel = np.select_champion(object(), 2, agg)
     finally:
-        (np.round_candidate_ids_run, np.tiebreak_defect_floor_of,
-         np.candidate_tiebreak_inputs, np.derive_ranking) = originals
+        (np.round_candidate_ids_run, np.candidate_tiebreak_inputs,
+         np.derive_ranking) = originals
     check("C1 the adapter passes the recorded inputs to the core",
           calls.get("candidates") == ["w1", "a2"] and calls.get("base_rep") == BASE_REP
-          and calls.get("floor") == 10 and calls.get("round_no") == 2,
-          str({k: calls.get(k) for k in ("candidates", "base_rep", "floor", "round_no")}))
+          and calls.get("round_no") == 2,
+          str({k: calls.get(k) for k in ("candidates", "base_rep", "round_no")}))
     check("C1 the adapter does not decide the order itself",
           sel["champion"] == "w1", sel["champion"])
     row = next((r for r in sel["ranking"] if r["id"] == "w1"), {})
@@ -355,23 +295,18 @@ def test_no_shadowing():
 
 
 
-def test_census_panel_diagnostic():
-    # The census leads the key; the panel median is only a tie-break. When the
-    # two disagree, the report must say so (never change the key): the
-    # 2026-12-01 a2/a2r round crowned a version whose median was 1 vs 2.
+def test_median_first_order():
+    # The median now leads: a version with the higher median wins even when the
+    # raw burden favours the other version. The old census-led diagnostic is
+    # therefore not raised for that case.
     stats = {"a2": stat(median=2.0), "w1": stat(median=0.0)}
     census = {"a2": census_row({("minor", "writing"): 1}), "w1": census_row()}
-    sel = run_rank(stats, ["a2", "w1"], base_rep="a2", census=census, floor=10)
-    diag = sel.get("census_overrides_panel")
-    check("a census-led winner with a lower panel median is DIAGNOSED, not hidden",
-          sel["champion"] == "w1" and isinstance(diag, dict)
-          and diag.get("panel_favoured") == "a2"
-          and diag.get("census_leader") == "w1",
-          str(sel.get("champion")) + " " + str(diag))
-    sel2 = run_rank(stats, ["a2", "w1"], base_rep="a2",
-                    census={"a2": census_row(), "w1": census_row()}, floor=10)
-    check("no diagnostic when the census and the panel agree",
-          sel2.get("census_overrides_panel") is None, str(sel2.get("census_overrides_panel")))
+    sel = run_rank(stats, ["a2", "w1"], base_rep=None, census=census)
+    check("a higher median leads even when the burden favours the other row",
+          sel["champion"] == "a2" and sel.get("census_overrides_panel") is None,
+          f"{sel.get('champion')} {sel.get('census_overrides_panel')}")
+    check("the weighted burden is still reported for both rows",
+          all("burden" in r for r in sel["ranking"]), str(sel["ranking"]))
 
 
 def test_ranking_disagreement_warning():
@@ -381,32 +316,32 @@ def test_ranking_disagreement_warning():
     # never a ranking input.
     stats = {"a2": stat(median=2.0), "w1": stat(median=0.0)}
     census = {"a2": census_row({("minor", "writing"): 1}), "w1": census_row()}
-    sel = run_rank(stats, ["a2", "w1"], base_rep="a2", census=census, floor=10)
+    sel = run_rank(stats, ["a2", "w1"], base_rep="a2", census=census)
     warns = sel.get("ranking_warnings") or []
-    check("a census-vs-panel disagreement is a SEVERE WARNING, not a failure",
+    check("a burden-vs-median disagreement is a SEVERE WARNING, not a failure",
           len(warns) >= 1
-          and any(w.get("dimensions") == ["defect_count", "median"] for w in warns)
+          and any(w.get("dimensions") == ["burden", "median"] for w in warns)
           and any("SEVERE WARNING" in ln for ln in sel["trace"]),
           str(warns))
     check("the warning carries both orders and the first differing position",
           all(w.get("orders") and isinstance(w.get("first_difference"), int)
               for w in warns), str(warns))
     same = run_rank(stats, ["a2", "w1"], base_rep="a2",
-                    census={"a2": census_row(), "w1": census_row()}, floor=10)
+                    census={"a2": census_row(), "w1": census_row()})
     check("no warning when every single-dimension order agrees",
           not (same.get("ranking_warnings") or []), str(same.get("ranking_warnings")))
     one = run_rank({"a2": stat()}, ["a2"], base_rep="a2",
-                   census={"a2": census_row()}, floor=10)
+                   census={"a2": census_row()})
     check("a one-row field cannot disagree with itself",
           not (one.get("ranking_warnings") or []), str(one.get("ranking_warnings")))
 
 
 def main() -> int:
     test_contract()
-    test_census_panel_diagnostic()
+    test_median_first_order()
     test_ranking_disagreement_warning()
     test_semantics()
-    test_pairwise_defect_comparator()
+    test_weighted_burden()
     test_adapter()
     test_no_shadowing()
     print()

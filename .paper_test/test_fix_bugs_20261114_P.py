@@ -81,18 +81,15 @@ def test_f181() -> None:
     print("\n== F181: the used tiebreak floor is frozen ==")
     with tempfile.TemporaryDirectory(prefix="fixP-f181-") as tmp:
         ctx, agg, field = round_one_ctx(Path(tmp), tiebreak_defect_floor=10)
-        sel = np.select_champion(ctx, 1, agg, floor=3)
+        sel = np.select_champion(ctx, 1, agg)
         rrec = np.finalize_round(ctx, 1, field, [], agg, sel,
                                  {"id": "r1_w1", "digest": "d_w1"})
-        check("F181 the round record freezes floor 3, not today's config floor 10",
-              (sel.get("tiebreak") or {}).get("floor") == 3
-              and rrec.get("tiebreak_defect_floor") == 3,
-              f"used={(sel.get('tiebreak') or {}).get('floor')} "
-              f"recorded={rrec.get('tiebreak_defect_floor')}")
+        check("F181 the retired floor is not frozen on the selection or round record",
+              "tiebreak" not in sel and "tiebreak_defect_floor" not in rrec)
         disk = json.loads((ctx.reports_dir / "round1.json").read_text(
             encoding="utf-8"))["round_record"]
-        check("F181 the frozen floor is in the on-disk round record too",
-              disk.get("tiebreak_defect_floor") == 3, str(disk.get("tiebreak_defect_floor")))
+        check("F181 the floor is not in the on-disk round record either",
+              "tiebreak_defect_floor" not in disk)
 
 
 # ---------------------------------------------------------------- F182

@@ -246,14 +246,15 @@ def test_c08_counter_renames():
           and (normal / "cnb-12-x.txt").read_text() == "A\n"
           and (normal / "cnb-13-x.txt").read_text() == "B\n",
           str(sorted(p.name for p in normal.iterdir())))
-    clash = scratch("paper_audit_clash_")
-    write(clash / "cnb-011-x.txt", "A\n")
-    write(clash / "cnb-11-x.txt", "B\n")
-    cinfo = nb._increment_final_clean_counters(clash)
-    check("C08 a genuine target collision is reported, not overwritten",
-          cinfo["renamed"] == 0 and len(cinfo["collisions"]) == 1
-          and sorted(p.name for p in clash.iterdir()) == ["cnb-011-x.txt", "cnb-11-x.txt"],
-          str(cinfo))
+    pad = scratch("paper_audit_pad_")
+    write(pad / "neohet-05-x.txt", "A\n")
+    write(pad / "submission-english-01-x.txt", "B\n")
+    pinfo = nb._increment_final_clean_counters(pad)
+    check("C08 a leading-zero counter keeps its width",
+          pinfo["renamed"] == 2 and not pinfo["collisions"]
+          and (pad / "neohet-06-x.txt").read_text() == "A\n"
+          and (pad / "submission-english-02-x.txt").read_text() == "B\n",
+          str(sorted(p.name for p in pad.iterdir())))
     sub = scratch("paper_audit_counter_submit_")
     write(sub / "submit-cnb-11-x.txt", "A\n")
     write(sub / "submitCNB-11-x.txt", "B\n")

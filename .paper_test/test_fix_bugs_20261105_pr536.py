@@ -430,11 +430,9 @@ def test_pr093_105_sweep_rules() -> None:
     sweeps = text(Path("paper-skills/paper-review/references/sweeps.md"))
     prompt = text(Path("paper-skills/prompts/identify_issues.prompt.md"))
     for name, blob in (("sweeps.md", sweeps), ("identify_issues.prompt.md", prompt)):
-        check(f"PR536-093 {name}: a fabrication's rung depends on what rests on it",
-              "a fabricated result or citation that is presented as\n  established AND that "
-              "the submission's conclusion rests on" in blob
-              and "a localized fabrication is Critical; the\n  same fabrication carrying the "
-                  "conclusion is Fatal" in blob, name)
+        check(f"PR536-093 {name}: a fabrication is Critical whether local or conclusion-carrying",
+              "whose reach is LOCAL" in blob and "conclusion rests on" in blob
+              and "Fatal" not in blob, name)
         check(f"PR536-105 {name}: a placeholder cannot prove a numeric mismatch",
               "prose total ≠ column sum, only when the sum CAN be computed" in blob
               and "including when a placeholder cell makes the sum\n  impossible" not in blob,
