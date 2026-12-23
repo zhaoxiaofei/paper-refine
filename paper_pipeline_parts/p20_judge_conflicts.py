@@ -1917,6 +1917,13 @@ def _increment_counter_name(name: str):
     stem = Path(name).stem
     suffix = name[len(stem):]
     parts = stem.split("-")
+    # Figures, tables and data files keep their own identifying numbers; only
+    # manuscript/package generation names advance. The first token is the
+    # label (Fig-1, Table-2, data-2024-05, plot-3, ...).
+    if parts and re.fullmatch(
+            r"(?:fig|figure|table|tab|data|dataset|plot|chart|graph|image|img)"
+            r"(?:s?\d+)?", parts[0] or "", re.IGNORECASE):
+        return None
     index = None
     for candidate in (1, 2):
         if candidate < len(parts) and re.fullmatch(r"0*[1-9]\d*", parts[candidate] or ""):
