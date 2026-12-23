@@ -615,7 +615,8 @@ def t_f23(tmp: Path):
 def t_f24():
     eq(pipe._ledger_final_status({"final_status": "Manual-Required"}), "manual-required")
     truthy("manual-required" in pipe.OPEN_ITEM_STATUSES)
-    src = (WS / "paper_pipeline_parts/p12_conflicts_decide.py").read_text()
+    src = ((WS / "paper_pipeline_parts/p12_conflicts_decide.py").read_text()
+           + (WS / "paper_pipeline_parts/p29_overflow_helpers.py").read_text())
     truthy("status = _ledger_final_status(row)" in src
            and 'status = "unknown"' in src)
 

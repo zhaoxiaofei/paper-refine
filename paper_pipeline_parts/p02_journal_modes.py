@@ -5959,8 +5959,26 @@ def _merge_manual_todo_rows(text: str, rows: list) -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-def _replace_manual_todo_table(text: str, rows: list) -> str:
-    """Replace the classified TODO table's data rows with `rows` (one table)."""
+def _manual_todo_table_lines(text: str):
+    """The lines of the first classified TODO table in `text`, or None."""
+    lines = str(text or "").splitlines()
+    for i in range(max(0, len(lines) - 1)):
+        if "|" not in lines[i] or not _manual_header_columns(_manual_md_cells(lines[i])):
+            continue
+        if _manual_md_separator(lines[i + 1]):
+            _row_idxs, end = _manual_table_row_indexes(lines, i + 2)
+            return lines[i:end]
+    return None
+
+
+def _replace_manual_todo_table(text: str, rows: list, source_table_lines=None) -> str:
+    """Replace the classified TODO table's data rows with `rows` (one table).
+
+    `source_table_lines` supplies ALREADY-ESCAPED data rows from the sibling
+    README table: re-rendering the decoded rows through `md_table_cell` doubled
+    every backslash (`\\small` -> `\\\\small`), so the two delivered sibling
+    tables rendered the same item differently (F22).
+    """
     lines = str(text or "").splitlines()
     header_at = None
     for i in range(max(0, len(lines) - 1)):
@@ -5972,7 +5990,10 @@ def _replace_manual_todo_table(text: str, rows: list) -> str:
     if header_at is None:
         return str(text or "").rstrip("\n") + "\n\n" + manual_todo_markdown_table(rows)
     _row_idxs, end = _manual_table_row_indexes(lines, header_at + 2)
-    rendered = manual_todo_markdown_table(rows).splitlines()[2:]
+    if source_table_lines and len(source_table_lines) >= 2:
+        rendered = list(source_table_lines[2:])
+    else:
+        rendered = manual_todo_markdown_table(rows).splitlines()[2:]
     new_lines = lines[:header_at + 2] + rendered + lines[end:]
     return "\n".join(new_lines).rstrip("\n") + "\n"
 
@@ -6205,7 +6226,9 @@ MANUAL_TODO_ID_RE = re.compile(r"^T-(?:0(?!00)\d{2}|[1-9]\d{2,})$")
 _FINDING_ID_PREFIX = r"(?:FA|FB|RR|FR|XN|F|X)"
 FINDING_ID_RE = re.compile(rf"^{_FINDING_ID_PREFIX}-[0-9]{{3,}}$")
 _ROW_LEADING_FINDING_RE = re.compile(
-    rf"^\s*({_FINDING_ID_PREFIX}-[0-9]{{3,}})\b")
+    # The delivered rows also start `Current F-002 — ...` (the current-round
+    # item id first, then the originating ids) (F12).
+    rf"^\s*(?:Current\s+)?({_FINDING_ID_PREFIX}-[0-9]{{3,}})\b", re.I)
 _ROW_TRAILING_FINDING_RE = re.compile(
     rf"\(({_FINDING_ID_PREFIX}-[0-9]{{3,}})\)\s*[.;:]?\s*$")
 
@@ -6240,43 +6263,119 @@ def row_finding_ids(text) -> list:
     return out
 
 
-def manual_scope_of(finding: dict = None, action: str = "") -> str:
+def manual_scope_of(finding: dict = None, action: str = "",
+                    description: str = "") -> str:
     """Which surface/kind of author work one item is (the CSV's `scope`).
 
     Derived from the frozen finding's location/check, never invented: an
     unrecognised surface is `unknown`, so a new class shows up as a gap instead
-    of being silently mis-typed. A row with no surface at all (a ledger item
-    whose finding carries no `location`) can only be the author's own
-    confirm/reject decision, so it is `author-confirmation`.
+    of being silently mis-typed. When the row carries no trustworthy frozen
+    finding (a cross-root id collision or `Current F-...` description), the
+    row's own description is the only local surface evidence (F12/F13). A row
+    with no surface at all can only be the author's own confirm/reject
+    decision, so it is `author-confirmation`.
     """
     f = finding or {}
     loc = str(f.get("location") or "").lower()
+    _from_description = False
+    if not loc and description:
+        # A row description often names several surfaces (the primary one in
+        # its first sentence, then cross-references in "Applied:"/"Check:").
+        # Classify the PRIMARY surface so a main-text row that mentions the
+        # Reporting Summary in its check sentence stays manuscript-wording.
+        _primary = re.split(r"(?<=[.!?])\s+|\s+Applied:|\s+Check:",
+                            str(description or ""), maxsplit=1)[0]
+        loc = _primary.lower()
+        _from_description = True
     check = str(f.get("check") or "").lower()
     if not loc:
         # No surface at all: the only work the row can describe is the author's
         # confirm/reject decision.
         return "author-confirmation"
-    if "reporting-summary" in loc or "nr-reporting" in loc:
+    if ("reporting-summary" in loc or "reporting summary" in loc
+            or "nr-reporting" in loc):
         return "reporting-summary-field"
+    # Read-only evidence areas are source data, even when the file NAME says
+    # Figure/Fig.: the raw-data rule must precede the figure-name test (F36).
+    if "raw-data" in loc or "source_data" in loc:
+        return "source-data-regeneration"
     if ("word/media" in loc or "figure" in loc or "fig." in loc or "figures" in loc
             or check.startswith("fmt-im")):
         return "figure-redraw"
     if ("reference" in loc or "bibliograph" in loc or "zotero" in loc
             or re.search(r"\brefs?\b", loc)):
         return "bibliography-field"
-    if "raw-data" in loc or "source_data" in loc:
-        return "source-data-regeneration"
-    if "commit" in loc or "git " in loc or "repository" in loc:
+    if (not _from_description
+            and ("commit" in loc or "git " in loc or "repository" in loc)) \
+            or loc.startswith("git ") or "commit history" in loc \
+            or "git history" in loc or "repository history" in loc:
         return "git-history"
     if "coverletter" in loc or "cover letter" in loc:
         return "manuscript-wording"
-    if ("maintext" in loc or "supp1scrnabench" in loc or "suppfigs" in loc
-            or "suppall" in loc or ".docx" in loc or ".tex" in loc):
+    if ("maintext" in loc or "main text" in loc or "main-text" in loc
+            or "supp1scrnabench" in loc or "suppfigs" in loc
+            or "suppall" in loc or "supplementary" in loc
+            or ".docx" in loc or ".tex" in loc):
         # A reorder is structure, not wording (F-026's class).
         if "fmt-z" in check or "order" in loc or "structure" in loc:
             return "manuscript-structure"
         return "manuscript-wording"
     return "unknown"
+
+
+_ROW_MATCH_STOPWORDS = frozenset({
+    "submit", "cnb", "main", "text", "maintext", "docx", "doc", "tex", "pdf",
+    "bbl", "bib", "file", "files", "document", "documents", "revised",
+    "revision", "version", "applied", "current", "line", "lines", "paragraph",
+    "section", "source", "raw", "data", "note", "notes", "part", "parts",
+    "page", "pages", "item", "items", "author", "review", "finding", "findings",
+    "same", "from", "with", "this", "that", "have", "been", "were", "will",
+    "copy", "using", "used", "also", "only", "both", "each", "into", "over",
+    "under", "about", "their", "there", "then", "than", "which", "where",
+    "when", "what", "they", "them", "these", "those", "such", "more", "most",
+})
+
+
+def _row_match_words(text) -> set:
+    return {w for w in re.findall(r"[a-z0-9]{4,}", str(text or "").lower())
+            if w not in _ROW_MATCH_STOPWORDS}
+
+
+def _finding_matches_row_description(finding: dict, description: str) -> bool:
+    """Does the frozen finding actually describe this row's surface/text?
+
+    The delivered checklist can carry ids from an earlier root or another
+    review namespace; resolving that id in the CURRENT round's index attached
+    an unrelated finding's severity/scope to the row (F13). Require at least
+    one shared distinctive location word (or matching check code) before the
+    frozen finding is trusted; otherwise the row falls back to its own
+    importance and description-derived scope.
+    """
+    if not isinstance(finding, dict):
+        return False
+    desc_words = _row_match_words(description)
+    loc_words = _row_match_words(finding.get("location"))
+    if desc_words & loc_words:
+        # A shared generic word such as "reporting"/"summary" is not enough
+        # when the row's PRIMARY surface is a different one (T-024 is a
+        # main-text row that mentions the Reporting Summary in its check
+        # sentence but collided with a Reporting Summary finding).
+        _fscope = manual_scope_of(finding, "")
+        _dscope = manual_scope_of({}, "", description=description)
+        if (_fscope not in ("unknown", "author-confirmation")
+                and _dscope not in ("unknown", "author-confirmation")
+                and _fscope != _dscope):
+            return False
+        return True
+    check = str(finding.get("check") or "").strip().lower()
+    if check and re.search(rf"(?<![a-z0-9]){re.escape(check)}(?![a-z0-9])",
+                           str(description or "").lower()):
+        return True
+    # A finding whose location is empty has no surface to contradict; keep the
+    # historical severity join for ledger-only fixtures.
+    if not loc_words and not str(finding.get("location") or "").strip():
+        return True
+    return False
 
 
 def manual_todo_csv_rows(rows: list, findings: dict = None) -> list:
@@ -6308,6 +6407,8 @@ def manual_todo_csv_rows(rows: list, findings: dict = None) -> list:
         seen_rows.add(_row_key)
         fid = row_finding_id(desc)
         finding = (findings or {}).get(fid) if fid else None
+        if finding is not None and not _finding_matches_row_description(finding, desc):
+            finding = None
         importance = str(r.get(MANUAL_TODO_COLUMNS[1]) or r.get("importance") or "").strip()
         sev = str((finding or {}).get("severity") or importance).strip()
         sev = sev.lower() if sev.lower() in MANUAL_IMPORTANCES else "major"
@@ -6315,7 +6416,8 @@ def manual_todo_csv_rows(rows: list, findings: dict = None) -> list:
             MANUAL_TODO_CSV_COLUMNS[0]: str(
                 r.get(MANUAL_TODO_COLUMNS[0]) or r.get("id") or "").strip(),
             MANUAL_TODO_CSV_COLUMNS[1]: sev,
-            MANUAL_TODO_CSV_COLUMNS[2]: manual_scope_of(finding, action),
+            MANUAL_TODO_CSV_COLUMNS[2]: manual_scope_of(
+                finding, action, description=desc if finding is None else ""),
             MANUAL_TODO_CSV_COLUMNS[3]: action,
             MANUAL_TODO_CSV_COLUMNS[4]: desc,
         })
@@ -7068,9 +7170,16 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
     # owes. Re-emitting one as a checklist item would make it impossible for
     # the author to clear the checklist, and readiness already reports the
     # unsupported discard separately.
+    _oi_ledger_items = []
     for it in oi.get("items") or []:
         if not isinstance(it, dict):
             continue
+        # Rows collected FROM the stage's README checklist (F11) are already
+        # in the external text; re-emitting them as ledger rows would duplicate
+        # the whole inventory under fresh T-ids.
+        if str(it.get("check") or "").strip() == "author hand-off checklist":
+            continue
+        _oi_ledger_items.append(it)
         fid = str(it.get("id") or "").strip()
         status = str(it.get("status") or "item").strip()
         check = str(it.get("check") or "").strip()
@@ -7325,11 +7434,37 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
         MANUAL_TODO_COLUMNS[2]: action_of.get(row.lower(), MANUAL_ACTIONS[2]),
         MANUAL_TODO_COLUMNS[3]: row,
     } for i, row in enumerate(managed_now)]
+    _external_only = max(0, len(external_rows) - len(upgrade_rows))
+    _stage_source = bool(
+        str(stage_text or "").strip()
+        or (not target_was_there and existing_from is not None
+            and Path(existing_from).is_file()))
+    # Count classified rows CARRIED FROM THE STAGE CHECKLIST (F19), not author
+    # rows that were already in the target: with a live target and no stage
+    # checklist, its classified rows are the author's own, so a re-publish with
+    # an empty ledger reports 0 managed items (F074 regression).
+    if str(stage_text or "").strip():
+        # A stage row upgraded by the ledger is re-emitted in upgrade_rows (R01),
+        # so counting every stage row here double-counted that one item.
+        _upgraded_ids = {_manual_row_id(r) for r in upgrade_rows}
+        _carried_classified = sum(
+            1 for r in stage_rows if _manual_row_id(r) not in _upgraded_ids)
+    elif _stage_source:
+        _carried_classified = max(0, len(ext_struct) - len(upgrade_rows))
+    else:
+        _carried_classified = 0
+    if _oi_ledger_items or oi.get("discarded"):
+        _generated_from = "revision ledger"
+    elif _stage_source:
+        _src_name = (Path(existing_from).name if existing_from is not None
+                     else AUTHOR_TO_COMPLETE_README)
+        _generated_from = f"stage {_src_name}"
+    else:
+        _generated_from = "package hand-off markers"
     result = {"path": (target.name if target.parent == root else str(target)),
-              "items": len(managed_now) + len(upgrade_rows),
-              "external_items": max(0, len(external_rows) - len(upgrade_rows)),
-              "generated_from": ("revision ledger" if oi.get("items") or oi.get("discarded")
-                                 else "package hand-off markers")}
+              "items": len(managed_now) + len(upgrade_rows) + _carried_classified,
+              "external_items": _external_only,
+              "generated_from": _generated_from}
     author_text = external.strip()
     if author_text == header:
         author_text = ""
@@ -8507,7 +8642,7 @@ AUX_FILES_RULE = """PIPELINE AUXILIARY FILES — "<name>.tracking-<token>.<ext>"
     latexdiff (or any other difference tool) over these copies; the orchestrator has already
     tracked every difference itself."""
 
-def derived_outputs_rule(profile=None) -> str:
+def derived_outputs_rule(profile=None, judge_view_note: str = "") -> str:
     """The derived-build-outputs rule, with the venue's own PDF stance.
 
     The first two bullets are venue-independent; the third states what the
@@ -8532,8 +8667,10 @@ def derived_outputs_rule(profile=None) -> str:
     -- the build by-products themselves, a compiled ".bbl" beside its ".bib", and a compiled PDF
     beside the ".docx"/".doc"/".tex"/".ltx" it was rendered from -- so compile or render the
     source yourself if you want a PDF. The same rule covers a PDF the orchestrator OMITTED from
-    the view because its identifying metadata could not be blanked: its editable source is still
-    present, so REGENERATE (render) that PDF yourself before scoring. Never score the absence of
+    the view because its identifying metadata could not be blanked: if the prompt names its
+    editable source, the source is still present, so REGENERATE (render) that PDF yourself
+    before scoring. A PDF omitted with no editable source is absent from the scored content;
+    never assume it can be regenerated. Never score the absence of
     a compiled PDF, and never infer anything from the file set. A derived file with no source in
     the package is kept (with no ".bib" shipped, a ".bbl" is the only copy of the reference
     list). Their absence is never a defect and their content is never evidence about how or when
@@ -8550,7 +8687,11 @@ def derived_outputs_rule(profile=None) -> str:
     pair in your reason, and require the package to either recompile it or leave it out with a
     recompile instruction in its manual-steps list. Never let it decide a comparison on its own: the
     editable sources remain the judged content, and two versions with the same stale PDF are
-    indistinguishable on this point.""".replace("@@VENUE_PDF_NOTE@@", pdf_note)
+    indistinguishable on this point.
+    @@VIEW_OMISSION_NOTE@@""".replace(
+        "@@VIEW_OMISSION_NOTE@@",
+        ("\n    " + escape_prompt_data(str(judge_view_note).strip()))
+        if str(judge_view_note or "").strip() else "").replace("@@VENUE_PDF_NOTE@@", pdf_note)
 
 # The visual-inspection rule. The master prompt demands "VISUALLY inspect the entire document
 # to check for visual defects" -- but a .docx is an OOXML package: an LLM asked to look at it

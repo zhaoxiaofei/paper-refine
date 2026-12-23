@@ -742,10 +742,12 @@ def test_static_batch():
     p28 = (WS / "paper_pipeline_parts/p28_guideline.py").read_text(encoding="utf-8")
     check("F80 the operator-root guideline copy is not read",
           "A copy at the OPERATOR root is deliberately not read" in p28)
+    p12_bundle = p12 + (WS / "paper_pipeline_parts/p29_overflow_helpers.py").read_text(
+        encoding="utf-8")
     check("F84 an unrecognised final status fails closed as unknown",
-          'status = "unknown"' in p12)
+          'status = "unknown"' in p12_bundle)
     check("F85 a later empty report cannot mask an earlier unreadable one",
-          "unreadables.append(cand)" in p12)
+          "unreadables.append(cand)" in p12_bundle)
     check("F87 publication idempotence compares the FULL tree manifest",
           "hash_manifest(dst) == _full_manifest" in p12)
     p27 = (WS / "paper_pipeline_parts/p27_late_checks.py").read_text(encoding="utf-8")

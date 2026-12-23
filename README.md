@@ -1343,11 +1343,11 @@ boxes.
 | `guided_review` | `r<r>_guided_review` | ONE frozen identification pass (`$paper-review`) — the GUIDED review (M1–M36 / J1–J5 + D0–D5) that feeds every revise session. The review is OPEN-ENDED: the checklist is a floor, not a ceiling, and it must surface every problem, including prose quality and every rewrite-fixable issue; anything no recorded check owns is filed as an X-* finding, and its discovery round is an open-ended second sweep that reads the review's own artifacts as well as the corpus. **on by default**; `setup --no-guided-review` runs the cold-start review alone and records the guided classes as a named gap (see "The GUIDED review and `--no-guided-review`"). Recorded as the run kind `guided_review`, the id `r<r>_guided_review` and the area `guided_review/` |
 | `cold_start_review` | `r<r>_cold_start_review` | **on by default** for every full-scope round **with at least one revision arm** (`--revises 0` plans no review, so no cold-start session either) (`setup --cold-start-review off` / `--no-cold-start-review` / `set-cold-start-review off` disables): an OPEN-ENDED, INDEPENDENT, cold-context discovery session launched IN PARALLEL with the review and given the corpus only (no checklist, no class list, no finding list, no seed inventory, no scope restriction). It is GENERIC — any problem may be filed on its own judgment — and wherever a defect can be shown by a computation the finding declares a re-runnable verifier; the orchestrator re-runs every declared verifier (a non-reproducing computation FAILS the attempt) and the findings ride in the frozen discovery list as `X-9xx` rows (reviser resolves, auditor disposes, integrator reconciles) |
 | `review_finding_filtering` | `r<r>_review_finding_filtering` | **on by default** (`setup --review-finding-filtering off` / `--no-review-finding-filtering` disables): the finding-disposition stage between the reviewer and the revisers — it disposes every frozen finding (confirm, or drop WITH evidence), attacks the reviewer's boilerplate `OK` closures without filing new findings, and hands the filtered list to the revision arms |
-| `revise` | `r<r>_a2…a{1+N}` | reviewed-and-revised versions that consume the frozen review (or the audited list, when the auditor ran). **After its postcheck**, an independent REVISION AUDITOR writes `revision_audit/REPAIR_PLAN.json` (no edits), and a non-empty plan runs ONE bounded-repair session that re-validates and applies only confirmed rows, records `revised/REPAIR_LEDGER.json`, and re-passes the revise postcheck (scheduled by default in general and concern-scoped major/minor revisions) |
+| `revise` | `r<r>_a2…a{1+N}` | reviewed-and-revised versions that consume the frozen review (or the audited list, when the auditor ran). **After its postcheck**, an independent REVISION AUDITOR writes `revision_audit/REPAIR_PLAN.json` (no edits), and a non-empty plan runs ONE bounded-repair session that re-validates and applies only confirmed rows, records the accepted package and `revised_postrepair/REPAIR_LEDGER.json` (the pre-repair baseline stays in `revised_prerepair/`), and re-passes the revise postcheck (scheduled by default in general and concern-scoped major/minor revisions) |
 | `integrate` | `r<r>_i1…iK` | "merge from the other versions": every pool member SELECTED by the round's `--integrators` mask reworked with the WHOLE pool as donors (the default mask 0xFFFFFFFF selects all K = 1+M+N members). It reconciles every frozen X-* id in its difference ledger — a dropped id is accounted for, never applied |
 | `revision_audit` | `r<r>_a<k>_audit` | (linear chain) the independent audit of revise arm `a<k>`; own sandbox; **not optional** — an audit that exhausts its attempts leaves the round `failed_hard` (only `repair_verify` may be skipped) |
 | `revision_repair` | `r<r>_a<k>r_repair` | (linear chain) the one bounded repair; produces the repaired candidate `a<k>r` in `revised_postrepair/`, re-tokenized to the post-repair content token; **not optional** — a repair that exhausts its attempts leaves the round `failed_hard` |
-| `repair_verify` | `r<r>_a<k>r_verify` | (linear chain) the plan-scoped verification of `a<k>r`; its findings are AUTHOR WARNINGS (`reports/REVISION_VERIFY_WARNINGS.md`), never a loopback; optional |
+| `repair_verify` | `r<r>_a<k>r_verify` | (linear chain) the plan-scoped verification of `a<k>r`; unresolved rows or blocked work are AUTHOR WARNINGS (`reports/REVISION_VERIFY_WARNINGS.md`) and withhold `a<k>r` from the judge field, while a clean verification admits it; never a loopback; optional |
 | `judge` | `judge_t…_j…` | blind pairwise panels over the round's field (the id is an opaque token: it carries no round and no arm) |
 | `champion_audit` / `champion_repair` | `r<r>_champion_audit` / `r<r>_champion_repair` | after the round selects its champion, an independent audit + ONE bounded repair produces `cr`; the pre-repair champion stays intact. **On by default** (`--no-champion-audit` skips it) |
 | `post_repair_judge` | `judge_t…_j…` | blinded comparison of the pre-repaired and post-repaired champions, `--post-repair-judge` judges per side (default: the round's `--judges`); it chooses the round's final champion |
@@ -2389,7 +2389,7 @@ python paper_docx_format.py scan  <dir> --pdf <rendered.pdf> --json out.json
 python paper_docx_format.py fix   file.docx --out file.fixed.docx
 python paper_docx_format.py check-pdf rendered.pdf
 python paper_docx_format.py zotero-check file.docx   # live Zotero fields: refresh parity
-python paper_docx_format.py validate <package dir>   # DOCX XML + standalone .tex
+python paper_docx_format.py validate <package dir>   # DOCX XML + standalone .tex + derived PDFs
 ```
 
 Findings inside Zotero fields (the bibliography, citation fields) are reported
@@ -2600,7 +2600,7 @@ variant, and the citation/spelling/hyphenation fixes record every text edit —
 the fixer's verification then proves that NOTHING beyond those recorded edits
 changed (`verified.text_diff_only_recorded_edits`).
 
-### Deliverable validation (DOCX XML + LaTeX), by the agents and by the pipeline
+### Deliverable validation (DOCX XML + LaTeX + derived PDFs), by the agents and by the pipeline
 
 An invalid file is not a deliverable, so every EDITING session (rewrite, revise,
 integrate) has to validate what it produced:
@@ -2610,10 +2610,18 @@ python paper_docx_format.py validate <package dir>   # module sits next to PROMP
 ```
 
 It checks every `.docx` (readable zip, EVERY XML/`.rels` part parses, `docx
-validate` schema check when the CLI is installed) and compiles every STANDALONE
+validate` schema check when the CLI is installed), compiles every STANDALONE
 `.tex` (`\documentclass`) in a scratch copy — `\input` fragments are validated
 through the document that inputs them, and a missing TeX engine is reported as
-SKIP, never as a failure. The prompt tells the agent to iterate at most three
+SKIP, never as a failure — and validates every shipped derived PDF (a `.pdf`
+with a sibling `.tex`/`.ltx` source). The derived-PDF check verifies the `%PDF-`
+signature, the `%%EOF` marker, that the PDF is not stale against its source
+mtime, the page count when `pdfinfo` is available, and (when `pdftotext` is
+available) that the rendered text carries no unresolved `??` reference markers
+or an empty text layer; a missing Poppler tool is reported as a named SKIP, not
+a failure. `validate <paths>` accepts explicit files and directories (package
+directories are walked while skipping `work/` scratch, evidence areas and
+auxiliary tracking/logging copies). The prompt tells the agent to iterate at most three
 times and, if it still fails, to leave the package as it is and record the exact
 file, command and engine error in the manual-steps list.
 
@@ -2795,7 +2803,7 @@ The response writer's internal self audit is advisory (flag and repair what it s
 fail the writer); the response-audit and response-repair stages re-audit the letter and own its
 repair when enabled (`--response-audit`). The repaired artifact must pass the role's code-side
 checks. In the linear revision chain,
-completed independent verification reports unresolved items as author warnings. There is no recursive repair chain:
+completed independent verification reports unresolved items as author warnings; an adverse verification with unresolved rows or blocked work withholds the repaired candidate `a{k}r` from the judge field, while a clean verification admits it. There is no recursive repair chain:
 a failed required gate blocks the affected output. A skipped optional chain step leaves
 other eligible candidates available.
 
@@ -3026,7 +3034,7 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 | revise | 130 KB | 73 KB | 44% |
 | integrate | 119 KB | 64 KB | 46% |
 | rewrite | 109 KB | 63 KB | 42% |
-| judge | 105 KB | 74 KB | 29% |
+| judge | 106 KB | 74 KB | 29% |
 | revision_audit | 43 KB | 21 KB | 51% |
 | revision_repair | 47 KB | 20 KB | 55% |
 
@@ -3388,7 +3396,8 @@ need different treatment:
   verdict per row.** `integrated/DIFF_LEDGER.md` rows carry `size` (small =
   wording, large = organization), `artifact` (a before/after pair under
   `integrated/work/diffs/` for a small row, the outline diff for a large row),
-  `verdict` (port / keep-self / synthesize / ignore-cosmetic), `revalidated`
+  `verdict` (port / keep-self / synthesize / ignore-cosmetic, or
+  `dropped -- not in force` for an auditor-dropped frozen X id), `revalidated`
   (`confirmed` / `rejected`) and `finding effect` (`preserves F-00x` /
   `undoes F-00x` / `none`). Only a `port`/`synthesize` row with
   `revalidated: confirmed` may be edited; the postcheck hard-fails a port/
@@ -4360,7 +4369,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 402 suites (a few
+any failure. They are independent, so run them in parallel — 403 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

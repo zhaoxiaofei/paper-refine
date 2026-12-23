@@ -1569,13 +1569,21 @@ def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
             # with no gap, so a contradictory row in a table with an empty edge
             # column was silently unchecked (F79). The edge cells are not
             # columns: drop them, but keep a supported row exactly as it is.
-            if len(cells) not in (5, 10):
-                while len(cells) > 1 and not cells[-1]:
-                    cells.pop()
-                while len(cells) > 1 and not cells[0]:
-                    cells.pop(0)
+            # A legal LaTeX row may begin or end with an empty cell (`a & b & c
+            # & d & e &` splits to 6); drop those edge cells before deciding the
+            # schema. The 6-column schema (identity, identity, n, p, r, CI) is
+            # the deposited ploidy table's documented layout (F07).
+            while len(cells) > 1 and not cells[-1]:
+                cells.pop()
+            while len(cells) > 1 and not cells[0]:
+                cells.pop(0)
             if len(cells) == 10:
                 blocks = [(cells[2], cells[3], cells[5]), (cells[6], cells[7], cells[9])]
+                label = cells[1]
+                metric = cells[0]
+            elif len(cells) == 6:
+                # method | label (e.g. CN cap) | n | p | r | CI
+                blocks = [(cells[2], cells[3], cells[5])]
                 label = cells[1]
                 metric = cells[0]
             elif len(cells) == 5:
@@ -1583,7 +1591,7 @@ def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
                 label = cells[0]
                 metric = ""
             else:
-                gaps.append(f"{rel}: line {line_no} has {len(cells)} cell(s), not 5 or "
+                gaps.append(f"{rel}: line {line_no} has {len(cells)} cell(s), not 5, 6 or "
                             f"10, so this row's p/interval agreement was NOT checked")
                 continue
             for n_cell, p_cell, ci_cell in blocks:
@@ -2060,8 +2068,12 @@ FORM_DESIGN_CLAIM_RE = re.compile(
     r"(?:were |was )?(?:fixed|set|chosen|determined)[^.]{0,80}"
     r"(?:before)[^.]{0,100}(?:metric|performance|inspect|analysis))")
 METHOD_SELECTION_RE = re.compile(
-    r"(?i)(?:selected|chosen|tuned|optimized|optimised|calibrated|relaxed|lowered|"
-    r"raised|adjusted|set)[^.]{0,120}"
+    # The verbs need WORD BOUNDARIES: the bare alternative `set` matched the
+    # prefix of `settings` (\"evaluated under both settings on the simulated
+    # datasets\"), turning a neutral settings sentence into a blocking PKG-17
+    # selection claim (F04).
+    r"(?i)\b(?:selected|chosen|tuned|optimized|optimised|calibrated|relaxed|lowered|"
+    r"raised|adjusted|set)\b[^.]{0,120}"
     r"(?:empirically|to match|because the default|on the cell-line|on the [^.]{0,40}"
     r"datasets|from the [^.]{0,30}datasets)")
 # Selecting a parameter on the TRAINING data is the compliant case the form's
@@ -2319,6 +2331,11 @@ def scan_ranking_claim_conflicts(root: Path, texts=None, limit: int = 12) -> lis
 RECOVERED_CLAIM_RE = re.compile(
     r"(?i)\b(?:recover(?:ed|s)?|reproduc(?:ed|es)?)\b[^.]{0,120}"
     r"\b(?:subpopulations?|clusters?|structure)\b")
+NEGATED_RECOVERY_RE = re.compile(
+    r"(?i)\b(?:fail(?:s|ed|ing)?\s+to|cannot|can['\u2019]t|could\s+not|"
+    r"couldn['\u2019]t|did\s+not|didn['\u2019]t|do(?:es)?\s+not|"
+    r"do(?:es)n['\u2019]t|unable\s+to|not)\s+"
+    r"(?:recover(?:ed|s|ing)?|reproduc(?:ed|es|ing)?)\b")
 FIXED_K_RE = re.compile(
     r"(?i)\b(?:cut(?:ting)?|partition(?:ed|ing)?|split|clustered)[^.]{0,80}"
     r"\bk\s*=\s*(\d{1,2})\b|\bk\s*=\s*(\d{1,2})\b[^.]{0,80}\b(?:cut|cluster)")
@@ -2336,7 +2353,7 @@ def scan_recovered_structure_claims(root: Path, texts=None, limit: int = 8) -> l
     claims, fixed_k, no_conc = [], [], []
     for rel, _paras, text in docs:
         for s in _sentences(text):
-            if RECOVERED_CLAIM_RE.search(s):
+            if RECOVERED_CLAIM_RE.search(s) and not NEGATED_RECOVERY_RE.search(s):
                 claims.append((rel, s))
             m = FIXED_K_RE.search(s)
             if m:
@@ -2525,12 +2542,20 @@ def scan_cited_note_negations(root: Path, texts=None, limit: int = 8) -> list:
              if _note_rel.search(rel)]
     if not mains or not notes:
         return []
+    # The note's own sentence (NOT the preceding sentence) carries the
+    # negation: folding a preceding topic sentence into the match paired a
+    # compatible low-purity caveat with a chance-level decline claim (F10).
+    # Keep the negated clause after the negation phrase too, so the detector
+    # requires the main claim to assert the very proposition the note denies.
     note_rows = []
     for nrel, ntext in notes:
-        sents = _sentences(ntext)
-        for i, s in enumerate(sents):
-            context = (sents[i - 1] + " " if i else "") + s
-            note_rows.append((nrel, s, _content_words(context)))
+        for s in _sentences(ntext):
+            neg = NEGATED_NOTE_RE.search(s)
+            if not neg:
+                continue
+            nw = _content_words(s)
+            focus = _content_words(s[neg.end():])
+            note_rows.append((nrel, s, nw, focus))
     if not note_rows:
         return []
     rows = []
@@ -2553,14 +2578,20 @@ def scan_cited_note_negations(root: Path, texts=None, limit: int = 8) -> list:
                 continue
             mw = _content_words(claim_sentence)
             best, best_overlap, best_words, best_shared = None, 0, set(), set()
-            for nrel, ns, nw in note_rows:
-                if not NEGATED_NOTE_RE.search(ns):
-                    continue
+            for nrel, ns, nw, nfocus in note_rows:
                 overlap = len(mw & nw)
                 if overlap > best_overlap:
                     best, best_overlap, best_words = (nrel, ns), overlap, (mw & nw)
-                    best_shared = mw & _content_words(ns)
+                    best_shared = mw & nw
+                    best_focus = nfocus
             if best is None or best_overlap < 3:
+                continue
+            # The main claim must actually assert something in the negated
+            # clause: a note that caveats "not an intrinsic failure" is
+            # compatible with a main text that reports a decline without
+            # claiming intrinsic failure (F10). Require at least two shared
+            # predicate words from the negated scope.
+            if len(mw & best_focus) < 2:
                 continue
             # The NEGATED sentence itself must name a shared, non-method subject
             # (row 1: "purity"): method names alone pair two different claims
@@ -6217,12 +6248,15 @@ def _archive_superseded_corpora(ctx: Ctx, keep_name: str) -> None:
 
 
 def write_final_clean_readme(ctx: Ctx, certification: dict, final: dict,
-                             final_clean: dict) -> Path:
+                             final_clean: dict, revision_token: dict = None,
+                             named_gaps_list: list = None) -> Path:
     """Write `<root>/corpus.readme.md`; always called by `decide`."""
     p = ctx.root / FINAL_CLEAN_README_NAME
     write_text_atomic(p, final_clean_readme_text(ctx, certification, final, final_clean))
     try:
-        final_clean_manifest(ctx, final, final_clean, certification)
+        final_clean_manifest(ctx, final, final_clean, certification,
+                             revision_token=revision_token,
+                             named_gaps_list=named_gaps_list)
     except Exception as e:                                            # noqa: BLE001
         # The manifest is a report, never a gate: a failure is printed, and the
         # readme/decision.json still carry every number.
@@ -6302,64 +6336,15 @@ def final_clean_publication_problems(final_clean: dict) -> list:
 # manuscript content in the next run), and the decision report prints both.
 OPEN_ITEM_STATUSES = ("manual-required", "fixed-with-caveat", "unresolved", "unknown")
 STAGE_REPORT_NAMES = ("revision_report.json", "integration_report.json")
-FINAL_CLEAN_STEPS_NAME = FINAL_CLEAN_DIRNAME + ".manual_steps.md"
-FINAL_CLEAN_TODO_CSV_NAME = FINAL_CLEAN_DIRNAME + ".manual_todo.csv"
-# `# MANUAL_STEPS — what the author must do (7 hand-off items, grouped ...)`
-MANUAL_STEPS_COUNT_RE = re.compile(r"\((\d+)\s+hand-off items?")
 
+def _scan_champion_stage_report(outdir: Path) -> tuple:
+    """Read the champion stage's report, returning (report, unreadables).
 
-def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
-    """The champion's open review items + its own hand-off list.
-
-    Returns {"run", "kind", "statuses", "items", "discarded", "manual_steps",
-    "manual_steps_text", "manual_steps_items"}. `items` are the rows the
-    champion's revision left open for the author (`manual-required`,
-    `fixed-with-caveat`, `unresolved`); `discarded` are the rows the reviser
-    closed as `discarded` where the round's auditor did NOT support the drop --
-    a drop hides the finding from every later reader, so it is reported as its
-    own item (REV-2) instead of vanishing with the sandbox.
+    A directory/dangling symlink at a report name is not "no open items": it
+    is unknown evidence and must fail closed (F047). The scan lives beside
+    STAGE_REPORT_NAMES (collect_open_review_items itself is in p29 so the part
+    stays under the 10,000-line cap).
     """
-    info = {"run": None, "kind": None, "statuses": {}, "items": [], "discarded": [],
-            "manual_steps": None, "manual_steps_text": None, "manual_steps_items": 0,
-            "manual_todo_csv": None}
-    rec = champion_producing_run(ctx, final)
-    rid = rec.get("id")
-    if not rid:
-        return info
-    info["run"] = rid
-    info["kind"] = rec.get("kind")
-    # The run id is data from state.json, not a trusted path fragment: a `../`
-    # or absolute id (or a symlinked run dir) must never read another run's
-    # review items or escape the root (F231).
-    if (not re.fullmatch(r"[A-Za-z0-9_.\-]+", str(rid))
-            or ".." in str(rid)):
-        info["error"] = (f"the producing run id {rid!r} is not a valid run id; its open "
-                         f"review items cannot be read safely")
-        info["sandbox_missing"] = True
-        return info
-    sb = ctx.runs_dir / str(rid)
-    try:
-        sb_resolved = sb.resolve()
-        sb_resolved.relative_to(ctx.runs_dir.resolve())
-    except (OSError, RuntimeError, ValueError):
-        info["error"] = (f"the producing run's sandbox {sb} resolves outside this root; "
-                         f"its open review items cannot be read safely")
-        info["sandbox_missing"] = True
-        return info
-    if sb.is_symlink():
-        info["error"] = (f"the producing run's sandbox {sb} is a symlink; its open "
-                         f"review items cannot be read safely")
-        info["sandbox_missing"] = True
-        return info
-    if not sb.is_dir():
-        # A pruned/removed producing sandbox is NOT "no open items": the hand-off
-        # list cannot be reconstructed, so readiness must fail closed and the
-        # existing sibling must not be deleted (F008).
-        info["error"] = (f"the producing run's sandbox {sb} is missing; its open "
-                         f"review items cannot be reconstructed")
-        info["sandbox_missing"] = True
-        return info
-    outdir = sb / output_dir_of(rec)
     report = None
     unreadables = []
     for name in STAGE_REPORT_NAMES:
@@ -6379,160 +6364,12 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
             # A directory/dangling symlink at a report name is not "no open
             # items": it is unknown evidence and must fail closed (F047).
             unreadables.append(cand)
-    if unreadables and not report:
-        # A corrupt ledger is NOT "no open items": `report = report or {}`
-        # silently dropped every manual-required/fixed-with-caveat item and the
-        # package was reported submission-ready (F099). Fail closed, exactly
-        # like the missing-sandbox branch.
-        unreadable = unreadables[0]
-        info["error"] = (f"the champion's {unreadable.name} is corrupt or unreadable "
-                         f"({unreadable.relative_to(ctx.root).as_posix()}); the open author "
-                         f"items it records are UNKNOWN")
-        info["report_unreadable"] = True
-        return info
-    report = report or {}
-    raw_counts = ((report.get("counts_by_status") or report.get("counts") or {})
-                  if isinstance(report, dict) else {})
-    if not isinstance(raw_counts, dict):
-        # `(report.get(...) or {})` replaces only FALSY values: a non-empty
-        # list/string reached `.items()` and crashed `decide` with
-        # AttributeError instead of the documented fail-closed refusal (F20).
-        info["error"] = (f"the champion's counts_by_status/counts is not a JSON object "
-                         f"(it is a {type(raw_counts).__name__}); the open author "
-                         f"item status counts are UNKNOWN")
-        info["report_unreadable"] = True
-        return info
-    info["statuses"] = {str(k).strip().lower(): int(v)
-                        for k, v in raw_counts.items() if is_int(v)}
-    coverage = {str(r.get("id")): r for r in _open_item_rows(report)}
-    findings = {str(f.get("id")): f
-                for f in _open_item_rows(report.get("findings") if isinstance(report, dict) else [])}
-    frozen = review_finding_index(ctx, (final or {}).get("round"))
-    audit = read_json(sb / "audit" / "audit.json", revive=False, lenient=True)
-    if audit is None:
-        audit = {}
-    elif not isinstance(audit, dict):
-        # `or {}` replaced only FALSY values: a non-empty list/scalar was then
-        # dereferenced with `.get` and `decide` crashed with AttributeError
-        # instead of reporting the corrupt evidence (F094).
-        info["error"] = (f"the champion's audit/audit.json is not a JSON object "
-                         f"(it is a {type(audit).__name__}); the audit dispositions are "
-                         f"UNKNOWN")
-        info["audit_unreadable"] = True
-        return info
-    _dispositions = audit.get("dispositions") if isinstance(audit.get("dispositions"), list) else []
-    verdicts = {str(r.get("id")): str(r.get("verdict") or "").lower()
-                for r in _dispositions if isinstance(r, dict)}
-    for fid, row in sorted(coverage.items()):
-        # A documented ledger row carries `verdict` (confirmed/manual-required)
-        # where a coverage table carries `final_status`; read both.
-        # Normalize the cell with the SAME vocabulary the revision-ledger gate
-        # uses: `Manual-Required` passed that gate but never became an open
-        # item because this test compared the raw cell to lowercase tokens
-        # (F24).
-        status = _ledger_final_status(row)
-        if not status:
-            # `_ledger_final_status` deliberately returns "" for a PRESENT but
-            # non-vocabulary final-status cell. Falling back to the raw cell
-            # made `not fixed` a status that is neither open nor `discarded`, so
-            # the row silently vanished from readiness. Fail closed: it is an
-            # UNKNOWN open outcome for the author, never a clean one.
-            # Only a FINAL-status column (never the re-verification `verdict`)
-            # can be an unrecognised outcome: `verdict: confirmed` carries no
-            # final status at all and is not an open author item.
-            _raw_status = str(row.get("final_status") or row.get("status")
-                              or "").strip()
-            if _raw_status:
-                status = "unknown"
-        f = findings.get(fid) or {}
-        fz = frozen.get(fid) or {}
-        _evidence = (row.get("evidence") or f.get("rationale")
-                      or f.get("evidence") or f.get("explanation")
-                      or fz.get("evidence"))
-        # The revision ledger's `rationale` is where a raw-data recomputation is
-        # recorded; carrying it into the author item preserves the evidence the
-        # author must confirm (the item keeps its normal CONFIRM/REJECT action).
-        _rationale = str(row.get("rationale") or "")
-        if (_rationale and re.search(r"\braw[_ -]?data\b|\bsource[_ -]?data\b",
-                                     _rationale, re.I)
-                and _rationale not in str(_evidence or "")):
-            _evidence = (f"{_evidence} Rationale: {_rationale}"
-                         if _evidence else _rationale)
-        item = {"id": fid, "status": status,
-                "check": f.get("check") or row.get("check") or fz.get("check"),
-                "severity": (f.get("severity") or row.get("severity")
-                             or fz.get("severity")),
-                "category": (f.get("category") if f.get("category") is not None
-                             else fz.get("category")),
-                "location": f.get("location") or row.get("location") or fz.get("location"),
-                "evidence": _evidence}
-        if status in OPEN_ITEM_STATUSES:
-            info["items"].append(item)
-        elif status == "discarded":
-            verdict = verdicts.get(fid, "")
-            item["audit_verdict"] = verdict or None
-            if verdict not in ("drop", "dropped"):
-                info["discarded"].append(item)
-    steps = outdir / "MANUAL_STEPS.md"
-    if steps.is_symlink():
-        text = None
-    elif steps.is_file():
-        # Agent-written hand-off list: the shared bounded reader, like the
-        # sibling count_manual_steps, so a huge file cannot OOM the report (F60).
-        text = read_text_bounded(steps)
-    else:
-        text = None
-    if text:
-        info["manual_steps"] = steps.relative_to(ctx.root).as_posix()
-        info["manual_steps_text"] = text
-        m = MANUAL_STEPS_COUNT_RE.search(text)
-        # The classified table IS the inventory: its data rows are the items,
-        # and it wins over a stale header count (F31). Prose bullets (a
-        # "Detail notes" section) are notes, not extra items -- counting them
-        # made a 56-row checklist report 59.
-        _tbl, _ = manual_todo_rows_from_text(text)
-        if m and len(m.group(1)) > 18:
-            # A 5000-digit hand-off count passes the regex and raised
-            # ValueError out of the open-review report; treat the header as
-            # malformed and fall back to the classified table.
-            info["manual_steps_malformed"] = (
-                f"the hand-off count has {len(m.group(1))} digits")
-        if _tbl:
-            info["manual_steps_items"] = len(_tbl)
-            if m and len(m.group(1)) <= 18:
-                _hdr = int(m.group(1))
-                if _hdr != len(_tbl):
-                    info["manual_steps_header_mismatch"] = (
-                        f"the header says {_hdr} hand-off item(s) but the "
-                        f"classified table has {len(_tbl)} row(s); the parsed "
-                        f"table is authoritative")
-        elif m and len(m.group(1)) <= 18:
-            info["manual_steps_items"] = int(m.group(1))
-        else:
-            _n = count_manual_steps(steps)
-            if _n is None or _n < 0:
-                info["manual_steps_unreadable"] = True
-                info["manual_steps_items"] = 0
-            else:
-                info["manual_steps_items"] = int(_n)
-    csvp = outdir / MANUAL_TODO_CSV_NAME
-    # A planted symlink must not be parsed/republished as the agent's TODO
-    # inventory (F23).
-    if csvp.is_file() and not csvp.is_symlink():
-        try:
-            info["manual_todo_csv"] = csvp.relative_to(ctx.root).as_posix()
-        except ValueError:
-            info["manual_todo_csv"] = str(csvp)
-    # A defect the bounded repair fixed ONLY in a{k}r is still present in a{k}
-    # when a{k} is the champion: put the confirmed plan row on the author's
-    # list (no duplication by id).
-    _champ = str((final or {}).get("champion")
-                 or ((final or {}).get("stored") or {}).get("champion") or "")
-    _seen_ids = {str(it.get("id")) for it in info["items"] if isinstance(it, dict)}
-    for it in carried_repair_items(ctx, (final or {}).get("round"), _champ, frozen):
-        if str(it.get("id")) not in _seen_ids:
-            info["items"].append(it)
-    return info
+    return report, unreadables
+
+FINAL_CLEAN_STEPS_NAME = FINAL_CLEAN_DIRNAME + ".manual_steps.md"
+FINAL_CLEAN_TODO_CSV_NAME = FINAL_CLEAN_DIRNAME + ".manual_todo.csv"
+# `# MANUAL_STEPS — what the author must do (7 hand-off items, grouped ...)`
+MANUAL_STEPS_COUNT_RE = re.compile(r"\((\d+)\s+hand-off items?")
 
 
 def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) -> dict:
@@ -6660,13 +6497,18 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) 
     # carries rows.
     n_items = max(len(oi.get("items") or []),
                   int(oi.get("manual_steps_items") or 0), len(delivered_rows))
+    try:
+        _handoff_label = Path(str(oi.get("manual_steps") or
+                                  handoff_target(author_to_complete_mode_of(ctx)))).name
+    except Exception:                                             # noqa: BLE001
+        _handoff_label = Path(str(oi.get("manual_steps") or "MANUAL_STEPS.md")).name
     head = [f"# Open items handed to the author — {ctx.root.name}",
             "",
             f"Generated: {utcnow()}  |  pipeline root: `{ctx.root}`  |  "
             f"orchestrator v{VERSION}",
             "",
             (f"Source: the champion's own revision run `{oi.get('run')}` "
-             f"({oi.get('kind')}) — its `MANUAL_STEPS.md` and its finding ledger. "
+             f"({oi.get('kind')}) — its `{_handoff_label}` and its finding ledger. "
              f"These items are NOT fixed by the pipeline; every one of them changes a "
              f"delivered document (or a read-only artifact the author owns), so the pipeline "
              f"reports them instead of inventing content."),
@@ -7349,9 +7191,11 @@ def collect_residuals(ctx: Ctx) -> dict:
                     f"({', '.join(str(x) for x in pr['mismatches'][:4])}): a computation the "
                     f"probe cannot reproduce is a correctness blocker", gate=True)
             if pr.get("findings"):
-                add(f"{rid}: {len(pr['findings'])} independent probe finding(s) "
-                    f"({', '.join(str(x) for x in pr['findings'][:6])}) -- filed as X-9xx rows "
-                    f"for the round's revision arms", gate=False)
+                _pf = list(pr["findings"])
+                _more = (f", ... and {len(_pf) - 6} more" if len(_pf) > 6 else "")
+                add(f"{rid}: {len(_pf)} independent probe finding(s) "
+                    f"({', '.join(str(x) for x in _pf[:6])}{_more}) -- filed as X-9xx "
+                    f"rows for the round's revision arms", gate=False)
     return {"items": items, "gating": gating, "advisory": advisory,
             "count": len(items), "gating_count": len(gating), "advisory_count": len(advisory)}
 
@@ -7609,10 +7453,12 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                          + (f"-- {str(it.get('location'))[:150]}" if it.get("location") else ""))
     L.append("")
     if revision_token and revision_token.get("token"):
+        _rt_seen = revision_token.get("tokens_seen") or []
+        _rt_state = revision_token_status_label(revision_token)
         L.append(f"**Revision token of the final winner (content-hash version ID):** "
                  f"`{revision_token['token']}` over {revision_token['files']} payload file(s) "
-                 f"(tokens seen in filenames: {', '.join(revision_token['tokens_seen']) or 'none'}"
-                 f"; {'consistent' if revision_token.get('consistent') else 'legacy/not applied'})"
+                 f"(tokens seen in filenames: {', '.join(str(x) for x in _rt_seen) or 'none'}"
+                 f"; {_rt_state})"
                  f". Applying the token never changes it: the computation removes every "
                  f"exact -0x+12-hex token everywhere before hashing (external URLs excepted).")
         L.append("")
@@ -8118,8 +7964,10 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
              "`median`, `mean` and `IQR` keeps the incumbent base: a challenger must be "
              "measurably better, not merely different. "
              "`manual_steps` (counted from the producing run's own package: "
-             "`revised/MANUAL_STEPS.md`, `rewritten/MANUAL_STEPS.md` or "
-             "`integrated/MANUAL_STEPS.md`) is REPORTED but deliberately "
+             f"`revised/{handoff_target(author_to_complete_mode_of(ctx))}`, "
+             f"`rewritten/{handoff_target(author_to_complete_mode_of(ctx))}` or "
+             f"`integrated/{handoff_target(author_to_complete_mode_of(ctx))}`) "
+             "is REPORTED but deliberately "
              "not ranked on: it counts the work the pipeline hands to the author, so ranking on "
              "it would reward under-reporting.")
     L.append("")
@@ -8289,9 +8137,9 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                 f"open ledger item(s) the "
                 f"champion's own revision run `{_oi.get('run')}` handed over)"
                 if _oi_items or _oi.get("manual_steps") else "")
-             + ". The producing run's own `MANUAL_STEPS.md` lives inside "
-               "`runs/<run id>/<stage dir>/`, which the delivered package does not carry: read "
-               "the sibling file, never that path.")
+             + f". The producing run's own `{handoff_target(author_to_complete_mode_of(ctx))}` "
+               "lives inside `runs/<run id>/<stage dir>/`, which the delivered package does not "
+               "carry: read the sibling file, never that path.")
     L.append("3. Diff the champion against `pinned/` (and against the pristine original) with your "
              "own eyes on the FIGURES, not just the text.")
     L.append("4. Re-check the round where the champion first appeared: if its margin over the "
@@ -9610,7 +9458,9 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     for _msg in _record_coverage_failures:
         if not any(_msg in str(_f) for _f in judge_conflict_failures):
             judge_conflict_failures.append(_msg)
-    readme_path = write_final_clean_readme(ctx, certification, final, final_clean)
+    readme_path = write_final_clean_readme(ctx, certification, final, final_clean,
+                                           revision_token=win_token,
+                                           named_gaps_list=_gaps)
     decision = {
         "generated": utcnow(),
         "pipeline_root": str(ctx.root),
@@ -9764,8 +9614,10 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             ctx.reports_dir / "REVISION_VERIFY_WARNINGS.md",
             "# Post-repair verification warnings (author action)\n\n"
             "The independent verification of a repaired candidate reported the items\n"
-            "below. The candidate was still judged; fix these by hand in the next\n"
-            "revision. No automatic repair is attempted again.\n\n"
+            "below. A candidate whose verification has unresolved rows or blocked work\n"
+            "is WITHHELD from the judge field; only a clean verification admits the\n"
+            "repaired candidate. Fix these by hand in the next revision. No automatic\n"
+            "repair is attempted again.\n\n"
             + "\n".join(f"- {w}" for w in _verify_warns) + "\n")
         print(f"[decide] WARNING: {len(_verify_warns)} post-repair verification item(s) "
               f"need AUTHOR action -- see reports/REVISION_VERIFY_WARNINGS.md")
@@ -9968,10 +9820,11 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     print(f"[decide] decision status: {readme_path} "
           f"({certification_label(certification)})")
     if win_token and win_token.get("token"):
+        _wt_seen = win_token.get("tokens_seen") or []
+        _wt_state = revision_token_status_label(win_token)
         print(f"[decide] revision token (final winner): {win_token['token']} over "
               f"{win_token['files']} payload file(s); filename token(s) "
-              f"{win_token['tokens_seen'] or '(none)'} -- "
-              f"{'consistent' if win_token.get('consistent') else 'legacy/not applied'}")
+              f"{_wt_seen or '(none)'} -- {_wt_state}")
     if problems:
         print("[decide] PROBLEMS:")
         for p in problems:

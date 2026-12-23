@@ -47,8 +47,9 @@ a{k}  revise          produces a{k}      a candidate as soon as its postcheck pa
 ## Verification is a warning
 
 `repair_verify` reports unresolved planned rows or regressions as **warnings**:
-the verification run stays `done`, the repaired candidate stays on the panel,
-and the reasons reach the author through
+the verification run stays `done`; a verification with unresolved rows or
+blocked work withholds the repaired candidate `a{k}r` from the judge field
+(only a clean verification admits it), and the reasons reach the author through
 
 * the run's postcheck warnings (console + state),
 * `reports/decision.json` → `final.revision_verify_warnings`,
@@ -61,8 +62,9 @@ candidate would be identical to the arm and deduplicates away.
 
 `a{k}r` is a **candidate but not a pool member**: the pool keeps its `1 + M + N`
 shape, so `--integrators` bit positions and the `i1..iK` count do not change.
-The repaired candidate is added to the candidate field (judged) and to the
-integration donor set (integratable). Run ids: `r<r>_a{k}_audit`,
+The repaired candidate is added to the candidate field (judged) when its
+independent verification is clean (or a legacy verification records no rows or
+blocked work), and to the integration donor set (integratable). Run ids: `r<r>_a{k}_audit`,
 `r<r>_a{k}r_repair`, `r<r>_a{k}r_verify`; corpus of `a{k}r` is the accepted
 repair run's `revised_postrepair/` (the pre-acceptance repair edits
 `revised/`, and the postcheck renames it to `revised_postrepair/` on success).
@@ -70,9 +72,12 @@ repair run's `revised_postrepair/` (the pre-acceptance repair edits
 ## Gates
 
 * `a{k}`: its own postcheck only (the chain is about the other candidate).
-* `a{k}r`: repair done, verification done (with or without warnings), and the
-  repaired package passes the revise package postcheck. A failed repair leaves
-  the verification blocked and the round incomplete; it never admits `a{k}r`.
+* `a{k}r`: repair done, verification done with no unresolved planned rows or
+  blocked work (a clean or legacy verification), and the repaired package
+  passes the revise package postcheck. An adverse verification with rows or
+  blocked work withholds `a{k}r` from the judge field while recording its
+  reasons as author warnings. A failed repair leaves the verification blocked
+  and the round incomplete; it never admits `a{k}r`.
 * Pruning archives the chain verdict so a later `decide` can replay it.
 
 ## Tests

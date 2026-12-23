@@ -150,8 +150,9 @@ panel runs after bounded repair when a bounded repair runs, and after integratio
 is staged, and scores the eligible field. In the default linear chain the original revision (`a{k}`)
 and the accepted repair (`a{k}r`) both enter that field. Each distinct digest receives an opaque
 label. When no bounded repair runs, or the plan is empty, the arm’s revised version is its only candidate. A
-verification failure leaves the repaired candidate on the panel with the author warning recorded; it
-neither removes the candidate nor re-runs the repair. Content-identical bytes are one candidate, including when separate arms finish on the same digest. A repair of bookkeeping does not edit the manuscript. A
+verification failure with unresolved planned rows or blocked work withholds the repaired candidate
+from the judge field (recording the reasons as author warnings); it does not re-run the repair. A
+clean verification leaves the repaired candidate on the panel. Content-identical bytes are one candidate, including when separate arms finish on the same digest. A repair of bookkeeping does not edit the manuscript. A
 concern-scoped revision keeps every change inside the admitted concerns; an unscoped rewrite is a
 different mode, not a quiet upgrade. Adding a journal mode must not change what a root does when no
 journal mode is on.

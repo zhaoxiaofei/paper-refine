@@ -104,8 +104,11 @@ def test_conflicts_single_judge():
     data = {"round": 1, "generated": "now", "conflicts": [], "judges_per_version": 1,
             "counts": {"total": 0, "blocker": 0, "major": 0, "minor": 0}}
     md = nb.judge_conflicts_markdown(data)
-    check("R5 says not applicable", "NOT APPLICABLE" in md, md[:200])
-    check("R5 does not claim a clean panel", "No cross-judge conflicts were detected" not in md, md)
+    check("R5 reports zero conflicts without the false NOT APPLICABLE claim",
+          "NOT APPLICABLE" not in md and "zero conflicts detected" in md.lower(), md[:240])
+    check("R5 does not claim a clean panel",
+          "No cross-judge conflicts were detected" not in md
+          and "not a clean bill" in md.lower(), md[:400])
     data2 = dict(data, judges_per_version=2)
     md2 = nb.judge_conflicts_markdown(data2)
     check("R5 a real two-judge panel keeps the ordinary wording",

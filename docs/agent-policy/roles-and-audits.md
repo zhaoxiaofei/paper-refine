@@ -332,9 +332,11 @@ under a new token does not re-key the rows it inherited, while a row it genuinel
 new severity at the same location, or the same rule at a new location) is still a regression. Second, a package may ship only ONE payload document per role: a second copy
 (two token generations of one role) is an error for the stage that INTRODUCED it and a reported
 item for a stage that only passed it on. Any other stage-level code check keeps its own contract.
-The separate independent verification is advisory, so an ADVERSE
-VERIFICATION VERDICT is an AUTHOR WARNING with its reasons, is never a failed attempt (rule 1) and
-never withholds the candidate, and no step loops back into an earlier one. A verification stage that
+The separate independent verification never loops back into an earlier step and is never a failed
+attempt (rule 1); its unresolved rows or blocked work are AUTHOR WARNINGS. An ADVERSE
+VERIFICATION VERDICT with unresolved planned rows or blocked work withholds the repaired candidate
+`a{k}r` from the judge field (the un-repaired `a{k}` stays the candidate); a clean verification
+admits it, and the warnings remain recorded for the author. A verification stage that
 produced no valid `AUDIT.json` has not recorded a verdict: that missing required record keeps
 `a{k}r` out of the judge field until it exists. A missing or invalid required audit or repair blocks acceptance of the output that depends on it.
 An optional linear-chain step that exhausts its attempts is recorded as skipped. The round can

@@ -885,6 +885,24 @@ def named_gaps(ctx: Ctx) -> list:
     return gaps
 
 
+def revision_token_status_label(revision_token: dict) -> str:
+    """The human label for a package's revision-token state.
+
+    A filename token that contradicts the content-derived token is a
+    MISMATCH, not "legacy/not applied" (F28): "legacy/not applied" is reserved
+    for a package whose filenames carry no token at all.
+    """
+    rt = revision_token if isinstance(revision_token, dict) else {}
+    seen = [str(x) for x in (rt.get("tokens_seen") or []) if str(x).strip()]
+    if rt.get("consistent"):
+        return "consistent"
+    if seen and rt.get("token"):
+        return ("MISMATCH -- filename token(s) " + ", ".join(seen)
+                + " do not match the content-derived token "
+                + str(rt.get("token")))
+    return "legacy/not applied"
+
+
 def revision_verify_warnings(ctx: Ctx, round_no=None) -> list:
     """Unresolved post-repair verification reasons, for the AUTHOR to fix.
 
@@ -900,8 +918,31 @@ def revision_verify_warnings(ctx: Ctx, round_no=None) -> list:
         if round_no is not None and int(rec.get("round") or 0) != int(round_no):
             continue
         _rv = rec.get("repair_verify")
-        for w in ((_rv.get("warnings") if isinstance(_rv, dict) else None) or []):
-            out.append(f"{rec.get('id')}: {w}")
+        _reasons = ((_rv.get("warnings") if isinstance(_rv, dict) else None) or [])
+        if not _reasons:
+            continue
+        # Say whether the repaired candidate was actually admitted to the judge
+        # field: unresolved verification rows now WITHHOLD it (F22/F25), so the
+        # old "was still judged" wording contradicted the decision's field.
+        _admit = "admitted to the judge field"
+        try:
+            _m = re.match(r"^r(\d+)_a(\d+)r_verify$", str(rec.get("id") or ""))
+            _rn = int(rec.get("round") or (_m.group(1) if _m else 0) or 0)
+            _admitted_ids = round_repaired_ids_run(ctx, _rn) if _m else []
+            _vid = repaired_vid(int(_m.group(2)) - 1) if _m else ""
+            if _m and _vid in _admitted_ids:
+                _admit = "admitted to the judge field"
+            else:
+                _admit = "WITHHELD from the judge field"
+        except Exception:                                            # noqa: BLE001
+            if isinstance(_rv, dict):
+                try:
+                    if int(_rv.get("rows") or 0) > 0 or int(_rv.get("blocked") or 0) > 0:
+                        _admit = "WITHHELD from the judge field"
+                except (TypeError, ValueError):
+                    pass
+        for w in _reasons:
+            out.append(f"{rec.get('id')} [{_admit}]: {w}")
     return out
 
 
@@ -1118,7 +1159,9 @@ def write_final_manual_csv(ctx: Ctx, readme_path: Path, findings: dict = None) -
                 # the CSV was just written from (F37): updating only the header
                 # left corpus.manual_steps.md showing fewer rows than its own
                 # header, the README and the sibling CSV.
-                updated = _replace_manual_todo_table(current, rows)
+                updated = _replace_manual_todo_table(
+                    current, rows,
+                    source_table_lines=_manual_todo_table_lines(text))
                 new_text, n = re.subn(
                     r"(?m)^Classified TODO row\(s\):.*$", line, updated, count=1)
                 if not n:
@@ -1175,7 +1218,8 @@ FINAL_CLEAN_MANIFEST_NAME = "corpus.manifest.json"
 
 
 def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
-                         certification: dict) -> dict:
+                         certification: dict, revision_token: dict = None,
+                         named_gaps_list: list = None) -> dict:
     """The machine-readable metadata record beside the published package (REV-03).
 
     Every count the delivery states has ONE source here: the submitted set with
@@ -1190,11 +1234,25 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
     for r in ((fc.get("lengths") or {}).get("rows") or []):
         if not isinstance(r, dict):
             continue
-        words = r.get("total_words", r.get("words"))
+        # Keep the preference count (`words`) separate from the total-content
+        # count (`total_words`): replacing words with total_words turned the
+        # cover letter's 498-word preference count into 580 and reported
+        # `no_venue_limit`, dropping min/max/within_preference (F17).
+        words = r.get("words")
+        if not isinstance(words, int):
+            words = r.get("total_words")
         base, cap = r.get("base"), r.get("cap")
+        pmin, pmax = r.get("min"), r.get("max")
         if not isinstance(words, int):
             continue
-        if base is None:
+        if base is None and pmax is not None:
+            if r.get("within_preference") is True:
+                status = "within_preference"
+            elif r.get("under_preference"):
+                status = "under_preference"
+            else:
+                status = "over_preference"
+        elif base is None:
             status = "no_venue_limit"
         elif words <= base:
             status = "ok"
@@ -1202,10 +1260,23 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
             status = "over_base"
         else:
             status = "over_relaxed"
-        rows.append({"section": r.get("section"), "words": words,
-                     "limit_base": base, "limit_relaxed": cap,
-                     "delta_base": (words - base) if base is not None else None,
-                     "status": status})
+        row = {"section": r.get("section"), "words": words,
+               "limit_base": base, "limit_relaxed": cap,
+               "delta_base": (words - base) if base is not None else None,
+               "status": status}
+        if isinstance(r.get("total_words"), int):
+            row["total_words"] = r["total_words"]
+        if pmin is not None:
+            row["min"] = pmin
+        if pmax is not None:
+            row["max"] = pmax
+        if r.get("within_preference") is not None:
+            row["within_preference"] = bool(r.get("within_preference"))
+        if r.get("over_preference") is not None:
+            row["over_preference"] = bool(r.get("over_preference"))
+        if r.get("source"):
+            row["source"] = str(r.get("source"))
+        rows.append(row)
     sub = ((fc.get("hygiene") or {}).get("submission_declaration") or {})
     _pkg_raw = str(fc.get("path") or "").strip()
     pkg_dir = Path(_pkg_raw) if _pkg_raw else None
@@ -1219,6 +1290,43 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
         except OSError:
             pass
         files.append(entry)
+    pkg_findings = [f for f in (cert.get("package_findings") or [])
+                    if isinstance(f, dict)]
+    readiness_blocking = [f for f in pkg_findings if not f.get("advisory")]
+    readiness_advisory = [f for f in pkg_findings if f.get("advisory")]
+    _cert_blockers = cert.get("blockers") or []
+    if not isinstance(_cert_blockers, (list, tuple)):
+        _cert_blockers = [str(_cert_blockers)]
+    token = revision_token
+    if token is None and isinstance(final, dict):
+        token = final.get("revision_token")
+    if token is None and isinstance(fc, dict):
+        token = fc.get("revision_token")
+    token_out = None
+    if isinstance(token, dict):
+        token_out = {k: token.get(k) for k in
+                     ("token", "files", "tokens_seen", "consistent", "notes")
+                     if k in token}
+    _oi = fc.get("open_items") or {}
+    _sib = _oi.get("sibling") if isinstance(_oi, dict) else None
+    _oi_counts = [
+        len((_oi.get("items") or [])) + len((_oi.get("discarded") or []))
+    ]
+    try:
+        if _oi.get("manual_steps_items"):
+            _oi_counts.append(int(_oi.get("manual_steps_items") or 0))
+    except (TypeError, ValueError):
+        pass
+    if isinstance(_sib, dict):
+        try:
+            if _sib.get("items"):
+                _oi_counts.append(int(_sib.get("items") or 0))
+        except (TypeError, ValueError):
+            pass
+    _oi_count = max(_oi_counts or [0])
+    _named = list(named_gaps_list) if named_gaps_list is not None else []
+    if named_gaps_list is None and isinstance(cert.get("named_gaps"), list):
+        _named = list(cert.get("named_gaps"))
     doc = {
         "schema": 1,
         "generated": utcnow(),
@@ -1237,9 +1345,11 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
         "decision": {"integrity": cert.get("integrity"),
                      "certified": cert.get("certified"),
                      "exit_code": cert.get("exit_code"),
-                     "blockers": len(cert.get("blockers") or []),
-                     "advisory": len([f for f in (cert.get("package_findings") or [])
-                                      if f.get("advisory")])},
+                     "submission_ready": cert.get("submission_ready"),
+                     "blockers": len(_cert_blockers) + len(readiness_blocking),
+                     "certification_blockers": len(_cert_blockers),
+                     "readiness_blocking_findings": len(readiness_blocking),
+                     "advisory": len(readiness_advisory)},
         "venue": {"id": ctx.cfg.get("venue"), "journal": ctx.cfg.get("journal"),
                   "article_type": ctx.cfg.get("article_type"),
                   "venue_source": ctx.cfg.get("venue_source"),
@@ -1251,9 +1361,30 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
         # count 0 -- claiming no author work for exactly the packages the readme marks
         # NOT READY.
         "open_items": {
-            "count": len((fc.get("open_items") or {}).get("items") or [])
-            + len((fc.get("open_items") or {}).get("discarded") or [])
+            "count": _oi_count,
+            "items": len(_oi.get("items") or []) if isinstance(_oi, dict) else 0,
+            "discarded": len(_oi.get("discarded") or []) if isinstance(_oi, dict) else 0,
+            "manual_steps_items": (_oi.get("manual_steps_items")
+                                   if isinstance(_oi, dict) else 0),
+            "sibling": ({"path": _sib.get("path"), "items": _sib.get("items")}
+                        if isinstance(_sib, dict) else None),
         },
+        # One place for the delivery metadata the readme and decision state:
+        # the revision token, readiness, certification gaps and named gaps
+        # were previously absent from a manifest-only read (F18).
+        "revision_token": token_out,
+        "submission_ready": cert.get("submission_ready"),
+        "readiness": {
+            "submission_ready": cert.get("submission_ready"),
+            "blocking_findings": len(readiness_blocking),
+            "advisory_findings": len(readiness_advisory),
+        },
+        "certification": {
+            "notes": list(cert.get("notes") or []),
+            "anonymity_gaps": cert.get("anonymity_gaps") or {},
+            "regenerated_pdfs": cert.get("regenerated_pdfs") or {},
+        },
+        "named_gaps": _named,
         # The hop this root started from (pristine protects THESE bytes).
         "origin": (getattr(ctx, "state", None) or {}).get("origin"),
     }
@@ -1699,13 +1830,37 @@ def manifest_record_problems(doc) -> list:
             problems.append(f"sections[{i}] is not an object")
             continue
         if row.get("status") not in ("ok", "over_base", "over_relaxed",
-                                     "no_venue_limit"):
+                                     "no_venue_limit", "within_preference",
+                                     "under_preference", "over_preference"):
             problems.append(f"sections[{i}].status {row.get('status')!r} is not a "
                             "known band")
     for i, row in enumerate(doc.get("submitted_set") or []):
         if isinstance(row, dict) and row.get("bytes") is not None \
                 and not row.get("sha256"):
             problems.append(f"submitted_set[{i}] has bytes but no sha256")
+    # Readiness/submission axes must agree across the manifest's own blocks:
+    # `decision.blockers` used to be 0 beside 5 readiness blockers (F15).
+    ready = doc.get("readiness")
+    if isinstance(ready, dict):
+        _sb = ready.get("submission_ready")
+        if "submission_ready" in doc and doc.get("submission_ready") != _sb:
+            problems.append("readiness.submission_ready disagrees with the manifest "
+                            "submission_ready")
+        if isinstance(ready.get("blocking_findings"), int):
+            if bool(_sb) and ready.get("blocking_findings") > 0:
+                problems.append("readiness.submission_ready is true beside "
+                                f"{ready.get('blocking_findings')} blocking finding(s)")
+            _rb = (dec or {}).get("readiness_blocking_findings")
+            if isinstance(_rb, int) and _rb != ready.get("blocking_findings"):
+                problems.append("decision.readiness_blocking_findings disagrees with "
+                                "readiness.blocking_findings")
+        if isinstance((dec or {}).get("blockers"), int) \
+                and isinstance((dec or {}).get("certification_blockers"), int) \
+                and isinstance((dec or {}).get("readiness_blocking_findings"), int):
+            if dec.get("blockers") != (dec.get("certification_blockers")
+                                       + dec.get("readiness_blocking_findings")):
+                problems.append("decision.blockers is not the sum of certification "
+                                "and readiness blockers")
     return problems
 
 

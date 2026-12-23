@@ -285,16 +285,16 @@ def _mini_docx_bytes(emf=b"\x01\x00\x00\x00" + b"EMFDATA" * 10):
 
 
 def test_c05_embedded_emf_preserved_and_warned():
-    print("\n== C05 (F08): embedded EMF is preserved and its gap reaches state ==")
+    print("\n== C05 (F08/F06): embedded EMF metadata is blanked and its gap reaches state ==")
     data, emf = _mini_docx_bytes()
     out, notes = pp._sanitize_ooxml_bytes(data)
     with zipfile.ZipFile(io.BytesIO(out)) as z:
         kept = z.read("word/media/image1.emf")
-    check("C05 an embedded EMF is not blanked to zero bytes",
-          kept == emf and len(kept) > 0, f"size={len(kept)}")
-    check("C05 the sanitizer names the preserved-image metadata gap",
-          any("image1.emf" in n and ("left as is" in n or "could not be sanitized" in n)
-              for n in notes), str(notes))
+    check("C05 an unsanitizable embedded EMF is blanked, not copied with metadata",
+          kept == b"", f"size={len(kept)}")
+    check("C05 the sanitizer names the blanked embedded-part gap",
+          any("image1.emf" in n and "blanked in the judge view" in n for n in notes),
+          str(notes))
 
     root = scratch("fb1222_c05_")
     write(root / "non-revised" / "ms.docx", data)
@@ -307,8 +307,8 @@ def test_c05_embedded_emf_preserved_and_warned():
     docx = next(p for p in view.rglob("*") if p.suffix.lower() == ".docx")
     with zipfile.ZipFile(docx) as z:
         view_emf = z.read("word/media/image1.emf")
-    check("C05 the judge-view EMF keeps its bytes and the gap is recorded",
-          view_emf == emf and any("image1.emf" in g for g in gaps),
+    check("C05 the judge-view EMF is blanked and the gap is recorded",
+          view_emf == b"" and any("image1.emf" in g for g in gaps),
           f"size={len(view_emf)} gaps={gaps}")
 
 

@@ -22,6 +22,24 @@ from __future__ import annotations
 
 import re
 
+# Version 2 (the pre-F23 classifier): README-AUTHOR-TO-COMPLETE.md was NOT in
+# the bookkeeping families. Kept verbatim so a recorded digest under rule
+# version 2 can migrate to version 3 instead of being marked stale.
+_BOOKKEEPING_NAME_RE_V2 = re.compile(
+    r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
+    r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
+    r"paper-refine-guideline|readme-revision-guideline|"
+    r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
+    r"readme-directory-structure|readme-directory-strucure|"
+    r"author_to_complete)"
+    r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)"
+    r"(?:\.(?:bak|old|orig|save|tmp))?$"
+    r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
+    r"\.(?:md|txt|json)(?:\.(?:bak|old|orig|save|tmp))?$"
+    r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)"
+    r"(?:\.(?:bak|old|orig|save|tmp))?$"
+    r"|^(?:_pipeline_done|scores)\.json(?:\.(?:bak|old|orig|save|tmp))?$", re.I)
+
 BOOKKEEPING_NAME_RE = re.compile(
     r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
     r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
@@ -32,6 +50,9 @@ BOOKKEEPING_NAME_RE = re.compile(
     # never submitted) so the rename does not resurrect them as content.
     r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
     r"readme-directory-structure|readme-directory-strucure|"
+    # The default readme-mode author checklist is bookkeeping for the same
+    # reason the judge view and revision token already exclude it (F23).
+    r"readme-author-to-complete|"
     r"author_to_complete)"
     r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)"
     r"(?:\.(?:bak|old|orig|save|tmp))?$"
@@ -67,8 +88,9 @@ _BOOKKEEPING_NAME_RE_V1 = re.compile(
     r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)$"
     r"|^(?:_pipeline_done|scores)\.json$", re.I)
 
-BOOKKEEPING_RULE_VERSION = 2
+BOOKKEEPING_RULE_VERSION = 3
 BOOKKEEPING_RULES = {1: _BOOKKEEPING_NAME_RE_V1,
+                     2: _BOOKKEEPING_NAME_RE_V2,
                      BOOKKEEPING_RULE_VERSION: BOOKKEEPING_NAME_RE}
 BOOKKEEPING_RULE_VERSIONS = tuple(sorted(BOOKKEEPING_RULES))
 

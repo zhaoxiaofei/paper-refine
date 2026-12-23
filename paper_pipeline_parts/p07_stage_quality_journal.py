@@ -1574,13 +1574,13 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
                         f"their `finding effect` (preserves/undoes <id> or none)")
         if led["missing_verdict"]:
             errs.append(f"integrate: {len(led['missing_verdict'])} ledger row(s) carry no "
-                        f"`verdict` (port / keep-self / synthesize / ignore-cosmetic) -- the "
-                        f"verdict is what classifies a row as an edit, so without it Rule 1B's "
+                        f"`verdict` (port / keep-self / synthesize / ignore-cosmetic, or "
+                        f"`dropped -- not in force`) -- the verdict is what classifies a row as an edit, so without it Rule 1B's "
                         f"`revalidated: confirmed` requirement cannot be enforced")
         if led["invalid_verdict"]:
             errs.append(f"integrate: {len(led['invalid_verdict'])} ledger row(s) carry a "
-                        f"`verdict` outside port / keep-self / synthesize / ignore-cosmetic -- "
-                        f"an unclassified row is not a disposed difference and the port gate "
+                        f"`verdict` outside port / keep-self / synthesize / ignore-cosmetic, or "
+                        f"the `dropped -- not in force` audit-drop row -- an unclassified row is not a disposed difference and the port gate "
                         f"cannot see it: " + "; ".join(led["invalid_verdict"][:4]))
         if led["invalid_size"]:
             errs.append(f"integrate: {len(led['invalid_size'])} ledger row(s) carry a `size` "
@@ -3380,8 +3380,9 @@ def postcheck_repair_verify(ctx: Ctx, rec: dict):
                                    for x in rows[:6] if isinstance(x, dict)))
     if blocked:
         reasons.append("verification requires manual work: " + str(blocked)[:400])
-    # NO LOOPBACK: a verification verdict never re-enters the repair. The
-    # repaired candidate stays a candidate; the unresolved reasons are WARNINGS
+    # NO LOOPBACK: a verification verdict never re-enters the repair. An
+    # adverse verification with unresolved rows/blocked work WITHHOLDS the
+    # repaired candidate from the judge field; the reasons are still WARNINGS
     # recorded for the author (decision.json + REVISION_VERIFY_WARNINGS.md), who
     # fixes them by hand in a later revision, not by another automatic pass.
     warns.extend(reasons)

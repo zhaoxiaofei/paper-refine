@@ -414,9 +414,11 @@ def test_helpers():
           any("could not remove added file" in w for w in warns), str(warns))
 
     src12 = (WS / "paper_pipeline_parts/p12_conflicts_decide.py").read_text(encoding="utf-8")
+    src29 = (WS / "paper_pipeline_parts/p29_overflow_helpers.py").read_text(encoding="utf-8")
+    src_bundle = src12 + src29
     check("C35 agent-written report/audit JSON is read without revive",
-          "report = read_json(cand, revive=False, lenient=True)" in src12
-          and 'audit.json", revive=False, lenient=True' in src12)
+          "report = read_json(cand, revive=False, lenient=True)" in src_bundle
+          and 'audit.json", revive=False, lenient=True' in src_bundle)
 
     tmp4 = scratch("fb0531_split_")
     rep = tmp4 / "reports"

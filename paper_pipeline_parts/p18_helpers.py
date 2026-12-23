@@ -1143,6 +1143,10 @@ def _with_table_gaps(rows: list, gaps: list, rule: str, limit: int) -> list:
         # document, so a consumer that reports findings by `document` does not
         # lose it (F14/R04). Several unreadable inputs stay in `detail`.
         "document": gap_files[0] if len(gap_files) == 1 else None,
+        # Keep the COMPLETE gap list in the machine-readable row: the detail
+        # below is a short human preview, and discarding gaps[6:] hid 93 of 99
+        # unexamined inputs from every report (F08).
+        "gaps": [str(g) for g in gaps],
         "detail": (f"{rule} was NOT evaluated on {len(gaps)} input(s): "
                    + "; ".join(gaps[:6]) + (" ..." if len(gaps) > 6 else "")
                    + ". Examine them by hand; a defect there would not appear in this list"),
@@ -3753,7 +3757,11 @@ def m30_hierarchy_problems(sb: Path, frozen_all, pkg: str = "") -> tuple:
     # (or of both it and the ledger) used to pass the check it was supposed to
     # fail (R04/F39). The live sandbox seed is the fallback only for a
     # PROMPT-less unit fixture.
-    judged_keys = set(judged_state["rows"])
+    # Compare MULTISETS (Counter), not sets: two seeded rows can share one
+    # identity, and a set made deleting one of two identical copies invisible
+    # (F03). The sibling `seeded_identity_problems` (p29) already compares
+    # counters for the same reason.
+    judged_counts = Counter(judged_state["rows"])
     reference_rows, reference_available, reference_label = _m30_seed_reference_state(sb)
     if not reference_available:
         if (Path(sb) / "PROMPT.md").is_file():
@@ -3774,14 +3782,16 @@ def m30_hierarchy_problems(sb: Path, frozen_all, pkg: str = "") -> tuple:
                               if (judged != M30_HIERARCHY_REL and sandbox_state
                                   and sandbox_state["readable"]) else [])
             reference_label = M30_HIERARCHY_REL
-    dropped = [k for k in reference_rows if k not in judged_keys]
+    reference_counts = Counter(reference_rows)
+    dropped = sorted((reference_counts - judged_counts).elements())
     if dropped:
         errs.append(
             f"{judged} is missing {len(dropped)} of the {len(reference_rows)} seeded M30 "
             f"row(s) recorded in {reference_label} that name a candidate producer: "
-            f"{len(dropped)} seeded row(s) were DROPPED instead of disposed. Copy every "
-            f"seeded row into the answer and dispose it in place (`OK -- ...` / "
-            f"`contradiction -- ...` / `unable — ...`).")
+            f"{len(dropped)} seeded row(s) were DROPPED instead of disposed (including "
+            f"duplicate seeded identities). Copy every seeded row into the answer and "
+            f"dispose it in place (`OK -- ...` / `contradiction -- ...` / "
+            f"`unable — ...`).")
     if actionable and empty == actionable:
         # None of the rows that actually need a comparison was disposed: the
         # check was not run at all, not merely left one row short. Fail the

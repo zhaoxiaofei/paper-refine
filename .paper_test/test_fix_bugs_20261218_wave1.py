@@ -83,8 +83,12 @@ def test_f02_one_judge_with_conflicts():
           "NOT APPLICABLE" not in header and "1 conflict(s) flagged" in header, header)
     zero = dict(data, conflicts=[],
                 counts={"total": 0, "blocker": 0, "major": 0, "minor": 0})
-    check("F02 zero-conflict one-judge round keeps NOT APPLICABLE",
-          "NOT APPLICABLE" in pp.judge_conflicts_markdown(zero))
+    zero_md = pp.judge_conflicts_markdown(zero)
+    check("F02 zero-conflict one-judge round reports zero conflicts, not NOT APPLICABLE",
+          "NOT APPLICABLE" not in zero_md
+          and "zero conflicts detected" in zero_md.lower()
+          and "directed comparison pairs" in zero_md,
+          zero_md[:240])
 
 
 # ------------------------------------------------------------------ F03

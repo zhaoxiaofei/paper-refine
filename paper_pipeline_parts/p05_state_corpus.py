@@ -3945,14 +3945,13 @@ def _sanitize_ooxml_bytes(data: bytes, file_map: dict = None, old_rel: str = "")
                     _nested_notes = ["no anonymizing transform for this embedded "
                                      "part"]
                 if _nested is None or _judge_view_omission(_nested_notes):
-                    # Do not repeat the sanitizer's omission wording here.
-                    if "/media/" in low and _nested_ext in VIEW_IMAGE_EXTS and _nested_ext not in (".png", ".jpg", ".jpeg"):
-                        _nested, _nested_notes = payload, []
-                        notes.append(f"embedded image {name!r} could not be sanitized; "
-                                     f"original bytes preserved (metadata-anonymity gap)")
-                    else:
-                        notes.append(f"embedded part {name!r} could not be made anonymous; it was blanked in the judge view")
-                        _nested, _nested_blanked = b"", True
+                    # Do not repeat the sanitizer's omission wording here. Every
+                    # unsanitizable embedded part (including EMF/WMF images,
+                    # whose vector metadata cannot be stripped remotely) is
+                    # BLANKED: copying its original bytes preserved the author
+                    # metadata in the judge view (F06).
+                    notes.append(f"embedded part {name!r} could not be made anonymous; it was blanked in the judge view")
+                    _nested, _nested_blanked = b"", True
                 if _nested != payload:
                     stripped += 1
                 if not _nested_blanked:
@@ -5094,7 +5093,7 @@ def _judge_view_omission(notes) -> bool:
 
 
 def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
-    """(transformed bytes | None, notes) for one view file (None = copy as is).
+    """(transformed bytes | None, notes) for one view file (None = omit/copy gap).
 
     `omitted` is the view plan's set of source files that cannot be made
     anonymous. References to such a file must be neutralized instead of being
@@ -5152,8 +5151,8 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
         if raw is None:
             return None, _bad
         # EPS is PostScript, not XML: its %%Creator/%%CreationDate/
-        # %%DocumentData comments cannot be stripped safely here. The bytes are
-        # copied as-is and the gap is named (F164).
+        # %%DocumentData comments cannot be stripped safely here, so the file
+        # is OMITTED like an unreadable SVG/RTF and the gap is named (F164/F35).
         return None, ["EPS vector metadata (creator/date/document data) is not "
                       "sanitized; metadata left as is in the judge view"]
     if ext == ".gz":
@@ -5456,24 +5455,18 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
                 f"{rel}: {_notes[-1]}; omitted from the judge view"[:400])
             continue
         if data is None:
-            # The only remaining copy-as-is case is a type the sanitizer
-            # deliberately keeps (EPS): it carries its own "left as is" note.
-            # Unknown types are omitted by _view_plan, never copied (F62).
-            try:
-                shutil.copyfile(src, out)             # content only: no metadata
-            except OSError as e:
-                # An unreadable image/other copy-as-is payload must be an
-                # omitted, named gap -- never a PermissionError escaping the
-                # whole judge materialization (F079).
-                _transform_warnings.append(
-                    f"{file_map[rel]}: unreadable source ({type(e).__name__}: {e}); "
-                    f"omitted from the judge view"[:400])
-                continue
-        else:
-            # Atomic no-follow writer: a planted symlink entry is replaced, not
-            # written through, and an interrupted write cannot leave a
-            # truncated judge-view file that still affects later digests (F48).
-            write_bytes_atomic(out, data)
+            # Every payload whose transform returned None is an omission: the
+            # plan already excluded such files, and a source that changed to
+            # unreadable between plan and write must be omitted too. There is
+            # no copy-as-is survivor (F35); never copy raw bytes into the view.
+            _transform_warnings.append(
+                f"{rel}: {(_notes[-1] if _notes else 'the file cannot be made anonymous')}; "
+                f"omitted from the judge view"[:400])
+            continue
+        # Atomic no-follow writer: a planted symlink entry is replaced, not
+        # written through, and an interrupted write cannot leave a
+        # truncated judge-view file that still affects later digests (F48).
+        write_bytes_atomic(out, data)
         try:
             os.chmod(out, 0o644)
         except OSError:
@@ -8595,7 +8588,9 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
                     dedup_mode=dedup_mode_of(ctx),
                     author_to_complete=author_to_complete_mode_of(ctx),
                     venue_norm=venue_norm_for(ctx),
-                    execution_profile=execution_profile_of(ctx)))
+                    execution_profile=execution_profile_of(ctx),
+                    judge_view_note=judge_view_omission_note(
+                        ctx, r, vid, j, label_map)))
             # The judge prompt deliberately carries NO previous-attempt block,
             # even on a retry: rule 4 blinds the panel, and the failure messages
             # it would be handed can name the round and point at an archive whose

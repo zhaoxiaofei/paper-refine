@@ -2762,7 +2762,8 @@ DIFF_LEDGER_RULE = """INTEGRATION DIFFERENCE LEDGER — one row per difference, 
   When you merge the donors into your copy, record EVERY difference you considered in
   integrated/DIFF_LEDGER.md as a row:
     `file | donor | location | size (small = wording/sentence, large = section/organization) |
-    donor says | self says | verdict (port / keep-self / synthesize / ignore-cosmetic) |
+    donor says | self says | verdict (port / keep-self / synthesize / ignore-cosmetic; or
+    `dropped -- not in force` for an auditor-dropped frozen X id) |
     revalidated (confirmed / rejected) | why |
      effect on a claim/number/figure (or "none") | artifact (a path under integrated/work/) |
      finding effect (preserves <id> / undoes <id> / none)`
@@ -2811,7 +2812,9 @@ DIFF_LEDGER_RULE = """INTEGRATION DIFFERENCE LEDGER — one row per difference, 
   donor appears, that both size classes are present when the pool has both levels, and that the
   `artifact`, `finding effect` and `revalidated` columns are filled. A `port` or `synthesize` row
   without `revalidated: confirmed` is a hard failure; a `revalidated` cell other than
-  `confirmed`/`rejected` is a hard failure on any row."""
+  `confirmed`/`rejected` is a hard failure on any row. For an auditor-dropped frozen X id the
+  discovery block prescribes one explicit `dropped -- not in force` row; that non-edit verdict
+  is accepted (with `revalidated: rejected` or `confirmed`) and is not a port."""
 
 INTEGRATION_REVALIDATION_RULE = """YOU ARE A FINDING-CONSUMING SESSION — RE-VERIFY EVERY INPUT ITEM BEFORE PORTING:
   The donor packages under others/<id>/ are the caller-supplied candidate source; the round's
@@ -5157,7 +5160,8 @@ def judge_prompt(sandbox: Path, run_id: str, r: int, target_id: str, judge_index
                  zotero: str = DEFAULT_ZOTERO_MODE,
                  field_first: bool = False, venue=None, dedup_mode: str = "off",
                  venue_norm: str = "", author_to_complete: str = DEFAULT_AUTHOR_TO_COMPLETE,
-                 execution_profile: str = EXECUTION_PROFILE_DEFAULT) -> str:
+                 execution_profile: str = EXECUTION_PROFILE_DEFAULT,
+                 judge_view_note: str = "") -> str:
     """Relative-judgment prompt, one per (version, judge) session (Section C4).
 
     A judge gets NO previous-attempt block, even on a retry: rule 4 blinds it.
@@ -5188,7 +5192,8 @@ def judge_prompt(sandbox: Path, run_id: str, r: int, target_id: str, judge_index
             .replace("@@PLACEHOLDER_RULE@@",
                      placeholder_rule_judge_text(author_to_complete))
             .replace("@@AUX_FILES_RULE@@", AUX_FILES_RULE)
-            .replace("@@DERIVED_OUTPUTS_RULE@@", derived_outputs_rule(prof))
+            .replace("@@DERIVED_OUTPUTS_RULE@@",
+                     derived_outputs_rule(prof, judge_view_note=judge_view_note))
             .replace("@@VALIDATION_RULE@@", validation_block("judge"))
             .replace("@@VISUAL_INSPECTION_RULE@@",
                      visual_inspection_block(VISUAL_ARTIFACT_JUDGE, prof))

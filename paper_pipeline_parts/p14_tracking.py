@@ -1475,12 +1475,18 @@ def compile_tracking_pdfs(ctx: Ctx, entry: dict, *, quiet: bool = False) -> None
             if rewrites:
                 c["ref_rewrites"] = rewrites
                 for target in (src, ctx.root / str(c.get("out") or "")):
-                    if target.is_file():
-                        # The copy may have inherited a read-only mode from a
-                        # read-only staged source (the template-first package):
-                        # our own auxiliary is made writable before the rewrite.
-                        tracking_force_writable(target)
-                        target.write_text(new_text, encoding="utf-8")
+                    if not (target.is_file() or target.is_symlink()):
+                        continue
+                    # Refuse a symlinked parent BEFORE chmod/write (a planted
+                    # package subdirectory link redirected the rewrite outside
+                    # the tree), then use the atomic no-follow writer so a
+                    # crash cannot leave a truncated tracked .tex (F33).
+                    _refuse_symlinked_parent(target)
+                    # The copy may have inherited a read-only mode from a
+                    # read-only staged source (the template-first package):
+                    # our own auxiliary is made writable before the rewrite.
+                    tracking_force_writable(target)
+                    write_text_atomic(target, new_text, encoding="utf-8")
                 # The rewire CHANGES the tracked copy's bytes after
                 # track_one_pair recorded their digest. Refreshing the digest
                 # here keeps the row fresh on the next call; leaving the

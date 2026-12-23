@@ -760,12 +760,12 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                 if led["missing_verdict"]:
                     errs.append(f"integrate: {len(led['missing_verdict'])} ledger row(s) carry "
                                 f"no `verdict` (port / keep-self / synthesize / "
-                                f"ignore-cosmetic) -- without it no row is classified as an "
+                                f"ignore-cosmetic, or `dropped -- not in force`) -- without it no row is classified as an "
                                 f"edit, so Rule 1B cannot be enforced")
                 if led["invalid_verdict"]:
                     errs.append(f"integrate: {len(led['invalid_verdict'])} ledger row(s) carry a "
                                 f"`verdict` outside port / keep-self / synthesize / "
-                                f"ignore-cosmetic -- an unclassified row is not a disposed "
+                                f"ignore-cosmetic, or `dropped -- not in force` -- an unclassified row is not a disposed "
                                 f"difference: " + "; ".join(led["invalid_verdict"][:4]))
                 if led["invalid_size"]:
                     errs.append(f"integrate: {len(led['invalid_size'])} ledger row(s) carry a "

@@ -972,9 +972,11 @@ def test_pkg21_definition_overreach():
 def test_pkg22_cited_note_negation():
     print("\n== PKG-22 claim vs the note it cites ==")
     root = scratch("pkg22_")
+    # A real contradiction: the main text claims the intrinsic-failure reading
+    # the cited note explicitly denies.
     (root / "ms-2-mainText-abcdef0.md").write_text(
-        "The benchmark also exposed a purity floor: on low-purity primary tumors (inferred "
-        "purity < 0.20), all seven callers performed near-randomly across the datasets "
+        "The benchmark also exposed a purity floor: the callers demonstrated an intrinsic "
+        "failure of particular callers in low-purity samples across the datasets "
         "(per-dataset results in Supplementary Note 1).\n")
     (root / "ms-9-suppNote.md").write_text(
         "Metrics also tended to approach chance levels in several datasets with low inferred "
@@ -984,8 +986,22 @@ def test_pkg22_cited_note_negation():
     check("the claim that cites a contradicting note is seeded", len(rows) == 1, str(rows))
     if rows:
         check("the row quotes both the claim and the note",
-              "purity floor" in rows[0]["detail"]
+              "intrinsic failure" in rows[0]["detail"]
               and "not be interpreted" in rows[0]["detail"])
+    # COMPATIBLE pair (the exact shape that was a false positive): a low-purity
+    # decline plus a caveat saying the decline is not evidence of intrinsic
+    # caller failure. The note does not deny the main-text claim.
+    (root / "ms-2-mainText-abcdef0.md").write_text(
+        "The same benchmark also exposed a purity-dependent decline on low-purity primary "
+        "tumors: metrics tended to approach chance levels across the datasets "
+        "(per-dataset results in Supplementary Note 1).\n")
+    (root / "ms-9-suppNote.md").write_text(
+        "Metrics also tended to approach chance levels in several datasets with low inferred "
+        "tumor purity. They should therefore not be interpreted as evidence of an intrinsic "
+        "failure of a particular caller in low-purity samples.\n")
+    check("a compatible decline-and-caveat pair produces no row",
+          pp.scan_cited_note_negations(root) == [],
+          str(pp.scan_cited_note_negations(root)))
     # A limitation in the note that does not deny the citing claim is not a row.
     (root / "ms-2-mainText-abcdef0.md").write_text(
         "The callers performed best on BAM-format data (Supplementary Note 1).\n")

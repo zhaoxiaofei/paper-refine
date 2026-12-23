@@ -279,7 +279,9 @@ def materialize_post_repair_judges(ctx: Ctx, r: int,
                 dedup_mode=dedup_mode_of(ctx),
                 author_to_complete=author_to_complete_mode_of(ctx),
                 venue_norm=venue_norm_for(ctx),
-                execution_profile=execution_profile_of(ctx)))
+                execution_profile=execution_profile_of(ctx),
+                judge_view_note=judge_view_omission_note(
+                    ctx, r, vid, j, {label: other}, seed=seed)))
             stamp_tree(sb, view_stamp)
             make_tree_readonly(sb / "target")
             make_tree_readonly(sb / "field")

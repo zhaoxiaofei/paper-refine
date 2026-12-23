@@ -906,8 +906,9 @@ def judge_conflicts_markdown(data: dict) -> str:
     lines = [
         F"# Judge-conflict manual checks — round {r}",
         "",
-        (F"Generated {data.get('generated')}; conflict check NOT APPLICABLE — "
-         F"one judge per version, so no pair of independent sheets can disagree."
+        (F"Generated {data.get('generated')}; zero conflicts detected — the directed "
+         F"comparison pairs across versions were still checked; independence is across "
+         F"directed judge sessions, not a second judge on the same target."
          if _jpv == 1 and not _total else
          F"Generated {data.get('generated')}; {_total} conflict(s) flagged: "
          F"{counts.get('blocker', 0)} blocker, {counts.get('major', 0)} major, "
@@ -940,9 +941,10 @@ def judge_conflicts_markdown(data: dict) -> str:
         lines.append("")
     if not conflicts:
         lines.append(
-            "No cross-judge conflict check is possible: one judge per version, so the "
-            "detector has no second sheet to compare (this is not a clean bill; the "
-            "panel's precision is unmeasured)."
+            "Zero conflicts were detected among the directed comparison pairs across "
+            "versions. One judge per version has no second sheet on the same target, "
+            "so this is not a clean bill of the panel's precision; independence is "
+            "across directed judge sessions, not a second judge on the same target."
             if _jpv == 1 else
             "No cross-judge conflicts were detected for this round.")
         return "\n".join(lines) + "\n"
@@ -1020,8 +1022,9 @@ def write_judge_conflicts_todo(ctx: Ctx) -> Path:
             lines.append(F"Warning: {dropped} malformed conflict row(s) were ignored.")
             lines.append("")
         if not conflicts:
-            lines.append("Not applicable — one judge per version, so no cross-judge check "
-                         "exists for this round (not a clean bill)."
+            lines.append("Zero conflicts detected — the directed comparison pairs across "
+                         "versions were checked; independence is across directed judge "
+                         "sessions, not a second judge on the same target (not a clean bill)."
                          if data.get("judges_per_version") == 1 else "None detected.")
             lines.append("")
             continue
@@ -1939,8 +1942,11 @@ def score_model_doc(ctx=None, floor=None, dedup=None, rule=None) -> dict:
                            "must be unique, and prior-round findings must be reconciled",
         "base_is_winnable": True,
         "note_on_gates": "caption length and hand-off placeholders are advisory and never gate; "
-                         "the only eligibility gates are a complete panel for every ranked row "
-                         "plus, for a fresh arm, the vs-original anti-regression gate",
+                         "the eligibility gates are a complete panel for every ranked row, "
+                         "the vs-original anti-regression gate for a fresh arm, and for a "
+                         "repaired candidate a clean independent verification (unresolved "
+                         "rows or blocked verification work withhold a{k}r from the judge "
+                         "field)",
     }
 
 

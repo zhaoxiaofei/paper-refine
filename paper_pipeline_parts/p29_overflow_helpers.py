@@ -2803,6 +2803,49 @@ def _fact_merge_survivors(pairs, base_units) -> dict:
         out[id(b)] = keys
     return out
 
+def _current_judge_view_keys(ctx: Ctx) -> set:
+    """The state keys belonging to the CURRENT admitted (done) judge views.
+
+    None when this root has no reconstructable judge-run records (unit
+    fixtures and pre-judge publication): callers then keep the historical
+    behaviour. When judge runs exist, historical view seeds, stale arms and
+    arms that never entered the field must not leak into certification (F54).
+    """
+    state = getattr(ctx, "state", None)
+    runs = state.get("runs") if isinstance(state, dict) else None
+    if not isinstance(runs, dict):
+        return None
+    keys = set()
+    found = False
+    for rec in runs.values():
+        if not isinstance(rec, dict):
+            continue
+        if rec.get("kind") not in ("judge", "post_repair_judge"):
+            continue
+        if rec.get("status") != "done":
+            continue
+        found = True
+        r, tid, j = rec.get("round"), rec.get("target_id"), rec.get("judge_index")
+        if r is None or tid is None or j is None:
+            continue
+        try:
+            if rec.get("kind") == "post_repair_judge":
+                seed = (f"{judge_salt_of(ctx)}|"
+                        f"{judge_token_for(ctx, r, f'post_repair|{tid}')}|{int(j)}")
+            else:
+                seed = judge_view_seed_for(ctx, r, tid, j)
+        except Exception:                                          # noqa: BLE001
+            continue
+        pairs = [(str(tid), "target")] + [
+            (str(vid), str(label))
+            for label, vid in sorted((rec.get("label_map") or {}).items())]
+        for vid, suffix in pairs:
+            vs = f"{seed}|{suffix}"
+            keys.add("%d:%s:%s" % (
+                int(r), vid, hashlib.sha256(str(vs).encode("utf-8")).hexdigest()[:12]))
+    return keys if found else None
+
+
 def anonymity_gap_summary(gaps: dict) -> str:
     """One accurate certification note for the judge-view anonymity gaps.
 
@@ -2813,8 +2856,8 @@ def anonymity_gap_summary(gaps: dict) -> str:
     "omitted from the judge view" (F18). Count the two shapes separately and
     state which one actually happened.
     """
-    omitted_files, retained_files = set(), set()
-    omitted = retained = 0
+    omitted_files, retained_files, blanked_files = set(), set(), set()
+    omitted = retained = blanked = 0
     for rows in (gaps or {}).values():
         for warning in (rows or ()):
             _w = str(warning)
@@ -2825,11 +2868,15 @@ def anonymity_gap_summary(gaps: dict) -> str:
             if "omitted from the judge view" in _w:
                 omitted += 1
                 omitted_files.add(_file)
+            elif "blanked in the judge view" in _w:
+                blanked += 1
+                blanked_files.add(_file)
             else:
                 retained += 1
                 retained_files.add(_file)
     omitted_files = len(omitted_files)
     retained_files = len(retained_files)
+    blanked_files = len(blanked_files)
     if omitted and retained:
         summary = (f"anonymity: judge view construction omitted {omitted_files} distinct "
                    f"file(s) ({omitted} view omission(s)) the sanitizer could not fully "
@@ -2839,10 +2886,17 @@ def anonymity_gap_summary(gaps: dict) -> str:
         summary = (f"anonymity: judge view construction omitted {omitted_files} distinct "
                    f"file(s) ({omitted} view omission(s)) the sanitizer could not fully "
                    f"anonymize")
+    elif blanked and not retained:
+        summary = (f"anonymity: judge view construction blanked embedded content in "
+                   f"{blanked_files} distinct file(s) ({blanked} content gap(s)); no "
+                   f"retained metadata was left in the view")
     else:
         summary = (f"anonymity: judge view(s) carry {retained_files} distinct file(s) "
                    f"({retained} retained-metadata gap(s)) whose metadata "
                    f"the sanitizer could not fully anonymize")
+    if (omitted or retained) and blanked:
+        summary += (f"; {blanked_files} distinct file(s) had embedded content blanked "
+                    f"({blanked} content gap(s))")
     return (summary + " (see `anonymity_gaps`); the panel is blinded by view "
             "construction, but this decision does not prove complete anonymity")
 
@@ -2964,16 +3018,13 @@ def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
         rec["attempts_log"] = history
     entry = next((e for e in reversed(history)
                   if isinstance(e, dict) and e.get("attempt") == n), None)
-    record = dict(entry or {"attempt": n, "ok": False, "errors": [], "warnings": []})
-    record.update({"run_id": rec.get("id"), "kind": rec.get("kind"), "round": rec.get("round"),
-                   "sandbox": str(sb.relative_to(root)) if sb.is_dir() else None,
-                   "attempts_in_sandbox": inside,
-                   "inputs_generation": _inputs_generation(rec),
-                   "moved_at": utcnow(), "moved_to": str(dest.resolve().relative_to(root))})
-    # The attempt may ALREADY have a full archive from an earlier move (a retry
-    # whose rebuild failed left an empty sandbox directory behind). A second
-    # call must not create an empty try2 archive or overwrite the attempts_log
-    # pointers from the full try1 archive (F04).
+    # The attempt may ALREADY have a full archive from an earlier move (a
+    # stale/revalidation reset of a completed attempt, or a retry whose
+    # rebuild failed and left an empty sandbox directory behind). A second
+    # call must not overwrite the attempts_log pointer from the full try1
+    # archive (F04), and a NON-empty later sandbox generation must get its own
+    # attempt/event identity and log entry instead of rewriting the previous
+    # attempt's record (F02).
     existing_archive = None
     if entry is not None:
         for _key in ("archive", "sandbox_moved_to"):
@@ -3002,11 +3053,42 @@ def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
         return existing_archive
     if dest.exists():
         dest = unique_path(dest)
-    # Record the path the rename will ACTUALLY use before writing
-    # record.json: unique_path() may have renamed it, and the post-write
-    # update below used to reach only the in-memory dict, leaving the
-    # archived record pointing at the pre-collision name.
-    record["moved_to"] = str(dest.resolve().relative_to(root))
+    new_attempt = None
+    archive_entry = entry
+    if existing_archive is not None:
+        # This sandbox is a later generation of an attempt that already has
+        # its archive. Give the new archive a distinct identity so both log
+        # entries keep their own archive pointers (F02).
+        _used = []
+        for _e in history:
+            if not isinstance(_e, dict):
+                continue
+            try:
+                _used.append(int(_e.get("attempt") or 0))
+            except (TypeError, ValueError, OverflowError):
+                continue
+        new_attempt = max([next_attempt_number(rec)] + ([max(_used) + 1] if _used else []))
+        archive_entry = None
+        _base = dict(entry or {})
+        for _k in ("archive", "sandbox_moved_to", "archived", "agent_log",
+                   "moved_to", "moved_at", "attempts_in_sandbox",
+                   "inputs_generation"):
+            _base.pop(_k, None)
+        record = _base
+        record["attempt"] = new_attempt
+        record.setdefault("ok", False)
+        record.setdefault("errors", [])
+        record.setdefault("warnings", [])
+        inside = [new_attempt]
+    else:
+        record = dict(entry or {"attempt": n, "ok": False, "errors": [], "warnings": []})
+    record.update({"attempt": record.get("attempt", n),
+                   "run_id": rec.get("id"), "kind": rec.get("kind"), "round": rec.get("round"),
+                   "sandbox": str(sb.relative_to(root)) if sb.is_dir() else None,
+                   "attempts_in_sandbox": inside,
+                   "inputs_generation": _inputs_generation(rec),
+                   "moved_at": utcnow(),
+                   "moved_to": str(dest.resolve().relative_to(root))})
     try:
         sb.rename(dest)
     except OSError as exc:
@@ -3032,7 +3114,10 @@ def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
             f"there and the original {sb} was left intact -- nothing inside a "
             f"sandbox is deleted") from exc
     write_json_atomic(dest / "record.json", record)
-    if entry is not None:
+    if new_attempt is not None:
+        rec["attempts_done"] = max(_state_counter(rec, "attempts_done"), new_attempt)
+    if archive_entry is not None:
+        entry = archive_entry
         entry["archived"] = True
         entry["archive"] = str(dest.resolve().relative_to(root))
         entry["sandbox_moved_to"] = str(dest.resolve().relative_to(root))
@@ -3040,7 +3125,17 @@ def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
         if log.is_file():
             entry["agent_log"] = str(log.resolve().relative_to(root))
     else:
-        rec.setdefault("attempts_log", []).append(record)
+        # Append the new archive entry (never overwrite the prior attempt's
+        # pointer). Mutate the appended entry in place so state.json names the
+        # archive that was actually written.
+        new_entry = record
+        new_entry["archived"] = True
+        new_entry["archive"] = str(dest.resolve().relative_to(root))
+        new_entry["sandbox_moved_to"] = str(dest.resolve().relative_to(root))
+        log = dest / "_agent.log"
+        if log.is_file():
+            new_entry["agent_log"] = str(log.resolve().relative_to(root))
+        rec.setdefault("attempts_log", []).append(new_entry)
     ctx.log("failed-sandbox-moved", rec.get("id"),
             f"attempt {n}: {dest.resolve().relative_to(root)}")
     print(f"  [keep] {rec['id']}: failed try {dest.name.rsplit('_try', 1)[-1].split('_')[0]}'s "
@@ -3815,6 +3910,12 @@ def record_anonymity_gaps(ctx: Ctx, certification: dict) -> None:
     """
     gaps = getattr(ctx, "state", {}).get("view_transform_warnings") or {}
     regen = getattr(ctx, "state", {}).get("view_regenerate_pdfs") or {}
+    active_keys = _current_judge_view_keys(ctx)
+    if active_keys is not None:
+        if isinstance(gaps, dict):
+            gaps = {k: rows for k, rows in gaps.items() if k in active_keys}
+        if isinstance(regen, dict):
+            regen = {k: val for k, val in regen.items() if k in active_keys}
     if isinstance(regen, dict) and regen:
         regen_by_file = _regenerated_pdfs_by_file(regen)
         certification["regenerated_pdfs"] = regen_by_file
@@ -3873,3 +3974,328 @@ def _provenance_lookup_coverage(lookups):
             f"lookup(s) were skipped (not checked, not 'no hit'): "
             + "; ".join(reasons[:3]))
     return len(skipped), note
+
+
+def judge_view_omission_note(ctx: Ctx, r: int, target_vid, judge_index,
+                             label_map: dict, seed: str = None) -> str:
+    """The per-view omitted-file paragraph for THIS judge session's prompt.
+
+    A globally rendered claim that every omitted PDF has an editable source was
+    false for the Reporting Summary PDF (F05): the view plan omits a PDF with no
+    source as an ordinary named gap. Name the actual omitted files and only the
+    regeneration sources that exist for this view.
+    """
+    state = getattr(ctx, "state", None)
+    if not isinstance(state, dict):
+        return ""
+    regen_all = state.get("view_regenerate_pdfs") or {}
+    warn_all = state.get("view_transform_warnings") or {}
+    try:
+        if not seed:
+            seed = judge_view_seed_for(ctx, r, target_vid, judge_index)
+    except Exception:                                              # noqa: BLE001
+        return ""
+    pairs = [(str(target_vid), "target")] + [
+        (str(vid), str(label)) for label, vid in sorted((label_map or {}).items())]
+    regen, absent = {}, []
+    for vid, suffix in pairs:
+        vs = f"{seed}|{suffix}"
+        try:
+            h = hashlib.sha256(str(vs).encode("utf-8")).hexdigest()[:12]
+        except Exception:                                          # noqa: BLE001
+            continue
+        key = "%d:%s:%s" % (int(r), vid, h)
+        for rel, note in (regen_all.get(key) or {}).items():
+            regen.setdefault(str(rel), str(note))
+        for w in (warn_all.get(key) or ()):
+            ws = str(w)
+            if "omitted from the judge view" not in ws:
+                continue
+            rel = ws.split(":", 1)[0].strip()
+            if rel and rel not in regen and rel not in absent:
+                absent.append(rel)
+    lines = []
+    if regen:
+        lines.append("For THIS judge view, these PDFs were omitted because their metadata "
+                     "could not be blanked; regenerate each from its editable source "
+                     "listed here before scoring:")
+        lines.extend(f"  - {rel}: {note}" for rel, note in sorted(regen.items()))
+    if absent:
+        lines.append("For THIS judge view, these files are ABSENT from the scored content "
+                     "and have NO editable source to regenerate; do not score their absence "
+                     "and do not assume a source exists:")
+        lines.extend(f"  - {rel}" for rel in sorted(absent))
+    if not lines:
+        lines.append("For THIS judge view, no file was omitted for identifying metadata.")
+    return "\n    ".join(lines)
+
+
+def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
+    """The champion's open review items + its own hand-off list.
+
+    Returns {"run", "kind", "statuses", "items", "discarded", "manual_steps",
+    "manual_steps_text", "manual_steps_items"}. `items` are the rows the
+    champion's revision left open for the author (`manual-required`,
+    `fixed-with-caveat`, `unresolved`); `discarded` are the rows the reviser
+    closed as `discarded` where the round's auditor did NOT support the drop --
+    a drop hides the finding from every later reader, so it is reported as its
+    own item (REV-2) instead of vanishing with the sandbox.
+    """
+    info = {"run": None, "kind": None, "statuses": {}, "items": [], "discarded": [],
+            "manual_steps": None, "manual_steps_text": None, "manual_steps_items": 0,
+            "manual_todo_csv": None}
+    rec = champion_producing_run(ctx, final)
+    rid = rec.get("id")
+    if not rid:
+        return info
+    info["run"] = rid
+    info["kind"] = rec.get("kind")
+    # The run id is data from state.json, not a trusted path fragment: a `../`
+    # or absolute id (or a symlinked run dir) must never read another run's
+    # review items or escape the root (F231).
+    if (not re.fullmatch(r"[A-Za-z0-9_.\-]+", str(rid))
+            or ".." in str(rid)):
+        info["error"] = (f"the producing run id {rid!r} is not a valid run id; its open "
+                         f"review items cannot be read safely")
+        info["sandbox_missing"] = True
+        return info
+    sb = ctx.runs_dir / str(rid)
+    try:
+        sb_resolved = sb.resolve()
+        sb_resolved.relative_to(ctx.runs_dir.resolve())
+    except (OSError, RuntimeError, ValueError):
+        info["error"] = (f"the producing run's sandbox {sb} resolves outside this root; "
+                         f"its open review items cannot be read safely")
+        info["sandbox_missing"] = True
+        return info
+    if sb.is_symlink():
+        info["error"] = (f"the producing run's sandbox {sb} is a symlink; its open "
+                         f"review items cannot be read safely")
+        info["sandbox_missing"] = True
+        return info
+    if not sb.is_dir():
+        # A pruned/removed producing sandbox is NOT "no open items": the hand-off
+        # list cannot be reconstructed, so readiness must fail closed and the
+        # existing sibling must not be deleted (F008).
+        info["error"] = (f"the producing run's sandbox {sb} is missing; its open "
+                         f"review items cannot be reconstructed")
+        info["sandbox_missing"] = True
+        return info
+    outdir = sb / output_dir_of(rec)
+    report, unreadables = _scan_champion_stage_report(outdir)
+    if unreadables and not report:
+        # A corrupt ledger is NOT "no open items": `report = report or {}`
+        # silently dropped every manual-required/fixed-with-caveat item and the
+        # package was reported submission-ready (F099). Fail closed, exactly
+        # like the missing-sandbox branch.
+        unreadable = unreadables[0]
+        info["error"] = (f"the champion's {unreadable.name} is corrupt or unreadable "
+                         f"({unreadable.relative_to(ctx.root).as_posix()}); the open author "
+                         f"items it records are UNKNOWN")
+        info["report_unreadable"] = True
+        return info
+    report = report or {}
+    raw_counts = ((report.get("counts_by_status") or report.get("counts") or {})
+                  if isinstance(report, dict) else {})
+    if not isinstance(raw_counts, dict):
+        # `(report.get(...) or {})` replaces only FALSY values: a non-empty
+        # list/string reached `.items()` and crashed `decide` with
+        # AttributeError instead of the documented fail-closed refusal (F20).
+        info["error"] = (f"the champion's counts_by_status/counts is not a JSON object "
+                         f"(it is a {type(raw_counts).__name__}); the open author "
+                         f"item status counts are UNKNOWN")
+        info["report_unreadable"] = True
+        return info
+    info["statuses"] = {str(k).strip().lower(): int(v)
+                        for k, v in raw_counts.items() if is_int(v)}
+    coverage = {str(r.get("id")): r for r in _open_item_rows(report)}
+    findings = {str(f.get("id")): f
+                for f in _open_item_rows(report.get("findings") if isinstance(report, dict) else [])}
+    frozen = review_finding_index(ctx, (final or {}).get("round"))
+    audit = read_json(sb / "audit" / "audit.json", revive=False, lenient=True)
+    if audit is None:
+        audit = {}
+    elif not isinstance(audit, dict):
+        # `or {}` replaced only FALSY values: a non-empty list/scalar was then
+        # dereferenced with `.get` and `decide` crashed with AttributeError
+        # instead of reporting the corrupt evidence (F094).
+        info["error"] = (f"the champion's audit/audit.json is not a JSON object "
+                         f"(it is a {type(audit).__name__}); the audit dispositions are "
+                         f"UNKNOWN")
+        info["audit_unreadable"] = True
+        return info
+    _dispositions = audit.get("dispositions") if isinstance(audit.get("dispositions"), list) else []
+    verdicts = {str(r.get("id")): str(r.get("verdict") or "").lower()
+                for r in _dispositions if isinstance(r, dict)}
+    for fid, row in sorted(coverage.items()):
+        # A documented ledger row carries `verdict` (confirmed/manual-required)
+        # where a coverage table carries `final_status`; read both.
+        # Normalize the cell with the SAME vocabulary the revision-ledger gate
+        # uses: `Manual-Required` passed that gate but never became an open
+        # item because this test compared the raw cell to lowercase tokens
+        # (F24).
+        status = _ledger_final_status(row)
+        if not status:
+            # `_ledger_final_status` deliberately returns "" for a PRESENT but
+            # non-vocabulary final-status cell. Falling back to the raw cell
+            # made `not fixed` a status that is neither open nor `discarded`, so
+            # the row silently vanished from readiness. Fail closed: it is an
+            # UNKNOWN open outcome for the author, never a clean one.
+            # Only a FINAL-status column (never the re-verification `verdict`)
+            # can be an unrecognised outcome: `verdict: confirmed` carries no
+            # final status at all and is not an open author item.
+            _raw_status = str(row.get("final_status") or row.get("status")
+                              or "").strip()
+            if _raw_status:
+                status = "unknown"
+        f = findings.get(fid) or {}
+        fz = frozen.get(fid) or {}
+        _evidence = (row.get("evidence") or f.get("rationale")
+                      or f.get("evidence") or f.get("explanation")
+                      or fz.get("evidence"))
+        # The revision ledger's `rationale` is where a raw-data recomputation is
+        # recorded; carrying it into the author item preserves the evidence the
+        # author must confirm (the item keeps its normal CONFIRM/REJECT action).
+        _rationale = str(row.get("rationale") or "")
+        if (_rationale and re.search(r"\braw[_ -]?data\b|\bsource[_ -]?data\b",
+                                     _rationale, re.I)
+                and _rationale not in str(_evidence or "")):
+            _evidence = (f"{_evidence} Rationale: {_rationale}"
+                         if _evidence else _rationale)
+        item = {"id": fid, "status": status,
+                "check": f.get("check") or row.get("check") or fz.get("check"),
+                "severity": (f.get("severity") or row.get("severity")
+                             or fz.get("severity")),
+                "category": (f.get("category") if f.get("category") is not None
+                             else fz.get("category")),
+                "location": f.get("location") or row.get("location") or fz.get("location"),
+                "evidence": _evidence}
+        if status in OPEN_ITEM_STATUSES:
+            info["items"].append(item)
+        elif status == "discarded":
+            verdict = verdicts.get(fid, "")
+            item["audit_verdict"] = verdict or None
+            if verdict not in ("drop", "dropped"):
+                info["discarded"].append(item)
+    # Read the policy's own hand-off target first (README-AUTHOR-TO-COMPLETE.md
+    # under the default readme mode), falling back to the legacy MANUAL_STEPS.md
+    # name: reading only MANUAL_STEPS.md reported 0 open items for an 80-row
+    # readme-mode checklist (F11).
+    try:
+        _atc_mode = author_to_complete_mode_of(ctx)
+    except Exception:                                             # noqa: BLE001
+        _atc_mode = DEFAULT_AUTHOR_TO_COMPLETE
+    _handoff_names = []
+    for _name in (handoff_target(_atc_mode), "MANUAL_STEPS.md",
+                  AUTHOR_TO_COMPLETE_README):
+        if _name and _name not in _handoff_names:
+            _handoff_names.append(_name)
+    steps = None
+    for _name in _handoff_names:
+        _cand = outdir / _name
+        if _cand.is_symlink():
+            continue
+        if _cand.is_file():
+            steps = _cand
+            break
+    text = None
+    if steps is not None:
+        # Agent-written hand-off list: the shared bounded reader, like the
+        # sibling count_manual_steps, so a huge file cannot OOM the report (F60).
+        text = read_text_bounded(steps)
+    _tbl = []
+    if text:
+        info["manual_steps"] = steps.relative_to(ctx.root).as_posix()
+        info["manual_steps_text"] = text
+        m = MANUAL_STEPS_COUNT_RE.search(text)
+        # The classified table IS the inventory: its data rows are the items,
+        # and it wins over a stale header count (F31). Prose bullets (a
+        # "Detail notes" section) are notes, not extra items -- counting them
+        # made a 56-row checklist report 59.
+        _tbl, _ = manual_todo_rows_from_text(text)
+        if m and len(m.group(1)) > 18:
+            # A 5000-digit hand-off count passes the regex and raised
+            # ValueError out of the open-review report; treat the header as
+            # malformed and fall back to the classified table.
+            info["manual_steps_malformed"] = (
+                f"the hand-off count has {len(m.group(1))} digits")
+        if _tbl:
+            info["manual_steps_items"] = len(_tbl)
+            if m and len(m.group(1)) <= 18:
+                _hdr = int(m.group(1))
+                if _hdr != len(_tbl):
+                    info["manual_steps_header_mismatch"] = (
+                        f"the header says {_hdr} hand-off item(s) but the "
+                        f"classified table has {len(_tbl)} row(s); the parsed "
+                        f"table is authoritative")
+        elif m and len(m.group(1)) <= 18:
+            info["manual_steps_items"] = int(m.group(1))
+        else:
+            _n = count_manual_steps(steps)
+            if _n is None or _n < 0:
+                info["manual_steps_unreadable"] = True
+                info["manual_steps_items"] = 0
+            else:
+                info["manual_steps_items"] = int(_n)
+    csvp = outdir / MANUAL_TODO_CSV_NAME
+    _csv_tbl = []
+    # A planted symlink must not be parsed/republished as the agent's TODO
+    # inventory (F23).
+    if csvp.is_file() and not csvp.is_symlink():
+        try:
+            info["manual_todo_csv"] = csvp.relative_to(ctx.root).as_posix()
+        except ValueError:
+            info["manual_todo_csv"] = str(csvp)
+        if not _tbl:
+            try:
+                _csv_text = read_text_bounded(csvp, limit=MANUAL_TODO_MAX_BYTES)
+                if _csv_text:
+                    _rows = [r for r in csv.reader(_csv_text.splitlines(keepends=True)) if r]
+                    if _rows and _rows[0] == list(MANUAL_TODO_COLUMNS):
+                        for _r in _rows[1:]:
+                            if len(_r) != len(MANUAL_TODO_COLUMNS):
+                                continue
+                            _rowd = dict(zip(MANUAL_TODO_COLUMNS, _r))
+                            _csv_tbl.append({
+                                "id": str(_rowd.get(MANUAL_TODO_COLUMNS[0]) or "").strip(),
+                                "importance": str(_rowd.get("importance") or "").strip(),
+                                "action": str(_rowd.get("author_action") or "").strip(),
+                                "description": str(_rowd.get("description") or "").strip(),
+                            })
+            except (OSError, csv.Error):
+                _csv_tbl = []
+            if not info.get("manual_steps_items") and _csv_tbl:
+                info["manual_steps_items"] = len(_csv_tbl)
+    # The readme-mode stage inventory is a classified TODO table, not a
+    # revision-ledger finding list: reflect its rows as the open author items
+    # (and their statuses) so readiness does not report 0 for an 80-row
+    # checklist (F11). Keep ledger-derived items authoritative when present.
+    if (not info["items"] and not info["discarded"] and not info["statuses"]):
+        _inv_rows = _tbl or _csv_tbl
+        if _inv_rows:
+            for _rowd in _inv_rows:
+                _rid = str(_rowd.get("id") or "").strip()
+                if not _rid:
+                    continue
+                info["items"].append({
+                    "id": _rid,
+                    "status": "manual-required",
+                    "check": "author hand-off checklist",
+                    "severity": str(_rowd.get("importance") or "").strip() or None,
+                    "category": None,
+                    "location": None,
+                    "evidence": str(_rowd.get("description") or "").strip(),
+                })
+            info["statuses"] = {"manual-required": len(info["items"])}
+            if not info.get("manual_steps_items"):
+                info["manual_steps_items"] = len(_inv_rows)
+    # A defect the bounded repair fixed ONLY in a{k}r is still present in a{k}
+    # when a{k} is the champion: put the confirmed plan row on the author's
+    # list (no duplication by id).
+    _champ = str((final or {}).get("champion")
+                 or ((final or {}).get("stored") or {}).get("champion") or "")
+    _seen_ids = {str(it.get("id")) for it in info["items"] if isinstance(it, dict)}
+    for it in carried_repair_items(ctx, (final or {}).get("round"), _champ, frozen):
+        if str(it.get("id")) not in _seen_ids:
+            info["items"].append(it)
+    return info

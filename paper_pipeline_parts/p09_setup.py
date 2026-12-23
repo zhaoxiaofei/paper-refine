@@ -5640,6 +5640,14 @@ def _stage_template_rewrite_sandbox(ctx: Ctx, src: Path, templates: dict,
                                     force: bool = False) -> Path:
     """Create/refresh the template-first session sandbox (templates + source read-only)."""
     sb = ctx.root / TEMPLATE_REWRITE_DIRNAME
+    # A symlinked sandbox root (e.g. a link to an EMPTY outside directory)
+    # passed `exists() and not any(iterdir())` and then every write followed
+    # the link outside --root (F32).
+    if sb.is_symlink():
+        die(f"refusing a symlinked template sandbox {sb}: its writes would land "
+            f"outside --root; remove the link and re-run")
+    if sb.exists() and not sb.is_dir():
+        die(f"refusing the template sandbox {sb}: it exists and is not a directory")
     if sb.exists() and any(sb.iterdir()):
         if not force:
             return sb
@@ -5652,7 +5660,8 @@ def _stage_template_rewrite_sandbox(ctx: Ctx, src: Path, templates: dict,
     srcdir.mkdir(exist_ok=True)
     _stage_source_package(srcdir, src)
     (sb / "out").mkdir(exist_ok=True)
-    (sb / PROMPT_FILE).write_text(
+    write_text_atomic(
+        sb / PROMPT_FILE,
         apply_template_prompt(ctx, sb, srcdir, templates) + _author_placeholder_suffix(ctx),
         encoding="utf-8")
     # The venue's display rules travel with the session: the agent's own
@@ -6062,6 +6071,11 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
     def _stage_session() -> Path:
         """Stage a FRESH session sandbox; a retry's prompt carries the failure."""
         nonlocal sb, src
+        if sb.is_symlink():
+            die(f"refusing a symlinked session sandbox {sb}: its writes would land "
+                f"outside --root; remove the link and re-run")
+        if sb.exists() and not sb.is_dir():
+            die(f"refusing the session sandbox {sb}: it exists and is not a directory")
         if sb.exists() and any(sb.iterdir()):
             if not bool(getattr(args, "force", False)):
                 die(f"{sb} exists and is not empty: pass --force to rebuild the session sandbox")
@@ -6088,7 +6102,7 @@ def _template_rewrite_session(ctx: Ctx, args, src: Path, templates: dict) -> Non
         (sb / "out").mkdir(exist_ok=True)
         text = (apply_template_prompt(ctx, sb, srcdir, templates)
                 + _author_placeholder_suffix(ctx))
-        (sb / PROMPT_FILE).write_text(text, encoding="utf-8")
+        write_text_atomic(sb / PROMPT_FILE, text, encoding="utf-8")
         try:
             # Best-effort: the rendered template pages let the agent compare
             # visually. A missing or slow renderer must never block the session
@@ -6482,7 +6496,7 @@ def cmd_add_venue(args) -> None:
         prompt = add_venue_prompt(vid, dest, journal=_journal,
                                   article_type=str(getattr(args, "article_type", None) or ""),
                                   want_download=not bool(getattr(args, "no_download", False)))
-        (sb / PROMPT_FILE).write_text(prompt, encoding="utf-8")
+        write_text_atomic(sb / PROMPT_FILE, prompt, encoding="utf-8")
         if bool(getattr(args, "no_download", False)):
             print("[add-venue] note: --no-download: the prompt asks for the profile + README row "
                   "ONLY; supply exemplars in "

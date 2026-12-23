@@ -305,7 +305,7 @@ def _bookkeeping_name_re():
         r"paper-refine-guideline|readme-revision-guideline|"
         r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
         r"readme-directory-structure|readme-directory-strucure|"
-        r"author_to_complete)"
+        r"readme-author-to-complete|author_to_complete)"
         r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv)"
         r"(?:\.(?:bak|old|orig|save|tmp))?$"
         r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"

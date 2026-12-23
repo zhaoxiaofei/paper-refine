@@ -79,6 +79,10 @@ FAILS = []
 # now names `non-revised/`, `human-review-feedback/` and
 # `llm-review-feedback/`, and the guaranteed source-package areas are stated.
 GOLDEN = {
+    # Regenerated 2026-12-23 for the deliberate prompt changes: the derived
+    # outputs rule states the omitted-PDF regeneration source conditionally
+    # (F05), and the integration ledger vocabulary names the auditor-dropped
+    # `dropped -- not in force` row (F31).
     # Regenerated 2026-12-11 for the deliberate prompt change that states the
     # seeded-table identity rule (the seeded cells are INPUTS; one row per
     # physical line; added rows are expected, merged or dropped ones are not):
@@ -101,14 +105,14 @@ GOLDEN = {
     # drift, line-spacing/indent/alignment value drift, and paragraph font/size
     # drift, so the review/revise/integrate/rewrite/judge shells carry the new
     # FMT-T10g..T10k wording.
-    "review": "f67962d913635a80",
-    "review_split_a": "000c8fbf2034f8dc",
-    "review_scoped": "d50873161fccfea9",
+    "review": "121b1edba63110b1",
+    "review_split_a": "5a74334fddb00058",
+    "review_scoped": "6f848662bbbb6b13",
     # Regenerated 2026-12-13 for the path-prefix submission rule: the
     # cold-start obligation seed now names a `submi*` file or any file under
     # a `submi*` directory, not only `submi*` files.
     "cold_start_review": "b0bad52104db12eb",
-    "audit": "66e5aa2ef866655f",
+    "audit": "dbac7f70b1f82c28",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
     # no longer names revised/DIFF_LEDGER.md.
     # Regenerated 2026-12-01: a rebuilt derived PDF must carry the package
@@ -134,13 +138,13 @@ GOLDEN = {
     # integration ledger now speaks at the size level(s) the pool carries and
     # requires both classes only when both structural (large) and sentence-level
     # (small) arms are in the pool.
-    "integrate": "5cee864e2cde2c70",
-    "rewrite": "f387d39036a9b33c",
+    "integrate": "34b212d63ce0fcda",
+    "rewrite": "5f1443ca478d832a",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses
     # the JUDGE_CONTRACT_VERSION placeholder instead of a literal `v4`.
-    "judge": "8d3b1f2191942420",
+    "judge": "e7f9d49b09717e54",
     # Regenerated for the deliberate prompt change that gives the two chain
     # stages the same PREVIOUS-ATTEMPT-FAILED block every other retried stage
     # already carries (they were re-running blind after a rejected attempt).
