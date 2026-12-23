@@ -957,6 +957,7 @@ def test_registry_reader_backup_and_compaction():
     bulk = {"version": nb.STATE_VERSION, "runs": {
         "r1_judge_zz": {"id": "r1_judge_zz", "kind": "judge", "round": 1,
                         "sandbox": "runs/r1_judge_zz", "status": "done",
+                        "target_id": "a1", "judge_index": 1, "label_map": {},
                         "judge_evidence": {"format": {"rows": [{"i": i} for i in range(40000)]}}}},
         "rounds": {}, "pinned": [], "log": []}
     state_path.write_text(json.dumps(bulk), encoding="utf-8")

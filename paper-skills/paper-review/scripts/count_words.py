@@ -457,7 +457,7 @@ def _tex_expand_includes(text: str, base: Path, seen=None, source: Path = None,
         except (OSError, RuntimeError):
             pass
     stack = [] if _stack is None else _stack
-    body = strip_tex_comment(text or "")
+    body = manuscript_words.latex_source_text(text or "")
     budget = (_budget if _budget is not None
               else {"chars": len(body), "expansions": 0})
     if len(stack) >= TEX_MAX_INCLUDE_DEPTH:
@@ -625,39 +625,12 @@ def tex_lines(text: str):
     # pipeline's _tex_length_scan does: a literal `\begin{equation}` inside a
     # code listing otherwise opened a math environment that ran to EOF and
     # blanked every real prose line after the listing.
-    raw_lines = (text or "").splitlines()
-    # A verbatim/listing environment is code, not prose. It was stripped of
-    # its command tokens but its BODY stayed, so a code listing inflated the
-    # venue's word count (the citation sweep already treats the same text as
-    # non-manuscript). Handles an inline begin/end pair on one line too.
-    _clean, _in_verb = [], None
-    for _raw in raw_lines:
-        _line = _raw
-        if _in_verb is not None:
-            _end = re.search(r"\\end\{" + re.escape(_in_verb) + r"\}", _line)
-            if not _end:
-                _clean.append("")
-                continue
-            _line = _line[_end.end():]
-            _in_verb = None
-        # A comment is not source: `% \begin{verbatim}` must not open the
-        # environment, or the rest of the document is blanked as code.
-        _line = strip_tex_comment(_line)
-        while True:
-            _b = re.search(r"\\begin\s*\{(verbatim|lstlisting|minted|Verbatim)\}",
-                           _line)
-            if not _b:
-                break
-            _e = re.search(r"\\end\s*\{" + re.escape(_b.group(1)) + r"\}",
-                           _line[_b.end():])
-            if _e:
-                _line = _line[:_b.start()] + _line[_b.end() + _e.end():]
-            else:
-                _in_verb = _b.group(1)
-                _line = _line[:_b.start()]
-                break
-        _clean.append(_line)
-    raw_lines = blank_math_environments("\n".join(_clean)).splitlines()
+    # ONE shared LaTeX source parser for every TeX surface (F05): comments,
+    # inline \verb/\lstinline, verbatim/listing/comment environments and
+    # \endinput behave identically to the pipeline M19 scan and the shared
+    # review extractors; then blank display-math bodies.
+    raw_lines = blank_math_environments(
+        manuscript_words.latex_source_text(text)).splitlines()
     i, n = 0, len(raw_lines)
     while i < n:
         raw = raw_lines[i]

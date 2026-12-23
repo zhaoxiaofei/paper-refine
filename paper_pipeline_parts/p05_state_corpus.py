@@ -1082,25 +1082,32 @@ class Ctx:
                             f"non-object manifest for input area {_bad_area!r} "
                             f"(value {rec['inputs_manifest'][_bad_area]!r}).\n"
                             f"       {self.state_path}")
-                if rec.get("kind") == "judge":
+                if rec.get("kind") in ("judge", "post_repair_judge"):
+                    # Both judge kinds consume label_map/judge_index/target_id;
+                    # validate them as REQUIRED typed fields, not only when a
+                    # key happens to be present (F28). A damaged/missing
+                    # metadata member was accepted here and later crashed
+                    # validate_judge_sheet with KeyError / anonymity code with
+                    # AttributeError instead of naming the damaged state.
                     _lm = rec.get("label_map")
-                    if "label_map" in rec and not (
-                            isinstance(_lm, dict)
+                    if not (isinstance(_lm, dict)
                             and all(isinstance(k, str) and isinstance(v, str)
                                     for k, v in _lm.items())):
-                        die(f"state.json is damaged: judge record {rid!r} has a malformed "
+                        die(f"state.json is damaged: judge record {rid!r} "
+                            f"({rec.get('kind')}) has a missing or malformed "
                             f"'label_map' (must be an object of string labels).\n"
                             f"       {self.state_path}")
                     _ji = rec.get("judge_index")
-                    if "judge_index" in rec and (
-                            not isinstance(_ji, int) or isinstance(_ji, bool)):
-                        die(f"state.json is damaged: judge record {rid!r} has a "
-                            f"non-integer 'judge_index' ({_ji!r}).\n"
+                    if not isinstance(_ji, int) or isinstance(_ji, bool):
+                        die(f"state.json is damaged: judge record {rid!r} "
+                            f"({rec.get('kind')}) has a missing or non-integer "
+                            f"'judge_index' ({_ji!r}).\n"
                             f"       {self.state_path}")
                     _tid = rec.get("target_id")
-                    if "target_id" in rec and not isinstance(_tid, str):
-                        die(f"state.json is damaged: judge record {rid!r} has a "
-                            f"non-string 'target_id'.\n       {self.state_path}")
+                    if not isinstance(_tid, str) or not _tid.strip():
+                        die(f"state.json is damaged: judge record {rid!r} "
+                            f"({rec.get('kind')}) has a missing or non-string "
+                            f"'target_id'.\n       {self.state_path}")
                 # The run id is a PATH COMPONENT in failed_sandbox_dir,
                 # stash_logs and prune: `../x` moved or deleted outside the root
                 # (F24). Checked after the shape checks so the message still

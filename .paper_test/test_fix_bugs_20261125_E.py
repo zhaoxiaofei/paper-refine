@@ -292,7 +292,8 @@ def test_f109_string_round_normalized():
         "version": pp.STATE_VERSION,
         "runs": {"r1_judge_a1_j1": {
             "id": "r1_judge_a1_j1", "kind": "judge", "round": "1",
-            "sandbox": "runs/r1_judge_a1_j1", "status": "done"}},
+            "sandbox": "runs/r1_judge_a1_j1", "status": "done",
+            "target_id": "a1", "judge_index": 1, "label_map": {}}},
         "rounds": {}, "pinned": [], "log": []}), encoding="utf-8")
     ok, detail = False, ""
     try:

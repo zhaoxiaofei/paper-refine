@@ -248,6 +248,58 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
         # judge whose sheet the postcheck accepts (F187).
         warns.append(f"{MARKER_FILE} missing (scores.json alone is accepted as the "
                      f"judge signal)")
+    elif kind == "response_draft":
+        # Parity with postcheck_response_draft: validate the plan letter/map
+        # against the sandbox's own concern ledger (F13). Only when the stage
+        # artifacts exist, so a prompt-render/preview sandbox is unchanged.
+        # The marker check still runs for this kind (R01): the new branch must
+        # not bypass the completion-signal validation the fallthrough used to do.
+        _marker_checks(rec, marker, _marker_stage, errs, warns, sb=sb,
+                       allow_missing=True)
+        if ((sb / JOURNAL_RESPONSE_MD_REL).is_file()
+                or (sb / JOURNAL_RESPONSE_MAP_REL).is_file()
+                or (sb / "response").is_dir()):
+            errs.extend(response_draft_artifact_problems(
+                sb, journal_concern_rows(sb)))
+    elif kind == "concern_repair":
+        # Parity with postcheck_concern_repair: the repaired ledger/finding list
+        # and the repair ledger are validated before the marker (F13).
+        _marker_checks(rec, marker, _marker_stage, errs, warns, sb=sb,
+                       allow_missing=True)
+        if ((sb / CONCERN_REPAIR_LEDGER_REL).is_file()
+                or (sb / CONCERN_AUDIT_JSON_REL).is_file()):
+            _caudit = read_json(sb / CONCERN_AUDIT_JSON_REL, revive=False, lenient=True)
+            if not isinstance(_caudit, dict):
+                errs.append(f"{CONCERN_AUDIT_JSON_REL} is missing or unreadable in this "
+                            f"sandbox; the repair ledger cannot be re-validated")
+            _cdata = journal_ledger_problems(None, sb, errs, warns, require_seed=True)
+            _cferrs, _cfwarns, _ccounts = concerns_finding_list_problems(sb, _cdata)
+            errs.extend(_cferrs)
+            warns.extend(_cfwarns)
+            errs.extend(concern_repair_ledger_problems(
+                sb, _caudit, None, journal_concern_rows(sb)))
+    elif kind == "response_repair":
+        # Parity with postcheck_response_repair: ledger, scope/bounded changes
+        # and the repaired letter's local contract (F13).
+        _marker_checks(rec, marker, _marker_stage, errs, warns, sb=sb,
+                       allow_missing=True)
+        if ((sb / RESPONSE_REPAIR_LEDGER_REL).is_file()
+                or (sb / RESPONSE_AUDIT_JSON_REL).is_file()):
+            _raudit = read_json(sb / RESPONSE_AUDIT_JSON_REL, revive=False, lenient=True)
+            if not isinstance(_raudit, dict):
+                errs.append(f"{RESPONSE_AUDIT_JSON_REL} is missing or unreadable in this "
+                            f"sandbox; the repair ledger cannot be re-validated")
+            _ledger_ids = {str(c.get("id")) for c in journal_concern_rows(sb)
+                           if str(c.get("id") or "")}
+            errs.extend(response_repair_ledger_problems(sb, _raudit, _ledger_ids))
+            _rdoc = read_json(sb / RESPONSE_REPAIR_LEDGER_REL, revive=False,
+                              lenient=True) or {}
+            if not isinstance(_rdoc, dict):
+                _rdoc = {}
+            _rrows = [r for r in _list_member(
+                _rdoc, "rows", RESPONSE_REPAIR_LEDGER_REL)[0] if isinstance(r, dict)]
+            errs.extend(response_repair_scope_problems(sb, _rrows))
+            errs.extend(response_local_problems(sb, sb / "target"))
     elif is_revision_audit_kind(kind):
         # The revision audit's contract is its plan, not a root completion
         # marker (the revise run owns that signal; the linear postcheck judges
@@ -658,6 +710,19 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
         sgerr, sgwarn = stage_source_gates(sb, kind, d)
         errs.extend(sgerr)
         warns.extend(sgwarn)
+        # Deliverable validation parity for EVERY package-producing kind and
+        # for both declared and whole-directory (undeclared) packages (F14):
+        # the postcheck validates DOCX, TeX and derived PDFs through
+        # `_validate_stage_package`; the pre-flight used to skip non-DOCX
+        # failures, undeclared packages and rewrite/integrate entirely.
+        try:
+            _vmod = _format_module()
+            if _vmod is not None:
+                _v_inp = sb / ("self" if kind == "integrate" else "base")
+                _validate_stage_package(None, {}, d, _v_inp, errs, warns)
+        except Exception as _ve:                                  # noqa: BLE001
+            errs.append(f"VALIDATION: the deliverable check could not run "
+                        f"({type(_ve).__name__}: {_ve}); the package is UNVALIDATED")
         if kind == "revise":
             # The ledger contract: one row per finding id the reviser had to
             # resolve. This is the check that failed every attempt of two real
@@ -708,18 +773,8 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
             # them reported "the paperwork checks passed" on a package the
             # postcheck then rejected. The pre-flight applies the same detectors
             # to the same declared submitted set, so the two verdicts agree.
-            mod = _format_module()
-            if mod is not None:
-                targets = _validation_targets(d)
-                if targets and targets != [d]:
-                    vrep = mod.validate_paths(targets, timeout=VALIDATE_TEX_TIMEOUT)
-                    for row in vrep.get("results") or []:
-                        if row.get("kind") == "docx" and row.get("ok") is False:
-                            first = (row.get("errors") or [row.get("detail") or "invalid"])[0]
-                            errs.append(f"VALIDATION: {Path(row['file']).name} is not a valid "
-                                        f"DOCX: {first}")
-                # The regression scan already ran in `stage_source_gates`, for
-                # this stage and the other two package kinds alike.
+            # The regression scan already ran in `stage_source_gates`, for
+            # this stage and the other two package kinds alike.
             # PRE-FLIGHT PARITY, fourth family: the M30 source-hierarchy ledger.
             # `postcheck_revise` fails a package whose seeded M30 rows carry no
             # disposition, and the 2026-11-01 revise arm lost its second attempt

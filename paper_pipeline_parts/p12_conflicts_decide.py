@@ -1524,6 +1524,23 @@ def _latex_command_bodies(text: str, command: str) -> list:
     return out
 
 
+def _mcb_row_is_header(cells: list) -> bool:
+    """True for a table header row (so it is not reported as an unparsable row)."""
+    tokens = {"method", "metric", "dataset", "label", "cap", "cncap", "n", "p",
+              "r", "ci", "q1", "q3", "mean", "median", "value", "rank",
+              "rankposition", "confidenceinterval", "percent"}
+    hits = 0
+    for c in cells or []:
+        t = re.sub(r"\\[A-Za-z]+", "", str(c or "").lower())
+        t = re.sub(r"[^a-z0-9]+", "", t)
+        if not t:
+            continue
+        if t in tokens or t.startswith("cncap") or t.endswith("ci") \
+                or "confidenceinterval" in t:
+            hits += 1
+    return hits >= max(2, len(cells or []) // 2)
+
+
 def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
     """PKG-12: a table row whose p and its own interval say opposite things.
 
@@ -1550,8 +1567,14 @@ def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
         # general p-vs-interval consistency check, and the caption rule below is
         # the real selector (F053).
 
-        caption = " ".join(_latex_command_bodies(text, "captionof")
-                           + _latex_command_bodies(text, "caption"))
+        _is_latex = p.suffix.lower() in (".tex", ".ltx")
+        if _is_latex:
+            caption = " ".join(_latex_command_bodies(text, "captionof")
+                               + _latex_command_bodies(text, "caption"))
+        else:
+            # Markdown/text tables carry the rule as prose, not \caption{}.
+            caption = " ".join(_latex_command_bodies(text, "captionof")
+                               + _latex_command_bodies(text, "caption")) or text
         if not caption or not (MCB_P_SMALL_RULE_RE.search(caption)
                                and MCB_CI_RULE_RE.search(caption)):
             continue
@@ -1560,10 +1583,34 @@ def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
         # does not (F120).
         caption_strict = bool(re.search(
             r"(?i)\bp\s*<\s*(?!=)\s*\$?\s*(?:0?\.\d+|\d+)", caption))
+        # Markdown/text: only rows of a detected pipe table are parsed. A prose
+        # line that merely contains `|` (e.g. `p < 0.05 | interval below 0`) is
+        # not a table row and must not become a false PKG-12 coverage gap (R03).
+        _md_table_rows = set()
+        if not _is_latex:
+            _md_lines = text.splitlines()
+            for _ti in range(len(_md_lines) - 1):
+                if "|" in _md_lines[_ti] and _manual_md_separator(_md_lines[_ti + 1]):
+                    _tj = _ti + 2
+                    while (_tj < len(_md_lines) and _md_lines[_tj].strip()
+                           and "|" in _md_lines[_tj]):
+                        _md_table_rows.add(_tj)
+                        _tj += 1
         for line_no, line in enumerate(text.splitlines(), 1):
-            if "&" not in line or line.lstrip().startswith("%"):
-                continue
-            cells = [c.strip() for c in re.sub(r"\\\\.*$", "", line).split("&")]
+            if _is_latex:
+                if "&" not in line or line.lstrip().startswith("%"):
+                    continue
+                cells = [c.strip() for c in re.sub(r"\\\\.*$", "", line).split("&")]
+            else:
+                if (line_no - 1) not in _md_table_rows:
+                    continue
+                _raw = line.strip()
+                if "|" not in _raw:
+                    continue
+                _body = _raw.strip("|").strip()
+                if not _body or (re.fullmatch(r"[\s:|\-]+", _body) and "-" in _body):
+                    continue
+                cells = _manual_md_cells(_raw)
             # A legal LaTeX row may begin or end with an empty cell (`a & b & c
             # & d & e &` splits to 6); the exact-length test skipped such a row
             # with no gap, so a contradictory row in a table with an empty edge
@@ -1577,6 +1624,8 @@ def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
                 cells.pop()
             while len(cells) > 1 and not cells[0]:
                 cells.pop(0)
+            if _mcb_row_is_header(cells):
+                continue
             if len(cells) == 10:
                 blocks = [(cells[2], cells[3], cells[5]), (cells[6], cells[7], cells[9])]
                 label = cells[1]
@@ -1606,6 +1655,10 @@ def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
                                 f"was NOT checked")
                     continue
                 if pval is None or ci is None:
+                    gaps.append(f"{rel}: line {line_no} carries an unparsable p-value or "
+                                f"confidence-interval cell ({str(p_cell).strip()[:40]!r} / "
+                                f"{str(ci_cell).strip()[:40]!r}), so this row's p/interval "
+                                f"agreement was NOT checked")
                     continue
                 inferior_by_p = _p_reports_significant(p_cell, pval, strict=caption_strict)
                 inferior_by_ci = ci[0] > 0 or ci[1] < 0
@@ -2202,7 +2255,7 @@ def scan_ranking_claim_conflicts(root: Path, texts=None, limit: int = 12) -> lis
         header, body = _read_delimited_table(p, gaps=gaps)
         if not header:
             continue
-        header = [h.strip() for h in header]
+        header = [h.strip().lower() for h in header]
         try:
             rel = p.relative_to(root).as_posix()
         except ValueError:
@@ -2760,9 +2813,19 @@ def scan_single_cell_citation_mismatch(root: Path, texts=None, limit: int = 8) -
     root = Path(root)
     rows = []
     for rel, paras, _text in _package_document_texts(root, texts):
-        if Path(rel).suffix.lower() != ".docx":
-            continue
         if docx_document_role(Path(rel).name) != "main":
+            continue
+        if Path(rel).suffix.lower() != ".docx":
+            rows.append({
+                "rule": "PKG-23", "severity": "low", "fix": "manual",
+                "advisory": True, "coverage_gap": True,
+                "file": rel, "line": 1, "reference": "non-DOCX main manuscript",
+                "detail": (f"{rel} is not a .docx main manuscript, so the PKG-23 "
+                           f"single-cell citation-numbering check was NOT run on it; "
+                           f"verify its single-cell citations by hand or ship the "
+                           f"document in DOCX form")})
+            if len(rows) >= limit:
+                return rows
             continue
         refs = _numbered_reference_titles(paras)
         if not refs:
@@ -3123,6 +3186,10 @@ def scan_prior_submission_disclosure(root: Path, submitted_docs=None, limit: int
             text, failure = _pdf_text_info(p)
             if failure:
                 gaps.append(f"{rel}: PDF text extraction failed ({failure})")
+                continue
+            if not str(text or "").strip():
+                gaps.append(f"{rel}: the PDF has no extractable text (image-only), so its "
+                            f"editorial decisions were NOT checked")
                 continue
         else:
             # A feedback/letter file is untrusted and can be huge: the read must
@@ -6657,10 +6724,11 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) 
         write_csv_atomic(c, list(MANUAL_TODO_CSV_COLUMNS), delivered_rows)
         todo_csv = str(c)
         try:
-            with open(p, "a", encoding="utf-8") as f:
-                f.write(f"\nThe classified TODO index is the sibling "
-                        f"`{FINAL_CLEAN_TODO_CSV_NAME}` (same `T-` ids; it also carries "
-                        f"each item's authoritative `severity` and its `scope`).\n")
+            append_text_no_follow(
+                p,
+                f"\nThe classified TODO index is the sibling "
+                f"`{FINAL_CLEAN_TODO_CSV_NAME}` (same `T-` ids; it also carries "
+                f"each item's authoritative `severity` and its `scope`).\n")
         except OSError:
             pass
     else:
@@ -6729,6 +6797,15 @@ def package_readiness(final_clean: dict, residuals: dict = None,
     """
     hyg = (final_clean or {}).get("hygiene") or {}
     findings = []
+    _raw_oi = (final_clean or {}).get("open_items")
+    _oi_is_bad = _raw_oi is not None and not isinstance(_raw_oi, dict)
+    if _oi_is_bad:
+        findings.append({
+            "rule": "REV-0", "document": "",
+            "detail": ("the champion's open_items record is not a JSON object "
+                       f"(it is a {type(_raw_oi).__name__}); the author items it "
+                       "records are UNKNOWN, so this package cannot be treated as "
+                       "submission-ready")})
     # No published package means there is nothing to be ready. The hygiene map
     # of a `{"skipped": ...}` record is empty, so this function used to produce
     # no findings and return submission_ready=True while the sibling readme
@@ -6858,6 +6935,13 @@ def package_readiness(final_clean: dict, residuals: dict = None,
     _blind_dir = str((final_clean or {}).get("path") or "").strip()
     if _blind_dir and Path(_blind_dir).is_dir():
         for _row in scan_reviewer_directed_text(Path(_blind_dir))[:12]:
+            if _row.get("coverage_gap"):
+                findings.append({
+                    "rule": "BLIND-1", "advisory": True, "document": _row["file"],
+                    "detail": (f"scanner coverage gap: {_row.get('why') or 'unreadable'}. "
+                               f"Reviewer-directed text in this file was NOT checked; "
+                               f"inspect it and reword any judge-facing instruction")})
+                continue
             findings.append({
                 "rule": "BLIND-1", "advisory": True, "document": _row["file"],
                 "detail": (f"line {_row['line']}: {_row['why']} -- "
@@ -7087,6 +7171,8 @@ def package_readiness(final_clean: dict, residuals: dict = None,
     # artwork defect and a data/manuscript contradiction. `readiness.findings`
     # is the one list the readme, decision.json and `--require-ready` all read.
     oi = (final_clean or {}).get("open_items") or {}
+    if not isinstance(oi, dict):
+        oi = {}
     if oi.get("error"):
         # The champion's open work is UNKNOWN when its ledger cannot be read:
         # reporting a clean readiness verdict here hid every author item (F240).
@@ -7297,7 +7383,7 @@ def collect_residuals(ctx: Ctx) -> dict:
                 else:
                     prob = str(probs)[:140] if probs is not None else "(missing problem list)"
                 add(f"{rid}: decision artifact {rel}: {prob}", gate=True)
-            for prob in (rec.get("discovery_contract") or []):
+            for prob in _as_list_of_text(rec.get("discovery_contract")):
                 add(f"{rid}: discovery round: {str(prob)[:160]}", gate=True)
         if kind == "cold_start_review":
             _pr = rec.get("cold_start_review")
@@ -7308,7 +7394,7 @@ def collect_residuals(ctx: Ctx) -> dict:
                     f"({', '.join(str(x) for x in pr['mismatches'][:4])}): a computation the "
                     f"probe cannot reproduce is a correctness blocker", gate=True)
             if pr.get("findings"):
-                _pf = list(pr["findings"])
+                _pf = _as_list_of_text(pr["findings"])
                 _more = (f", ... and {len(_pf) - 6} more" if len(_pf) > 6 else "")
                 add(f"{rid}: {len(_pf)} independent probe finding(s) "
                     f"({', '.join(str(x) for x in _pf[:6])}{_more}) -- filed as X-9xx "
@@ -7549,6 +7635,8 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
                  f"`{FINAL_CLEAN_README_NAME}` records the certification verdict either way.)")
     if final_clean:
         _oi = final_clean.get("open_items") or {}
+        if not isinstance(_oi, dict):
+            _oi = {}
         _rows = list(_oi.get("items") or [])
         _drops = list(_oi.get("discarded") or [])
         if _rows or _drops or (_oi.get("manual_steps") and _oi.get("manual_steps_items")):
@@ -8219,6 +8307,8 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
     L.append("1. Open the final package and confirm the round champion is the version you want to "
              "submit.")
     _oi = ((final_clean or {}).get("open_items") or {})
+    if not isinstance(_oi, dict):
+        _oi = {}
     _oi_items = list(_oi.get("items") or [])
     _oi_dropped = list(_oi.get("discarded") or [])
     L.append("2. Read the champion's hand-off list and complete every manual item (Zotero live "

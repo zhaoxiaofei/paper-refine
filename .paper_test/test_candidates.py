@@ -401,6 +401,10 @@ def build_round_root(tmp: Path) -> Path:
             "inputs_manifest": {area + "/": np.hash_manifest(sb / area)
                                 for area in files},
         }
+        if kind == "judge":
+            state["runs"][rid].update({
+                "target_id": np.ORIGINAL_ID, "judge_index": 1,
+                "label_map": {"v1": "a2"}})
     write(root / "state.json", json.dumps(np._json_safe(state)))
     ctx = np.Ctx(root)
     ctx.load()

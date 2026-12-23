@@ -4385,8 +4385,7 @@ def cmd_setup(args) -> None:
                 # it earlier they are already there -- never write them twice.
                 _missing = [ln for ln in _trace if ln not in _existing]
                 if _missing:
-                    with open(_log, "a", encoding="utf-8") as _fh:
-                        _fh.write("\n".join(_missing) + "\n")
+                    append_text_no_follow(_log, "\n".join(_missing) + "\n")
             except OSError:
                 pass
         print(f"[setup] resolution trace:        {_trace_path}")

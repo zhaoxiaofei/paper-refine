@@ -255,7 +255,7 @@ def test_publish_carries_open_items():
     # from the same open items, so AUTH-2 is a blocking readiness row too.
     check("readiness is NOT ready, names the items and keeps the gap advisory",
           readiness["submission_ready"] is False
-          and [r for r in rules if r not in ("FMT-TP1", "AUTH-2", "PKG-4")]
+          and [r for r in rules if r not in ("FMT-TP1", "AUTH-2", "PKG-4", "PKG-23")]
           == ["REV-1", "REV-1", "REV-2"]
           and "AUTH-2" in rules
           and "PKG-4" in rules
