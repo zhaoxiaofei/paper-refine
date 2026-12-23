@@ -1135,11 +1135,19 @@ def declared_removed_files(package: Path) -> set:
         if is_evidence_rel(rel):
             continue
         # Mandatory submission documents (manuscript/cover/supplementary
-        # document formats) may never be deleted by a stage; figures, data and
-        # derived outputs stay eligible when the finding/reason justify it.
-        if Path(rel).suffix.lower() in (".docx", ".doc", ".tex", ".ltx",
-                                        ".rtf", ".odt", ".md") \
-                and docx_document_role(Path(rel).name) in ("main", "cover", "supp"):
-            continue
+        # document formats, including PDF) may never be deleted by a stage;
+        # figures, data, notes and other non-mandatory auxiliary files stay
+        # eligible when the finding/reason justify it (F25).
+        _p = Path(rel)
+        _role = docx_document_role(_p.name)
+        if _p.suffix.lower() in (".docx", ".doc", ".pdf", ".tex", ".ltx",
+                                 ".rtf", ".odt", ".md", ".xlsx") \
+                and _role in ("main", "cover", "supp"):
+            _tokens = _document_role_tokens(_p.name)
+            _aux_re = re.compile(
+                r"(?:figure|fig|table|data|dataset|notes?|readme|response|"
+                r"review|code)\d*$")
+            if _role != "main" or not any(_aux_re.match(t) for t in _tokens):
+                continue
         out.add(rel)
     return out

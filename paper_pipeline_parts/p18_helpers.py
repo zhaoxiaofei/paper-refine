@@ -905,8 +905,15 @@ def _docx_xml_part(z: zipfile.ZipFile, name: str):
         return None
     if len(data) > MAX_DOCX_PART_BYTES:
         return None
-    text = data.decode("utf-16", "ignore") if data[:2] in (b"\xff\xfe", b"\xfe\xff") \
-        else data.decode("utf-8", "ignore")
+    # Honour BOM-less UTF-16 the way the XML parser does; decoding it as
+    # UTF-8 hides the DOCTYPE/ENTITY bytes behind interleaved NULs (F26).
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = data.decode("utf-16", "ignore")
+    elif b"\x00" in data[:400]:
+        _enc = "utf-16-be" if data[:1] == b"\x00" else "utf-16-le"
+        text = data.decode(_enc, "ignore")
+    else:
+        text = data.decode("utf-8", "ignore")
     if "<!DOCTYPE" in text or "<!ENTITY" in text:
         return None
     return data
@@ -3379,7 +3386,8 @@ def scan_lengths_in_sources(sources: list, profile=None) -> dict:
                 cur_text = tex_cache.get(cur)
                 if cur_text is None:
                     continue
-                for inc in TEX_INCLUDE_RE.finditer(strip_tex_comment(cur_text)):
+                for inc in TEX_INCLUDE_RE.finditer(
+                        _word_rules.latex_source_text(cur_text)):
                     child = _tex_include_path(base, inc.group(1))
                     if child is None or child in reachable:
                         continue

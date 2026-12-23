@@ -8036,7 +8036,10 @@ def _review_gene_identities(ctx: Ctx, base: Path):
         return None
     if not isinstance(snap, dict):
         return None
-    ids = (snap.get("identities") or {}).get("GENE_LEDGER.md")
+    _identities = snap.get("identities")
+    if not isinstance(_identities, dict):
+        return None
+    ids = _identities.get("GENE_LEDGER.md")
     if not isinstance(ids, list) or not all(
             isinstance(x, (list, tuple)) and len(x) >= 2 for x in ids):
         return None

@@ -1541,6 +1541,40 @@ def _mcb_row_is_header(cells: list) -> bool:
     return hits >= max(2, len(cells or []) // 2)
 
 
+def _md_table_captions(lines: list, header_idx: int, table_end_idx: int) -> list:
+    """Caption/rule candidates above or below a Markdown table (F19/R03)."""
+    cap = re.compile(r"(?i)^(?:table|figure|fig\.?)\s*\d")
+    def block(k, step):
+        out = []
+        while 0 <= k < len(lines):
+            s = lines[k].strip()
+            if not s or s.startswith("#") or "|" in s:
+                break
+            out.append(s)
+            k += step
+        return out
+    cap_of = lambda blk: " ".join(
+        blk[next((j for j, x in enumerate(blk) if cap.match(x)), len(blk)):])
+    def near(k, step):
+        while 0 <= k < len(lines):
+            s = lines[k].strip()
+            if s.startswith("#") or "|" in s:
+                return ""
+            if s and cap.match(s):
+                return " ".join(block(k, 1))
+            k += step
+        return ""
+    i = header_idx - 1
+    while i >= 0 and not lines[i].strip(): i -= 1
+    above = block(i, -1)[::-1]
+    j = table_end_idx
+    while j < len(lines) and not lines[j].strip(): j += 1
+    below = block(j, 1)
+    cand = [cap_of(above), near(header_idx - 1, -1), near(table_end_idx, 1),
+            cap_of(below), " ".join(above), " ".join(below)]
+    return [c for n, c in enumerate(cand) if c and c not in cand[:n]]
+
+
 def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
     """PKG-12: a table row whose p and its own interval say opposite things.
 
@@ -1567,36 +1601,43 @@ def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
         # general p-vs-interval consistency check, and the caption rule below is
         # the real selector (F053).
 
-        _is_latex = p.suffix.lower() in (".tex", ".ltx")
+        _is_latex = (p.suffix.lower() in (".tex", ".ltx")
+                     or p.name.lower().endswith((".tex.txt", ".ltx.txt")))
+        _strict_re = re.compile(
+            r"(?i)\bp\s*<\s*(?!=)\s*\$?\s*(?:0?\.\d+|\d+)")
+        _rule_ok = lambda cap: bool(
+            cap and MCB_P_SMALL_RULE_RE.search(cap)
+            and MCB_CI_RULE_RE.search(cap))
+        # One check per table (caption/strictness/rows), so an unrelated methods
+        # sentence cannot change a table's caption boundary (F19).
+        _checks = []
         if _is_latex:
             caption = " ".join(_latex_command_bodies(text, "captionof")
                                + _latex_command_bodies(text, "caption"))
+            if _rule_ok(caption):
+                _checks.append((bool(_strict_re.search(caption)), None))
         else:
             # Markdown/text tables carry the rule as prose, not \caption{}.
-            caption = " ".join(_latex_command_bodies(text, "captionof")
-                               + _latex_command_bodies(text, "caption")) or text
-        if not caption or not (MCB_P_SMALL_RULE_RE.search(caption)
-                               and MCB_CI_RULE_RE.search(caption)):
-            continue
-        # The caption's own boundary decides the equality case: `p < 0.05`
-        # makes a cell reporting exactly 0.05 non-significant, while `p ≤ 0.05`
-        # does not (F120).
-        caption_strict = bool(re.search(
-            r"(?i)\bp\s*<\s*(?!=)\s*\$?\s*(?:0?\.\d+|\d+)", caption))
-        # Markdown/text: only rows of a detected pipe table are parsed. A prose
-        # line that merely contains `|` (e.g. `p < 0.05 | interval below 0`) is
-        # not a table row and must not become a false PKG-12 coverage gap (R03).
-        _md_table_rows = set()
-        if not _is_latex:
             _md_lines = text.splitlines()
             for _ti in range(len(_md_lines) - 1):
-                if "|" in _md_lines[_ti] and _manual_md_separator(_md_lines[_ti + 1]):
-                    _tj = _ti + 2
-                    while (_tj < len(_md_lines) and _md_lines[_tj].strip()
-                           and "|" in _md_lines[_tj]):
-                        _md_table_rows.add(_tj)
-                        _tj += 1
-        for line_no, line in enumerate(text.splitlines(), 1):
+                if not ("|" in _md_lines[_ti]
+                        and _manual_md_separator(_md_lines[_ti + 1])):
+                    continue
+                _md_table_rows = set()
+                _tj = _ti + 2
+                while (_tj < len(_md_lines) and _md_lines[_tj].strip()
+                       and "|" in _md_lines[_tj]):
+                    _md_table_rows.add(_tj)
+                    _tj += 1
+                for caption in _md_table_captions(_md_lines, _ti, _tj):
+                    if _rule_ok(caption):
+                        _checks.append((bool(_strict_re.search(caption)),
+                                        _md_table_rows))
+                        break
+        if not _checks:
+            continue
+        for _strict, _md_table_rows in _checks:
+          for line_no, line in enumerate(text.splitlines(), 1):
             if _is_latex:
                 if "&" not in line or line.lstrip().startswith("%"):
                     continue
@@ -1660,7 +1701,7 @@ def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
                                 f"{str(ci_cell).strip()[:40]!r}), so this row's p/interval "
                                 f"agreement was NOT checked")
                     continue
-                inferior_by_p = _p_reports_significant(p_cell, pval, strict=caption_strict)
+                inferior_by_p = _p_reports_significant(p_cell, pval, strict=_strict)
                 inferior_by_ci = ci[0] > 0 or ci[1] < 0
                 if inferior_by_p == inferior_by_ci:
                     continue
@@ -2089,6 +2130,13 @@ def _package_document_texts(root: Path, texts=None) -> list:
             text, failure = _pdf_text_info(p)
             if failure:
                 gaps.append(f"{rel}: PDF text extraction failed ({failure})")
+                continue
+            if not text.strip():
+                # An image-only/empty PDF extracts no text (rc=0): dropping it
+                # silently hid the document from every prose scan and from the
+                # non-DOCX coverage warnings (F20).
+                gaps.append(f"{rel}: PDF has no extractable text "
+                            f"(image-only or empty); its prose was NOT checked")
                 continue
             paras = [t.strip() for t in re.split(r"\n\s*\n", text) if t.strip()]
             if len(paras) <= 1:
@@ -2811,8 +2859,9 @@ def scan_single_cell_citation_mismatch(root: Path, texts=None, limit: int = 8) -
     co-sequencing with other omics".)
     """
     root = Path(root)
-    rows = []
-    for rel, paras, _text in _package_document_texts(root, texts):
+    docs = _package_document_texts(root, texts)
+    rows = _document_read_gap_rows(docs, "PKG-23", limit)
+    for rel, paras, _text in docs:
         if docx_document_role(Path(rel).name) != "main":
             continue
         if Path(rel).suffix.lower() != ".docx":
@@ -6455,7 +6504,7 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) 
     `MANUAL_TODO.csv` remains the in-package record and is the preferred source
     because it merges the manual list and the hand-off table.
     """
-    oi = open_items or {}
+    oi = open_items if isinstance(open_items, dict) else {}
     body = open_items_text(oi)
     # The package CSV is the merged inventory (manual list + hand-off README).
     # Fall back to the table inside the carried manual-steps text.
@@ -6562,7 +6611,7 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) 
     # The ledger rows, the MANUAL_STEPS count and the classified table are three
     # views of the same hand-off list; the header must not say 0 when the table
     # carries rows.
-    n_items = max(len(oi.get("items") or []),
+    n_items = max(len(open_items_rows(oi, "items")),
                   int(oi.get("manual_steps_items") or 0), len(delivered_rows))
     try:
         _handoff_label = Path(str(oi.get("manual_steps") or
@@ -6580,8 +6629,8 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) 
              f"delivered document (or a read-only artifact the author owns), so the pipeline "
              f"reports them instead of inventing content."),
             f"Open item(s): {n_items}"
-            + (f"; unsupported discard(s): {len(oi.get('discarded') or [])}"
-               if oi.get("discarded") else ""),
+            + (f"; unsupported discard(s): {len(open_items_rows(oi, 'discarded'))}"
+               if open_items_rows(oi, "discarded") else ""),
             f"Classified TODO row(s): {len(delivered_rows)}"
             + (f"; {n_items - len(delivered_rows)} open item(s) have no classified TODO row -- add "
                f"them to the table/MANUAL_TODO.csv" if n_items > len(delivered_rows) else ""),
@@ -7056,16 +7105,25 @@ def package_readiness(final_clean: dict, residuals: dict = None,
     oi = (final_clean or {}).get("open_items") or {}
     if not isinstance(oi, dict):
         oi = {}
-    if oi.get("error"):
-        # The champion's open work is UNKNOWN when its ledger cannot be read:
-        # reporting a clean readiness verdict here hid every author item (F240).
+    _oi_items = open_items_rows(oi, "items")
+    _oi_discarded = open_items_rows(oi, "discarded")
+    for _prob in open_items_member_problems(oi):
+        findings.append({
+            "rule": "REV-0", "document": "",
+            "detail": (_prob + "; the open author items it records are UNKNOWN, "
+                       "so this package cannot be treated as submission-ready")})
+    if oi.get("error") or oi.get("manual_steps_unreadable"):
+        # The champion's open work is UNKNOWN when its ledger or hand-off list
+        # cannot be read: reporting a clean readiness verdict here hid every
+        # author item (F240; F23).
         findings.append({
             "rule": "REV-0", "document": "",
             "detail": ("the champion's revision ledger could not be read "
-                       f"({oi.get('error')}); the open author items it records are UNKNOWN, "
+                       f"({oi.get('error') or 'hand-off checklist unreadable'}); the open "
+                       "author items it records are UNKNOWN, "
                        "so this package cannot be treated as submission-ready until the "
                        "ledger is readable again")})
-    for it in (oi.get("items") or []):
+    for it in _oi_items:
         findings.append({
             "rule": "REV-1", "document": it.get("location") or it.get("id"),
             "item": it.get("id"), "status": it.get("status"),
@@ -7074,7 +7132,7 @@ def package_readiness(final_clean: dict, residuals: dict = None,
                        f"({it.get('status')}; {it.get('check') or 'check'} "
                        f"{it.get('severity') or ''}): "
                        + str(it.get("evidence") or "see the hand-off list")).strip()})
-    for it in (oi.get("discarded") or []):
+    for it in _oi_discarded:
         findings.append({
             "rule": "REV-2", "document": it.get("location") or it.get("id"),
             "item": it.get("id"), "status": "discarded",
@@ -7090,7 +7148,7 @@ def package_readiness(final_clean: dict, residuals: dict = None,
     except (TypeError, ValueError):
         _ms_has_items = True
     if (oi.get("manual_steps") and _ms_has_items
-            and not (oi.get("items") or oi.get("discarded"))):
+            and not (_oi_items or _oi_discarded)):
         findings.append({
             "rule": "REV-1", "document": Path(str(oi["manual_steps"])).name,
             "status": "manual-steps",
@@ -7103,7 +7161,7 @@ def package_readiness(final_clean: dict, residuals: dict = None,
     # the package look ready. Emit a blocking row whenever a count exceeds the
     # rows that actually name that status.
     _seen_status = {}
-    for it in (oi.get("items") or []):
+    for it in _oi_items:
         _st = str(it.get("status") or "")
         _seen_status[_st] = _seen_status.get(_st, 0) + 1
     for _st, _n in (oi.get("statuses") or {}).items():
@@ -7143,12 +7201,12 @@ def package_readiness(final_clean: dict, residuals: dict = None,
             "evidence_only_findings": _evidence_only,
             "advisory_findings": len(findings) - len(blocking), "xfa_exports": xfa,
             "open_items": {"run": oi.get("run"), "kind": oi.get("kind"),
-                           "items": len(oi.get("items") or []),
-                           "discarded": len(oi.get("discarded") or []),
+                           "items": len(_oi_items),
+                           "discarded": len(_oi_discarded),
                            "statuses": oi.get("statuses") or {},
                            "manual_steps": oi.get("manual_steps"),
                            "manual_steps_items": oi.get("manual_steps_items"),
-                           "list": (oi.get("items") or []) + (oi.get("discarded") or [])}}
+                           "list": _oi_items + _oi_discarded}}
 
 
 def collect_residuals(ctx: Ctx) -> dict:
@@ -7509,8 +7567,8 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         _oi = final_clean.get("open_items") or {}
         if not isinstance(_oi, dict):
             _oi = {}
-        _rows = list(_oi.get("items") or [])
-        _drops = list(_oi.get("discarded") or [])
+        _rows = open_items_rows(_oi, "items")
+        _drops = open_items_rows(_oi, "discarded")
         if _rows or _drops or (_oi.get("manual_steps") and _oi.get("manual_steps_items")):
             L.append("")
             L.append(f"**Open item(s) the champion's own revision handed to the author "
@@ -8218,8 +8276,8 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
     _oi = ((final_clean or {}).get("open_items") or {})
     if not isinstance(_oi, dict):
         _oi = {}
-    _oi_items = list(_oi.get("items") or [])
-    _oi_dropped = list(_oi.get("discarded") or [])
+    _oi_items = open_items_rows(_oi, "items")
+    _oi_dropped = open_items_rows(_oi, "discarded")
     L.append("2. Read the champion's hand-off list and complete every manual item (Zotero live "
              "fields, in-figure numbers, subjective scientific judgments): the copy delivered "
              f"beside the published package, `{FINAL_CLEAN_STEPS_NAME}`"

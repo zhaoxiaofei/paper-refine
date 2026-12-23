@@ -6005,7 +6005,9 @@ def _replace_manual_todo_table(text: str, rows: list, source_table_lines=None) -
             _accepted = []
             for _r in (rows or []):
                 _a, _d = _manual_row_action_desc(_r)
-                _accepted.append((_manual_row_id(_r), _manual_action(_a),
+                _imp = _manual_importance(str(
+                    _r.get(MANUAL_TODO_COLUMNS[1]) or _r.get("importance") or ""))
+                _accepted.append((_manual_row_id(_r), _imp, _manual_action(_a),
                                   re.sub(r"\s+", " ", _d).strip().lower()))
             _remaining = list(_accepted)
             _filtered = []
@@ -6014,6 +6016,7 @@ def _replace_manual_todo_table(text: str, rows: list, source_table_lines=None) -
                 if len(_cells) != max(_s_idx.values()) + 1:
                     continue
                 _key = (_cells[_s_idx["id"]].strip(),
+                        _manual_importance(_cells[_s_idx["importance"]]),
                         _manual_action(_cells[_s_idx["action"]]),
                         re.sub(r"\s+", " ", _cells[_s_idx["description"]]).strip().lower())
                 if _key in _remaining:
@@ -6400,9 +6403,11 @@ def _finding_matches_row_description(finding: dict, description: str) -> bool:
     if check and re.search(rf"(?<![a-z0-9]){re.escape(check)}(?![a-z0-9])",
                            str(description or "").lower()):
         return True
-    # A finding whose location is empty has no surface to contradict; keep the
-    # historical severity join for ledger-only fixtures.
-    if not loc_words and not str(finding.get("location") or "").strip():
+    # A finding whose location carries no distinctive word (empty, or only
+    # generic filename words such as submit/mainText.docx:10) has no surface to
+    # contradict; keep the historical severity join instead of discarding it
+    # (F15).
+    if not loc_words:
         return True
     return False
 
@@ -7194,13 +7199,13 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
     """
     root = Path(root)
     items, problems = [], []
-    oi = open_items or {}
+    oi = open_items if isinstance(open_items, dict) else {}
     # "discarded" rows are findings the auditor refused, not work the author
     # owes. Re-emitting one as a checklist item would make it impossible for
     # the author to clear the checklist, and readiness already reports the
     # unsupported discard separately.
     _oi_ledger_items = []
-    for it in oi.get("items") or []:
+    for it in open_items_rows(oi, "items"):
         if not isinstance(it, dict):
             continue
         # Rows collected FROM the stage's README checklist (F11) are already
@@ -7494,7 +7499,7 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
         _carried_classified = max(0, len(ext_struct) - len(upgrade_rows))
     else:
         _carried_classified = 0
-    if _oi_ledger_items or oi.get("discarded"):
+    if _oi_ledger_items or open_items_rows(oi, "discarded"):
         _generated_from = "revision ledger"
     elif _stage_source:
         _src_name = (Path(existing_from).name if existing_from is not None
@@ -9338,15 +9343,29 @@ def _visual_caveat_is_global(text: str) -> bool:
         "template render was unavailable",
         "template rendering was unavailable",
         "could not be rendered", "unable to render")
-    # The prompt-prescribed wording itself is a whole-artifact template
-    # limitation even when the artifact does not also say "not visually
-    # verified" (F23).
-    if _template_unavailable.search(blob):
-        return True
     _exception = re.compile(r"(?i)\b(?:except|but|other\s+than|excluding)\b")
     _page_specific = re.compile(
         r"(?i)\b(?:page|figure|table|section|row)\s+\d+\b"
         r"|\b(?:that|this|one|the\s+single)\s+(?:page|figure|table|section|row)\b")
+    # The prompt-prescribed wording itself is a whole-artifact template
+    # limitation even when the artifact does not also say "not visually
+    # verified" (F23), but only when its OWN sentence is not narrowed to a
+    # page/figure subset (F21).
+    for m in _template_unavailable.finditer(blob):
+        _start = max(0, m.start() - 120)
+        _last = max((blob.rfind(ch, _start, m.start()) for ch in ".!?\n"),
+                    default=-1)
+        if _last >= _start:
+            _start = _last + 1
+        _end = m.end()
+        _limit = min(len(blob), m.end() + 180)
+        while _end < _limit and blob[_end] not in ".!?\n":
+            _end += 1
+        if _end < len(blob):
+            _end += 1
+        sent = blob[_start:_end]
+        if not _page_specific.search(sent) and not _exception.search(sent):
+            return True
     for m in re.finditer(r"(?i)not\s+visually\s+verified", blob):
         # Scope the window to the caveat's OWN sentence/clause: a fixed
         # 100-character look-back picked up `All pages were checked` from the

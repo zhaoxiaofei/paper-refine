@@ -564,13 +564,15 @@ def write_outputs(rows, candidates, hyphens, out_dir):
         surfaces[r["family"]][r["variant"].lower()] += 1
     for fam in fams:
         seen = "; ".join("%s×%d" % (k, v) for k, v in sorted(surfaces[fam].items()))
-        dec.append("| %s | %s | | | | |" % (fam, seen))
+        dec.append("| %s | %s | | | | |" % (_md_cell(fam), _md_cell(seen)))
     for c in candidates:
         seen = "; ".join("%s×%d" % (f, c["counts"][f]) for f in c["forms"])
-        dec.append("| candidate:%s | %s | | | | |" % (c["key"], seen))
+        dec.append("| %s | %s | | | | |" % (_md_cell("candidate:%s" % c["key"]),
+                                            _md_cell(seen)))
     for c in hyphens:
         seen = "; ".join("%s×%d" % (f, c["counts"][f]) for f in c["forms"])
-        dec.append("| hyphen:%s | %s | | | | |" % (c["key"], seen))
+        dec.append("| %s | %s | | | | |" % (_md_cell("hyphen:%s" % c["key"]),
+                                            _md_cell(seen)))
     dec.append("")
     _write_text_atomic(dec_path, "\n".join(dec) + "\n")
     return md_path, js_path, dec_path
@@ -580,6 +582,29 @@ def _md_cell(value):
     """One Markdown table cell, reversibly escaped (backslash then pipe)."""
     text = "" if value is None else str(value)
     return text.replace("\\", "\\\\").replace("|", "\\|")
+
+
+def _symlink_path_component(path):
+    """Return the first symlinked component of `path`, or "" if none.
+
+    Checks every component from the filesystem root, not only the leaf, so an
+    output/work/corpus path under a symlinked ancestor (`<link>/sub`) cannot be
+    followed outside the intended tree before any directory is created (R01).
+    """
+    path = os.path.abspath(path)
+    head, tail = os.path.split(path)
+    parts = []
+    while tail:
+        parts.append(tail)
+        head, tail = os.path.split(head)
+    if head:
+        parts.append(head)
+    cur = ""
+    for part in reversed(parts):
+        cur = os.path.join(cur, part) if cur else part
+        if os.path.islink(cur):
+            return cur
+    return ""
 
 
 def main(argv=None):
@@ -599,6 +624,19 @@ def main(argv=None):
     work = os.path.abspath(args.work)
     corpus = os.path.abspath(args.corpus) if args.corpus else os.path.join(work, "corpus")
     out_dir = os.path.abspath(args.out) if args.out else work
+    # Refuse any symlinked component (leaf or ancestor) or non-directory of
+    # --work, --corpus or --out: writing through one puts the report outside
+    # the intended tree (F36/R01).
+    for _label, _path in (("work", work), ("corpus", corpus), ("out", out_dir)):
+        _link = _symlink_path_component(_path)
+        if _link:
+            print("ERROR: %s path has a symlink component: %s"
+                  % (_label, _link), file=sys.stderr)
+            return 2
+        if os.path.lexists(_path) and not os.path.isdir(_path):
+            print("ERROR: %s path is not a directory: %s"
+                  % (_label, _path), file=sys.stderr)
+            return 2
     if not os.path.isdir(corpus):
         print("no corpus dir: %s (run convert_corpus.py first)" % corpus, file=sys.stderr)
         return 2

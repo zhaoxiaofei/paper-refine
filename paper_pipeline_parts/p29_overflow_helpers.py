@@ -1023,8 +1023,8 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         # / package_readiness (F11); the readme renderer must not crash first
         # and hide that problem (R02).
         oi = {}
-    oi_items = list(oi.get("items") or [])
-    oi_dropped = list(oi.get("discarded") or [])
+    oi_items = open_items_rows(oi, "items")
+    oi_dropped = open_items_rows(oi, "discarded")
     if oi_items or oi_dropped or (oi.get("manual_steps") and oi.get("manual_steps_items")):
         L.append("")
         L.append(f"**Open item(s) the champion's own revision handed to the author "
@@ -1129,7 +1129,7 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         # the 25 confirmed findings and handed the rest to the author because
         # they live in read-only evidence, a filled form or artwork.
         _fc_oi = fc.get("open_items")
-        _open = ((_fc_oi.get("items") if isinstance(_fc_oi, dict) else None) or [])
+        _open = open_items_rows(_fc_oi, "items")
         _fixed = [i for i in _open if str(i.get("status")) == "fixed-with-caveat"]
         _author = [i for i in _open if str(i.get("status")) == "manual-required"]
         _tally = (f"This revision changed {len(_fixed)} ledger item(s) in-package; "
@@ -1731,6 +1731,13 @@ def format_row_document_identity(name) -> str:
     # letter is not a revision token (`figure-1-a.png` and `figure-1-b.png` are
     # two different attachments), while a current/legacy token generation is
     # folded (`figure-1-0x….png` and `figure-1-0x….png` are one).
+    _run = _DOC_ROLE_TOKEN_RE.search(stem)
+    if _run and re.fullmatch(r"-[0-9a-f]{7}", _run.group(0)):
+        # A lone legacy seven-hex attachment token stays part of its filename
+        # identity (fig-1234567.png != fig-1234568.png, and the same holds when
+        # the hex contains a-f: fig-e831b80.png != fig.png); document-role
+        # names still fold through document_role_key above (F32/R02).
+        return stem + Path(base).suffix
     folded = document_role_key(stem + ".docx")
     if folded:
         stem = Path(folded).stem
@@ -2077,6 +2084,11 @@ def duplicate_stage_gate(rec: dict, before_dir, pkg_dir, warns: list, errs: list
 # ======================================================================================
 _SEED_DOC_TOKEN_RE = re.compile(
     r"(?:-0x[0-9a-fA-F]{12}|[-_][vV]\d+)(?=\.[A-Za-z0-9]+$)")
+# A legacy seven-hex token is folded only for DOCUMENT-role names, matching
+# format_row_document_identity; an attachment such as fig-1234567.png keeps its
+# distinct identity (F32 + the earlier attachment rule).
+_SEED_LEGACY_DOC_TOKEN_RE = re.compile(
+    r"-[0-9a-fA-F]{7}(?=\.[A-Za-z0-9]+$)")
 
 
 def _seed_document_identity(value) -> str:
@@ -2091,7 +2103,12 @@ def _seed_document_identity(value) -> str:
     checks use; a sentence or value cell is left untouched.
     """
     cell = _seed_cell(value)
-    if not cell or not _SEED_DOC_TOKEN_RE.search(cell):
+    if not cell:
+        return cell
+    _fold = bool(_SEED_DOC_TOKEN_RE.search(cell))
+    if not _fold and Path(cell).suffix.lower() in _DOC_ROLE_EXTS:
+        _fold = bool(_SEED_LEGACY_DOC_TOKEN_RE.search(cell))
+    if not _fold:
         return cell
     head, sep, name = cell.rpartition("/")
     folded = format_row_document_identity(name)
@@ -2987,7 +3004,7 @@ def handoff_todo_readiness_findings(hyg, final_clean, atc, handoff_recorded) -> 
             except OSError:
                 _pkg_has_atc = False
         _fc_oi = (final_clean or {}).get("open_items")
-        _open_items = (_fc_oi.get("items") if isinstance(_fc_oi, dict) else None) or []
+        _open_items = open_items_rows(_fc_oi, "items")
         if _pkg_has_atc or _open_items:
             out.append({
                 "rule": "AUTH-3", "document": AUTHOR_TO_COMPLETE_README, "advisory": True,
@@ -3084,7 +3101,12 @@ def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
                    "moved_to", "moved_at", "attempts_in_sandbox",
                    "inputs_generation", "ok", "status", "errors", "warnings",
                    "n_errors", "n_warnings", "last_error", "summary",
-                   "artifact_quality", "checked_at"):
+                   "artifact_quality", "checked_at",
+                   # Per-attempt timing/session/turn-cap fields (F13): the later
+                   # generation must not inherit the earlier attempt's values.
+                   "started", "finished", "duration", "last_attempt_started",
+                   "last_duration", "agent_session_id", "max_turns",
+                   "turn_cap_hit", "turn_cap_enforced"):
             _base.pop(_k, None)
         record = _base
         record["attempt"] = new_attempt
@@ -4244,7 +4266,10 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
         for _name in _handoff_names[1:] if _handoff_names else []:
             _cand = outdir / _name
             if _cand.is_symlink():
-                continue
+                info["error"] = (f"the hand-off checklist {_name} is a symlink; its "
+                                 f"author work items cannot be read safely")
+                info["manual_steps_unreadable"] = True
+                return info
             if _cand.is_file():
                 steps = _cand
                 break
@@ -4253,8 +4278,12 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
             # sibling count_manual_steps, so a huge file cannot OOM the report (F60).
             text = read_text_bounded(steps)
             if text is None:
+                info["error"] = (f"the hand-off checklist {steps.name} could not be read "
+                                 f"(unreadable, non-regular or over the byte budget); the "
+                                 f"author work items it records are UNKNOWN")
                 info["manual_steps_unreadable"] = True
                 info["manual_steps_items"] = 0
+                return info
     _tbl = []
     if text:
         info["manual_steps"] = steps.relative_to(ctx.root).as_posix()
@@ -4285,8 +4314,11 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
         else:
             _n = count_manual_steps(steps)
             if _n is None or _n < 0:
+                info["error"] = (f"the hand-off checklist {steps.name} could not be "
+                                 f"counted; its author work items are UNKNOWN")
                 info["manual_steps_unreadable"] = True
                 info["manual_steps_items"] = 0
+                return info
             else:
                 info["manual_steps_items"] = int(_n)
     csvp = outdir / MANUAL_TODO_CSV_NAME

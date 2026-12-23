@@ -605,6 +605,25 @@ def _write_receipt_key_path(anchor: Path):
         if is_within(directory, scope):
             # Never keep the key inside the run/agent-writable tree.
             continue
+        # An existing VALID key in this directory needs only READ access, so a
+        # read-only operator state dir must still be selected (F30).
+        _key_path = directory / f"{token}.key"
+        try:
+            _dst = os.lstat(directory)
+        except OSError:
+            _dst = None
+        if (_dst is not None and stat.S_ISDIR(_dst.st_mode)
+                and _dst.st_uid == getattr(os, "geteuid", lambda: _dst.st_uid)()):
+            try:
+                _kst = os.lstat(_key_path)
+            except OSError:
+                _kst = None
+            if (_kst is not None and stat.S_ISREG(_kst.st_mode)
+                    and _kst.st_size == 32
+                    and _kst.st_uid == getattr(os, "geteuid", lambda: _kst.st_uid)()
+                    and not (stat.S_IMODE(_kst.st_mode) & 0o077)
+                    and getattr(_kst, "st_nlink", 1) == 1):
+                return _key_path
         try:
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             st = os.lstat(directory)

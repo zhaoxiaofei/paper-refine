@@ -14,9 +14,11 @@ import re
 # citations recognised a lowercase nobiliary author entry).
 # ---------------------------------------------------------------------------
 TEX_BEGIN_VERBATIM_RE = re.compile(
-    r"\\begin\{(?P<env>verbatim|lstlisting|minted|Verbatim|comment)\}")
+    r"\\begin\s*\{(?P<env>verbatim\*?|lstlisting\*?|minted\*?|Verbatim\*?|comment)\}")
 TEX_INLINE_VERB_RE = re.compile(
-    r"\\(?:verb|lstinline)\*?(?P<d>[^\sA-Za-z])(?P<body>.*?)(?P=d)")
+    r"\\(?:verb|lstinline)\*?(?:\[[^\[\]]*\]\s*)?"
+    r"(?:\{[^{}]*\}|(?P<d>[^\sA-Za-z])"
+    r"(?:\\.|(?!(?P=d))[\s\S])*?(?P=d))")
 
 
 def strip_tex_comment(line: str) -> str:
@@ -48,7 +50,7 @@ def latex_source_text(text: str) -> str:
             kept.append("")
             continue
         if in_verbatim is not None:
-            if ("\\end{%s}" % in_verbatim) in line:
+            if re.search(r"\\end\s*\{" + re.escape(in_verbatim) + r"\}", line):
                 in_verbatim = None
             kept.append("")
             continue
@@ -63,17 +65,22 @@ def latex_source_text(text: str) -> str:
             kept.append(line[:endinput.start()])
             ended = True
             continue
-        m = TEX_BEGIN_VERBATIM_RE.search(line)
-        if m:
-            end = re.search(r"\\end\{" + re.escape(m.group("env")) + r"\}",
-                            line[m.end():])
+        # Process EVERY begin/end pair on the line, not just the first: a second
+        # pair used to survive as prose (F01).
+        rest = line
+        while True:
+            m = TEX_BEGIN_VERBATIM_RE.search(rest)
+            if not m:
+                break
+            end = re.search(r"\\end\s*\{" + re.escape(m.group("env")) + r"\}",
+                            rest[m.end():])
             if end:
-                kept.append(line[: m.start()] + line[m.end() + end.end():])
-            else:
-                in_verbatim = m.group("env")
-                kept.append(line[: m.start()])
-            continue
-        kept.append(line)
+                rest = rest[: m.start()] + rest[m.end() + end.end():]
+                continue
+            rest = rest[: m.start()]
+            in_verbatim = m.group("env")
+            break
+        kept.append(rest)
     return "\n".join(kept)
 
 

@@ -1197,6 +1197,43 @@ def write_final_manual_csv(ctx: Ctx, readme_path: Path, findings: dict = None) -
     return {"path": str(csv_path), "rows": len(out), "problems": problems}
 
 
+def open_items_rows(open_items, key: str) -> list:
+    """The object rows of one `open_items` member (items/discarded).
+
+    A missing or non-list member yields [] instead of crashing a reader or
+    iterating a scalar character-by-character; non-object entries are skipped.
+    `open_items_member_problems` names the malformed member (F18).
+    """
+    if not isinstance(open_items, dict):
+        return []
+    raw = open_items.get(key)
+    if not isinstance(raw, (list, tuple)):
+        return []
+    return [it for it in raw if isinstance(it, dict)]
+
+
+def open_items_member_problems(open_items) -> list:
+    """Named problems for malformed `open_items.items`/`discarded` members."""
+    problems = []
+    if not isinstance(open_items, dict):
+        return problems
+    for key in ("items", "discarded"):
+        raw = open_items.get(key)
+        if raw is None:
+            continue
+        if not isinstance(raw, (list, tuple)):
+            problems.append(
+                f"final_clean.open_items.{key} is not a list (it is a "
+                f"{type(raw).__name__}); its open items could not be counted")
+            continue
+        bad = sum(1 for it in raw if not isinstance(it, dict))
+        if bad:
+            problems.append(
+                f"final_clean.open_items.{key} contains {bad} non-object "
+                f"item(s) that could not be read")
+    return problems
+
+
 def open_items_text(open_items: dict, limit: int = None) -> str:
     """The hand-off list as one text block (the MANUAL_STEPS file, else the rows).
 
@@ -1204,19 +1241,20 @@ def open_items_text(open_items: dict, limit: int = None) -> str:
     EVERY open item. A fixed 40-item cap silently dropped the tail while the
     header still reported the full count.
     """
-    oi = open_items or {}
+    oi = open_items if isinstance(open_items, dict) else {}
     if oi.get("manual_steps_text"):
         return oi["manual_steps_text"].rstrip() + "\n"
     L = []
-    for it in ((oi.get("items") or [])[:limit] if limit else (oi.get("items") or [])):
+    _items = open_items_rows(oi, "items")
+    _discarded = open_items_rows(oi, "discarded")
+    for it in (_items[:limit] if limit else _items):
         L.append(f"* {it.get('id')} [{it.get('status')}] "
                  f"{it.get('check') or ''} {it.get('severity') or ''}".rstrip())
         if it.get("location"):
             L.append(f"  *Where*: {it['location']}")
         if it.get("evidence"):
             L.append(f"  *Evidence*: {it['evidence']}")
-    for it in ((oi.get("discarded") or [])[:limit] if limit else
-               (oi.get("discarded") or [])):
+    for it in (_discarded[:limit] if limit else _discarded):
         L.append(f"* {it.get('id')} [DISCARDED, not supported by the round's auditor] "
                  f"{it.get('check') or ''} {it.get('severity') or ''}".rstrip())
         if it.get("location"):
@@ -1325,8 +1363,9 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
     if _oi_bad:
         _oi = {}
     _sib = _oi.get("sibling") if isinstance(_oi, dict) else None
+    _oi_member_problems = open_items_member_problems(_oi)
     _oi_counts = [
-        len((_oi.get("items") or [])) + len((_oi.get("discarded") or []))
+        len(open_items_rows(_oi, "items")) + len(open_items_rows(_oi, "discarded"))
     ]
     try:
         if _oi.get("manual_steps_items"):
@@ -1378,8 +1417,8 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
         # NOT READY.
         "open_items": {
             "count": _oi_count,
-            "items": len(_oi.get("items") or []) if isinstance(_oi, dict) else 0,
-            "discarded": len(_oi.get("discarded") or []) if isinstance(_oi, dict) else 0,
+            "items": len(open_items_rows(_oi, "items")),
+            "discarded": len(open_items_rows(_oi, "discarded")),
             "manual_steps_items": (_oi.get("manual_steps_items")
                                    if isinstance(_oi, dict) else 0),
             "sibling": ({"path": _sib.get("path"), "items": _sib.get("items")}
@@ -1409,6 +1448,8 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
         doc["problems"].insert(
             0, f"final_clean.open_items is not an object (it is a "
                f"{type(_oi_raw).__name__}); its open items could not be counted")
+    for _prob in reversed(_oi_member_problems):
+        doc["problems"].insert(0, _prob)
     if doc["problems"]:
         print(f"[decide] WARNING: {FINAL_CLEAN_MANIFEST_NAME} failed "
               f"{len(doc['problems'])} invariant(s): " + "; ".join(doc["problems"][:4]),
@@ -1851,8 +1892,10 @@ def manifest_record_problems(doc) -> list:
     if isinstance(pkg, dict) and pkg.get("digest") and pkg.get("pin_digest") \
             and str(pkg["digest"]) != str(pkg["pin_digest"]):
         problems.append("package.digest does not equal package.pin_digest")
-    dec = doc.get("decision") or {}
-    if not isinstance(dec, dict):
+    dec = doc.get("decision")
+    if dec is None:
+        dec = {}
+    elif not isinstance(dec, dict):
         problems.append("decision is not an object")
         dec = {}
     integ = str((dec or {}).get("integrity") or "")

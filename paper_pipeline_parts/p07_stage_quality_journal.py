@@ -2965,11 +2965,14 @@ def judge_discovery_problems(sb: Path, rec: dict) -> tuple:
                     r"[\w./-]+\.(?:md|txt|tex|docx|doc|json|csv|tsv|py|bib|pdf|xlsx?|"
                     r"html?|xml)\b|\bline\s*\d+|\bp\.?\s*\d+\b", text, re.I))
                 _has_quote = bool(re.search(r"`[^`]{3,}`|[\"'][^\"']{4,}[\"']", text))
+                # Prefer a non-empty explanation-like cell over an earlier
+                # empty `notes`/`comment` column (F29).
                 _expl_cell = next(
                     (str(v or "").strip() for k, v in r.items()
                      if re.match(r"(?i)^(?:explanation|explain|rationale|why|"
                                  r"description|details?|notes?|impact|fix|comment|reason)\b",
-                                 str(k or "").strip())), "")
+                                 str(k or "").strip())
+                     and str(v or "").strip()), "")
                 _has_expl = bool(_expl_cell) or bool(re.search(
                     r"(?i)\b(?:explanation|rationale|because)\b\s*[:=]?\s*\S", text))
                 if not (_has_sev and _has_cat and _has_loc and _has_quote
@@ -3291,7 +3294,9 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
     for _key in ("format_fix", "format_fix_rules_introduced", "run_format_fix",
                  "caption_weight_fix", "backfill", "raw_data", "residual",
                  "audit_effect", "revision_token", "captions", "placeholders",
-                 "document_set", "repair_regression", "duplicate_documents"):
+                 "document_set", "repair_regression", "duplicate_documents",
+                 "zotero_fields", "handoff_readme", "non_shippable_strip",
+                 "reference_strip"):
         if (_key in check and check.get(_key) is not None
                 and check.get(_key) is not parent.get(_key)):
             rec[_key] = check[_key]
