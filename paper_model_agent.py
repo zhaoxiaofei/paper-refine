@@ -42,6 +42,7 @@ import atexit
 import contextlib
 import http.client
 import http.server
+import io
 import json
 import os
 import shutil
@@ -251,6 +252,12 @@ def config(args=None) -> dict:
                    or _env("PAPER_AGENT_MODEL_API_KEY_ENV",
                            "PAPER_AGENT_MODEL_API_KEY"))
     api_key = os.environ.get(api_key_env, "")
+    # The override is only sent when the operator explicitly supplied it; a
+    # model's catalog capacity is not an override (the shared runtime now
+    # refuses overrides on providers where it owns the capacities).
+    _max_tokens_explicit_endpoint = bool(
+        getattr(args, "max_tokens", None)
+        or os.environ.get("PAPER_AGENT_MAX_TOKENS"))
     if endpoint:
         return {
             "harness": harness,
@@ -268,6 +275,7 @@ def config(args=None) -> dict:
                                 DEFAULT_ENDPOINT_CONTEXT),
             "max_tokens": _int_env("PAPER_AGENT_MAX_TOKENS",
                                    DEFAULT_ENDPOINT_MAX_TOKENS),
+            "max_tokens_explicit": _max_tokens_explicit_endpoint,
             "deepseek_key": _env("DEEPSEEK_API_KEY") or _env("PAPER_DEEPSEEK_API_KEY"),
         }
     model = (explicit_model
@@ -289,6 +297,7 @@ def config(args=None) -> dict:
         "label": info.get("label") or model,
         "context": info.get("context"),
         "max_tokens": info.get("max_tokens"),
+        "max_tokens_explicit": bool(getattr(args, "max_tokens", None)),
         "deepseek_key": _env("DEEPSEEK_API_KEY") or _env("PAPER_DEEPSEEK_API_KEY"),
     }
 
@@ -436,8 +445,9 @@ class _CappedPrepOpener:
                 raise urllib.error.URLError(
                     "custom endpoint proxy could not read the upstream error "
                     "body: %s" % read_error) from None
-            exc.read = lambda *a, **k: raw
-            exc.close = lambda *a, **k: None
+            _body = io.BytesIO(raw)
+            exc.read = _body.read
+            exc.close = _body.close
             raise
 
 
@@ -493,6 +503,8 @@ def dsh_patch_text(cfg: dict) -> str:
         return ""
     selection = _selection(cfg)
     context_override = cfg.get("context") if cfg.get("context_explicit") else None
+    max_tokens_override = (cfg.get("max_tokens")
+                           if cfg.get("max_tokens_explicit") else None)
     provider_override = None
     if cfg.get("family") == "deepseek":
         provider_override = _env("PAPER_DSH_DEEPSEEK_PROVIDER", "") or None
@@ -500,7 +512,7 @@ def dsh_patch_text(cfg: dict) -> str:
         selection,
         base_url_override=cfg.get("dsh_base_url") or None,
         context_window_override=context_override,
-        max_tokens_override=cfg.get("max_tokens"),
+        max_tokens_override=max_tokens_override,
         provider_override=provider_override,
         endpoint_api_key_env=cfg.get("api_key_env"),
     )
