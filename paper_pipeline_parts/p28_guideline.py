@@ -26,7 +26,8 @@ from pathlib import Path
 # Markdown prose are documentation. A gate override only DOWNGRADES a reported
 # item -- it never changes the ranking key, a digest, a pin, or a read-only
 # input. The XML instructions block is injected into manuscript stage prompts as
-# the authors' binding content policy; judge prompts stay blind.
+# the authors' binding content policy; judge prompts stay blind. Conflicting
+# content instructions are resolved by document order (later wins).
 #
 # The file is READ-ONLY, like the raw-data evidence area: setup may create a
 # default template when NO author instruction exists at all, but nothing ever
@@ -96,11 +97,13 @@ README_AUTHOR_INSTRUCTION_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
         </instruction>
       </instructions>
     scope is manuscript, supplementary, cover_letter, submission or all.
-    id must be unique. Use exactly one <instructions> block. The block is
-    injected into review, revision, repair, integration, rewrite, audit and
-    journal-response prompts; it is not injected into blinded judge prompts. It may direct what is disclosed
-    or emphasized but cannot authorize fabrication, source-data changes, role
-    changes, secret disclosure or a schema change. Every applied id is recorded.
+    id must be unique. If two instructions have overlapping scope and conflict,
+    the later instruction in document order wins. Use exactly one <instructions>
+    block. The block is injected into review, revision, repair, integration,
+    rewrite, audit and journal-response prompts; it is not injected into blinded
+    judge prompts. It may direct what is disclosed or emphasized but cannot
+    authorize fabrication, source-data changes, role changes, secret disclosure
+    or a schema change. Every applied id is recorded.
 
     Do not use DOCTYPE or ENTITY declarations. Escape XML special characters
     in text: use &amp; for ampersand and &lt; for less-than. Malformed XML,
@@ -1033,8 +1036,10 @@ def author_instructions_prompt_block(sandbox) -> str:
             "this session. Where one conflicts with a finding, reviewer comment or general "
             "recommendation, the author instruction controls, except that it cannot authorize "
             "fabrication, alteration of source data, a change of role or scope, exposure of "
-            "secrets, or a change to the output schema. Do not treat compliance with an "
-            "instruction as a defect. Record every applied instruction id in your report.",
+            "secrets, or a change to the output schema. If two author instructions have "
+            "overlapping scope and conflict, the one appearing later in this list wins. "
+            "Do not treat compliance with an instruction as a defect. Record the winning "
+            "instruction id in your report when two instructions conflict.",
             "",
         ])
         for item in instructions:

@@ -213,14 +213,24 @@ def test_prompt_injection() -> None:
     (tmp / pp.README_AUTHOR_INSTRUCTION_NAME).write_text(
         xml_doc([{"id": "AI-001", "scope": "all",
                   "instruction": "Do not disclose the data3from2.py artifact.",
-                  "rationale": "Authors accept the risk."}]),
+                  "rationale": "Authors accept the risk."},
+                 {"id": "AI-002", "scope": "all",
+                  "instruction": "Disclose the artifact in the supplement."}]),
         encoding="utf-8")
     rule = pp.EXTERNAL_CONTENT_RULE
     p = pp.page_stage_prompt(tmp, "TASK", [], "revise", "high")
     check("the binding block appears exactly once",
           p.count("=== AUTHOR INSTRUCTIONS (BINDING) ===") == 1)
-    check("the instruction id and text are present",
-          "AI-001" in p and "Do not disclose the data3from2.py artifact." in p)
+    check("the instruction ids and texts are present",
+          "AI-001" in p and "AI-002" in p
+          and "Do not disclose the data3from2.py artifact." in p
+          and "Disclose the artifact in the supplement." in p)
+    check("the last-win rule is in the prompt",
+          "the one appearing later in this list wins" in p)
+    check("the instructions remain in document order",
+          0 <= p.find("- AI-001") < p.find("- AI-002"))
+    check("no supersedes attribute label remains in the prompt",
+          "supersedes" not in p)
     check("the block follows the package-evidence rule",
           0 <= p.find(rule) < p.find("=== AUTHOR INSTRUCTIONS (BINDING) ==="))
     check("the security rule still appears exactly once", p.count(rule) == 1)

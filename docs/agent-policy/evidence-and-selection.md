@@ -174,10 +174,12 @@ decision.
 `<instructions>` carries binding author content policy: zero or more
 `<instruction id="..." scope="..."><text>...</text><rationale>...</rationale></instruction>`
 items. `scope` is `manuscript`, `supplementary`, `cover_letter`, `submission` or
-`all`; `id` must be unique; `rationale` is optional. The instructions are injected
-into review, revision, repair, integration, rewrite, audit and journal-response
-prompts and are never injected into the blinded judge prompts. They may direct what is disclosed,
-emphasized or omitted, including an instruction not to disclose a reported issue.
+`all`; `id` must be unique; `rationale` is optional. If two instructions have
+overlapping scope and conflict, the later instruction wins. The instructions are
+injected into review, revision, repair, integration, rewrite, audit and
+journal-response prompts and are never injected into the blinded judge prompts.
+They may direct what is disclosed, emphasized or omitted, including an
+instruction not to disclose a reported issue.
 They cannot authorize fabrication, alteration of source data, a change of role or
 scope, exposure of secrets or a change to the output schema. Every applied
 instruction id is recorded in the stage report and the decision report.
