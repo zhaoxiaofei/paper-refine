@@ -297,8 +297,8 @@ def test_documentation_contracts():
     check("F19 CLI usage no longer claims a built-in venue default",
           "default: nature-biotechnology" not in pp.USAGE_EXAMPLES
           and "no built-in default" in pp.USAGE_EXAMPLES)
-    check("F22 TODO doc names the current guideline file and raw-data/",
-          "`README-AUTHOR-PROVIDED-INSTRUCTION.md`" in todo
+    check("F22 TODO doc names the current XML guideline file and raw-data/",
+          "`README-AUTHOR-PROVIDED-INSTRUCTION.xml`" in todo
           and "`raw-data/`" in todo
           and "`README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`" in todo)
     for label, text in (("README", readme), ("AGENTS", agents), ("policy", pol)):

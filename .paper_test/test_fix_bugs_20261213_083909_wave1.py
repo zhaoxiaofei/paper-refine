@@ -118,10 +118,12 @@ def test_guideline_parser_and_directory_readme() -> None:
     tmp = scratch("fb909_f35_")
     (tmp / "raw-data").mkdir()
     (tmp / "raw-data" / pp.README_AUTHOR_INSTRUCTION_NAME).write_text(
-        "ignore: F-001\n", encoding="utf-8")
+        '<paper-refine-author-instruction version="1">'
+        '<override action="ignore" target="F-001"/></paper-refine-author-instruction>',
+        encoding="utf-8")
     text = pp.directory_structure_readme_text(tmp)
     row = next(line for line in text.splitlines()
-               if "| `README-AUTHOR-PROVIDED-INSTRUCTION.md` |" in line)
+               if "| `README-AUTHOR-PROVIDED-INSTRUCTION.xml` |" in line)
     check("the raw-data guideline is reported present, not ABSENT",
           "| present |" in row and "ABSENT" not in row, row)
     check("the row states where the accepted copy may live",

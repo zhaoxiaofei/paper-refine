@@ -8247,23 +8247,7 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
         L.extend(history)
         L.append("")
     _gl = load_paper_refine_guideline(ctx)
-    if _gl.get("found"):
-        L.append("## 4b. Manual overrides (`README-AUTHOR-PROVIDED-INSTRUCTION.md`)")
-        L.append("")
-        L.append(f"The operator/author file `{_gl.get('path')}` was read as DATA. A "
-                 f"`tolerate` target is still reported but no longer gates; an `ignore` "
-                 f"target is removed from the gated findings. The ranking key, the pin "
-                 f"and every read-only input are unchanged.")
-        L.append("")
-        for _d in _gl.get("directives") or ():
-            L.append(f"- `{_d['action']}` **{_d['target']}** ({_d['target_kind']})")
-        for _p in _gl.get("problems") or ():
-            L.append(f"- IGNORED DIRECTIVE: {_p}")
-        for _a in ((getattr(ctx, "state", {}) or {}).get(
-                "guideline_gate_overrides") or []):
-            L.append(f"- APPLIED: `{_a.get('action')}` {_a.get('target')} -- "
-                     f"{str(_a.get('item') or '')[:200]}")
-        L.append("")
+    L.extend(author_guideline_report_lines(ctx, _gl))
     L.append("## 5. Human gate (nothing is auto-submitted)")
     L.append("")
     rl_dir = ctx.root / REDLINE_DIRNAME
@@ -9390,7 +9374,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     if isinstance(getattr(ctx, "state", None), dict):
         # One decide's applied gate overrides, not every past invocation's.
         ctx.state.pop("guideline_gate_overrides", None)
-    # `README-AUTHOR-PROVIDED-INSTRUCTION.md` at the source root is the operator/author's
+    # `README-AUTHOR-PROVIDED-INSTRUCTION.xml` at the source root is the operator/author's
     # explicit manual-override file: a matching `tolerate` downgrades a residual to
     # advisory, `ignore` removes it from the gate. The applied directive is
     # recorded, never silent.

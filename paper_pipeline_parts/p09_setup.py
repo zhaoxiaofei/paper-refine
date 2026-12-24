@@ -2036,7 +2036,7 @@ def cmd_setup(args) -> None:
     # `journal:` / `article-type:` settings are read BEFORE any inference and
     # only a CLI flag, the environment or the carried config can precede them.
     _guide = read_guideline_settings_from_source(getattr(args, "source", None))
-    _guide_label = README_AUTHOR_INSTRUCTION_NAME
+    _guide_label = guideline_source_label(getattr(args, "source", None))
     # `--venue-profile FILE` IS a command-line decision: read its id before the
     # chain so the run neither invokes the inference agent nor refuses under
     # --strict-venue while the operator supplied the profile (the full
@@ -4078,11 +4078,18 @@ def cmd_setup(args) -> None:
         ctx.cfg["paper_refine_guideline"] = {
             "path": _gl_path, "sha256": _gl_digest,
             "directives": _gl.get("directives") or [],
+            "author_instructions": _gl.get("author_instructions") or [],
             "problems": _gl.get("problems") or []}
         for _p in _gl.get("problems") or ():
             print(f"[setup] WARNING: {README_AUTHOR_INSTRUCTION_NAME}: {_p}")
+        _ai_error = author_instruction_setup_error(_gl)
+        if _ai_error:
+            die(_ai_error, code=2)
         print(f"[setup] manual overrides:        {len(_gl.get('directives') or [])} "
               f"directive(s) from {_gl_path or '(the guideline was not read)'}")
+        if _gl.get("author_instructions"):
+            print(f"[setup] author instructions:     {len(_gl.get('author_instructions') or [])} "
+                  f"binding content instruction(s)")
     # The config lives in pipeline_config.json (and is mirrored into state.json so
     # the state file is self-describing, as the run-record contract requires).
     ctx.state["config"] = ctx.cfg

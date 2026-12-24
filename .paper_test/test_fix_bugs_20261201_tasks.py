@@ -78,7 +78,7 @@ def test_t01_nested_removed():
 # ---------------------------------------------------------------------------
 def test_t02_guideline_overrides():
     root = scratch("t02_")
-    (root / pp.README_AUTHOR_INSTRUCTION_NAME).write_text(
+    (root / "README-AUTHOR-PROVIDED-INSTRUCTION.md").write_text(
         "# manual overrides\n"
         "- ignore: F-002\n"
         "- tolerate: FMT-ST1 the style gate is advisory for this venue\n"
@@ -88,8 +88,8 @@ def test_t02_guideline_overrides():
         "- ignore: not-a-real-target\n", encoding="utf-8")
     ctx = _Ctx(root)
     gl = pp.load_paper_refine_guideline(ctx)
-    check("T02 the guideline at the source root is found and parsed",
-          gl["found"] and gl["path"].endswith(pp.README_AUTHOR_INSTRUCTION_NAME),
+    check("T02 the legacy Markdown guideline at the source root is found and parsed",
+          gl["found"] and gl["path"].endswith("README-AUTHOR-PROVIDED-INSTRUCTION.md"),
           str(gl.get("path")))
     check("T02 every valid directive is kept and prose is ignored",
           [d["target"] for d in gl["directives"]]

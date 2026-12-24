@@ -115,9 +115,9 @@ def test_absent_is_never_created_by_run() -> None:
     check("the template is read-only",
           (guideline_of(root).stat().st_mode & 0o777) == 0o444,
           oct(guideline_of(root).stat().st_mode & 0o777))
-    check("the template is a visible Markdown document, not a wall of headings",
-          guideline_of(root).read_text(encoding="utf-8").startswith(
-              "# Author-provided instruction"))
+    check("the template is XML with documentation comments",
+          guideline_of(root).read_text(encoding="utf-8").lstrip().startswith("<?xml")
+          and "<!--" in guideline_of(root).read_text(encoding="utf-8"))
     remove_guideline(root)
     drop_from_manifest(root)
     ok, detail = integrity(root)
@@ -210,11 +210,14 @@ def test_legacy_only_is_read_without_shadowing() -> None:
 
 def test_operator_supplied_guideline_is_accepted() -> None:
     print("\n== B05b operator guideline at setup -> accepted, 0444, recorded ==")
-    root = make_root(scratch("gl_operator_"),
-                     guideline="ignore: F-001\ntolerate: formatting\n")
+    op_xml = ('<paper-refine-author-instruction version="1">'
+              '<override action="ignore" target="F-001"/>'
+              '<override action="tolerate" target="formatting"/>'
+              '</paper-refine-author-instruction>\n')
+    root = make_root(scratch("gl_operator_"), guideline=op_xml)
     p = guideline_of(root)
     check("the operator's bytes are kept",
-          p.read_text(encoding="utf-8") == "ignore: F-001\ntolerate: formatting\n")
+          p.read_text(encoding="utf-8") == op_xml)
     check("setup cleared its write bits", (p.stat().st_mode & 0o222) == 0,
           oct(p.stat().st_mode & 0o777))
     st = json.loads((root / "state.json").read_text(encoding="utf-8"))
@@ -231,7 +234,10 @@ def test_raw_data_guideline_travels_into_a_read_only_area() -> None:
     print("\n== B05c a raw-data/ guideline travels into the READ-ONLY corpus ==")
     tmp = scratch("gl_rawdata_")
     pristine = tmp / "non-revised"
-    write(pristine, f"raw-data/{NEW}", "ignore: F-002\n")
+    write(pristine, f"raw-data/{NEW}",
+          '<paper-refine-author-instruction version="1">'
+          '<override action="ignore" target="F-002"/>'
+          '</paper-refine-author-instruction>\n')
     os.chmod(pristine / "raw-data" / NEW, 0o444)
     pkg = tmp / "corpus"
     (pkg / "raw-data").mkdir(parents=True)
@@ -249,7 +255,10 @@ def test_raw_data_guideline_travels_into_a_read_only_area() -> None:
               oct((pkg / "raw-data").stat().st_mode & 0o777))
         check("the copied bytes are the guideline's",
               dst.is_file()
-              and dst.read_text(encoding="utf-8") == "ignore: F-002\n")
+              and dst.read_text(encoding="utf-8")
+              == '<paper-refine-author-instruction version="1">'
+                 '<override action="ignore" target="F-002"/>'
+                 '</paper-refine-author-instruction>\n')
     finally:
         os.chmod(pkg / "raw-data", 0o755)
 

@@ -40,7 +40,7 @@ _BOOKKEEPING_NAME_RE_V2 = re.compile(
     r"(?:\.(?:bak|old|orig|save|tmp))?$"
     r"|^(?:_pipeline_done|scores)\.json(?:\.(?:bak|old|orig|save|tmp))?$", re.I)
 
-BOOKKEEPING_NAME_RE = re.compile(
+_BOOKKEEPING_NAME_RE_V3 = re.compile(
     r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
     r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
     r"paper-refine-guideline|readme-revision-guideline|"
@@ -70,6 +70,25 @@ BOOKKEEPING_NAME_RE = re.compile(
     # a package must not travel into the judged corpus or the token either.
     r"|^(?:_pipeline_done|scores)\.json(?:\.(?:bak|old|orig|save|tmp))?$", re.I)
 
+# Version 4: the primary author-instruction file is XML. Adding the extension
+# here makes it bookkeeping in every corpus walk and submission view, while the
+# older recorded rule versions keep their exact historical bytes.
+BOOKKEEPING_NAME_RE = re.compile(
+    r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
+    r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
+    r"paper-refine-guideline|readme-revision-guideline|"
+    r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
+    r"readme-directory-structure|readme-directory-strucure|"
+    r"readme-author-to-complete|"
+    r"author_to_complete)"
+    r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv|xml)"
+    r"(?:\.(?:bak|old|orig|save|tmp))?$"
+    r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
+    r"\.(?:md|txt|json)(?:\.(?:bak|old|orig|save|tmp))?$"
+    r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)"
+    r"(?:\.(?:bak|old|orig|save|tmp))?$"
+    r"|^(?:_pipeline_done|scores)\.json(?:\.(?:bak|old|orig|save|tmp))?$", re.I)
+
 # The pre-backup-suffix rule (version 1). Recorded corpus digests/conform
 # contexts made under it included `*.bak`/`*.old` copies as content; a pure
 # bookkeeping-classification fix must not invalidate them. Keep the old
@@ -88,9 +107,10 @@ _BOOKKEEPING_NAME_RE_V1 = re.compile(
     r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)$"
     r"|^(?:_pipeline_done|scores)\.json$", re.I)
 
-BOOKKEEPING_RULE_VERSION = 3
+BOOKKEEPING_RULE_VERSION = 4
 BOOKKEEPING_RULES = {1: _BOOKKEEPING_NAME_RE_V1,
                      2: _BOOKKEEPING_NAME_RE_V2,
+                     3: _BOOKKEEPING_NAME_RE_V3,
                      BOOKKEEPING_RULE_VERSION: BOOKKEEPING_NAME_RE}
 BOOKKEEPING_RULE_VERSIONS = tuple(sorted(BOOKKEEPING_RULES))
 

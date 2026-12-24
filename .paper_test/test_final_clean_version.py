@@ -116,7 +116,7 @@ def main() -> int:
           and "AUTO-GENERATED" in _dread.read_text(encoding="utf-8"))
     _dt = _dread.read_text(encoding="utf-8") if _dread.is_file() else ""
     check("FCV the directory README reports the travelled guideline and config as present",
-          "| `README-AUTHOR-PROVIDED-INSTRUCTION.md` | present |" in _dt
+          "| `README-AUTHOR-PROVIDED-INSTRUCTION.xml` | present |" in _dt
           and "| `paper-refine.config.json` | present |" in _dt,
           [l for l in _dt.splitlines() if "GUIDELINE.md` |" in l or "config.json` |" in l])
     _cfg = final / "paper-refine.config.json"

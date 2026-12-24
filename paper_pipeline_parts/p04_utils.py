@@ -4930,7 +4930,7 @@ def apply_template_prompt(ctx: Ctx, sb: Path, src: Path, templates: dict) -> str
                  "the source letter, a plain submission letter: recipient block, date, salutation,\n"
                  "         body, closing and signature -- the letter's own convention (never the\n"
                  "         manuscript's Title/Author List/Abstract styles)")
-    return writer_self_checked_prompt("template-rewrite", with_context_budget(CONTRADICTION_RULE + f"""TEMPLATE-FIRST REWRITE -- fill {label}'s own Word templates with this submission's content
+    result = writer_self_checked_prompt("template-rewrite", with_context_budget(CONTRADICTION_RULE + f"""TEMPLATE-FIRST REWRITE -- fill {label}'s own Word templates with this submission's content
 
 The deliverable of THIS session is the ENTIRE submission package authored INSIDE
 the journal's official Word templates. The files you hand back ARE copies of the
@@ -5106,6 +5106,7 @@ WRITE (only inside out/):
 @@DOCX_CLI_RULE@@
 """ .replace("@@VISUAL_INSPECTION_RULE@@", visual_inspection_block("out/VISUAL_CHECK.md", prof)) \
     .replace("@@DOCX_CLI_RULE@@", docx_cli_block())))
+    return inject_author_instruction_block(result, author_instructions_prompt_block(src))
 
 
 def apply_guideline_conform_prompt(ctx: Ctx, src: Path) -> str:
@@ -5140,7 +5141,7 @@ def apply_guideline_conform_prompt(ctx: Ctx, src: Path) -> str:
     guidelines = ("\n".join(guideline_lines) if guideline_lines
                   else "  * (this profile records no guideline text: use established academic "
                        "convention)")
-    return writer_self_checked_prompt("template-rewrite", with_context_budget(CONTRADICTION_RULE + f"""SUBMISSION CONFORM -- author this submission to {label}'s own rules
+    result = writer_self_checked_prompt("template-rewrite", with_context_budget(CONTRADICTION_RULE + f"""SUBMISSION CONFORM -- author this submission to {label}'s own rules
 
 There is NO applicable official Word template for this source format, so
 there is no template layout to copy. The deliverable is the WHOLE submission
@@ -5226,6 +5227,7 @@ WRITE (only inside out/):
 @@DOCX_CLI_RULE@@
 """ .replace("@@VISUAL_INSPECTION_RULE@@", visual_inspection_block("out/VISUAL_CHECK.md", prof)) \
     .replace("@@DOCX_CLI_RULE@@", docx_cli_block())))
+    return inject_author_instruction_block(result, author_instructions_prompt_block(src))
 
 
 def _docx_paragraph_texts(path: Path) -> list:

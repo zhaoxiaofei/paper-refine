@@ -349,7 +349,7 @@ def resume_prompt(rec: dict, problems: list, reason: str, used: int,
         if is_judge else
         f"  * Write the completion marker `{MARKER_FILE}` LAST, when the package and its "
         "bookkeeping are actually done. It is the only completion signal this pipeline accepts.\n")
-    return with_context_budget((CONTRADICTION_RULE +
+    prompt = with_context_budget((CONTRADICTION_RULE +
         "CONTINUATION - YOUR OWN SESSION STOPPED BEFORE IT FINISHED.\n\n"
         f"{where}"
         "This is continuation " + str(used + 1) + " of at most "
@@ -372,6 +372,10 @@ def resume_prompt(rec: dict, problems: list, reason: str, used: int,
         f"language pass / visual record, record the item in {manual_target}, and say so in the "
         "marker.\n"
         "  * Stay inside this sandbox; never touch sibling sandboxes or parent directories.\n"))
+    if not is_judge:
+        prompt = inject_author_instruction_block(
+            prompt, author_instructions_prompt_block(rec.get("sandbox") or ""))
+    return prompt
 
 
 # =====================================================================

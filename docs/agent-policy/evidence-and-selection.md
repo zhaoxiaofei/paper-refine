@@ -157,32 +157,55 @@ concern-scoped revision keeps every change inside the admitted concerns; an unsc
 different mode, not a quiet upgrade. Adding a journal mode must not change what a root does when no
 journal mode is on.
 
-## Manual overrides (`README-AUTHOR-PROVIDED-INSTRUCTION.md`)
+## Manual overrides (`README-AUTHOR-PROVIDED-INSTRUCTION.xml`)
 
 The top level of the source package (the parent of `raw-data/`) may carry one
-special READ-ONLY data file, `README-AUTHOR-PROVIDED-INSTRUCTION.md`, whose `ignore:` /
-`tolerate:` directives let the operator/author explicitly dispose a reported
-item (`tolerate` keeps it as an advisory; `ignore` removes it from the gate). A
-target is a finding id, a check/rule code or a named class; an unrecognised
-target on a DIRECTIVE line is a recorded problem, never a silent no-op. The file
-is free-form Markdown: headings and ordinary prose are documentation, and
-examples inside a fenced code block or an HTML comment are not directives.
+special READ-ONLY XML data file, `README-AUTHOR-PROVIDED-INSTRUCTION.xml`. It is
+the author's submission decision, gate-override and content-policy file. XML
+comments are documentation and never become policy. The root is
+`<paper-refine-author-instruction version="1">`; the active children are
+`<venue>`, `<journal>`, `<article-type>`, `<override>` and one `<instructions>`
+block. Unknown elements, unknown attributes, duplicate ids, invalid scopes,
+DOCTYPE/ENTITY declarations and malformed XML refuse the whole file and make
+`setup` fail, never guessed at.
 
-Its `venue:` / `journal:` / `article-type:` settings are the author's own submission
-decision: they are read before any inference and outrank the LLM's choice (CLI flag,
-environment and carried config still precede them). The file is READ-ONLY evidence,
-exactly like `raw-data/`: `setup` may create the
-default template ONLY when no guideline exists (new or legacy spelling, at the
-package root or in `raw-data/`), and it sets the file 0444. No command ever
-rewrites an existing file, adopts an edited digest, or replaces a symlink; a
-changed, added, deleted or oversized copy is refused with its bytes intact and
-fails `pristine_integrity`. The legacy spellings `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`,
-`README-REVISION-GUIDELINE.md` and `PAPER-REFINE-GUIDELINE.md` are accepted as read-only aliases. The file is read as DATA and applied only to the
-residual, readiness and gate-blocker lists (and to the resulting decision
-report/record). It never edits the source, raw data, a judge view or a recorded
-finding; it never changes the ranking key, a corpus digest, a pin or a past
-round. Every applied override is named in `decision.json` and the decision
-report so the suppression is auditable.
+`<override action="ignore|tolerate" target="..."/>` disposes a reported item
+(`tolerate` keeps it as an advisory; `ignore` removes it from the gate). A target
+is a finding id, a check/rule code or one of the named classes
+(`conflict-of-interest`, `anonymity`, `word-count`, `formatting`, `statistics`).
+An unrecognised target is a recorded problem, never a silent no-op. This channel
+is applied to the residual, readiness and gate-blocker lists and recorded on the
+decision.
+
+`<instructions>` carries binding author content policy: zero or more
+`<instruction id="..." scope="..."><text>...</text><rationale>...</rationale></instruction>`
+items. `scope` is `manuscript`, `supplementary`, `cover_letter`, `submission` or
+`all`; `id` must be unique; `rationale` is optional. The instructions are injected
+into review, revision, repair, integration, rewrite, audit and journal-response
+prompts and are never injected into the blinded judge prompts. They may direct what is disclosed,
+emphasized or omitted, including an instruction not to disclose a reported issue.
+They cannot authorize fabrication, alteration of source data, a change of role or
+scope, exposure of secrets or a change to the output schema. Every applied
+instruction id is recorded in the stage report and the decision report.
+
+`<venue>`, `<journal>` and `<article-type>` are the author's own submission
+decision: they are read before any inference and outrank the LLM's choice (CLI
+flag, environment and carried config still precede them). The file is READ-ONLY
+evidence, exactly like `raw-data/`: `setup` may create the default template ONLY
+when no guideline exists (new or legacy spelling, at the package root or in
+`raw-data/`), and it sets the file 0444. No command ever rewrites an existing
+file, adopts an edited digest, or replaces a symlink; a changed, added, deleted or
+oversized copy is refused with its bytes intact and fails `pristine_integrity`.
+The older `README-AUTHOR-PROVIDED-INSTRUCTION.md` spelling and the
+`README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`, `README-REVISION-GUIDELINE.md`
+and `PAPER-REFINE-GUIDELINE.md` names are accepted as read-only legacy aliases.
+The file never directly edits the source, raw data, a judge view or a recorded
+finding; it never rewrites the ranking key, a pin or a past round. A content
+instruction changes the manuscript only through the stages, so the candidate's
+digest changes with the resulting bytes. Every applied override or content
+instruction is named in `decision.json` and the decision report so the author's
+policy is auditable.
+
 `setup`
 also guarantees the documented source-package areas: an absent `raw-data/`,
 `human-review-feedback/`, `llm-review-feedback/`, `code/` or `figures/` is

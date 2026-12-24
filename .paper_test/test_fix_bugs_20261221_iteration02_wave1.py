@@ -328,8 +328,8 @@ def t_f14():
     print("\n== F14: a refused primary guideline stops legacy fallback ==")
     d = scratch("fb1221i2_gl_")
     d.mkdir(exist_ok=True)
-    primary = d / "README-AUTHOR-PROVIDED-INSTRUCTION.md"
-    primary.symlink_to(d / "missing-target.md")
+    primary = d / "README-AUTHOR-PROVIDED-INSTRUCTION.xml"
+    primary.symlink_to(d / "missing-target.xml")
     legacy = write(d / "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md",
                    "tolerate: F-001\n")
     ctx = SimpleNamespace(pristine=d, state={})

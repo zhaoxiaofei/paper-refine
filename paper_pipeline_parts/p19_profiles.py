@@ -433,8 +433,11 @@ def page_stage_prompt(sandbox, text: str, blocks, stage: str,
     _author_tokens = author_tokens_at(sandbox)
     if _author_tokens:
         text = text.rstrip() + "\n\n" + author_placeholder_rule(_author_tokens)
+    author_block = ("" if str(stage) == "judge"
+                    else author_instructions_prompt_block(sandbox))
     if profile != PROFILE_MEDIUM:
-        return ensure_external_content_rule(CONTRADICTION_RULE + text)
+        prompt = ensure_external_content_rule(CONTRADICTION_RULE + text)
+        return inject_author_instruction_block(prompt, author_block)
     from pathlib import Path
 
     sb = Path(sandbox)
@@ -519,7 +522,8 @@ def page_stage_prompt(sandbox, text: str, blocks, stage: str,
         # inline-only variant instead of naming a file this prompt never wrote.
         contract = (contract.replace(PROFILE_RULES_REL, rel) if sections
                     else MEDIUM_PROFILE_CONTRACT_INLINE)
-    return contract + ensure_external_content_rule(CONTRADICTION_RULE + text)
+    prompt = contract + ensure_external_content_rule(CONTRADICTION_RULE + text)
+    return inject_author_instruction_block(prompt, author_block)
 
 
 # ---------------------------------------------------------------------------
