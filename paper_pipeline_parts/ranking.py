@@ -154,7 +154,7 @@ def _burden_key(row: dict) -> tuple:
 
 
 def champion_sort_key(row: dict) -> tuple:
-    """median desc -> mean desc -> raw burden -> IQR desc -> digest."""
+    """median desc -> mean desc -> raw burden -> IQR ascending -> digest."""
     med, mean, iqr = row.get("median"), row.get("mean"), row.get("iqr")
     med = med if _is_ranking_number(med) else None
     mean = mean if _is_ranking_number(mean) else None

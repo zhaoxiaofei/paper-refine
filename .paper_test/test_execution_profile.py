@@ -133,13 +133,16 @@ GOLDEN = {
     # scoped post-write self-audit block before the deterministic self-check.
     # Regenerated 2026-12-21 for the REREAD_<finding-id>.md whole-paragraph
     # re-read requirement in the revise prompt (F08).
-    "revise": "0cb4092d4fd309eb",
+    # Regenerated 2026-12-24 for the deliberate prompt change: the writer
+    # prompts now name the median-first weighted-burden booking key instead of
+    # the retired issue-census leading comparator (F29).
+    "revise": "a92e9f048a0f73d7",
     # Regenerated 2026-12-17 for the split-rewrite prompt change: the
     # integration ledger now speaks at the size level(s) the pool carries and
     # requires both classes only when both structural (large) and sentence-level
     # (small) arms are in the pool.
-    "integrate": "01642b27da6ca711",
-    "rewrite": "1e8963bfcdad133f",
+    "integrate": "df4d21051fdda880",
+    "rewrite": "c3892bc3d1fd860b",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses

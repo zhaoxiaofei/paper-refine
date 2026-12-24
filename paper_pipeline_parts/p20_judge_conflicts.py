@@ -1698,12 +1698,11 @@ def dedup_audit_payload(ctx: Ctx, r: int, agg: dict) -> dict:
 
 def write_round_dedup_audit(ctx: Ctx, r: int, agg: dict = None,
                             name: str = None) -> Path:
-    """`reports/round<r>_dedup_audit.json`: every merge the default `location` mode made.
+    """`reports/round<r>_dedup_audit.json`: the retired dedup mode's audit record.
 
-    One record per merged row (version, source, session, defect class, line,
-    excerpt, and the kept row's session/excerpt), so an operator can audit the
-    fuzzy step by hand. The file is written for every mode -- the opt-in `off`
-    mode carries zero merges -- so the report shape does not change with the mode.
+    The pipeline no longer deduplicates judge rows, so this compatibility file
+    always carries zero merges; its shape is retained so older reports remain
+    readable.
     """
     r, agg = _issue_file_agg(ctx, r, agg)
     p = ctx.reports_dir / (name or f"round{r}_dedup_audit.json")
@@ -1918,19 +1917,23 @@ def _increment_counter_name(name: str):
     stem = Path(name).stem
     suffix = name[len(stem):]
     parts = stem.split("-")
-    # Figures, tables and data files keep their own identifying numbers; only
-    # manuscript/package generation names advance. The first token is the
-    # label (Fig-1, Table-2, data-2024-05, plot-3, ...).
-    if parts and re.fullmatch(
-            r"(?:fig|figure|table|tab|data|dataset|plot|chart|graph|image|img)"
-            r"(?:s?\d+)?", parts[0] or "", re.IGNORECASE):
-        return None
     index = None
     for candidate in (1, 2):
         if candidate < len(parts) and re.fullmatch(r"0*[1-9]\d*", parts[candidate] or ""):
             index = candidate
             break
     if index is None:
+        return None
+    # Figures, tables and data files keep their own identifying numbers; only
+    # manuscript/package generation names advance. The identity token may be
+    # the first word (Fig-1, Table-2, data-2024-05, plot-3) or sit after a
+    # recognizable prefix (Supplementary-Table-1, Supp-Table-1,
+    # manuscript-Table-1, source-data-1, Extended-Data-1).
+    _label_token = re.compile(
+        r"(?:fig|figure|table|tab|data|dataset|plot|chart|graph|image|img)"
+        r"(?:s?\d+)?", re.IGNORECASE)
+    if any(_label_token.fullmatch(part or "")
+           for part in parts[:index]):
         return None
     try:
         number = int(parts[index])

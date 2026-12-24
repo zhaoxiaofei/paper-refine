@@ -154,6 +154,133 @@ class ChampionAuditTests(unittest.TestCase):
         # therefore keeps the incumbent; the selected ids are still both valid.
         self.assertIn(final_sel["champion"], ("a2", "cr"))
 
+    def test_revision_pair_panels_and_audit_panel_report(self):
+        self.ctx.cfg["revision_audit_chain"] = "on-with-both-judged"
+        field = [{"id": "a2"}, {"id": "a2r"}]
+        pair_agg = {
+            "field": ["a2", "a2r"], "field_size": 2,
+            "stats": {"a2": {"complete": True, "n": 2, "median": -1.0,
+                             "mean": -1.0, "iqr": 0.0, "digest": "d" * 64},
+                      "a2r": {"complete": True, "n": 2, "median": 1.0,
+                              "mean": 1.0, "iqr": 0.0, "digest": "e" * 64}},
+            "issue_census": {}, "issue_rows": [], "score_rows": []}
+        with patch.object(pp, "aggregate_round", return_value=pair_agg):
+            panels = pp.materialize_revision_pair_panels(self.ctx, 1, pair_agg, field)
+        self.assertIn("revision_a2", panels)
+        panel = panels["revision_a2"]
+        self.assertEqual(panel["pre_champion"], "a2")
+        self.assertEqual(panel["post_champion"], "a2r")
+        self.assertEqual(panel["artifact_prefix"], "round1_revision_pair_a2")
+        self.assertTrue(panel.get("report_only"))
+        for suffix in ("raw_scores.csv", "issue_census.csv", "issue_matrix.csv",
+                       "issue_cumulative.csv", "defects.csv",
+                       "pairwise_defects.md", "pairwise_defects.csv",
+                       "pairwise_defects.json"):
+            path = self.ctx.reports_dir / f"round1_revision_pair_a2_{suffix}"
+            self.assertTrue(path.is_file(), str(path))
+        lines = pp.audit_panel_lines(1, {"audit_panels": panels})
+        text = "\n".join(lines)
+        self.assertIn("Audit pair panel `revision_a2`", text)
+        self.assertIn("a2", text)
+        self.assertIn("a2r", text)
+        self.assertIn("Pairwise defects", text)
+
+    def test_champion_attempt_accounting_and_terminal_recovery(self):
+        with patch.object(pp, "_execute_attempt_raw", side_effect=self._fake_writer):
+            pp.champion_audit_chain(self.ctx, 1, "a2", cmd=["stub"], timeout=1,
+                                    retries=0, retry_backoff=0, retry_backoff_max=0)
+        rec = self.ctx.run("r1_champion_audit")
+        self.assertGreaterEqual(rec.get("attempts") or 0, 1)
+        self.assertGreaterEqual(rec.get("stage_attempts") or 0, 1)
+        self.assertTrue(rec.get("started"))
+        self.assertIsNotNone(rec.get("last_duration"))
+        self.assertTrue(rec.get("attempts_log"))
+        self.assertEqual(rec["attempts_log"][-1].get("source"), "champion-audit")
+        post = self.ctx.run("r1_champion_repair")
+        self.assertGreaterEqual(post.get("attempts") or 0, 1)
+        self.assertTrue(post.get("started"))
+        self.assertTrue(post.get("attempts_log"))
+        self.assertEqual(post["attempts_log"][-1].get("source"), "champion-repair")
+
+        # A terminal blocked audit is reported as BLOCKED_AUTHOR_WORK, not as a
+        # retryable RETRY_EXHAUSTED, and performs no new attempt.
+        rec = self.ctx.run("r1_champion_audit")
+        rec.update(status="failed", blocked_author_work=[{"id": "V-001"}],
+                   champion_pre="a2",
+                   champion_pre_digest=pp.recorded_version_digest(self.ctx, 1, "a2"),
+                   last_error="post-repair verification found unresolved defects; "
+                              "author action required")
+        attempts_before = rec.get("attempts")
+        self.ctx.save_state()
+        calls, recoveries = [], []
+
+        def fail_launch(*args, **kwargs):
+            calls.append(1)
+            raise AssertionError("terminal blocked audit must not relaunch")
+
+        def fake_recover(code, operation, detail, **kw):
+            recoveries.append((code, operation, str(detail)))
+
+        with patch.object(pp, "_execute_attempt_raw", side_effect=fail_launch), \
+                patch.object(pp, "recover_stage_incident", side_effect=fake_recover):
+            ok, _sel, block = pp.run_champion_post_repair_chain(
+                self.ctx, 1, {"champion": "a2", "champion_rep": "a2"}, [],
+                {"stats": {}}, cmd=["stub"], timeout=1, retries=0,
+                retry_backoff=0, retry_backoff_max=0)
+        self.assertFalse(ok)
+        self.assertTrue(block.get("blocked"))
+        self.assertEqual([c for c, _o, _d in recoveries], ["BLOCKED_AUTHOR_WORK"])
+        self.assertEqual(calls, [])
+        self.assertEqual(self.ctx.run("r1_champion_audit").get("attempts"),
+                         attempts_before)
+
+    def test_champion_audit_failure_attempt_log_and_retry_exhausted(self):
+        recoveries = []
+
+        def fake_recover(code, operation, detail, **kw):
+            recoveries.append((code, operation, str(detail)))
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("champion audit exploded")
+
+        with patch.object(pp, "_execute_attempt_raw", side_effect=boom), \
+                patch.object(pp, "recover_stage_incident", side_effect=fake_recover):
+            ok, _sel, _block = pp.run_champion_post_repair_chain(
+                self.ctx, 1, {"champion": "a2", "champion_rep": "a2"}, [],
+                {"stats": {}}, cmd=["stub"], timeout=1, retries=0,
+                retry_backoff=0, retry_backoff_max=0)
+        self.assertFalse(ok)
+        rec = self.ctx.run("r1_champion_audit")
+        self.assertEqual(rec.get("status"), "failed")
+        self.assertGreaterEqual(rec.get("attempts") or 0, 1)
+        self.assertTrue(rec.get("attempts_log"))
+        self.assertFalse(rec["attempts_log"][-1].get("ok"))
+        self.assertEqual(rec["attempts_log"][-1].get("source"), "champion-audit")
+        self.assertTrue(any(c == "RETRY_EXHAUSTED" for c, _o, _d in recoveries))
+
+    def test_deliverable_audit_gaps_on_with_both_judged_and_explicit_off(self):
+        self.ctx.cfg.update({
+            "champion_audit": "on-with-both-judged",
+            "revision_audit_chain": "on-with-both-judged",
+            "review_finding_filtering": "on", "concern_audit": "on",
+            "response_audit": "on", "template_audit": "on-with-both-judged",
+            "rewrite_audit": "on-with-both-judged",
+            "integrate_audit": "on-with-both-judged",
+            "config_audit": "on-with-both-judged",
+            "add_venue_audit": "on-with-both-judged",
+            "response_writer_audit": "on-with-both-judged",
+            "response_draft_audit": "on-with-both-judged",
+            "feedback_audit": "on-with-both-judged"})
+        gaps = pp.deliverable_audit_gaps(self.ctx)
+        self.assertFalse(any("disabled at setup" in g for g in gaps), str(gaps))
+        self.ctx.cfg["champion_audit"] = "off"
+        self.ctx.cfg["review_finding_filtering"] = "off"
+        off_gaps = pp.deliverable_audit_gaps(self.ctx)
+        self.assertTrue(any("champion audit" in g and "off" in g for g in off_gaps),
+                        str(off_gaps))
+        self.assertTrue(any("review-finding filtering" in g for g in off_gaps),
+                        str(off_gaps))
+
     def test_all_audit_switch(self):
         parser = pp.build_parser()
         off = parser.parse_args(["setup", "--source", "x", "--all-audit", "off"])

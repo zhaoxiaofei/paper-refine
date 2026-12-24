@@ -23,8 +23,9 @@ candidate (see the ledger in the debug report for the id -> check mapping):
   * C08 FMT-AV1 misses the common conditional locators ("available from the
     corresponding author on reasonable request", "will be made available upon
     publication", "shared upon request");
-  * C09 `census_prefix_total` fabricates 0 when a member has a census row but
-    the decision carries no ranking prefix.
+  * C09 the retired `census_prefix_total` API must not be resurrected: missing
+    census evidence stays None (never a fabricated 0) under the weighted-burden
+    ranking.
 """
 from __future__ import annotations
 
@@ -357,27 +358,31 @@ def test_reference_and_availability_shapes():
 
 
 # =====================================================================
-# C09 -- no fabricated defect count
+# C09 -- no fabricated defect count (retired prefix API)
 # =====================================================================
 def test_census_prefix_total_no_fabricated_zero():
-    print("\n== C09 a member with no ranking prefix shows no number ==")
-    # A MEASURED census row carries every basis tier (a row missing one is a
-    # placeholder the ranking treats as unmeasured, F030/F045).
-    _sev = {"fatal": {"own": 0, "peer": 0}, "critical": {"own": 0, "peer": 0},
+    print("\n== C09 missing census evidence shows no number ==")
+    check("the retired census_prefix_total API is gone",
+          not hasattr(pp, "census_prefix_total"))
+    # A MEASURED census row carries every basis tier; a row missing one is an
+    # unmeasured placeholder and its burden is None, never a fabricated 0.
+    _sev = {"critical": {"own": 0, "peer": 0},
             "major": {"own": 0, "peer": 0}, "minor": {"own": 0, "peer": 0}}
-    _tiers = {t: {"severities": dict(_sev)} for t in pp.BASIS_TIERS}
-    _tiers["correctness"]["severities"]["fatal"] = {"own": 1, "peer": 0}
+    _tiers = {t: {"severities": {k: dict(v) for k, v in _sev.items()}}
+              for t in pp.BASIS_TIERS}
+    _tiers["correctness"]["severities"]["critical"] = {"own": 1, "peer": 0}
     census = {"r1_a2": {"tiers": _tiers}}
-    agg = {"issue_census": census}
-    check("a census member with no cells_used reports None, not 0",
-          pp.census_prefix_total(agg, {}, "r1_a2") is None,
-          str(pp.census_prefix_total(agg, {}, "r1_a2")))
-    sel = {"tiebreak": {"cells_used": 2, "cells_total": 48, "floor": 1}}
-    check("the same member with a prefix reports its cumulative count",
-          pp.census_prefix_total(agg, sel, "r1_a2") == 1,
-          str(pp.census_prefix_total(agg, sel, "r1_a2")))
-    check("a member with no census row at all still reports None",
-          pp.census_prefix_total(agg, sel, "nope") is None)
+    counts = pp.severity_counts_from_census("r1_a2", census)
+    check("a measured census row reports its raw severity counts",
+          counts == {"critical": 1, "major": 0, "minor": 0}, str(counts))
+    check("an unmeasured member reports None, never 0",
+          pp.severity_counts_from_census("missing", census) is None
+          and pp.burden_int_from_counts(None) is None)
+    missing_tier = {t: {"severities": {k: dict(v) for k, v in _sev.items()}}
+                    for t in pp.BASIS_TIERS if t != "formatting"}
+    check("a census row missing a basis tier reports None, not 0",
+          pp.severity_counts_from_census(
+              "x", {"x": {"tiers": missing_tier}}) is None)
 
 
 # =====================================================================
@@ -530,6 +535,7 @@ def main() -> int:
                 ("reference_availability", test_reference_and_availability_shapes),
                 ("flatten_refuses_stale", test_flatten_refuses_stale_document),
                 ("field_check_collisions", test_field_check_covers_colliding_documents),
+                ("census_prefix_total", test_census_prefix_total_no_fabricated_zero),
                 ("pin_prefix", test_availability_pin_prefix),
                 ("prefixed_marker", test_prefixed_marker_is_read),
                 ("venue_sources", test_venue_profile_sources_survive)]

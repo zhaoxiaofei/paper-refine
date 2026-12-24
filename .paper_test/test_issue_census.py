@@ -449,6 +449,27 @@ def test_raw_census_no_dedup(tmp):
               for r in np.build_issue_ledger_rows(rows, ["orig"])))
 
 
+def test_census_from_filtered_rows_repeated_row():
+    print()
+    print("== the auditedTP census keeps a row repeated across one session's comparisons ==")
+    ev = ("line 42: the treated group showed a higher median than the control "
+          "group in every cohort")
+    obs = [("sess_1", "orig", "peer_1", comp("v1", 0, introduced=[row(
+                "correctness", "major", ev, "M4")])),
+           ("sess_1", "orig", "peer_2", comp("v2", 0, introduced=[row(
+                "correctness", "major", ev, "M4")]))]
+    raw = np.build_issue_census(obs, ["orig"])["orig"]
+    led = np.build_issue_ledger_rows(obs, ["orig"])
+    tpl = np.build_issue_census(obs, ["orig"])
+    filtered = np.census_from_filtered_rows(tpl, led)
+    check("the raw census counts both mentions in one session",
+          raw["total"] == 2, str(raw["total"]))
+    check("census_from_filtered_rows preserves the raw count for the repeated row",
+          filtered["orig"]["total"] == raw["total"] == 2
+          and filtered["orig"]["tiers"]["correctness"]["severities"]["major"]["own"] == 2,
+          str(filtered["orig"].get("total")))
+
+
 def test_severity_lattice_and_three_rungs(tmp):
     print()
     print("== the lattice has three rungs; critical and major stay apart ==")
@@ -507,6 +528,7 @@ def main() -> int:
     test_census_file_and_table(tmp, ctx, agg)
     test_defect_list_file(tmp, ctx, agg)
     test_raw_census_no_dedup(tmp)
+    test_census_from_filtered_rows_repeated_row()
     test_severity_lattice_and_three_rungs(tmp)
     test_retired_dedup_cli(tmp)
     print()

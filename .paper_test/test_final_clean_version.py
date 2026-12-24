@@ -25,6 +25,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 spec = importlib.util.spec_from_file_location("paper_fcv", str(WS / "paper_refine_pipeline.py"))
@@ -58,6 +59,44 @@ def write(p: Path, data):
 def cleanup():
     for tmp in TMPDIRS:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_prefixed_names_and_carried_document_roles():
+    print()
+    print("== FCV/F11/F13/F47: prefixed figure/table/data names and carried document roles ==")
+    tmp = scratch("paper_fcv_roles_")
+    d = tmp / "pkg"
+    d.mkdir()
+    for name in ("Supplementary-Table-1.tex", "Supp-Table-1.tex",
+                 "manuscript-Table-1.tex", "source-data-1.tsv",
+                 "cnb-11-2-mainText-0x1b21b209af2b.md"):
+        (d / name).write_text("content\n", encoding="utf-8")
+    counter = nb._increment_final_clean_counters(d)
+    names = sorted(p.name for p in d.iterdir())
+    check("FCV prefixed table/data names keep their own numbers",
+          all(n in names for n in ("Supplementary-Table-1.tex", "Supp-Table-1.tex",
+                                   "manuscript-Table-1.tex", "source-data-1.tsv")),
+          str(names))
+    check("FCV the generation counter still advances a manuscript name",
+          "cnb-12-2-mainText-0x1b21b209af2b.md" in names, str(names))
+    ctx = SimpleNamespace(
+        cfg={"documents": {"manifest_version": 1, "items": [
+            {"path": "cnb-11-2-mainText.md", "role": "main_manuscript",
+             "submission": True}]}},
+        state={})
+    try:
+        report = nb._remap_published_document_roles(ctx, counter)
+        new_path = (ctx.cfg["documents"]["items"][0]["path"])
+        check("FCV the carried document-role path advances through the counter map",
+              new_path == "cnb-12-2-mainText.md"
+              and report.get("changed") is True,
+              str((new_path, report)))
+        check("FCV the rebuilt in-memory role registry matches the renamed file",
+              nb.declared_document_role("cnb-12-2-mainText-0x1b21b209af2b.md")
+              == ("main_manuscript", True),
+              str(nb.declared_document_role("cnb-12-2-mainText-0x1b21b209af2b.md")))
+    finally:
+        nb.configure_document_roles({})
 
 
 def main() -> int:
@@ -233,6 +272,7 @@ def main() -> int:
           (tmp / "next_root" / "non-revised" / nb.README_AUTHOR_INSTRUCTION_NAME).is_file())
     check("FCV the published corpus reads its guideline settings",
           isinstance(nb.read_guideline_settings_from_source(final), dict))
+    test_prefixed_names_and_carried_document_roles()
     cleanup()
     print()
     if FAILS:

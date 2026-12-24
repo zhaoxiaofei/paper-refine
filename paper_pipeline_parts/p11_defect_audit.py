@@ -579,8 +579,9 @@ def census_from_filtered_rows(template: dict, rows: list, order_rows: list = Non
 
     `template` is the non-audited `agg["issue_census"]`; its session and
     opportunity denominators are kept (the panel did not change), while every
-    count is recomputed from `rows` with the SAME per-(session, version) key
-    `build_issue_census` uses.  Rows marked `counted == "no"` (the opt-in
+    count is recomputed from `rows` as the raw no-dedup counts
+    `build_issue_census` reports: every filed row counts, with no per-session
+    or cross-sheet deduplication.  Rows marked `counted == "no"` (the opt-in
     location-dedup merges) stay excluded, exactly as in the original census.
 
     `order_rows` is the round's pre-sort `issue_rows` list: the caller's `rows`
@@ -640,7 +641,7 @@ def census_from_filtered_rows(template: dict, rows: list, order_rows: list = Non
         rows = regrouped
 
     def _counts(seq):
-        counts, seen = {}, set()
+        counts = {}
         for row in seq:
             if (not location_mode
                     and str(row.get("counted") or "yes").strip().lower() == "no"):
@@ -649,11 +650,6 @@ def census_from_filtered_rows(template: dict, rows: list, order_rows: list = Non
             tier, sev = str(row.get("tier")), str(row.get("severity"))
             if tier not in BASIS_TIERS or sev not in SEVERITIES:
                 continue
-            key = (str(row.get("session")), vid,
-                   _issue_row_key(tier, sev, row.get("evidence"), row.get("check")))
-            if key in seen:
-                continue
-            seen.add(key)
             src = "own" if str(row.get("source")) == "own" else "peer"
             bucket = counts.setdefault((vid, tier, sev), {"own": 0, "peer": 0})
             bucket[src] += 1

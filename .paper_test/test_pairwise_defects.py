@@ -32,6 +32,11 @@ def main():
         ],
         "issue_census": {},
     }
+    esc = np._pairwise_md_cell([{
+        "side": "introduced", "severity": "major", "tier": "consistency",
+        "check": "M03", "evidence": "path C:\\foo|bar\rnext"}], True)
+    check("backslashes are escaped before pipes and CR is normalized",
+          "C:\\\\foo\\|bar next" in esc and "\r" not in esc, repr(esc))
     m = np.pairwise_defect_matrix(agg, 1)
     check("matrix rows are directed pairs", len(m["rows"]) == 2, str(m["rows"]))
     check("matrix columns are judges", m["judges"] == ["j1", "j2"], str(m["judges"]))

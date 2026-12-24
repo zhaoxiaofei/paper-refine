@@ -505,15 +505,13 @@ def write_round_raw_scores(ctx: Ctx, r: int, agg: dict = None, name: str = None)
 # the pipeline root's name so rows from several runs can be told apart.
 ISSUE_CENSUS_FIELDS = ("run", "round", "version", "tier", "severity", "own", "peer",
                        "total", "per_session",
-                       # The counts are per-session mentions (the default
-                       # `dedup_mode` location merges structured-location rows
-                       # across sheets); the rates divide them by the
-                       # opportunities.
+                       # The counts are raw per-session mentions (no
+                       # cross-sheet or per-session deduplication); the rates
+                       # divide them by the opportunities.
                        "own_rate", "peer_rate",
-                       # `own`/`peer` are the EFFECTIVE counts. With the default
-                       # `dedup_mode` "location" the *_raw columns are what the
-                       # sheets filed and *_merged how many rows were merged
-                       # away; both equal their effective counterparts when off.
+                       # `own`/`peer` are the raw counts; the *_raw columns are
+                       # retained as compatibility aliases and the *_merged
+                       # columns stay zero because no dedup mode is active.
                        "raw_own", "raw_peer", "merged_own", "merged_peer",
                        "dedup_mode",
                        "own_sessions", "peer_sessions", "own_opps", "peer_opps",
@@ -558,10 +556,9 @@ def write_round_issue_census(ctx: Ctx, r: int, agg: dict = None,
 
     It answers "how many issues of each tier does each version carry, and who
     found them (own sweep vs peer comparison)" -- the number a chain of runs
-    compares across rounds. The selection's LEADING comparator reads the reported
-    per-source counts through the two sibling files this module also writes:
-    `round<r>_issue_matrix.csv` (each severity_tier_category cell) and
-    `round<r>_issue_cumulative.csv` (their prefix sums).
+    compares across rounds. The census feeds the raw severity burden of the
+    median-first ranking key; the sibling `round<r>_issue_matrix.csv` and
+    `round<r>_issue_cumulative.csv` are report diagnostics over the raw counts.
     ONE row per (version, tier, severity), zeros included, so the file's shape
     is stable across rounds and runs even when a round's sheets carry no ledger
     rows.
@@ -590,10 +587,9 @@ def _issue_file_agg(ctx: Ctx, r: int, agg: dict = None) -> tuple:
 # per defect -- the version it belongs to, who found it (own sweep vs peer
 # comparison), the sheet it came from and the target/opponent of that
 # comparison, the frozen check id, the defect class (`tier`), the severity rung,
-# and the sheet's own evidence sentence as the verbal description. `counted`
-# separates the mentions the census counted (`yes`) from the ones the OPT-IN
-# `dedup_mode` "location" merged into an earlier row (`no`, with `merged_into`
-# naming the kept row's session), so the two files stay consistent.
+# and the sheet's own evidence sentence as the verbal description. `counted`/
+# `merged_into` are compatibility columns: every row is counted (`yes`) and no
+# row is merged, so the two files stay consistent with the no-dedup contract.
 DEFECT_LIST_FIELDS = ("run", "round", "defect_id", "version", "source", "side",
                       "target_version", "peer_version", "session", "judge_index",
                       "check", "tier", "severity", "evidence",
@@ -756,7 +752,7 @@ def _pairwise_md_cell(defects, judged: bool) -> str:
         side = "T" if str(d.get("side")) == "introduced" else "O"
         text = (f"{side}: {d.get('severity')}/{d.get('tier')} "
                 f"{d.get('check')} — {d.get('evidence')}")
-        parts.append(text.replace("|", "\\|").replace("\n", " "))
+        parts.append(md_table_cell(text))
     return "<br>".join(parts)
 
 

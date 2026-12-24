@@ -235,12 +235,13 @@ numbers, and a filename without such a counter is untouched. The references to a
 repointed; the pre-increment digest is the pin and is recorded as `source_digest`.
 
 The selection rule is one incumbent guard plus one ordered default key. Retention
-is applied first: if the key's leader is not the incumbent and ties it exactly on
-(median, mean, IQR), the incumbent is kept. Otherwise the default key decides:
-**ordered defect census** (fewer defects, and a worse severity earlier, wins) →
-**median** → **mean** → **IQR** → content **digest**. The prefix comes from the
-blind panel's own issue ledger; the panel statistics sit below it. See *How a
-round is decided* below for the rationale and the gates.
+applies only when the full numeric key ties: when the field has an incumbent, the
+key's leader is not that incumbent, and their (median, mean, burden, IQR) are
+exactly equal, the incumbent is kept. Otherwise the default key decides:
+**median** descending → **mean** descending → raw severity **burden** ascending →
+**IQR** ascending → content **digest**. The burden is computed from the blind
+panel's own raw, non-deduped defect rows. See *How a round is decided* below for
+the rationale and the gates.
 
 The run's member table prints its columns in exactly that order — `member` (the
 id, a deterministic sort fallback) is the row label, then `burden`, median,
@@ -4320,7 +4321,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 404 suites (a few
+any failure. They are independent, so run them in parallel — 405 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

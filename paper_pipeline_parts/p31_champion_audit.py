@@ -21,6 +21,10 @@ POST_REPAIR_JUDGE_KIND = "post_repair_judge"
 CHAMPION_DIR = "champion"
 
 
+class ChampionAuditBlocked(ValueError):
+    """A champion audit completed and left only author work (terminal)."""
+
+
 def rid_champion_audit(r: int) -> str:
     return f"r{int(r)}_champion_audit"
 
@@ -109,15 +113,23 @@ def _publish_champion_repair(ctx: Ctx, r: int, audit_sb: Path,
     rec = ctx.register(rid, CHAMPION_REPAIR_KIND, r, f"runs/{rid}",
                        produces=CHAMPION_REPAIRED_ID,
                        upstream_run_id=rid_champion_audit(r))
-    rec.update(status="done", finished=utcnow(), corpus_digest=digest,
+    bump_attempt(rec)
+    bump_stage_attempt(rec)
+    _started = utcnow()
+    rec.update(status="done", started=rec.get("started") or _started,
+               finished=utcnow(), last_duration=0.0, corpus_digest=digest,
                content_fingerprint=fp, corpus_rule_version=BOOKKEEPING_RULE_VERSION,
                source_id=CHAMPION_REPAIRED_ID,
                repair_package=f"runs/{rid}/{CHAMPION_POST_DIR}",
-               champion_audit_run=rid_champion_audit(r))
+               champion_audit_run=rid_champion_audit(r),
+               last_error=None)
     write_text_atomic(sb / "_pipeline_done.json",
                       json.dumps({"stage": CHAMPION_REPAIR_KIND, "run_id": rid,
                                   "round": int(r), "status": "complete",
                                   "error": None}, indent=2) + "\n")
+    rec["postcheck"] = {"ok": True, "errors": [], "warnings": [],
+                        "checked_at": utcnow()}
+    record_attempt(ctx, rec, True, [], [], source="champion-repair")
     return rec
 
 
@@ -142,7 +154,8 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
         # A completed champion audit that left only author work is terminal:
         # the scheduler must not relaunch the same audit against the same
         # champion on the next invocation.
-        raise ValueError(str(rec.get("last_error") or "blocked author work"))
+        raise ChampionAuditBlocked(str(rec.get("last_error") or
+                                       "blocked author work"))
     if (rec and rec.get("status") == "done"
             and rec.get("champion_pre") == pre_champion
             and rec.get("champion_pre_digest") == current_pre_digest):
@@ -179,6 +192,12 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
         DEFAULTS["retries"] if retries is None else retries,
         DEFAULTS["retry_backoff"] if retry_backoff is None else retry_backoff,
         DEFAULTS["retry_backoff_max"] if retry_backoff_max is None else retry_backoff_max)
+    _attempt_started = utcnow()
+    rec["started"] = rec.get("started") or _attempt_started
+    rec["last_attempt_started"] = _attempt_started
+    bump_attempt(rec)
+    bump_stage_attempt(rec)
+    _t0 = time.time()
     try:
         _stage_champion_inputs(ctx, r, pre_champion, sb)
         write_text_atomic(sb / "CHAMPION_AUDIT_PROMPT.md",
@@ -194,7 +213,7 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
             _blocked = result.get("blocked_author_work")
             if isinstance(_blocked, list) and _blocked:
                 rec["blocked_author_work"] = list(_blocked)
-            raise ValueError(str(result.get("error") or "blocked author work"))
+            raise ChampionAuditBlocked(str(result.get("error") or "blocked author work"))
         rec["champion_audit_result"] = {
             "status": result.get("status"), "repairs": result.get("repairs", 0),
             "artifact_digest": result.get("artifact_digest"),
@@ -207,7 +226,10 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
         if changed:
             post_rec = _publish_champion_repair(ctx, r, sb, rec)
         rec.update(
-            status="done", finished=utcnow(),
+            status="done", finished=utcnow(), last_error=None,
+            last_duration=round(time.time() - _t0, 1),
+            postcheck={"ok": True, "errors": [], "warnings": [],
+                       "checked_at": utcnow()},
             champion_post_champion=(CHAMPION_REPAIRED_ID if changed else None),
             champion_post_changed=bool(changed),
             champion_post_run=(rid_champion_repair(r) if changed else None),
@@ -217,14 +239,18 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
                           json.dumps({"stage": CHAMPION_AUDIT_KIND, "run_id": rid,
                                       "round": int(r), "status": "complete",
                                       "error": None}, indent=2) + "\n")
+        record_attempt(ctx, rec, True, [], [], source="champion-audit")
         ctx.save_state()
         return {"rid": rid, "used": True,
                 "post_champion": (CHAMPION_REPAIRED_ID if changed else None),
                 "reused": False, "sandbox": f"runs/{rid}"}
     except Exception as exc:
         rec.update(status="failed", finished=utcnow(),
+                   last_duration=round(time.time() - _t0, 1),
                    last_error=str(exc),
-                   postcheck={"ok": False, "errors": [str(exc)], "warnings": []})
+                   postcheck={"ok": False, "errors": [str(exc)], "warnings": [],
+                              "checked_at": utcnow()})
+        record_attempt(ctx, rec, False, [str(exc)], [], source="champion-audit")
         ctx.save_state()
         raise
 
@@ -393,6 +419,21 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
         chain = champion_audit_chain(
             ctx, r, pre, cmd=cmd, timeout=timeout, retries=retries,
             retry_backoff=retry_backoff, retry_backoff_max=retry_backoff_max)
+    except ChampionAuditBlocked as exc:
+        try:
+            recover_stage_incident(
+                "BLOCKED_AUTHOR_WORK", f"r{r} champion audit", str(exc),
+                action="preserve the completed champion audit and leave its author-work "
+                       "blocked state for the author; do not relaunch the same audit",
+                effect="the champion package is not audited or pinned; the round "
+                       "stays pending for author work",
+                outcome="degraded")
+        except Exception:                                         # noqa: BLE001
+            pass
+        print(f"[run] r{r} champion audit BLOCKED: author work required: {exc}")
+        return False, dict(pre_sel), dict(
+            base_block, used=True, blocked=True,
+            reason=f"champion audit blocked: {exc}"[:400], error=str(exc))
     except Exception as exc:                                      # noqa: BLE001
         try:
             recover_stage_incident(
@@ -483,12 +524,219 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
     return True, final_sel, block
 
 
+def _champion_marker_problem(sb: Path, rec: dict, stage: str) -> str:
+    """Describe why the stage's completion marker is missing/invalid, or ''."""
+    path = sb / MARKER_FILE
+    if not path.is_file() or path.is_symlink():
+        return f"{MARKER_FILE} is missing"
+    try:
+        data = read_json(path, revive=False, lenient=True)
+    except (OSError, ValueError) as exc:
+        return f"{MARKER_FILE} does not parse ({exc})"
+    if not isinstance(data, dict) or not data:
+        return f"{MARKER_FILE} is not a JSON object"
+    if data.get("stage") not in (None, stage):
+        return f"{MARKER_FILE} names stage {data.get('stage')!r}, expected {stage!r}"
+    if data.get("run_id") not in (None, rec.get("id")):
+        return f"{MARKER_FILE} names run_id {data.get('run_id')!r}, expected {rec.get('id')!r}"
+    if str(data.get("status") or "").lower() not in ("complete", "done"):
+        return f"{MARKER_FILE} status is {data.get('status')!r}, not complete"
+    return ""
+
+
+def postcheck_champion_audit(ctx: Ctx, rec: dict):
+    """Validate the champion audit's owned deliverable and chain receipts."""
+    sb = ctx.sandbox_of(rec)
+    errs, warns = [], []
+    if not (sb / "CHAMPION_AUDIT_PROMPT.md").is_file():
+        errs.append("CHAMPION_AUDIT_PROMPT.md is missing")
+    pkg = sb / CHAMPION_DIR
+    if not pkg.is_dir() or pkg.is_symlink() or not any(
+            p.is_file() for p in pkg.rglob("*") if not p.is_symlink()):
+        errs.append(f"{CHAMPION_DIR}/ is missing or carries no deliverable file")
+    marker_problem = _champion_marker_problem(sb, rec, CHAMPION_AUDIT_KIND)
+    if marker_problem:
+        errs.append(marker_problem)
+    result = rec.get("write_quality") if isinstance(rec.get("write_quality"), dict) else {}
+    if result and str(result.get("status") or "done") != "done":
+        errs.append(f"write_quality status is {result.get('status')!r}, not done")
+    if rec.get("champion_post_champion") == CHAMPION_REPAIRED_ID:
+        post = _champion_repair_record(ctx, int(rec.get("round") or 0))
+        if not post or post.get("status") != "done":
+            errs.append(f"champion repair receipt {rid_champion_repair(int(rec.get('round') or 0))!r} "
+                        "is missing or not done")
+    return (not errs), errs, warns, None
+
+
+def postcheck_champion_repair(ctx: Ctx, rec: dict):
+    """Validate the baked champion repair package and its audit receipt."""
+    sb = ctx.sandbox_of(rec)
+    errs, warns = [], []
+    pkg = sb / CHAMPION_POST_DIR
+    if not pkg.is_dir() or pkg.is_symlink() or not any(
+            p.is_file() for p in pkg.rglob("*") if not p.is_symlink()):
+        errs.append(f"{CHAMPION_POST_DIR}/ is missing or carries no deliverable file")
+    marker_problem = _champion_marker_problem(sb, rec, CHAMPION_REPAIR_KIND)
+    if marker_problem:
+        errs.append(marker_problem)
+    audit_rid = rec.get("champion_audit_run") or rid_champion_audit(
+        int(rec.get("round") or 0))
+    audit_rec = ctx.run(audit_rid) if hasattr(ctx, "run") else None
+    if not audit_rec or audit_rec.get("status") != "done":
+        errs.append(f"champion audit receipt {audit_rid!r} is missing or not done")
+    elif audit_rec.get("champion_post_champion") != CHAMPION_REPAIRED_ID:
+        errs.append(f"champion audit receipt {audit_rid!r} does not record a repaired package")
+    return (not errs), errs, warns, None
+
+
+def rebuild_champion_audit(ctx: Ctx, rec: dict):
+    """Re-stage a champion audit sandbox from its recorded pre-repair champion."""
+    r = int(rec.get("round") or 0)
+    pre = str(rec.get("champion_pre") or "")
+    if not pre:
+        rrec = ctx.round_rec(r) if hasattr(ctx, "round_rec") else {}
+        pre = str((rrec or {}).get("pre_repair_champion")
+                  or (rrec or {}).get("champion") or "")
+    if not pre:
+        raise RuntimeError("the champion audit record names no pre-repair champion "
+                           "to re-stage")
+    sb = ctx.sandbox_of(rec)
+    _stage_champion_inputs(ctx, r, pre, sb)
+    write_text_atomic(sb / "CHAMPION_AUDIT_PROMPT.md",
+                      "CHAMPION AUDIT\n\nAudit the selected champion package and "
+                      "report a bounded repair plan.\n")
+
+
+def rebuild_champion_repair(ctx: Ctx, rec: dict):
+    """Re-stage a champion repair sandbox from the accepted audit package."""
+    r = int(rec.get("round") or 0)
+    audit_rid = rec.get("champion_audit_run") or rid_champion_audit(r)
+    audit_rec = ctx.run(audit_rid) if hasattr(ctx, "run") else None
+    if not audit_rec or audit_rec.get("status") != "done":
+        raise DepsNotMet(f"champion repair needs {audit_rid!r} done "
+                         f"(it is {(audit_rec or {}).get('status', 'missing')})")
+    src = ctx.sandbox_of(audit_rec) / CHAMPION_DIR
+    if not src.is_dir():
+        raise RuntimeError(f"the audited champion package {src} is missing")
+    sb = ctx.sandbox_of(rec)
+    pkg = sb / CHAMPION_POST_DIR
+    if pkg.exists() or pkg.is_symlink():
+        rmtree_force(pkg)
+    safe_mkdir(pkg.parent)
+    shutil.copytree(src, pkg, symlinks=True)
+
+
+def run_selected_champion_stages(ctx: Ctx, r: int, selected: list, *,
+                                 cmd: list, timeout: int, jobs: int = 1,
+                                 retries: int = None, manual: bool = False,
+                                 nowait: bool = False, poll: int = 5,
+                                 judge_cmd: list = None,
+                                 judge_timeout: int = None,
+                                 retry_backoff: int = None,
+                                 retry_backoff_max: int = None) -> bool:
+    """Run explicitly selected champion stages for one round (Rule 13).
+
+    The champion stages are downstream of the judged field and are normally
+    driven inline by the round decision. `run --only champion_audit` (or the
+    repair / post-repair judge stage) must also run each one on its own, so
+    this adapter derives the field, reuses the recorded pre-repair champion,
+    and drives just the selected stage(s) without deciding/pinning the round.
+    """
+    if manual:
+        print(f"[run] r{r}: champion stages need an agent command; manual staging "
+              f"is not supported for {', '.join(selected)}")
+        return False
+    selected = [str(s) for s in selected if str(s)]
+    if not selected:
+        return False
+    rrec = ctx.round_rec(r) or {}
+    field, _dropped = build_field(ctx, r)
+    field_ids = [str(e.get("id")) for e in field]
+    if not field_ids:
+        print(f"[run] r{r}: the champion stages need a judged field; none exists yet")
+        return False
+    # The field includes the pristine original and earlier rounds' pins; they
+    # are not round-local fresh ids and rid_for_fresh cannot map them. Check
+    # only this round's produced runs, exactly like the judge-wave gate does.
+    missing = [rid_for_fresh(r, v) for v in round_produced_ids(ctx, r)
+               if (ctx.run(rid_for_fresh(r, v)) or {}).get("status") != "done"]
+    if missing:
+        print(f"[run] r{r}: the champion stages need the whole field done; still missing: "
+              + ", ".join(missing[:6]))
+        return False
+    agg = aggregate_round(ctx, r, field_ids)
+    gaps = [vid for vid in field_ids
+            if not (agg.get("stats", {}).get(vid) or {}).get("complete")]
+    if gaps:
+        print(f"[run] r{r}: the champion stages need a complete judge panel; incomplete: "
+              + ", ".join(gaps[:6]))
+        return False
+    pre_sel = select_champion(ctx, r, agg)
+    pre = str(rrec.get("pre_repair_champion") or pre_sel.get("champion") or "")
+    if not pre:
+        print(f"[run] r{r}: the champion stages have no pre-repair champion to start from")
+        return False
+    # Keep the round's own pre-repair champion when a single stage is re-run.
+    if "champion_audit" in selected:
+        chain = champion_audit_chain(
+            ctx, r, pre, cmd=cmd, timeout=timeout,
+            retries=DEFAULTS["retries"] if retries is None else retries,
+            retry_backoff=(DEFAULTS["retry_backoff"]
+                           if retry_backoff is None else retry_backoff),
+            retry_backoff_max=(DEFAULTS["retry_backoff_max"]
+                               if retry_backoff_max is None else retry_backoff_max))
+        print(f"[run] r{r} champion audit complete: post_champion="
+              f"{chain.get('post_champion') or 'none'}")
+    if "champion_repair" in selected:
+        audit_rec = ctx.run(rid_champion_audit(r)) or {}
+        if audit_rec.get("status") != "done":
+            print(f"[run] r{r}: champion repair needs the champion audit done "
+                  f"({rid_champion_audit(r)} is {audit_rec.get('status', 'missing')})")
+            return False
+        if audit_rec.get("champion_post_champion") == CHAMPION_REPAIRED_ID:
+            post = ctx.run(rid_champion_repair(r))
+            if not post or post.get("status") != "done":
+                audit_sb = ctx.runs_dir / rid_champion_audit(r)
+                _publish_champion_repair(ctx, r, audit_sb, audit_rec)
+                print(f"[run] r{r} champion repair re-published from the accepted audit")
+        else:
+            print(f"[run] r{r}: the champion audit recorded no repaired package; "
+                  f"nothing to repair")
+    if "post_repair_judge" in selected:
+        audit_rec = ctx.run(rid_champion_audit(r)) or {}
+        if audit_rec.get("champion_post_champion") != CHAMPION_REPAIRED_ID:
+            print(f"[run] r{r}: post-repair judge needs an accepted repaired champion")
+            return False
+        post = ctx.run(rid_champion_repair(r)) or {}
+        if post.get("status") != "done":
+            print(f"[run] r{r}: post-repair judge needs the champion repair done "
+                  f"({rid_champion_repair(r)} is {post.get('status', 'missing')})")
+            return False
+        ids = materialize_post_repair_judges(ctx, r, pre, CHAMPION_REPAIRED_ID)
+        j_cmd = cmd if judge_cmd is None else judge_cmd
+        j_timeout = timeout if judge_timeout is None else judge_timeout
+        ok, paused = run_phase(
+            ctx, ids, cmd=j_cmd, timeout=j_timeout, jobs=jobs,
+            retries=DEFAULTS["retries"] if retries is None else retries,
+            manual=manual, nowait=nowait, poll=poll,
+            label=f"r{r} post-repair judge",
+            retry_backoff=(DEFAULTS["retry_backoff"]
+                           if retry_backoff is None else retry_backoff),
+            retry_backoff_max=(DEFAULTS["retry_backoff_max"]
+                               if retry_backoff_max is None else retry_backoff_max))
+        print(f"[run] r{r} post-repair judge wave: "
+              f"{'complete' if ok else 'incomplete'}"
+              + (" (paused for manual work)" if paused else ""))
+    ctx.save_state()
+    return True
+
+
 # New run kinds are registered here so retry/selfcheck/signals can handle them.
-POSTCHECK_HANDLERS["champion_audit"] = lambda ctx, rec: (True, [], [], None)
-POSTCHECK_HANDLERS["champion_repair"] = lambda ctx, rec: (True, [], [], None)
+POSTCHECK_HANDLERS["champion_audit"] = postcheck_champion_audit
+POSTCHECK_HANDLERS["champion_repair"] = postcheck_champion_repair
 POSTCHECK_HANDLERS[POST_REPAIR_JUDGE_KIND] = postcheck_judge
-REBUILD_HANDLERS["champion_audit"] = lambda ctx, rec: None
-REBUILD_HANDLERS["champion_repair"] = lambda ctx, rec: None
+REBUILD_HANDLERS["champion_audit"] = rebuild_champion_audit
+REBUILD_HANDLERS["champion_repair"] = rebuild_champion_repair
 REBUILD_HANDLERS[POST_REPAIR_JUDGE_KIND] = (
     lambda ctx, rec: materialize_post_repair_judges(
         ctx, int(rec["round"]), str(rec.get("target_id")),
