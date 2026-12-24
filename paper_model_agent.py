@@ -668,8 +668,10 @@ def main(argv=None) -> int:
             return 2
         cfg["session_id"] = session_id
     atexit.register(_cleanup)
-    cfg["context_explicit"] = bool(args.context_window
-                                   or os.environ.get("PAPER_AGENT_CONTEXT_WINDOW"))
+    cfg["context_explicit"] = bool(
+        args.context_window
+        or (cfg.get("family") == "endpoint"
+            and os.environ.get("PAPER_AGENT_CONTEXT_WINDOW")))
     if args.context_window:
         cfg["context"] = int(args.context_window)
     if args.max_tokens:

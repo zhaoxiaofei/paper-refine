@@ -1410,6 +1410,16 @@ contract change and ships with its suite
   write it from its own ledger. The publish step reports the sibling instead and
   the row-count drift stays a stage defect.
 
+## 2026-12-25 — champion-audit author-work blockers are advisory
+
+The champion audit and its post-repair verification now carry author-work blockers as
+`author_work_advisory` instead of treating them as a failed audit or withholding a repaired
+champion. The champion is the selected judged candidate; the bounded repair owns only the confirmed
+repairable rows. A repaired `cr` is admitted when those rows pass verification, while an unresolved
+repairable residual or a repair-introduced mechanical regression still withholds it.
+`rewrite`/`integrate` already used this advisory author-work contract; the champion audit now
+shares it. The audit prompt, stage map, policy and regression tests say the same.
+
 ## Known, deliberate limits
 
 * The **skill packages** (`paper-skills/`) are standalone: their own prose still

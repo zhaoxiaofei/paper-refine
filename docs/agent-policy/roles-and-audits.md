@@ -148,7 +148,12 @@ role that owns it.
   is reported in its own labeled section, printed/logged, and recorded separately in
   `decision.json`; neither its pair-relative rows nor the repaired `cr` candidate are added to the
   main field's table or pairwise defect matrix. The final champion and `cr`'s post-repair stats are
-  recorded in the separate `champion_post_repair` record and the pin/winner.
+  recorded in the separate `champion_post_repair` record and the pin/winner. Author-work blockers
+  reported by the champion audit or its verification (author work the bounded repair cannot
+  perform, such as an author decision, missing external evidence, artwork, raw-data regeneration,
+  licensing or statistics) are advisory: they are recorded as `author_work_advisory` and do not
+  withhold a repaired champion whose repairable rows passed verification. An unresolved repairable
+  residual or a repair-introduced regression still withholds the repaired candidate.
 * JUDGE OUTPUT IS CHECKED BY THE PANEL, NOT BY A SEPARATE AUDIT — a judge is read-only and writes
   only its score sheet; each configured judge scores independently. Where multiple judges run,
   their sheets can be checked for conflicts. The orchestrator selects the champion under rule 6. No separate audit or repair stage is added for a score sheet.
@@ -290,6 +295,9 @@ correctly records in its problems-surfaced report/ledger is carried as author wo
 candidate. They are the author's or the review-finding-filtering-revise chain's to resolve, never a diversity
 arm's (rule 2). The candidate still fails on its own mandate violation or an unresolved repairable
 row.
+The champion audit applies the same advisory treatment to its author-work blockers (see
+CHAMPION AUDIT AND BOUNDED REPAIR): they are recorded as `author_work_advisory` and do not withhold
+a repaired champion whose repairable rows passed verification.
 An operator-recorded author marker (`--tolerate-author-tokens`) is ACCEPTED for an author-only
 item: the audit may not file it as a defect, a repair row or a blocked item, and the decision
 records the tolerated markers as a named gap. Without that record the strict refusal stands.
@@ -358,7 +366,9 @@ journal rules, so changing either requires a new conformance stage. A valid regi
 still owes journal finalization and its audited response where the mode requires one. Bounded repair
 never spawns an unbounded repair chain; a repair-introduced residual is withheld (with the
 pre-repair candidate decided and an author advisory) or handled by a bounded trim/follow-up,
-rather than staying terminal blocked/manual. Only true author-only work stays blocked.
+rather than staying terminal blocked/manual. Only true author-only work stays blocked. The
+champion audit is the exception: its author-work blockers are advisory (see CHAMPION AUDIT AND
+BOUNDED REPAIR).
 
 ## Rule 1D.
 

@@ -355,6 +355,51 @@ def test_dsh_session_id():
                        "--session-id", ""]) == 2)
 
 
+def test_custom_endpoint_capacity_env_does_not_break_named_models():
+    print()
+    print("== a custom-endpoint capacity env does not break a named model ==")
+    home = Path(tempfile.mkdtemp(prefix="model_harness_env_"))
+    original_home = router.ensure_dsh_home
+    original_run = router.run_dsh_streaming
+    original_argv = router.dsh_argv
+    saved = {name: os.environ.get(name) for name in
+             ("PAPER_AGENT_CONTEXT_WINDOW", "PAPER_AGENT_MAX_TOKENS")}
+    captured_env = {}
+    captured = []
+    calls = []
+
+    def capture_argv(cfg):
+        captured_env.update(cfg)
+        calls.append(1)
+        return original_argv(cfg)
+
+    router.ensure_dsh_home = lambda: (str(home), "")
+    router.run_dsh_streaming = lambda cmd, env: (captured.append(cmd) or (0, False))
+    router.dsh_argv = capture_argv
+    try:
+        os.environ["PAPER_AGENT_CONTEXT_WINDOW"] = "1000"
+        os.environ["PAPER_AGENT_MAX_TOKENS"] = "2048"
+        rc = router.main(["--harness", "dsh", "--model", "deepseek-flash"])
+        check("named models ignore the custom-endpoint capacity env vars",
+              rc == 0 and bool(calls) and bool(captured)
+              and captured_env.get("max_tokens_explicit") is False
+              and not captured_env.get("context_explicit", False),
+              f"rc={rc} calls={len(calls)} captured={captured[-1][:4] if captured else []} "
+              f"explicit=({captured_env.get('context_explicit')}, "
+              f"{captured_env.get('max_tokens_explicit')})")
+    finally:
+        router.ensure_dsh_home = original_home
+        router.run_dsh_streaming = original_run
+        router.dsh_argv = original_argv
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        router._cleanup()
+        shutil.rmtree(home, ignore_errors=True)
+
+
 def test_prep_proxy():
     print()
     print("== the prep-json proxy deep-merges every request ==")
@@ -461,8 +506,9 @@ def test_help():
 def main():
     for fn in (test_parser, test_reasoning_effort, test_resolution,
                test_registry_agreement,
-               test_router_configs, test_dsh_session_id, test_prep_proxy,
-               test_run_policy, test_help):
+               test_router_configs, test_dsh_session_id,
+               test_custom_endpoint_capacity_env_does_not_break_named_models,
+               test_prep_proxy, test_run_policy, test_help):
         try:
             fn()
         except Exception as e:                                        # noqa: BLE001

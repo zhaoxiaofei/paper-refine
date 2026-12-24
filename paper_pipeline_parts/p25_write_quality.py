@@ -27,6 +27,15 @@ WRITE_QUALITY_STAGES = ("audit", "repair", "verification")
 #: on an unresolved repairable row.
 CANDIDATE_PRODUCER_KINDS = frozenset({"rewrite", "integrate"})
 
+#: The champion-audit chain shares the advisory author-work contract. The
+#: champion is the selected judged candidate and a bounded repair cannot perform
+#: author-only work (raw-data regeneration, artwork, licensing, statistics,
+#: author decisions, missing external evidence). Those blockers stay on the
+#: record as advisory author work and do not withhold a repaired champion whose
+#: repairable rows pass verification; an unresolved repairable residual or a
+#: repair-introduced regression still withholds it.
+ADVISORY_AUTHOR_WORK_KINDS = CANDIDATE_PRODUCER_KINDS | {"champion_audit"}
+
 #: The setup config key that records whether each writer's mandatory
 #: audit/repair chain is ON. Every auditable stage has a matching
 #: `--<name>-audit on|off` CLI option; the writer's run record carries the
@@ -1080,6 +1089,31 @@ def _write_audit(sb: Path, parent: dict, artifact: Path, cmd: list, timeout: int
         _row_contract = ("Report a row only for a confirmed unresolved defect in the "
                          "repaired manuscript/package payload; no silently omitted "
                          "manuscript defects. ")
+    if parent["kind"] in CANDIDATE_PRODUCER_KINDS:
+        _author_work_rule = (
+            "A pre-existing author decision, missing external evidence or unrepairable "
+            "scientific defect is author work, not a defect of this writer's artifact: "
+            "record it in blocked with `type: \"carried_author_note\"` so it is carried "
+            "as an author advisory rather than blocking the writer; never require the "
+            "writer to fix it. A missing problems-surfaced recording is still a "
+            "repairable row. Never manufacture a correction. ")
+    elif parent["kind"] == "champion_audit":
+        _author_work_rule = (
+            "Author-work blockers (a pre-existing author decision, missing external "
+            "evidence, unrepairable scientific work, artwork, raw-data regeneration, "
+            "licensing or statistics) are advisory for the champion audit: record them "
+            "in blocked with their location and prerequisite; tag a pre-existing "
+            "author note that is not a defect of this artifact with `type`: "
+            "\"carried_author_note\". They do not by themselves fail the champion or "
+            "withhold a repaired champion; a confirmed repairable defect still needs a "
+            "row. Never manufacture a correction. ")
+    else:
+        _author_work_rule = (
+            "Record missing evidence, author decisions or unverifiable scientific repairs in "
+            "blocked with their location and prerequisite; tag a pre-existing author note "
+            "that is not a defect of this writer's artifact with `type`: "
+            "\"carried_author_note\" so it is carried as an author advisory instead of "
+            "blocking the writer; never manufacture a correction. ")
     prompt = (
         "INDEPENDENT WRITE AUDITOR — a NEW read/report-only session.\n"
         f"Original writer role: {parent['kind']}. Stage: {stage}.\n"
@@ -1105,18 +1139,7 @@ def _write_audit(sb: Path, parent: dict, artifact: Path, cmd: list, timeout: int
         "cannot be authorized by a text quote: the pipeline's deterministic format "
         "fixer owns it after this audit. Do not plan one as a row; put it in blocked "
         "only when it needs a human, with the action and prerequisite. "
-        + ("A pre-existing author decision, missing external evidence or unrepairable "
-           "scientific defect is author work, not a defect of this writer's artifact: "
-           "record it in blocked with `type: \"carried_author_note\"` so it is carried "
-           "as an author advisory rather than blocking the writer; never require the "
-           "writer to fix it. A missing problems-surfaced recording is still a "
-           "repairable row. Never manufacture a correction. "
-           if parent["kind"] in CANDIDATE_PRODUCER_KINDS else
-           "Record missing evidence, author decisions or unverifiable scientific repairs in "
-           "blocked with their location and prerequisite; tag a pre-existing author note "
-           "that is not a defect of this writer's artifact with `type`: "
-           "\"carried_author_note\" so it is carried as an author advisory instead of "
-           "blocking the writer; never manufacture a correction. ")
+        + _author_work_rule
         + "Do not edit the artifact, inputs, parent sandbox or any published files. "
         "This is verification, not a writing or repair session.\n"
         + ("\n" + author_placeholder_rule(author_tokens) + "\n"
@@ -1552,6 +1575,12 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
     surface: author-level items its audit records are carried as advisory
     author work (``author_work_advisory``), not a failed candidate. Its own
     mandate rows still go through the bounded repair and fail when unresolved.
+    The champion-audit chain uses the same advisory treatment for author-work
+    blockers: the champion is the selected judged candidate and the bounded
+    repair cannot perform author-only work, so those items are carried as
+    advisory and do not withhold a repaired champion whose repairable rows pass
+    verification. An unresolved repairable residual or a repair-introduced
+    regression still withholds it.
     """
     output_rel = output_rel or WRITE_ARTIFACTS[rec["kind"]]
     artifact = sb / output_rel
@@ -1625,7 +1654,7 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                                       quality / "audit", "write-audit", selected=selected,
                                       author_tokens=_author_tokens_in_root(sb))
         blocked = metadata.get("blocked", [])
-        _advisory_blocked = rec["kind"] in CANDIDATE_PRODUCER_KINDS
+        _advisory_blocked = rec["kind"] in ADVISORY_AUTHOR_WORK_KINDS
         _carried_notes = [item for item in blocked
                           if _is_carried_author_note(item)]
         blocked = [item for item in blocked
@@ -1635,10 +1664,12 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 [], _carried_notes)
         if blocked and not rows:
             if _advisory_blocked:
-                # A diversity candidate is not the correction surface: the audit
-                # found no defect in the candidate's mandate. Keep the author's
-                # open items on the record and accept the candidate.
-                result["author_work_advisory"] = list(blocked)
+                # A candidate producer or the champion-audit chain is not the
+                # correction surface: the audit found no defect in its mandate.
+                # Keep the author's open items (carried notes included) on the
+                # record and accept it.
+                result["author_work_advisory"] = _verification_blocked_items(
+                    _carried_notes, blocked)
             else:
                 # The audit COMPLETED; the remaining work needs the author. Keep the
                 # list as structured data so the scheduler can stop without making
@@ -1827,11 +1858,6 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 _carried_notes.extend(_carried_v)
                 result["author_work_advisory"] = _verification_blocked_items(
                     [], _carried_notes)
-                if rec["kind"] not in CANDIDATE_PRODUCER_KINDS \
-                        and rec["kind"] != "champion_audit":
-                    # Other writers treat the tagged author note as advisory
-                    # exactly like the champion audit (F20).
-                    pass
             # F02: verification is scoped to the manuscript/package payload; a fresh
             # row against writer-generated report bookkeeping is not a residual
             # defect of the writer's artifact (the repair ledger already bound it).
@@ -1875,11 +1901,11 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                         "repaired candidate is withheld and the pre-repair bytes are "
                         "kept with an author advisory")
                 elif _advisory_blocked:
-                    # A diversity candidate's author-level gaps are carried for the
-                    # author, not a failed candidate. The verification audit
-                    # re-derives the list for the repaired artifact, so prefer it
-                    # when it ran, and combine with the initial audit's list so a
-                    # later pass that only repeats some items loses none.
+                    # A candidate producer's or the champion-audit chain's author-level
+                    # gaps are carried for the author, not a failed candidate. The
+                    # verification audit re-derives the list for the repaired artifact,
+                    # so prefer it when it ran, and combine with the initial audit's
+                    # list so a later pass that only repeats some items loses none.
                     _advisory = _verification_blocked_items(
                         _carried_notes, list(blocked or []) + list(_verify_blocked or []))
                     if _advisory:

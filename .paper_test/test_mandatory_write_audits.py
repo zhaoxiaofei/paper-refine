@@ -342,6 +342,71 @@ class WriteAuditTests(unittest.TestCase):
                             for r in advisory))
         self.assertEqual((out / "letter.md").read_text(), "n = 10\n")
 
+    def test_champion_audit_blocked_only_is_advisory(self):
+        out = self.sb / "champion"
+        out.mkdir()
+        (out / "letter.md").write_text("n = 10\n")
+        self.rec.update(kind="champion_audit", id="r1_champion_audit")
+        blocked = [
+            {"id": "B-CARRY", "type": "carried_author_note", "file": "letter.md",
+             "issue": "carried pre-existing author note"},
+            {"id": "B-01", "file": "letter.md",
+             "issue": "author must supply the raw-data table",
+             "action": "author provides it", "prerequisite": "author"}]
+
+        def fake(sb, rec, cmd, timeout, *args):
+            pp.write_json_atomic(sb / "AUDIT.json",
+                                 {"rows": [], "blocked": blocked})
+            return {"rc": 0, "dur": 0, "error": None}
+
+        result = self.audit(fake=fake)
+        advisory = [r.get("id") for r in result.get("author_work_advisory") or []
+                    if isinstance(r, dict)]
+        self.assertEqual(result.get("status"), "done")
+        self.assertFalse(result.get("withheld_candidate"))
+        self.assertNotIn("blocked_author_work", result)
+        self.assertIn("B-CARRY", advisory)
+        self.assertIn("B-01", advisory)
+        self.assertEqual((out / "letter.md").read_text(), "n = 10\n")
+        self.assertEqual(pp.write_quality_problem(self.sb, "champion_audit",
+                                                  self.rec), "")
+
+    def test_champion_audit_author_work_does_not_withhold_verified_repair(self):
+        out = self.sb / "champion"
+        out.mkdir()
+        (out / "letter.md").write_text("n = 10\n")
+        self.rec.update(kind="champion_audit", id="r1_champion_audit")
+        blocked = [{"id": "B-01", "file": "letter.md",
+                    "issue": "author must supply the raw-data table",
+                    "action": "author provides it", "prerequisite": "author"}]
+
+        def fake(sb, rec, cmd, timeout, *args):
+            if rec["kind"] == "write-audit":
+                pp.write_json_atomic(sb / "AUDIT.json",
+                                     {"rows": self.plan, "blocked": blocked})
+            elif rec["kind"] == "write-repair":
+                p = sb / "artifact" / "letter.md"
+                p.write_text(p.read_text().replace("n = 10", "n = 20"))
+                pp.write_json_atomic(sb / "LEDGER.json", {"rows": [{
+                    "id": "RP-1", "verdict": "confirmed",
+                    "reason": "reread source/evidence.txt",
+                    "before": "n = 10", "after": "n = 20"}]})
+            elif rec["kind"] == "write-verification":
+                pp.write_json_atomic(sb / "AUDIT.json",
+                                     {"rows": [], "blocked": blocked})
+            return {"rc": 0, "dur": 0, "error": None}
+
+        result = self.audit(repair=True, fake=fake)
+        advisory = [r.get("id") for r in result.get("author_work_advisory") or []
+                    if isinstance(r, dict)]
+        self.assertEqual(result.get("status"), "done")
+        self.assertFalse(result.get("withheld_candidate"))
+        self.assertNotIn("blocked_author_work", result)
+        self.assertIn("B-01", advisory)
+        self.assertEqual((out / "letter.md").read_text(), "n = 20\n")
+        self.assertEqual(pp.write_quality_problem(self.sb, "champion_audit",
+                                                  self.rec), "")
+
     def test_diversity_audit_prompt_keeps_author_work_outside_the_candidate_mandate(self):
         out = self.sb / "rewritten"
         out.mkdir()

@@ -135,7 +135,7 @@ class _WQFixture:
 
 
 def test_c01_champion_carried_author_notes():
-    print("\n== C01 (F01): carried author notes do not terminally block a champion audit ==")
+    print("\n== C01 (F01): champion-audit author-work blockers are advisory ==")
     note = {"id": "B-01", "type": "carried_author_note", "file": "ms.md",
             "issue": "carried pre-existing author note"}
     fx = _WQFixture()
@@ -158,10 +158,15 @@ def test_c01_champion_carried_author_notes():
     fx2.initial_blocked = [{"id": "B-REAL", "type": "unverifiable_defect",
                             "issue": "a real unresolved champion defect"}]
     result2 = fx2.run_audit()
-    check("C01 a genuine champion audit block still fails",
-          result2.get("status") == "blocked"
-          and [r.get("id") for r in result2.get("blocked_author_work") or []] == ["B-REAL"],
-          f"status={result2.get('status')} blocked={result2.get('blocked_author_work')}")
+    adv2 = [r.get("id") for r in result2.get("author_work_advisory") or []
+            if isinstance(r, dict)]
+    check("C01 a champion audit author-work blocker is advisory, not a failed audit",
+          result2.get("status") == "done"
+          and not result2.get("withheld_candidate")
+          and not result2.get("blocked_author_work")
+          and "B-REAL" in adv2,
+          f"status={result2.get('status')} adv={adv2} "
+          f"blocked={result2.get('blocked_author_work')}")
 
 
 # ------------------------------------------------------------------ C02 (F03)
