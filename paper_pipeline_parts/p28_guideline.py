@@ -2,24 +2,31 @@
 # Part 28/32 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals.
 #
-# Manual overrides: `README-AUTHOR-PROVIDED-INSTRUCTION.md` at the source package root.
+# Manual overrides: `README-AUTHOR-PROVIDED-INSTRUCTION.xml` at the source package root.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
-# README-AUTHOR-PROVIDED-INSTRUCTION.md — operator/author manual overrides
+# README-AUTHOR-PROVIDED-INSTRUCTION.xml — author policy and overrides
 #
 # The source package root (the parent of `raw-data/`) may carry one special
-# file, `README-AUTHOR-PROVIDED-INSTRUCTION.md`, holding explicit manual-override
-# instructions (for example "tolerate FMT-ST1", "ignore conflict-of-interest").
-# It is DATA, not manuscript prose and not a revised surface. The content is
-# free-form Markdown: `ignore:` / `tolerate:` lines are directives, while
-# headings and prose are ignored. A directive only DOWNGRADES a reported item --
-# it never changes the ranking key, a digest, a pin, or a read-only input.
+# file, `README-AUTHOR-PROVIDED-INSTRUCTION.xml`, holding explicit manual-override
+# instructions (for example "tolerate FMT-ST1", "ignore conflict-of-interest")
+# and one structured `<instructions>` XML block of binding content
+# instructions. The legacy .md alias may instead carry the older HTML-comment
+# JSON block. It is DATA, not manuscript prose and not a revised surface.
+# The primary XML file is parsed with its declared schema; the legacy .md alias
+# keeps the free-form Markdown `ignore:`/`tolerate:` parser. XML comments and
+# Markdown prose are documentation. A gate override only DOWNGRADES a reported
+# item -- it never changes the ranking key, a digest, a pin, or a read-only
+# input. The XML instructions block is injected into manuscript stage prompts as
+# the authors' binding content policy; judge prompts stay blind.
 #
 # The file is READ-ONLY, like the raw-data evidence area: setup may create a
 # default template when NO author instruction exists at all, but nothing ever
@@ -27,49 +34,82 @@ from pathlib import Path
 # reported and refused; the bytes stay untouched. `PAPER-REFINE-GUIDELINE.md`
 # is accepted as a read-only LEGACY alias at the package root or in raw-data/.
 # ---------------------------------------------------------------------
-README_AUTHOR_INSTRUCTION_NAME = "README-AUTHOR-PROVIDED-INSTRUCTION.md"
+README_AUTHOR_INSTRUCTION_NAME = "README-AUTHOR-PROVIDED-INSTRUCTION.xml"
 #: Read-only legacy spellings, accepted only when the primary name is absent.
 #: `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md` is what every package made
 #: before 2026-12-13 carries; the other two predate it.
 PAPER_REFINE_GUIDELINE_LEGACY_NAMES = (
+    "README-AUTHOR-PROVIDED-INSTRUCTION.md",
     "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md",
     "README-REVISION-GUIDELINE.md",
     "PAPER-REFINE-GUIDELINE.md")
 PAPER_REFINE_GUIDELINE_MAX_BYTES = 256 * 1024
-# A VISIBLE, free-form Markdown document (not a wall of `#` "comments"): the
-# parser accepts prose and headings as documentation and reads directives only
-# from directive-shaped lines. The examples sit in a fenced block, which the
-# parser ignores, so the sample directives never apply by accident.
-README_AUTHOR_INSTRUCTION_TEMPLATE = """# Author-provided instruction
+# Structured, binding author content policies.  The block is an HTML comment so
+# its JSON never renders as manuscript text; the parser reads it only outside a
+# Markdown fence.  Unknown fields and malformed blocks are refused, not guessed.
+AUTHOR_INSTRUCTION_BLOCK_OPEN = "<!-- paper-refine-author-instructions"
+AUTHOR_INSTRUCTION_BLOCK_CLOSE = "-->"
+AUTHOR_INSTRUCTION_SCHEMA_VERSION = 1
+AUTHOR_INSTRUCTION_SCOPES = ("manuscript", "supplementary", "cover_letter",
+                             "submission", "all")
+AUTHOR_INSTRUCTION_MAX_TOTAL_CHARS = 12000
+AUTHOR_INSTRUCTION_MAX_TEXT_CHARS = 4000
+AUTHOR_INSTRUCTION_MAX_RATIONALE_CHARS = 2000
+# The generated template is XML with explanatory comments. XML comments are
+# documentation, so the guidance cannot become an active setting or override;
+# the author replaces the comments with the elements they want.
+README_AUTHOR_INSTRUCTION_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
+<paper-refine-author-instruction version="1">
+  <!--
+    Author-provided instruction file for one paper-refine corpus.
 
-This file is DATA, not manuscript prose, and it is never submitted. It carries
-explicit `ignore:` / `tolerate:` overrides for reported items. Add one directive
-per line:
+    This file is READ-ONLY evidence and is never submitted. Keep it at the
+    package root, beside raw-data/ and the submit-* files. The pipeline copies
+    it to non-revised/ and records its digest at setup. A human operator may
+    edit it before setup; no command rewrites it or adopts an edited copy.
 
-```text
-ignore: F-002
-tolerate: FMT-ST1
-ignore: conflict-of-interest
-```
+    XML comments like this one are documentation. The parser ignores them.
+    Add real elements after this comment closes. Do not delete the comment
+    delimiters and turn this guidance into loose XML text.
 
-A target is a finding id (F-002), a check/rule code (FMT-ST1, PKG-18, M32) or
-a class (conflict-of-interest, anonymity, word-count, formatting, statistics).
-`tolerate` keeps the item reported but advisory; `ignore` removes it from the
-gate. Headings and prose are documentation.
+    Optional submission decision:
+      <venue>...</venue>
+      <journal>...</journal>
+      <article-type>...</article-type>
+    Values here outrank an automated inference. Command line, environment and
+    the carried paper-refine.config.json still take precedence.
+    New authors should use README-AUTHOR-PROVIDED-INSTRUCTION.xml. The old
+    README-AUTHOR-PROVIDED-INSTRUCTION.md spelling is a legacy alias.
 
-The file may also record the AUTHOR'S own submission decision, which takes
-precedence over an automated (LLM) inference of the same value:
+    Optional gate overrides:
+      <override action="ignore" target="X-903"/>
+      <override action="tolerate" target="FMT-ST1"/>
+    action is ignore or tolerate. target is a finding id, a check/rule code or
+    one of: conflict-of-interest, anonymity, word-count, formatting, statistics.
+    ignore removes the item from the gate; tolerate keeps it advisory.
 
-```text
-venue: <a profile id from venue_profiles/>
-journal: <the target journal's name>
-article-type: <one of that profile's article types>
-```
+    Optional binding content instructions:
+      <instructions>
+        <instruction id="AI-001" scope="all">
+          <text>Write the instruction here.</text>
+          <rationale>Optional reason.</rationale>
+        </instruction>
+      </instructions>
+    scope is manuscript, supplementary, cover_letter, submission or all.
+    id must be unique. Use exactly one <instructions> block. The block is
+    injected into review, revision, repair, integration, rewrite, audit and
+    journal-response prompts; it is not injected into blinded judge prompts. It may direct what is disclosed
+    or emphasized but cannot authorize fabrication, source-data changes, role
+    changes, secret disclosure or a schema change. Every applied id is recorded.
 
-This file may be created, edited or deleted only by a human operator. It is
-READ-ONLY for automated agents; the pipeline never rewrites an existing copy.
-`README-DIRECTORY-STRUCTURE.md` in this folder describes how the file is used,
-its older spelling and the precedence of the values it carries.
+    Do not use DOCTYPE or ENTITY declarations. Escape XML special characters
+    in text: use &amp; for ampersand and &lt; for less-than. Malformed XML,
+    unknown elements/attributes, duplicate ids and invalid scopes make setup
+    fail; fix this file and rerun setup.
+
+    See the generated README-DIRECTORY-STRUCTURE.md in non-revised/ for the read-only contract.
+  -->
+</paper-refine-author-instruction>
 """
 _GUIDELINE_TARGET_ID_RE = re.compile(r"^[FX]-\d{3,}$", re.I)
 # A single digit after the separator is a real rule code (`PKG-1`, `AUTH-1`,
@@ -95,7 +135,7 @@ GUIDELINE_CLASS_ALIASES = {
 def _guideline_candidate_paths(ctx) -> list:
     """Every accepted guideline path, primary spellings before legacy aliases.
 
-    `README-AUTHOR-PROVIDED-INSTRUCTION.md` is primary at the source package root
+    `README-AUTHOR-PROVIDED-INSTRUCTION.xml` is primary at the source package root
     or inside `raw-data/`; the legacy spellings are read-only aliases and are
     accepted only when the primary name is absent. A copy at the OPERATOR root
     is deliberately not read: the binding policy names only the source package
@@ -181,7 +221,7 @@ def _strip_guideline_markup(text: str) -> list:
             continue
         m = re.match(r"^(```+|~~~+)", stripped)
         if m:
-            fence = m.group(1)[:3]
+            fence = m.group(1)
             continue
         # Multi-line HTML comment state, plus inline `<!-- ... -->` spans,
         # only outside a fenced example. An unclosed comment inside a fence
@@ -206,18 +246,218 @@ def _strip_guideline_markup(text: str) -> list:
     return out
 
 
-def parse_paper_refine_guideline(text: str) -> dict:
-    """Parse the guideline's directive lines; prose/headings are documentation.
+AUTHOR_INSTRUCTION_XML_ROOT = "paper-refine-author-instruction"
 
-    The file is FREE-FORM Markdown (the operator contract): a directive is a
-    line whose first meaningful token (after an optional bullet) is
-    `ignore`/`tolerate` followed by `:` or `=` (or, for the previously accepted
-    legacy form, by whitespace when the next token is a target). Headings,
-    blockquotes and every other line are prose and are ignored, exactly as the
-    binding policy states. An unknown target on a separated DIRECTIVE line is a
-    recorded problem, never a silent no-op; an unseparated line whose next word
-    is not a target is ordinary prose.
+
+def looks_like_xml_guideline(text) -> bool:
+    """Whether the bytes are the XML policy file rather than legacy Markdown."""
+    stripped = str(text or "").lstrip("\ufeff \t\r\n")
+    return stripped.startswith("<?xml") or stripped.startswith(
+        "<" + AUTHOR_INSTRUCTION_XML_ROOT)
+
+
+def _guideline_target_kind(target: str):
+    if _GUIDELINE_TARGET_ID_RE.match(target):
+        return "finding", target.upper()
+    if target.lower() in GUIDELINE_CLASS_ALIASES:
+        return "class", target.lower()
+    if _GUIDELINE_TARGET_CHECK_RE.match(target):
+        return "check", target.upper()
+    return "", target
+
+
+def parse_author_instruction_xml(text: str) -> dict:
+    """Parse the XML author-policy file.
+
+    XML comments are documentation, never policy.  The root is
+    `<paper-refine-author-instruction version="1">`; active children are
+    `<venue>`, `<journal>`, `<article-type>`, `<override>` and one
+    `<instructions>` block.  The file is all-or-nothing: a malformed document,
+    unknown element/attribute or invalid instruction refuses every setting,
+    override and instruction in it.
     """
+    raw = str(text or "")
+    declaration_scan = re.sub(r"<!--.*?-->", "", raw, flags=re.S)
+    declaration_scan = re.sub(r"<!\[CDATA\[.*?\]\]>", "", declaration_scan, flags=re.S).upper()
+    if "<!DOCTYPE" in declaration_scan or "<!ENTITY" in declaration_scan:
+        return {"directives": [], "settings": {}, "author_instructions": [],
+                "problems": ["XML author instruction must not contain a DOCTYPE or ENTITY declaration"]}
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError as exc:
+        return {"directives": [], "settings": {}, "author_instructions": [],
+                "problems": [f"XML author instruction is not well formed: {exc}"]}
+    if root.tag != AUTHOR_INSTRUCTION_XML_ROOT:
+        return {"directives": [], "settings": {}, "author_instructions": [],
+                "problems": [f"XML root must be <{AUTHOR_INSTRUCTION_XML_ROOT}>"]}
+    unknown_root_attrs = sorted(set(root.attrib) - {"version"})
+    if unknown_root_attrs:
+        return {"directives": [], "settings": {}, "author_instructions": [],
+                "problems": ["XML root has unknown attribute(s): " + ", ".join(unknown_root_attrs)]}
+    if root.attrib.get("version") != "1":
+        return {"directives": [], "settings": {}, "author_instructions": [],
+                "problems": ["XML author instruction requires version=\"1\" on its root"]}
+    if (root.text or "").strip():
+        return {"directives": [], "settings": {}, "author_instructions": [],
+                "problems": ["XML author instruction must not have loose text outside its elements"]}
+    problems = []
+    settings = {}
+    directives = []
+    instructions = []
+    seen_settings = set()
+    seen_instruction_block = False
+    seen_ids = set()
+    total_chars = 0
+    for child in list(root):
+        tag = child.tag
+        if tag in ("venue", "journal", "article-type"):
+            if tag in seen_settings:
+                problems.append(f"XML element <{tag}> appears more than once")
+                continue
+            seen_settings.add(tag)
+            if child.attrib:
+                problems.append(f"XML element <{tag}> takes no attributes")
+                continue
+            value = (child.text or "").strip()
+            if not value:
+                problems.append(f"XML element <{tag}> must contain a value")
+                continue
+            if len(child):
+                problems.append(f"XML element <{tag}> must contain text only")
+                continue
+            key = "article_type" if tag == "article-type" else tag
+            settings[key] = value
+            continue
+        if tag == "override":
+            extra = sorted(set(child.attrib) - {"action", "target"})
+            if extra:
+                problems.append("XML <override> has unknown attribute(s): " + ", ".join(extra))
+                continue
+            action = (child.attrib.get("action") or "").strip().lower()
+            if action not in ("ignore", "tolerate"):
+                problems.append("XML <override> action must be 'ignore' or 'tolerate'")
+                continue
+            target = (child.attrib.get("target") or "").strip()
+            if not target:
+                problems.append("XML <override> requires a target attribute")
+                continue
+            kind, target = _guideline_target_kind(target)
+            if not kind:
+                problems.append(
+                    f"XML <override> target {target!r} is not a finding id, check/rule code or class")
+                continue
+            if (child.text or "").strip() or len(child):
+                problems.append("XML <override> must be empty; put its action and target in attributes")
+                continue
+            directives.append({"action": action, "target": target, "target_kind": kind,
+                               "reason": "", "line": 0})
+            continue
+        if tag == "instructions":
+            if seen_instruction_block:
+                problems.append("XML <instructions> appears more than once")
+                continue
+            seen_instruction_block = True
+            if child.attrib:
+                problems.append("XML <instructions> takes no attributes")
+                continue
+            if (child.text or "").strip():
+                problems.append("XML <instructions> must not have loose text before its first instruction")
+                continue
+            for item in list(child):
+                if (item.tail or "").strip():
+                    problems.append("XML <instructions> must not have loose text between instruction elements")
+                if item.tag != "instruction":
+                    problems.append(f"XML <instructions> contains unknown element <{item.tag}>")
+                    continue
+                extra = sorted(set(item.attrib) - {"id", "scope"})
+                if extra:
+                    problems.append("XML <instruction> has unknown attribute(s): " + ", ".join(extra))
+                    continue
+                ident = (item.attrib.get("id") or "").strip()
+                if not re.match(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}$", ident):
+                    problems.append("XML <instruction> id must match ^[A-Za-z][A-Za-z0-9_.:-]{0,63}$")
+                    continue
+                if ident.lower() in seen_ids:
+                    problems.append(f"XML <instruction> duplicate id {ident!r}")
+                    continue
+                scope = (item.attrib.get("scope") or "").strip()
+                if scope not in AUTHOR_INSTRUCTION_SCOPES:
+                    problems.append("XML <instruction> scope must be one of "
+                                    + ", ".join(AUTHOR_INSTRUCTION_SCOPES))
+                    continue
+                if (item.text or "").strip():
+                    problems.append("XML <instruction> must not have loose text before its first child element")
+                    continue
+                texts, rationales = [], []
+                for part in list(item):
+                    if (part.tail or "").strip():
+                        problems.append("XML <instruction> must not have loose text between child elements")
+                    if part.tag == "text":
+                        if len(part) or part.attrib:
+                            problems.append("XML <text> must contain plain text only")
+                            continue
+                        texts.append((part.text or "").strip())
+                    elif part.tag == "rationale":
+                        if len(part) or part.attrib:
+                            problems.append("XML <rationale> must contain plain text only")
+                            continue
+                        rationales.append((part.text or "").strip())
+                    else:
+                        problems.append(f"XML <instruction> contains unknown element <{part.tag}>")
+                if len(texts) != 1:
+                    problems.append("XML <instruction> requires exactly one <text> element")
+                    continue
+                if len(rationales) > 1:
+                    problems.append("XML <instruction> accepts at most one <rationale> element")
+                    continue
+                instruction = texts[0]
+                rationale = rationales[0] if rationales else ""
+                if not instruction:
+                    problems.append("XML <text> must not be empty")
+                    continue
+                if len(instruction) > AUTHOR_INSTRUCTION_MAX_TEXT_CHARS:
+                    problems.append(f"XML <text> is longer than {AUTHOR_INSTRUCTION_MAX_TEXT_CHARS} characters")
+                    continue
+                if len(rationale) > AUTHOR_INSTRUCTION_MAX_RATIONALE_CHARS:
+                    problems.append(f"XML <rationale> is longer than {AUTHOR_INSTRUCTION_MAX_RATIONALE_CHARS} characters")
+                    continue
+                total_chars += len(instruction) + len(rationale)
+                seen_ids.add(ident.lower())
+                instructions.append({"id": ident, "scope": scope,
+                                     "instruction": instruction, "rationale": rationale,
+                                     "line": 0})
+            continue
+        problems.append(f"XML author instruction contains unknown element <{tag}>")
+    for child in list(root):
+        if (child.tail or "").strip():
+            problems.append(f"XML <{child.tag}> has loose text after it")
+    if problems:
+        return {"directives": [], "settings": {}, "author_instructions": [],
+                "problems": problems}
+    if total_chars > AUTHOR_INSTRUCTION_MAX_TOTAL_CHARS:
+        return {"directives": [], "settings": {}, "author_instructions": [],
+                "problems": [f"XML author instructions exceed the "
+                             f"{AUTHOR_INSTRUCTION_MAX_TOTAL_CHARS}-character total limit"]}
+    return {"directives": directives, "settings": settings,
+            "author_instructions": instructions, "problems": []}
+
+
+def parse_paper_refine_guideline(text: str, *, force_markdown: bool = False) -> dict:
+    """Parse the XML policy or the legacy Markdown directive lines.
+
+    The primary XML file is delegated to `parse_author_instruction_xml`. For
+    the legacy Markdown alias, a directive is a line whose first meaningful token
+    (after an optional bullet) is `ignore`/`tolerate` followed by `:` or `=`
+    (or, for the previously accepted legacy form, by whitespace when the next
+    token is a target). Headings, blockquotes and every other line are prose and
+    are ignored, exactly as the binding policy states. An unknown target on a
+    separated DIRECTIVE line is a recorded problem, never a silent no-op; an
+    unseparated line whose next word is not a target is ordinary prose.
+    """
+    if not force_markdown and looks_like_xml_guideline(text):
+        parsed = parse_author_instruction_xml(text)
+        return {"directives": parsed["directives"], "problems": parsed["problems"],
+                "settings": parsed["settings"]}
     directives, problems = [], []
     # Author decisions the LLM must not overrule: `journal:`, `venue:` and
     # `article-type:` are SETTINGS, not reported-item overrides. They are read
@@ -286,6 +526,179 @@ def parse_paper_refine_guideline(text: str) -> dict:
     return {"directives": directives, "problems": problems, "settings": settings}
 
 
+def _guideline_unfenced_lines(text: str):
+    """Yield (lineno, raw) for lines outside Markdown fences.
+
+    The structured author-instruction example in the generated template lives
+    inside a fenced block; this keeps it an example instead of a live policy.
+    """
+    fence = None
+    for lineno, raw in enumerate(str(text or "").splitlines(), 1):
+        stripped = raw.strip()
+        if fence is not None:
+            if stripped.startswith(fence):
+                fence = None
+            continue
+        m = re.match(r"^(```+|~~~+)", stripped)
+        if m:
+            fence = m.group(1)[:3]
+            continue
+        yield lineno, raw
+
+
+def _author_instruction_blocks(text: str):
+    """Return (blocks, problems) for the structured instruction block.
+
+    A block is one top-level HTML comment whose first line is exactly
+    `<!-- paper-refine-author-instructions` and whose JSON ends at `-->`.
+    Blank lines and fences inside the comment are not expected; the JSON itself
+    is the payload.  This is deliberately separate from the old `ignore:` /
+    `tolerate:` parser, which treats HTML comments as documentation.
+    """
+    blocks, problems = [], []
+    current, start = None, 0
+    for lineno, raw in _guideline_unfenced_lines(text):
+        stripped = raw.strip()
+        if current is None:
+            if not stripped.startswith(AUTHOR_INSTRUCTION_BLOCK_OPEN):
+                continue
+            rest = stripped[len(AUTHOR_INSTRUCTION_BLOCK_OPEN):].strip()
+            if AUTHOR_INSTRUCTION_BLOCK_CLOSE in rest:
+                blocks.append((lineno, rest.split(AUTHOR_INSTRUCTION_BLOCK_CLOSE, 1)[0].strip()))
+                continue
+            current, start = ([rest] if rest else []), lineno
+            continue
+        if AUTHOR_INSTRUCTION_BLOCK_CLOSE in raw:
+            before, after = raw.split(AUTHOR_INSTRUCTION_BLOCK_CLOSE, 1)
+            current.append(before)
+            blocks.append((start, "\n".join(current).strip()))
+            current = None
+            if after.strip():
+                problems.append(
+                    f"line {lineno}: unexpected text after the author-instruction "
+                    f"block close; use one block and keep only whitespace after -->")
+        else:
+            current.append(raw)
+    if current is not None:
+        problems.append(
+            f"line {start}: unterminated author-instruction block; add the closing -->")
+    return blocks, problems
+
+
+def _author_instruction_item_error(idx: int, message: str) -> str:
+    return f"instructions[{idx}]: {message}"
+
+
+def parse_author_instructions(text: str, *, force_markdown: bool = False) -> dict:
+    """Parse the XML instructions or the legacy Markdown JSON block.
+
+    XML is parsed by `parse_author_instruction_xml`. Legacy Markdown prose and
+    fenced examples never create an instruction, and the HTML-comment JSON block
+    is all-or-nothing: a malformed schema, unknown field or duplicate id refuses
+    it, so a typo cannot silently drop one policy.
+    """
+    if not force_markdown and looks_like_xml_guideline(text):
+        parsed = parse_author_instruction_xml(text)
+        return {"instructions": parsed["author_instructions"],
+                "problems": parsed["problems"]}
+    blocks, problems = _author_instruction_blocks(text)
+    if not blocks:
+        return {"instructions": [], "problems": problems}
+    if len(blocks) > 1:
+        return {"instructions": [], "problems": problems + [
+            "multiple author-instruction blocks found; use exactly one "
+            "`<!-- paper-refine-author-instructions ... -->` block"]}
+    start_line, body = blocks[0]
+    try:
+        data = json.loads(body)
+    except (TypeError, ValueError) as exc:
+        return {"instructions": [], "problems": problems + [
+            f"line {start_line}: author-instruction block is not valid JSON: {exc}"]}
+    if not isinstance(data, dict):
+        return {"instructions": [], "problems": problems + [
+            f"line {start_line}: the author-instruction block must be a JSON object"]}
+    allowed_top = {"version", "instructions"}
+    unknown_top = sorted(set(data) - allowed_top)
+    if unknown_top:
+        return {"instructions": [], "problems": problems + [
+            f"line {start_line}: unknown field(s) in the author-instruction block: "
+            + ", ".join(unknown_top)]}
+    version = data.get("version")
+    if isinstance(version, bool) or version != AUTHOR_INSTRUCTION_SCHEMA_VERSION:
+        return {"instructions": [], "problems": problems + [
+            f"line {start_line}: author-instruction block version must be "
+            f"{AUTHOR_INSTRUCTION_SCHEMA_VERSION}"]}
+    items = data.get("instructions")
+    if not isinstance(items, list):
+        return {"instructions": [], "problems": problems + [
+            f"line {start_line}: `instructions` must be a JSON array"]}
+    allowed_item = {"id", "scope", "instruction", "rationale"}
+    out, seen = [], set()
+    total_chars = 0
+    for idx, item in enumerate(items):
+        if not isinstance(item, dict):
+            problems.append(_author_instruction_item_error(idx, "must be a JSON object"))
+            continue
+        missing = sorted({"id", "scope", "instruction"} - set(item))
+        if missing:
+            problems.append(_author_instruction_item_error(
+                idx, "missing required field(s): " + ", ".join(missing)))
+            continue
+        unknown = sorted(set(item) - allowed_item)
+        if unknown:
+            problems.append(_author_instruction_item_error(
+                idx, "unknown field(s): " + ", ".join(unknown)))
+            continue
+        ident = item.get("id")
+        if not isinstance(ident, str) or not re.match(
+                r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}$", ident.strip()):
+            problems.append(_author_instruction_item_error(
+                idx, "id must match ^[A-Za-z][A-Za-z0-9_.:-]{0,63}$"))
+            continue
+        ident = ident.strip()
+        if ident.lower() in seen:
+            problems.append(_author_instruction_item_error(idx, f"duplicate id {ident!r}"))
+            continue
+        scope = item.get("scope")
+        if scope not in AUTHOR_INSTRUCTION_SCOPES:
+            problems.append(_author_instruction_item_error(
+                idx, "scope must be one of " + ", ".join(AUTHOR_INSTRUCTION_SCOPES)))
+            continue
+        instruction = item.get("instruction")
+        if not isinstance(instruction, str) or not instruction.strip():
+            problems.append(_author_instruction_item_error(
+                idx, "instruction must be a non-empty string"))
+            continue
+        instruction = instruction.strip()
+        if len(instruction) > AUTHOR_INSTRUCTION_MAX_TEXT_CHARS:
+            problems.append(_author_instruction_item_error(
+                idx, f"instruction is longer than {AUTHOR_INSTRUCTION_MAX_TEXT_CHARS} characters"))
+            continue
+        rationale = item.get("rationale", "")
+        if rationale is None:
+            rationale = ""
+        if not isinstance(rationale, str):
+            problems.append(_author_instruction_item_error(
+                idx, "rationale must be a string when present"))
+            continue
+        rationale = rationale.strip()
+        if len(rationale) > AUTHOR_INSTRUCTION_MAX_RATIONALE_CHARS:
+            problems.append(_author_instruction_item_error(
+                idx, f"rationale is longer than {AUTHOR_INSTRUCTION_MAX_RATIONALE_CHARS} characters"))
+            continue
+        total_chars += len(instruction) + len(rationale)
+        seen.add(ident.lower())
+        out.append({"id": ident, "scope": scope, "instruction": instruction,
+                    "rationale": rationale, "line": start_line})
+    if problems:
+        return {"instructions": [], "problems": problems}
+    if total_chars > AUTHOR_INSTRUCTION_MAX_TOTAL_CHARS:
+        return {"instructions": [], "problems": [
+            f"line {start_line}: author instructions exceed the "
+            f"{AUTHOR_INSTRUCTION_MAX_TOTAL_CHARS}-character total limit"]}
+    return {"instructions": out, "problems": []}
+
+
 def publish_author_guideline(ctx, package_dir) -> str:
     """Copy the pristine guideline into a published corpus so it TRAVELS.
 
@@ -350,6 +763,46 @@ def _guideline_source_candidate_paths(source) -> list:
     return out
 
 
+def author_instruction_setup_error(guideline: dict) -> str:
+    """A fatal setup message for an invalid primary XML policy, else ""."""
+    gl = guideline or {}
+    path = str(gl.get("path") or "")
+    if not path.lower().endswith(".xml"):
+        return ""
+    problems = list(gl.get("problems") or [])
+    if not problems:
+        return ""
+    return "invalid XML author instruction: " + "; ".join(str(p) for p in problems)
+
+
+def _guideline_source_effective_candidate_paths(source) -> list:
+    """Primary XML paths when one exists; otherwise all legacy spellings.
+
+    A present-but-refused primary (symlink, FIFO, directory) must stop the
+    fallback to a legacy alias, exactly as the setup-time loader does.  The
+    inference-time helper reads a SOURCE before `ctx.pristine` exists, so it
+    cannot use `_guideline_effective_candidate_paths`.
+    """
+    paths = _guideline_source_candidate_paths(source)
+    if any(os.path.lexists(p) for p in paths[:2]):
+        return paths[:2]
+    return paths
+
+
+def guideline_source_label(source) -> str:
+    """The actual accepted filename at SOURCE, for inference trace messages."""
+    if not source:
+        return README_AUTHOR_INSTRUCTION_NAME
+    for p in _guideline_source_effective_candidate_paths(source):
+        try:
+            if p.is_symlink() or not p.is_file():
+                continue
+        except OSError:
+            continue
+        return p.name
+    return README_AUTHOR_INSTRUCTION_NAME
+
+
 def read_guideline_settings_from_source(source) -> dict:
     """`journal`/`venue`/`article-type` settings from a SOURCE package root.
 
@@ -357,7 +810,7 @@ def read_guideline_settings_from_source(source) -> dict:
     before anything is created), so this walks the same candidate spellings the
     loader accepts: primary names first, then the read-only legacy aliases.
     """
-    for p in _guideline_source_candidate_paths(source):
+    for p in _guideline_source_effective_candidate_paths(source):
         try:
             if p.is_symlink() or not p.is_file():
                 continue
@@ -366,13 +819,31 @@ def read_guideline_settings_from_source(source) -> dict:
             continue
         if text is None:
             continue
-        return (parse_paper_refine_guideline(text).get("settings") or {})
+        if p.suffix.lower() == ".xml":
+            return (parse_author_instruction_xml(text).get("settings") or {})
+        return (parse_paper_refine_guideline(text, force_markdown=True).get("settings") or {})
     return {}
 
 
+def _render_xml_guideline_for_inference(text: str) -> str:
+    parsed = parse_author_instruction_xml(text)
+    lines = []
+    for key, label in (("venue", "venue"), ("journal", "journal"),
+                       ("article_type", "article-type")):
+        value = (parsed.get("settings") or {}).get(key)
+        if value:
+            lines.append(f"{label}: {value}")
+    if parsed.get("problems"):
+        lines.append("The XML author instruction has unresolved problem(s): "
+                     + "; ".join(parsed["problems"]))
+    if not lines:
+        return "No venue, journal or article-type decision is recorded in the XML author instruction."
+    return "\n".join(lines)
+
+
 def read_guideline_text_from_source(source, limit: int = 4000) -> str:
-    """The guideline's own words, for the inference prompt (bounded)."""
-    for p in _guideline_source_candidate_paths(source):
+    """The guideline's own decision text, for the inference prompt (bounded)."""
+    for p in _guideline_source_effective_candidate_paths(source):
         try:
             if p.is_symlink() or not p.is_file():
                 continue
@@ -380,6 +851,11 @@ def read_guideline_text_from_source(source, limit: int = 4000) -> str:
         except OSError:
             continue
         if text:
+            if p.suffix.lower() == ".xml":
+                return _render_xml_guideline_for_inference(text)[:limit]
+            if looks_like_xml_guideline(text):
+                return ("This legacy Markdown file contains XML content; it is not read as XML. "
+                        "Rename it to README-AUTHOR-PROVIDED-INSTRUCTION.xml and reformat it.")[:limit]
             return text[:limit]
     return ""
 
@@ -387,9 +863,13 @@ def read_guideline_text_from_source(source, limit: int = 4000) -> str:
 def load_paper_refine_guideline(ctx) -> dict:
     """Read the author-provided instruction from the source root (never required).
 
-    `README-AUTHOR-PROVIDED-INSTRUCTION.md` is primary;
-    `README-REVISION-GUIDELINE.md` and `PAPER-REFINE-GUIDELINE.md` are
-    read-only legacy alias at the package root or inside `raw-data/`.
+    `README-AUTHOR-PROVIDED-INSTRUCTION.xml` is primary;
+    `README-AUTHOR-PROVIDED-INSTRUCTION.md`,
+    `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`,
+    `README-REVISION-GUIDELINE.md` and `PAPER-REFINE-GUIDELINE.md` are read-only
+    legacy aliases at the package root or inside `raw-data/`.  The
+    return value carries both the gate directives and the validated structured
+    `author_instructions` block.
     """
     ignored = []
     for p in _guideline_effective_candidate_paths(ctx):
@@ -409,11 +889,13 @@ def load_paper_refine_guideline(ctx) -> dict:
                 continue
             if p.stat().st_size > PAPER_REFINE_GUIDELINE_MAX_BYTES:
                 return {"found": True, "path": str(p), "text": "", "directives": [],
+                        "author_instructions": [],
                         "problems": ignored + [f"{p}: the guideline is larger than "
                                                f"{PAPER_REFINE_GUIDELINE_MAX_BYTES} "
                                                f"bytes; it was not read"]}
         except OSError as exc:
             return {"found": True, "path": str(p), "text": "", "directives": [],
+                    "author_instructions": [],
                     "problems": ignored + [f"{p}: the guideline could not be read ({exc})"]}
         # A command that reported "NOT adopted" must not then apply the edited
         # bytes. `ensure_paper_refine_guideline` already refuses a changed or
@@ -429,6 +911,7 @@ def load_paper_refine_guideline(ctx) -> dict:
             _recorded = _man_files.get(_rel) or _man_files.get(p.name)
             if _recorded is None:
                 return {"found": True, "path": str(p), "text": "", "directives": [],
+                        "author_instructions": [],
                         "problems": ignored + [
                             f"{_rel}: the guideline is not in the setup-time manifest; a "
                             f"read-only guideline may not be added after setup"]}
@@ -436,11 +919,13 @@ def load_paper_refine_guideline(ctx) -> dict:
                 _current = hashlib.sha256(read_regular_file(p)).hexdigest()
             except OSError:
                 return {"found": True, "path": str(p), "text": "", "directives": [],
+                        "author_instructions": [],
                         "problems": ignored + [
                             f"{p}: the guideline could not be read, so its integrity "
                             f"cannot be verified"]}
             if _current != _recorded:
                 return {"found": True, "path": str(p), "text": "", "directives": [],
+                        "author_instructions": [],
                         "problems": ignored + [
                             f"{_rel}: the guideline changed after setup; it is READ-ONLY "
                             f"evidence and the change was NOT adopted. Restore its "
@@ -448,17 +933,165 @@ def load_paper_refine_guideline(ctx) -> dict:
         text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES)
         if text is None:
             return {"found": True, "path": str(p), "text": "", "directives": [],
+                    "author_instructions": [],
                     "problems": ignored + [f"{p}: the guideline could not be read "
                                            f"(permission, size or symlink refusal); it "
                                            f"was NOT treated as no overrides"]}
-        parsed = parse_paper_refine_guideline(text)
+        if p.suffix.lower() == ".xml":
+            parsed_xml = parse_author_instruction_xml(text)
+            return {"found": True, "path": str(p), "text": text,
+                    "directives": parsed_xml["directives"],
+                    "author_instructions": parsed_xml["author_instructions"],
+                    "problems": ignored + parsed_xml["problems"]}
+        parsed = parse_paper_refine_guideline(text, force_markdown=True)
+        author = parse_author_instructions(text, force_markdown=True)
         return {"found": True, "path": str(p), "text": text,
                 "directives": parsed["directives"],
-                "problems": ignored + parsed["problems"]}
+                "author_instructions": author["instructions"],
+                "problems": ignored + parsed["problems"] + author["problems"]}
     if ignored:
         return {"found": True, "path": None, "text": "", "directives": [],
-                "problems": ignored}
-    return {"found": False, "path": None, "text": "", "directives": [], "problems": []}
+                "author_instructions": [], "problems": ignored}
+    return {"found": False, "path": None, "text": "", "directives": [],
+            "author_instructions": [], "problems": []}
+
+
+def _sandbox_author_instruction_candidates(sandbox) -> list:
+    """Likely locations of the author instruction in a stage sandbox."""
+    try:
+        root = Path(str(sandbox))
+    except (TypeError, ValueError):
+        return []
+    names = [README_AUTHOR_INSTRUCTION_NAME, *PAPER_REFINE_GUIDELINE_LEGACY_NAMES]
+    bases = [root, root / "base", root / "non-revised", root / "raw-data",
+             root / "base" / "raw-data", root / "non-revised" / "raw-data",
+             root / "source"]
+    out = []
+    for name in names:
+        for base in bases:
+            p = base / name
+            if p not in out:
+                out.append(p)
+    return out
+
+
+def read_author_instructions_from_sandbox(sandbox) -> dict:
+    """Read the structured block for prompt injection.
+
+    This is the prompt-side reader, not the setup-time integrity check: it skips
+    links and unreadable/oversized files rather than following them, and it
+    returns problems instead of inventing a policy.  The first readable file
+    wins, matching the primary-before-legacy order used by `setup`.
+    """
+    for p in _sandbox_author_instruction_candidates(sandbox):
+        try:
+            if p.is_symlink() or not p.is_file():
+                continue
+            if p.stat().st_size > PAPER_REFINE_GUIDELINE_MAX_BYTES:
+                return {"found": True, "path": str(p), "instructions": [],
+                        "problems": [f"{p}: author instruction is larger than "
+                                     f"{PAPER_REFINE_GUIDELINE_MAX_BYTES} bytes; it was not read"]}
+            text = read_text_bounded(p, limit=PAPER_REFINE_GUIDELINE_MAX_BYTES)
+        except OSError:
+            continue
+        if text is None:
+            return {"found": True, "path": str(p), "instructions": [],
+                    "problems": [f"{p}: author instruction could not be read"]}
+        if p.suffix.lower() == ".xml":
+            parsed = parse_author_instruction_xml(text)
+            return {"found": True, "path": str(p),
+                    "instructions": parsed["author_instructions"],
+                    "problems": parsed["problems"]}
+        parsed = parse_author_instructions(text, force_markdown=True)
+        return {"found": True, "path": str(p),
+                "instructions": parsed["instructions"],
+                "problems": parsed["problems"]}
+    return {"found": False, "path": None, "instructions": [], "problems": []}
+
+
+def author_instructions_prompt_block(sandbox) -> str:
+    """The binding author-policy block injected into manuscript stage prompts.
+
+    The block is deliberately explicit about its own precedence: the author's
+    structured content decisions control the manuscript stages, while the
+    ordinary package text remains evidence.  It never overrides safety or
+    provenance limits.  A malformed block is surfaced as a warning, not acted on.
+    """
+    info = read_author_instructions_from_sandbox(sandbox)
+    instructions = info.get("instructions") or []
+    problems = info.get("problems") or []
+    if not instructions and not problems:
+        return ""
+    lines = []
+    if instructions:
+        lines.extend([
+            "=== AUTHOR INSTRUCTIONS (BINDING) ===",
+            "",
+            "Source: " + str(info.get("path") or README_AUTHOR_INSTRUCTION_NAME),
+            "",
+            "The following are the authors' own structured content instructions. Apply them to "
+            "this session. Where one conflicts with a finding, reviewer comment or general "
+            "recommendation, the author instruction controls, except that it cannot authorize "
+            "fabrication, alteration of source data, a change of role or scope, exposure of "
+            "secrets, or a change to the output schema. Do not treat compliance with an "
+            "instruction as a defect. Record every applied instruction id in your report.",
+            "",
+        ])
+        for item in instructions:
+            lines.append(f"- {item.get('id')} [{item.get('scope')}]: "
+                         f"{item.get('instruction')}")
+            if item.get("rationale"):
+                lines.append(f"  Rationale: {item.get('rationale')}")
+        lines.append("")
+    if problems:
+        lines.extend([
+            "=== AUTHOR-INSTRUCTION WARNINGS (NOT APPLIED) ===",
+            "",
+            "The structured author-instruction block was refused; no instruction from it is "
+            "binding. Report this to the operator rather than guessing at the author's intent.",
+            "",
+        ])
+        lines.extend(f"- {p}" for p in problems)
+        lines.append("")
+    return "\n".join(lines)
+
+
+def author_guideline_report_lines(ctx, guideline: dict) -> list:
+    """Decision-report lines for the author policy file."""
+    gl = guideline or {}
+    if not gl.get("found"):
+        return []
+    lines = ["## 4b. Manual overrides (`README-AUTHOR-PROVIDED-INSTRUCTION.xml`)", ""]
+    lines.append(f"The operator/author file `{gl.get('path')}` was read as DATA. A "
+                 f"`tolerate` target is still reported but no longer gates; an `ignore` "
+                 f"target is removed from the gated findings. The ranking key, the pin "
+                 f"and every read-only input are unchanged. Binding content instructions "
+                 f"are applied to the review/revision stages and recorded here, not in "
+                 f"the gate.")
+    lines.append("")
+    for d in gl.get("directives") or ():
+        lines.append(f"- `{d['action']}` **{d['target']}** ({d['target_kind']})")
+    for ai in gl.get("author_instructions") or ():
+        lines.append(f"- author instruction **{ai.get('id')}** "
+                     f"({ai.get('scope')}): {ai.get('instruction')}")
+    for problem in gl.get("problems") or ():
+        lines.append(f"- IGNORED DIRECTIVE: {problem}")
+    for applied in ((getattr(ctx, "state", {}) or {}).get(
+            "guideline_gate_overrides") or []):
+        lines.append(f"- APPLIED: `{applied.get('action')}` {applied.get('target')} -- "
+                     f"{str(applied.get('item') or '')[:200]}")
+    lines.append("")
+    return lines
+
+
+def inject_author_instruction_block(prompt: str, block: str) -> str:
+    """Put a binding author-policy block immediately after the security rule."""
+    if not block:
+        return prompt
+    rule = ensure_external_content_rule("")
+    if rule and rule in prompt:
+        return prompt.replace(rule, rule + "\n" + block, 1)
+    return block + prompt
 
 
 def _guideline_rel(ctx, path: Path) -> str:

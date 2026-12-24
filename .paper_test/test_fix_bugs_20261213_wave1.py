@@ -57,11 +57,12 @@ def ctx_for(tmp: Path, manifest: dict = None):
 
 # ------------------------------------------------------------------ F01/F14
 def test_rename_and_legacy_alias() -> None:
-    print("\n== F01/F14: README-AUTHOR-PROVIDED-INSTRUCTION.md + read-only legacy alias ==")
-    check("the primary name is README-AUTHOR-PROVIDED-INSTRUCTION.md",
-          pp.README_AUTHOR_INSTRUCTION_NAME == "README-AUTHOR-PROVIDED-INSTRUCTION.md")
-    check("both older spellings remain read-only legacy aliases",
-          "README-REVISION-GUIDELINE.md" in pp.PAPER_REFINE_GUIDELINE_LEGACY_NAMES
+    print("\n== F01/F14: README-AUTHOR-PROVIDED-INSTRUCTION.xml + read-only legacy alias ==")
+    check("the primary name is README-AUTHOR-PROVIDED-INSTRUCTION.xml",
+          pp.README_AUTHOR_INSTRUCTION_NAME == "README-AUTHOR-PROVIDED-INSTRUCTION.xml")
+    check("the old .md and other spellings remain read-only legacy aliases",
+          "README-AUTHOR-PROVIDED-INSTRUCTION.md" in pp.PAPER_REFINE_GUIDELINE_LEGACY_NAMES
+          and "README-REVISION-GUIDELINE.md" in pp.PAPER_REFINE_GUIDELINE_LEGACY_NAMES
           and "PAPER-REFINE-GUIDELINE.md" in pp.PAPER_REFINE_GUIDELINE_LEGACY_NAMES)
     _parsed = pp.parse_paper_refine_guideline(
         "journal: Frontiers in Immunology\nvenue: generic\n"
@@ -130,8 +131,8 @@ def test_readonly_guideline() -> None:
 def test_template_and_free_form_parser() -> None:
     print("\n== F03/F04: visible template + free-form Markdown parser ==")
     tmpl = pp.README_AUTHOR_INSTRUCTION_TEMPLATE
-    headings = [ln for ln in tmpl.splitlines() if ln.startswith("# ")]
-    check("the template is not a wall of top-level headings", len(headings) == 1, headings)
+    check("the template is XML with documentation comments",
+          tmpl.lstrip().startswith("<?xml") and "<!--" in tmpl)
     check("the template does not use `#` as a comment marker",
           not any(ln.startswith("#   ignore") for ln in tmpl.splitlines()))
     check("the template parses to no directives/problems",
@@ -170,7 +171,8 @@ def test_directory_readme() -> None:
     (tmp / "human_review_feedback").mkdir()
     (tmp / "llm_review_feedback").mkdir()
     text = pp.directory_structure_readme_text(tmp, "test context")
-    check("it names README-AUTHOR-PROVIDED-INSTRUCTION.md", "README-AUTHOR-PROVIDED-INSTRUCTION.md" in text)
+    check("it names README-AUTHOR-PROVIDED-INSTRUCTION.xml", "README-AUTHOR-PROVIDED-INSTRUCTION.xml" in text)
+    check("it names the legacy .md alias", "README-AUTHOR-PROVIDED-INSTRUCTION.md" in text)
     check("it names the legacy guideline alias", "PAPER-REFINE-GUIDELINE.md" in text)
     check("it names raw-data and reviewer feedback", "raw-data/" in text
           and "human-review-feedback/" in text and "llm-review-feedback/" in text)

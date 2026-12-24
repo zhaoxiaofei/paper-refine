@@ -185,8 +185,10 @@ def test_setup_creates_the_template() -> None:
           r.returncode == 0, (r.stdout + r.stderr)[-300:])
     if r.returncode == 0:
         template = root / "non-revised" / pp.README_AUTHOR_INSTRUCTION_NAME
-        check("setup creates the guideline template in non-revised/",
-              template.is_file() and "ignore:" in template.read_text(encoding="utf-8"),
+        check("setup creates the XML guideline template in non-revised/",
+              template.is_file()
+              and "<paper-refine-author-instruction" in template.read_text(encoding="utf-8")
+              and "<instructions>" in template.read_text(encoding="utf-8"),
               str(template))
         dreadme = root / "non-revised" / pp.DIRECTORY_README_NAME
         _dt = dreadme.read_text(encoding="utf-8") if dreadme.is_file() else ""

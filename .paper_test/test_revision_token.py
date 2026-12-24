@@ -564,7 +564,8 @@ def test_standalone_bookkeeping_parity():
     mod = importlib.util.module_from_spec(spec)
     sys.modules["rtok_standalone"] = mod
     spec.loader.exec_module(mod)
-    names = ["main.md", "README-AUTHOR-PROVIDED-INSTRUCTION.md",
+    names = ["main.md", "README-AUTHOR-PROVIDED-INSTRUCTION.xml",
+             "README-AUTHOR-PROVIDED-INSTRUCTION.md",
              "README-DIRECTORY-STRUCTURE.md", "README-DIRECTORY-STRUCURE.md",
              "README-REVISION-GUIDELINE.md", "paper-refine.config.json",
              "CHANGELOG.md", "scores.json"]

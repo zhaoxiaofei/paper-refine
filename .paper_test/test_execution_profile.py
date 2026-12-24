@@ -79,6 +79,9 @@ FAILS = []
 # now names `non-revised/`, `human-review-feedback/` and
 # `llm-review-feedback/`, and the guaranteed source-package areas are stated.
 GOLDEN = {
+    # Regenerated 2026-12-24 for the structured XML author-policy file:
+    # every stage prompt's package-evidence rule now names the validated
+    # README-AUTHOR-PROVIDED-INSTRUCTION.xml, and manuscript stages receive it.
     # Regenerated 2026-12-23 for the deliberate prompt changes: the derived
     # outputs rule states the omitted-PDF regeneration source conditionally
     # (F05), and the integration ledger vocabulary names the auditor-dropped
@@ -105,14 +108,14 @@ GOLDEN = {
     # drift, line-spacing/indent/alignment value drift, and paragraph font/size
     # drift, so the review/revise/integrate/rewrite/judge shells carry the new
     # FMT-T10g..T10k wording.
-    "review": "558bae747a862f3d",
-    "review_split_a": "868a0ad40229598d",
-    "review_scoped": "811a864649106e73",
+    "review": "892d43e52239ca60",
+    "review_split_a": "d5c346080e557e86",
+    "review_scoped": "8d5e4e34e039cc0f",
     # Regenerated 2026-12-13 for the path-prefix submission rule: the
     # cold-start obligation seed now names a `submi*` file or any file under
     # a `submi*` directory, not only `submi*` files.
-    "cold_start_review": "88ae439933d3f0c8",
-    "audit": "53b8a45c21b4d5ce",
+    "cold_start_review": "491c87b7c667b0e3",
+    "audit": "da20980b79a4e38d",
     # Regenerated for the F31 deliberate prompt change: the revise expected set
     # no longer names revised/DIFF_LEDGER.md.
     # Regenerated 2026-12-01: a rebuilt derived PDF must carry the package
@@ -133,21 +136,18 @@ GOLDEN = {
     # scoped post-write self-audit block before the deterministic self-check.
     # Regenerated 2026-12-21 for the REREAD_<finding-id>.md whole-paragraph
     # re-read requirement in the revise prompt (F08).
-    # Regenerated 2026-12-24 for the deliberate prompt change: the writer
-    # prompts now name the median-first weighted-burden booking key instead of
-    # the retired issue-census leading comparator (F29).
-    "revise": "a92e9f048a0f73d7",
+    "revise": "afba44047b967772",
     # Regenerated 2026-12-17 for the split-rewrite prompt change: the
     # integration ledger now speaks at the size level(s) the pool carries and
     # requires both classes only when both structural (large) and sentence-level
     # (small) arms are in the pool.
-    "integrate": "df4d21051fdda880",
-    "rewrite": "c3892bc3d1fd860b",
+    "integrate": "6f17de9bd0c5a5e5",
+    "rewrite": "e76f132347d54ce4",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses
     # the JUDGE_CONTRACT_VERSION placeholder instead of a literal `v4`.
-    "judge": "e9b4cdd622774dae",
+    "judge": "422d9daeb13626b7",
     # Regenerated for the deliberate prompt change that gives the two chain
     # stages the same PREVIOUS-ATTEMPT-FAILED block every other retried stage
     # already carries (they were re-running blind after a rejected attempt).
@@ -160,7 +160,7 @@ GOLDEN = {
         # Regenerated 2026-12-13 for the deliberate renames: the stage is the
     # REVISION AUDITOR (it generates the proposed repair rows; the deterministic
     # disposition audits them), and its sandbox directory is `revision_audit/`.
-    "revision_audit": "09e8734d89fb51be",
+    "revision_audit": "8569f59240fd3d2b",
     # Regenerated for the bounded-repair marker/token contract (2026-11-29):
     # the marker names the repair run explicitly and a token rename is
     # documented as bookkeeping, not an unplanned edit. Regenerated again for
@@ -170,18 +170,18 @@ GOLDEN = {
     # (the stage's role name is part of its contract text). Regenerated
     # 2026-12-14: a DOCX quote is the VISIBLE paragraph text (never OOXML) and a
     # formatting-only row must be rejected, not applied.
-    "revision_repair": "4d030a69f1da996f",
-    "repair_verify": "7e54818dc4072ad8",
-    "feedback": "3023531ff9d7aff8",
-    "concerns": "566bfcfc9e4e92b3",
-    "response": "f74fee6c0397f6ec",
+    "revision_repair": "a6027d231e00805a",
+    "repair_verify": "ed7b68d810e23161",
+    "feedback": "f065f250a3405959",
+    "concerns": "ccf71f7a91636d05",
+    "response": "35fd76f94c556d23",
     # The five journal audit/repair/draft prompts joined the render set when
     # rule 12's equivalence check was extended to them (F042).
-    "concern_audit": "7c6cf531d81a1183",
-    "concern_repair": "bb62aa3a6f9c536d",
-    "response_draft": "dc14f58d9f276823",
-    "response_audit": "460f3a47795d7ba4",
-    "response_repair": "8ed2d0b463143f28",
+    "concern_audit": "6e8bb3a2efe4d897",
+    "concern_repair": "d2f3e8d3fc5115c2",
+    "response_draft": "93264cd0e818b460",
+    "response_audit": "8ef3aff4928da4cf",
+    "response_repair": "664a7165f516df7b",
 }
 
 

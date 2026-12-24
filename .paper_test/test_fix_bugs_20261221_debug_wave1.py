@@ -429,16 +429,17 @@ def t_f029():
     print("\n== F029: canonical guideline outranks root legacy alias ==")
     d = scratch("f029_")
     write(d / "README-REVISION-GUIDELINE.md", "venue: old-root-alias\n")
-    write(d / "raw-data" / "README-AUTHOR-PROVIDED-INSTRUCTION.md", "venue: canonical-raw\n")
+    write(d / "raw-data" / "README-AUTHOR-PROVIDED-INSTRUCTION.xml",
+          '<paper-refine-author-instruction version="1"><venue>canonical-raw</venue></paper-refine-author-instruction>\n')
     settings = pp.read_guideline_settings_from_source(d)
     check("F029 the raw-data canonical guideline wins over a root legacy alias",
           settings.get("venue") == "canonical-raw", str(settings))
     cands = [p.relative_to(d).as_posix()
              for p in pp._guideline_candidate_paths(SimpleNamespace(pristine=d))]
-    check("F029 candidate order lists both canonical names before legacy aliases",
-          cands[0] == "README-AUTHOR-PROVIDED-INSTRUCTION.md"
-          and cands[1] == "raw-data/README-AUTHOR-PROVIDED-INSTRUCTION.md"
-          and cands[2] == "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md",
+    check("F029 candidate order lists both canonical XML names before legacy aliases",
+          cands[0] == "README-AUTHOR-PROVIDED-INSTRUCTION.xml"
+          and cands[1] == "raw-data/README-AUTHOR-PROVIDED-INSTRUCTION.xml"
+          and cands[2] == "README-AUTHOR-PROVIDED-INSTRUCTION.md",
           str(cands))
 
 
@@ -450,7 +451,8 @@ def t_f030():
     dst.parent.mkdir(parents=True)
     shutil.copyfile(WS / "paper-skills" / "paper-review" / "scripts" / "convert_corpus.py", dst)
     cc = load_mod("fb1221dbg_cc", dst)
-    names = ["README-AUTHOR-PROVIDED-INSTRUCTION.md",
+    names = ["README-AUTHOR-PROVIDED-INSTRUCTION.xml",
+             "README-AUTHOR-PROVIDED-INSTRUCTION.md",
              "README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md",
              "README-REVISION-GUIDELINE.md",
              "README-DIRECTORY-STRUCTURE.md",
