@@ -1528,40 +1528,6 @@ def _latex_command_bodies(text: str, command: str) -> list:
 
 
 
-def _md_table_captions(lines: list, header_idx: int, table_end_idx: int) -> list:
-    """Caption/rule candidates above or below a Markdown table (F19/R03)."""
-    cap = re.compile(r"(?i)^(?:table|figure|fig\.?)\s*\d")
-    def block(k, step):
-        out = []
-        while 0 <= k < len(lines):
-            s = lines[k].strip()
-            if not s or s.startswith("#") or "|" in s:
-                break
-            out.append(s)
-            k += step
-        return out
-    cap_of = lambda blk: " ".join(
-        blk[next((j for j, x in enumerate(blk) if cap.match(x)), len(blk)):])
-    def near(k, step):
-        while 0 <= k < len(lines):
-            s = lines[k].strip()
-            if s.startswith("#") or "|" in s:
-                return ""
-            if s and cap.match(s):
-                return " ".join(block(k, 1))
-            k += step
-        return ""
-    i = header_idx - 1
-    while i >= 0 and not lines[i].strip(): i -= 1
-    above = block(i, -1)[::-1]
-    j = table_end_idx
-    while j < len(lines) and not lines[j].strip(): j += 1
-    below = block(j, 1)
-    cand = [cap_of(above), near(header_idx - 1, -1), near(table_end_idx, 1),
-            cap_of(below), " ".join(above), " ".join(below)]
-    return [c for n, c in enumerate(cand) if c and c not in cand[:n]]
-
-
 def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
     """PKG-12: a table row whose p and its own interval say opposite things.
 
