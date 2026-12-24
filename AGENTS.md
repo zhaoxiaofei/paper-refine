@@ -70,8 +70,9 @@ preserves the order of the binding rules.
   make setup fail. The override directives apply to residuals, readiness and gate blockers and are
   recorded on the decision; the structured content block is injected into the
   manuscript and journal-response prompts (review, revision, repair, integration,
-  rewrite, audit and response stages; never blinded judges), is applied as the authors' binding content policy, and
-  every applied instruction id is recorded. Neither channel directly rewrites
+  rewrite, audit and response stages; never blinded judges), is applied as the authors' binding content policy.
+  If two instructions have overlapping scope and conflict, the later instruction
+  wins. Every applied instruction id is recorded. Neither channel directly rewrites
   a ranking key, pin or read-only input; content instructions change the
   manuscript only through the stages, and the resulting candidate therefore has
   a new digest.

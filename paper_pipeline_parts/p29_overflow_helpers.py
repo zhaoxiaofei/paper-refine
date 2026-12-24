@@ -505,7 +505,8 @@ documentation and never become policy. Active children are:
 - One `<instructions>` block, holding zero or more
   `<instruction id="..." scope="..."><text>...</text><rationale>...</rationale></instruction>`
   items. `scope` is `manuscript`, `supplementary`, `cover_letter`, `submission`
-  or `all`; `id` must be unique; `rationale` is optional. These are binding
+  or `all`; `id` must be unique; `rationale` is optional. If two instructions have
+  overlapping scope and conflict, the later instruction wins. These are binding
   content instructions for the review, revision, repair, integration, rewrite,
   audit and journal-response stages and are not sent to blinded judges. They may direct what is disclosed or
   emphasised, including not disclosing a reported issue, but cannot authorise

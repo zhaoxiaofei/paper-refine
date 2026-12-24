@@ -1816,7 +1816,8 @@ manuscript files:
   The `<instructions>` block uses `<instruction id="..." scope="...">` items with
   a required `<text>` and optional `<rationale>`. `scope` is `manuscript`,
   `supplementary`, `cover_letter`, `submission` or `all`; `id` must be unique.
-  These are binding content instructions for the review, revision, repair,
+  If two instructions have overlapping scope and conflict, the later instruction
+  wins. These are binding content instructions for the review, revision, repair,
   integration, rewrite, audit and journal-response stages; judge prompts stay
   blind. They may direct what is
   disclosed or emphasized, including an instruction not to disclose a reported
