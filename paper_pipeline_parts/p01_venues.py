@@ -3228,9 +3228,9 @@ def fetch_official_templates(venue_id: str, profiles_dir, profile,
     safe_mkdir(store)
     staging = Path(tempfile.mkdtemp(prefix=f".{vid}{VENUE_OFFICIAL_SUFFIX}-", dir=str(store)))
     off = staging / f"{vid}{VENUE_OFFICIAL_SUFFIX}"
-    safe_mkdir(off)
     entries, errors = [], []
     try:
+        safe_mkdir(off)
         if final.is_dir():
             _seed_official_from_existing(final, off, skip_labels=missing)
             entries = [entry for entry in _official_manifest_entries(final)

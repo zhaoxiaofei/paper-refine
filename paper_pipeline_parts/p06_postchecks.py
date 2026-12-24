@@ -6851,10 +6851,9 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
                        "nothing-may-be-lost invariant mechanically, and the drop is recorded "
                        "here and in the run audit")
     if stale_pdf_left:
-        warns.append("compiled PDF(s) left out of the candidate whose editable source was "
-                     "EDITED (deliberate per the derived-output rule; NOT restored, so no "
-                     "stale by-product is shipped): " + ", ".join(stale_pdf_left[:6])
-                     + " -- recompile them manually if the package needs them")
+        warns.append("compiled PDF(s) in the base whose editable source was EDITED were NOT "
+                     "restored to the candidate (derived-output rule; recompile manually if "
+                     "needed): " + ", ".join(stale_pdf_left[:6]))
     for e in errors:
         warns.append(f"backfill could not restore a missing base file ({e}); the document-set "
                      f"report below lists whatever is still missing")
@@ -9293,8 +9292,9 @@ Everything else must stay BYTE-IDENTICAL, above all:
     LEXICOGRAPHICALLY: the FIRST tier in the priority order whose net is not zero decides the
     comparison (rows there weigh minor 1 / major 2 / critical 3, resolved add and
     introduced subtract, the net is capped at +-4, and |net| is bounded by the deciding rows --
-    MINOR-only reaches +-2, a MAJOR row +-3, a CRITICAL row +-4; every lower tier is
-    ignored; six zero nets = a clean 0), and `basis` names that deciding tier. If they disagree,
+    MINOR-only reaches +-2, a MAJOR row contributes 2, a CRITICAL row contributes 3; |score| = +-4
+    needs a net of 4 from multiple strong rows (two CRITICAL rows or CRITICAL+MAJOR); every lower tier
+    is ignored; six zero nets = a clean 0), and `basis` names that deciding tier. If they disagree,
     recompute them from the ledger -- that is the only arithmetic you may do. Never change a
     ledger row, and never re-judge: if the ledger itself cannot support a score, that is not
     repairable and this attempt will fail.

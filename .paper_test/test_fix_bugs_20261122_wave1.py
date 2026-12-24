@@ -604,7 +604,7 @@ def test_harness_and_docs() -> None:
           "median desc" in ranking and "raw severity burden" in ranking
           and "compare_defect_profiles" not in ranking)
     check("F103 the docs name the digest as the final rung",
-          "median desc -> mean desc -> raw burden -> IQR desc -> digest" in ranking)
+          "median desc -> mean desc -> raw burden -> IQR ascending -> digest" in ranking)
 
 
 def main() -> int:

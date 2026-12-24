@@ -2490,9 +2490,13 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
             try:
                 if prompt:
                     proc.stdin.write(prompt)
-                proc.stdin.close()
             except (BrokenPipeError, OSError, ValueError):
                 pass
+            finally:
+                try:
+                    proc.stdin.close()
+                except (BrokenPipeError, OSError, ValueError):
+                    pass
 
         feeder = threading.Thread(target=_feed, daemon=True)
         feeder.start()
@@ -7227,6 +7231,19 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
     print(f"[run] r{r} field: {len(field)} member(s) "
           f"({', '.join(e['id'] for e in field)}) -> "
           f"{2 * round_judges(ctx, r) * (len(field) - 1)} directed scores per version")
+    _champion_only = ([k for k in (CHAMPION_AUDIT_KIND, CHAMPION_REPAIR_KIND,
+                                   POST_REPAIR_JUDGE_KIND)
+                       if only is not None and not judge_step
+                       and only.stage_selected(r, k)]
+                      if only is not None else [])
+    if _champion_only:
+        run_selected_champion_stages(
+            ctx, r, _champion_only, cmd=cmd, timeout=timeout, jobs=jobs,
+            retries=retries, manual=manual, nowait=nowait, poll=poll,
+            judge_cmd=judge_cmd, judge_timeout=judge_timeout,
+            retry_backoff=retry_backoff, retry_backoff_max=retry_backoff_max)
+        ctx.save_state()
+        return False, False
     if only is not None and not judge_selected:
         print(f"[run] r{r} --only {only.label()}: the judge wave and the round decision are "
               f"NOT started in this invocation; run `--only judge` (or a plain `run`) to score "

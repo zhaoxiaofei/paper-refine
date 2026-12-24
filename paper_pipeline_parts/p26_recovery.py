@@ -66,6 +66,12 @@ RECOVERY_CATEGORIES = {
         "preserve all attempt artifacts, mark the affected stage and its outputs "
         "incomplete, and continue independent stages where the schedule allows.",
     ),
+    "BLOCKED_AUTHOR_WORK": (
+        _shared.TIER_WARNING,
+        "preserve the completed audit/repair evidence, record the author-work items, "
+        "and leave the stage blocked until the author resolves them; do not relaunch "
+        "the same audit against the unchanged package.",
+    ),
     "ARTIFACT_INCOMPLETE": (
         _shared.TIER_ERROR,
         "preserve the available artifacts and record the missing output for regeneration.",

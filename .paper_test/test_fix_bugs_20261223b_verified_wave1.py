@@ -148,13 +148,18 @@ def test_f05_judge_view_omission_note_is_per_view():
     kt = f"1:orig:{kh(seed + '|target')}"
     kf = f"1:w1:{kh(seed + '|v1')}"
     ctx.state["view_transform_warnings"] = {
-        kt: ["reporting.pdf: PDF metadata could not be safely anonymized; omitted from the judge view"]}
+        kt: ["reporting.pdf: PDF metadata could not be safely anonymized; omitted from the judge view",
+             "submit-supp.docx (judge view f0005.docx): embedded part 'word/media/image1.emf' "
+             "could not be made anonymous; it was blanked in the judge view"]}
     ctx.state["view_regenerate_pdfs"] = {
         kf: {"draft.pdf": "draft.pdf: metadata could not be blanked; omitted from the judge view -- the judge regenerates it from the editable source draft.tex"}}
     note = pp.judge_view_omission_note(ctx, 1, "orig", 1, {"v1": "w1"})
     check("F05 the note names the regenerable source and the no-source file",
           "draft.tex" in note and "reporting.pdf" in note and "NO editable source" in note,
           note[:400])
+    check("F05/F45 the note discloses blanked embedded content for this view",
+          "BLANKED" in note and "submit-supp.docx" in note and "f0005.docx" in note,
+          note[-400:])
     rule = pp.derived_outputs_rule(judge_view_note=note)
     _norm = " ".join(rule.split())
     check("F05 the rule is conditional on a named source and carries the view note",
@@ -218,6 +223,11 @@ def test_f06_embedded_emf_metadata_is_not_copied():
     check("F06 the judge-view EMF bytes carry no metadata and certification does not call it retained",
           view_emf == b"" and "retained-metadata" not in " ".join(cert["notes"]),
           str(cert["notes"])[:300])
+    _warns = [w for rows in (ctx.state.get("view_transform_warnings") or {}).values()
+              for w in (rows or [])]
+    check("F36 the blanked-content warning names both the source path and the judge view",
+          any("ms.docx" in w and "judge view" in w and "blanked" in w for w in _warns),
+          str(_warns)[:300])
 
 
 # ---------------------------------------------------------------- F07/F08

@@ -625,8 +625,8 @@ def test_f22_long_round_labels_do_not_crash():
 
 
 # ------------------------------------------------------------------ F24
-def test_f24_docs_describe_default_location_dedup():
-    print("\n== F24: docs state the default dedup_mode=location ==")
+def test_f24_docs_describe_retired_location_dedup():
+    print("\n== F24: docs state the retired location dedup mode ==")
     p07 = (WS / "paper_pipeline_parts" / "p07_stage_quality_journal.py").read_text(encoding="utf-8")
     p10 = (WS / "paper_pipeline_parts" / "p10_reports.py").read_text(encoding="utf-8")
     p12 = (WS / "paper_pipeline_parts" / "p12_conflicts_decide.py").read_text(encoding="utf-8")
@@ -867,7 +867,7 @@ def main() -> int:
         test_f19_recover_stage_incident_records_audit_fields,
         test_f20_revision_token_strips_leading_space_readme,
         test_f22_long_round_labels_do_not_crash,
-        test_f24_docs_describe_default_location_dedup,
+        test_f24_docs_describe_retired_location_dedup,
         test_f28_denial_regex_handles_bare_probe,
         test_f31_collect_open_review_prefers_classified_table,
         test_f32_cell_paragraphs_are_not_glued,

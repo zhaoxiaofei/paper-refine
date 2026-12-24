@@ -103,12 +103,19 @@ def deliverable_audit_gaps(ctx) -> list:
     revision-audit opt-out (rule 10: a verdict may not claim more than it has).
     """
     gaps = []
-    if journal_is_scoped(ctx) and concern_audit_of(ctx) != "on":
+    if journal_is_scoped(ctx) and concern_audit_of(ctx) == "off":
         gaps.append("the concern ledger was not independently audited "
                     "(--concerns-audit off): the scoped revision consumed an unaudited ledger")
-    if journal_needs_response(ctx) and response_audit_of(ctx) != "on":
+    if journal_needs_response(ctx) and response_audit_of(ctx) == "off":
         gaps.append("the response letter was not independently audited "
                     "(--response-audit off or its recorded policy)")
+    if champion_audit_of(ctx) == "off":
+        gaps.append("the champion audit/repair was disabled at setup "
+                    "(--champion-audit off): the selected champion was not audited")
+    if not audit_enabled(ctx):
+        gaps.append("review-finding filtering was disabled at setup "
+                    "(--review-finding-filtering off): frozen review findings were not "
+                    "independently disposed")
     for _key, _flag, _what in (
             ("config_audit", "--config-fill-audit", "the setup config-fill writer"),
             ("add_venue_audit", "--add-venue-audit", "the venue-profile writer"),
@@ -119,7 +126,7 @@ def deliverable_audit_gaps(ctx) -> list:
             ("feedback_audit", "--feedback-audit", "the feedback concern-ledger writer"),
             ("rewrite_audit", "--rewrite-audit", "the rewrite candidates"),
             ("integrate_audit", "--integrate-audit", "the integrated candidates")):
-        if write_audit_policy(ctx, None, _key) != "on":
+        if write_audit_policy(ctx, None, _key) == "off":
             gaps.append(f"{_what} audit/repair was disabled at setup ({_flag} off)")
     return gaps
 

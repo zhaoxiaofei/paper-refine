@@ -1889,8 +1889,8 @@ below it. A finding that names an UNDERCLAIM authorises raising it -- to exactly
 finding's evidence supports, never above it. The fix of one direction must not overshoot into the
 other (an overclaim "fixed" into a hedge is a new underclaim, and a hedge "fixed" into a claim is
 a new overclaim), and a claim edit with no calibration finding behind it stays frozen under E6.
-`critical_remaining` is reported in the decision record (the ranking's leading comparator is the panel's
-own issue census, not this self-report) and is cross-checked against the frozen review, so report
+`critical_remaining` is reported in the decision record (the ranking key is median desc -> mean desc -> raw
+severity burden -> IQR -> digest, not this self-report) and is cross-checked against the frozen review, so report
 it honestly: the number of CRITICAL-severity findings still open after your revision (0 when
 none remain). `writing_remaining` is reported and cross-checked the same way and is never a score
 or a gate: the number of the frozen review's CATEGORY-2 findings (writing quality, logic,
@@ -2389,8 +2389,8 @@ root with exactly this structure:
                "shared_defects_left": <int>, "donors_read": <int>,
                "critical_remaining": <int>, "writing_remaining": <int>, "manual_items": <int>}}
 `critical_remaining` (CRITICAL-severity issues still open after your run; 0 when none) is
-reported and cross-checked (the ranking's leading comparator is the panel's own issue census, not this
-self-report); `writing_remaining` is reported the same way and is never a score or a gate: the
+reported and cross-checked (the ranking key is median desc -> mean desc -> raw severity burden ->
+IQR -> digest, not this self-report); `writing_remaining` is reported the same way and is never a score or a gate: the
 number of CATEGORY-2 writing-quality/logic/repetition issues still open in your package (0 when
 none remain; the class mapping is in the skill). This run has no
 frozen review to cross-check against -- only the revise arm consumes one -- so report the count as
@@ -2621,8 +2621,8 @@ structure:
    "summary": {"reorganized_sections": <int>, "problems_surfaced": <int>,
                "critical_remaining": <int>, "writing_remaining": <int>, "manual_items": <int>}}
 `critical_remaining` (CRITICAL-severity issues still open in the candidate; 0 when none) is
-reported and cross-checked (the ranking's leading comparator is the panel's own issue census, not this
-self-report); `writing_remaining` is reported the same way and is never a score or a gate: the
+reported and cross-checked (the ranking key is median desc -> mean desc -> raw severity burden ->
+IQR -> digest, not this self-report); `writing_remaining` is reported the same way and is never a score or a gate: the
 number of CATEGORY-2 writing-quality/logic/repetition issues still open in your candidate (0 when
 none; the class mapping is in the skill's `sweeps.md`);
 `manual_items` (entries in rewritten/MANUAL_STEPS.md) is reported but is deliberately never ranked
@@ -5222,10 +5222,6 @@ def judge_prompt(sandbox: Path, run_id: str, r: int, target_id: str, judge_index
     text = text.replace("@@EVIDENCE_PACK_RULE@@", evidence_pack_block("judge"))
     text = text.replace("@@JUDGE_SELFCHECK@@", judge_selfcheck_block(run_id))
     text = apply_m18(text, caption_limit).replace("@@CAPTION_LIMIT@@", str(int(caption_limit)))
-    if str(dedup_mode or "off").strip().lower() == "location":
-        # The structured-location dedup (the DEFAULT mode) needs
-        # machine-locatable evidence rows; `off` omits this block.
-        text += DEDUP_LOCATION_JUDGE_RULE
     text = text.replace(_LITERAL_SANDBOX, str(sandbox.resolve()))
     text = page_stage_prompt(sandbox, text + shared_blocks() + venue_norm,
                              pageable_rule_blocks(prof, author_to_complete),

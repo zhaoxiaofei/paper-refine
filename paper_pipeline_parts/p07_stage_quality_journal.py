@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 07/32 of the pipeline -- executed by the
+# Part 07/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -2031,28 +2031,6 @@ def dedup_excerpts_match(loc_a: tuple, loc_b: tuple, threshold: float = None) ->
     return dedup_fuzzy_similarity(words_a, words_b) >= thr
 
 
-# The judge-side instruction the DEFAULT `dedup_mode` "location" adds to the
-# prompt (`off` omits it): the machine reader needs `line N` and a long enough
-# quote to find the same defect across two sessions' sheets.
-DEDUP_LOCATION_JUDGE_RULE = """
-=== ISSUE-LOCATION RULE (this pipeline merges duplicate issue rows by location) ===
-
-The issue census merges the rows TWO sessions file for the SAME defect, so every ledger row must be
-machine-locatable from its `evidence` alone:
-
-  * name the LINE NUMBER of the affected text as `line N` (e.g. `line 42 of the manuscript`), and
-  * quote AT LEAST 7 words of the affected text after it (e.g. `line 42: the treated group showed
-    a higher median than the control group`).
-
-Two rows are merged only when their `check` resolves to the same defect class, their line numbers
-are EQUAL, and their quoted excerpts overlap at the word-set level. Every frozen check id is its
-own class (M01, M02, ... are examples of the numeric ids, not the whole set: J1-J5, FMT-* and the
-writing-rubric ids all work), so cite the check you actually read. A row without a parseable
-`line N` or with a shorter quote is never merged -- it is counted on its own. This rule only makes
-the rows machine-locatable; it never changes what you report or how it is scored.
-"""
-
-
 def build_issue_census(observations, field_ids, sessions_expected=None,
                        dedup: str = "off", dedup_threshold: float = None) -> dict:
     """{vid: issue counts per tier/severity} from the round's judge sheets.
@@ -2193,14 +2171,10 @@ def build_issue_ledger_rows(observations, field_ids, dedup: str = "off",
         rows of the comparison it was filed in;
       * `source` is `own` when that version was the session's sweep target and
         `peer` when it was the comparison's opponent;
-      * a row repeated inside ONE session for the same version is kept ONCE (the
-        per-(session, version, tier, severity, check, normalized evidence) key),
-        and with the DEFAULT `dedup="location"` mode a row matching an earlier
-        accepted row (same defect class, same line number, >= 7-word excerpt with
-        token-set Jaccard >= threshold) is kept but marked `counted: false` (the
-        opt-in `dedup="off"` mode counts every mention), so
-        the file lists every mention while the `counted` column still adds up to
-        the census (`counted="yes"` rows == the census's `total`).
+      * every judge-authored row counts as filed: there is no per-session or
+        cross-sheet deduplication, and the `counted`/`merged_into` columns are
+        compatibility fields (every row is `counted: yes`, no row is merged).
+        The `counted="yes"` rows therefore add up to the census's `total`.
 
     The rows come out in reading order (session, then the order the sheet filed
     them) and carry the meta an operator asks about per defect: the target and
@@ -3184,6 +3158,9 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
     # complete (F29).
     parent = ctx.run(rid_for_fresh(r, revise_vid(_chain_index(rec)))) or {}
     check = dict(parent)
+    # Generated FORMAT_FIX/PKG2 artifacts must be labelled with THIS (the
+    # repair) run id, not the parent revise arm's id.
+    check["id"] = rec.get("id")
     check["sandbox"] = str(sb.relative_to(ctx.root))
     check["revision_repair"] = repair_rec
     # `postcheck_revise` runs the shared package checks, and its record is a COPY
@@ -3272,6 +3249,20 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
         errs.append(repair_rec["error"])
         return False, errs, warns, None
     rec["repair_package"] = post.relative_to(ctx.root).as_posix()
+    _derived = reconcile_derived_outputs_after_token(
+        post, sb / "revised_prerepair", warns)
+    if _derived.get("removed") and isinstance(rec.get("backfill"), dict):
+        rec["backfill"]["stale_derived_removed"] = list(_derived["removed"])
+    if _derived.get("removed") or _derived.get("renamed"):
+        rec["derived_outputs_reconciled"] = _derived
+    # The package directory itself was renamed (`revised/` -> `revised_postrepair/`):
+    # path-bearing records written before that rename still name the deleted
+    # directory.
+    _remap_retokenized_paths(
+        rec, post, {},
+        extra_path_map={str(sb / REVISED_DIR): str(post),
+                        f"{sb.relative_to(ctx.root).as_posix()}/{REVISED_DIR}":
+                        rec["repair_package"]})
     rec["revision_token"] = revision_token_for_dir(post)
     repair_rec["revision_token"] = rec["revision_token"]
     repair_rec["repair_package"] = rec["repair_package"]
@@ -8805,20 +8796,35 @@ def _scope_tree_files(root: Path, unreadable: list = None) -> dict:
     out = {}
     if not root.is_dir():
         return out
-    for p in sorted(root.rglob("*")):
-        if not p.is_file() or p.name.startswith("~$") or _is_aux_doc(p.name):
-            continue
-        rel = p.relative_to(root).as_posix()
-        if is_evidence_rel(rel):
-            continue
-        if "work" in rel.split("/")[:-1] or is_bookkeeping_name(p.name):
-            continue
-        try:
-            out[rel] = (rel, sha256_file(p))
-        except OSError:
-            if unreadable is not None:
-                unreadable.append(rel)
-            continue
+    walk_errors = []
+
+    def _walk_error(exc):
+        walk_errors.append(exc)
+        if unreadable is not None:
+            try:
+                rel = Path(getattr(exc, "filename", None) or "").relative_to(
+                    root).as_posix()
+            except (OSError, ValueError, TypeError):
+                rel = str(getattr(exc, "filename", None) or exc)
+            unreadable.append(rel or ".")
+
+    for dirpath, dirnames, filenames in os.walk(str(root), onerror=_walk_error):
+        dirnames.sort()
+        for name in sorted(filenames):
+            p = Path(dirpath) / name
+            if not p.is_file() or p.name.startswith("~$") or _is_aux_doc(p.name):
+                continue
+            rel = p.relative_to(root).as_posix()
+            if is_evidence_rel(rel):
+                continue
+            if "work" in rel.split("/")[:-1] or is_bookkeeping_name(p.name):
+                continue
+            try:
+                out[rel] = (rel, sha256_file(p))
+            except OSError:
+                if unreadable is not None:
+                    unreadable.append(rel)
+                continue
     return out
 
 
@@ -9362,6 +9368,10 @@ def publish_journal_submission(ctx: Ctx, target: Path, label: str,
                  if reference_strip_error else {}),
               "manifest": manifest,
               "created": utcnow()}
+    _jadv = ((ctx.state or {}).get("journal") or {}).get("response_advisory") \
+        if isinstance((ctx.state or {}).get("journal"), dict) else None
+    if isinstance(_jadv, dict) and _jadv:
+        record["response_advisory"] = _jadv
     if readme_dropped:
         print(f"[journal] {len(readme_dropped)} README*.md/README*.txt file(s) are NOT submitted "
               f"(the author's own documentation, treated like {CODE_DIR}/): "
@@ -9518,7 +9528,36 @@ def drive_journal_finalize(ctx: Ctx, *, cmd, timeout: int, jobs: int, retries: i
                     _wq_out = audit_write_output(
                         response_dir, _final_rec, cmd, timeout,
                         output_rel="response", verify_only=True)
-                    if isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
+                    if isinstance(_wq_out, dict) and _wq_out.get("withheld_candidate"):
+                        # The final verification found a residual in the repaired
+                        # letter: withhold the modified candidate and ship the
+                        # intact pre-repair response with the advisory recorded
+                        # (F09), instead of aborting journal publication.
+                        _withheld_sb = response_dir
+                        response_dir = _pre_repair_response
+                        _adv = (_wq_out.get("author_work_advisory")
+                                if isinstance(_wq_out, dict) else None)
+                        _adv = _adv if isinstance(_adv, list) else []
+                        _reason = str(_wq_out.get("withheld_reason") or
+                                      "response verification residual")[:600]
+                        ctx.state.setdefault("journal", {})
+                        ctx.state["journal"]["response_advisory"] = {
+                            "reason": _reason,
+                            "items": _adv,
+                            "recorded": utcnow(),
+                        }
+                        _rr_rec = ctx.run(rid_response_repair(r))
+                        if isinstance(_rr_rec, dict):
+                            _rr_rec["withheld_candidate"] = True
+                            _rr_rec["withheld_reason"] = _reason
+                            _rr_rec["author_work_advisory"] = list(_adv)
+                            _rr_rec["shipped_response"] = _pre_repair_response.name
+                            _rr_rec["withheld_receipt_sandbox"] = _withheld_sb.name
+                        ctx.save_state()
+                        print("[journal] WARNING: the repaired response did not pass final "
+                              "verification; withholding it and publishing the pre-repair "
+                              "response with an author advisory")
+                    elif isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
                         raise ValueError(str(_wq_out.get("error") or "blocked author work"))
                 except (OSError, ValueError, TypeError) as exc:
                     print(f"[journal] the repaired response did not pass the independent "

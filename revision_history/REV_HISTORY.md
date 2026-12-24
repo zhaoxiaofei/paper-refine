@@ -13,7 +13,7 @@ it are local artefacts, not committed).
 
 | path | what it is |
 |---|---|
-| `paper_refine_pipeline.py` | the orchestrator: a thin loader that executes the ordered `paper_pipeline_parts/` bundle (stdlib only; it refuses to run without the parts). CLI: `setup`, `run`, `run-decide`, `decide`, `status`, `trend`, `agents`, `conflicts`, `selfcheck`, `adopt-sweep`, `set-venue`, `set-journal`, `set-article-type`, `set-revision-mode`, `set-tiebreak-defect-floor`, `set-dedup-mode`, `set-cold-start-review`, `set-champion-select`, `set-author-to-complete`, `set-placeholder-file`, `sync-code`, `add-venue`, `build-venue-templates`, `retry`, `prune`, `redline`, `track`, `conform`. |
+| `paper_refine_pipeline.py` | the orchestrator: a thin loader that executes the ordered `paper_pipeline_parts/` bundle (stdlib only; it refuses to run without the parts). CLI: `setup`, `run`, `run-decide`, `decide`, `status`, `trend`, `agents`, `conflicts`, `selfcheck`, `adopt-sweep`, `set-venue`, `set-journal`, `set-article-type`, `set-revision-mode`, `set-cold-start-review`, `set-champion-select`, `set-author-to-complete`, `set-placeholder-file`, `sync-code`, `add-venue`, `build-venue-templates`, `retry`, `prune`, `redline`, `track`, `conform`. |
 | `paper_docx_format.py` | the optional companion: code-side OOXML style/formatting scan/fix (`scan`/`fix`/`check-pdf`) and the Zotero live-field parity check (`zotero-check FILE.docx`, FMT-Z1..Z5 / M36). |
 | `paper_redlines_adapter.py` | optional tracked-changes `.docx` bridge. |
 | `docxcompare.sh` + `mcp-docx-compare/` | Word's own comparison engine (`Word.Application.CompareDocuments` through PowerShell COM) -- the FIRST choice whenever two `.docx` files must be tracked (the `docx-compare` MCP tool wraps the script). |
@@ -605,34 +605,18 @@ touching this area:
   ledger.md, this file's sibling pipeline source); change all of them together
   or none. `writing` above `formatting` is deliberate: layout is pre-normalized
   before the judge sees the view.
-* **The champion selection key is `cumulative defect count over the adaptive
-  severity_tier_category prefix -> median -> mean -> IQR -> digest`**
-  (`champion_sort_key`, `tiebreak_cell_names`, `tiebreak_prefix_cells`): the
-  DEFECT PREFIX LEADS the key; the canonical cell order is fatal, critical,
-  major, minor -- the SAME four severity rungs the long-form census, the judge
-  contract and the score model use (48 cells) -- × the tier priority order ×
-  peer/own; the walk stops at the first prefix where the cleanest ranked version
-  reaches `tiebreak_defect_floor` (default 10, `setup
-  --tiebreak-defect-floor N` / `set-tiebreak-defect-floor N`) or when every cell
-  is used; the cumulative count at that prefix is the leading comparator, and
-  the panel median (then the mean, the IQR and the digest) is the tie-break
-  below it. The incumbent-retention rule OVERRIDES the prefix on an exact
-  (median, mean, IQR) tie and keeps the base. NO cross-session deduplication
-  is performed by default (`dedup_mode` `off`; mentions are per judge sheet,
-  collapsed only per session+version). The OPT-IN `dedup_mode` `location`
-  (`setup --dedup-mode location` / `set-dedup-mode location`) merges rows across
-  sheets only on the structured key -- the same defect class defined as the
-  NORMALIZED CHECK ID the sheet cites (M01/M02/... are examples, never a closed
-  set: J1-J5, FMT-* -> M20, the writing-rubric Q ids -> J3, any other id), the
-  SAME exact line number parsed from `line N`, and >= 7-word excerpts with
-  token-set Jaccard >= 0.8 --
-  never merges a row without a parseable line or with a short excerpt, never
-  crosses the own/peer boundary, and records every merge in
-  `reports/round<r>_dedup_audit.json`. The self-reported
-  `critical_remaining`/`writing_remaining` counts are reported and cross-checked
-  but never rank.
-  `.paper_test/test_grading_scheme.py` (B2) and `test_issue_census.py` pin the
-  cell order, the adaptive stop, the files and the rates.
+* **The champion selection key is `median desc -> mean desc -> raw severity
+  burden ascending -> IQR ascending -> digest`** (`champion_sort_key` in
+  `paper_pipeline_parts/ranking.py`). The burden is
+  `#critical + (1/4 + eps) * #major + (1/16 + eps) * #minor`, computed from the
+  raw, non-deduped judge-authored defect rows; the incumbent is retained only on
+  an exact `(median, mean, burden, IQR)` tie. The old adaptive defect-prefix
+  comparator and location-based row dedup were retired (the compatibility
+  `reports/round<r>_dedup_audit.json` always records zero merges). The
+  self-reported `critical_remaining`/`writing_remaining` counts are reported and
+  cross-checked but never rank. `.paper_test/test_issue_census.py` and
+  `test_final_clean_version.py` pin the raw census, files and rates; the
+  retired adaptive prefix is superseded by this median-first key.
 * **Cross-judge conflicts are surfaced, not averaged away** (2026-10-05):
   independent sessions can contradict each other about the same comparison or
   claim, so `run`/`run-decide`/`decide` (and the standalone `conflicts`

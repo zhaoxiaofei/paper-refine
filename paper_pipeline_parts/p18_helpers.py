@@ -1409,8 +1409,9 @@ class OnlySpec:
         if vid == "audit":
             # The pre-rename spelling selects the renamed stage.
             return "review_finding_filtering"
-        if vid in ("review_finding_filtering", "review_audit", "feedback",
-                   "concerns", "concern_audit",
+        if vid in ("review_finding_filtering", "review_audit",
+                   "champion_audit", "champion_repair", "post_repair_judge",
+                   "feedback", "concerns", "concern_audit",
                    "concern_repair", "response_draft", "response",
                    "response_audit", "response_repair"):
             return vid
@@ -1503,6 +1504,9 @@ class OnlySpec:
         untouched by this invocation (see _cmd_run_locked's round loop).
         """
         if self.all_stages or self.stage_selected(r, "judge"):
+            return True
+        if any(self.stage_selected(r, _st) for _st in
+               ("champion_audit", "champion_repair", "post_repair_judge")):
             return True
         return any(self.entry_selected(r, e) for e in round_run_plan(ctx, r))
 
@@ -1626,7 +1630,8 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
         # `_j<k>` tail makes it a judge session); the old spellings still work.
         sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(w\d+|a\d+r?|i\d+|cr|guided_review|"
                            r"cold_start_review|review_finding_filtering|"
-                           r"review_audit|audit|feedback|concerns|"
+                           r"review_audit|audit|champion_audit|champion_repair|"
+                           r"post_repair_judge|feedback|concerns|"
                            r"concern_audit|"
                            r"concern_repair|response_draft|response|response_audit|"
                            r"response_repair|"
@@ -1876,7 +1881,8 @@ def _add_session_id(spec: "OnlySpec", r, session_id: str, part: str,
             f"(use `reviser1` for the first reviser, which edits a1 into a2)", code=2)
     if not re.fullmatch(r"(?:w\d+|a\d+|i\d+|guided_review|guided_review_b|"
                         r"cold_start_review|review_finding_filtering|review_audit|"
-                        r"audit|feedback|concerns|"
+                        r"audit|champion_audit|champion_repair|post_repair_judge|"
+                        r"feedback|concerns|"
                         r"concern_audit|concern_repair|response_draft|response|"
                         r"response_audit|response_repair)", sid):
         die(f"{flag}: {part!r} is not a session this pipeline knows (use a stage name, or a "
@@ -1975,7 +1981,8 @@ def _session_token(raw: str, part: str, flag: str = "--only") -> str:
         return "guided_review_b" if m.group(2) else "guided_review"
     if re.fullmatch(r"(?:a1|w\d+|a\d+|i\d+|orig|guided_review|guided_review_b|"
                     r"cold_start_review|review_finding_filtering|review_audit|"
-                    r"audit|feedback|concerns|"
+                    r"audit|champion_audit|champion_repair|post_repair_judge|"
+                    r"feedback|concerns|"
                     r"concern_audit|concern_repair|response_draft|response|"
                     r"response_audit|response_repair)", tok):
         if tok == "a1":
@@ -2185,19 +2192,29 @@ def _retokenize_after_format_fix(rec: dict, dirp: Path, warns: list,
     _remap_retokenized_paths(rec, dirp, result.get("renames") or {})
 
 
-def _remap_retokenized_paths(rec: dict, dirp: Path, renames: dict) -> None:
+_RETOKENIZED_REMAP_FIELDS = (
+    "zotero_fields", "format_fix", "format_fix_rules_introduced",
+    "run_format_fix", "caption_weight_fix", "captions", "residual",
+    "backfill", "document_set", "handoff_readme", "placeholders",
+    "audit_effect", "repair_regression", "duplicate_documents",
+    "reference_strip", "non_shippable_strip", "raw_data",
+)
+
+
+def _remap_retokenized_paths(rec: dict, dirp: Path, renames: dict,
+                             extra_path_map: dict = None) -> None:
     """Remap path-bearing records after `apply_revision_token_to_dir` renames files.
 
     The field-continuity report (`rec["zotero_fields"]`), the format-fix summary
     (`rec["format_fix"]`), the base-aware run/caption formatting reports
-    (`rec["run_format_fix"]`, `rec["caption_weight_fix"]`) and the
+    (`rec["run_format_fix"]`, `rec["caption_weight_fix"]`), the caption,
+    residual, backfill, document-set and hand-off records, and the
     `FORMAT_FIX_<id>.json` artifact were written BEFORE the content token was
-    re-applied, so they still named the deleted pre-rename documents (F06). Map
-    both the package-relative path and its basename through the old->new rename
-    map, recursively through dict keys and string values.
+    re-applied (or before a package directory was renamed), so they still named
+    the deleted pre-rename documents/directories. Map both the package-relative
+    path and its basename through the old->new rename map, recursively through
+    dict keys and string values.
     """
-    if not renames:
-        return
     mapping = {}
     for old, new in renames.items():
         if not old or not new or old == new:
@@ -2206,6 +2223,9 @@ def _remap_retokenized_paths(rec: dict, dirp: Path, renames: dict) -> None:
         old_name, new_name = Path(old).name, Path(new).name
         if old_name and old_name != new_name:
             mapping.setdefault(old_name, new_name)
+    for old, new in (extra_path_map or {}).items():
+        if old and new and str(old) != str(new):
+            mapping[str(old)] = str(new)
     if not mapping:
         return
     ordered = sorted(mapping.items(), key=lambda kv: -len(kv[0]))
@@ -2223,8 +2243,7 @@ def _remap_retokenized_paths(rec: dict, dirp: Path, renames: dict) -> None:
             return {_remap(k): _remap(v) for k, v in obj.items()}
         return obj
 
-    for _key in ("zotero_fields", "format_fix", "run_format_fix",
-                 "caption_weight_fix"):
+    for _key in _RETOKENIZED_REMAP_FIELDS:
         if rec.get(_key) is not None:
             rec[_key] = _remap(rec[_key])
     labels = {str(rec.get("id") or ""),

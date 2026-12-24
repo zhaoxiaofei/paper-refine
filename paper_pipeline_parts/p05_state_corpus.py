@@ -5460,7 +5460,8 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
             if any(_m in _low for _m in ("left as is", "left as-is", "uncompressed",
                                          "compressed/unparsable", "not stripped",
                                          "could not be blanked", "budget", "could not be made anonymous", "could not be sanitized")):
-                _transform_warnings.append(f"{file_map[rel]}: {_note}"[:400])
+                _transform_warnings.append(
+                    f"{rel} (judge view {file_map[rel]}): {_note}"[:400])
         if data is None and _judge_view_omission(_notes):
             # The plan already decided survival; a source that became
             # unreadable in between is still a named gap.

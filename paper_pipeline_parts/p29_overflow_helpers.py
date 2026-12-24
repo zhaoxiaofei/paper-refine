@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 29/32 of the pipeline -- executed by the loader, in order, in the
+# Part 29/33 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals (later parts may call names defined here at run
 # time). Helpers split out of p04/p06/p12 to keep every part under the
 # repository's 10,000-line limit; behaviour is unchanged.
@@ -705,9 +705,13 @@ def length_note(info) -> str:
     over_base_n = 0
     for r in rows:
         if r["section"] == "cover letter":
-            parts.append(f"cover letter {r.get('total_words', r['words'])} words total"
-                         + (" OVER-TOTAL-CAP" if r.get("over_total_cap") else "")
-                         + ("" if r.get("within_preference") else " OUTSIDE-PREFERENCE"))
+            _pref = ("within preference" if r.get("within_preference")
+                     else "OUTSIDE-PREFERENCE")
+            parts.append(
+                f"cover letter persuading part {r['words']} words ({_pref})"
+                + (f", {r.get('total_words', r['words'])} words total"
+                   if r.get("total_words") is not None else "")
+                + (" OVER-TOTAL-CAP" if r.get("over_total_cap") else ""))
             continue
         # THE VENUE BAND (2026-12-13): the journal enforces its own number, the
         # relaxed cap is the pipeline's margin -- print both.
@@ -1633,6 +1637,7 @@ def repair_regression_problems(delta: dict) -> list:
         # Older recorded deltas carry only the high counter.
         _pair("format_rows", "high_before", "high_after", "high-severity format row(s)")
     _pair("over_cap_sections", "before", "after", "over-cap section(s)")
+    _pair("over_cap_words", "before", "after", "words over the length cap")
     _pair("placeholders", "before", "after", "hand-off placeholder(s)")
     # Counts alone cannot see a same-severity SWAP: removing FMT-A and adding
     # a different FMT-B leaves every tier total unchanged. Compare the row
@@ -1776,7 +1781,8 @@ def format_row_document_identity(name) -> str:
     return stem + Path(base).suffix
 
 
-def duplicate_role_problems(before_dir: Path, after_dir: Path) -> tuple:
+def duplicate_role_problems(before_dir: Path, after_dir: Path,
+                            gaps: list = None) -> tuple:
     """(regressions, carried) for payload documents shipped more than once per role.
 
     The repaired/revised package must not carry two payload documents for one
@@ -1799,7 +1805,11 @@ def duplicate_role_problems(before_dir: Path, after_dir: Path) -> tuple:
         except Exception:                                             # noqa: BLE001
             is_submitted = lambda _rel: True                          # noqa: E731
         try:
-            walk = os.walk(str(root), followlinks=False)
+            def _walk_err(exc):
+                if gaps is not None:
+                    gaps.append(f"{getattr(exc, 'filename', root)}: "
+                                f"{type(exc).__name__}: {exc}")
+            walk = os.walk(str(root), followlinks=False, onerror=_walk_err)
             for dirpath, dirnames, filenames in walk:
                 # A symlinked subdirectory is not package content (the corpus
                 # walkers refuse it too), and walking it could read outside the
@@ -1949,6 +1959,34 @@ def stage_evidence_delta(before: dict, after: dict, fixer_rules=None) -> dict:
     def _over_cap(ev):
         return len(((ev or {}).get("lengths") or {}).get("over_limit") or [])
 
+    def _over_cap_words(ev):
+        rows = ((ev or {}).get("lengths") or {}).get("rows") or []
+        total = 0
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            try:
+                cap = row.get("cap")
+                if cap is not None:
+                    words = int(row.get("words") or 0)
+                    cap_i = int(cap)
+                    if words > cap_i:
+                        total += words - cap_i
+                    continue
+                total_words = row.get("total_words")
+                total_max = row.get("total_max")
+                if total_words is not None and total_max is not None:
+                    tw = int(total_words)
+                    tm = int(total_max)
+                    if tw > tm:
+                        total += tw - tm
+                    continue
+                if row.get("over_limit"):
+                    total += max(0, int(row.get("words") or 0))
+            except (TypeError, ValueError, OverflowError):
+                continue
+        return total
+
     def _placeholders(ev):
         return int(((ev or {}).get("placeholders") or {}).get("count") or 0)
 
@@ -1983,6 +2021,8 @@ def stage_evidence_delta(before: dict, after: dict, fixer_rules=None) -> dict:
 
     return {
         "over_cap_sections": {"before": _over_cap(before), "after": _over_cap(after)},
+        "over_cap_words": {"before": _over_cap_words(before),
+                           "after": _over_cap_words(after)},
         "placeholders": {"before": _placeholders(before), "after": _placeholders(after)},
         "format_rows": {
             "before": len(_fmt_rows(before)),
@@ -2068,7 +2108,12 @@ def duplicate_stage_gate(rec: dict, before_dir, pkg_dir, warns: list, errs: list
                            and rec.get("evidence_baseline") != "prerepair")
         if _wrong_baseline or not Path(before_dir).is_dir():
             rec["duplicate_documents"] = {"introduced": [], "carried": []}
-            _r, _c = duplicate_role_problems(pkg_dir, pkg_dir)
+            _dup_gaps = []
+            _r, _c = duplicate_role_problems(pkg_dir, pkg_dir, gaps=_dup_gaps)
+            if _dup_gaps:
+                warns.append("DUPLICATE-DOCUMENTS: unreadable director(ies) hid payload "
+                             "files from the duplicate-role check: "
+                             + "; ".join(_dup_gaps[:4]))
             if _c:
                 _why = ("the repair's pre-repair snapshot is missing"
                         if _wrong_baseline
@@ -2078,7 +2123,13 @@ def duplicate_stage_gate(rec: dict, before_dir, pkg_dir, warns: list, errs: list
                     f"cannot be attributed to this stage; the rule is UNCHECKED on "
                     f"this package")
             return
-        regressions, carried = duplicate_role_problems(before_dir, pkg_dir)
+        _dup_gaps = []
+        regressions, carried = duplicate_role_problems(before_dir, pkg_dir,
+                                                       gaps=_dup_gaps)
+        if _dup_gaps:
+            warns.append("DUPLICATE-DOCUMENTS: unreadable director(ies) hid payload "
+                         "files from the duplicate-role check: "
+                         + "; ".join(_dup_gaps[:4]))
     except Exception as e:                                            # noqa: BLE001
         regressions, carried = [], []
         warns.append(f"DUPLICATE-DOCUMENTS: the duplicate-role check could not run "
@@ -2901,6 +2952,20 @@ def _current_judge_view_keys(ctx: Ctx) -> set:
     return keys if found else None
 
 
+def _anonymity_gap_source(warning: str) -> str:
+    """The source-relative file a judge-view warning names (R02).
+
+    A blanked-content warning is formatted `<source> (judge view <view>):
+    <note>` (F36), so the anonymous view name is not part of the source file
+    key; the omission warnings keep the older `<source>: <note>` shape.
+    """
+    _w = str(warning)
+    _src = _w.split(" (judge view ", 1)[0]
+    if _src != _w:
+        return _src.strip() or _w
+    return _w.split(":", 1)[0].strip() or _w
+
+
 def anonymity_gap_summary(gaps: dict) -> str:
     """One accurate certification note for the judge-view anonymity gaps.
 
@@ -2919,7 +2984,7 @@ def anonymity_gap_summary(gaps: dict) -> str:
             # The same file appears in many view keys (one per round/arm/view);
             # report the number of view omissions separately from the number of
             # distinct files instead of calling 1 file "41 file(s)" (F11).
-            _file = _w.split(":", 1)[0].strip() or _w
+            _file = _anonymity_gap_source(_w)
             if "omitted from the judge view" in _w:
                 omitted += 1
                 omitted_files.add(_file)
@@ -3040,6 +3105,125 @@ def handoff_todo_readiness_findings(hyg, final_clean, atc, handoff_recorded) -> 
                 "detail": ("the publisher did not create or record the delivered author "
                            "checklist sibling although the package carries author work "
                            "(no handoff_readme in publication hygiene)")})
+    return out
+
+
+def reconcile_derived_outputs_after_token(dirp: Path, pre_dir: Path,
+                                             warns: list) -> dict:
+    """Drop stale compiled outputs and align retained derived names with the token.
+
+    A bounded repair that edits an editable source (`.tex`/`.bib`) but leaves a
+    compiled `.pdf`/`.bbl` at its pre-repair bytes ships a derived output that
+    contradicts the edited source; the token pass only renames editable
+    documents, so an old-token `.bbl`/`.pdf` also survives beside the new
+    documents. This compares the candidate derived file with its pre-repair
+    twin: an unchanged derived file whose editable source changed is STALE and
+    is removed (with a warning naming the candidate file); any retained
+    token-bearing derived output is renamed to its editable source's token.
+    """
+    dirp, pre_dir = Path(dirp), Path(pre_dir)
+    out = {"removed": [], "renamed": {}}
+    if not dirp.is_dir() or not pre_dir.is_dir():
+        return out
+    _derived_twins = {".pdf": (".doc", ".docx", ".tex", ".ltx", ".rtf", ".md", ".txt"),
+                      ".bbl": (".bib",)}
+
+    def _stem_key(name: str) -> str:
+        return DOC_TOKEN_RE.sub("", Path(name).stem).lower()
+
+    def _token_of(name: str):
+        m = DOC_TOKEN_RE.search(Path(name).stem)
+        return m.group(0)[1:] if m else None
+
+    def _pre_twin(rel_parent: str, suffix: str, stem_key: str):
+        d = pre_dir / rel_parent
+        if not d.is_dir():
+            return None
+        try:
+            entries = list(d.iterdir())
+        except OSError:
+            return None
+        for q in entries:
+            if (q.is_file() and not q.is_symlink()
+                    and q.suffix.lower() == suffix
+                    and _stem_key(q.name) == stem_key):
+                return q
+        return None
+
+    renamed = {}
+    for p in sorted(dirp.rglob("*")):
+        if not p.is_file() or p.is_symlink():
+            continue
+        suffix = p.suffix.lower()
+        twins = _derived_twins.get(suffix)
+        if not twins:
+            continue
+        rel = p.relative_to(dirp).as_posix()
+        if is_evidence_rel(rel) or any(part in ("work", "code", "figures")
+                                       for part in Path(rel).parts[:-1]):
+            continue
+        sk = _stem_key(p.name)
+        parent = Path(rel).parent.as_posix()
+        source = None
+        for q in sorted(p.parent.iterdir()):
+            if (q.is_file() and not q.is_symlink()
+                    and q.suffix.lower() in twins and _stem_key(q.name) == sk):
+                source = q
+                break
+        if source is None:
+            continue
+        src_rel = source.relative_to(dirp).as_posix()
+        src_pre = _pre_twin(Path(src_rel).parent.as_posix(),
+                            source.suffix.lower(), sk)
+        try:
+            src_changed = (src_pre is None or not src_pre.is_file()
+                           or sha256_file(source) != sha256_file(src_pre))
+        except OSError:
+            src_changed = False
+        pre_derived = _pre_twin(parent, suffix, sk)
+        derived_unchanged = False
+        if pre_derived is not None and pre_derived != p:
+            try:
+                derived_unchanged = (sha256_file(p) == sha256_file(pre_derived))
+            except OSError:
+                derived_unchanged = False
+        if src_changed and derived_unchanged:
+            try:
+                p.unlink()
+            except OSError as exc:
+                warns.append(f"STALE DERIVED OUTPUT could not be removed: {rel} "
+                             f"({type(exc).__name__}: {exc}); it contradicts the edited "
+                             f"source {src_rel}")
+                continue
+            out["removed"].append(rel)
+            warns.append(
+                f"STALE DERIVED OUTPUT removed: {rel} (candidate) was byte-identical to "
+                f"the pre-repair derived file while its editable source {src_rel} was "
+                f"edited; recompile it manually if the package needs it")
+            continue
+        src_tok = _token_of(source.name)
+        p_tok = _token_of(p.name)
+        if src_tok and p_tok != src_tok:
+            new_name = _tokenized_doc_name(p.name, src_tok)
+            new_p = p.parent / new_name
+            if new_p == p:
+                continue
+            if new_p.exists() or new_p.is_symlink():
+                warns.append(f"STALE DERIVED OUTPUT kept under old token: {rel} "
+                             f"(target {new_name} already exists)")
+                continue
+            try:
+                p.rename(new_p)
+            except OSError as exc:
+                warns.append(f"STALE DERIVED OUTPUT could not be re-tokenized: {rel} "
+                             f"({type(exc).__name__}: {exc})")
+                continue
+            new_rel = new_p.relative_to(dirp).as_posix()
+            renamed[rel] = new_rel
+            out["renamed"][rel] = new_rel
+    if renamed:
+        with contextlib.suppress(OSError, RuntimeError):
+            _rewrite_token_refs(dirp, renamed)
     return out
 
 
@@ -3193,6 +3377,74 @@ def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
     _copy_sidecar(m30_seed_pin_path(sb), m30_seed_pin_path(dest))
     _seed_dir = Path(ctx.root) / "reports" / "seed_evidence"
     _copy_sidecar(_seed_dir / f"{sb.name}.json", _seed_dir / f"{dest.name}.json")
+    # The sandbox was renamed: every recorded path that pointed INSIDE the old
+    # sandbox (write_quality session logs, report paths, ...) now points at a
+    # path that no longer exists. Remap those nested values to the archive so
+    # the operator/state readers resolve the kept transcript and artifacts.
+    _old_abs = {str(sb.resolve())}
+    _old_rel = {str(sb.resolve().relative_to(root))}
+    _declared_rel = str(rec.get("sandbox") or "").replace("\\", "/").strip("/")
+    if _declared_rel:
+        _old_rel.add(_declared_rel)
+        _old_abs.add(str(Path(ctx.root) / _declared_rel))
+    _new_abs = str(dest.resolve())
+    _new_rel = str(dest.resolve().relative_to(root))
+
+    def _remap_sandbox_path(value: str) -> str:
+        for pref in _old_abs:
+            if pref and value.startswith(pref + "/"):
+                return _new_abs + value[len(pref):]
+        for pref in _old_rel:
+            if pref and value.startswith(pref + "/"):
+                return _new_rel + value[len(pref):]
+        return value
+
+    def _remap_tree(obj):
+        if isinstance(obj, str):
+            return _remap_sandbox_path(obj)
+        if isinstance(obj, list):
+            for _i, _v in enumerate(obj):
+                obj[_i] = _remap_tree(_v)
+            return obj
+        if isinstance(obj, dict):
+            for _k in list(obj.keys()):
+                obj[_k] = _remap_tree(obj[_k])
+            return obj
+        return obj
+
+    for _key, _value in list(rec.items()):
+        if _key in ("sandbox", "id"):
+            continue
+        rec[_key] = _remap_tree(_value)
+    # The archived sandbox carries its own JSON receipts (write_quality/*.json,
+    # RESULT.json, ...) written BEFORE the rename with absolute paths to the old
+    # live sandbox. Rewrite those path-bearing receipts too so every pointer in
+    # the archive resolves (F26).
+    try:
+        for _jp in sorted(dest.rglob("*.json")):
+            if _jp.is_symlink() or not _jp.is_file():
+                continue
+            try:
+                _jtxt = read_text_bounded(_jp)
+                if not _jtxt:
+                    continue
+                _jdata = json.loads(_jtxt)
+            except (OSError, ValueError):
+                continue
+            _jrem = _remap_tree(_jdata)
+            if _jrem == _jdata:
+                continue
+            try:
+                _mode = stat.S_IMODE(_jp.stat().st_mode)
+                if not (_mode & 0o200):
+                    os.chmod(_jp, _mode | 0o200)
+                write_json_atomic(_jp, _jrem)
+                if not (_mode & 0o200):
+                    os.chmod(_jp, _mode)
+            except OSError:
+                continue
+    except OSError:
+        pass
     if new_attempt is not None:
         rec["attempts_done"] = max(_state_counter(rec, "attempts_done"), new_attempt)
     if archive_entry is not None:
@@ -4009,7 +4261,7 @@ def record_anonymity_gaps(ctx: Ctx, certification: dict) -> None:
     for rows in gaps.values():
         for warning in _as_list_of_text(rows):
             _w = str(warning)
-            _file = _w.split(":", 1)[0].strip() or _w
+            _file = _anonymity_gap_source(_w)
             _items = merged_gaps.setdefault(_file, [])
             if _w not in _items:
                 _items.append(_w)
@@ -4077,7 +4329,7 @@ def judge_view_omission_note(ctx: Ctx, r: int, target_vid, judge_index,
         return ""
     pairs = [(str(target_vid), "target")] + [
         (str(vid), str(label)) for label, vid in sorted((label_map or {}).items())]
-    regen, absent = {}, []
+    regen, absent, blanked = {}, [], []
     for vid, suffix in pairs:
         vs = f"{seed}|{suffix}"
         try:
@@ -4089,9 +4341,25 @@ def judge_view_omission_note(ctx: Ctx, r: int, target_vid, judge_index,
             regen.setdefault(str(rel), str(note))
         for w in (warn_all.get(key) or ()):
             ws = str(w)
+            if "blanked in the judge view" in ws:
+                # The stored orchestrator warning is "<source rel> (judge view
+                # <anonymous name>): <note>". A judge must never see the source
+                # package path or its token-to-anonymous mapping; show only the
+                # anonymous judge-view filename and the reason (F28).
+                _m = re.search(r"\(judge view ([^)]+)\):\s*(.*)$", ws)
+                if _m:
+                    _clean = f"{_m.group(1)}: {_m.group(2)}"
+                else:
+                    _clean = re.sub(r"^.*?\(judge view [^)]+\):\s*", "", ws)
+                    _clean = document_path_without_token(_clean)
+                if _clean and _clean not in blanked:
+                    blanked.append(_clean)
+                continue
             if "omitted from the judge view" not in ws:
                 continue
             rel = ws.split(":", 1)[0].strip()
+            if rel:
+                rel = document_path_without_token(rel)
             if rel and rel not in regen and rel not in absent:
                 absent.append(rel)
     lines = []
@@ -4099,12 +4367,19 @@ def judge_view_omission_note(ctx: Ctx, r: int, target_vid, judge_index,
         lines.append("For THIS judge view, these PDFs were omitted because their metadata "
                      "could not be blanked; regenerate each from its editable source "
                      "listed here before scoring:")
-        lines.extend(f"  - {rel}: {note}" for rel, note in sorted(regen.items()))
+        lines.extend(f"  - {document_path_without_token(rel)}: "
+                     f"{note.replace(rel, document_path_without_token(rel))}"
+                     for rel, note in sorted(regen.items()))
     if absent:
         lines.append("For THIS judge view, these files are ABSENT from the scored content "
                      "and have NO editable source to regenerate; do not score their absence "
                      "and do not assume a source exists:")
         lines.extend(f"  - {rel}" for rel in sorted(absent))
+    if blanked:
+        lines.append("For THIS judge view, embedded content in these files was BLANKED by "
+                     "anonymization and is not present in the scored content; do not score "
+                     "its absence as author damage:")
+        lines.extend(f"  - {rel}" for rel in sorted(blanked))
     if not lines:
         lines.append("For THIS judge view, no file was omitted for identifying metadata.")
     return "\n    ".join(lines)

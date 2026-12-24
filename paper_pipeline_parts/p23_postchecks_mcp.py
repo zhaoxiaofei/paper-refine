@@ -97,6 +97,8 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
                 lines.put_nowait(None)
             except queue.Full:
                 pass
+            with contextlib.suppress(OSError, ValueError):
+                stream.close()
 
     def pump_err(stream) -> None:
         try:
@@ -114,8 +116,12 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
                 err_tail.append(raw.decode("utf-8", "replace")[-MAX_MCP_STDERR_KEEP:])
         except (OSError, ValueError):
             pass
+        finally:
+            with contextlib.suppress(OSError, ValueError):
+                stream.close()
 
-    threading.Thread(target=pump, args=(proc.stdout,), daemon=True).start()
+    out_reader = threading.Thread(target=pump, args=(proc.stdout,), daemon=True)
+    out_reader.start()
     err_reader = threading.Thread(target=pump_err, args=(proc.stderr,), daemon=True)
     err_reader.start()
 
@@ -284,6 +290,12 @@ def mcp_stdio_tool_call(spec: dict, tool: str, arguments: dict,
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
+        for _reader in (out_reader, err_reader):
+            with contextlib.suppress(Exception):
+                _reader.join(timeout=1.0)
+        for _stream in (proc.stdout, proc.stderr):
+            with contextlib.suppress(OSError, ValueError):
+                _stream.close()
 
 
 def mcp_convert_docx_to_pdf(spec: dict, docx: Path, timeout: float = 300) -> dict:

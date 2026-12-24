@@ -274,9 +274,9 @@ def test_marker_identity() -> None:
          nb.apply_revision_token_to_dir, nb._retarget_repair_plan,
          nb.revision_token_for_dir) = (
             old_result, old_post, old_apply, old_retarget, old_token_fn)
-    check("the repair postcheck passes the repair record as the marker owner",
+    check("the repair postcheck passes the repair record as the marker owner and artifact label",
           ok and captured.get("marker_rec") is rep
-          and captured.get("check_id") == "r1_a2_revise",
+          and captured.get("check_id") == "r1_a2r_repair",
           (ok, captured.get("marker_rec"), captured.get("check_id")))
     check("the nested package check skips the parent's self-report counts",
           captured.get("check_selfreport") is False, captured)

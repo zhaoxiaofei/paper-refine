@@ -5791,6 +5791,96 @@ def _stage_dangling_report(ctx: Ctx, final: dict):
     return None
 
 
+def _remap_published_document_roles(ctx: Ctx, counter: dict) -> dict:
+    """Remap carried declared-document paths through the publication counter.
+
+    The generation counter renames the package files after the pin check, so a
+    `documents` role map carried into `paper-refine.config.json` must follow
+    those renames (token-free declarations map to their token-free new name).
+    The in-memory role registry is rebuilt from the remapped declarations so
+    the rest of this decision measures the documents under their new names.
+    """
+    docs = (getattr(ctx, "cfg", None) or {}).get("documents")
+    file_map = (counter or {}).get("file_map") or {}
+    if not docs or not file_map:
+        return {"changed": False, "count": 0}
+    by_tf = {}
+    for old, new in file_map.items():
+        key = document_path_without_token(old)
+        if key and key not in by_tf:
+            by_tf[key] = (str(old), str(new))
+
+    def _map_path(path):
+        text = str(path or "").replace("\\", "/").strip()
+        if not text:
+            return path
+        if text in file_map:
+            return file_map[text]
+        key = document_path_without_token(text)
+        ent = by_tf.get(key)
+        if ent is None:
+            base = Path(key).name
+            for k, pair in by_tf.items():
+                if Path(k).name == base:
+                    ent = pair
+                    break
+        if ent is None:
+            return path
+        old, new = ent
+        if DOC_TOKEN_RE.search(Path(text).stem):
+            return new
+        return document_path_without_token(new)
+
+    def _remap_docs(value):
+        if isinstance(value, dict):
+            out = dict(value)
+            items = out.get("items")
+            if isinstance(items, list):
+                new_items = []
+                for item in items:
+                    if isinstance(item, dict) and "path" in item:
+                        item = dict(item)
+                        item["path"] = _map_path(item["path"])
+                    new_items.append(item)
+                out["items"] = new_items
+            return out
+        if isinstance(value, list):
+            new_list = []
+            for item in value:
+                if isinstance(item, dict) and "path" in item:
+                    item = dict(item)
+                    item["path"] = _map_path(item["path"])
+                new_list.append(item)
+            return new_list
+        return value
+
+    remapped = _remap_docs(docs)
+    changed = remapped != docs
+    ctx.cfg["documents"] = remapped
+    if isinstance(getattr(ctx, "state", None), dict):
+        scfg = ctx.state.get("config")
+        if isinstance(scfg, dict) and "documents" in scfg:
+            scfg["documents"] = remapped
+    report = configure_document_roles(remapped)
+    return {"changed": changed, "count": int(report.get("count") or 0),
+            "installed": bool(report.get("installed"))}
+
+
+def decision_champion_row(agg: dict, stored: dict) -> dict:
+    """The statistics row of the round's JUDGED candidate.
+
+    `stats_row_for` is keyed on the candidate id, but a deduplicated fresh
+    champion is stored as the representative id (`champion_rep`); looking up
+    only `champion` lost the panel statistics (F086). When the post-repair
+    candidate `cr` won, its stats live in `stored["post_repair"]["aggregate"]`,
+    so merge that row into the lookup aggregate first.
+    """
+    stored = stored if isinstance(stored, dict) else {}
+    return stats_row_for(
+        merge_post_repair_agg(agg, stored),
+        stored.get("champion_rep") or stored.get("champion")) or {}
+
+
 def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = "",
                         flatten_zotero: bool = False, residuals: dict = None) -> dict:
     """Publish <root>/corpus_<root dir name>/: the champion corpus
@@ -5924,6 +6014,12 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         return _skip("filenames collide after the +1 increment (nothing was "
                      "published): " + "; ".join(counter["collisions"][:4]))
     renamed = int(counter.get("renamed") or 0)
+    _doc_roles_remap = _remap_published_document_roles(ctx, counter)
+    if _doc_roles_remap.get("changed"):
+        hygiene_roles_note = ("declared document role paths were remapped through the "
+                              "publication counter")
+    else:
+        hygiene_roles_note = ""
     manifest = corpus_dir_manifest(tmp)
     digest = manifest_digest(manifest)
     hygiene = {"removed": [], "kept_bbl": [], "raw_data_untouched": 0,
@@ -5934,6 +6030,8 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
                    "(names/references repointed; scored content unchanged)"
                    if renamed else "the pinned bytes, preserved through publication")}
     hygiene["held_internal_readme_notes"] = []
+    if hygiene_roles_note:
+        hygiene["document_roles_remapped"] = hygiene_roles_note
     # Build by-products are REPORTED below, never removed here. If they should
     # not ship, the stage that produced the version must remove them before the
     # pin is taken; publication cannot clean a judged corpus.
@@ -9250,7 +9348,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # that is the inherited champion re-judged by a stricter panel. The selection
     # rule is left alone; decide simply must not sign that winner as certified,
     # exactly like an incomplete panel.
-    final_champ_row = stats_row_for(final["agg"], final["stored"].get("champion_rep")
+    _final_agg = merge_post_repair_agg(final["agg"], final["stored"])
+    final_champ_row = stats_row_for(_final_agg, final["stored"].get("champion_rep")
                                       or final["stored"].get("champion"))
     final_regression = None
     if final_champ_row and final_champ_row.get("anti_regression_ok") is False:
@@ -9542,14 +9641,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # `decide` (certified, provisional or refused), so the package is never
     # mistaken for a signed answer.
     def _champ_row(agg, stored) -> dict:
-        """The statistics row of the round's JUDGED candidate.
-
-        `stats_row_for` is keyed on the candidate id, but a deduplicated fresh
-        champion is stored as the representative id (`champion_rep`); looking up
-        only `champion` lost the panel statistics (F086).
-        """
-        return stats_row_for(
-            agg, stored.get("champion_rep") or stored.get("champion")) or {}
+        return decision_champion_row(agg, stored)
 
     # The TODO marks a round with no readable conflict report as NOT AUDITED.
     # `decide` must not report ok=true for that same decision: it covers every
@@ -9634,7 +9726,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                                           else {}).items()
                         if k in ("used", "applied", "audit_mode", "pre_champion",
                                  "post_champion", "final_champion", "judges_per_side",
-                                 "reason", "judge_run_ids")},
+                                 "reason", "judge_run_ids", "aggregate", "selection")},
                     "champion_pin": rd["pin"],
                     "stored_champion": rd["stored"].get("champion"),
                     # The arm's own bounded-repair outcome. A `failed` entry

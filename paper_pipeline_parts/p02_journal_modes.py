@@ -1109,7 +1109,8 @@ DEFAULT_PUBLISH_FLATTEN_ZOTERO = False
 ONLY_STAGES = ("rewrite", "guided_review", "cold_start_review",
                "review_finding_filtering", "review_audit", "revise",
                "integrate",
-               "judge", "feedback", "concerns", "concern_audit", "concern_repair",
+               "judge", "champion_audit", "champion_repair", "post_repair_judge",
+               "feedback", "concerns", "concern_audit", "concern_repair",
                "response_draft", "response", "response_audit", "response_repair",
                "conform")
 # Short spellings for ONE stage each (`merge` is the integration step's name in
@@ -2504,9 +2505,10 @@ def single_judge_resolution_gap(judges_list, chain_on: bool,
     return (f"--judges 1 in round(s) {', '.join(str(i) for i in low)} cannot resolve the "
             f"repaired candidate: the revision-audit chain adds `a{{k}}r` to the field, "
             f"the two candidates differ by a handful of characters, and the panel's "
-            f"defect census already re-attributes the same row across comparison "
-            f"directions (see `dedup_mode`). Plan at least 2 judge sessions per version "
-            f"for a round whose champion must be resolved at that granularity.")
+            f"raw defect census counts the same row across comparison directions; the "
+            f"pre/post pair panel is resolved by `--post-repair-judge` sessions. Plan at "
+            f"least 2 judge sessions per version for a round whose champion must be "
+            f"resolved at that granularity.")
 
 
 def round_judges(ctx, r: int) -> int:
