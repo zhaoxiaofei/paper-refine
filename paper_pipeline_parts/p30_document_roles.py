@@ -1,4 +1,4 @@
-# Part 30/32 of the pipeline -- executed by the loader, in order, in the
+# Part 30/33 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals.
 # This part carries NO module docstring on purpose: the loader executes every
 # part in the paper_refine_pipeline module's own globals, and a module-level
@@ -136,12 +136,22 @@ def validate_document_items(documents) -> tuple:
             # submission copy (submit-x/x.pdf), folding to one basename key and
             # making configure_document_roles refuse the WHOLE map (F10). Keep
             # rejecting two different roles for the exact same evidence path.
+            _submission, _sub_problem = parse_document_submission(
+                item.get("submission", True))
+            if _sub_problem:
+                problems.append(f"documents[{i}]: {_sub_problem}")
+                continue
             previous_ev = evidence_declared.get(path)
-            if previous_ev is not None and previous_ev != role:
-                problems.append(f"documents[{i}]: {path!r} is declared both "
-                                f"{previous_ev!r} and {role!r}")
+            if previous_ev is not None and previous_ev != (role, _submission):
+                if previous_ev[0] != role:
+                    problems.append(f"documents[{i}]: {path!r} is declared both "
+                                    f"{previous_ev[0]!r} and {role!r}")
+                elif previous_ev[1] != _submission:
+                    problems.append(f"documents[{i}]: {path!r} is declared with "
+                                    f"conflicting submission flags "
+                                    f"{previous_ev[1]!r} and {_submission!r}")
             else:
-                evidence_declared[path] = role
+                evidence_declared[path] = (role, _submission)
             continue
         key = format_row_document_identity(path) or Path(path).name
         submission, _sub_problem = parse_document_submission(
@@ -158,6 +168,10 @@ def validate_document_items(documents) -> tuple:
             elif previous[0] != role:
                 problems.append(f"documents[{i}]: {path!r} is declared both "
                                 f"{previous[0]!r} and {role!r}")
+            elif previous[1] != submission:
+                problems.append(
+                    f"documents[{i}]: {path!r} is declared with conflicting "
+                    f"submission flags {previous[1]!r} and {submission!r}")
             continue
         mapping[key] = (role, submission, path)
     return mapping, problems

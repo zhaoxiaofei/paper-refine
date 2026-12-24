@@ -202,37 +202,65 @@ class ChampionAuditTests(unittest.TestCase):
         self.assertTrue(post.get("attempts_log"))
         self.assertEqual(post["attempts_log"][-1].get("source"), "champion-repair")
 
-        # A terminal blocked audit is reported as BLOCKED_AUTHOR_WORK, not as a
-        # retryable RETRY_EXHAUSTED, and performs no new attempt.
+        # A legacy repair-introduced residual (V-001) is NOT a terminal author
+        # block: the next chain re-audits, withholds the repaired candidate
+        # when verification still reports a residual, and decides on the
+        # intact pre-repair champion with an author advisory (new contract).
         rec = self.ctx.run("r1_champion_audit")
         rec.update(status="failed", blocked_author_work=[{"id": "V-001"}],
                    champion_pre="a2",
                    champion_pre_digest=pp.recorded_version_digest(self.ctx, 1, "a2"),
                    last_error="post-repair verification found unresolved defects; "
                               "author action required")
+        rec.pop("blocked_author_kind", None)
         attempts_before = rec.get("attempts")
         self.ctx.save_state()
         calls, recoveries = [], []
 
-        def fail_launch(*args, **kwargs):
+        def residual_writer(sb, rec_, cmd, timeout, *args):
             calls.append(1)
-            raise AssertionError("terminal blocked audit must not relaunch")
+            if str(sb).endswith("/audit"):
+                pp.write_json_atomic(sb / "AUDIT.json", {
+                    "rows": [{"id": "CP-1", "file": "m.md", "location": "paragraph 2",
+                              "wrong": "Body", "correct": "Repaired body", "basis": "base",
+                              "edit": "replace",
+                              "evidence": "read base/m.md and artifact/m.md"}],
+                    "blocked": []})
+            elif str(sb).endswith("/repair"):
+                art = sb / "artifact" / "m.md"
+                os.chmod(art, 0o644)
+                art.write_text("# T\n\nRepaired body\n")
+                pp.write_json_atomic(sb / "LEDGER.json", {"rows": [{
+                    "id": "CP-1", "verdict": "confirmed",
+                    "reason": "read base/m.md and artifact/m.md",
+                    "before": "Body", "after": "Repaired body"}]})
+            elif str(sb).endswith("/verification"):
+                pp.write_json_atomic(sb / "AUDIT.json", {
+                    "rows": [{"id": "V-001", "file": "m.md",
+                              "location": "paragraph 2", "wrong": "Repaired body",
+                              "correct": "Body", "basis": "over cap",
+                              "edit": "trim", "evidence": "counted words"}],
+                    "blocked": []})
+            return {"rc": 0, "dur": 0, "error": None}
 
         def fake_recover(code, operation, detail, **kw):
             recoveries.append((code, operation, str(detail)))
 
-        with patch.object(pp, "_execute_attempt_raw", side_effect=fail_launch), \
+        with patch.object(pp, "_execute_attempt_raw", side_effect=residual_writer), \
                 patch.object(pp, "recover_stage_incident", side_effect=fake_recover):
             ok, _sel, block = pp.run_champion_post_repair_chain(
                 self.ctx, 1, {"champion": "a2", "champion_rep": "a2"}, [],
                 {"stats": {}}, cmd=["stub"], timeout=1, retries=0,
                 retry_backoff=0, retry_backoff_max=0)
-        self.assertFalse(ok)
-        self.assertTrue(block.get("blocked"))
-        self.assertEqual([c for c, _o, _d in recoveries], ["BLOCKED_AUTHOR_WORK"])
-        self.assertEqual(calls, [])
-        self.assertEqual(self.ctx.run("r1_champion_audit").get("attempts"),
-                         attempts_before)
+        self.assertTrue(ok)
+        self.assertFalse(block.get("blocked"))
+        self.assertEqual(block.get("final_champion"), "a2")
+        self.assertEqual(block.get("post_champion"), None)
+        self.assertGreater(len(calls), 0)
+        rec = self.ctx.run("r1_champion_audit")
+        self.assertGreater(rec.get("attempts"), attempts_before or 0)
+        self.assertTrue(rec.get("author_work_advisory"))
+        self.assertNotIn("blocked_author_work", rec)
 
     def test_champion_audit_failure_attempt_log_and_retry_exhausted(self):
         recoveries = []

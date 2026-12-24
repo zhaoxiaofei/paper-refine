@@ -355,8 +355,8 @@ def test_pipeline_bookkeeping() -> None:
           "request.oversized-" in
           (ROOT / "paper_pipeline_parts/p08_selection_driver.py").read_text())
     check("F100 a failed sweep carries its partial removals",
-          "err.partial = out" in
-          (ROOT / "paper_pipeline_parts/p04_utils.py").read_text())
+          any("err.partial = out" in p.read_text(encoding="utf-8")
+              for p in (ROOT / "paper_pipeline_parts").glob("p*.py")))
     check("F101 stdin is decoded after Buffer.concat",
           "Buffer.concat(chunks).toString" in
           (ROOT / "install_agent_tooling.sh").read_text())

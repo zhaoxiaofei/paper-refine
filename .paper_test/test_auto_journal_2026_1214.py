@@ -171,8 +171,9 @@ def test_deferred_auto_journal_keeps_provenance(td: Path) -> None:
           and ctx.cfg.get("article_type") == "article"
           and ctx.cfg.get("article_type_source") == "auto-infer", ctx.cfg)
 
-    # A failed article-type fill at run-time is refused like setup; no
-    # unaudited profile default is accepted for the postponed profile.
+    # A failed article-type fill at run-time selects the sole type of a
+    # single-type profile deterministically (F39), mirroring setup; no
+    # unaudited multi-type default is ever accepted.
     bad_stub = td / "infer_defer_bad.py"
     bad_stub.write_text(
         "import json, pathlib\n"
@@ -202,9 +203,14 @@ def test_deferred_auto_journal_keeps_provenance(td: Path) -> None:
             infer_timeout=60))
     except SystemExit as exc:
         bad_code = exc.code
-    check("a failed deferred article-type fill refuses with no default",
-          bad_setup.returncode == 0 and bad_code == 2
-          and bool(bad_ctx.cfg.get("venue_pending")), bad_code)
+    check("a failed deferred article-type fill selects the sole type of a single-type profile",
+          bad_setup.returncode == 0 and bad_code is None
+          and bad_ctx.cfg.get("article_type") == "article"
+          and bad_ctx.cfg.get("article_type_source") == "profile-default"
+          and not bad_ctx.cfg.get("venue_pending"),
+          (bad_code, bad_ctx.cfg.get("article_type"),
+           bad_ctx.cfg.get("article_type_source"),
+           bool(bad_ctx.cfg.get("venue_pending"))))
 
 
 def test_off_skips_profile_build(td: Path) -> None:

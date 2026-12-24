@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 08/32 of the pipeline -- executed by the
+# Part 08/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -516,8 +516,9 @@ def candidate_tiebreak_inputs(ctx: Ctx, r: int, vid: str) -> tuple:
     never taken from an inherited file when the producing run reported its own
     number.
 
-    Neither count ranks any more (2026-10-01): the ranking's leading comparator is the
-    panel-derived issue census (`champion_sort_key`), and these two remain as
+    Neither count ranks any more: the ranking key is median desc -> mean desc ->
+    raw severity burden -> IQR -> digest (`champion_sort_key`); the issue census
+    feeds the burden rung, not the leading comparator, and these two remain as
     reported, cross-checked signals. `writing_remaining` is the number of the
     frozen review's CATEGORY-2 findings (writing quality, logic, repetition) still
     open in the package -- self-reported by the producing session exactly like
@@ -589,8 +590,8 @@ def _valid_count(v):
     """A reported count, or MISSING_TIEBREAK when it is absent or impossible.
 
     `critical_remaining`/`writing_remaining` are REPORTED (cross-checked against
-    the frozen review) but never rank -- the ranking's leading comparator is the
-    panel's own issue census. The guard survives from when they did rank: a
+    the frozen review) but never rank -- the issue census feeds the raw severity
+    burden rung of the median-first ranking key, not the leading comparator. The guard survives from when they did rank: a
     NEGATIVE number must never be rewarded, so an agent (or a corrupted marker)
     reporting -99 sorted ahead of an honest 0. A count of findings cannot be
     negative, so a nonsensical value is treated exactly like an absent one
@@ -1125,10 +1126,19 @@ def finalize_round(ctx: Ctx, r: int, field: list, dropped: list, agg: dict,
               f"{_stop.get('after_round')}; the stale stop record is cleared")
     # Freeze the ranking inputs that produced this decision. `decide` re-derives
     # the ranking from them, so pruning old sandboxes cannot flip a champion.
-    tiebreak_inputs = {row["id"]: {"critical_remaining": row.get("critical_remaining"),
-                                   "writing_remaining": row.get("writing_remaining"),
-                                   "manual_steps": row.get("manual_steps")}
-                       for row in (sel.get("ranking") or [])}
+    tiebreak_inputs = {}
+    for row in (sel.get("ranking") or []):
+        _val = {"critical_remaining": row.get("critical_remaining"),
+                "writing_remaining": row.get("writing_remaining"),
+                "manual_steps": row.get("manual_steps")}
+        if row.get("id") is not None:
+            tiebreak_inputs[str(row.get("id"))] = _val
+        # The decision report looks the frozen inputs up by the version id
+        # (`rep`), while the ranking row's `id` is the field id (base row
+        # id='a1', rep='orig'). Store both keys so the base column is not lost
+        # (F44).
+        if row.get("rep") is not None and str(row.get("rep")) not in tiebreak_inputs:
+            tiebreak_inputs[str(row.get("rep"))] = _val
     # A round that is decided now is no longer "pending because the panel was
     # short": stale panel_gaps would otherwise make `status` and the decision
     # report claim the round was never decided.
@@ -2651,7 +2661,8 @@ def execute_wave(ctx: Ctx, ids: list, cmd: list, timeout: int, jobs: int,
             rec = ctx.run(rid)
             if rec.get("kind") in WRITE_ARTIFACTS:
                 rec["write_retry_policy"] = dict(write_retry_policy or {})
-            futs[ex.submit(_execute_attempt_in, ctx.sandbox_of(rec), rec, cmd, timeout)] = rid
+            futs[ex.submit(_execute_attempt_in, ctx.sandbox_of(rec), rec, cmd, timeout,
+                           ctx=ctx)] = rid
         for fut in as_completed(futs):
             rid = futs[fut]
             try:
@@ -6612,7 +6623,8 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                         "retry_backoff": retry_backoff,
                         "retry_backoff_max": retry_backoff_max,
                     }
-                fut = ex.submit(_execute_attempt_in, ctx.sandbox_of(rec), rec, cmd, timeout)
+                fut = ex.submit(_execute_attempt_in, ctx.sandbox_of(rec), rec, cmd, timeout,
+                                ctx=ctx)
                 running[fut] = rid
             # 2. wait for a completion (or a short tick to re-check backoff timers)
             if not running:

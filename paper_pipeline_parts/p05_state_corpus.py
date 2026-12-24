@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 05/32 of the pipeline -- executed by the
+# Part 05/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -2288,23 +2288,34 @@ def _snapshot_token_text_files(dirp: Path) -> dict:
     snap = {}
     for p, rel in _token_text_payload_files(dirp):
         try:
-            snap[rel] = read_regular_file(p, max_bytes=MAX_JSON_BYTES)
+            snap[rel] = (read_regular_file(p, max_bytes=MAX_JSON_BYTES),
+                         stat.S_IMODE(p.stat().st_mode))
         except OSError:
             continue
     return snap
 
 
 def _restore_token_text_files(dirp: Path, snapshot: dict) -> None:
-    """Put back the snapshotted bytes after their names have been rolled back."""
-    for rel, data in snapshot.items():
+    """Put back the snapshotted bytes and modes after their names rolled back."""
+    for rel, snap_val in snapshot.items():
+        if isinstance(snap_val, tuple) and len(snap_val) == 2:
+            data, _mode = snap_val
+        else:
+            data, _mode = snap_val, None
         p = Path(dirp) / rel
         try:
             if (p.is_file() and not p.is_symlink()
                     and read_regular_file(p, max_bytes=MAX_JSON_BYTES) == data):
+                if _mode is not None:
+                    with contextlib.suppress(OSError):
+                        p.chmod(_mode)
                 continue
             with contextlib.suppress(OSError):
                 p.chmod(p.stat().st_mode | 0o200)
             write_bytes_atomic(p, data)
+            if _mode is not None:
+                with contextlib.suppress(OSError):
+                    p.chmod(_mode)
         except OSError:
             continue
 
@@ -2430,10 +2441,11 @@ def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
             return m.group(1) + args
         return _TOKEN_REF_CMD_RE.sub(_repl, text)
 
-    def _whole_text_pass(text: str) -> str:
+    def _whole_text_pass(text: str, tf_rel: str) -> str:
         # Replace the longest basename first; the boundaries and the resolved
         # path check keep a sibling (`main-supp.tex`) and a same-named file in
         # another directory (`code/main.tex`) out of the rewrite.
+        _tf_dir = posixpath.dirname(tf_rel)
         for old_rel, new_rel in sorted(
                 old_exact.items(), key=lambda item: len(Path(item[0]).name),
                 reverse=True):
@@ -2448,6 +2460,23 @@ def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
             def _repl(m):
                 prefix = m.group(1)
                 candidate = _token_pkg_rel(prefix + old_name)
+                if not prefix:
+                    # A bare reference resolves against the referring file's
+                    # own directory first. If that directory carries its own
+                    # same-named (unrenamed) file, do not rewrite it to the
+                    # renamed file in another directory (F49).
+                    _sibling = posixpath.normpath(
+                        posixpath.join(_tf_dir, old_name)
+                        if _tf_dir else old_name)
+                    if _sibling in old_exact:
+                        return Path(old_exact[_sibling]).name
+                    if _sibling != old_name:
+                        try:
+                            _sib_path = dirp / _sibling
+                            if _sib_path.exists() and _sib_path.name == old_name:
+                                return m.group(0)
+                        except OSError:
+                            pass
                 if candidate in old_exact:
                     return prefix + new_name
                 if not prefix and len(old_basename.get(old_name) or []) == 1:
@@ -2480,7 +2509,7 @@ def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
         # produced `main-<token>-<token>.tex`, because the already-tokenized
         # argument still contained the old stem (F005).
         work = _command_pass(work, rel)
-        work = _whole_text_pass(work)
+        work = _whole_text_pass(work, rel)
         for i, url in enumerate(_urls):
             work = work.replace("\ue000%d\ue001" % i, url)
         try:
@@ -2489,10 +2518,18 @@ def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
             continue
         if new_raw != raw:
             # A tracking/staged package may inherit 0444 from its source; the
-            # orchestrator owns this auxiliary and must be able to repoint it.
+            # orchestrator owns this auxiliary and must be able to repoint it,
+            # then restore its original mode (F58).
+            try:
+                _orig_mode = stat.S_IMODE(p.stat().st_mode)
+            except OSError:
+                _orig_mode = None
             with contextlib.suppress(OSError):
                 p.chmod(p.stat().st_mode | 0o200)
             write_bytes_atomic(p, new_raw)
+            if _orig_mode is not None:
+                with contextlib.suppress(OSError):
+                    p.chmod(_orig_mode)
 
 
 def apply_revision_token_to_dir(dirp: Path) -> dict:
@@ -3070,448 +3107,6 @@ LATEX_REF_CMDS = ("input", "include", "subfile", "bibliography", "bibliographyst
                   "externaldocument", "subimport", "import", "usepackage", "documentclass")
 
 
-def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: dict,
-                             omitted=None) -> str:
-    """Rewrite path-like references so the renamed tree stays buildable.
-
-    Three passes: exact file paths/basenames anywhere; extension-less arguments
-    of the LaTeX reference commands (never bare words in prose); and
-    \\graphicspath entries (directory renames).
-
-    `omitted` names source files the view will not carry. A reference command
-    whose target is one of them is deleted rather than rewritten: the view must
-    not point at a file it did not write (F01).
-    """
-    old_dir = posixpath.dirname(old_rel) or "."
-    new_dir = posixpath.dirname(new_rel) or "."
-    subs = {}
-    stems = {}
-    stems_source = {}
-    stems_target = {}
-    stems_sty = {}
-    stems_cls = {}
-    stems_bst = {}
-    dir_map = {}
-    # Ambiguity is PER TABLE: `plot` may be an ambiguous SOURCE stem (two
-    # `plot.tex` in different directories) while the TARGET stem `plot` names
-    # one image. A global set made the source clash suppress the valid
-    # `\includegraphics{plot}` rewrite, leaving a dangling reference (R03).
-    ambiguous = {}
-
-    # An external URL is an identifier, not a package path: a local `data.csv`
-    # rename must not rewrite `https://example.org/data.csv` (F16).
-    _urls = []
-
-    def _stash_url(m):
-        _urls.append(m.group(0))
-        return "\ue000%d\ue001" % (len(_urls) - 1)
-
-    # Any URI scheme, not only http(s): an ftp/file URL's filename was rewritten
-    # to an anonymous placeholder in the judge view.
-    text = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]+", _stash_url, text)
-
-    def add(mapping, old, new):
-        amb = ambiguous.setdefault(id(mapping), set())
-        if not old or old == new or old in amb:
-            return
-        if old in mapping and mapping[old] != new:
-            # A bare basename that names TWO different package files cannot be
-            # rewritten globally: the first insertion used to win and could point
-            # at the wrong directory (F17). Keep the exact/relative mappings and
-            # let the command-specific resolver decide.
-            mapping.pop(old, None)
-            amb.add(old)
-            return
-        mapping[old] = new
-
-    for o, n in file_map.items():
-        o_base, n_base = posixpath.basename(o), posixpath.basename(n)
-        o_rel, n_rel = posixpath.relpath(o, old_dir), posixpath.relpath(n, new_dir)
-        o_stem, n_stem = _latex_stem(o_rel), _latex_stem(n_rel)
-        o_bstem, n_bstem = _latex_stem(o_base), _latex_stem(n_base)
-        # The same source contributes a path-relative alias and a basename
-        # alias. When both spellings are one key, the relative (destination-
-        # aware) mapping is the one to keep: adding the basename form as a
-        # second value made the file disagree with itself and marked the key
-        # ambiguous, which suppressed a valid rewrite (R03).
-        add(subs, o_rel, n_rel)
-        if o_base != o_rel:
-            add(subs, o_base, n_base)
-        suffix = Path(o).suffix.lower()
-        if suffix in VIEW_LATEX_TARGET_EXTS:
-            # A target (`plot.pdf`) is what \includegraphics{plot} means.
-            add(stems_target, o_stem, n_stem)
-            if o_bstem != o_stem:
-                add(stems_target, o_bstem, n_bstem)
-        if suffix in (VIEW_LATEX_TARGET_EXTS + VIEW_LATEX_SOURCE_EXTS):
-            add(stems, o_stem, n_stem)
-            if o_bstem != o_stem:
-                add(stems, o_bstem, n_bstem)
-        if suffix in VIEW_LATEX_SOURCE_EXTS:
-            # `\input{fig1}` means the SOURCE `fig1.tex`, never the image
-            # `fig1.png` that shares the stem; mixing both in one table let a
-            # shuffled directory order rewrite the input to an image.
-            add(stems_source, o_stem, n_stem)
-            if o_bstem != o_stem:
-                add(stems_source, o_bstem, n_bstem)
-        if suffix == ".sty":
-            add(stems_sty, o_stem, n_stem)
-            if o_bstem != o_stem:
-                add(stems_sty, o_bstem, n_bstem)
-        elif suffix == ".cls":
-            add(stems_cls, o_stem, n_stem)
-            if o_bstem != o_stem:
-                add(stems_cls, o_bstem, n_bstem)
-        elif suffix == ".bst":
-            add(stems_bst, o_stem, n_stem)
-            if o_bstem != o_stem:
-                add(stems_bst, o_bstem, n_bstem)
-        o_dir, n_dir = posixpath.dirname(o), posixpath.dirname(n)
-        if o_dir:
-            add(dir_map, posixpath.relpath(o_dir, old_dir), posixpath.relpath(n_dir, new_dir))
-    if subs:
-        keys = sorted(subs, key=len, reverse=True)
-        pat = re.compile(r"(?<![A-Za-z0-9_\\])(" + "|".join(re.escape(k) for k in keys)
-                         + r")(?![A-Za-z0-9_])")
-        text = pat.sub(lambda m: subs[m.group(1)], text)
-    if stems or stems_sty or stems_cls or stems_bst or omitted:
-        cmd_pat = re.compile(r"\\(?P<cmd>" + "|".join(LATEX_REF_CMDS)
-                             + r")\b\*?(\s*\[[^\]]*\])?\s*\{([^{}]*)\}")
-
-        def _ref_target_omitted(cmd, arg):
-            """True when this command's target is a file the view omitted."""
-            if not omitted:
-                return False
-            if cmd == "includegraphics":
-                exts = VIEW_LATEX_TARGET_EXTS
-            elif cmd == "usepackage":
-                exts = (".sty",)
-            elif cmd == "documentclass":
-                exts = (".cls",)
-            elif cmd == "bibliographystyle":
-                exts = (".bst",)
-            elif cmd in ("bibliography", "addbibresource"):
-                exts = (".bib",)
-            else:
-                exts = (".tex", ".ltx")
-            for cand in (arg, *(arg + ext for ext in exts)):
-                resolved = (posixpath.normpath(posixpath.join(old_dir, cand))
-                            if old_dir != "." else posixpath.normpath(cand))
-                if resolved in omitted:
-                    return True
-            return False
-
-        def _relative_input_target(arg):
-            r"""The renamed path for an `\input` argument, by the file's OWN dir."""
-            for cand in (arg, arg + ".tex", arg + ".ltx"):
-                resolved = (posixpath.normpath(posixpath.join(old_dir, cand))
-                            if old_dir != "." else posixpath.normpath(cand))
-                if resolved in file_map:
-                    target = file_map[resolved]
-                    if not Path(arg).suffix:
-                        target = _latex_stem(target)
-                    return (posixpath.relpath(target, new_dir)
-                            if new_dir != "." else target)
-            return None
-
-        def cmd_repl(m):
-            arg = m.group(3)
-            cmd = m.group("cmd")
-            # \bibliography{refs,intro} and \addbibresource{refs,intro} carry
-            # a comma-separated list; looking the whole string up left both
-            # keys pointing at names the renamed tree no longer has.
-            pieces = arg.split(",")
-            if any(_ref_target_omitted(cmd, piece.strip()) for piece in pieces):
-                # The target is not in the view, so any rewritten name would
-                # dangle; drop the command instead (F01).
-                return ""
-            # \includegraphics{plot} means the PLOTTED file (`plot.pdf`), never
-            # the standalone source (`plot.tex`) that happens to share its stem:
-            # a source and a target of one stem must not compete for one key.
-            if cmd == "includegraphics":
-                table = stems_target
-            elif cmd == "usepackage":
-                table = stems_sty
-            elif cmd == "documentclass":
-                table = stems_cls
-            elif cmd == "bibliographystyle":
-                table = stems_bst
-            else:
-                table = stems_source or stems
-            mapped = [table.get(piece.strip(), piece) for piece in pieces]
-            if mapped == pieces and cmd in ("input", "include", "subfile"):
-                # The bare basename is ambiguous across directories; resolve
-                # the argument against THE REFERRING FILE'S directory.
-                mapped = []
-                for piece in pieces:
-                    resolved = _relative_input_target(piece.strip())
-                    mapped.append(resolved if resolved else piece)
-            if mapped == pieces:
-                return m.group(0)
-            return m.group(0).replace("{" + arg + "}", "{" + ",".join(mapped) + "}")
-
-        # `\import{dir/}{file}` and `\subimport{dir/}{file}` name ONE input in
-        # two arguments; rewriting either alone leaves a broken path (F14).
-        def import_repl(m):
-            cmd, arg_dir, arg_file = m.group("cmd"), m.group(3), m.group(4)
-            combined = posixpath.normpath(arg_dir + arg_file)
-            if _ref_target_omitted("import", combined):
-                # The imported file is not in the view; a rewritten argument
-                # would dangle (F01).
-                return ""
-            for o, n in file_map.items():
-                if _latex_stem(o) == combined:
-                    stem = _latex_stem(n)
-                    new_sub = posixpath.dirname(stem)
-                    return ("\\" + cmd + "{" + (new_sub + "/" if new_sub else "")
-                            + "}{" + posixpath.basename(stem) + "}")
-            return m.group(0)
-
-        text = re.sub(r"\\(?P<cmd>import|subimport)\b\*?(\s*\[[^\]]*\])?\s*"
-                      r"\{([^{}]*)\}\s*\{([^{}]*)\}",
-                      import_repl, text)
-        text = cmd_pat.sub(cmd_repl, text)
-
-    # A renamed Python module keeps its import graph only if the import site is
-    # rewritten too: `helper.py` -> `f2.py` left `import helper` broken (F15).
-    # A renamed PACKAGE is the harder case: the anonymous layout flattens and
-    # renames every directory, so `helper/__init__.py` may become `d01/f0002.py`
-    # and `helper/sub.py` `d01/f0003.py`.  `import helper.sub` named neither new
-    # file and was left behind, leaving the code unrunnable (F-016).  The view
-    # therefore rewrites the WHOLE import graph onto the anonymous module paths
-    # and re-binds the original names as aliases: `pkg` is bound to the renamed
-    # `__init__` module and `pkg.sub` to the renamed module, so the rewritten
-    # code keeps the same bindings it had before the rename.
-    if Path(old_rel).suffix.lower() == ".py":
-        def _py_dotted(rel: str) -> str:
-            """Dotted MODULE name of a package-relative `.py` path."""
-            parts = list(Path(rel).with_suffix("").parts)
-            if parts and parts[-1] == "__init__":
-                parts = parts[:-1]
-            return ".".join(parts)
-
-        _py_mods = {}
-        for o, n in file_map.items():
-            if Path(o).suffix.lower() == ".py":
-                _old_mod = _py_dotted(o)
-                if _old_mod:
-                    _py_mods[_old_mod] = _py_dotted(n)
-
-        _cur_mod = _py_dotted(old_rel)
-        _cur_pkg = (_cur_mod.split(".") if Path(old_rel).name == "__init__.py"
-                    else _cur_mod.split(".")[:-1])
-
-        def _py_sibling(name: str):
-            """The renamed BASENAME of a module beside the current file.
-
-            All files of one original directory share one anonymous directory
-            (`_view_layout`), so a script in a renamed subdirectory still runs
-            with its own directory on `sys.path` and an absolute `import
-            helper` must name the renamed `fNNNN.py` beside it. The full dotted
-            map alone left that pre-F-016 layout broken (R01).
-            """
-            if not _cur_pkg or "." in name:
-                return None
-            sibling = ".".join(_cur_pkg + [name])
-            if sibling == _cur_mod:
-                return None
-            mapped = _py_mods.get(sibling)
-            return mapped.rsplit(".", 1)[-1] if mapped else None
-        _alias_n = [0]
-
-        def _tmp_name():
-            _alias_n[0] += 1
-            return f"_vmod{_alias_n[0]}"
-
-        def _resolve_relative(level, module):
-            """Original dotted target for a `from .…module import …`."""
-            if not _cur_pkg or level < 1 or level > len(_cur_pkg):
-                return None
-            base = _cur_pkg[:len(_cur_pkg) - (level - 1)]
-            if module:
-                base = base + module.split(".")
-            return ".".join(base)
-
-        def _prefix_imports(name):
-            """`import` every mapped package prefix of `name` (side effects)."""
-            out = []
-            parts = name.split(".")
-            for i in range(1, len(parts)):
-                pre = ".".join(parts[:i])
-                if pre in _py_mods and pre != _cur_mod:
-                    out.append(f"import {_py_mods[pre]}")
-            return out
-
-        def _import_alias(al, top_level):
-            """(statements, changed) for one `import n [as x]` alias."""
-            n = al.name
-            original = f"import {n}" + (f" as {al.asname}" if al.asname else "")
-            mapped = _py_mods.get(n)
-            if mapped is None:
-                mapped = _py_sibling(n)
-            if mapped is None:
-                return [original], False
-            if al.asname:
-                return (_prefix_imports(n)
-                        + [f"import {mapped} as {al.asname}"]), True
-            root = n.split(".")[0]
-            if root not in _py_mods:
-                if "." in n:
-                    # A namespace-package root has no `__init__.py` to map; import
-                    # the renamed module itself and keep going where possible.
-                    return _prefix_imports(n) + [f"import {_py_mods[n]}"], True
-                # A module BESIDE this script: the renamed file's basename is
-                # importable from the script's own directory.
-                if top_level:
-                    return [f"import {mapped}", f"{n} = {mapped}"], True
-                return [f"import {mapped} as {n}"], True
-            if "." not in n:
-                if top_level:
-                    # The documented top-level form (`import f2` + binding),
-                    # which keeps `helper` usable after the rename.
-                    return [f"import {_py_mods[n]}", f"{n} = {_py_mods[n]}"], True
-                return [f"import {_py_mods[n]} as {n}"], True
-            # `import a.b.c` binds `a`; import each renamed prefix and attach
-            # `b`/`c` to it so `a.b.c` still resolves.
-            out = [f"import {_py_mods[root]} as {root}"]
-            for i in range(2, len(n.split(".")) + 1):
-                pre = ".".join(n.split(".")[:i])
-                if pre not in _py_mods:
-                    break
-                temp = _tmp_name()
-                out.append(f"import {_py_mods[pre]} as {temp}")
-                out.append(f"{pre} = {temp}")
-            return out, True
-
-        def _from_stmts(node, base_orig):
-            """Statements for a `from base import …`, or None when unmapped."""
-            if not base_orig:
-                return None
-            mapped = _py_mods.get(base_orig) or _py_sibling(base_orig)
-            if not mapped:
-                return None
-            out, attrs, changed = [], [], False
-            for al in node.names:
-                if al.name == "*":
-                    out.append(f"from {mapped} import *")
-                    changed = True
-                    continue
-                sub = f"{base_orig}.{al.name}"
-                if sub in _py_mods:
-                    out += _prefix_imports(sub)
-                    out.append(f"import {_py_mods[sub]} as {al.asname or al.name}")
-                    changed = True
-                else:
-                    attrs.append(al.name
-                                 + (f" as {al.asname}" if al.asname else ""))
-            if attrs:
-                out.append(f"from {mapped} import "
-                           + ", ".join(attrs))
-                changed = True
-            return out if changed else None
-
-        def _rewrite_python_imports(source: str):
-            """Rewrite IMPORT STATEMENTS via the AST, preserving every binding.
-
-            The old line-anchored regex saw only the first name of an
-            `import a, b` statement, missed `if True: import helper`, and — worse
-            — matched a line inside a triple-quoted STRING, editing program data
-            rather than code. An AST only reports real import nodes; a source
-            that does not parse is left byte-identical (a judge view must not
-            gain a semantic edit from the anonymizer's own guess).
-            """
-            try:
-                tree = ast.parse(source)
-            except (SyntaxError, ValueError):
-                return None
-            starts = [0]
-            for _line in source.splitlines(keepends=True):
-                starts.append(starts[-1] + len(_line))
-
-            def _pos(lineno, col):
-                # `ast` reports col_offset in UTF-8 BYTES; `source` is a str,
-                # so a non-ASCII character before the import shifted the span
-                # and the cut landed inside the keyword (`iimport`) (F-016).
-                line = source.splitlines(keepends=True)[lineno - 1]
-                prefix = line.encode("utf-8")[:max(0, int(col))]
-                return starts[lineno - 1] + len(prefix.decode("utf-8", "ignore"))
-
-            edits = []
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    stmts, changed = [], False
-                    for al in node.names:
-                        part, one = _import_alias(
-                            al, node.col_offset == 0 and len(node.names) == 1)
-                        stmts += part
-                        changed = changed or one
-                    if changed:
-                        edits.append((node, stmts))
-                elif isinstance(node, ast.ImportFrom):
-                    base = (_resolve_relative(node.level, node.module)
-                            if node.level else node.module)
-                    stmts = _from_stmts(node, base)
-                    if stmts:
-                        edits.append((node, stmts))
-            if not edits:
-                return source
-            spans = []
-            for node, stmts in edits:
-                # At column 0 the replacement can use real lines; an inline or
-                # indented import statement must stay ONE line (`;`), or the
-                # generated statement escapes if/for/try blocks.
-                sep = "\n" if node.col_offset == 0 else "; "
-                spans.append((_pos(node.lineno, node.col_offset),
-                              _pos(node.end_lineno, node.end_col_offset),
-                              sep.join(stmts)))
-            spans.sort()
-            out, last = [], 0
-            for start, end, replacement in spans:
-                if start < last:            # overlapping node (should not happen)
-                    continue
-                out.append(source[last:start])
-                out.append(replacement)
-                last = end
-            out.append(source[last:])
-            return "".join(out)
-
-        _py_rewritten = _rewrite_python_imports(text)
-        if _py_rewritten is not None:
-            text = _py_rewritten
-    if dir_map:
-        def one(mm):
-            d = mm.group(1).rstrip("/")
-            d = re.sub(r"^\./", "", d)       # `./figures` and `figures` are one key
-            return "{" + (dir_map.get(d, d) or ".") + "/}"
-
-        # `\graphicspath{{figures/}}` has TWO brace levels. The old non-greedy
-        # regex stopped at the first `}`, so group(1) was "{figures/" and the
-        # inner `{dir}` substitution never matched: the directory rename was
-        # dead code and a judge view kept pointing at the old figure directory.
-        # Scan the argument's balanced braces instead.
-        out, pos = [], 0
-        for m in re.finditer(r"\\graphicspath\s*\{", text):
-            if m.start() < pos:
-                continue
-            depth, j = 1, m.end()
-            while j < len(text) and depth:
-                if text[j] == "{":
-                    depth += 1
-                elif text[j] == "}":
-                    depth -= 1
-                j += 1
-            if depth:                  # unclosed argument: leave it untouched
-                break
-            out.append(text[pos:m.start()])
-            out.append("\\graphicspath{")
-            out.append(re.sub(r"\{([^{}]*)\}", one, text[m.end():j - 1]))
-            out.append("}")
-            pos = j
-        out.append(text[pos:])
-        text = "".join(out)
-    for _i, _url in enumerate(_urls):
-        text = text.replace("\ue000%d\ue001" % _i, _url)
-    return text
 
 
 def _blank_xml_elements(data: bytes, tags, value: bytes = b"") -> bytes:
@@ -6199,13 +5794,53 @@ def use_best_failed_trial(ctx: Ctx, rec: dict) -> bool:
             write_json_atomic(active / "record.json", promoted)
         except OSError:
             pass
+        # The chosen archive was renamed into the active path, but nested
+        # path-bearing fields (write_quality session logs, residual paths, ...)
+        # still point at the archive name that no longer exists (F50). Remap
+        # them back to the active sandbox prefix, and reverse it in _unpromote.
+        try:
+            _old_abs_p = str(chosen.resolve())
+            _new_abs_p = str(active.resolve())
+            _old_rel_p = str(chosen.resolve().relative_to(ctx.root.resolve()))
+            _new_rel_p = str(active_rel).strip("/")
+        except (OSError, ValueError):
+            _old_abs_p = _new_abs_p = _old_rel_p = _new_rel_p = ""
+
+        def _remap_promoted(obj, old_a, new_a, old_r, new_r):
+            if isinstance(obj, str):
+                out = obj
+                for old, new in ((old_a, new_a), (old_r, new_r)):
+                    if old and new and old != new:
+                        if out == old or out.startswith(old + "/"):
+                            out = new + out[len(old):]
+                        elif old in out:
+                            out = out.replace(old, new)
+                return out
+            if isinstance(obj, list):
+                return [_remap_promoted(v, old_a, new_a, old_r, new_r)
+                        for v in obj]
+            if isinstance(obj, dict):
+                return {_remap_promoted(k, old_a, new_a, old_r, new_r):
+                        _remap_promoted(v, old_a, new_a, old_r, new_r)
+                        for k, v in obj.items()}
+            return obj
+
+        if _old_rel_p and _old_rel_p != _new_rel_p:
+            for _k, _v in list(rec.items()):
+                if _k in ("id", "sandbox"):
+                    continue
+                rec[_k] = _remap_promoted(_v, _old_abs_p, _new_abs_p,
+                                          _old_rel_p, _new_rel_p)
+        _active_name = Path(str(active_rel)).name
         for entry in (rec.get("attempts_log") if isinstance(rec.get("attempts_log"), list) else []):
             # move_failed_sandbox stores these as ROOT-RELATIVE paths
             # ("runs/<name>"), not basenames. Comparing them to trial_name never
             # matched, so the promoted entry kept naming the archive that had
-            # just been renamed into the active path (F111).
+            # just been renamed into the active path (F111). The broad remap
+            # above may already have rewritten the archive path to the active
+            # name, so match either spelling and still stamp the promotion.
             if isinstance(entry, dict) and any(
-                    Path(str(entry.get(key) or "")).name == trial_name
+                    Path(str(entry.get(key) or "")).name in (trial_name, _active_name)
                     for key in ("archive", "sandbox_moved_to")):
                 entry["archive"] = str(active_rel)
                 entry["sandbox_moved_to"] = str(active_rel)
@@ -6222,6 +5857,12 @@ def use_best_failed_trial(ctx: Ctx, rec: dict) -> bool:
                     active.rename(chosen)
                 write_json_atomic(chosen / "record.json",
                                   dict(best.get("record") or {}))
+                if _old_rel_p and _old_rel_p != _new_rel_p:
+                    for _k, _v in list(rec.items()):
+                        if _k in ("id", "sandbox"):
+                            continue
+                        rec[_k] = _remap_promoted(_v, _new_abs_p, _old_abs_p,
+                                                  _new_rel_p, _old_rel_p)
             except OSError:
                 pass
 
@@ -8515,7 +8156,41 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
                                 ctx, r, w, f"{view_seed}|{label}"):
                             problems.append(f"field/{label}/")
                             break
-                if problems and not leftovers_present(ctx, existing):
+                # A judge session is bound to the prompt/config/code that
+                # produced it. After sync-code (or a prompt-builder change) an
+                # old session must not keep judging with its stale prompt (F27).
+                try:
+                    _lm_existing = existing.get("label_map") or {}
+                    _labels_existing = list(_lm_existing)
+                    _expected_prompt = judge_prompt(
+                        sb, rid, r, token, j, judges, _labels_existing,
+                        field_first=(judges > 1 and j % 2 == 0),
+                        caption_limit=caption_limit_of(ctx),
+                        zotero=zotero_mode_of(ctx),
+                        venue=venue_profile_of(ctx),
+                        dedup_mode=dedup_mode_of(ctx),
+                        author_to_complete=author_to_complete_mode_of(ctx),
+                        venue_norm=venue_norm_for(ctx),
+                        execution_profile=execution_profile_of(ctx),
+                        judge_view_note=judge_view_omission_note(
+                            ctx, r, vid, j, _lm_existing))
+                    _expected_prompt_sha = hashlib.sha256(
+                        _expected_prompt.encode("utf-8")).hexdigest()
+                except Exception:                                  # noqa: BLE001
+                    _expected_prompt_sha = ""
+                _cur_code = (champion_code_digest()
+                             if "champion_code_digest" in globals() else "")
+                _prompt_changed = bool(
+                    existing.get("contract") != JUDGE_CONTRACT_VERSION
+                    or not existing.get("prompt_sha256")
+                    or (_expected_prompt_sha
+                        and existing.get("prompt_sha256") != _expected_prompt_sha)
+                    or (_cur_code
+                        and existing.get("pipeline_code_digest") != _cur_code))
+                if _prompt_changed:
+                    problems.append("prompt/config")
+                if problems and (_prompt_changed
+                                  or not leftovers_present(ctx, existing)):
                     print(f"[warn] {rid}: read-only view(s) {', '.join(problems)} do not match "
                           f"their corpora (interrupted copy?); rebuilding the sandbox instead of "
                           f"judging a truncated corpus")
@@ -8586,9 +8261,10 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
             # frozen list, because it is not a blind stage (see
             # DISCOVERY_SEED_DIR).
             prompt = sb / "PROMPT.md"
+            _judge_prompt_sha = ""
             if not prompt.is_file():
                 _copy_session_tools(sb, stamp=view_stamp, include_driver=False)
-                write_text_atomic(prompt, judge_prompt(
+                _judge_prompt_text = judge_prompt(
                     sb, rid, r, token, j, judges, labels,
                     # C26: the panel balances the reading order
                     # (half of it reads the field before the
@@ -8604,7 +8280,10 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
                     venue_norm=venue_norm_for(ctx),
                     execution_profile=execution_profile_of(ctx),
                     judge_view_note=judge_view_omission_note(
-                        ctx, r, vid, j, label_map)))
+                        ctx, r, vid, j, label_map))
+                write_text_atomic(prompt, _judge_prompt_text)
+                _judge_prompt_sha = hashlib.sha256(
+                    _judge_prompt_text.encode("utf-8")).hexdigest()
             # The judge prompt deliberately carries NO previous-attempt block,
             # even on a retry: rule 4 blinds the panel, and the failure messages
             # it would be handed can name the round and point at an archive whose
@@ -8639,6 +8318,17 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
             rec["field_digests"] = [{"id": w["id"], "digest": recorded_version_digest(ctx, r, w["id"])}
                                     for w in others]
             rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
+            if not _judge_prompt_sha:
+                try:
+                    _judge_prompt_sha = hashlib.sha256(
+                        (sb / "PROMPT.md").read_bytes()).hexdigest()
+                except OSError:
+                    _judge_prompt_sha = ""
+            if _judge_prompt_sha:
+                rec["prompt_sha256"] = _judge_prompt_sha
+                rec["prompt_contract"] = JUDGE_CONTRACT_VERSION
+            if "champion_code_digest" in globals():
+                rec["pipeline_code_digest"] = champion_code_digest()
             rec["inputs_manifest"] = {"target": hash_manifest(sb / "target"),
                                       "field": hash_manifest(sb / "field")}
             out.append(rid)
@@ -8953,13 +8643,34 @@ def materialize_repair_verify(ctx: Ctx, r: int, j: int) -> dict:
     if _repair_sb is not None:
         clone_m30_seed_pin(_repair_sb, sb)
     rows = _revision_plan_rows(sb, package_dir=REPAIR_POST_DIR) or []
+    _confirmed_ids, _rejected_rows = None, []
+    if _repair_sb is not None:
+        try:
+            _ledger = _repair_ledger_entries(_repair_sb / REPAIR_POST_DIR)
+        except Exception:                                         # noqa: BLE001
+            _ledger = {}
+        if isinstance(_ledger, dict) and _ledger:
+            _confirmed_ids = []
+            for _row in rows:
+                _rid = str(_row.get("id") or "")
+                _entry = _ledger.get(_rid)
+                if not isinstance(_entry, dict):
+                    continue
+                _verdict = str(_entry.get("verdict") or "").strip().lower()
+                if _verdict == "confirmed":
+                    _confirmed_ids.append(_rid)
+                elif _verdict == "rejected":
+                    _rejected_rows.append({"id": _rid,
+                                           "reason": str(_entry.get("reason") or "")})
     write_text_atomic(sb / PROMPT_FILE,
                       revision_verify_prompt(sb, rid, r, len(rows),
                                              execution_profile=execution_profile_of(ctx),
                                              artifact_rel=REPAIR_POST_DIR,
                                              prior_failure=(
                                                  prior_failure_block(ctx.run(rid) or {}, sb)
-                                                 if ctx.run(rid) else PRIOR_FAILURE_NONE)))
+                                                 if ctx.run(rid) else PRIOR_FAILURE_NONE),
+                                             confirmed_ids=_confirmed_ids,
+                                             rejected_rows=_rejected_rows))
     return {"id": rid, "sandbox": str(sb)}
 
 
@@ -9121,7 +8832,14 @@ def reset_run_record(rec: dict) -> None:
               # that package (a rebuilt sandbox, a revalidation reset), so the
               # chain must run again on the new one -- inheriting these keys
               # made a retried revise run look audited when it was not.
-              "write_quality", "blocked_author_work", "write_audit_advisory",
+              "write_quality", "blocked_author_work", "blocked_author_kind",
+              "write_audit_advisory",
+              "author_work_advisory", "champion_audit_result",
+              "champion_pre", "champion_pre_digest",
+              "champion_post_champion", "champion_post_changed",
+              "champion_post_run", "champion_post_digest", "champion_withheld",
+              "pipeline_code_digest", "last_attempt_started", "last_duration",
+              "finished",
               "revision_audit", "revision_repair", "revision_chain",
               # The CLI session id names the attempt whose transcript is in THIS
               # sandbox (see capture_agent_session_id) -- and every caller of this

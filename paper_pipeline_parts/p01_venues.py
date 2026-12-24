@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 01/32 of the pipeline -- executed by the
+# Part 01/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -4977,6 +4977,8 @@ def venue_word_templates(ctx: "Ctx") -> dict:
 
 
 def _ctx_cfg(ctx) -> dict:
+    if isinstance(ctx, dict):
+        return ctx
     cfg = getattr(ctx, "cfg", None)
     return cfg if isinstance(cfg, dict) else {}
 

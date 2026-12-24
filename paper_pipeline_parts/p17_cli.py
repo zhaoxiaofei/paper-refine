@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 17/32 of the pipeline -- executed by the
+# Part 17/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -2709,6 +2709,55 @@ def agent_session_plan(ctx: Ctx, only=None) -> list:
         # default, so the preview must use the same override or it lists a
         # panel that never runs.
         csel = "revise" if journal_is_scoped(ctx) else round_champion_select(ctx, r)
+        # Champion audit -> bounded repair -> post-repair judge are real agent
+        # sessions driven inline by `run` and by `run --only champion_audit` /
+        # `champion_repair` / `post_repair_judge`; list them so `agents --only`
+        # previews exactly those sessions too (F53).
+        if (csel == "judge" and champion_audit_of(ctx) != "off"
+                and len(candidates) >= 2):
+            _caudit = ctx.run(rid_champion_audit(r)) or {}
+            _no_repair = (_caudit.get("status") == "done"
+                          and _caudit.get("champion_post_champion")
+                          != CHAMPION_REPAIRED_ID)
+            _champ_specs = [
+                ("champion_audit", rid_champion_audit(r),
+                 "champion audit", True),
+                ("champion_repair", rid_champion_repair(r),
+                 "champion repair (if audit plans a repair)", True),
+            ]
+            for _ck, _crid, _clabel, _cagent in _champ_specs:
+                if _ck == "champion_repair" and _no_repair:
+                    continue
+                if only is not None and not only.entry_selected(
+                        r, {"id": _crid, "stage": _ck}):
+                    continue
+                _cr = ctx.run(_crid) or {}
+                producing.append({
+                    "id": _crid, "session": _ck, "stage": _ck,
+                    "label": _clabel, "agent": _cagent,
+                    "status": _cr.get("status") or "planned",
+                    "deps": [],
+                })
+            if not _no_repair:
+                _pre_id = str((ctx.round_rec(r) or {}).get("pre_repair_champion")
+                              or candidates[0])
+                _pj = int(round_post_repair_judges(ctx, r))
+                for _side_vid in (_pre_id, CHAMPION_REPAIRED_ID):
+                    _tok = judge_token_for(ctx, r, f"post_repair|{_side_vid}")
+                    for _j in range(1, _pj + 1):
+                        _pjid = rid_post_repair_judge(r, _tok, _j)
+                        if only is not None and not only.entry_selected(
+                                r, {"id": _pjid, "stage": "post_repair_judge"}):
+                            continue
+                        _pr = ctx.run(_pjid) or {}
+                        producing.append({
+                            "id": _pjid, "session": f"post_repair_judge_{_side_vid}_{_j}",
+                            "stage": "post_repair_judge",
+                            "label": f"post-repair judge {_j}/{_pj} ({_side_vid})",
+                            "agent": True,
+                            "status": _pr.get("status") or "planned",
+                            "deps": [],
+                        })
         judge_selected = (only is None or only.stage_selected(r, "judge")) \
             and csel == "judge"
         # WHICH judge sessions of the round run: the selector the `--only` items

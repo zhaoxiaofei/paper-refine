@@ -1,4 +1,4 @@
-# Part 00/32 of the pipeline -- the shared prelude, executed by the loader
+# Part 00/33 of the pipeline -- the shared prelude, executed by the loader
 # before every other part.
 from __future__ import annotations
 
@@ -604,6 +604,7 @@ PIPELINE_REQUIRED_PARTS = (
     # Champion audit -> bounded repair -> pre/post judge, loaded last so it can
     # register its new run kinds against the existing dispatch tables.
     "paper_pipeline_parts/p31_champion_audit.py",
+    "paper_pipeline_parts/p32_extension_helpers.py",
     # The FORMATTER's ordered parts are a separate tree with the same
     # all-or-nothing requirement: `paper_docx_format.py` executes whatever
     # `p[0-9][0-9]_*.py` it finds and has no completeness check of its own, so a

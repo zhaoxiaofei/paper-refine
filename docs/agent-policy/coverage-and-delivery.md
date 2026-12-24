@@ -135,8 +135,7 @@ such a round clean. The delivered label says so on two lines: `Decision: VERIFIE
 `PROVISIONAL` / `BLOCKED`) beside `Submission: READY` / `NOT READY` / `NOT ASSESSED`, so neither
 word has to carry both meanings. The JSON key `certification` and its `certified` field keep their
 historical names for one release; `certification.integrity` carries the same verdict under its
-2026-12-13 name. A post-repair verification record that leaves an unrepaired defect is reported
-with the round's decision, as an author warning in the linear chain. A separate failed acceptance or certification
+2026-12-13 name. A post-repair verification record that leaves an unrepaired defect withholds the repaired candidate and is reported with the round's decision on the pre-repair candidate, as an author warning/advisory. A separate failed acceptance or certification
 gate retains its own effect. A skipped integrity check is reported as skipped. Provisional and blocked results stay
 labelled and are never presented as a signed answer. The report and the run/decide logs carry the
 raw pairwise defect matrix (target-vs-opponent rows, judge columns, one cell per judge) and, when a

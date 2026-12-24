@@ -141,12 +141,15 @@ def t_f02_f04_f07():
     fx.initial_blocked = [{"id": "B-INITIAL", "issue": "author decision"}]
     fx.verification_rows = [_plan_row("letter.md", "n = 20", "n = 30", "AUD-RESID")]
     result = fx.run_audit()
-    ids = [r.get("id") for r in result.get("blocked_author_work") or []
-           if isinstance(r, dict)]
-    check("F02 initial audit blocked items survive a residual verification row",
-          result.get("status") == "blocked" and "B-INITIAL" in ids and "AUD-RESID" in ids,
-          f"status={result.get('status')} ids={ids}")
-    check("F03 a blocked RESULT counts the confirmed repair rows",
+    adv = result.get("author_work_advisory") or []
+    adv_ids = [r.get("id") for r in adv if isinstance(r, dict)]
+    check("F02 initial audit blocked items survive a residual verification row as advisory",
+          result.get("status") == "done"
+          and result.get("withheld_candidate") is True
+          and "B-INITIAL" in adv_ids and "AUD-RESID" in adv_ids
+          and not result.get("blocked_author_work"),
+          f"status={result.get('status')} ids={adv_ids}")
+    check("F03 a withheld RESULT counts the confirmed repair rows",
           result.get("repairs") == 1, str(result.get("repairs")))
 
     fx2 = _WQFixture()
@@ -276,8 +279,10 @@ def t_f06_f10_f12():
     def fake_audit(sb, rec, cmd, timeout, **kw):
         calls.append(1)
         sb.mkdir(parents=True, exist_ok=True)
-        return {"status": "blocked", "error": "post-repair verification found unresolved defects",
-                "blocked_author_work": [{"id": "B-CHAMP", "issue": "author"}]}
+        return {"status": "done", "withheld_candidate": True,
+                "withheld_reason": "post-repair verification found unresolved defects",
+                "author_work_advisory": [{"id": "B-CHAMP", "issue": "post-repair residual"}],
+                "artifact_digest": "d", "audited_digest": "d"}
 
     def stage(c, r, pre, sb):
         sb.mkdir(parents=True, exist_ok=True)
@@ -288,23 +293,30 @@ def t_f06_f10_f12():
             mock.patch.object(pp, "recorded_version_digest", return_value="digest"), \
             mock.patch.object(pp, "audit_write_output", side_effect=fake_audit):
         try:
-            pp.champion_audit_chain(ctx, 1, "a2", cmd=["stub"], timeout=1,
-                                    retries=0, retry_backoff=0, retry_backoff_max=0)
+            rr1 = pp.champion_audit_chain(ctx, 1, "a2", cmd=["stub"], timeout=1,
+                                          retries=0, retry_backoff=0, retry_backoff_max=0)
         except ValueError:
             raised_first = True
+            rr1 = {}
         try:
-            pp.champion_audit_chain(ctx, 1, "a2", cmd=["stub"], timeout=1,
-                                    retries=0, retry_backoff=0, retry_backoff_max=0)
+            rr2 = pp.champion_audit_chain(ctx, 1, "a2", cmd=["stub"], timeout=1,
+                                          retries=0, retry_backoff=0, retry_backoff_max=0)
         except ValueError:
             raised_second = True
+            rr2 = {}
     rec = ctx.run("r1_champion_audit") or {}
-    ids = [r.get("id") for r in rec.get("blocked_author_work") or []
+    ids = [r.get("id") for r in rec.get("author_work_advisory") or []
            if isinstance(r, dict)]
-    check("F06 a blocked champion audit records blocked_author_work on the run",
-          raised_first and "B-CHAMP" in ids and rec.get("status") == "failed",
-          f"raised={raised_first} status={rec.get('status')} ids={ids}")
-    check("F06 a terminal blocked champion audit is not relaunched",
-          raised_second and len(calls) == 1, f"calls={len(calls)}")
+    check("F06 a withheld champion repair keeps the pre-repair champion and advisory",
+          not raised_first and not raised_second
+          and rr1.get("post_champion") is None
+          and rr2.get("post_champion") is None
+          and "B-CHAMP" in ids
+          and rec.get("status") == "done"
+          and not rec.get("blocked_author_work"),
+          f"raised={raised_first}/{raised_second} status={rec.get('status')} ids={ids}")
+    check("F06 the withheld candidate is not re-audited endlessly",
+          len(calls) == 1, f"calls={len(calls)}")
 
     check("F10 write_audit_policy defaults champion_audit on-with-both-judged when the key is absent",
           pp.write_audit_policy(None, {}, "champion_audit") == "on-with-both-judged",

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 09/32 of the pipeline -- executed by the
+# Part 09/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -1797,6 +1797,10 @@ def _ensure_pending_venue_built(ctx, args) -> None:
             _follow_at = str(_follow.get("article_type") or "").strip().lower()
             if _follow.get("ok") and _follow_at in profile.article_type_ids():
                 wanted, wanted_source = _follow_at, "auto-infer"
+            elif len(profile.article_type_ids()) == 1:
+                wanted, wanted_source = profile.article_type_ids()[0], "profile-default"
+                print(f"[run] note: the venue {profile.id!r} has only one article type "
+                      f"{wanted!r}; it is selected without an LLM decision")
             else:
                 _why = ("returned no valid article type"
                         + (f" ({_follow.get('error')})" if _follow.get("error") else "")
@@ -7605,6 +7609,15 @@ def validate_only_selectors(ctx: Ctx, only, flag: str = "--only") -> None:
                for r in range(1, R + 1)}
     planned_ids = {r: {str(e.get("id")) for e in plans[r]}
                    for r in range(1, R + 1)}
+    # Champion audit/repair and post-repair judge sessions are real producing
+    # sessions (`run --only champion_audit` launches them; `agents` lists them)
+    # but they are not entries of round_run_plan, so accept their tokens when
+    # the round's champion chain can actually run.
+    _champ_tokens = ("champion_audit", "champion_repair", "post_repair_judge")
+    for r in range(1, R + 1):
+        if (round_champion_select(ctx, r) == "judge"
+                and champion_audit_of(ctx) != "off"):
+            planned[r] = list(planned[r]) + list(_champ_tokens)
     if only.sessions.get(None):
         missing = [tok for tok in only.sessions[None]
                    if not any(tok in planned[r] for r in planned)]
@@ -7739,8 +7752,24 @@ def cmd_run(args) -> bool:
             args._ran_quality_selection = True
             return True
         _cmd_run_locked(ctx, args)
-    return all(ctx.round_rec(r).get("status") == "done"
-               for r in range(1, ctx.rounds_count() + 1))
+    _R = ctx.rounds_count()
+    if all(ctx.round_rec(r).get("status") == "done" for r in range(1, _R + 1)):
+        return True
+    # A valid pre-registered early stop is a deliberate end of the run: rounds
+    # after the stopping round remain pending by design, and decide treats the
+    # stopping round as the final answer (F29).
+    _stop = state_dict(ctx.state.get("stopped_early"))
+    if _stop:
+        try:
+            _after = int(_stop.get("after_round") or -1)
+            _planned = int(_stop.get("planned_rounds") or -1)
+        except (TypeError, ValueError, OverflowError):
+            _after, _planned = -1, -1
+        if (1 <= _after < _R and _planned == _R
+                and all(ctx.round_rec(r).get("status") == "done"
+                        for r in range(1, _after + 1))):
+            return True
+    return False
 
 
 def _invocation_failure_state(ctx: Ctx, rounds=None) -> tuple:
@@ -8604,11 +8633,15 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
                 print(f"[run] {_tolerated_invocation_note(ctx, [r])}. "
                       f"Nothing after it was driven.")
                 break
+            _inc_detail = _round_incomplete_detail(
+                ctx, r,
+                "round %d did not finish after its bounded retries" % r)
+            _inc_code = ("BLOCKED_AUTHOR_WORK"
+                         if ("author work required" in _inc_detail.lower()
+                             or "blocked author" in _inc_detail.lower())
+                         else "RETRY_EXHAUSTED")
             record_incomplete_round(
-                ctx, [r],
-                detail=_round_incomplete_detail(
-                    ctx, r,
-                    "round %d did not finish after its bounded retries" % r),
+                ctx, [r], detail=_inc_detail, code=_inc_code,
             )
             sys.exit(3)
         # C28: the pre-registered no-progress stop. A round whose champion is its
@@ -8838,10 +8871,18 @@ def _compact_tree_digest(dirp: Path) -> str:
     verification needs the same walk without the link-count guard.
     """
     files = {}
+    links = {}
     for p in sorted(Path(dirp).rglob("*")):
-        if p.is_file() and not p.is_symlink():
-            files[p.relative_to(dirp).as_posix()] = _compact_sha256(p)
-    return manifest_digest({"files": files, "count": len(files)})
+        rel = p.relative_to(dirp).as_posix()
+        if p.is_symlink():
+            try:
+                links[rel] = os.readlink(p)
+            except OSError:
+                links[rel] = "<unreadable>"
+        elif p.is_file():
+            files[rel] = _compact_sha256(p)
+    return manifest_digest({"files": files, "count": len(files),
+                           "symlinks": links})
 
 
 def _compact_bytes(path: Path) -> int:

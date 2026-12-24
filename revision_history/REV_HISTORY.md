@@ -570,20 +570,19 @@ touching this area:
   The response letter and `journal_submission/` are submission documents, never
   manuscript text, and neither `raw_data/` nor the analysis-code area `code/`
   may be referred into by them: the submission copy strips both (`code/` is
-  revision content the stages revise and the judges evaluate, but not submitted
-  unless the recorded `submit_code` policy says so; the manifest records the
-  actual `code_included`), and a letter whose `changes`/`new_data` cites a
-  `code/` path fails `postcheck_response`. `setup --submit-code on` /
-  `set-submit-code on` submits the area instead (the copy carries `code/` and
-  the letter may cite it); the flag only decides what the next assembly of the
-  package carries, never a pin, a score or a champion. The assembly also
+  revision content the stages revise and the judges evaluate, but it is never
+  submitted; the manifest records the actual `code_included`), and a letter
+  whose `changes`/`new_data` cites a `code/` path fails `postcheck_response`.
+  The `submit_code` policy and the legacy `setup --submit-code` /
+  `set-submit-code` flags were removed; `code/` never ships, and the letter may
+  not cite it (see the 2026-12-13 removal entry below). The assembly also
   REPORTS (`PKG-2`, `journal_submission.json.non_submitted_references`) every
   other shipped text file that still points into a stripped area -- the raw
   data and the feedback areas are read-only inputs that never ship, so nothing
   that ships may refer into them either. The author's own documentation is
   never submitted either: every file whose NAME matches `README*.md` or
-  `README*.txt` (any depth) is dropped from the submission copy -- no opt-in
-  switch, unlike `code/` -- recorded in `readme_files_excluded`, never citable
+  `README*.txt` (any depth) is dropped from the submission copy -- recorded in
+  `readme_files_excluded`, never citable
   by the letter, and a bare or relative `README` reference in any other shipped
   file is a `PKG-2` row.
 * **Retry/rebuild must know the chain.** `upstream_deps` maps
@@ -642,9 +641,9 @@ touching this area:
   `round<r>_defect_audit.json`) and write the TP-only file family
   (`round<r>_auditedTP_{defects.csv,issue_census.csv,issue_matrix.csv,
   issue_cumulative.csv,raw_scores.csv,dedup_audit.json}`) plus a second member
-  table. It is ON by default with a real agent backend, off for
-  manual/custom backends unless `--defect-audit[-cmd]` / PAPER_DEFECT_AUDIT_CMD
-  asks for it, and `--no-defect-audit` skips it. The audited aggregation is a
+  table. It is OFF by default and runs only when explicitly requested with
+  `--defect-audit[-cmd]` / PAPER_DEFECT_AUDIT_CMD; `--no-defect-audit` is
+  accepted as an explicit opt-out. The audited aggregation is a
   COPY: `select_champion`, the pin and the winner always read the non-audited
   `agg`, and the non-audited report files are never rewritten by the audit.
   `.paper_test/test_defect_audit.py` pins the schema check, the census re-count
@@ -1422,12 +1421,10 @@ contract change and ships with its suite
 * The historical **triage ledgers** (`NBT_*_LEDGER.md`) were removed from this
   repository on request; they remain in the git history if an old decision needs
   its evidence (the per-run audit reports a stage writes are unaffected).
-* The **defect prefix leads the ranking**, and it is a REPORTED count: a panel
-  that under-reports defects (or a version whose sheets filed few ledger rows)
-  lowers its own prefix. The panel contract makes a sheet that contradicts its
-  own ledger FAIL, and a complete panel is required for eligibility, but neither
-  can force a judge to file a row it did not find. The median/mean/IQR below the
-  prefix are the cross-check a human reads, and the incumbent rule keeps the
-  base on an exact panel-statistic tie. Keep this in mind when comparing
-  prefixes across ROUNDS (different panels) -- within one round every ranked
-  version is read by the same-sized panel, which is what the prefix assumes.
+* The **ranking key is median desc -> mean desc -> raw severity burden
+  (non-deduped issue-census rows) -> IQR -> content digest**; the retained
+  issue census feeds the burden rung rather than leading the sort. The raw
+  burden is a REPORTED count, so a panel that under-reports defects (or files
+  few ledger rows) lowers its own burden; a complete panel is still required
+  for eligibility, and the incumbent rule keeps the base on an exact
+  (median, mean, burden, IQR) tie.

@@ -157,9 +157,9 @@ def test_f05_judge_view_omission_note_is_per_view():
     check("F05 the note names the regenerable source and the no-source file",
           "draft.tex" in note and "reporting.pdf" in note and "NO editable source" in note,
           note[:400])
-    check("F05/F45 the note discloses blanked embedded content for this view",
-          "BLANKED" in note and "submit-supp.docx" in note and "f0005.docx" in note,
-          note[-400:])
+    check("F05/F45 the note discloses blanked embedded content without leaking the source path",
+          "BLANKED" in note and "f0005.docx" in note
+          and "submit-supp.docx" not in note, note[-400:])
     rule = pp.derived_outputs_rule(judge_view_note=note)
     _norm = " ".join(rule.split())
     check("F05 the rule is conditional on a named source and carries the view note",

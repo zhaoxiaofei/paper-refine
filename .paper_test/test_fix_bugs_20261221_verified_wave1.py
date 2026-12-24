@@ -127,23 +127,28 @@ def t_f01():
     fx.repairs = {"letter.md": ("n = 10", "n = 20")}
     fx.verification_rows = [_plan_row("letter.md", "n = 20", "n = 30", "AUD-1")]
     result = fx.run_audit()
-    check("F01 residual verification returns a structured blocked outcome",
-          result.get("status") == "blocked"
-          and isinstance(result.get("blocked_author_work"), list)
+    check("F01 residual verification withholds the repaired candidate with an advisory",
+          result.get("status") == "done"
+          and result.get("withheld_candidate") is True
+          and isinstance(result.get("author_work_advisory"), list)
           and any(r.get("id") == "AUD-1"
-                  for r in result["blocked_author_work"]
-                  if isinstance(r, dict)),
-          f"status={result.get('status')} blocked={result.get('blocked_author_work')!r}")
+                  for r in result["author_work_advisory"]
+                  if isinstance(r, dict))
+          and not result.get("blocked_author_work"),
+          f"status={result.get('status')} adv={result.get('author_work_advisory')!r}")
     check("F01 no second repair pass is spawned",
           fx.calls == ["write-audit", "write-repair", "write-verification"], str(fx.calls))
-    check("F01 the blocked outcome is persisted in RESULT.json",
+    check("F01 the withheld outcome is persisted in RESULT.json",
           (fx.sb / "write_quality" / "RESULT.json").is_file()
           and json.loads((fx.sb / "write_quality" / "RESULT.json")
-                         .read_text(encoding="utf-8")).get("status") == "blocked")
+                         .read_text(encoding="utf-8")).get("status") == "done"
+          and json.loads((fx.sb / "write_quality" / "RESULT.json")
+                         .read_text(encoding="utf-8")).get("withheld_candidate") is True)
     check("F01 the unrepaired artifact bytes stay unchanged",
           (fx.sb / "rewritten" / "letter.md").read_text(encoding="utf-8") == "n = 10\n")
 
-    # Through the real writer boundary the blocked list reaches the run record.
+    # Through the real writer boundary the advisory reaches the execution result
+    # and the pre-repair bytes stay installed.
     sb2 = scratch("fb1221v_f01_exec_") / "writer"
     (sb2 / "rewritten").mkdir(parents=True)
     write(sb2 / "PROMPT.md", "mandate")
@@ -159,11 +164,12 @@ def t_f01():
     fx2.verification_rows = [_plan_row("letter.md", "n = 20", "n = 30", "AUD-1")]
     with mock.patch.object(pp, "_execute_attempt_raw", side_effect=fx2.fake):
         res = pp._execute_attempt_in(sb2, rec, ["stub"], 10)
-    check("F01 the execution result carries the structured blocked list",
-          res.get("rc") == 1 and res.get("failure_kind") == "write_quality"
+    check("F01 the execution result carries the advisory and succeeds",
+          res.get("rc") == 0
           and any(r.get("id") == "AUD-1"
-                  for r in (res.get("blocked_author_work") or [])
-                  if isinstance(r, dict)),
+                  for r in (res.get("author_work_advisory") or [])
+                  if isinstance(r, dict))
+          and (sb2 / "rewritten" / "letter.md").read_text(encoding="utf-8") == "n = 10\n",
           str(res)[:300])
 
 

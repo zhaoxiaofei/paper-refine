@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 20/32 of the pipeline -- judge-conflict audit, split from p12 to keep every part under 10,000 lines -- executed by the
+# Part 20/33 of the pipeline -- judge-conflict audit, split from p12 to keep every part under 10,000 lines -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -897,10 +897,14 @@ def judge_conflicts_markdown(data: dict) -> str:
         r = 0
     conflicts, dropped = _conflict_dict_rows(data.get("conflicts"))
     counts = data.get("counts")
-    if not isinstance(counts, dict) or dropped:
-        # A partially written report can carry a list/string here; rendering
-        # must recompute from the rows it did parse instead of crashing.
-        counts = _judge_conflict_counts(conflicts)
+    _recount = _judge_conflict_counts(conflicts)
+    if (not isinstance(counts, dict) or dropped
+            or counts.get("total") != _recount.get("total")
+            or any(counts.get(k) != _recount.get(k)
+                   for k in ("blocker", "major", "minor"))):
+        # A partially written or stale report can carry wrong counts; render
+        # from the rows it parsed instead of trusting the stale total (F45).
+        counts = _recount
     _jpv = data.get("judges_per_version")
     _total = counts.get("total", len(conflicts))
     lines = [
@@ -1012,10 +1016,14 @@ def write_judge_conflicts_todo(ctx: Ctx) -> Path:
         conflicts, dropped = _conflict_dict_rows(data.get("conflicts"))
         total += len(conflicts)
         counts = data.get("counts")
-        # A truthy non-object (`"counts": "x"`) has no `.get`, and crashed the
-        # TODO compiler before it could refuse with a code (F65).
-        if dropped or not isinstance(counts, dict):
-            counts = _judge_conflict_counts(conflicts)
+        _recount = _judge_conflict_counts(conflicts)
+        # Recompute from the parsed list when the stored counts are malformed
+        # or disagree (F45); a truthy scalar crashed the TODO compiler (F65).
+        if (not isinstance(counts, dict) or dropped
+                or counts.get("total") != _recount.get("total")
+                or any(counts.get(k) != _recount.get(k)
+                       for k in ("blocker", "major", "minor"))):
+            counts = _recount
         lines.append(F"## Round {r} — {counts.get('total', len(conflicts))} conflict(s)")
         lines.append("")
         if dropped:
