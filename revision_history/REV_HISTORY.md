@@ -640,8 +640,8 @@ touching this area:
   lives in `reports/defect_audit_round<r>/audit.json` and
   `round<r>_defect_audit.json`) and write the TP-only file family
   (`round<r>_auditedTP_{defects.csv,issue_census.csv,issue_matrix.csv,
-  issue_cumulative.csv,raw_scores.csv,dedup_audit.json}`) plus a second member
-  table. It is OFF by default and runs only when explicitly requested with
+  issue_cumulative.csv,raw_scores.csv}`; a legacy `dedup_audit.json` is
+  cleanup-only residue, never written) plus a second member table. It is OFF by default and runs only when explicitly requested with
   `--defect-audit[-cmd]` / PAPER_DEFECT_AUDIT_CMD; `--no-defect-audit` is
   accepted as an explicit opt-out. The audited aggregation is a
   COPY: `select_champion`, the pin and the winner always read the non-audited

@@ -1139,10 +1139,11 @@ def finalize_round(ctx: Ctx, r: int, field: list, dropped: list, agg: dict,
         # (F44).
         if row.get("rep") is not None and str(row.get("rep")) not in tiebreak_inputs:
             tiebreak_inputs[str(row.get("rep"))] = _val
-    # A round that is decided now is no longer "pending because the panel was
-    # short": stale panel_gaps would otherwise make `status` and the decision
-    # report claim the round was never decided.
+    # A round that is decided now is no longer pending for a previous cause:
+    # stale panel_gaps/incomplete_detail would otherwise make `status` and the
+    # decision report claim the round was never decided (F06).
     rrec.pop("panel_gaps", None)
+    rrec.pop("incomplete_detail", None)
     m, n = round_counts(ctx, r)
     small_m, large_m = round_rewrite_split(ctx, r)
     # Freeze the WHOLE plan, not only the rewrite/revise counts: the integrator
@@ -7513,6 +7514,7 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
     rrec = ctx.round_rec(r)
     rrec["pre_repair_champion"] = _pre_champion
     rrec["post_repair"] = post_repair
+    rrec.pop("incomplete_detail", None)
     ctx.save_state()
     if sel.get("champion") == CHAMPION_REPAIRED_ID:
         _pd = ((post_repair.get("aggregate") or {}).get("stats") or {}).get(

@@ -311,7 +311,8 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
             f"{RAW_DATA_DIR}/ in {pristine}: {e}")
     info["migrated"] = True
 
-    for p in sorted(pristine.rglob("*")):
+    _mig_gaps = []
+    for p in _iter_tree_files(pristine, gaps=_mig_gaps):
         try:
             if not p.is_file() or p.is_symlink():
                 continue
@@ -401,6 +402,9 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
             os.utime(p, ns=(atime_ns, mtime_ns))
         info["repointed_files"].append(rel.as_posix())
         info["repointed_refs"] += hits
+    for _gap in _mig_gaps:
+        if _gap not in info["unreadable"]:
+            info["unreadable"].append(_gap)
     return info
 
 
@@ -424,47 +428,101 @@ def report_raw_data_migration(info: dict, label: str = "setup") -> None:
               + ", ".join(_u[:5]) + (" ..." if len(_u) > 5 else ""))
 
 
-def _refresh_migrated_pin_digests(ctx, docs_paths) -> None:
-    """Keep a renamed pin's PATH-sensitive digest and meta.json in step.
+def _refresh_migrated_pin_digests(ctx, renamed_bases) -> None:
+    """Keep renamed pin/winner digests, metadata and round records in step.
 
     `pinned_integrity` compares `corpus_tree_digest(documents)` with the
     recorded digest. A feedback-area rename changes the manifest keys, so the
-    old digest would report the pin as changed (F20). Only pins whose
-    documents/ directory was actually renamed are refreshed.
+    old digest would report the pin as changed (F20/F37). Only pins/winners
+    whose directories were actually renamed are refreshed; the owning round
+    record and its `round<r>_winner.json` follow the same rename.
     """
-    if not docs_paths:
+    if not renamed_bases:
         return
     state = getattr(ctx, "state", None)
-    pins = state.get("pinned") if isinstance(state, dict) else None
-    if not isinstance(pins, list):
-        return
     root = getattr(ctx, "root", None)
-    if root is None:
+    if root is None or not isinstance(state, dict):
         return
-    pins_dir = Path(getattr(ctx, "pins_dir", None) or Path(root) / PIN_DIRNAME)
-    for pin in pins:
-        if not isinstance(pin, dict):
+    renamed = set()
+    for b in renamed_bases:
+        try:
+            renamed.add(str(Path(b).resolve()))
+        except (OSError, RuntimeError):
+            renamed.add(str(Path(b)))
+    if not renamed:
+        return
+    pins = state.get("pinned") if isinstance(state, dict) else None
+    root_p = Path(root)
+    pins_dir = Path(getattr(ctx, "pins_dir", None) or root_p / PIN_DIRNAME)
+    reports_dir = Path(getattr(ctx, "reports_dir", None) or root_p / "reports")
+    rounds = state.get("rounds") if isinstance(state.get("rounds"), dict) else {}
+
+    def _round_dir_key(path: Path) -> str:
+        try:
+            return str(path.resolve())
+        except (OSError, RuntimeError):
+            return str(path)
+
+    if isinstance(pins, list):
+        for pin in pins:
+            if not isinstance(pin, dict):
+                continue
+            pid = str(pin.get("id") or "")
+            if not _safe_state_segment(pid):
+                continue
+            docs = pins_dir / pid / "documents"
+            if _round_dir_key(docs) not in renamed:
+                continue
+            try:
+                new_digest = corpus_tree_digest(docs)
+            except OSError:
+                continue
+            if not new_digest:
+                continue
+            if new_digest != pin.get("digest"):
+                pin["digest"] = new_digest
+                meta_path = docs.parent / "meta.json"
+                if meta_path.is_file():
+                    try:
+                        meta = read_json(meta_path, revive=False, lenient=True)
+                        if isinstance(meta, dict):
+                            meta["digest"] = new_digest
+                            write_json_atomic(meta_path, meta)
+                    except (OSError, TypeError, ValueError):
+                        pass
+            for _key, rrec in rounds.items():
+                if not isinstance(rrec, dict):
+                    continue
+                if (str(rrec.get("pin_id") or "") == pid
+                        or str(rrec.get("pin") or "") == pid):
+                    rrec["pin_digest"] = new_digest
+
+    for _key, rrec in rounds.items():
+        if not isinstance(rrec, dict):
             continue
-        pid = str(pin.get("id") or "")
-        if not _safe_state_segment(pid):
+        rnum = rrec.get("round") or _key
+        try:
+            rnum = int(rnum)
+        except (TypeError, ValueError):
             continue
-        docs = pins_dir / pid / "documents"
-        if str(docs) not in docs_paths:
+        wd_rel = str(rrec.get("winner_dir") or f"round{rnum}_winner")
+        wd = root_p / wd_rel
+        if _round_dir_key(wd) not in renamed or not wd.is_dir():
             continue
         try:
-            new_digest = corpus_tree_digest(docs)
+            wdig = corpus_tree_digest(wd)
         except OSError:
             continue
-        if not new_digest or new_digest == pin.get("digest"):
+        if not wdig:
             continue
-        pin["digest"] = new_digest
-        meta_path = docs.parent / "meta.json"
-        if meta_path.is_file():
+        rrec["winner_digest"] = wdig
+        wjson = reports_dir / f"round{rnum}_winner.json"
+        if wjson.is_file():
             try:
-                meta = read_json(meta_path, revive=False, lenient=True)
-                if isinstance(meta, dict):
-                    meta["digest"] = new_digest
-                    write_json_atomic(meta_path, meta)
+                data = read_json(wjson, revive=False, lenient=True)
+                if isinstance(data, dict) and data.get("digest") != wdig:
+                    data["digest"] = wdig
+                    write_json_atomic(wjson, data)
             except (OSError, TypeError, ValueError):
                 pass
 
@@ -566,6 +624,12 @@ def migrate_legacy_feedback_areas(ctx, record_manifest: bool = False) -> dict:
                     targets.append(docs)
         except OSError:
             pass
+        try:
+            for win in sorted(Path(_root).glob("round*_winner")):
+                if win.is_dir() and not win.is_symlink():
+                    targets.append(win)
+        except OSError:
+            pass
         _runs = Path(getattr(ctx, "runs_dir", None) or Path(_root) / "runs")
         for _sub in ("base", "revised", "self"):
             for pattern in (f"*/{_sub}", f"*_try*_failed/{_sub}",
@@ -616,8 +680,7 @@ def migrate_legacy_feedback_areas(ctx, record_manifest: bool = False) -> dict:
     info["inputs_before"] = _refresh_migrated_input_manifests(
         ctx, {Path(base) for base, _legacy, _canonical in info["renamed"]})
     _refresh_migrated_pin_digests(
-        ctx, {str(Path(base)) for base, _l, _c in info["renamed"]
-              if Path(base).name == "documents"})
+        ctx, {Path(base) for base, _l, _c in info["renamed"]})
     return info
 
 
@@ -720,8 +783,7 @@ def ensure_root_layout_for_command(ctx, command: str) -> list:
         # The pin digest/meta above were refreshed for the RENAMED tree; after
         # the rollback recompute them from the restored paths as well.
         _refresh_migrated_pin_digests(
-            ctx, {str(Path(base)) for base, _l, _c in info.get("renamed") or []
-                  if Path(base).name == "documents"})
+            ctx, {Path(base) for base, _l, _c in info.get("renamed") or []})
         print(f"[{command}] WARNING: the feedback area rename could not be saved to "
               f"state.json ({exc}); "
               + ("the rename was rolled back and will be retried"
@@ -922,14 +984,15 @@ DOCUMENT_CANDIDATE_SUFFIXES = (".docx", ".doc", ".pdf", ".tex", ".md", ".txt",
                                ".rtf", ".odt", ".bib", ".bbl")
 
 
-def document_candidates(root, limit: int = 80) -> list:
+def document_candidates(root, limit: int = 80, gaps: list = None) -> list:
     """[(package-relative path, size in bytes)] for the role-assignment session.
 
     Every document-like, non-bookkeeping file under the package, sorted by path
     so the prompt is reproducible. Evidence areas are INCLUDED: the operator
     (and the session) may legitimately want `raw-data/` or a previous journal's
     copy classified as evidence, and `is_non_manuscript_rel` keeps those out of
-    the prose scans whatever the answer says.
+    the prose scans whatever the answer says. Unreadable directories are named
+    as gaps instead of silently hiding their documents (F29).
     """
     try:
         root = Path(str(root or "")).expanduser()
@@ -938,7 +1001,19 @@ def document_candidates(root, limit: int = 80) -> list:
     except (OSError, ValueError):
         return []
     found = []
-    for dirpath, dirnames, filenames in os.walk(str(root)):
+
+    def _walk_error(exc):
+        rel = getattr(exc, "filename", None) or str(exc)
+        try:
+            rel = Path(rel).relative_to(root).as_posix()
+        except (OSError, ValueError, TypeError):
+            rel = str(rel)
+        if gaps is not None:
+            gaps.append(rel)
+        print(f"warning: document_candidates cannot read directory {rel}: {exc}",
+              file=sys.stderr)
+
+    for dirpath, dirnames, filenames in os.walk(str(root), onerror=_walk_error):
         dirnames[:] = sorted(d for d in dirnames
                              if not d.startswith(".") and d != "__pycache__")
         for name in sorted(filenames):
@@ -1178,7 +1253,8 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
             + "## Installed profiles\n\n" + _venue_catalogue() + "\n\n")
     role_block = ""
     if want_documents:
-        rows = document_candidates(source)
+        _doc_gaps = []
+        rows = document_candidates(source, gaps=_doc_gaps)
         role_excerpts = document_candidate_excerpts(source, rows)
         role_block = (
             "## Package documents and their roles\n\n"
@@ -1195,6 +1271,8 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
             "from the file's own content.\n\n"
             + ("\n".join(f"- {rel} ({size} bytes)" for rel, size in rows)
                or "(no readable document)")
+            + ("\n- WARNING: unreadable directory gap(s): " + ", ".join(_doc_gaps)
+               if _doc_gaps else "")
             + "\n\n"
             + ("### File excerpts\n\n" + role_excerpts + "\n\n"
                if role_excerpts else "")
@@ -7809,6 +7887,17 @@ def _invocation_failure_state(ctx: Ctx, rounds=None) -> tuple:
     return tolerated, hard
 
 
+def _round_incomplete_recovery_code(ctx, r) -> str:
+    """Recovery code from the round's structured blocked-author record (F27)."""
+    try:
+        for rec in ctx.runs(round_no=r):
+            if isinstance(rec, dict) and rec.get("blocked_author_work"):
+                return "BLOCKED_AUTHOR_WORK"
+    except Exception:                                             # noqa: BLE001
+        pass
+    return "RETRY_EXHAUSTED"
+
+
 def _round_incomplete_detail(ctx, r, default: str) -> str:
     """The round-exhaustion detail plus the stage cause recorded by drive_round."""
     try:
@@ -8636,10 +8725,7 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
             _inc_detail = _round_incomplete_detail(
                 ctx, r,
                 "round %d did not finish after its bounded retries" % r)
-            _inc_code = ("BLOCKED_AUTHOR_WORK"
-                         if ("author work required" in _inc_detail.lower()
-                             or "blocked author" in _inc_detail.lower())
-                         else "RETRY_EXHAUSTED")
+            _inc_code = _round_incomplete_recovery_code(ctx, r)
             record_incomplete_round(
                 ctx, [r], detail=_inc_detail, code=_inc_code,
             )

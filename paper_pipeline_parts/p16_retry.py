@@ -110,20 +110,32 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
         if rid and ctx.run(rid) is not None:
             keep_champion_ids.add(rid)
 
+    evidence_walk_gaps = []
+
     def has_protected_evidence(sandbox):
         # Only the sandbox's OWN top-level evidence areas are the designated
         # protected copies. Nested copies inside write-audit inputs or a
         # candidate artifact are derived scratch: the canonical copy still
         # lives at the root, so protecting them would make prune retain every
         # write-audited sandbox (and the new champion-audit container).
-        for p in sandbox.rglob("*"):
-            if not p.is_dir() or p.is_symlink():
-                continue
-            rel = p.relative_to(sandbox)
-            if rel == Path(PRISTINE_DIR) / p.name and p.name in EVIDENCE_DIRNAMES:
-                return True
-            if rel == Path("feedback") / ORIGINAL_SUBMISSION_DIRNAME:
-                return True
+        # An unreadable subtree can hide such a copy: fail closed and keep it
+        # rather than deleting evidence the walk could not see (F17).
+        errors = []
+        for dirpath, dirnames, _filenames in os.walk(
+                str(sandbox), onerror=errors.append):
+            for name in dirnames:
+                p = Path(dirpath) / name
+                if p.is_symlink():
+                    continue
+                rel = p.relative_to(sandbox)
+                if rel == Path(PRISTINE_DIR) / p.name and p.name in EVIDENCE_DIRNAMES:
+                    return True
+                if rel == Path("feedback") / ORIGINAL_SUBMISSION_DIRNAME:
+                    return True
+        if errors:
+            evidence_walk_gaps.append((str(sandbox), str(
+                getattr(errors[0], "filename", None) or errors[0])))
+            return True
         return False
 
     # The accepted template-first stage (`state.template_stage.dir`, normally
@@ -244,6 +256,8 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
         print(f"[prune] kept {path}: contains a protected evidence copy")
     for path in template_protected:
         print(f"[prune] kept {path}: contains the recorded template-first stage")
+    for path, why in evidence_walk_gaps:
+        print(f"[prune] kept {path}: protected-evidence walk could not read {why}")
     for path in missing_archive:
         print(f"[prune] kept {path}: review evidence was not fully archived")
     if cache_entries:
@@ -298,6 +312,29 @@ def _cmd_prune_locked(ctx: Ctx, args) -> None:
                 archived = ctx.reports_dir / "write_quality" / f"{rid}.json"
                 write_json_atomic(archived, quality)
                 rec["write_quality_pruned"] = quality.get("artifact_digest")
+            elif rec and rec.get("kind") in WRITE_ARTIFACTS:
+                # Every audited writer's accepted receipt is archived before its
+                # sandbox is reclaimed, not only a revise arm's (F16). Validate
+                # the exact receipt first; a non-done or stale audit keeps the
+                # sandbox so the evidence is never destroyed.
+                _key = WRITE_AUDIT_CONFIG_KEYS.get(rec.get("kind"))
+                _needs_audit = (
+                    not write_audit_off_value(rec.get("write_audit"))
+                    if rec.get("write_audit") is not None
+                    else write_audit_policy(ctx, None, _key) != "off")
+                if quality or _needs_audit:
+                    if quality.get("status") != "done":
+                        failed.append(str(sb))
+                        print(f"[prune] kept {sb}: no done write_quality receipt to archive")
+                        continue
+                    quality_error = required_writer_problem(ctx, rec)
+                    if quality_error:
+                        failed.append(str(sb))
+                        print(f"[prune] kept {sb}: {quality_error}")
+                        continue
+                    archived = ctx.reports_dir / "write_quality" / f"{rid}.json"
+                    write_json_atomic(archived, quality)
+                    rec["write_quality_pruned"] = quality.get("artifact_digest")
             elif rec and rec.get("kind") == "revise":
                 # The linear arm has no generic write_quality record: its independent
                 # check is the chain's verification run. Archive that verdict so a

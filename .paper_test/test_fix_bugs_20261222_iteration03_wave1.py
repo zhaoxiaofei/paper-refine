@@ -667,7 +667,7 @@ def test_c18_prune_state_saved_after_partial_delete():
     print("\n== C18 (F55): prune persists state when target deletion raises midway ==")
     root = scratch("fb1222_c18_")
     runs = []
-    for rid, kind in (("r1_w1", "rewrite"), ("r1_w2", "revise")):
+    for rid, kind in (("r1_w1", "guided_review"), ("r1_w2", "revise")):
         sb = root / "runs" / rid
         sb.mkdir(parents=True)
         write(sb / "x.txt", "x")

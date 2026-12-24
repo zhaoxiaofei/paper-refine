@@ -5814,7 +5814,9 @@ def use_best_failed_trial(ctx: Ctx, rec: dict) -> bool:
                         if out == old or out.startswith(old + "/"):
                             out = new + out[len(old):]
                         elif old in out:
-                            out = out.replace(old, new)
+                            pat = (r"(?<![A-Za-z0-9_./-])" + re.escape(old)
+                                   + r"(?![A-Za-z0-9_.-])")
+                            out = re.sub(pat, lambda _m, _new=new: _new, out)
                 return out
             if isinstance(obj, list):
                 return [_remap_promoted(v, old_a, new_a, old_r, new_r)
@@ -8159,6 +8161,7 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
                 # A judge session is bound to the prompt/config/code that
                 # produced it. After sync-code (or a prompt-builder change) an
                 # old session must not keep judging with its stale prompt (F27).
+                _prompt_build_failed = False
                 try:
                     _lm_existing = existing.get("label_map") or {}
                     _labels_existing = list(_lm_existing)
@@ -8176,13 +8179,16 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
                             ctx, r, vid, j, _lm_existing))
                     _expected_prompt_sha = hashlib.sha256(
                         _expected_prompt.encode("utf-8")).hexdigest()
+                    _prompt_build_failed = False
                 except Exception:                                  # noqa: BLE001
                     _expected_prompt_sha = ""
+                    _prompt_build_failed = True
                 _cur_code = (champion_code_digest()
                              if "champion_code_digest" in globals() else "")
                 _prompt_changed = bool(
                     existing.get("contract") != JUDGE_CONTRACT_VERSION
                     or not existing.get("prompt_sha256")
+                    or _prompt_build_failed
                     or (_expected_prompt_sha
                         and existing.get("prompt_sha256") != _expected_prompt_sha)
                     or (_cur_code
@@ -8833,7 +8839,7 @@ def reset_run_record(rec: dict) -> None:
               # chain must run again on the new one -- inheriting these keys
               # made a retried revise run look audited when it was not.
               "write_quality", "blocked_author_work", "blocked_author_kind",
-              "write_audit_advisory",
+              "write_audit_advisory", "repair_regression",
               "author_work_advisory", "champion_audit_result",
               "champion_pre", "champion_pre_digest",
               "champion_post_champion", "champion_post_changed",

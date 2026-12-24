@@ -3274,10 +3274,22 @@ def fetch_official_templates(venue_id: str, profiles_dir, profile,
                           sorted(entries, key=lambda e: str(e.get("format"))))
         if not _official_has_readable(off):
             raise ValueError("no readable official template file after extraction")
-        # Replace only after the complete staged tree validates.
+        # Replace only after the complete staged tree validates; keep the old
+        # tree as a backup and restore it if the swap fails (F22).
+        backup = None
         if final.exists():
-            rmtree_force(final, ignore_errors=True)
-        os.replace(str(off), str(final))
+            backup = final.with_name(
+                f"{final.name}.previous-{os.getpid()}-{time.time_ns()}")
+            os.replace(str(final), str(backup))
+        try:
+            os.replace(str(off), str(final))
+        except BaseException:
+            if backup is not None and not final.exists():
+                os.replace(str(backup), str(final))
+            rmtree_force(staging, ignore_errors=True)
+            raise
+        if backup is not None:
+            rmtree_force(backup, ignore_errors=True)
         rmtree_force(staging, ignore_errors=True)
         pack = None
         try:

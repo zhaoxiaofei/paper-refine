@@ -5116,13 +5116,23 @@ def _cache_tree_problem(root: Path) -> str:
     root = Path(root)
     if root.is_symlink() or not root.is_dir():
         return f"{root.name} is not a real directory"
-    for dirpath, dirnames, filenames in os.walk(str(root), followlinks=False):
+    walk_errors = []
+    for dirpath, dirnames, filenames in os.walk(
+            str(root), followlinks=False, onerror=walk_errors.append):
         for name in list(dirnames) + list(filenames):
             p = Path(dirpath) / name
             if p.is_symlink():
                 return f"symlinked cache entry {p.relative_to(root)}"
             if not (p.is_dir() or p.is_file()):
                 return f"special cache entry {p.relative_to(root)}"
+    if walk_errors:
+        exc = walk_errors[0]
+        rel = getattr(exc, "filename", None) or str(exc)
+        try:
+            rel = Path(rel).relative_to(root)
+        except (OSError, ValueError, TypeError):
+            rel = str(rel)
+        return f"unreadable cache subtree {rel}"
     return ""
 
 
@@ -5140,7 +5150,9 @@ def _restore_cached_tree(src: Path, dst: Path) -> bool:
         return False
     safe_mkdir(dst)
     entries = []
-    for dirpath, _dirnames, filenames in os.walk(str(src), followlinks=False):
+    walk_errors = []
+    for dirpath, _dirnames, filenames in os.walk(
+            str(src), followlinks=False, onerror=walk_errors.append):
         for name in sorted(filenames):
             if not _cache_member_allowed(name):
                 # Agent-authored scratch is not evidence and must never travel
@@ -5155,6 +5167,8 @@ def _restore_cached_tree(src: Path, dst: Path) -> bool:
             except (OSError, UnicodeDecodeError):
                 return False
             entries.append((p.relative_to(src), name, text))
+    if walk_errors:
+        return False
     for rel, name, text in entries:
         target = dst / rel
         try:
@@ -5524,10 +5538,6 @@ def _evidence_cache_restore(ctx: Ctx, cache_dir: Path, sb: Path, work: Path,
         pack = re.sub(r"^Corpus: `[^`]*`  \|  .*$",
                       lambda _m: f"Corpus: `{corpus_dir}`  |  {new_stamp}",
                       pack, count=1, flags=re.MULTILINE)
-        if old_corpus:
-            pack = pack.replace(old_corpus, str(corpus_dir))
-        if old_label and old_label != cached_ev["label"]:
-            pack = pack.replace(old_label, cached_ev["label"])
         write_text_atomic(work / "EVIDENCE_PACK.md", pack)
         write_text_atomic(sb / "EVIDENCE_PACK.md", pack)
         if where in ("review", "judge"):

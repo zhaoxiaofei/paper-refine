@@ -596,6 +596,46 @@ def structured_output_files(sb: Path, rec: dict, gaps: list = None) -> list:
 
 
 
+def clear_stale_completed_round_incomplete_detail(ctx) -> list:
+    """Drop stale terminal `incomplete_detail` from already-completed rounds (R02).
+
+    `finalize_round`/`drive_round` clear the field when a round finishes, but a
+    historical root finalized by older code can still carry the old terminal
+    detail on a `status: done` round. Normalize those records on sync-code/decide
+    and keep the `reports/round<r>.json` snapshot consistent with state.json.
+    """
+    state = getattr(ctx, "state", None)
+    rounds = state.get("rounds") if isinstance(state, dict) else None
+    if not isinstance(rounds, dict):
+        return []
+    cleared = []
+    reports_dir = getattr(ctx, "reports_dir", None)
+    for key, rec in list(rounds.items()):
+        if not isinstance(rec, dict) or rec.get("status") != "done":
+            continue
+        changed = False
+        if "incomplete_detail" in rec:
+            rec.pop("incomplete_detail", None)
+            changed = True
+        try:
+            rno = int(rec.get("round", key))
+        except (TypeError, ValueError, OverflowError):
+            rno = None
+        if rno is not None and reports_dir is not None:
+            rp = Path(reports_dir) / f"round{rno}.json"
+            if rp.is_file():
+                data = read_json(rp, revive=False, lenient=True)
+                if isinstance(data, dict):
+                    rr = data.get("round_record")
+                    if isinstance(rr, dict) and "incomplete_detail" in rr:
+                        rr.pop("incomplete_detail", None)
+                        write_json_atomic(rp, data)
+                        changed = True
+        if changed:
+            cleared.append(str(key))
+    return cleared
+
+
 def reset_stale_blocked_champion_audits(ctx, sync_stamp):
     """Reset champion-audit records made by an older code bundle (F04)."""
     _new_code = ""
@@ -760,10 +800,11 @@ def _remap_published_document_roles(ctx: Ctx, counter: dict) -> dict:
         ent = by_tf.get(key)
         if ent is None:
             base = Path(key).name
-            for k, pair in by_tf.items():
-                if Path(k).name == base:
-                    ent = pair
-                    break
+            matches = [pair for k, pair in by_tf.items() if Path(k).name == base]
+            if len(matches) == 1:
+                ent = matches[0]
+            elif len(matches) > 1:
+                return path      # ambiguous basename: leave the declaration unchanged (F38)
         if ent is None:
             return path
         old, new = ent

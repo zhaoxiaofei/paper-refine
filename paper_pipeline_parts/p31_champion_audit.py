@@ -49,7 +49,7 @@ def champion_code_digest() -> str:
 def _clear_champion_attempt_fields(rec: dict) -> None:
     """Drop per-attempt champion fields before a fresh attempt (F12/F52)."""
     for key in ("blocked_author_work", "blocked_author_kind",
-                "author_work_advisory",
+                "author_work_advisory", "repair_regression",
                 "champion_audit_result", "champion_post_champion",
                 "champion_post_changed", "champion_post_run",
                 "champion_post_digest", "champion_withheld",
@@ -208,7 +208,8 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
         rec.pop("blocked_author_kind", None)
     if (rec and rec.get("status") == "done"
             and rec.get("champion_pre") == pre_champion
-            and rec.get("champion_pre_digest") == current_pre_digest):
+            and rec.get("champion_pre_digest") == current_pre_digest
+            and rec.get("pipeline_code_digest") == current_code):
         post = _champion_repair_record(ctx, r)
         post_ok = bool(post and post.get("status") == "done")
         if rec.get("champion_post_champion") is None and post is None:
@@ -634,6 +635,8 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
                          else "champion audited and bounded-repaired"))
     if _block_withheld:
         block["withheld"] = _block_withheld
+        block["reason"] = str(_block_withheld.get("reason")
+                              or "repaired champion candidate withheld")[:400]
     if _block_adv:
         block["author_work_advisory"] = list(_block_adv)
     if not post:
@@ -737,8 +740,14 @@ def postcheck_champion_audit(ctx: Ctx, rec: dict):
     result = rec.get("write_quality") if isinstance(rec.get("write_quality"), dict) else {}
     if not result:
         errs.append("write_quality receipt is missing or empty")
-    elif str(result.get("status") or "done") != "done":
+    elif result.get("status") != "done":
         errs.append(f"write_quality status is {result.get('status')!r}, not done")
+    elif result.get("role") != CHAMPION_AUDIT_KIND:
+        errs.append(f"write_quality role is {result.get('role')!r}, "
+                    f"expected {CHAMPION_AUDIT_KIND!r}")
+    elif not str(result.get("artifact_digest") or "") \
+            or not str(result.get("audited_digest") or ""):
+        errs.append("write_quality receipt carries no artifact/audited digest")
     _adv = rec.get("author_work_advisory")
     if isinstance(_adv, list) and _adv:
         _ids = ", ".join(str(item.get("id") or item.get("issue") or "?")

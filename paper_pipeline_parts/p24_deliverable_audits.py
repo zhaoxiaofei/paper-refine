@@ -2298,8 +2298,16 @@ def response_repair_scope_problems(sb: Path, ledger_rows) -> list:
                  if isinstance(r, dict)
                  and str(r.get("action") or "") == "corrected"}
     problems = []
-    before_md = read_text_bounded(pre / "RESPONSE_TO_REVIEWERS.md") or ""
-    after_md = read_text_bounded(sb / "response" / "RESPONSE_TO_REVIEWERS.md") or ""
+    before_md = read_text_bounded(pre / "RESPONSE_TO_REVIEWERS.md")
+    after_md = read_text_bounded(sb / "response" / "RESPONSE_TO_REVIEWERS.md")
+    if before_md is None:
+        problems.append("the pre-repair response letter is missing or unreadable; "
+                        "its scope cannot be verified")
+    if after_md is None:
+        problems.append("the repaired response letter is missing or unreadable; "
+                        "its scope cannot be verified")
+    if before_md is None or after_md is None:
+        return problems
     before_head, before_blocks = _response_letter_parts(before_md)
     after_head, after_blocks = _response_letter_parts(after_md)
     if before_head != after_head:
