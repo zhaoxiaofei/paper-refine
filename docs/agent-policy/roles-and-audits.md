@@ -334,8 +334,8 @@ original code-side checks (the stage postchecks) before it is consumed, publishe
 certified — that gate is hard. Two of those code-side checks are REGRESSION gates. First, the
 bounded repair's package is compared with its `revised_prerepair/` baseline on the deterministic
 detectors the panel scores (finding-tier format rows, high-severity rows, over-cap sections,
-hand-off placeholders), and a count that GREW fails the attempt (the repair can still record the
-row `rejected`). A format row's identity is its rule, its document ROLE, its location and its
+numeric over-cap word growth, hand-off placeholders), and a count that GREW fails the attempt
+(the repair can still record the row `rejected`). A format row's identity is its rule, its document ROLE, its location and its
 severity: the document's revision token is not part of it, so a repair that re-saves its output
 under a new token does not re-key the rows it inherited, while a row it genuinely introduced (a
 new severity at the same location, or the same rule at a new location) is still a regression. Second, a package may ship only ONE payload document per role: a second copy

@@ -418,8 +418,14 @@ def begin_run_log(cmd: str, root, argv=None) -> Path:
     return path
 
 
+_PROCESS_PIPELINE_IDENTITY = None
+
+
 def pipeline_identity() -> dict:
     """{path, sha256, version, modules} of the script RUNNING right now.
+
+    Frozen once per process: every phase of one invocation must report the
+    same code identity even if the maintained tree changes mid-run (F02).
 
     `setup` records it on the root, so a later invocation can say whether the copy
     it is executing is the one the root was created with. The 2026-09-22 roots made
@@ -434,13 +440,19 @@ def pipeline_identity() -> dict:
     added to the workspace never executed even though the driver version string
     was unchanged.
     """
-    p = Path(__file__).resolve()
-    try:
-        digest = sha256_file(p)
-    except OSError:
-        digest = ""
-    return {"path": str(p), "sha256": digest, "version": VERSION,
+    global _PROCESS_PIPELINE_IDENTITY
+    if _PROCESS_PIPELINE_IDENTITY is None:
+        p = Path(__file__).resolve()
+        try:
+            digest = sha256_file(p)
+        except OSError:
+            digest = ""
+        _PROCESS_PIPELINE_IDENTITY = {
+            "path": str(p), "sha256": digest, "version": VERSION,
             "modules": module_manifest(p.parent)}
+    snap = _PROCESS_PIPELINE_IDENTITY
+    return {"path": snap["path"], "sha256": snap["sha256"],
+            "version": snap["version"], "modules": dict(snap["modules"])}
 
 
 def _asset_dir_paths(dirp: Path, name: str) -> list:
@@ -1082,7 +1094,7 @@ def refuse_foreign_pipeline(ctx: Ctx, command: str) -> None:
             f"then retry.", code=2)
     driver_dir = Path(__file__).resolve().parent
     if driver_dir != ctx.root.resolve() and st["recorded_modules"]:
-        running_modules = module_manifest(driver_dir)
+        running_modules = pipeline_identity().get("modules") or {}
         differing = _strict_diffs(
             name for name, digest in st["recorded_modules"].items()
             if name not in (DRIVER_BASENAME, LEGACY_DRIVER_BASENAME) \
