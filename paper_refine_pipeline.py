@@ -176,15 +176,13 @@ AND 28 AT |field| = 8 WITH THE DEFAULT 2 JUDGES)
     integration arm exists, and its field is only the incumbents (the original
     and the earlier pins, after content dedup) plus the revised candidate.
     V-vs-W and W-vs-V are
-    independent judgments from independent sessions, which is why the ranking
-    LEADS on the round's reported DEFECT PREFIX (the issue census accumulated in
-    severity_tier_category order until the cleanest version reaches the
-    configured floor, or every cell is used); below it come the median of the
-    FLAT score list (not a two-level median), then the ARITHMETIC MEAN of the
-    same list, the IQR and the CONTENT DIGEST as the final provenance-free
-    fallback (the arm's NAME never decides a tie). The self-reported
+    independent judgments from independent sessions. The ranking key is
+    median desc -> mean desc -> raw severity burden (non-deduped issue-census
+    rows: critical/major/minor weighted 100/10/1) -> IQR desc -> content digest
+    (the arm's NAME never decides a tie); the self-reported
     critical_remaining/writing_remaining values are reported and cross-checked
-    but never rank, and an exact (median, mean, IQR) tie keeps the incumbent base.
+    but never rank, and an exact (median, mean, burden, IQR) tie keeps the
+    incumbent base. See paper_pipeline_parts/ranking.py for the exact key.
     ELIGIBILITY requires the full
     panel (and, for a fresh arm, both directions against the original): a version
     whose panel is short -- because a judge sheet omitted a comparison or a judge

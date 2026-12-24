@@ -356,8 +356,9 @@ closes the post-repair path. For audited outputs, an audit report is bound to th
 evidence it checked. Conformance acceptance also binds the source package and the destination
 journal rules, so changing either requires a new conformance stage. A valid registered early stop
 still owes journal finalization and its audited response where the mode requires one. Bounded repair
-never spawns another repair chain; unresolved post-repair defects stay blocked/manual rather than
-looping.
+never spawns an unbounded repair chain; a repair-introduced residual is withheld (with the
+pre-repair candidate decided and an author advisory) or handled by a bounded trim/follow-up,
+rather than staying terminal blocked/manual. Only true author-only work stays blocked.
 
 ## Rule 1D.
 

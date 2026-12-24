@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 31/32 of the pipeline -- executed by the loader, in order, in the
+# Part 31/33 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals. Imports and names defined by earlier parts are
 # therefore in scope exactly as they were in the single-file source.
 from __future__ import annotations
@@ -23,6 +23,43 @@ CHAMPION_DIR = "champion"
 
 class ChampionAuditBlocked(ValueError):
     """A champion audit completed and left only author work (terminal)."""
+
+
+def champion_code_digest() -> str:
+    """Digest of the pipeline bundle running this champion audit attempt.
+
+    A terminal blocked record is only authoritative for the code that produced
+    it: after `sync-code` replaces the frozen bundle the record is stale and
+    the champion must be re-audited rather than short-circuiting on the old
+    terminal verdict (F04).
+    """
+    try:
+        ident = pipeline_identity()
+        modules = ident.get("modules") or {}
+        payload = json.dumps({
+            "version": ident.get("version"),
+            "sha256": ident.get("sha256"),
+            "modules": modules,
+        }, sort_keys=True, ensure_ascii=False)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    except Exception:                                             # noqa: BLE001
+        return ""
+
+
+def _clear_champion_attempt_fields(rec: dict) -> None:
+    """Drop per-attempt champion fields before a fresh attempt (F12/F52)."""
+    for key in ("blocked_author_work", "blocked_author_kind",
+                "author_work_advisory",
+                "champion_audit_result", "champion_post_champion",
+                "champion_post_changed", "champion_post_run",
+                "champion_post_digest", "champion_withheld",
+                "write_quality"):
+        rec.pop(key, None)
+    rec["status"] = "pending"
+    rec["last_error"] = None
+    rec["postcheck"] = None
+    rec["finished"] = None
+    rec["last_duration"] = None
 
 
 def rid_champion_audit(r: int) -> str:
@@ -147,15 +184,28 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
     sb = ctx.runs_dir / rid
     rec = ctx.run(rid)
     current_pre_digest = recorded_version_digest(ctx, r, pre_champion)
+    current_code = champion_code_digest()
     if (rec and rec.get("status") == "failed"
             and rec.get("blocked_author_work")
+            and rec.get("blocked_author_kind") == "author_only"
             and rec.get("champion_pre") == pre_champion
-            and rec.get("champion_pre_digest") == current_pre_digest):
-        # A completed champion audit that left only author work is terminal:
-        # the scheduler must not relaunch the same audit against the same
-        # champion on the next invocation.
+            and rec.get("champion_pre_digest") == current_pre_digest
+            and rec.get("pipeline_code_digest") == current_code):
+        # A completed champion audit that left only author work is terminal for
+        # the code that produced it: the scheduler must not relaunch the same
+        # audit against the same champion on the next invocation. A record made
+        # by an older bundle is stale after sync-code and gets a fresh audit.
         raise ChampionAuditBlocked(str(rec.get("last_error") or
                                        "blocked author work"))
+    if (rec and rec.get("status") == "failed"
+            and rec.get("blocked_author_work")
+            and (rec.get("pipeline_code_digest") != current_code
+                 or rec.get("blocked_author_kind") != "author_only")):
+        print(f"[run] r{r} champion audit: the recorded terminal block is stale or "
+              f"not a true author-only block; re-auditing the champion")
+        rec.pop("blocked_author_work", None)
+        rec.pop("author_work_advisory", None)
+        rec.pop("blocked_author_kind", None)
     if (rec and rec.get("status") == "done"
             and rec.get("champion_pre") == pre_champion
             and rec.get("champion_pre_digest") == current_pre_digest):
@@ -174,6 +224,41 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
     if rec is None:
         rec = ctx.register(rid, CHAMPION_AUDIT_KIND, r, f"runs/{rid}",
                            champion_pre=pre_champion)
+    # Reconcile lifetime attempt accounting from the archived history before
+    # spending a fresh attempt (F16), so a migrated/older record does not
+    # restart at attempt 1 or report null timings.
+    _history = rec.get("attempts_log") if isinstance(rec.get("attempts_log"), list) else []
+    if not rec.get("attempts") and _history:
+        rec["attempts"] = len(_history)
+    if not rec.get("stage_attempts") and _history:
+        rec["stage_attempts"] = len(_history)
+    _done = 0
+    try:
+        _done = int(rec.get("attempts_done") or 0)
+    except (TypeError, ValueError, OverflowError):
+        _done = 0
+    _seen = len(_history)
+    for _entry in _history:
+        if not isinstance(_entry, dict):
+            continue
+        try:
+            _n = int(_entry.get("attempt") or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if _n > _seen:
+            _seen = _n
+    if _seen > _done:
+        rec["attempts_done"] = _seen
+    if not rec.get("started") and (rec.get("created") or _history):
+        _moved = next((str(e.get("moved_at") or "") for e in _history
+                       if isinstance(e, dict) and e.get("moved_at")), "")
+        rec["started"] = rec.get("created") or _moved or None
+    if rec.get("last_duration") is None:
+        _wq = rec.get("write_quality") if isinstance(rec.get("write_quality"), dict) else {}
+        _durs = [float(s.get("duration") or 0.0)
+                 for s in (_wq.get("sessions") or []) if isinstance(s, dict)]
+        if _durs:
+            rec["last_duration"] = round(sum(_durs), 1)
     if sb.exists():
         # A partial/previous attempt is not a valid input tree. Archive it the
         # same way the ordinary retry path does; the new audit starts fresh.
@@ -183,11 +268,10 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
             pass
         if sb.exists():
             rmtree_force(sb, ignore_errors=True)
-    rec["status"] = "pending"
-    rec["last_error"] = None
-    rec["postcheck"] = None
+    _clear_champion_attempt_fields(rec)
     rec["champion_pre"] = pre_champion
     rec["champion_pre_digest"] = current_pre_digest
+    rec["pipeline_code_digest"] = current_code
     rec["write_retry_policy"] = write_retry_policy(
         DEFAULTS["retries"] if retries is None else retries,
         DEFAULTS["retry_backoff"] if retry_backoff is None else retry_backoff,
@@ -205,14 +289,25 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
                           "report a bounded repair plan.\n")
         pre_artifact_digest = _write_owned_digest(sb / CHAMPION_DIR)
         result = audit_write_output(sb, rec, cmd, timeout,
-                                    output_rel=CHAMPION_DIR, repair=True)
+                                    output_rel=CHAMPION_DIR, repair=True, ctx=ctx)
         rec["write_quality"] = result
         if isinstance(result, dict) and result.get("author_work_advisory"):
             rec["author_work_advisory"] = list(result["author_work_advisory"])
+        if isinstance(result, dict) and result.get("withheld_candidate"):
+            rec["champion_withheld"] = {
+                "reason": str(result.get("withheld_reason") or
+                              "repaired candidate withheld")[:600],
+                "candidate_kept": pre_champion,
+                "advisory_ids": [str(item.get("id") or item.get("issue") or "?")
+                                 for item in
+                                 (result.get("author_work_advisory") or [])
+                                 if isinstance(item, dict)][:40],
+            }
         if isinstance(result, dict) and result.get("status") == "blocked":
             _blocked = result.get("blocked_author_work")
             if isinstance(_blocked, list) and _blocked:
                 rec["blocked_author_work"] = list(_blocked)
+                rec["blocked_author_kind"] = "author_only"
             raise ChampionAuditBlocked(str(result.get("error") or "blocked author work"))
         rec["champion_audit_result"] = {
             "status": result.get("status"), "repairs": result.get("repairs", 0),
@@ -227,6 +322,7 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
             post_rec = _publish_champion_repair(ctx, r, sb, rec)
         rec.update(
             status="done", finished=utcnow(), last_error=None,
+            pipeline_code_digest=current_code,
             last_duration=round(time.time() - _t0, 1),
             postcheck={"ok": True, "errors": [], "warnings": [],
                        "checked_at": utcnow()},
@@ -246,6 +342,7 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
                 "reused": False, "sandbox": f"runs/{rid}"}
     except Exception as exc:
         rec.update(status="failed", finished=utcnow(),
+                   pipeline_code_digest=current_code,
                    last_duration=round(time.time() - _t0, 1),
                    last_error=str(exc),
                    postcheck={"ok": False, "errors": [str(exc)], "warnings": [],
@@ -276,10 +373,69 @@ def materialize_post_repair_judges(ctx: Ctx, r: int,
                 same_view = (
                     existing.get("target_digest") == recorded_version_digest(ctx, r, vid)
                     and saved_field == recorded_version_digest(ctx, r, other))
+                if same_view and not hash_checks_skipped():
+                    _seed = f"{judge_salt_of(ctx)}|{token}|{j}"
+                    try:
+                        if judge_view_digest(sb / "target") != expected_view_digest(
+                                ctx, r, vid, f"{_seed}|target"):
+                            same_view = False
+                        else:
+                            for _label, _other in (
+                                    existing.get("label_map") or {}).items():
+                                if judge_view_digest(sb / "field" / _label) != \
+                                        expected_view_digest(
+                                            ctx, r, _other,
+                                            f"{_seed}|{_label}"):
+                                    same_view = False
+                                    break
+                    except Exception:                         # noqa: BLE001
+                        same_view = False
+                # A post-repair judge session is bound to the prompt/config/code
+                # that produced it, exactly like the main judge panel: after
+                # sync-code (or a prompt-builder change) an old session must not
+                # keep judging with its stale prompt (F27/R02).
+                try:
+                    _lm_existing = existing.get("label_map") or {}
+                    _labels_existing = list(_lm_existing) or [
+                        sample_labels(r, f"post_repair|{vid}", j, 1,
+                                      salt=judge_salt_of(ctx))[0]]
+                    _seed_existing = f"{judge_salt_of(ctx)}|{token}|{j}"
+                    _expected_prompt = judge_prompt(
+                        sb, rid, r, token, j, judges, _labels_existing,
+                        field_first=False,
+                        caption_limit=caption_limit_of(ctx),
+                        zotero=zotero_mode_of(ctx),
+                        venue=venue_profile_of(ctx),
+                        dedup_mode=dedup_mode_of(ctx),
+                        author_to_complete=author_to_complete_mode_of(ctx),
+                        venue_norm=venue_norm_for(ctx),
+                        execution_profile=execution_profile_of(ctx),
+                        judge_view_note=judge_view_omission_note(
+                            ctx, r, vid, j,
+                            {_labels_existing[0]: other},
+                            seed=_seed_existing))
+                    _expected_prompt_sha = hashlib.sha256(
+                        _expected_prompt.encode("utf-8")).hexdigest()
+                except Exception:                             # noqa: BLE001
+                    _expected_prompt_sha = ""
+                _cur_code = (champion_code_digest()
+                             if "champion_code_digest" in globals() else "")
+                _prompt_changed = bool(
+                    existing.get("contract") != JUDGE_CONTRACT_VERSION
+                    or existing.get("prompt_contract") != JUDGE_CONTRACT_VERSION
+                    or not existing.get("prompt_sha256")
+                    or (_expected_prompt_sha
+                        and existing.get("prompt_sha256") != _expected_prompt_sha)
+                    or (_cur_code
+                        and existing.get("pipeline_code_digest") != _cur_code))
+                if _prompt_changed:
+                    same_view = False
                 if same_view:
                     out.append(rid)
                     continue
-                # The pre/post champion bytes changed: never let a done sheet
+                # The pre/post champion bytes or prompt/config/code changed:
+                # never let a done sheet from the old bytes survive as this
+                # pair's judgment.
                 # from the old bytes survive as this pair's judgment.
                 rmtree_force(sb, ignore_errors=True)
                 existing["status"] = "pending"
@@ -325,6 +481,13 @@ def materialize_post_repair_judges(ctx: Ctx, r: int,
             rec["field_digests"] = [{"id": other,
                                      "digest": recorded_version_digest(ctx, r, other)}]
             rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
+            try:
+                rec["prompt_sha256"] = hashlib.sha256(
+                    (sb / "PROMPT.md").read_bytes()).hexdigest()
+                rec["prompt_contract"] = JUDGE_CONTRACT_VERSION
+                rec["pipeline_code_digest"] = champion_code_digest()
+            except OSError:
+                pass
             rec["inputs_manifest"] = {"target": hash_manifest(sb / "target"),
                                       "field": hash_manifest(sb / "field")}
             out.append(rid)
@@ -420,9 +583,15 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
             ctx, r, pre, cmd=cmd, timeout=timeout, retries=retries,
             retry_backoff=retry_backoff, retry_backoff_max=retry_backoff_max)
     except ChampionAuditBlocked as exc:
+        _blocked_ids = [str(item.get("id") or item.get("issue") or "?")
+                        for item in ((ctx.run(rid_champion_audit(r)) or {})
+                                     .get("blocked_author_work") or [])
+                        if isinstance(item, dict)]
+        _detail = str(exc) + (" [blocked ids: " + ", ".join(_blocked_ids[:20]) + "]"
+                              if _blocked_ids else "")
         try:
             recover_stage_incident(
-                "BLOCKED_AUTHOR_WORK", f"r{r} champion audit", str(exc),
+                "BLOCKED_AUTHOR_WORK", f"r{r} champion audit", _detail,
                 action="preserve the completed champion audit and leave its author-work "
                        "blocked state for the author; do not relaunch the same audit",
                 effect="the champion package is not audited or pinned; the round "
@@ -453,12 +622,20 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
             base_block, used=True,
             reason=f"champion audit failed: {exc}"[:400], error=str(exc))
     post = chain.get("post_champion")
+    _audit_rec = ctx.run(rid_champion_audit(r)) or {}
+    _block_adv = (_audit_rec.get("author_work_advisory")
+                  if isinstance(_audit_rec.get("author_work_advisory"), list) else [])
+    _block_withheld = _audit_rec.get("champion_withheld")
     block = dict(base_block, used=True, post_champion=post,
                  audit_mode=champion_audit_of(ctx),
                  audit_run=rid_champion_audit(r),
                  repair_run=rid_champion_repair(r) if post else None,
                  reason=("no repairable champion defect" if not post
                          else "champion audited and bounded-repaired"))
+    if _block_withheld:
+        block["withheld"] = _block_withheld
+    if _block_adv:
+        block["author_work_advisory"] = list(_block_adv)
     if not post:
         block["final_champion"] = pre
         return True, dict(pre_sel), block
@@ -558,8 +735,23 @@ def postcheck_champion_audit(ctx: Ctx, rec: dict):
     if marker_problem:
         errs.append(marker_problem)
     result = rec.get("write_quality") if isinstance(rec.get("write_quality"), dict) else {}
-    if result and str(result.get("status") or "done") != "done":
+    if not result:
+        errs.append("write_quality receipt is missing or empty")
+    elif str(result.get("status") or "done") != "done":
         errs.append(f"write_quality status is {result.get('status')!r}, not done")
+    _adv = rec.get("author_work_advisory")
+    if isinstance(_adv, list) and _adv:
+        _ids = ", ".join(str(item.get("id") or item.get("issue") or "?")
+                         for item in _adv[:8] if isinstance(item, dict))
+        warns.append(f"the champion audit carried {len(_adv)} author-work "
+                     f"advisory item(s) (full list in the run record / "
+                     f"write_quality/RESULT.json): {_ids}"
+                     + (f", +{len(_adv) - 8} more" if len(_adv) > 8 else ""))
+    _wh = rec.get("champion_withheld")
+    if isinstance(_wh, dict) and _wh:
+        warns.append("the repaired champion candidate was withheld and the pre-repair "
+                     "champion is kept: "
+                     + str(_wh.get("reason") or "author advisory")[:400])
     if rec.get("champion_post_champion") == CHAMPION_REPAIRED_ID:
         post = _champion_repair_record(ctx, int(rec.get("round") or 0))
         if not post or post.get("status") != "done":
@@ -678,13 +870,42 @@ def run_selected_champion_stages(ctx: Ctx, r: int, selected: list, *,
         return False
     # Keep the round's own pre-repair champion when a single stage is re-run.
     if "champion_audit" in selected:
-        chain = champion_audit_chain(
-            ctx, r, pre, cmd=cmd, timeout=timeout,
-            retries=DEFAULTS["retries"] if retries is None else retries,
-            retry_backoff=(DEFAULTS["retry_backoff"]
-                           if retry_backoff is None else retry_backoff),
-            retry_backoff_max=(DEFAULTS["retry_backoff_max"]
-                               if retry_backoff_max is None else retry_backoff_max))
+        try:
+            chain = champion_audit_chain(
+                ctx, r, pre, cmd=cmd, timeout=timeout,
+                retries=DEFAULTS["retries"] if retries is None else retries,
+                retry_backoff=(DEFAULTS["retry_backoff"]
+                               if retry_backoff is None else retry_backoff),
+                retry_backoff_max=(DEFAULTS["retry_backoff_max"]
+                                   if retry_backoff_max is None else retry_backoff_max))
+        except ChampionAuditBlocked as exc:
+            try:
+                recover_stage_incident(
+                    "BLOCKED_AUTHOR_WORK", f"r{r} champion audit", str(exc),
+                    action="preserve the completed champion audit and leave its "
+                           "author-work blocked state for the author",
+                    effect="the champion package is not audited or pinned; the "
+                           "round stays pending for author work",
+                    outcome="degraded")
+            except Exception:                                     # noqa: BLE001
+                pass
+            print(f"[run] r{r} champion audit BLOCKED: author work required: {exc}")
+            ctx.save_state()
+            return False
+        except Exception as exc:                                  # noqa: BLE001
+            try:
+                recover_stage_incident(
+                    "RETRY_EXHAUSTED", f"r{r} champion audit", str(exc),
+                    action="preserve the failed champion audit attempt and leave "
+                           "the round pending for an explicit retry",
+                    effect="the champion package is not audited or pinned; the "
+                           "round is not decided",
+                    outcome="exhausted")
+            except Exception:                                     # noqa: BLE001
+                pass
+            print(f"[run] r{r} champion audit FAILED: {exc}")
+            ctx.save_state()
+            return False
         print(f"[run] r{r} champion audit complete: post_champion="
               f"{chain.get('post_champion') or 'none'}")
     if "champion_repair" in selected:
@@ -793,6 +1014,29 @@ def decision_champion_selection(ctx, r, agg, sel, rrec):
     elif final_champion and rrec.get("champion") != final_champion:
         mismatch = (f"stored post-repair champion {final_champion!r} != stored "
                     f"champion {rrec.get('champion')!r}")
+    if mismatch is None and post_block.get("applied"):
+        _agg = post_block.get("aggregate")
+        _pre_id = str(post_block.get("pre_champion") or stored_pre or "")
+        _post_id = str(post_block.get("post_champion") or CHAMPION_REPAIRED_ID)
+        if (isinstance(_agg, dict) and _agg.get("stats")
+                and _pre_id and _post_id):
+            try:
+                _sel_re, _final_re = _select_post_repair_champion(
+                    ctx, r, _agg, _pre_id, _post_id)
+                _stored_sel_final = str(
+                    (post_block.get("selection") or {}).get("champion") or "")
+                if _final_re != final_champion:
+                    mismatch = (
+                        f"re-derived post-repair champion {_final_re!r} != stored "
+                        f"final_champion {final_champion!r}")
+                elif (_stored_sel_final
+                      and _stored_sel_final != _final_re):
+                    mismatch = (
+                        f"re-derived post-repair champion {_final_re!r} != stored "
+                        f"selection champion {_stored_sel_final!r}")
+            except Exception as _exc:                              # noqa: BLE001
+                mismatch = (f"post-repair champion could not be re-derived: "
+                            f"{type(_exc).__name__}: {_exc}")
     if mismatch:
         decided_by = rrec.get("pipeline_version")
         if decided_by and decided_by != VERSION:

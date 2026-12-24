@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 26/32 of the pipeline -- executed by the loader, in order, in the
+# Part 26/33 of the pipeline -- executed by the loader, in order, in the
 # loader's own module globals.
 #
 # Shared severity tiers, recovery records and the ``--fail-tier`` policy for
@@ -68,9 +68,10 @@ RECOVERY_CATEGORIES = {
     ),
     "BLOCKED_AUTHOR_WORK": (
         _shared.TIER_WARNING,
-        "preserve the completed audit/repair evidence, record the author-work items, "
-        "and leave the stage blocked until the author resolves them; do not relaunch "
-        "the same audit against the unchanged package.",
+        "preserve the completed audit/repair evidence and record the author-work items "
+        "with their ids/evidence; repair-introduced residuals are withheld with a "
+        "pre-repair fallback and author advisory, while only true author-only work "
+        "stays blocked until the author resolves it (do not relaunch unchanged work).",
     ),
     "ARTIFACT_INCOMPLETE": (
         _shared.TIER_ERROR,
@@ -285,6 +286,7 @@ class PaperRecovery:
             "fail_tier": _shared.TIER_NAMES[self.fail_tier],
             "fail_tier_rank": self.fail_tier,
         }
+        self._start_metadata = dict(metadata)
         ok = self.journal.start(metadata)
         self.started = True
         try:
@@ -316,6 +318,7 @@ class PaperRecovery:
         if not looks_like_root:
             return False
         previous = self.journal.records()
+        old_journal = self.journal
         # `start()` writes a fresh started_at; the invocation actually began on
         # the fallback journal, so preserve that original instant across the
         # bind instead of reporting the bind time as the start.
@@ -327,16 +330,19 @@ class PaperRecovery:
             fallback_directory=self.fallback_dir,
             filename=RECOVERY_JOURNAL_FILENAME,
         )
-        self.journal.start(
-            {
-                "tool": "paper-refine",
-                "command": self.command,
-                "root": str(self.root),
-                "fail_tier": _shared.TIER_NAMES[self.fail_tier],
-                "fail_tier_rank": self.fail_tier,
-                "resumed_from_fallback": str(self.fallback_dir),
-            }
-        )
+        _bind_meta = dict(getattr(self, "_start_metadata", None) or {
+            "tool": "paper-refine",
+            "command": self.command,
+            "argv": self.argv,
+            "root": str(self.root),
+            "fail_tier": _shared.TIER_NAMES[self.fail_tier],
+            "fail_tier_rank": self.fail_tier,
+        })
+        _bind_meta.update({
+            "root": str(self.root),
+            "resumed_from_fallback": str(self.fallback_dir),
+        })
+        self.journal.start(_bind_meta)
         if original_started:
             try:
                 manifest = json.loads(self.journal.run_path.read_text(encoding="utf-8"))
@@ -358,6 +364,26 @@ class PaperRecovery:
             title="Recovery report",
         )
         self._bound = True
+        # The fallback journal/report must not keep claiming in_progress for the
+        # rest of the run now that the authoritative journal lives under root
+        # (F23). Finalize the fallback as superseded, after its records were
+        # copied, and mark any fallback report superseded.
+        try:
+            old_journal.finalize("superseded", summary=self.controller.summary(),
+                                 exit_code=None)
+        except Exception:                                         # noqa: BLE001
+            pass
+        try:
+            _fb_report = self.fallback_dir / RECOVERY_REPORT_FILENAME
+            if _fb_report.is_file():
+                _txt = _fb_report.read_text(encoding="utf-8")
+                _new = _txt.replace("Status: **in_progress**",
+                                    "Status: **superseded** (authoritative journal moved to "
+                                    f"{self.root / RECOVERY_REPORT_FILENAME})")
+                if _new != _txt:
+                    _fb_report.write_text(_new, encoding="utf-8")
+        except OSError:
+            pass
         try:
             self.report.mark_interrupted(self.run_id)
         except _shared.ReportWriteError as exc:
@@ -661,7 +687,7 @@ def recover_stage_incident(code: str, operation: str, detail, *,
     )
 
 
-def record_incomplete_round(ctx, rounds, *, tolerated=False, detail=""):
+def record_incomplete_round(ctx, rounds, *, tolerated=False, detail="", code=None):
     """Record an incomplete round (or a tolerated failed trial) and its consequence.
 
     Example: a round that exhausted its retries is recorded as ERROR with the
@@ -692,10 +718,14 @@ def record_incomplete_round(ctx, rounds, *, tolerated=False, detail=""):
             "complete revision",
             failure=detail or "a stage exhausted its retries and a failed trial was tolerated",
         )
+    _code = str(code or "RETRY_EXHAUSTED")
+    _msg = (detail or ("the round is incomplete after its bounded retries"
+                       if _code == "RETRY_EXHAUSTED"
+                       else "the round is blocked on author work"))
     return record_recovery(
-        "RETRY_EXHAUSTED",
+        _code,
         "round %s" % numbers,
-        detail or "the round is incomplete after its bounded retries",
+        _msg,
         recovery_action="preserve every completed round and failed attempt; leave the "
         "incomplete round pending for an explicit resume or retry",
         outcome="degraded",
@@ -705,9 +735,9 @@ def record_incomplete_round(ctx, rounds, *, tolerated=False, detail=""):
         "counted as complete",
         remaining_uncertainty="what the failed session(s) would have produced",
         human_review=True,
-        output_effects="the run is incomplete from this round onward; completed outputs are "
-        "preserved, but the manuscript is not the final answer for this configuration",
-        failure=detail or "the round did not finish after its bounded retries",
+        output_effects=("the run is incomplete from this round onward; completed outputs are "
+                        "preserved, but the manuscript is not the final answer for this configuration"),
+        failure=_msg,
     )
 
 

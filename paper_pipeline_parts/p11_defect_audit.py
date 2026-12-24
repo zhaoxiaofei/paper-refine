@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 11/32 of the pipeline -- executed by the
+# Part 11/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -22,7 +22,6 @@ from __future__ import annotations
 #   reports/round<r>_auditedTP_issue_cumulative.csv its prefix sums
 #   reports/round<r>_auditedTP_raw_scores.csv       the round's score rows (scores are
 #                                                   not audited) under the audited name
-#   reports/round<r>_auditedTP_dedup_audit.json     merges whose kept row is a TP
 #   reports/round<r>_defect_audit.json              the audit's own record (verdicts)
 #
 # The audited aggregation is a COPY: `agg` itself is never mutated, `sel` never
@@ -783,37 +782,6 @@ def write_round_audited_defects(ctx: Ctx, r: int, labelled: list,
     return write_csv_atomic(p, DEFECT_AUDIT_FIELDS, rows)
 
 
-def _audited_dedup_payload(ctx: Ctx, r: int, agg: dict, labelled: list) -> dict:
-    """The dedup merges whose KEPT row survived the audit as a TP."""
-    base = dedup_audit_payload(ctx, r, agg)
-    kept = {}
-    for item in labelled or []:
-        if item.get("audit_label") != "TP":
-            continue
-        if str(item.get("counted") or "yes").strip().lower() == "no":
-            continue
-        vid = str(item.get("version"))
-        # The merge records store the KEPT excerpt through the location
-        # tokenizer (`line 42: quote` -> `line 42 quote`), so this side must be
-        # normalized the same way or the `line N: <quote>` form never matches.
-        excerpt = " ".join(dedup_location_of(item.get("evidence"))[1])[:200]
-        kept.setdefault((vid, str(item.get("session"))), []).append(excerpt)
-    merges = []
-    for m in base.get("merges") or []:
-        key = (str(m.get("version")), str(m.get("kept_session")))
-        needle = " ".join(str(m.get("kept_excerpt") or "").split())[:200].lower()
-        for excerpt in kept.get(key, []):
-            if excerpt[:120] and (excerpt.startswith(needle[:120])
-                                  or needle[:120].startswith(excerpt[:120])):
-                merges.append(m)
-                break
-    out = dict(base)
-    out["audited"] = True
-    out["merged_rows"] = len(merges)
-    out["merges"] = merges
-    return out
-
-
 def write_defect_audit_reports(ctx: Ctx, r: int, agg: dict, labelled: list,
                                audited: dict = None) -> list:
     """Write the whole TP-only report family; returns the paths written."""
@@ -834,7 +802,7 @@ def write_defect_audit_reports(ctx: Ctx, r: int, agg: dict, labelled: list,
 
 _AUDITED_DEFECT_REPORT_SUFFIXES = (
     "defects.csv", "issue_census.csv", "issue_matrix.csv",
-    "issue_cumulative.csv", "raw_scores.csv",
+    "issue_cumulative.csv", "raw_scores.csv", "dedup_audit.json",
 )
 
 

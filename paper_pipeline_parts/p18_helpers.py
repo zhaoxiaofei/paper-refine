@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 18/32 of the pipeline -- executed by the loader AFTER the command
+# Part 18/33 of the pipeline -- executed by the loader AFTER the command
 # functions, in the loader's own module globals. These are pure helpers
 # (no module-level side effects): the lower-numbered parts call them at
 # runtime, so they may live after the CLI definitions. Split out of
@@ -1816,7 +1816,17 @@ def resolve_judge_run_ids(ctx: Ctx, only, label: str = "[run]", sink=None,
         for vid in judgeable_ids(ctx, r):
             key = judge_token_for(ctx, r, vid)
             if key not in index:
-                index[key] = (int(r), str(vid))
+                index[key] = (int(r), str(vid), "judge")
+        # Post-repair judge sessions are printed by `agents` with the same
+        # judge_<token>_j<k> spelling; their token keys the post_repair pair.
+        if champion_audit_of(ctx) != "off":
+            pre_side = str((ctx.round_rec(r) or {}).get("pre_repair_champion") or "")
+            if not pre_side:
+                _cands = judgeable_ids(ctx, r)
+                pre_side = str(_cands[0]) if _cands else ""
+            for _side in ([pre_side] if pre_side else []) + [CHAMPION_REPAIRED_ID]:
+                key = judge_token_for(ctx, r, f"post_repair|{_side}")
+                index.setdefault(key, (int(r), str(_side), "post_repair_judge"))
     for tok, part in list(only.judge_run_ids):
         m = re.fullmatch(r"judge_([0-9a-z]+?)(?:_j(\d+))?", str(tok))
         hit = index.get(m.group(1)) if m else None
@@ -1824,14 +1834,23 @@ def resolve_judge_run_ids(ctx: Ctx, only, label: str = "[run]", sink=None,
             die(f"{flag}: {part!r} is not a judge session of this root. The ids `agents` prints "
                 f"are accepted (e.g. `judge_{JUDGE_TOKEN_PREFIX}1a2b3c4d_j1`); run `agents --root "
                 f"{ctx.root}` to see the ones that exist here.", code=2)
-        r, vid = hit
-        # the round stays in the KEY: judge_spec_for() re-adds `r<round>_` to a
-        # round-qualified token, so the token itself carries only the version
-        sel = f"{vid}" + (f"_j{m.group(2)}" if m.group(2) else "")
-        only.judge_selectors.setdefault(r, []).append(sel)
+        r, vid, _kind = hit
         only.rounds.add(int(r))
-        line = (f"{label} {flag} {part!r}: judge run id -> round {r}, version {vid}"
-                + (f", judge {m.group(2)}" if m.group(2) else " (that version's whole panel)"))
+        if _kind == "post_repair_judge":
+            if int(r) not in only.pairs:
+                only.pairs[int(r)] = {"post_repair_judge"}
+            elif only.pairs[int(r)]:
+                only.pairs[int(r)].add("post_repair_judge")
+            line = (f"{label} {flag} {part!r}: post-repair judge run id -> round {r}, "
+                    f"version {vid}"
+                    + (f", judge {m.group(2)}" if m.group(2) else " (the post-repair panel)"))
+        else:
+            # the round stays in the KEY: judge_spec_for() re-adds `r<round>_` to a
+            # round-qualified token, so the token itself carries only the version
+            sel = f"{vid}" + (f"_j{m.group(2)}" if m.group(2) else "")
+            only.judge_selectors.setdefault(r, []).append(sel)
+            line = (f"{label} {flag} {part!r}: judge run id -> round {r}, version {vid}"
+                    + (f", judge {m.group(2)}" if m.group(2) else " (that version's whole panel)"))
         if sink is None:
             print(line)
         else:
@@ -2230,12 +2249,26 @@ def _remap_retokenized_paths(rec: dict, dirp: Path, renames: dict,
         return
     ordered = sorted(mapping.items(), key=lambda kv: -len(kv[0]))
 
+    # Path mappings must match at a path boundary: an unanchored replace of
+    # `.../revised` into `.../revised_postrepair` corrupted sibling
+    # `.../revised_prerepair/` paths, and a bare basename corrupted longer names
+    # (F54). A key containing a separator only matches a complete path/segment.
+    _path_re = {}
+    for old, new in ordered:
+        if "/" in old or "\\" in old:
+            _path_re[old] = re.compile(
+                r"(?<![A-Za-z0-9_.-])" + re.escape(old) + r"(?![A-Za-z0-9_.-])")
+        else:
+            _path_re[old] = re.compile(
+                r"(?<![A-Za-z0-9_.-])" + re.escape(old) + r"(?![A-Za-z0-9_.-])")
+
     def _remap(obj):
         if isinstance(obj, str):
             out = obj
             for old, new in ordered:
-                if old in out:
-                    out = out.replace(old, new)
+                pat = _path_re.get(old)
+                if pat is not None and pat.search(out):
+                    out = pat.sub(lambda _m, _new=new: _new, out)
             return out
         if isinstance(obj, list):
             return [_remap(v) for v in obj]
@@ -2246,13 +2279,17 @@ def _remap_retokenized_paths(rec: dict, dirp: Path, renames: dict,
     for _key in _RETOKENIZED_REMAP_FIELDS:
         if rec.get(_key) is not None:
             rec[_key] = _remap(rec[_key])
-    labels = {str(rec.get("id") or ""),
-              str((rec.get("format_fix") or {}).get("label") or "")}
+    _ff = rec.get("format_fix")
+    _ff_label = _ff.get("label") if isinstance(_ff, dict) else ""
+    labels = {str(rec.get("id") or ""), str(_ff_label or "")}
     parent = dirp.parent
     for label in labels:
         safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", label) or "format"
         art = parent / f"FORMAT_FIX_{safe}.json"
-        if not art.is_file() or art.is_symlink():
+        try:
+            if not art.is_file() or art.is_symlink():
+                continue
+        except OSError:
             continue
         try:
             text = read_text_bounded(art)

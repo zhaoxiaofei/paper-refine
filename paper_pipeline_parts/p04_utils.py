@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 04/32 of the pipeline -- executed by the
+# Part 04/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -9740,78 +9740,6 @@ def is_non_shippable_name(name: str) -> bool:
                 or is_word_owner_name(name))
 
 
-def strip_non_shippable_files_in_dir(dirp: Path) -> dict:
-    """Delete `is_non_shippable_name` files below `dirp`; return what went.
-
-    The stage-side sweep before a package's corpus identity is recorded (and
-    the last-resort helper for a package built by an older orchestrator; a
-    publication that meets such a package preserves the pin and reports the
-    residue instead of changing judged bytes). Files inside an EVIDENCE area
-    are never touched -- that
-    subtree is read-only by contract (`raw-data/` is a byte-frozen input). A
-    `__pycache__/` directory emptied by removing its bytecode files is removed
-    too (bottom-up): an empty directory is still a directory the next round
-    would carry, and leaving it contradicts this sweep's own contract (F082).
-
-    Returns `{"removed": [rel, ...], "kept_in_evidence": [rel, ...],
-    "failed": [{path, error}, ...]}`. A non-empty `failed` list RAISES after
-    the sweep: a junk file still in the tree must never be reported as gone,
-    because the caller then records the corpus digest and a clean sweep while
-    the file ships (F145).
-    """
-    out = {"removed": [], "kept_in_evidence": [], "failed": []}
-    dirp = Path(dirp)
-    if dirp.is_symlink():
-        # `rglob` would descend through a root link and `unlink()` the target's
-        # files. A package root is a real directory; a link is a different tree
-        # and is never this function's to delete.
-        out["skipped_symlink"] = str(dirp)
-        return out
-    if not dirp.is_dir():
-        return out
-    for q in sorted(dirp.rglob("*")):
-        if not q.is_file() or not is_non_shippable_name(q.name):
-            continue
-        rel = q.relative_to(dirp).as_posix()
-        if is_evidence_rel(rel):
-            out["kept_in_evidence"].append(rel)
-            continue
-        try:
-            q.unlink()
-        except FileNotFoundError:
-            pass                          # already gone: nothing left to ship
-        except OSError as e:
-            # Never `continue` silently: the path would be in neither list, and
-            # the stage would certify a sweep that left the junk in place.
-            out["failed"].append({"path": rel, "error": f"{type(e).__name__}: {e}"})
-            continue
-        out["removed"].append(rel)
-    # A __pycache__ directory this sweep emptied is residue with no content:
-    # remove it bottom-up so the delivered/corpus tree does not carry the empty
-    # directory the docstring promises to avoid (F082).
-    for cache in sorted((p for p in dirp.rglob("__pycache__")
-                         if p.is_dir() and not p.is_symlink()),
-                        key=lambda p: len(p.parts), reverse=True):
-        # The directory sweep honours the same evidence-area guard as the file
-        # loop: a cache directory below `raw-data/` (or another evidence area)
-        # is part of a byte-frozen input and is never removed (R05).
-        if is_evidence_rel(cache.relative_to(dirp).as_posix()):
-            continue
-        try:
-            if not any(cache.iterdir()):
-                cache.rmdir()
-        except OSError:
-            continue
-    if out["failed"]:
-        err = OSError(
-            "the non-shippable-file sweep could not remove "
-            + ", ".join(f"{f['path']} ({f['error']})" for f in out["failed"])
-            + "; the package still carries file(s) no submission may ship")
-        # Carry the removals that DID happen: the caller's failure record must
-        # not report an empty `removed` list (F100).
-        err.partial = out
-        raise err
-    return out
 
 
 def strip_stage_non_shippable(sb: Path, pkg_dir: Path) -> dict:

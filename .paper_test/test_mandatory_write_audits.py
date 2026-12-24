@@ -200,11 +200,14 @@ class WriteAuditTests(unittest.TestCase):
                 pp.write_json_atomic(sb / "AUDIT.json", {"rows": [current], "blocked": []})
             return result
         result = self.audit(repair=True, fake=residual)
-        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["status"], "done")
+        self.assertTrue(result.get("withheld_candidate"))
+        self.assertNotIn("blocked_author_work", result)
         self.assertTrue(any(isinstance(r, dict) and r.get("id") == "RP-1"
-                            for r in (result.get("blocked_author_work") or [])))
+                            for r in (result.get("author_work_advisory") or [])))
         self.assertEqual(sum(c[1] == "write-repair" for c in self.calls), 1)
         self.assertEqual((self.output / "letter.md").read_bytes(), self.before)
+        self.assertEqual(pp.write_quality_problem(self.sb, "response", self.rec), "")
 
     def test_audit_failure_cannot_be_masked_by_valid_output(self):
         def failing(sb, rec, cmd, timeout, *args):
@@ -329,8 +332,14 @@ class WriteAuditTests(unittest.TestCase):
             return {"rc": 0, "dur": 0, "error": None}
 
         result = self.audit(repair=True, fake=fake)
-        self.assertEqual(result["status"], "blocked")
-        self.assertTrue(result.get("blocked_author_work"))
+        self.assertEqual(result["status"], "done")
+        self.assertTrue(result.get("withheld_candidate"))
+        self.assertNotIn("blocked_author_work", result)
+        advisory = result.get("author_work_advisory") or []
+        self.assertTrue(any(isinstance(r, dict) and r.get("id") == "B-01"
+                            for r in advisory))
+        self.assertTrue(any(isinstance(r, dict) and r.get("id") == "RP-1"
+                            for r in advisory))
         self.assertEqual((out / "letter.md").read_text(), "n = 10\n")
 
     def test_diversity_audit_prompt_keeps_author_work_outside_the_candidate_mandate(self):
@@ -347,7 +356,8 @@ class WriteAuditTests(unittest.TestCase):
 
         self.audit(fake=fake)
         self.assertTrue(prompts)
-        self.assertIn("not a defect of this diversity candidate", prompts[0])
+        self.assertIn("not a defect of this writer's artifact", prompts[0])
+        self.assertIn("carried_author_note", prompts[0])
 
     def test_diversity_candidate_advisory_author_work_is_reported_as_a_warning(self):
         warns = pp._candidate_author_work_warnings({"write_quality": {

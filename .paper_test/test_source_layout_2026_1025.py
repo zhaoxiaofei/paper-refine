@@ -291,7 +291,7 @@ def test_operational_contract():
           "Certification is a verdict on the integrity of that decision, not a claim that the "
           "package is clean" in flat_agents
           and "no output calls such a round clean" in flat_agents
-          and "A post-repair verification record that leaves an unrepaired defect is reported"
+          and "A post-repair verification record that leaves an unrepaired defect withholds the repaired candidate"
               in flat_agents)
     check("AGENTS.md counts the subordination statement as profile-only text",
           "the subordination statement the next bullet requires" in flat_agents

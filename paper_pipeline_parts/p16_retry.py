@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Part 16/32 of the pipeline -- executed by the
+# Part 16/33 of the pipeline -- executed by the
 # loader, in order, in the loader's own module globals. Imports and names
 # defined by earlier parts are therefore in scope exactly as they were in
 # the single-file source.
@@ -547,7 +547,16 @@ def retry_targets_for_selection(ctx: Ctx, only) -> tuple:
             # `run --only 1` materializes it.
             add(ctx.run(rid_a1(r)))
         planned_stages = {plan_stage_of(e) for e in planned}
-        for stage in sorted(only.classes_for(r) - planned_stages - {"judge", "conform"}):
+        _champ_stages = {"champion_audit", "champion_repair", "post_repair_judge"}
+        for _cstage in sorted(_champ_stages - planned_stages):
+            if not only.stage_selected(r, _cstage):
+                continue
+            _found = [rec for rec in ctx.runs(round_no=r)
+                      if rec.get("kind") == _cstage]
+            if not _found:
+                notes.append(f"r{r}: {_cstage} has no run record yet (nothing to reset)")
+        for stage in sorted(only.classes_for(r) - planned_stages - {"judge", "conform"}
+                            - _champ_stages):
             # A stage the ROOT's plan does not have (a journal-mode stage on a
             # `continue` root, a stage the round's counts switch off): name it,
             # so an empty selection is never a silent no-op.
@@ -561,6 +570,15 @@ def retry_targets_for_selection(ctx: Ctx, only) -> tuple:
                              f"(nothing to reset)")
             else:
                 add(rec)
+        # Champion audit/repair records are driven after the round plan; reset
+        # them after their upstream plan entries and before the judge wave.
+        for _crec in ctx.runs(round_no=r):
+            if _crec.get("kind") not in _champ_stages:
+                continue
+            if not (whole_round or only.entry_selected(
+                    r, {"id": _crec.get("id"), "stage": _crec.get("kind")})):
+                continue
+            add(_crec)
         # The judge wave is not a plan entry: it is materialized per session.
         if not only.stage_selected(r, "judge"):
             continue
