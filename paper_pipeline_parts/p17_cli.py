@@ -1928,6 +1928,10 @@ def build_parser() -> argparse.ArgumentParser:
     pav.add_argument("--no-add-venue-audit", dest="add_venue_audit",
                      action=_AuditOffAction, default=argparse.SUPPRESS,
                      help="same as --add-venue-audit off")
+    pav.add_argument("--execution-profile", choices=list(EXECUTION_PROFILES),
+                     default=EXECUTION_PROFILE_DEFAULT,
+                     help="stage prompt instruction profile for the add-venue session "
+                          "(high|medium; default high)")
     pav.add_argument("--publish-only", action="store_true",
                      help="skip the agent: publish a COMPLETED sandbox's staged `store/` tree "
                           "into the shared store, then validate and derive the pack (use after "
@@ -2110,6 +2114,8 @@ def main() -> None:
                 f"choose a readable --root", code=2)
         if not _is_root:
             _log_root = None
+    if _log_root is not None and cmd in ("run", "run-decide", "decide"):
+        maybe_reexec_frozen_driver(_log_root, cmd)
     # Recovery session: one journal per invocation, one RECOVERY.md section
     # in the resolved --root. Read-only commands intentionally get no session.
     # `LAST_REFUSAL` is process-global; clear it so an embedded/repeated main()

@@ -1162,7 +1162,8 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
                           want_article_type: bool = True,
                           article_type_only: bool = False,
                           documents_only: bool = False,
-                          fixed_journal: str = "") -> dict:
+                          fixed_journal: str = "",
+                          execution_profile: str = EXECUTION_PROFILE_DEFAULT) -> dict:
     """Run ONE config-fill mode of the three-stage configuration workflow.
 
     The modes are separate so each decision is made against the evidence that
@@ -1311,6 +1312,19 @@ def infer_venue_selection(source, cmd, timeout: int = DEFAULTS["timeout"], fixed
     sb = Path(tempfile.mkdtemp(prefix="paper-venue-infer-"))
     prompt = (write_pre_verification_block("config-fill") + "\n" + prompt
               + "\n" + write_post_self_audit_block("config-fill"))
+    try:
+        _fill_prof = fixed if fixed is not None else default_venue_profile()
+        _fill_blocks = pageable_rule_blocks(_fill_prof, DEFAULT_AUTHOR_TO_COMPLETE)
+    except Exception:                                             # noqa: BLE001
+        _fill_blocks = []
+    prompt = page_stage_prompt(sb, prompt, _fill_blocks, "config_fill",
+                               execution_profile)
+    try:
+        _src_author = author_instructions_prompt_block(source)
+        if _src_author and _src_author not in prompt:
+            prompt = inject_author_instruction_block(prompt, _src_author)
+    except Exception:                                             # noqa: BLE001
+        pass
     write_text_atomic(sb / "PROMPT.md", prompt)
     # The evidence the auditor reads and the writer's prompt reads: a file list
     # plus the excerpt, so the audit can re-derive every claimed role without a
@@ -1647,6 +1661,10 @@ def build_venue_profile(target_id: str, journal: str, args, timeout=None,
         cmd += ["--journal", str(journal)]
     if article_type:
         cmd += ["--article-type", str(article_type)]
+    _prof = str(getattr(args, "execution_profile", EXECUTION_PROFILE_DEFAULT)
+                or EXECUTION_PROFILE_DEFAULT).lower()
+    if _prof in EXECUTION_PROFILES:
+        cmd += ["--execution-profile", _prof]
     # Forward the resolved policy EXPLICITLY for both values: the subprocess has
     # no root config and its parser defaults to off, so an enabled policy was
     # silently dropped and the profile build ran unaudited. (F19)
@@ -1838,7 +1856,8 @@ def _ensure_pending_venue_built(ctx, args) -> None:
                          or pending.get("infer_agent_cmd")),
         profile_timeout=(getattr(args, "profile_timeout", None)
                          or pending.get("profile_timeout")),
-        add_venue_audit=write_audit_policy(ctx, args, "add_venue_audit"))
+        add_venue_audit=write_audit_policy(ctx, args, "add_venue_audit"),
+        execution_profile=execution_profile_of(ctx))
     build = build_venue_profile(target, str(pending.get("journal") or ""),
                                 _build_args, article_type=wanted)
     installed = _install_built_venue_profile(ctx.root, build)
@@ -1871,7 +1890,8 @@ def _ensure_pending_venue_built(ctx, args) -> None:
                 fixed_journal=_pending_journal,
                 guideline_text=read_guideline_text_from_source(_follow_source),
                 want_documents=False, auto_journal=False, article_type_only=True,
-                write_audit=write_audit_policy(ctx, args, "config_audit"))
+                write_audit=write_audit_policy(ctx, args, "config_audit"),
+                execution_profile=execution_profile_of(ctx))
             _follow_at = str(_follow.get("article_type") or "").strip().lower()
             if _follow.get("ok") and _follow_at in profile.article_type_ids():
                 wanted, wanted_source = _follow_at, "auto-infer"
@@ -1932,7 +1952,8 @@ def _ensure_pending_venue_built(ctx, args) -> None:
                 guideline_text=read_guideline_text_from_source(_pending_source),
                 want_documents=True, auto_journal=False,
                 want_article_type=False, documents_only=True,
-                write_audit=write_audit_policy(ctx, args, "config_audit"))
+                write_audit=write_audit_policy(ctx, args, "config_audit"),
+                execution_profile=execution_profile_of(ctx))
             if _docs.get("ok") and _docs.get("documents"):
                 _pending_doc_items = list(_docs["documents"])
                 _pending_doc_source = "auto-infer"
@@ -2337,7 +2358,10 @@ def cmd_setup(args) -> None:
             want_documents=False,
             auto_journal=(auto_journal and _venue_was_undecided and not journal_arg),
             write_audit=write_audit_policy(None, args, "config_audit"),
-            want_article_type=False)
+            want_article_type=False,
+            execution_profile=str(getattr(args, "execution_profile",
+                                         EXECUTION_PROFILE_DEFAULT)
+                                  or EXECUTION_PROFILE_DEFAULT))
         if not _inferred.get("ok"):
             _say("llm", "inference failed ("
                  + str(_inferred.get("error") or "no answer") + ") -> next level")
@@ -2527,7 +2551,10 @@ def cmd_setup(args) -> None:
                 guideline_text=read_guideline_text_from_source(_stage3_source),
                 want_documents=False, auto_journal=False,
                 article_type_only=True,
-                write_audit=write_audit_policy(None, args, "config_audit"))
+                write_audit=write_audit_policy(None, args, "config_audit"),
+                execution_profile=str(getattr(args, "execution_profile",
+                                             EXECUTION_PROFILE_DEFAULT)
+                                      or EXECUTION_PROFILE_DEFAULT))
             _stage3_at = str(_stage3.get("article_type") or "").strip().lower()
             if _stage3.get("ok") and _stage3_at in venue_profile.article_type_ids():
                 article_arg, _article_source = _stage3_at, "auto-infer"
@@ -2575,7 +2602,10 @@ def cmd_setup(args) -> None:
                     getattr(args, "source", None)),
                 want_documents=True, auto_journal=False,
                 want_article_type=False, documents_only=True,
-                write_audit=write_audit_policy(None, args, "config_audit"))
+                write_audit=write_audit_policy(None, args, "config_audit"),
+                execution_profile=str(getattr(args, "execution_profile",
+                                             EXECUTION_PROFILE_DEFAULT)
+                                      or EXECUTION_PROFILE_DEFAULT))
             if _docs.get("ok") and _docs.get("documents"):
                 _doc_items = list(_docs["documents"])
                 _doc_source = "auto-infer"
@@ -5202,7 +5232,8 @@ template pack itself -- do NOT write anything under `@@STAGE@@/@@VENUE@@.templat
 
 def add_venue_prompt(venue_id: str, dest: Path, journal: str = "",
                      article_type: str = "", want_download: bool = True,
-                     stage: str = "store") -> str:
+                     stage: str = "store", sandbox: Path = None,
+                     execution_profile: str = EXECUTION_PROFILE_DEFAULT) -> str:
     """The `add-venue` agent prompt (profile + README + OA exemplar downloads)."""
     text = (ADD_VENUE_PROMPT
             .replace("@@DEST@@", str(dest))
@@ -5237,9 +5268,18 @@ def add_venue_prompt(venue_id: str, dest: Path, journal: str = "",
         text = text.replace(finish, self_audit + "\n\n" + finish, 1)
     else:
         text = text.rstrip() + "\n\n" + self_audit + "\n"
-    return with_context_budget(
-        CONTRADICTION_RULE + "\n" + write_pre_verification_block("add-venue")
-        + "\n" + text)
+    _sb = sandbox
+    if _sb is None and execution_profile != EXECUTION_PROFILE_DEFAULT:
+        _sb = Path(tempfile.mkdtemp(prefix="paper-add-venue-prompt-"))
+    try:
+        _blocks = pageable_rule_blocks(default_venue_profile(),
+                                       DEFAULT_AUTHOR_TO_COMPLETE)
+    except Exception:                                             # noqa: BLE001
+        _blocks = []
+    _inner = ("\n" + write_pre_verification_block("add-venue") + "\n" + text)
+    return with_context_budget(page_stage_prompt(
+        _sb, _inner, _blocks, "add_venue", execution_profile,
+        contradiction_rule=CONTRADICTION_RULE))
 
 
 def _merge_tree(src: Path, dst: Path, notes: list = None) -> int:
@@ -6560,9 +6600,24 @@ def cmd_add_venue(args) -> None:
                  + "-" + os.urandom(3).hex())
         sb = dest / ".add-venue" / f"{vid}-{stamp}"
         sb.mkdir(parents=True, exist_ok=True)
+        _av_profile = str(getattr(args, "execution_profile",
+                                  EXECUTION_PROFILE_DEFAULT)
+                          or EXECUTION_PROFILE_DEFAULT).lower()
+        _profile_explicit = any(
+            a == "--execution-profile" or a.startswith("--execution-profile=")
+            for a in sys.argv[1:])
+        if _root_given and not _profile_explicit:
+            try:
+                _pcfg = read_json(Path(args.root) / "pipeline_config.json",
+                                  revive=False, lenient=True)
+                if isinstance(_pcfg, dict) and str(_pcfg.get("execution_profile") or "").strip():
+                    _av_profile = str(_pcfg.get("execution_profile")).strip().lower()
+            except Exception:                                     # noqa: BLE001
+                pass
         prompt = add_venue_prompt(vid, dest, journal=_journal,
                                   article_type=str(getattr(args, "article_type", None) or ""),
-                                  want_download=not bool(getattr(args, "no_download", False)))
+                                  want_download=not bool(getattr(args, "no_download", False)),
+                                  sandbox=sb, execution_profile=_av_profile)
         write_text_atomic(sb / PROMPT_FILE, prompt, encoding="utf-8")
         if bool(getattr(args, "no_download", False)):
             print("[add-venue] note: --no-download: the prompt asks for the profile + README row "

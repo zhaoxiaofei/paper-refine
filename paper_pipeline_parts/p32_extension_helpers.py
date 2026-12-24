@@ -199,7 +199,7 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
         # `\import{dir/}{file}` and `\subimport{dir/}{file}` name ONE input in
         # two arguments; rewriting either alone leaves a broken path (F14).
         def import_repl(m):
-            cmd, arg_dir, arg_file = m.group("cmd"), m.group(3), m.group(4)
+            arg_dir, arg_file = m.group("dir"), m.group("file")
             combined = posixpath.normpath(arg_dir + arg_file)
             if _ref_target_omitted("import", combined):
                 # The imported file is not in the view; a rewritten argument
@@ -209,12 +209,16 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
                 if _latex_stem(o) == combined:
                     stem = _latex_stem(n)
                     new_sub = posixpath.dirname(stem)
-                    return ("\\" + cmd + "{" + (new_sub + "/" if new_sub else "")
+                    # Preserve the matched prefix verbatim: the command name,
+                    # the starred form and any optional argument are part of
+                    # the LaTeX syntax and must not be dropped by a rename.
+                    return (m.group("prefix") + "{" + (new_sub + "/" if new_sub else "")
                             + "}{" + posixpath.basename(stem) + "}")
             return m.group(0)
 
-        text = re.sub(r"\\(?P<cmd>import|subimport)\b\*?(\s*\[[^\]]*\])?\s*"
-                      r"\{([^{}]*)\}\s*\{([^{}]*)\}",
+        text = re.sub(r"(?P<prefix>\\(?P<cmd>import|subimport)\b\*?"
+                      r"(?:\s*\[[^\]]*\])?\s*)"
+                      r"\{(?P<dir>[^{}]*)\}\s*\{(?P<file>[^{}]*)\}",
                       import_repl, text)
         text = cmd_pat.sub(cmd_repl, text)
 
@@ -637,7 +641,14 @@ def clear_stale_completed_round_incomplete_detail(ctx) -> list:
 
 
 def reset_stale_blocked_champion_audits(ctx, sync_stamp):
-    """Reset champion-audit records made by an older code bundle (F04)."""
+    """Reset stale terminal blocked writer records made by an older bundle.
+
+    The old terminal blocked-author-work contract applied to every writer. Under
+    the current contract the advisory kinds (rewrite/integrate and the
+    champion-audit chain) carry author work as advisory; a terminal
+    `blocked_author_work` left by an older bundle must not keep the scheduler
+    from rerunning them after `sync-code`.
+    """
     _new_code = ""
     try:
         _new_code = champion_code_digest() if "champion_code_digest" in globals() else ""
@@ -647,7 +658,11 @@ def reset_stale_blocked_champion_audits(ctx, sync_stamp):
     for _rid, _rec in (ctx.state.get("runs") or {}).items():
         if not isinstance(_rec, dict):
             continue
-        if _rec.get("kind") != CHAMPION_AUDIT_KIND:
+        _kind = _rec.get("kind")
+        _advisory = {"champion_audit"}
+        if "CANDIDATE_PRODUCER_KINDS" in globals():
+            _advisory |= set(CANDIDATE_PRODUCER_KINDS)
+        if _kind not in _advisory:
             continue
         if not (_rec.get("blocked_author_work")
                 or _rec.get("status") == "failed"):
@@ -771,6 +786,83 @@ def _md_table_captions(lines: list, header_idx: int, table_end_idx: int) -> list
     return [c for n, c in enumerate(cand) if c and c not in cand[:n]]
 
 
+def _publication_path_remapper(file_map: dict):
+    """Return (remap_text, remap_obj) for pre-publication package names (F03).
+
+    `file_map` is the publication counter's old_rel -> new_rel map. A stale
+    author-facing reference may carry an older revision token than the winner's
+    (`-0x<12hex>`), so the token is matched generically before mapping the
+    whole relative path. Absolute filesystem paths and explicit `base/` evidence
+    references are left alone (their preceding `/` fails the lookbehind).
+    """
+    rules = []
+    token_re = re.compile(r"-0x[0-9a-f]{12}")
+    for old, new in sorted((file_map or {}).items(),
+                           key=lambda kv: -len(str(kv[0]))):
+        old_s = str(old or "").replace("\\", "/")
+        new_s = str(new or "").replace("\\", "/")
+        if not old_s or not new_s or old_s == new_s:
+            continue
+        parts = re.split(r"(-0x[0-9a-f]{12})", old_s)
+        pat = "".join(r"-0x[0-9a-f]{12}" if token_re.fullmatch(x)
+                      else re.escape(x) for x in parts)
+        try:
+            rules.append((re.compile(r"(?<![A-Za-z0-9_./-])" + pat
+                                     + r"(?![A-Za-z0-9_-])"), new_s))
+        except re.error:
+            continue
+
+    def remap_text(text):
+        if not isinstance(text, str) or not text or not rules:
+            return text
+        out = text
+        for rx, new_s in rules:
+            out = rx.sub(lambda _m, _n=new_s: _n, out)
+        return out
+
+    def remap_obj(value):
+        if isinstance(value, str):
+            return remap_text(value)
+        if isinstance(value, list):
+            return [remap_obj(v) for v in value]
+        if isinstance(value, tuple):
+            return tuple(remap_obj(v) for v in value)
+        if isinstance(value, dict):
+            return {remap_obj(k): remap_obj(v) for k, v in value.items()}
+        return value
+
+    return remap_text, remap_obj
+
+
+def normalize_legacy_post_repair_withheld_reasons(ctx) -> list:
+    """Normalize a stored legacy post_repair reason beside a withheld field.
+
+    Older code stored `reason="no repairable champion defect"` in the same
+    record that also carried a non-empty `withheld` candidate. The decision
+    view and the stored round record must tell one consistent story.
+    """
+    state = getattr(ctx, "state", None)
+    rounds = state.get("rounds") if isinstance(state, dict) else None
+    if not isinstance(rounds, dict):
+        return []
+    changed = []
+    for key, rec in rounds.items():
+        if not isinstance(rec, dict):
+            continue
+        post = rec.get("post_repair")
+        if not isinstance(post, dict):
+            continue
+        wh = post.get("withheld")
+        if not isinstance(wh, dict) or not wh:
+            continue
+        reason = str(wh.get("reason") or "").strip() \
+            or "repaired champion candidate withheld"
+        if post.get("reason") != reason[:400]:
+            post["reason"] = reason[:400]
+            changed.append(str(key))
+    return changed
+
+
 def _remap_published_document_roles(ctx: Ctx, counter: dict) -> dict:
     """Remap carried declared-document paths through the publication counter.
 
@@ -862,3 +954,257 @@ def decision_champion_row(agg: dict, stored: dict) -> dict:
         stored.get("champion_rep") or stored.get("champion")) or {}
 
 
+def maybe_reexec_frozen_driver(root, command: str) -> None:
+    """Re-exec the root's frozen driver when it is byte-identical to this one.
+
+    A root that was set up from this exact driver but carries an older frozen
+    sibling bundle (still matching its own recorded state.json manifest) must
+    keep running its recorded bundle. When the maintained invocation is the
+    same driver script but a newer sibling bundle, the foreign-bundle guard
+    would refuse every mutating command -- including a decision re-run on an
+    already-complete root. Dispatch the SAME command to the root's frozen
+    driver instead, whose own guard passes against the bundle its state records.
+    """
+    if command not in ("run", "run-decide", "decide"):
+        return
+    try:
+        root = Path(root).resolve()
+        frozen = root / DRIVER_BASENAME
+        running = Path(__file__).resolve()
+        if frozen.is_symlink() or not frozen.is_file():
+            return
+        if running == frozen.resolve():
+            return
+        state = read_json(root / "state.json", revive=False)
+        if not isinstance(state, dict):
+            return
+        pipe = state.get("pipeline")
+        if not isinstance(pipe, dict):
+            return
+        recorded = pipe.get("modules")
+        if not isinstance(recorded, dict) or not recorded:
+            return
+        if not recorded.get(DRIVER_BASENAME):
+            return
+        root_modules = module_manifest(root)
+        for name, digest in recorded.items():
+            if root_modules.get(name) != digest:
+                return
+        running_modules = pipeline_identity().get("modules") or {}
+        differing = [name for name, digest in recorded.items()
+                     if name not in (DRIVER_BASENAME, LEGACY_DRIVER_BASENAME)
+                     and name not in PIPELINE_VENUE_ASSET_DIRS
+                     and running_modules.get(name) != digest]
+        if not differing:
+            return
+    except Exception:                                             # noqa: BLE001
+        return
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:                                             # noqa: BLE001
+        pass
+    os.execv(sys.executable, [sys.executable, str(frozen), *sys.argv[1:]])
+
+def state_container(state, key: str, kind, factory=None):
+    """Return `state[key]` as a `kind` container, repairing a malformed value.
+
+    state.json is schema-accepted as arbitrary JSON in places, so a legacy or
+    damaged container (None/list/string where an object/list is required) made
+    later item assignment or iteration raise TypeError/AttributeError. The
+    caller gets a usable container; the replaced value is recorded for audit.
+    """
+    if not isinstance(state, dict):
+        return None if factory is None else factory()
+    make = factory or kind
+    value = state.get(key)
+    if isinstance(value, kind):
+        return value
+    if key not in state:
+        value = make()
+        state[key] = value
+        return value
+    previous = value
+    value = make()
+    state[key] = value
+    repairs = state.get("state_container_repairs")
+    if not isinstance(repairs, list):
+        repairs = []
+        state["state_container_repairs"] = repairs
+    repairs.append({"key": key, "at": utcnow(),
+                    "previous_type": type(previous).__name__})
+    return value
+
+
+MANUAL_STEPS_UNREADABLE = -1
+
+def _docx_table_part_deleted(el, ns: str, prop_tag: str, mark_tag: str) -> bool:
+    """True when a table row/cell carries Word's own deletion mark (on/off)."""
+    props = el.find(ns + prop_tag)
+    if props is None:
+        return False
+    mark = props.find(ns + mark_tag)
+    if mark is None:
+        return False
+    val = mark.attrib.get(ns + "val")
+    if val is None:
+        val = mark.attrib.get("val")
+    if val is None:
+        return True
+    return str(val).strip().lower() not in ("0", "false", "off", "no")
+
+def _docx_visible_paragraphs(el, ns: str, mc: str):
+    """The `w:p` elements Word renders, in document order.
+
+    Only ONE AlternateContent branch is walked, so the paragraphs inside an
+    `mc:Fallback` are never returned. Nested paragraphs (a text box's content)
+    are yielded after their containing paragraph, so each is its own entry.
+    A hidden paragraph MARK is not the paragraph's text: `w:pPr/w:rPr/w:vanish`
+    hides the mark glyph only, so the paragraph is still yielded. Table rows
+    marked deleted (`w:trPr/w:del`) and cells marked deleted
+    (`w:tcPr/w:cellDel`) are hidden in Word's Final view, matching count_words.py.
+    """
+    for child in list(el):
+        if child.tag == ns + "tr" and _docx_table_part_deleted(
+                child, ns, "trPr", "del"):
+            continue
+        if child.tag == ns + "tc" and _docx_table_part_deleted(
+                child, ns, "tcPr", "cellDel"):
+            continue
+        if child.tag == mc + "AlternateContent":
+            branch = child.find(mc + "Choice")
+            if branch is None:
+                branch = child.find(mc + "Fallback")
+            if branch is not None:
+                yield from _docx_visible_paragraphs(branch, ns, mc)
+            continue
+        if child.tag == ns + "p":
+            yield child
+        yield from _docx_visible_paragraphs(child, ns, mc)
+
+def _archive_superseded_corpora(ctx: Ctx, keep_name: str) -> None:
+    """Archive every other `corpus_<root>-0x<token>/` left by an earlier decision.
+
+    The token is content-derived, so a re-decide after new bytes publishes a NEW name and the
+    previous directory survived beside it.  Readers resolve the directory by name
+    (`final_clean_dirname(root)`) and take the lexicographically greatest token, which is not
+    the newest one, so the report and `conform` could name stale bytes while `decision.json`
+    named the real package.  Superseded copies (and their sibling archives) are moved under
+    `_superseded/`, as the publication contract says, never deleted.
+    """
+    root = Path(ctx.root)
+    base = f"{FINAL_CLEAN_DIRNAME}_{root.resolve().name}"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    for candidate in sorted(root.glob(glob.escape(base) + "-0x*")):
+        token = candidate.name[len(base):]
+        # The staging directory (`<name>.tmp`) and the archives also match the glob; only a
+        # published `-0x<12 hex>` directory is a candidate (moving the staging tree here made
+        # `os.replace(tmp, dst)` fail with FileNotFoundError).
+        if not re.fullmatch(r"-0x[0-9a-f]{12}", token):
+            continue
+        if candidate.name == keep_name or candidate.is_symlink() or not candidate.is_dir():
+            continue
+        for stale in (
+            candidate,
+            root / (candidate.name + ".zip"),
+            root / ("submission_" + root.resolve().name + token + ".zip"),
+        ):
+            if not stale.exists() and not stale.is_symlink():
+                continue
+            aside = unique_path(superseded_dir_of(ctx) / (stale.name + "." + stamp))
+            aside.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(stale), str(aside))
+            print(f"[decide] superseded {stale.name} archived under "
+                  f"{superseded_dir_of(ctx).name}/")
+
+def write_final_clean_readme(ctx: Ctx, certification: dict, final: dict,
+                             final_clean: dict, revision_token: dict = None,
+                             named_gaps_list: list = None) -> Path:
+    """Write `<root>/corpus.readme.md`; always called by `decide`."""
+    p = ctx.root / FINAL_CLEAN_README_NAME
+    write_text_atomic(p, final_clean_readme_text(ctx, certification, final, final_clean))
+    try:
+        final_clean_manifest(ctx, final, final_clean, certification,
+                             revision_token=revision_token,
+                             named_gaps_list=named_gaps_list)
+    except Exception as e:                                            # noqa: BLE001
+        # The manifest is a report, never a gate: a failure is printed, and the
+        # readme/decision.json still carry every number.
+        print(f"[decide] metadata manifest not written: {type(e).__name__}: {e}")
+    return p
+
+def final_clean_publication_problems(final_clean: dict) -> list:
+    """Blockers for a package or archive the decision promised but did not produce.
+
+    `publish_final_clean` reports both failures as data (`skipped`, and
+    `zip.ok == False` with an error) instead of aborting. The certification gate
+    used to read only `skipped`, so a decision could stay CERTIFIED while the
+    promised `corpus_<root>.zip` was never written.
+    """
+    fc = final_clean or {}
+    problems = []
+    if fc.get("skipped"):
+        problems.append("the corpus package was not published: "
+                        + str(fc.get("skipped")))
+    # The hand-over package must BE the corpus the panel scored (rule 5): the
+    # gate never re-read the digest/pin pair, so a package mutated after the
+    # pin check could be signed as certified. The generation-counter rename is
+    # the one allowed post-pin naming step; its pre-increment digest is the
+    # scored identity, while `digest` names the delivered post-increment tree.
+    _digest = fc.get("source_digest") or fc.get("digest")
+    _pin = fc.get("pin_digest")
+    if _digest and _pin and str(_digest) != str(_pin):
+        problems.append(
+            f"the published package digest {str(_digest)[:16]}… differs from the "
+            f"pinned judged digest {str(_pin)[:16]}…: the hand-over package is not "
+            f"the corpus the panel scored")
+    archive = fc.get("zip") or {}
+    if isinstance(archive, dict) and archive.get("ok") is False:
+        problems.append("the corpus archive was not written: "
+                        + str(archive.get("error") or "unknown archive error"))
+    submission = fc.get("submission_zip") or {}
+    if isinstance(submission, dict):
+        if submission.get("ok") is False and submission.get("applicable") is not False:
+            problems.append("the submission archive was not written: "
+                            + str(submission.get("error") or "unknown archive error"))
+        elif submission.get("missing"):
+            missing = [str(x) for x in (submission.get("missing") or [])]
+            problems.append(
+                f"the submission archive OMITS {len(missing)} declared submitted "
+                f"file(s) ({', '.join(missing[:5])}{' ...' if len(missing) > 5 else ''}), "
+                f"so the journal-facing package is incomplete")
+    if isinstance(archive, dict) and archive.get("ok") is not False \
+            and (archive.get("skipped_links") or []):
+        # `ok: True` only says the zip file exists: a skipped entry means the
+        # archive does NOT restore the published tree, so the hand-over package
+        # silently differs from the judged corpus (F098).
+        links = [str(x) for x in (archive.get("skipped_links") or [])]
+        problems.append(
+            f"the corpus archive OMITS {len(links)} symlinked "
+            f"entr{'y' if len(links) == 1 else 'ies'} the published directory carries "
+            f"({', '.join(links[:5])}{' ...' if len(links) > 5 else ''}), so unzipping it "
+            f"does not restore the published tree")
+    return problems
+
+
+# ---- the champion's OWN open items (2026-10-15) -----------------------------
+# The revision stages hand their unfinishable work to the author in
+# `MANUAL_STEPS.md`, and the machine-readable ledger records one disposition per
+# frozen finding (`fixed`, `fixed-with-caveat`, `manual-required`, `discarded`).
+# Both live INSIDE the producing run's sandbox, which is never delivered: the
+# 2026-10-15 operator report on the two clean packages was the visible half of
+# this --
+#   * `corpus.readme.md` said CERTIFIED / submission-ready while
+#     the champion's own revision had handed the author 7 (neohet) and 9 (cnb)
+#     `manual-required` items, including two Major artwork defects and a
+#     discarded-then-refuted data/manuscript contradiction;
+#   * `DECISION_REPORT.md` told the reader to "read the champion's hand-off list
+#     ... `revised/MANUAL_STEPS.md`" -- a path inside `runs/<id>/`, which the
+#     package does not carry and the author never sees.
+# The fix is a carrier, not a new judgement: the same rows the stage wrote are
+# listed in the published status (readiness findings REV-1/REV-2), the
+# MANUAL_STEPS file is copied to a SIBLING of the published directory
+# (`corpus.manual_steps.md` -- never inside it, which would make it
+# manuscript content in the next run), and the decision report prints both.
+OPEN_ITEM_STATUSES = ("manual-required", "fixed-with-caveat", "unresolved", "unknown")
+STAGE_REPORT_NAMES = ("revision_report.json", "integration_report.json")

@@ -54,8 +54,10 @@ def test_open_items_count():
         cert = {"integrity": "verified", "certified": True, "exit_code": 0,
                 "blockers": [], "package_findings": []}
         doc = nb.final_clean_manifest(_Ctx(root), {}, fc, cert)
-        check("the manifest counts items + discarded",
-              doc["open_items"]["count"] == 3, doc.get("open_items"))
+        check("the manifest counts the open-item rows (discarded is reported separately)",
+              doc["open_items"]["count"] == 2
+              and doc["open_items"]["items"] == 2
+              and doc["open_items"]["discarded"] == 1, doc.get("open_items"))
 
 
 def test_compact_pruning_is_explicit():

@@ -124,7 +124,7 @@ def latex_root_documents(dirp: Path, gaps: list = None) -> list:
     out = []
     if not dirp.is_dir():
         return out
-    for p in sorted(dirp.rglob("*")):
+    for p in sorted(_iter_tree_files(dirp, gaps=gaps)):
         # A symlinked .tex is not package content: `is_file()` followed it and
         # the outside file's text reached the persistent PDF (the 2026-10-28
         # audit's F26).

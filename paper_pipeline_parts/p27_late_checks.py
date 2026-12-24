@@ -426,7 +426,8 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
     #    gate: a truncated sheet must never be reported as complete).
     _input_d = _input_k = None
     _contract = set(STRUCTURED_OUTPUT_JSON.get(kind, ()))
-    for rel, p in structured_output_files(sb, {"kind": kind}):
+    _structured_gaps = []
+    for rel, p in structured_output_files(sb, {"kind": kind}, gaps=_structured_gaps):
         problem = _structured_problem_for(rel, p)
         if problem:
             # The postcheck NEVER exempts a contract-named deliverable: an
@@ -456,6 +457,9 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                                        "not the agent's fault)")
             else:
                 errs.append(problem)
+    for _gap in sorted(set(_structured_gaps)):
+        errs.append(f"{_gap}: unreadable directory; structured deliverables under it "
+                    f"could not be checked")
     # 4. the stage-specific contracts, each through the postcheck's own helper
     if kind == "repair_verify":
         _audit = read_json(sb / "AUDIT.json", revive=False, lenient=True)

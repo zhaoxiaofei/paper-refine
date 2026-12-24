@@ -105,7 +105,41 @@ class RunLogStream:
     def __init__(self, stream, path: Path):
         self._stream = stream
         self.path = path
-        self._fh = open(path, "a", encoding="utf-8")
+        path = Path(path)
+        # The run log lives under a root that an agent can write: a planted
+        # symlink or hard link at the log path must never receive the console
+        # output (the same no-follow contract as append_text_no_follow).
+        _refuse_symlinked_parent(path)
+        flags = (os.O_WRONLY | os.O_APPEND | os.O_CREAT
+                 | getattr(os, "O_NOFOLLOW", 0)
+                 | getattr(os, "O_NONBLOCK", 0))
+        try:
+            fd = os.open(path, flags, 0o666)
+        except OSError:
+            if path.is_symlink():
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+                fd = os.open(path, flags, 0o666)
+            else:
+                raise
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                os.close(fd)
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+                raise OSError(f"refusing a non-regular or multiply-linked run log: {path}")
+            self._fh = os.fdopen(fd, "a", encoding="utf-8")
+        except Exception:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
 
     def write(self, text) -> int:
         if not isinstance(text, str):
@@ -1246,7 +1280,7 @@ def _root_lock_holder(root):
         # lock: stale, not a live holder.
         return None
     pid = info.get("pid")
-    if isinstance(pid, int) and pid_alive(pid):
+    if is_int(pid) and pid > 0 and pid_alive(pid):
         return pid, str(info.get("what") or "")
     return None
 
@@ -2617,9 +2651,6 @@ def is_int(x) -> bool:
     return isinstance(x, int) and not isinstance(x, bool)
 
 
-MANUAL_STEPS_UNREADABLE = -1
-
-
 def count_manual_steps(path: Path):
     """Count actionable items in a MANUAL_STEPS.md.
 
@@ -2788,28 +2819,6 @@ def _docx_visible_nodes(el):
             continue
         yield child
         yield from _docx_visible_nodes(child)
-
-
-def _docx_visible_paragraphs(el, ns: str, mc: str):
-    """The `w:p` elements Word renders, in document order.
-
-    Only ONE AlternateContent branch is walked, so the paragraphs inside an
-    `mc:Fallback` are never returned. Nested paragraphs (a text box's content)
-    are yielded after their containing paragraph, so each is its own entry.
-    A hidden paragraph MARK is not the paragraph's text: `w:pPr/w:rPr/w:vanish`
-    hides the mark glyph only, so the paragraph is still yielded.
-    """
-    for child in list(el):
-        if child.tag == mc + "AlternateContent":
-            branch = child.find(mc + "Choice")
-            if branch is None:
-                branch = child.find(mc + "Fallback")
-            if branch is not None:
-                yield from _docx_visible_paragraphs(branch, ns, mc)
-            continue
-        if child.tag == ns + "p":
-            yield child
-        yield from _docx_visible_paragraphs(child, ns, mc)
 
 
 def _tex_captions(text: str) -> list:
@@ -3122,7 +3131,8 @@ def caption_gate(info) -> tuple:
                 f"profile publishes no per-type legend number, so the author compares the counts")
         if info.get("unparsed"):
             note += (f"; {len(info['unparsed'])} file(s) could not be parsed (legend length not "
-                     f"verified there -- manual item)")
+                     f"verified there -- manual item): "
+                     + ", ".join(str(x) for x in info["unparsed"]))
         return True, with_gaps(note)
     n_over = len(info.get("over_limit") or [])
     if n_over:
@@ -3135,13 +3145,13 @@ def caption_gate(info) -> tuple:
         if info.get("unparsed"):
             note += (f"; {len(info['unparsed'])} file(s) could not be parsed, so their "
                      f"legends were NOT verified: "
-                     + ", ".join(str(x) for x in info["unparsed"][:4]))
+                     + ", ".join(str(x) for x in info["unparsed"]))
     else:
         note = f"captions: {info.get('count', 0)} within the suggested {limit}-word limit"
         if info.get("unparsed"):
             note += (f"; {len(info['unparsed'])} file(s) could not be parsed, so their "
                      f"legends were NOT verified: "
-                     + ", ".join(str(x) for x in info["unparsed"][:4]))
+                     + ", ".join(str(x) for x in info["unparsed"]))
     n_susp = int(info.get("suspected_count") or 0)
     if n_susp:
         note += (f"; {n_susp} figure-like line(s) were NOT recognised as captions "
@@ -4875,7 +4885,8 @@ def _prompt_docx_names(src: Path, gaps: list = None) -> list:
     return sorted(out)
 
 
-def apply_template_prompt(ctx: Ctx, sb: Path, src: Path, templates: dict) -> str:
+def apply_template_prompt(ctx: Ctx, sb: Path, src: Path, templates: dict,
+                          execution_profile: str = None) -> str:
     """The TEMPLATE-FIRST rewrite prompt: copy the journal's templates, fill them.
 
     Venue-agnostic by construction: the file names and the venue label come from
@@ -4892,8 +4903,10 @@ def apply_template_prompt(ctx: Ctx, sb: Path, src: Path, templates: dict) -> str
     the authority chain starts at the journal's own author guidelines instead of
     a template file.
     """
+    _profile = execution_profile or execution_profile_of(ctx)
     if not templates:
-        return apply_guideline_conform_prompt(ctx, src)
+        return apply_guideline_conform_prompt(ctx, src, sandbox=sb,
+                                              execution_profile=_profile)
     # `Path("")` is Path(".") and truthy: an absent role must stay None so the
     # "ships no ... template" wording is what the prompt carries. `main` used to
     # take the `Path(templates.get("main") or "")` shortcut while supp/cover were
@@ -4942,7 +4955,7 @@ def apply_template_prompt(ctx: Ctx, sb: Path, src: Path, templates: dict) -> str
                  "the source letter, a plain submission letter: recipient block, date, salutation,\n"
                  "         body, closing and signature -- the letter's own convention (never the\n"
                  "         manuscript's Title/Author List/Abstract styles)")
-    result = writer_self_checked_prompt("template-rewrite", with_context_budget(CONTRADICTION_RULE + f"""TEMPLATE-FIRST REWRITE -- fill {label}'s own Word templates with this submission's content
+    _body = f"""TEMPLATE-FIRST REWRITE -- fill {label}'s own Word templates with this submission's content
 
 The deliverable of THIS session is the ENTIRE submission package authored INSIDE
 the journal's official Word templates. The files you hand back ARE copies of the
@@ -5117,11 +5130,22 @@ WRITE (only inside out/):
 
 @@DOCX_CLI_RULE@@
 """ .replace("@@VISUAL_INSPECTION_RULE@@", visual_inspection_block("out/VISUAL_CHECK.md", prof)) \
-    .replace("@@DOCX_CLI_RULE@@", docx_cli_block())))
-    return inject_author_instruction_block(result, author_instructions_prompt_block(src))
+    .replace("@@DOCX_CLI_RULE@@", docx_cli_block())
+    _inner = writer_self_checked_prompt(
+        "template-rewrite", _body + "\n" + CONTEXT_BUDGET_RULE)
+    _blocks = pageable_rule_blocks(
+        prof if prof is not None else default_venue_profile(),
+        DEFAULT_AUTHOR_TO_COMPLETE)
+    result = page_stage_prompt(sb, _inner, _blocks, "template_rewrite", _profile,
+                               contradiction_rule=CONTRADICTION_RULE)
+    _author_block = author_instructions_prompt_block(src)
+    if _author_block and _author_block not in result:
+        result = inject_author_instruction_block(result, _author_block)
+    return result
 
 
-def apply_guideline_conform_prompt(ctx: Ctx, src: Path) -> str:
+def apply_guideline_conform_prompt(ctx: Ctx, src: Path, sandbox: Path = None,
+                                   execution_profile: str = None) -> str:
     """The conform prompt for a venue that ships NO official Word template.
 
     The authority chain starts one level down from the template: the journal's
@@ -5129,6 +5153,11 @@ def apply_guideline_conform_prompt(ctx: Ctx, src: Path) -> str:
     established academic convention. The deliverable is the WHOLE package in
     `out/`, content-identical to `source/` and re-authored to those rules.
     """
+    _profile = execution_profile or execution_profile_of(ctx)
+    _sb = sandbox
+    if _sb is None:
+        _sb = (Path(src) if _profile == EXECUTION_PROFILE_DEFAULT
+               else Path(tempfile.mkdtemp(prefix="paper-conform-prompt-")))
     docs = conform_document_names(Path(src))
     # A directory the walk cannot read hides its documents from `docs`, which the
     # session is told is the complete source package: surface it instead of
@@ -5153,7 +5182,7 @@ def apply_guideline_conform_prompt(ctx: Ctx, src: Path) -> str:
     guidelines = ("\n".join(guideline_lines) if guideline_lines
                   else "  * (this profile records no guideline text: use established academic "
                        "convention)")
-    result = writer_self_checked_prompt("template-rewrite", with_context_budget(CONTRADICTION_RULE + f"""SUBMISSION CONFORM -- author this submission to {label}'s own rules
+    _body = f"""SUBMISSION CONFORM -- author this submission to {label}'s own rules
 
 There is NO applicable official Word template for this source format, so
 there is no template layout to copy. The deliverable is the WHOLE submission
@@ -5238,8 +5267,18 @@ WRITE (only inside out/):
 
 @@DOCX_CLI_RULE@@
 """ .replace("@@VISUAL_INSPECTION_RULE@@", visual_inspection_block("out/VISUAL_CHECK.md", prof)) \
-    .replace("@@DOCX_CLI_RULE@@", docx_cli_block())))
-    return inject_author_instruction_block(result, author_instructions_prompt_block(src))
+    .replace("@@DOCX_CLI_RULE@@", docx_cli_block())
+    _inner = writer_self_checked_prompt(
+        "template-rewrite", _body + "\n" + CONTEXT_BUDGET_RULE)
+    _blocks = pageable_rule_blocks(
+        prof if prof is not None else default_venue_profile(),
+        DEFAULT_AUTHOR_TO_COMPLETE)
+    result = page_stage_prompt(_sb, _inner, _blocks, "guideline_conform", _profile,
+                               contradiction_rule=CONTRADICTION_RULE)
+    _author_block = author_instructions_prompt_block(src)
+    if _author_block and _author_block not in result:
+        result = inject_author_instruction_block(result, _author_block)
+    return result
 
 
 def _docx_paragraph_texts(path: Path) -> list:

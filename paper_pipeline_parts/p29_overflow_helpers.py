@@ -4688,6 +4688,11 @@ def collect_open_review_items(ctx: Ctx, final: dict) -> dict:
     for it in carried_repair_items(ctx, (final or {}).get("round"), _champ, frozen):
         if str(it.get("id")) not in _seen_ids:
             info["items"].append(it)
+    # The deduplicated ledger rows are the delivered open-item inventory; the
+    # stage hand-off table may carry extra non-open/resolved rows and must not
+    # inflate the reported count or the sibling header (F07).
+    if info.get("items") or info.get("discarded"):
+        info["manual_steps_items"] = len(info.get("items") or [])
     return info
 
 

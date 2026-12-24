@@ -10,6 +10,7 @@ import json
 import os
 import re
 import xml.etree.ElementTree as ET
+import xml.parsers.expat as _expat
 from pathlib import Path
 
 
@@ -290,6 +291,21 @@ def parse_author_instruction_xml(text: str) -> dict:
     except ET.ParseError as exc:
         return {"directives": [], "settings": {}, "author_instructions": [],
                 "problems": [f"XML author instruction is not well formed: {exc}"]}
+    # ElementTree does not retain source line numbers; a parallel expat pass
+    # records every start tag in document order so decisions and applied
+    # override records point at the real XML line instead of line 0.
+    _line_of = {}
+    try:
+        _starts = []
+        _parser = _expat.ParserCreate()
+        _parser.StartElementHandler = (
+            lambda _name, _attrs: _starts.append((_name, _parser.CurrentLineNumber)))
+        _parser.Parse(raw, True)
+        for _elem, (_name, _line) in zip(root.iter(), _starts):
+            if _elem.tag == _name:
+                _line_of[id(_elem)] = _line
+    except Exception:                                             # noqa: BLE001
+        _line_of = {}
     if root.tag != AUTHOR_INSTRUCTION_XML_ROOT:
         return {"directives": [], "settings": {}, "author_instructions": [],
                 "problems": [f"XML root must be <{AUTHOR_INSTRUCTION_XML_ROOT}>"]}
@@ -353,7 +369,7 @@ def parse_author_instruction_xml(text: str) -> dict:
                 problems.append("XML <override> must be empty; put its action and target in attributes")
                 continue
             directives.append({"action": action, "target": target, "target_kind": kind,
-                               "reason": "", "line": 0})
+                               "reason": "", "line": _line_of.get(id(child), 1) or 1})
             continue
         if tag == "instructions":
             if seen_instruction_block:
@@ -428,7 +444,7 @@ def parse_author_instruction_xml(text: str) -> dict:
                 seen_ids.add(ident.lower())
                 instructions.append({"id": ident, "scope": scope,
                                      "instruction": instruction, "rationale": rationale,
-                                     "line": 0})
+                                     "line": _line_of.get(id(item), 1) or 1})
             continue
         problems.append(f"XML author instruction contains unknown element <{tag}>")
     for child in list(root):
@@ -986,9 +1002,21 @@ def read_author_instructions_from_sandbox(sandbox) -> dict:
     returns problems instead of inventing a policy.  The first readable file
     wins, matching the primary-before-legacy order used by `setup`.
     """
-    for p in _sandbox_author_instruction_candidates(sandbox):
+    candidates = _sandbox_author_instruction_candidates(sandbox)
+    # Mirror `_guideline_effective_candidate_paths`: when any primary XML entry
+    # exists, even as a symlink/FIFO/directory, the legacy Markdown aliases are
+    # NOT authoritative. A refused primary must report its own problem instead
+    # of silently falling through and injecting legacy instructions.
+    _primary = [p for p in candidates if p.name == README_AUTHOR_INSTRUCTION_NAME]
+    if any(os.path.lexists(p) for p in _primary):
+        candidates = _primary
+    for p in candidates:
         try:
             if p.is_symlink() or not p.is_file():
+                if os.path.lexists(p):
+                    return {"found": True, "path": str(p), "instructions": [],
+                            "problems": [f"{p}: author instruction is a symlink or "
+                                         f"not a regular file; it was not read"]}
                 continue
             if p.stat().st_size > PAPER_REFINE_GUIDELINE_MAX_BYTES:
                 return {"found": True, "path": str(p), "instructions": [],
@@ -1290,7 +1318,7 @@ def _record_applied_guideline(ctx, applied) -> None:
     state = getattr(ctx, "state", None)
     if not isinstance(state, dict) or not applied:
         return
-    bucket = state.setdefault("guideline_gate_overrides", [])
+    bucket = state_container(state, "guideline_gate_overrides", list)
     # The document is part of the applied finding's identity (F60): one
     # directive can suppress the same rule on two different documents, and the
     # old key stored only the first.
@@ -1430,7 +1458,7 @@ def apply_guideline_to_gate_problems(ctx, problems: list) -> list:
         # the root state (decision.json reports it) instead of re-gating it.
         state = getattr(ctx, "state", None)
         if isinstance(state, dict):
-            bucket = state.setdefault("guideline_gate_overrides", [])
+            bucket = state_container(state, "guideline_gate_overrides", list)
             seen = {(str(a.get("item")), str(a.get("target")), a.get("line"))
                     for a in bucket}
             for a in applied:

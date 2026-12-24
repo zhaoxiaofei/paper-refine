@@ -3274,6 +3274,33 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
     return (not errs), errs, warns, None
 
 
+def repair_verify_reason_lines(rows, blocked) -> list:
+    """Author-facing reason lines that preserve each verification row's kind."""
+    reasons = []
+    if rows:
+        _unresolved, _regressions = [], []
+        for x in rows:
+            if not isinstance(x, dict):
+                continue
+            _kind = str(x.get("kind") or "unresolved").strip().lower() or "unresolved"
+            _rid = str(x.get("id") or x.get("location") or "?")[:80]
+            _entry = f"{_rid} ({_kind})"
+            if "regress" in _kind:
+                _regressions.append(_entry)
+            else:
+                _unresolved.append(_entry)
+        if _unresolved:
+            reasons.append(f"the repaired package still has {len(_unresolved)} "
+                           f"unresolved defect(s) against the plan: "
+                           + "; ".join(_unresolved[:6]))
+        if _regressions:
+            reasons.append(f"the repair introduced {len(_regressions)} regression(s): "
+                           + "; ".join(_regressions[:6]))
+    if blocked:
+        reasons.append("verification requires manual work: " + str(blocked)[:400])
+    return reasons
+
+
 def postcheck_repair_verify(ctx: Ctx, rec: dict):
     sb = ctx.sandbox_of(rec)
     errs, warns = [], []
@@ -3287,14 +3314,7 @@ def postcheck_repair_verify(ctx: Ctx, rec: dict):
         errs.append("AUDIT.json is missing or malformed (the verifier must write "
                     "{\"rows\": [], \"blocked\": []} in the sandbox root)")
         rows, blocked = [], []
-    reasons = []
-    if rows:
-        reasons.append(f"the repaired package still has {len(rows)} unresolved defect(s) "
-                       f"against the plan: "
-                       + "; ".join(str(x.get("id") or x.get("location") or "?")[:80]
-                                   for x in rows[:6] if isinstance(x, dict)))
-    if blocked:
-        reasons.append("verification requires manual work: " + str(blocked)[:400])
+    reasons = repair_verify_reason_lines(rows, blocked)
     # NO LOOPBACK: a verification verdict never re-enters the repair. An
     # adverse verification with unresolved rows/blocked work WITHHOLDS the
     # repaired candidate from the judge field; the reasons are still WARNINGS
@@ -3670,8 +3690,9 @@ def materialize_feedback(ctx: Ctx, r: int) -> dict:
         _copy_session_tools(sb)
         write_text_atomic(prompt,
                           ensure_external_content_rule(
-                              with_prior_failure(feedback_prompt(ctx, sb, r, seed), note)
-                              + shared_blocks()))
+                              with_prior_failure(feedback_prompt(
+                                  ctx, sb, r, seed,
+                                  execution_profile=execution_profile_of(ctx)), note)))
     rec = ctx.register(rid, "feedback", r, f"runs/{rid}", produces=rid)
     rec["write_audit"] = write_audit_policy(ctx, None, "feedback_audit")
     rec["inputs_manifest"] = {"base": hash_manifest(sb / "base"),
@@ -3702,8 +3723,9 @@ def materialize_concerns(ctx: Ctx, r: int) -> dict:
         _copy_session_tools(sb)
         write_text_atomic(prompt,
                           ensure_external_content_rule(
-                              with_prior_failure(concerns_prompt(ctx, sb, r, seed), note)
-                              + shared_blocks()))
+                              with_prior_failure(concerns_prompt(
+                                  ctx, sb, r, seed,
+                                  execution_profile=execution_profile_of(ctx)), note)))
     rec = ctx.register(rid, "concerns", r, f"runs/{rid}", produces=rid)
     rec["inputs_manifest"] = {"base": hash_manifest(sb / "base"),
                               PRISTINE_DIR: hash_manifest(sb / PRISTINE_DIR, follow_dir_links=True),
@@ -4235,10 +4257,12 @@ def materialize_response(ctx: Ctx, r: int, target: Path = None,
         write_text_atomic(prompt,
                           ensure_external_content_rule(
                               with_prior_failure(
-                                  response_prompt(ctx, sb, r,
-                                                  target_label or target.parent.name,
-                                                  ledger), note)
-                              + shared_blocks()))
+                                  response_prompt(
+                                      ctx, sb, r,
+                                      target_label or target.parent.name,
+                                      ledger,
+                                      execution_profile=execution_profile_of(ctx)),
+                                  note)))
     if journal_is_scoped(ctx):
         _rep = ctx.run(rid_concern_repair(r))
         ledger_rid = (rid_concern_repair(r)
@@ -4303,14 +4327,15 @@ def _journal_seed_text(ctx: Ctx, sb: Path) -> str:
     return "\n".join(lines)
 
 
-def feedback_prompt(ctx: Ctx, sb: Path, r: int, seed_rows: list) -> str:
+def feedback_prompt(ctx: Ctx, sb: Path, r: int, seed_rows: list,
+                    execution_profile: str = EXECUTION_PROFILE_DEFAULT) -> str:
     """The concern-enumeration prompt (modes 1-2)."""
     mode = journal_mode_of(ctx)
     info = JOURNAL_MODES[mode]
     labels = _journal_feedback_labels(ctx)
     llm_labels = _journal_llm_feedback_labels(ctx)
     from_j = journal_feedback_origin(ctx)
-    return writer_self_checked_prompt("feedback", CONTRADICTION_RULE + f"""JOURNAL FEEDBACK — CONCERN ENUMERATION (one session; you do NOT edit any manuscript)
+    _inner = ("\n" + writer_self_checked_prompt("feedback", f"""JOURNAL FEEDBACK — CONCERN ENUMERATION (one session; you do NOT edit any manuscript)
 
 This run is "{mode}" (option {info['option']}: {info['label']}). The review
 feedback from {from_j} — the human editors'/reviewers' comments and/or the
@@ -4412,17 +4437,24 @@ WRITE:
 Write `_pipeline_done.json` (JSON: stage "feedback", run_id "{sb.name}",
 round {int(r)}, status "complete") as the very LAST step, AFTER the pre-flight below.
 {selfcheck_block("feedback", sb.name, int(r), sb)}
-""")
+""") + shared_blocks())
+    _blocks = pageable_rule_blocks(venue_profile_of(ctx, required=False),
+                                  DEFAULT_AUTHOR_TO_COMPLETE)
+    return page_stage_prompt(sb, _inner, _blocks, "feedback",
+                             execution_profile,
+                             contradiction_rule=CONTRADICTION_RULE)
 
 
-def concerns_prompt(ctx: Ctx, sb: Path, r: int, seed_rows: list) -> str:
+
+def concerns_prompt(ctx: Ctx, sb: Path, r: int, seed_rows: list,
+                    execution_profile: str = EXECUTION_PROFILE_DEFAULT) -> str:
     """The scoped concern-enumeration + finding-list prompt (modes 3-4)."""
     mode = journal_mode_of(ctx)
     info = JOURNAL_MODES[mode]
     labels = _journal_feedback_labels(ctx)
     llm_labels = _journal_llm_feedback_labels(ctx)
     from_j = journal_feedback_origin(ctx)
-    return writer_self_checked_prompt("concerns", CONTRADICTION_RULE + f"""JOURNAL FEEDBACK — {mode.upper()} REVISION RECONCILIATION (one session; NO edits)
+    _inner = ("\n" + writer_self_checked_prompt("concerns", f"""JOURNAL FEEDBACK — {mode.upper()} REVISION RECONCILIATION (one session; NO edits)
 
 This run REPLACES the general review of a {mode} revision (option
 {info['option']}: {info['label']}). The review feedback of
@@ -4527,11 +4559,18 @@ THE FINDING LIST (the revision session consumes it):
 Write `_pipeline_done.json` (JSON: stage "concerns", run_id "{sb.name}",
 round {int(r)}, status "complete") as the very LAST step, AFTER the pre-flight below.
 {selfcheck_block("concerns", sb.name, int(r), sb)}
-""")
+""") + shared_blocks())
+    _blocks = pageable_rule_blocks(venue_profile_of(ctx, required=False),
+                                  DEFAULT_AUTHOR_TO_COMPLETE)
+    return page_stage_prompt(sb, _inner, _blocks, "concerns",
+                             execution_profile,
+                             contradiction_rule=CONTRADICTION_RULE)
+
 
 
 def response_prompt(ctx: Ctx, sb: Path, r: int, target_label: str,
-                    concern_ledger: dict) -> str:
+                    concern_ledger: dict,
+                    execution_profile: str = EXECUTION_PROFILE_DEFAULT) -> str:
     """The response-to-reviewers prompt (modes 2-4; option 1 writes no letter)."""
     mode = journal_mode_of(ctx)
     info = JOURNAL_MODES[mode]
@@ -4551,7 +4590,7 @@ def response_prompt(ctx: Ctx, sb: Path, r: int, target_label: str,
                  + f"  * `README*.md` / `README*.txt` files are NEVER submitted (the author's "
                    f"own documentation, dropped from the package like `{CODE_DIR}/`): never "
                    f"cite one in `changes`/`new_data`;\n")
-    return writer_self_checked_prompt("response", CONTRADICTION_RULE + f"""RESPONSE TO REVIEWERS (the point-by-point letter; you do NOT edit the manuscript)
+    _inner = ("\n" + writer_self_checked_prompt("response", f"""RESPONSE TO REVIEWERS (the point-by-point letter; you do NOT edit the manuscript)
 
 Revision mode: {mode} (option {info['option']}: {info['label']}).
 Feedback from: {(from_j or '(the source journal)')}. Target journal:
@@ -4629,7 +4668,13 @@ ABSOLUTE RULES:
 Write `_pipeline_done.json` (JSON: stage "response", run_id "{sb.name}",
 round {int(r)}, status "complete") as the very LAST step, AFTER the pre-flight below.
 {selfcheck_block("response", sb.name, int(r), sb)}
-""")
+""") + shared_blocks())
+    _blocks = pageable_rule_blocks(venue_profile_of(ctx, required=False),
+                                  DEFAULT_AUTHOR_TO_COMPLETE)
+    return page_stage_prompt(sb, _inner, _blocks, "response",
+                             execution_profile,
+                             contradiction_rule=CONTRADICTION_RULE)
+
 
 
 def journal_review_block(ctx: Ctx, sb: Path) -> str:
@@ -9540,8 +9585,8 @@ def drive_journal_finalize(ctx: Ctx, *, cmd, timeout: int, jobs: int, retries: i
                         _adv = _adv if isinstance(_adv, list) else []
                         _reason = str(_wq_out.get("withheld_reason") or
                                       "response verification residual")[:600]
-                        ctx.state.setdefault("journal", {})
-                        ctx.state["journal"]["response_advisory"] = {
+                        _jstate = state_container(ctx.state, "journal", dict)
+                        _jstate["response_advisory"] = {
                             "reason": _reason,
                             "items": _adv,
                             "recorded": utcnow(),
@@ -9564,12 +9609,12 @@ def drive_journal_finalize(ctx: Ctx, *, cmd, timeout: int, jobs: int, retries: i
                           f"write-quality audit: {str(exc)[:400]}")
                     return False, False
     dst = publish_journal_submission(ctx, target, label, response_dir=response_dir)
-    ctx.state.setdefault("journal", {})
-    ctx.state["journal"].update({"mode": journal_mode_of(ctx),
-                                 "submission_dir": dst.relative_to(ctx.root).as_posix(),
-                                 "response": bool(response_dir),
-                                 "response_audit": response_audit_of(ctx),
-                                 "published_at": utcnow()})
+    _jstate = state_container(ctx.state, "journal", dict)
+    _jstate.update({"mode": journal_mode_of(ctx),
+                    "submission_dir": dst.relative_to(ctx.root).as_posix(),
+                    "response": bool(response_dir),
+                    "response_audit": response_audit_of(ctx),
+                    "published_at": utcnow()})
     ctx.save_state()
     print(f"[run] journal submission assembled: {dst} "
           f"({len((hash_manifest(dst) or {}).get('files') or {})} file(s); raw-data/ excluded"

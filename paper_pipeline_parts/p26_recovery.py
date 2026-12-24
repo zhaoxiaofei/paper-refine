@@ -375,13 +375,13 @@ class PaperRecovery:
             pass
         try:
             _fb_report = self.fallback_dir / RECOVERY_REPORT_FILENAME
-            if _fb_report.is_file():
+            if _fb_report.is_file() and not _fb_report.is_symlink():
                 _txt = _fb_report.read_text(encoding="utf-8")
                 _new = _txt.replace("Status: **in_progress**",
                                     "Status: **superseded** (authoritative journal moved to "
                                     f"{self.root / RECOVERY_REPORT_FILENAME})")
                 if _new != _txt:
-                    _fb_report.write_text(_new, encoding="utf-8")
+                    _shared._atomic_write_text(_fb_report, _new)
         except OSError:
             pass
         try:

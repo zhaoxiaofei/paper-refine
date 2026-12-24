@@ -664,7 +664,7 @@ def _evidence_counts(ev: dict) -> dict:
             cur = cur.get(key)
         if isinstance(cur, (list, dict)):
             return len(cur)
-        return cur if isinstance(cur, int) else 0
+        return cur if is_int(cur) else 0
     return {"numbers": n("numbers", "rows"), "format_rows": n("format", "rows"),
             "high_format_rows": n("format", "high"), "captions": n("captions", "captions"),
             "lengths": n("lengths", "rows"), "terms": n("terms", "rows"),

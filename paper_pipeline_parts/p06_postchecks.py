@@ -711,7 +711,7 @@ def _marker_checks(rec: dict, marker, stage: str, errs: list, warns: list,
     if isinstance(summ, dict):
         rec["summary"] = summ
     elif stage in ("audit", "cold_start_review") and any(
-            isinstance(marker.get(k), int)
+            is_int(marker.get(k))
             for k in ("findings_total", "confirmed", "dropped", "added",
                       "finding_tier_rows_examined", "promoted", "findings",
                       "verified", "areas")):
@@ -5638,12 +5638,18 @@ def structured_output_signature(ctx: Ctx, rec: dict) -> tuple:
     """(rel, size, mtime) of the run's structured outputs -- stability probe for
     manual mode, where a still-running agent may be mid-write."""
     sig = []
-    for rel, p in structured_output_files(ctx.sandbox_of(rec), rec):
+    gaps = []
+    for rel, p in structured_output_files(ctx.sandbox_of(rec), rec, gaps=gaps):
         try:
             st = p.stat()
             sig.append((rel, st.st_size, int(st.st_mtime)))
         except OSError:                                       # noqa: BLE001
             sig.append((rel, -1, -1))
+    for gap in sorted(set(gaps)):
+        # An unreadable directory hides whatever deliverables sit below it; it
+        # must participate in the signature like a real output so the manual
+        # stability probe does not compare two identical partial views.
+        sig.append((f"<unreadable-dir>:{gap}", -1, -1))
     return tuple(sorted(sig))
 
 

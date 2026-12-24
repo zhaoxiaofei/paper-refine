@@ -314,9 +314,20 @@ def _docx_table_part_deleted(el, prop_tag: str, mark_tag: str) -> bool:
     Word's Final view hides a `w:tr` whose `w:trPr` carries `w:del`, and a
     `w:tc` whose `w:tcPr` carries `w:cellDel`. Walking every row as live text
     counted withdrawn prose and disagreed with the formatter's own row rule.
+    OOXML on/off marks with val=0/false/off are NOT deletions.
     """
     props = el.find(_DOCX_W + prop_tag)
-    return props is not None and props.find(_DOCX_W + mark_tag) is not None
+    if props is None:
+        return False
+    mark = props.find(_DOCX_W + mark_tag)
+    if mark is None:
+        return False
+    val = mark.attrib.get(_DOCX_W + "val")
+    if val is None:
+        val = mark.attrib.get("val")
+    if val is None:
+        return True
+    return str(val).strip().lower() not in ("0", "false", "off", "no")
 
 
 def _docx_visible_paragraphs(el):

@@ -7188,7 +7188,8 @@ def _handoff_marker_occurrences(root: Path, problems: list = None) -> list:
 def write_published_handoff_readme(root: Path, open_items: dict = None,
                                    residuals: dict = None,
                                    target_path: Path = None,
-                                   existing_from: Path = None) -> dict:
+                                   existing_from: Path = None,
+                                   remap_text=None) -> dict:
     """Write the author checklist for a published package.
 
     The stage prompts ask a revision session to write the README. A package
@@ -7338,6 +7339,9 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
                               f"non-regular file, unreadable, or over the byte "
                               f"budget)"), "problems": problems}
         existing = _existing_read
+    if remap_text is not None:
+        existing = remap_text(existing)
+        stage_text = remap_text(stage_text)
     # Only skip the write when there is genuinely nothing to publish: a
     # stage-written checklist (existing_from) must still be copied to the
     # sibling even when the ledger added no rows and raised no problems (F12).

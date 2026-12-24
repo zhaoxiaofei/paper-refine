@@ -1208,6 +1208,20 @@ def revision_verify_warnings(ctx: Ctx, round_no=None) -> list:
         _rv = rec.get("repair_verify")
         _reasons = _as_list_of_text(
             _rv.get("warnings") if isinstance(_rv, dict) else None)
+        # Rebuild from the verification AUDIT.json when available so a legacy
+        # stored warning still names each row's kind (regressions were once
+        # reported as unresolved plan defects).
+        try:
+            _asb = ctx.sandbox_of(rec) if hasattr(ctx, "sandbox_of") else (
+                Path(getattr(ctx, "root", "")) / str(rec.get("sandbox") or ""))
+            _aud = read_json(Path(_asb) / "AUDIT.json", revive=False, lenient=True)
+            if isinstance(_aud, dict) and isinstance(_aud.get("rows"), list):
+                _rows = _aud.get("rows") or []
+                if _rows or _aud.get("blocked"):
+                    _reasons = repair_verify_reason_lines(_rows,
+                                                          _aud.get("blocked") or [])
+        except Exception:                                         # noqa: BLE001
+            pass
         if not _reasons:
             continue
         # Say whether the repaired candidate was actually admitted to the judge
@@ -1446,12 +1460,17 @@ def write_final_manual_csv(ctx: Ctx, readme_path: Path, findings: dict = None) -
         if steps.is_file():
             current = read_text_bounded(steps)
             if current:
-                m_open = re.search(r"Open item\(s\):\s*(\d+)", current)
-                n_items = int(m_open.group(1)) if m_open else len(out)
-                line = (f"Classified TODO row(s): {len(out)}"
-                        + (f"; {n_items - len(out)} open item(s) have no classified TODO "
-                           f"row -- add them to the table/MANUAL_TODO.csv"
-                           if n_items > len(out) else ""))
+                line_open = (f"Open item(s): {len(out)}"
+                             + (m.group(2) if (m := re.search(
+                                 r"(?m)^Open item\(s\):\s*(\d+)(.*)$", current))
+                                and m.group(2) else ""))
+                # The rewritten table IS the delivered open-item inventory; keep
+                # the sibling header on that same definition (F07).
+                new_text, _nopen = re.subn(
+                    r"(?m)^Open item\(s\):.*$", line_open, current, count=1)
+                if _nopen:
+                    current = new_text
+                line = f"Classified TODO row(s): {len(out)}"
                 # Rebuild the Markdown table from the SAME final README rows
                 # the CSV was just written from (F37): updating only the header
                 # left corpus.manual_steps.md showing fewer rows than its own
@@ -1649,21 +1668,27 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
         _oi = {}
     _sib = _oi.get("sibling") if isinstance(_oi, dict) else None
     _oi_member_problems = open_items_member_problems(_oi)
-    _oi_counts = [
-        len(open_items_rows(_oi, "items")) + len(open_items_rows(_oi, "discarded"))
-    ]
-    try:
-        if _oi.get("manual_steps_items"):
-            _oi_counts.append(int(_oi.get("manual_steps_items") or 0))
-    except (TypeError, ValueError):
-        pass
-    if isinstance(_sib, dict):
+    _oi_ledger_items = open_items_rows(_oi, "items")
+    _oi_ledger_discarded = open_items_rows(_oi, "discarded")
+    if _oi_ledger_items or _oi_ledger_discarded:
+        # One definition of open items: the deduplicated ledger rows, never the
+        # stage's raw hand-off table count (F07). Discarded rows are reported in
+        # their own field and are not open items.
+        _oi_count = len(_oi_ledger_items)
+    else:
+        _oi_counts = []
         try:
-            if _sib.get("items"):
-                _oi_counts.append(int(_sib.get("items") or 0))
+            if _oi.get("manual_steps_items"):
+                _oi_counts.append(int(_oi.get("manual_steps_items") or 0))
         except (TypeError, ValueError):
             pass
-    _oi_count = max(_oi_counts or [0])
+        if isinstance(_sib, dict):
+            try:
+                if _sib.get("items"):
+                    _oi_counts.append(int(_sib.get("items") or 0))
+            except (TypeError, ValueError):
+                pass
+        _oi_count = max(_oi_counts or [0])
     _named = list(named_gaps_list) if named_gaps_list is not None else []
     if named_gaps_list is None and isinstance(cert.get("named_gaps"), list):
         _named = list(cert.get("named_gaps"))
@@ -1705,8 +1730,9 @@ def final_clean_manifest(ctx: Ctx, final: dict, final_clean: dict,
             "count": _oi_count,
             "items": len(open_items_rows(_oi, "items")),
             "discarded": len(open_items_rows(_oi, "discarded")),
-            "manual_steps_items": (_oi.get("manual_steps_items")
-                                   if isinstance(_oi, dict) else 0),
+            "manual_steps_items": (
+                _oi_count if (_oi_ledger_items or _oi_ledger_discarded)
+                else (_oi.get("manual_steps_items") if isinstance(_oi, dict) else 0)),
             "sibling": ({"path": _sib.get("path"), "items": _sib.get("items")}
                         if isinstance(_sib, dict) else None),
         },
@@ -2140,16 +2166,20 @@ def decision_record_problems(doc) -> list:
                        if isinstance(f, dict) and not f.get("advisory"))
         advisory = sum(1 for f in findings
                        if isinstance(f, dict) and f.get("advisory"))
-        if isinstance(ready.get("blocking_findings"), int) \
-                and ready["blocking_findings"] != blocking:
+        _bf = ready.get("blocking_findings")
+        if "blocking_findings" in ready and not (is_int(_bf) and _bf >= 0):
+            problems.append(f"readiness.blocking_findings is {_bf!r}, expected a "
+                            "non-negative integer")
+        elif is_int(_bf) and _bf != blocking:
             problems.append("readiness.blocking_findings "
-                            f"({ready['blocking_findings']}) != the non-advisory rows "
-                            f"({blocking})")
-        if isinstance(ready.get("advisory_findings"), int) \
-                and ready["advisory_findings"] != advisory:
+                            f"({_bf}) != the non-advisory rows ({blocking})")
+        _af = ready.get("advisory_findings")
+        if "advisory_findings" in ready and not (is_int(_af) and _af >= 0):
+            problems.append(f"readiness.advisory_findings is {_af!r}, expected a "
+                            "non-negative integer")
+        elif is_int(_af) and _af != advisory:
             problems.append("readiness.advisory_findings "
-                            f"({ready['advisory_findings']}) != the advisory rows "
-                            f"({advisory})")
+                            f"({_af}) != the advisory rows ({advisory})")
         if isinstance(ready.get("submission_ready"), bool):
             if ready["submission_ready"] != (blocking == 0):
                 problems.append("readiness.submission_ready disagrees with the blocking "
@@ -2212,19 +2242,31 @@ def manifest_record_problems(doc) -> list:
         if "submission_ready" in doc and doc.get("submission_ready") != _sb:
             problems.append("readiness.submission_ready disagrees with the manifest "
                             "submission_ready")
-        if isinstance(ready.get("blocking_findings"), int):
-            if bool(_sb) and ready.get("blocking_findings") > 0:
+        _bf = ready.get("blocking_findings")
+        if "blocking_findings" in ready and not (is_int(_bf) and _bf >= 0):
+            problems.append(f"readiness.blocking_findings is {_bf!r}, expected a "
+                            "non-negative integer")
+        elif is_int(_bf):
+            if bool(_sb) and _bf > 0:
                 problems.append("readiness.submission_ready is true beside "
-                                f"{ready.get('blocking_findings')} blocking finding(s)")
+                                f"{_bf} blocking finding(s)")
             _rb = (dec or {}).get("readiness_blocking_findings")
-            if isinstance(_rb, int) and _rb != ready.get("blocking_findings"):
+            if is_int(_rb) and _rb != _bf:
                 problems.append("decision.readiness_blocking_findings disagrees with "
                                 "readiness.blocking_findings")
-        if isinstance((dec or {}).get("blockers"), int) \
-                and isinstance((dec or {}).get("certification_blockers"), int) \
-                and isinstance((dec or {}).get("readiness_blocking_findings"), int):
-            if dec.get("blockers") != (dec.get("certification_blockers")
-                                       + dec.get("readiness_blocking_findings")):
+        _dec_counts = {}
+        for _key in ("blockers", "certification_blockers",
+                     "readiness_blocking_findings"):
+            _val = (dec or {}).get(_key)
+            if _key in (dec or {}) and not (is_int(_val) and _val >= 0):
+                problems.append(f"decision.{_key} is {_val!r}, expected a non-negative "
+                                "integer")
+            else:
+                _dec_counts[_key] = _val
+        if all(is_int(_dec_counts.get(_k)) for _k in
+               ("blockers", "certification_blockers", "readiness_blocking_findings")):
+            if _dec_counts["blockers"] != (_dec_counts["certification_blockers"]
+                                           + _dec_counts["readiness_blocking_findings"]):
                 problems.append("decision.blockers is not the sum of certification "
                                 "and readiness blockers")
     return problems

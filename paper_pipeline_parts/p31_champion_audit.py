@@ -787,6 +787,33 @@ def postcheck_champion_repair(ctx: Ctx, rec: dict):
         errs.append(f"champion audit receipt {audit_rid!r} is missing or not done")
     elif audit_rec.get("champion_post_champion") != CHAMPION_REPAIRED_ID:
         errs.append(f"champion audit receipt {audit_rid!r} does not record a repaired package")
+    else:
+        _wq = audit_rec.get("write_quality")
+        if not isinstance(_wq, dict) or _wq.get("status") != "done" \
+                or _wq.get("role") != CHAMPION_AUDIT_KIND:
+            errs.append(f"champion audit receipt {audit_rid!r} carries no accepted "
+                        f"write_quality receipt (status done, role {CHAMPION_AUDIT_KIND})")
+        if pkg.is_dir() and not pkg.is_symlink():
+            try:
+                _pkg_digest = manifest_digest(manifest_for_sources(
+                    [(pkg, "", CORPUS_EXCLUDE_TOP)], owner_root=ctx.root))
+            except Exception as _exc:                              # noqa: BLE001
+                _pkg_digest = None
+                errs.append(f"{CHAMPION_POST_DIR}/ could not be hashed: "
+                            f"{type(_exc).__name__}: {_exc}")
+            _want = str(audit_rec.get("champion_post_digest") or "")
+            if not _want:
+                errs.append(f"champion audit receipt {audit_rid!r} records no "
+                            f"repaired-package digest (champion_post_digest)")
+            elif _pkg_digest and _pkg_digest != _want:
+                errs.append(f"{CHAMPION_POST_DIR}/ bytes do NOT match the champion audit "
+                            f"receipt's repaired-package digest ({_pkg_digest[:12]} != "
+                            f"{_want[:12]}); the published package was modified after the "
+                            f"audit accepted it")
+            _recd_as = str(rec.get("corpus_digest") or "")
+            if _recd_as and _pkg_digest and _recd_as != _pkg_digest:
+                errs.append(f"repair record corpus_digest ({_recd_as[:12]}) does not match "
+                            f"{CHAMPION_POST_DIR}/ ({_pkg_digest[:12]})")
     return (not errs), errs, warns, None
 
 
@@ -1015,6 +1042,19 @@ def decision_champion_selection(ctx, r, agg, sel, rrec):
     stored_pre = rrec.get("pre_repair_champion") or rrec.get("champion")
     post_block = rrec.get("post_repair") if isinstance(
         rrec.get("post_repair"), dict) else {}
+    if post_block:
+        _wh = post_block.get("withheld")
+        if isinstance(_wh, dict) and _wh:
+            post_block = dict(post_block)
+            _wh_reason = str(_wh.get("reason") or "").strip()
+            _reason = _wh_reason or "repaired champion candidate withheld"
+            # A stored legacy record can carry the no-defect reason beside a
+            # withheld candidate (contradictory). Normalize it in the decision
+            # view and in the stored round record.
+            if not post_block.get("reason") or post_block.get("reason") != _reason:
+                post_block["reason"] = _reason[:400]
+            if isinstance(rrec, dict):
+                rrec["post_repair"] = post_block
     final_champion = str(post_block.get("final_champion") or stored_pre or "")
     mismatch = None
     if pre_champion != stored_pre:

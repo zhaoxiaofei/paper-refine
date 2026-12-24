@@ -1925,9 +1925,30 @@ def _increment_counter_name(name: str):
     stem = Path(name).stem
     suffix = name[len(stem):]
     parts = stem.split("-")
+
+    def _is_date_run(start: int) -> bool:
+        """True when parts[start:start+3] is a YYYY-MM-DD / YY-MM-DD stamp."""
+        if start < 0 or start + 2 >= len(parts):
+            return False
+        year, month, day = parts[start], parts[start + 1], parts[start + 2]
+        if not all(re.fullmatch(r"\d+", x or "") for x in (year, month, day)):
+            return False
+        if len(year) not in (2, 4):
+            return False
+        try:
+            month_i, day_i = int(month), int(day)
+        except ValueError:
+            return False
+        return 1 <= month_i <= 12 and 1 <= day_i <= 31
+
+    def _in_date_run(idx: int) -> bool:
+        return any(_is_date_run(st) for st in (idx - 2, idx - 1, idx))
+
     index = None
     for candidate in (1, 2):
         if candidate < len(parts) and re.fullmatch(r"0*[1-9]\d*", parts[candidate] or ""):
+            if _in_date_run(candidate):
+                continue
             index = candidate
             break
     if index is None:
@@ -1981,7 +2002,8 @@ def _increment_final_clean_counters(dirp: Path) -> dict:
     """
     raw_data_skipped = 0
     files = []
-    for p in sorted(dirp.rglob("*")):
+    _walk_gaps = []
+    for p in sorted(_iter_tree_files(dirp, gaps=_walk_gaps)):
         if not p.is_file():
             continue
         if is_evidence_rel(p.relative_to(dirp).as_posix()):
@@ -2005,7 +2027,8 @@ def _increment_final_clean_counters(dirp: Path) -> dict:
     collisions = [f"{new} <- {', '.join(sorted(srcs))}"
                   for new, srcs in sorted(targets.items()) if len(srcs) > 1]
     if collisions:
-        return {"renamed": 0, "file_map": {}, "collisions": collisions}
+        return {"renamed": 0, "file_map": {}, "collisions": collisions,
+                "unreadable_gaps": sorted(set(_walk_gaps))}
     staged = []
     for i, (old_rel, new_rel) in enumerate(sorted(renamed.items())):
         src = dirp / old_rel
@@ -2039,7 +2062,8 @@ def _increment_final_clean_counters(dirp: Path) -> dict:
                 make_writable(p, directory=False)
                 write_bytes_atomic(p, _encoded)
     return {"renamed": len(renamed), "file_map": renamed, "collisions": [],
-            "raw_data_untouched": raw_data_skipped}
+            "raw_data_untouched": raw_data_skipped,
+            "unreadable_gaps": sorted(set(_walk_gaps))}
 
 
 def decide_certification(gate_problems, rounds_data, chain_ok, panel_gaps, final_regression,

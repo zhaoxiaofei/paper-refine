@@ -6197,6 +6197,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
     # root could not answer what depended on what and a replay had to
     # reconstruct the plan from code (F49). Persist the plan's edges on the
     # round record; `decision.json` also carries this map.
+    state_container(ctx.state, "round_run_plans", dict)
     ctx.state.setdefault("round_run_plans", {})[str(int(r))] = [
         {"id": str(e.get("id")), "kind": str(e.get("kind") or ""),
          "stage": str(e.get("stage") or ""),

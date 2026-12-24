@@ -5910,8 +5910,15 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         rmtree_force(tmp, ignore_errors=True)
         return _skip("filenames collide after the +1 increment (nothing was "
                      "published): " + "; ".join(counter["collisions"][:4]))
+    if counter.get("unreadable_gaps"):
+        rmtree_force(tmp, ignore_errors=True)
+        return _skip("publication could not enumerate every package file: "
+                     "unreadable directory(ies): "
+                     + ", ".join(str(g) for g in counter["unreadable_gaps"][:4]))
     renamed = int(counter.get("renamed") or 0)
     _doc_roles_remap = _remap_published_document_roles(ctx, counter)
+    _pub_remap_text, _pub_remap_obj = _publication_path_remapper(
+        counter.get("file_map"))
     if _doc_roles_remap.get("changed"):
         hygiene_roles_note = ("declared document role paths were remapped through the "
                               "publication counter")
@@ -6114,7 +6121,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # or pruned sandbox must degrade to "no items recorded", never abort a
     # publication that has already verified its digests.
     try:
-        open_items = collect_open_review_items(ctx, final)
+        open_items = _pub_remap_obj(collect_open_review_items(ctx, final))
         open_items["sibling"] = write_open_items_sibling(
             ctx, open_items,
             findings=review_finding_index(ctx, (final or {}).get("round")))
@@ -6132,12 +6139,13 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     if author_to_complete_mode_of(ctx) == "readme":
         try:
             _hreadme = write_published_handoff_readme(
-                tmp, open_items, residuals,
+                tmp, open_items, _pub_remap_obj(residuals),
                 target_path=ctx.root / FINAL_CLEAN_AUTHOR_README_NAME,
                 # The pinned corpus still carries the stage's own checklist; the
                 # sibling is the ONE authoritative one and starts from those rows
                 # so the two cannot disagree (F68).
-                existing_from=tmp / AUTHOR_TO_COMPLETE_README)
+                existing_from=tmp / AUTHOR_TO_COMPLETE_README,
+                remap_text=_pub_remap_text)
             if _hreadme:
                 hygiene["handoff_readme"] = _hreadme
             # The delivered CSV is a machine-readable view of the SAME table:
@@ -6163,17 +6171,22 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     _fmt_mod = _format_module()
     if _fmt_mod is not None and hasattr(_fmt_mod, "xfa_export_text"):
         xfa_dir = Path(ctx.reports_dir) / "xfa_exports"
+        _seen_xfa = set()
         for r in hygiene["pdf_artifacts"]:
             if r.get("rule") not in ("FMT-PDF1", "FMT-PDF2", "FMT-PDF4"):
                 continue
             src_pdf = tmp / str(r.get("document") or "")
             if not src_pdf.is_file():
                 continue
+            dest = xfa_dir / (src_pdf.name + ".answers.txt")
+            _xkey = str(dest)
+            if _xkey in _seen_xfa:
+                continue
             text = _fmt_mod.xfa_export_text(src_pdf)
             if not text:
                 continue
+            _seen_xfa.add(_xkey)
             xfa_dir.mkdir(parents=True, exist_ok=True)
-            dest = xfa_dir / (src_pdf.name + ".answers.txt")
             write_text_atomic(dest, text)
             hygiene["xfa_exports"].append({"document": r.get("document"),
                                            "export": str(dest)})
@@ -6307,6 +6320,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
                     modes_cleared=len(chmod_plan),
                     format_fix=format_fix, hygiene=hygiene, open_items=open_items,
                     lengths=published_lengths,
+                    _publication_file_map=dict(counter.get("file_map") or {}),
                     zip=write_final_clean_zip(dst, zip_path),
                     submission_zip=write_submission_zip(
                         dst, _sub_zip_path,
@@ -6335,141 +6349,13 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
                 modes_cleared=len(chmod_plan),
                 format_fix=format_fix, hygiene=hygiene, open_items=open_items,
                 lengths=published_lengths,
+                _publication_file_map=dict(counter.get("file_map") or {}),
                 zip=write_final_clean_zip(dst, zip_path),
                 submission_zip=write_submission_zip(
                     dst, _sub_zip_path,
                     ((hygiene.get("submission_declaration") or {}).get("files") or [])),
                 action="created")
 
-
-def _archive_superseded_corpora(ctx: Ctx, keep_name: str) -> None:
-    """Archive every other `corpus_<root>-0x<token>/` left by an earlier decision.
-
-    The token is content-derived, so a re-decide after new bytes publishes a NEW name and the
-    previous directory survived beside it.  Readers resolve the directory by name
-    (`final_clean_dirname(root)`) and take the lexicographically greatest token, which is not
-    the newest one, so the report and `conform` could name stale bytes while `decision.json`
-    named the real package.  Superseded copies (and their sibling archives) are moved under
-    `_superseded/`, as the publication contract says, never deleted.
-    """
-    root = Path(ctx.root)
-    base = f"{FINAL_CLEAN_DIRNAME}_{root.resolve().name}"
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    for candidate in sorted(root.glob(glob.escape(base) + "-0x*")):
-        token = candidate.name[len(base):]
-        # The staging directory (`<name>.tmp`) and the archives also match the glob; only a
-        # published `-0x<12 hex>` directory is a candidate (moving the staging tree here made
-        # `os.replace(tmp, dst)` fail with FileNotFoundError).
-        if not re.fullmatch(r"-0x[0-9a-f]{12}", token):
-            continue
-        if candidate.name == keep_name or candidate.is_symlink() or not candidate.is_dir():
-            continue
-        for stale in (
-            candidate,
-            root / (candidate.name + ".zip"),
-            root / ("submission_" + root.resolve().name + token + ".zip"),
-        ):
-            if not stale.exists() and not stale.is_symlink():
-                continue
-            aside = unique_path(superseded_dir_of(ctx) / (stale.name + "." + stamp))
-            aside.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(stale), str(aside))
-            print(f"[decide] superseded {stale.name} archived under "
-                  f"{superseded_dir_of(ctx).name}/")
-
-
-def write_final_clean_readme(ctx: Ctx, certification: dict, final: dict,
-                             final_clean: dict, revision_token: dict = None,
-                             named_gaps_list: list = None) -> Path:
-    """Write `<root>/corpus.readme.md`; always called by `decide`."""
-    p = ctx.root / FINAL_CLEAN_README_NAME
-    write_text_atomic(p, final_clean_readme_text(ctx, certification, final, final_clean))
-    try:
-        final_clean_manifest(ctx, final, final_clean, certification,
-                             revision_token=revision_token,
-                             named_gaps_list=named_gaps_list)
-    except Exception as e:                                            # noqa: BLE001
-        # The manifest is a report, never a gate: a failure is printed, and the
-        # readme/decision.json still carry every number.
-        print(f"[decide] metadata manifest not written: {type(e).__name__}: {e}")
-    return p
-
-
-def final_clean_publication_problems(final_clean: dict) -> list:
-    """Blockers for a package or archive the decision promised but did not produce.
-
-    `publish_final_clean` reports both failures as data (`skipped`, and
-    `zip.ok == False` with an error) instead of aborting. The certification gate
-    used to read only `skipped`, so a decision could stay CERTIFIED while the
-    promised `corpus_<root>.zip` was never written.
-    """
-    fc = final_clean or {}
-    problems = []
-    if fc.get("skipped"):
-        problems.append("the corpus package was not published: "
-                        + str(fc.get("skipped")))
-    # The hand-over package must BE the corpus the panel scored (rule 5): the
-    # gate never re-read the digest/pin pair, so a package mutated after the
-    # pin check could be signed as certified. The generation-counter rename is
-    # the one allowed post-pin naming step; its pre-increment digest is the
-    # scored identity, while `digest` names the delivered post-increment tree.
-    _digest = fc.get("source_digest") or fc.get("digest")
-    _pin = fc.get("pin_digest")
-    if _digest and _pin and str(_digest) != str(_pin):
-        problems.append(
-            f"the published package digest {str(_digest)[:16]}… differs from the "
-            f"pinned judged digest {str(_pin)[:16]}…: the hand-over package is not "
-            f"the corpus the panel scored")
-    archive = fc.get("zip") or {}
-    if isinstance(archive, dict) and archive.get("ok") is False:
-        problems.append("the corpus archive was not written: "
-                        + str(archive.get("error") or "unknown archive error"))
-    submission = fc.get("submission_zip") or {}
-    if isinstance(submission, dict):
-        if submission.get("ok") is False and submission.get("applicable") is not False:
-            problems.append("the submission archive was not written: "
-                            + str(submission.get("error") or "unknown archive error"))
-        elif submission.get("missing"):
-            missing = [str(x) for x in (submission.get("missing") or [])]
-            problems.append(
-                f"the submission archive OMITS {len(missing)} declared submitted "
-                f"file(s) ({', '.join(missing[:5])}{' ...' if len(missing) > 5 else ''}), "
-                f"so the journal-facing package is incomplete")
-    if isinstance(archive, dict) and archive.get("ok") is not False \
-            and (archive.get("skipped_links") or []):
-        # `ok: True` only says the zip file exists: a skipped entry means the
-        # archive does NOT restore the published tree, so the hand-over package
-        # silently differs from the judged corpus (F098).
-        links = [str(x) for x in (archive.get("skipped_links") or [])]
-        problems.append(
-            f"the corpus archive OMITS {len(links)} symlinked "
-            f"entr{'y' if len(links) == 1 else 'ies'} the published directory carries "
-            f"({', '.join(links[:5])}{' ...' if len(links) > 5 else ''}), so unzipping it "
-            f"does not restore the published tree")
-    return problems
-
-
-# ---- the champion's OWN open items (2026-10-15) -----------------------------
-# The revision stages hand their unfinishable work to the author in
-# `MANUAL_STEPS.md`, and the machine-readable ledger records one disposition per
-# frozen finding (`fixed`, `fixed-with-caveat`, `manual-required`, `discarded`).
-# Both live INSIDE the producing run's sandbox, which is never delivered: the
-# 2026-10-15 operator report on the two clean packages was the visible half of
-# this --
-#   * `corpus.readme.md` said CERTIFIED / submission-ready while
-#     the champion's own revision had handed the author 7 (neohet) and 9 (cnb)
-#     `manual-required` items, including two Major artwork defects and a
-#     discarded-then-refuted data/manuscript contradiction;
-#   * `DECISION_REPORT.md` told the reader to "read the champion's hand-off list
-#     ... `revised/MANUAL_STEPS.md`" -- a path inside `runs/<id>/`, which the
-#     package does not carry and the author never sees.
-# The fix is a carrier, not a new judgement: the same rows the stage wrote are
-# listed in the published status (readiness findings REV-1/REV-2), the
-# MANUAL_STEPS file is copied to a SIBLING of the published directory
-# (`corpus.manual_steps.md` -- never inside it, which would make it
-# manuscript content in the next run), and the decision report prints both.
-OPEN_ITEM_STATUSES = ("manual-required", "fixed-with-caveat", "unresolved", "unknown")
-STAGE_REPORT_NAMES = ("revision_report.json", "integration_report.json")
 
 def _scan_champion_stage_report(outdir: Path) -> tuple:
     """Read the champion stage's report, returning (report, unreadables).
@@ -6626,11 +6512,18 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) 
             c.unlink()
         return {"path": None, "items": 0, "todo_csv": None,
                 "problems": list(body_problems) + csv_problems}
-    # The ledger rows, the MANUAL_STEPS count and the classified table are three
-    # views of the same hand-off list; the header must not say 0 when the table
-    # carries rows.
-    n_items = max(len(open_items_rows(oi, "items")),
-                  int(oi.get("manual_steps_items") or 0), len(delivered_rows))
+    # Use ONE definition of open items: the deduplicated ledger/open-item rows.
+    # The stage's raw hand-off table count (`manual_steps_items`) may include
+    # non-open/resolved rows and must not inflate the header (F07); fall back to
+    # the table/manual count only when the ledger carries no rows at all.
+    _ledger_items = open_items_rows(oi, "items")
+    _ledger_discarded = open_items_rows(oi, "discarded")
+    if _ledger_items or _ledger_discarded:
+        n_items = len(_ledger_items)
+        if isinstance(oi, dict):
+            oi["manual_steps_items"] = n_items
+    else:
+        n_items = max(int(oi.get("manual_steps_items") or 0), len(delivered_rows))
     try:
         _handoff_label = Path(str(oi.get("manual_steps") or
                                   handoff_target(author_to_complete_mode_of(ctx)))).name
@@ -8444,6 +8337,7 @@ def cmd_sync_code(args) -> None:
         # on the stale terminal record (F04).
         _reopened = reset_stale_blocked_champion_audits(ctx, _sync_stamp)
         _cleared_details = clear_stale_completed_round_incomplete_detail(ctx)
+        _normalized_post = normalize_legacy_post_repair_withheld_reasons(ctx)
         ctx.save_state()
     print(f"[sync-code] root: {root}")
     print(f"[sync-code] source tree: {src}")
@@ -8809,9 +8703,14 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     if R < 1:
         die("pipeline_config.json records no rounds")
     _cleared_details = clear_stale_completed_round_incomplete_detail(ctx)
-    if _cleared_details:
+    _normalized_post = normalize_legacy_post_repair_withheld_reasons(ctx)
+    if _cleared_details or _normalized_post:
         ctx.save_state()
+    if _cleared_details:
         print("[decide] cleared stale incomplete_detail on completed round(s): " + ", ".join(_cleared_details))
+    if _normalized_post:
+        print("[decide] normalized stored post-repair withheld reason(s) for round(s): "
+              + ", ".join(_normalized_post))
     pok, pdetail = pristine_integrity(ctx)
     perrs = pinned_integrity(ctx)
     evid_changed, evid_missing = evidence_integrity(ctx)
@@ -9329,7 +9228,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                         for c in win_captions["over_limit"][:5]))
     if win_captions and win_captions.get("unparsed"):
         caption_warnings.append("caption text could not be parsed in: "
-                                + ", ".join(win_captions["unparsed"][:5])
+                                + ", ".join(str(x) for x in win_captions["unparsed"])
                                 + " (verify M18 manually)")
     if win_captions and win_captions.get("suspected_count"):
         caption_warnings.append(
@@ -9455,6 +9354,21 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                                       flatten_zotero=bool(getattr(
                                           args, "unlink_zotero_fields", False)),
                                       residuals=residuals)
+    _fc_remap_text, _fc_remap_obj = _publication_path_remapper(
+        final_clean.get("_publication_file_map") or {})
+    if final_clean.get("_publication_file_map"):
+        residuals = _fc_remap_obj(residuals)
+        win_captions = _fc_remap_obj(win_captions)
+        win_lengths = _fc_remap_obj(win_lengths)
+        win_format = _fc_remap_obj(win_format)
+        caption_warnings = _fc_remap_obj(caption_warnings)
+        length_warnings = _fc_remap_obj(length_warnings)
+        format_problems = _fc_remap_obj(format_problems)
+        cap_note = _fc_remap_text(cap_note)
+        problems = _fc_remap_obj(problems)
+        gate_problems = _fc_remap_obj(gate_problems)
+        rounds_data = _fc_remap_obj(rounds_data)
+        final = rounds_data[-1]
     published_lengths = final_clean.get("lengths") or win_lengths
     readiness = package_readiness(
         final_clean, residuals=residuals,
@@ -9467,6 +9381,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         submission_policy=(str(ctx.cfg.get("submission_policy"))
                           if ctx.cfg.get("submission_policy") else "filename-prefix"))
     readiness = apply_guideline_to_readiness(ctx, readiness)
+    if final_clean.get("_publication_file_map"):
+        readiness = _fc_remap_obj(readiness)
     gate_problems.extend(readiness_gate_problems(readiness,
                                                  bool(getattr(args, "require_ready", False))))
     if incomplete_rounds and not _stop_applies:
@@ -9517,7 +9433,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
     final_clean["certification_note"] = _clean_reason or None
     # `action` is invocation-specific and excluded here, but certification's
     # clean_version (p20) still embeds it and `published`: bytes are not stable.
-    final_clean_json = {k: v for k, v in final_clean.items() if k != "action"}
+    final_clean_json = {k: v for k, v in final_clean.items()
+                        if k not in ("action", "_publication_file_map")}
     integrity = {"pristine_ok": pok, "pristine_detail": pdetail, "pinned_errors": perrs,
                  "evidence_not_verifiable": list(evid_missing),
                  "hash_checks": "skipped" if hash_checks_skipped() else "verified",
@@ -9571,6 +9488,10 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                 f"pre-repair bytes were kept and the unrepaired defects stay on record"]
     record_anonymity_gaps(ctx, certification); cert_blockers = certification["blockers"]  # F-002
     cert_notes = certification["notes"]
+    if final_clean.get("_publication_file_map"):
+        certification = _fc_remap_obj(certification)
+        cert_blockers = certification.get("blockers") or cert_blockers
+        cert_notes = certification.get("notes") or cert_notes
     # The status document is a SIBLING of the directory and is written on every
     # `decide` (certified, provisional or refused), so the package is never
     # mistaken for a signed answer.
@@ -9724,6 +9645,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                   "named_gaps": named_gaps(ctx),
                   "final_round_complete": final["round"] == R},
     }
+    if final_clean.get("_publication_file_map"):
+        decision = _fc_remap_obj(decision)
     # SCHEMA-LITE SELF-CHECK (2026-12-13): a record whose own blocks contradict
     # each other is reported by the run that wrote it, not by a reader later.
     _dp = decision_record_problems(decision)
@@ -9755,6 +9678,8 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         # evidence would contradict the verdict.
         (ctx.reports_dir / "NAMED_GAPS.md").unlink(missing_ok=True)
     _verify_warns = revision_verify_warnings(ctx, final["round"])
+    if final_clean.get("_publication_file_map"):
+        _verify_warns = _fc_remap_obj(_verify_warns)
     if _verify_warns:
         # The author's copy: one line per unresolved verification reason, with
         # the run that found it. Never a gate, never a loopback.

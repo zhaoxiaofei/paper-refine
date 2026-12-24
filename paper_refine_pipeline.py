@@ -178,8 +178,8 @@ AND 28 AT |field| = 8 WITH THE DEFAULT 2 JUDGES)
     V-vs-W and W-vs-V are
     independent judgments from independent sessions. The ranking key is
     median desc -> mean desc -> raw severity burden (non-deduped issue-census
-    rows: critical/major/minor weighted 100/10/1) -> IQR desc -> content digest
-    (the arm's NAME never decides a tie); the self-reported
+    rows: #critical + (1/4+eps)*#major + (1/16+eps)*#minor) -> IQR ascending
+    -> content digest (the arm's NAME never decides a tie); the self-reported
     critical_remaining/writing_remaining values are reported and cross-checked
     but never rank, and an exact (median, mean, burden, IQR) tie keeps the
     incumbent base. See paper_pipeline_parts/ranking.py for the exact key.

@@ -167,16 +167,17 @@ def _stage_calls(P, sb, prof, execution_profile: str, prior_failure: str = "") -
             execution_profile=execution_profile),
         "feedback": lambda: P.ensure_external_content_rule(
             P.with_prior_failure(
-                P.feedback_prompt(_JournalCtx(sb, "resubmit"), sb, 1, []), note)
-            + P.shared_blocks()),
+                P.feedback_prompt(_JournalCtx(sb, "resubmit"), sb, 1, [],
+                                  execution_profile=execution_profile), note)),
         "concerns": lambda: P.ensure_external_content_rule(
             P.with_prior_failure(
-                P.concerns_prompt(_JournalCtx(sb), sb, 1, []), note)
-            + P.shared_blocks()),
+                P.concerns_prompt(_JournalCtx(sb), sb, 1, [],
+                                  execution_profile=execution_profile), note)),
         "response": lambda: P.ensure_external_content_rule(
             P.with_prior_failure(
                 P.response_prompt(_JournalCtx(sb), sb, 1, "the final package",
-                                  {"concerns": []}), note) + P.shared_blocks()),
+                                  {"concerns": []},
+                                  execution_profile=execution_profile), note)),
         # The five journal audit/repair/draft prompts are stage sessions too:
         # AGENTS rule 12's equivalence check must cover them (F042).
         "concern_audit": lambda: (_seed_journal_concerns(sb),

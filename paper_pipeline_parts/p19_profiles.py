@@ -386,7 +386,8 @@ def _stage_rules_rel(sb: Path, stage: str) -> str:
 
 
 def page_stage_prompt(sandbox, text: str, blocks, stage: str,
-                      profile: str = PROFILE_HIGH) -> str:
+                      profile: str = PROFILE_HIGH,
+                      contradiction_rule: str = CONTRADICTION_RULE) -> str:
     """`medium` only: page the elaborative rule blocks out of an assembled prompt.
 
     `blocks` is an ordered list of `(section_title, block_text)` pairs -- the
@@ -436,7 +437,7 @@ def page_stage_prompt(sandbox, text: str, blocks, stage: str,
     author_block = ("" if str(stage) == "judge"
                     else author_instructions_prompt_block(sandbox))
     if profile != PROFILE_MEDIUM:
-        prompt = ensure_external_content_rule(CONTRADICTION_RULE + text)
+        prompt = ensure_external_content_rule(contradiction_rule + text)
         return inject_author_instruction_block(prompt, author_block)
     from pathlib import Path
 
@@ -522,7 +523,7 @@ def page_stage_prompt(sandbox, text: str, blocks, stage: str,
         # inline-only variant instead of naming a file this prompt never wrote.
         contract = (contract.replace(PROFILE_RULES_REL, rel) if sections
                     else MEDIUM_PROFILE_CONTRACT_INLINE)
-    prompt = contract + ensure_external_content_rule(CONTRADICTION_RULE + text)
+    prompt = contract + ensure_external_content_rule(contradiction_rule + text)
     return inject_author_instruction_block(prompt, author_block)
 
 
