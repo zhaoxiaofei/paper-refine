@@ -38,7 +38,7 @@ def _revision_scan_text(xml: str) -> str:
 
 
 def _break_only_paragraph(para: str) -> bool:
-    return (bool(PAGEBREAK_RE.search(para)) and not text_of(para).strip()
+    return (bool(PAGEBREAK_RE.search(_mask_noncontent(para))) and not text_of(para).strip()
             and not has_drawing(para) and not has_field(para) and not has_anchor(para)
             # OMML math is content too: `<m:t>` is invisible to text_of, so a
             # page break + display equation paragraph used to be deleted whole.
@@ -210,13 +210,13 @@ def _reference_para_flags(paras: list) -> list:
                 t = str(texts[i] or "")
                 if not t.strip():
                     continue
-                if not re.match(r"^\s*\d+\s*[\.\)]\s*\S", t):
+                if not NUMBERED_BIB_ENTRY_START_RE.match(t):
                     end = i
                     break
             flags = [bool(flags[i])
                      or (start <= i < end
-                         and bool(re.match(r"^\s*\d+\s*[\.\)]\s*\S",
-                                           str(texts[i] or ""))))
+                         and bool(NUMBERED_BIB_ENTRY_START_RE.match(
+                             str(texts[i] or ""))))
                      for i in range(len(flags))]
     return flags
 
@@ -2696,6 +2696,21 @@ def restore_caption_body_weight(base_path, doc_path, out_path=None) -> dict:
             "document": str(out_path)}
 
 
+def _apply_recorded_text_edits(paras: list, by_para: dict) -> list:
+    """Apply recorded text edits to paragraph texts in the order they were rewritten.
+
+    Descending by (start, end): a replacement at the same start offset applies
+    before a zero-length insertion there, matching rewrite_text_spans (F22).
+    """
+    expected = list(paras)
+    for idx, spans in (by_para or {}).items():
+        t = expected[idx]
+        for s0, e0, repl in sorted(spans, key=lambda x: (-x[0], -x[1])):
+            t = t[:s0] + repl + t[e0:]
+        expected[idx] = t
+    return expected
+
+
 def fix_document(xml: str, styles: dict, policy: dict,
                  sizes: dict = None, rels: dict = None) -> tuple:
     """(new_xml, changes, meta) — byte-level edits; rules run in dependency order."""
@@ -3756,15 +3771,10 @@ def fix_package(src: Path, out: Path, policy: dict) -> dict:
     stage_xml = meta.get("text_stage_xml") or xml_before
     stage_paras = [text_of(p[2]) for p in paragraphs(stage_xml)]
     text_stage = "\n".join(t for t in stage_paras if t.strip())
-    expected_paras = list(stage_paras)
     by_para = {}
     for idx, s, e, repl in meta.get("text_edits") or []:
         by_para.setdefault(idx, []).append((s, e, repl))
-    for idx, spans in by_para.items():
-        t = expected_paras[idx]
-        for s, e, repl in sorted(spans, key=lambda x: -x[0]):
-            t = t[:s] + repl + t[e:]
-        expected_paras[idx] = t
+    expected_paras = _apply_recorded_text_edits(stage_paras, by_para)
     text_expected = "\n".join(t for t in expected_paras if t.strip())
     with zipfile.ZipFile(tmp_out) as pkg:
         same_parts = all(pkg.read(n) == d for n, d in parts_new.items())
@@ -4601,9 +4611,12 @@ def template_style_roles(template: Path) -> dict:
     Venue-agnostic: the roles are read from the template's own styles.xml
     (`title`, `author list`/`authors`, the styles whose aliases cover both
     keywords and abstract, `heading 1..5`, `caption`), and the deepest heading
-    level the template's own document actually uses at least twice becomes the
-    level cap -- a template that never nests sub-sub-sections does not get them
-    imposed on the manuscript.
+    level the template's own document actually uses becomes the level cap -- a
+    template that never nests sub-sub-sections does not get them imposed on
+    the manuscript. The template document's own first-paragraph style also
+    supplies the title/front style (e.g. the supplementary template's
+    SupplementaryMaterial), so a supplementary document is not stamped with
+    the manuscript Title style (F03/F05).
     """
     try:
         with zipfile.ZipFile(template) as tpkg:
@@ -4616,6 +4629,7 @@ def template_style_roles(template: Path) -> dict:
             NotImplementedError, zlib.error, EOFError):
         return {}
     roles = {"headings": {}}
+    style_keys_by_id = {}
     try:
         root = ET.fromstring(styles)
     except ET.ParseError:
@@ -4631,6 +4645,7 @@ def template_style_roles(template: Path) -> dict:
         if aliases_el is not None and aliases_el.get(W + "val"):
             keys |= {re.sub(r"[^a-z0-9]+", "", a.lower())
                      for a in str(aliases_el.get(W + "val")).split(",")}
+        style_keys_by_id[sid] = set(keys)
         if "title" in keys and "title" not in roles:
             roles["title"] = sid
         if keys & {"authorlist", "authors", "author"} and "author" not in roles:
@@ -4650,9 +4665,29 @@ def template_style_roles(template: Path) -> dict:
         sid = attr_of(m.group(0), "w:val")
         if sid:
             used[sid] = used.get(sid, 0) + 1
+    # The template document's own first non-empty paragraph style is the
+    # template's front-title style (Title for the manuscript template,
+    # SupplementaryMaterial for the supplementary one). Only fall back to the
+    # style NAME when that paragraph carries no (or a heading) style.
+    first_tpl_sid = ""
+    for _p0, _p1, _frag in paragraphs(doc):
+        if text_of(_frag).strip():
+            first_tpl_sid = _para_style_id(_frag)
+            break
+    if (first_tpl_sid and first_tpl_sid in used
+            and first_tpl_sid not in (roles.get("headings") or {}).values()
+            and first_tpl_sid != roles.get("author")):
+        roles["title"] = first_tpl_sid
+        _fk = style_keys_by_id.get(first_tpl_sid, set())
+        roles["custom_first_style"] = not bool(_fk & {"title", "articletitle"})
+    else:
+        roles["custom_first_style"] = False
     depth = 0
     for level, sid in roles["headings"].items():
-        if used.get(sid, 0) >= 2:
+        # A heading style the template's own body uses ONCE is still part of
+        # its hierarchy (the supplementary template's Heading2 appears once);
+        # requiring two uses demoted conforming headings to Heading 1 (F03).
+        if used.get(sid, 0) >= 1:
             depth = max(depth, level)
     roles["max_heading_level"] = depth or 2
     return roles
@@ -5146,6 +5181,19 @@ def _para_style_id(para: str) -> str:
     return m.group(2) if m else ""
 
 
+_AUTHOR_SECTION_WORDS = frozenset("""
+supplementary supplemental supp figure figures fig figs table tables material
+materials data method methods result results discussion conclusion conclusions
+introduction background abstract keywords keyword reference references appendix
+acknowledgements acknowledgments funding statement statements study studies
+analysis model models clinical experimental section sections contents legend
+legends note notes
+""".split())
+_SECTION_CONNECTORS = frozenset("""
+and or of the a an for in on to with from by
+""".split())
+
+
 def _looks_like_author_line(text: str) -> bool:
     """Whether a paragraph is an author/affiliation line, not body prose.
 
@@ -5154,11 +5202,22 @@ def _looks_like_author_line(text: str) -> bool:
     restyled AuthorList (F01/F-008). A body sentence ends with sentence
     punctuation and is typically longer; an author/affiliation line is a short
     name/affiliation fragment. `@` still disqualifies a correspondence line.
+    Section/umbrella headings containing " and " (for example "Supplementary
+    Figures and Tables") are not author lines (F04); a heading-shaped phrase is
+    either entirely section/umbrella vocabulary or a comma-less phrase starting
+    with a section word, so a real affiliation line containing "Clinical",
+    "Data" or "Study" still qualifies (R02).
     """
     t = str(text or "").strip()
     if not t or len(t) >= 400 or "@" in t:
         return False
     if len(t.split()) > 20 or re.search(r"[.!?]\s*$", t):
+        return False
+    _words = [w.lower() for w in re.findall(r"[A-Za-z][A-Za-z'\-]*", t)]
+    _content = [w for w in _words if w not in _SECTION_CONNECTORS]
+    if _content and all(w in _AUTHOR_SECTION_WORDS for w in _content):
+        return False
+    if (_words and "," not in t and _words[0] in _AUTHOR_SECTION_WORDS):
         return False
     return "," in t or " and " in t
 
@@ -5195,9 +5254,14 @@ def _front_matter_styles(doc_xml: str, roles: dict, tpl_doc: str = "") -> tuple:
         edits.append((p0, p1, new))
 
     first_para = entries[0][1][2]
+    _heading_style_ids = set(headings.values())
     author_idx = None
     if author_id:
         for idx, p in entries[1:4]:
+            # A paragraph already carrying one of the template's heading
+            # styles is never the author line (F04).
+            if _para_style_id(p[2]) in _heading_style_ids:
+                continue
             if _looks_like_author_line(text_of(p[2])):
                 author_idx = idx
                 break
@@ -5209,6 +5273,8 @@ def _front_matter_styles(doc_xml: str, roles: dict, tpl_doc: str = "") -> tuple:
     has_front_block = bool(
         author_idx is not None
         or (title_id and _para_style_id(first_para) == title_id)
+        or (roles.get("custom_first_style")
+            and _looks_like_front_title(text_of(first_para)))
         or any(
             (lambda t: t.lower() == "abstract" or t.lower() == "keywords"
              or t.lower().startswith("keywords:")
@@ -5216,7 +5282,8 @@ def _front_matter_styles(doc_xml: str, roles: dict, tpl_doc: str = "") -> tuple:
              or bool(_CORRESP_RE.match(t)))(text_of(p[2]).strip())
             for _idx, p in entries[1:]))
     if title_id and has_front_block \
-            and _looks_like_front_title(text_of(first_para)):
+            and _looks_like_front_title(text_of(first_para)) \
+            and _para_style_id(first_para) not in _heading_style_ids:
         style_para(entries[0][0], title_id)
         info["title"] = True
     if author_id and author_idx is not None:
@@ -5848,7 +5915,11 @@ def apply_word_template(src: Path, out: Path, template: Path, containers=()) -> 
             for name in sorted(parts):
                 if doc_part_re.fullmatch(name):
                     xml = ooxml_part_text(parts[name])
-                    ref_ids |= {m.group("val") for m in _STYLE_REF_RE.finditer(xml)}
+                    # Decode the XML attribute value, matching the style ids
+                    # read through attr_of below: a referenced id containing
+                    # `&amp;` compared raw and its style could be dropped (F23).
+                    ref_ids |= {unesc(m.group("val"))
+                                for m in _STYLE_REF_RE.finditer(xml)}
             kept_styles = []
             style_blocks = []
             for start, end in _element_spans_by_name(src_styles, "style"):
@@ -7505,9 +7576,13 @@ def table_layout_fixes(xml: str, rows: list) -> list:
             if ci is None or need is None or need <= widths[ci]:
                 continue
             deficit = need - widths[ci]
-            donors = sorted(((max(0, widths[k] - TABLE_MIN_SLACK_TWIPS), k)
-                             for k in range(len(widths))
-                             if k != ci and widths[k] > 800), reverse=True)
+            # Plan the transfer on a COPY: an infeasible row below is skipped
+            # without committing, so a manual FMT-TB5 row never partially
+            # mutates the table's column widths (F20).
+            candidate = list(widths)
+            donors = sorted(((max(0, candidate[k] - TABLE_MIN_SLACK_TWIPS), k)
+                             for k in range(len(candidate))
+                             if k != ci and candidate[k] > 800), reverse=True)
             remaining = deficit
             for avail, donor in donors:
                 if remaining <= 0:
@@ -7515,14 +7590,15 @@ def table_layout_fixes(xml: str, rows: list) -> list:
                 give = min(avail, remaining)
                 if give <= 0:
                     continue
-                widths[donor] -= give
-                widths[ci] += give
+                candidate[donor] -= give
+                candidate[ci] += give
                 remaining -= give
             if remaining > 0:
                 # Cannot meet the identifier's need without breaking another
                 # column below the floor: the row is editorial/manual, not
                 # mechanically repairable (F030).
                 continue
+            widths = candidate
         if widths == grid:
             # No TB5 need could be met (and no TB4 mismatch), so rebuilding an
             # identical grid would only log a repair that changed nothing.
@@ -8672,10 +8748,15 @@ def cmd_scan_figures(args) -> int:
         if p.is_dir():
             # A symlinked image inside a package directory is not package
             # artwork: reading it supplied outside labels/vocabulary (F49).
+            # Stage scratch under work/ and the evidence areas are not
+            # submission figures, matching scan_paths/validate_paths (F32).
             paths += [q for q in sorted(p.rglob("*"))
                       if q.is_file() and not q.is_symlink()
                       and q.suffix.lower() in (".png", ".jpg", ".jpeg",
-                                               ".tif", ".tiff")]
+                                               ".tif", ".tiff")
+                      and not any(part == "work" or is_evidence_part(part)
+                                  for part in (q.relative_to(p).parts[:-1]
+                                               if q.is_relative_to(p) else ()))]
         elif not p.is_symlink() and p.is_file():
             # An explicitly named NON-IMAGE file is an input error, not a figure
             # whose labels were found correct: only the four OCR-able suffixes

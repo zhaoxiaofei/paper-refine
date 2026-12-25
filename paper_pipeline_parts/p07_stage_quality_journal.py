@@ -729,6 +729,11 @@ def postcheck_audit(ctx: Ctx, rec: dict):
 def postcheck_review(ctx: Ctx, rec: dict):
     sb = ctx.sandbox_of(rec)
     errs, warns = [], []
+    _round_no = int(rec.get("round") or 1)
+    # The SAME per-round predicate the prompt and check_review_contract use:
+    # a formatting-writing/scoped round plans no split session even when a
+    # global split is configured (F38).
+    _review_split = review_split_for_round(ctx, _round_no)
     marker = marker_json(sb, rec["kind"])
     _marker_checks(rec, marker, "guided_review", errs, warns, sb=sb)
     errs.extend(structured_output_problems(ctx, rec))
@@ -765,7 +770,7 @@ def postcheck_review(ctx: Ctx, rec: dict):
             # review could ignore the entire handoff and still pass (PR151-012).
             # Under a split, only part B holds the merged frozen list; A's rows
             # are checked there after the merge below.
-            if review_split_of(ctx) == "off":
+            if _review_split == "off":
                 errs.extend(prior_audit_disposition_problems(sb, fj))
     # DISPOSITION QUALITY: the reviewer's own decision tables. Recorded always;
     # it FAILS the attempt only under `setup --strict-artifacts on`, and
@@ -786,7 +791,7 @@ def postcheck_review(ctx: Ctx, rec: dict):
     # phase, and under a phases/aspects split only session B carries it.
     # Session A of a split review is the non-discovery half: B carries D0-D5,
     # so A's missing artifacts are expected too.
-    _split_a = (review_split_of(ctx) != "off"
+    _split_a = (_review_split != "off"
                 and str(rec.get("id") or "") != rid_guided_review_b(
                     int(rec.get("round") or 1)))
     if review_owes_discovery(ctx, rec):
@@ -806,7 +811,7 @@ def postcheck_review(ctx: Ctx, rec: dict):
     # check id both sessions were given). This lives in the REVIEW postcheck: the
     # dispatcher routes a revise record to postcheck_revise, so the guard can
     # never fire there and the merge would never run at all.
-    if not errs and review_split_of(ctx) != "off" and rec.get("id") == rid_guided_review_b(
+    if not errs and _review_split != "off" and rec.get("id") == rid_guided_review_b(
             int(rec.get("round") or 1)):
         try:
             m = merge_review_parts(ctx, rec)
@@ -3168,6 +3173,9 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
     # (regression baseline `revised_prerepair/`, mechanical regression) would
     # read `kind == "revise"` and silently never fire.
     check["chain_stage"] = "revision_repair"
+    check["produces"] = rec.get("produces")
+    check["_repair_style_protected_files"] = _repair_style_protected_files(
+        sb, rows)
     ok, perrs, pwarns, _ = postcheck_revise(
         ctx, check, marker_rec=rec, check_selfreport=False)
     # `postcheck_revise` writes its evidence onto the record it is given. The
@@ -3182,8 +3190,7 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
                  "document_set", "repair_regression", "duplicate_documents",
                  "zotero_fields", "handoff_readme", "non_shippable_strip",
                  "reference_strip"):
-        if (_key in check and check.get(_key) is not None
-                and check.get(_key) is not parent.get(_key)):
+        if _key in check and check.get(_key) is not None:
             rec[_key] = check[_key]
     if perrs:
         errs.extend(perrs)
@@ -3199,6 +3206,19 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
     except OSError as e:
         warns.append(f"stale inherited tracking copies could not be removed: "
                      f"{type(e).__name__}: {e}")
+    # Remove stale compiled outputs BEFORE the token pass: removing a payload
+    # file afterwards changes the content digest while the filenames keep the
+    # old token, leaving the delivered package token-inconsistent (F01).
+    # Renaming retained derived outputs is deferred until AFTER the token pass
+    # because before it their editable sources still carry the pre-repair token
+    # (R01).
+    _derived = reconcile_derived_outputs_after_token(
+        sb / REVISED_DIR, sb / "revised_prerepair", warns,
+        rename_retained=False)
+    if _derived.get("removed") and isinstance(rec.get("backfill"), dict):
+        rec["backfill"]["stale_derived_removed"] = list(_derived["removed"])
+    if _derived.get("removed"):
+        rec["derived_outputs_reconciled"] = _derived
     # The repair edited the package in place, so the PRE-repair token is still
     # on every filename; apply the content-derived token only after the
     # package postcheck has accepted the bytes. The plan the verifier reads
@@ -3211,6 +3231,15 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
         rec["revision_repair"] = repair_rec
         errs.append(repair_rec["error"])
         return False, errs, warns, None
+    # Retained derived outputs (recompiled/edited .pdf/.bbl) still carry the
+    # pre-repair token beside the re-tokenized editable sources; move them to
+    # the new token before the package consistency check (R01).
+    _derived_retained = reconcile_derived_outputs_after_token(
+        sb / REVISED_DIR, sb / "revised_prerepair", warns,
+        remove_stale=False)
+    if _derived_retained.get("renamed"):
+        _derived.setdefault("renamed", {}).update(_derived_retained["renamed"])
+        rec["derived_outputs_reconciled"] = _derived
     _final = revision_token_for_dir(sb / REVISED_DIR)
     if (not _final.get("consistent")
             or str(_final.get("token") or "") != str(_tok.get("token") or "")):
@@ -3249,12 +3278,6 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
         errs.append(repair_rec["error"])
         return False, errs, warns, None
     rec["repair_package"] = post.relative_to(ctx.root).as_posix()
-    _derived = reconcile_derived_outputs_after_token(
-        post, sb / "revised_prerepair", warns)
-    if _derived.get("removed") and isinstance(rec.get("backfill"), dict):
-        rec["backfill"]["stale_derived_removed"] = list(_derived["removed"])
-    if _derived.get("removed") or _derived.get("renamed"):
-        rec["derived_outputs_reconciled"] = _derived
     # The package directory itself was renamed (`revised/` -> `revised_postrepair/`):
     # path-bearing records written before that rename still name the deleted
     # directory.
@@ -3272,33 +3295,6 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
         # are consistent, so that warning is stale.
         warns[:] = [w for w in warns if "revision token" not in w]
     return (not errs), errs, warns, None
-
-
-def repair_verify_reason_lines(rows, blocked) -> list:
-    """Author-facing reason lines that preserve each verification row's kind."""
-    reasons = []
-    if rows:
-        _unresolved, _regressions = [], []
-        for x in rows:
-            if not isinstance(x, dict):
-                continue
-            _kind = str(x.get("kind") or "unresolved").strip().lower() or "unresolved"
-            _rid = str(x.get("id") or x.get("location") or "?")[:80]
-            _entry = f"{_rid} ({_kind})"
-            if "regress" in _kind:
-                _regressions.append(_entry)
-            else:
-                _unresolved.append(_entry)
-        if _unresolved:
-            reasons.append(f"the repaired package still has {len(_unresolved)} "
-                           f"unresolved defect(s) against the plan: "
-                           + "; ".join(_unresolved[:6]))
-        if _regressions:
-            reasons.append(f"the repair introduced {len(_regressions)} regression(s): "
-                           + "; ".join(_regressions[:6]))
-    if blocked:
-        reasons.append("verification requires manual work: " + str(blocked)[:400])
-    return reasons
 
 
 def postcheck_repair_verify(ctx: Ctx, rec: dict):
@@ -6989,9 +6985,17 @@ _NEGATION_RE = re.compile(r"(?i)(?:\b(?:not|no|never|none|neither|nor|without|"
                           r"cannot)\b|n't\b)")
 
 
-def _content_unit_numbers(unit: dict) -> set:
-    """Every number the unit prints (a lost count is a lost fact)."""
-    return set(re.findall(r"\d+(?:\.\d+)?", str(unit.get("norm") or "")))
+def _content_unit_numbers(unit: dict) -> Counter:
+    """Every (number, canonical unit) the unit prints, as a multiset.
+
+    A set lost multiplicity and units, so `55 mg` paired with `55 ml` and a
+    dropped duplicate number paired with its single occurrence (F36).
+    """
+    text = str(unit.get("norm") or unit.get("text") or "")
+    out = Counter()
+    for m in re.finditer(r"\d+(?:\.\d+)?", text):
+        out[(m.group(0), _fact_survival_unit_after(text, m.end()))] += 1
+    return out
 
 
 def _polarity_terms(unit: dict) -> set:

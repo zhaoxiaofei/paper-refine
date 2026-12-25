@@ -5269,17 +5269,25 @@ def add_venue_prompt(venue_id: str, dest: Path, journal: str = "",
     else:
         text = text.rstrip() + "\n\n" + self_audit + "\n"
     _sb = sandbox
+    _tmp_home = None
     if _sb is None and execution_profile != EXECUTION_PROFILE_DEFAULT:
-        _sb = Path(tempfile.mkdtemp(prefix="paper-add-venue-prompt-"))
+        # A temporary sandbox only lets the medium-profile pager render the
+        # prompt blocks; it must be removed after rendering (F49).
+        _tmp_home = tempfile.TemporaryDirectory(prefix="paper-add-venue-prompt-")
+        _sb = Path(_tmp_home.name)
     try:
-        _blocks = pageable_rule_blocks(default_venue_profile(),
-                                       DEFAULT_AUTHOR_TO_COMPLETE)
-    except Exception:                                             # noqa: BLE001
-        _blocks = []
-    _inner = ("\n" + write_pre_verification_block("add-venue") + "\n" + text)
-    return with_context_budget(page_stage_prompt(
-        _sb, _inner, _blocks, "add_venue", execution_profile,
-        contradiction_rule=CONTRADICTION_RULE))
+        try:
+            _blocks = pageable_rule_blocks(default_venue_profile(),
+                                           DEFAULT_AUTHOR_TO_COMPLETE)
+        except Exception:                                         # noqa: BLE001
+            _blocks = []
+        _inner = ("\n" + write_pre_verification_block("add-venue") + "\n" + text)
+        return with_context_budget(page_stage_prompt(
+            _sb, _inner, _blocks, "add_venue", execution_profile,
+            contradiction_rule=CONTRADICTION_RULE))
+    finally:
+        if _tmp_home is not None:
+            _tmp_home.cleanup()
 
 
 def _merge_tree(src: Path, dst: Path, notes: list = None) -> int:

@@ -140,10 +140,19 @@ serveStdio(() => {
       // path beside the REAL input, passed explicitly because the staged input
       // is not the path docx2pdf.sh would derive it from.
       let spawnPath = abs;
-      // The converter derives the PDF from its input; compute that path in the
-      // NON-containment branch too, so the Windows-pid fallback file has a
-      // destination (F73).
-      let finalPdf = abs.replace(/\.docx$/i, '.pdf');
+      // The converter (and docx2pdf.sh) writes the PDF beside the REAL target
+      // of a symlinked input. Derive the destination from that real path in
+      // the non-containment branch too so containment-on/off and the script
+      // agree (F56/F73).
+      const realInput = realOrResolved(abs);
+      if (!/\.docx$/i.test(realInput)) {
+        return {
+          content: [{ type: 'text', text: `refused: the input resolves to a non-.docx `
+                                          + `file: ${realInput}` }],
+          isError: true,
+        };
+      }
+      let finalPdf = realInput.replace(/\.docx$/i, '.pdf');
       let stagedPdf = '';
       let stagingDir = '';
       let stagingRoot = '';

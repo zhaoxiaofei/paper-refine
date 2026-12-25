@@ -45,6 +45,7 @@ BURDEN_MAJOR = _ranking.BURDEN_MAJOR
 BURDEN_MINOR = _ranking.BURDEN_MINOR
 champion_sort_key = _ranking.champion_sort_key
 derive_ranking = _ranking.derive_ranking
+pair_relative_base_trace = _ranking.pair_relative_base_trace
 lenient_word_limit = _load_pipeline_module(MANUSCRIPT_WORDS_FILE).lenient_cap
 
 # =====================================================================

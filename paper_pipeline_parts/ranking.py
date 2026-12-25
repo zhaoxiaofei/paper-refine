@@ -235,6 +235,21 @@ def ranking_disagreements(rows: list) -> list:
     return warnings
 
 
+def pair_relative_base_trace(trace, round_no) -> list:
+    """Rewrite the base wording of a pair-relative ranking trace (F09)."""
+    out = []
+    for line in trace or ():
+        line = str(line)
+        line = line.replace(f"the round's base A1_{int(round_no)}",
+                            "the pre-repair champion")
+        line = line.replace("the round's base has no row",
+                            "the pre-repair champion has no row")
+        line = line.replace("the champion falls back to A1_r",
+                            "the champion falls back to the pre-repair champion")
+        out.append(line)
+    return out
+
+
 def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
                    round_no: int, representatives: dict = None) -> dict:
     """Rank the round's candidates from RECORDED inputs only (Rule 6's purity).
@@ -242,6 +257,7 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
     New rounds use the median-first key documented at the top of this module.
     """
     trace = []
+    _base_desc = f"the round's base A1_{round_no}"
     candidates = [str(c) for c in (candidates or [])]
     representatives = {str(k): str(v) for k, v in (representatives or {}).items() if v}
     missing = [c for c in candidates if c not in stats and c not in representatives]
@@ -272,17 +288,17 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
                              f"so the anti-regression gate does not apply to its own row")
             contenders.append((rep, rep, _self_baseline))
     if base_rep and base_rep not in stats:
-        trace.append(f"the round's base is content-identical to field member {base_rep!r}, "
+        trace.append(f"{_base_desc} is content-identical to field member {base_rep!r}, "
                      f"but that member has NO stats row in this field; the base cannot compete "
                      f"and the selection falls back to the fresh arms only")
     elif base_rep:
         contenders.append((A1_ID, base_rep, True))
-        trace.append(f"the round's base A1_{round_no} is content-identical to field member "
+        trace.append(f"{_base_desc} is content-identical to field member "
                      f"{base_rep!r}; that member's row is the base's row and competes, so the "
                      f"round can never crown a version the panel ranks below the version it "
                      f"started from")
     else:
-        trace.append("the round's base has no row in this field (no digest match); the selection "
+        trace.append(f"{_base_desc} has no row in this field (no digest match); the selection "
                      "falls back to the fresh arms only")
     eligible = []
     for cid, row_id, is_base in contenders:
@@ -328,8 +344,8 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
             continue
         eligible.append((cid, row_id))
     if not eligible:
-        trace.append("no eligible rows: the champion falls back to A1_r (this round made no "
-                     "demonstrable, non-regressing progress). If the cause was an incomplete "
+        trace.append(f"no eligible rows: the champion falls back to {_base_desc} (this round "
+                     "made no demonstrable, non-regressing progress). If the cause was an incomplete "
                      "panel, re-run the judge stage (`retry --run <judge id>`) before trusting "
                      "this fallback -- an incomplete panel is not evidence of no progress.")
         return {"champion": A1_ID, "champion_rep": base_rep, "eligible": [], "ranking": [],

@@ -8836,6 +8836,21 @@ def _repair_scope_symlinks(sb: Path, kind: str) -> list:
             if anc.as_posix() not in out and ap.is_symlink():
                 out.append(anc.as_posix())
     return sorted(set(out))
+def _repair_all_symlinks(sb: Path) -> dict:
+    """{rel path: link target} for every symlink under the sandbox."""
+    out = {}
+    for p in sorted(sb.rglob("*")):
+        if not p.is_symlink():
+            continue
+        try:
+            rel = p.relative_to(sb).as_posix()
+            target = os.readlink(p)
+        except (OSError, ValueError):
+            continue
+        out[rel] = str(target)
+    return out
+
+
 def _repair_guard_files(sb: Path, kind: str) -> dict:
     """{rel path: sha256} for every file a repair may NOT touch.
 
@@ -8969,6 +8984,7 @@ def snapshot_repair_guard(sb: Path, rec: dict) -> dict:
                                for p in _repair_writable_files(sb, kind)),
             "writable": writable,
             "symlinks": _repair_scope_symlinks(sb, kind),
+            "all_symlinks": _repair_all_symlinks(sb),
             "artifacts": digests, "audit": _repair_audit_rows(sb),
             "judge": _repair_judge_rows(sb)}
 def _repair_writable_files(sb: Path, kind: str) -> list:
@@ -9151,6 +9167,26 @@ def repair_guard_problems(sb: Path, guard: dict, rec: dict = None) -> list:
         problems.append(
             f"the writable scope contains the symlink {rel}; a write through it lands "
             f"outside the sandbox and the guard cannot certify it")
+    if "all_symlinks" in guard:
+        # New/changed/deleted symlinks outside the writable/creatable scope are
+        # out-of-scope filesystem changes too (F37).
+        before_links = dict(guard.get("all_symlinks") or {})
+        after_links = _repair_all_symlinks(sb)
+        for rel in sorted(set(before_links) | set(after_links)):
+            if before_links.get(rel) == after_links.get(rel):
+                continue
+            if _repair_path_writable(Path(rel), kind) or _repair_path_creatable(
+                    Path(rel), kind):
+                continue
+            if rel not in after_links:
+                problems.append(
+                    f"it DELETED the symlink {rel}, which is outside the repair's scope")
+            elif rel not in before_links:
+                problems.append(
+                    f"it CREATED the symlink {rel}, which is outside the repair's scope")
+            else:
+                problems.append(
+                    f"it MODIFIED the symlink {rel}, which is outside the repair's scope")
     if kind == "guided_review":
         problems.extend(_repair_row_identity_problems(sb, guard))
     if is_review_audit_kind(kind):

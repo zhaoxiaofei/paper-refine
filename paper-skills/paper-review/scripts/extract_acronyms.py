@@ -87,7 +87,9 @@ try:
                                   latex_source_text as blank_tex_verbatim,
                                   NUM_ENTRY_RE, BULLET_ENTRY_RE, YEAR_RE,
                                   ENTRY_HINT_RE, AUTHOR_START_RE, _ENTRY_AUTHOR_RE,
-                                  NOBILIARY_ENTRY_RE, looks_like_reference_entry)
+                                  NOBILIARY_ENTRY_RE, looks_like_reference_entry,
+                                  mask_field_markers, field_marker_lines,
+                                  ZOTERO_BIBL_LINE_RE)
 finally:
     sys.path.pop(0)
 
@@ -273,7 +275,7 @@ def rank(ctx):
     return CONTEXT_RANK.get(ctx, CONTEXT_RANK.get(_BASE_CONTEXT_RE.sub("", ctx or ""), 25))
 
 
-def find_reference_region(lines):
+def find_reference_region(lines, zotero_bibl_lines=None):
     """(start, end, note) line indices of the reference list, or None.
 
     The region ends at the next heading/caption, or — when the list is followed
@@ -282,8 +284,12 @@ def find_reference_region(lines):
     a cut is never silent.
     """
     start = None
+    _zb = set(zotero_bibl_lines or ())
     for i, ln in enumerate(lines):
-        if REF_HEADING_RE.match(ln.strip()):
+        s_ln = ln.strip()
+        if i in _zb or ZOTERO_BIBL_LINE_RE.match(s_ln):
+            start = i
+        elif REF_HEADING_RE.match(s_ln):
             # The LAST heading is the real list: an early "References" line
             # (table of contents, or a superseded first list) must not latch
             # the sweep onto the wrong section.
@@ -1052,14 +1058,15 @@ def main():
         except OSError as e:
             print("WARNING: file-unreadable: %s: %s" % (fname, e), file=sys.stderr)
             continue
-        text = _FIELD_MARKER_RE.sub("", text)
+        _zb_lines = field_marker_lines(text)
+        text = mask_field_markers(text)
         if fname.lower().endswith((".tex.txt", ".ltx.txt")):
             # A commented-out sentence, \verb sample or verbatim body is not
             # the authors' prose and must not produce an M1 token; one shared
             # helper keeps parity with the sibling scripts (F13).
             text = blank_tex_verbatim(text)
         lines = text.split("\n")
-        region = find_reference_region(lines)
+        region = find_reference_region(lines, zotero_bibl_lines=_zb_lines)
         if region:
             reference_notes.append("%s lines %d-%d (%s)" % (
                 fname, region[0] + 1, region[1], region[2]))

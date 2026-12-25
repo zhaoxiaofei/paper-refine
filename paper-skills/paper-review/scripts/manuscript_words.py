@@ -5,6 +5,87 @@ import math
 import re
 
 
+# The converter keeps Zotero/live field instructions as `[[FIELD: ...]]`
+# markers; their JSON bodies are not corpus prose.
+ZOTERO_BIBL_LINE_RE = re.compile(r"^\s*\[\[FIELD:.*?ZOTERO_BIBL", re.I)
+
+
+def field_marker_spans(text: str) -> list:
+    """(start, end) spans of `[[FIELD: ...]]` markers.
+
+    A Zotero CSL instruction carries JSON whose arrays may contain `]]`
+    (`"date-parts":[[2024,3,4]]`), so a non-greedy `.*?` stopped inside the
+    JSON and left the tail of the bibliography marker in the prose. Track
+    brace depth and JSON double-quoted strings while scanning for the real
+    closing `]]`.
+    """
+    src = str(text or "")
+    spans = []
+    i = 0
+    n = len(src)
+    while i < n:
+        start = src.find("[[FIELD:", i)
+        if start < 0:
+            break
+        j = start + len("[[FIELD:")
+        depth = 0
+        quote = False
+        end = None
+        while j < n:
+            ch = src[j]
+            if quote:
+                if ch == "\\":
+                    j += 2
+                    continue
+                if ch == '"':
+                    quote = False
+                j += 1
+                continue
+            if ch == '"':
+                quote = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth = max(0, depth - 1)
+            elif ch == "]" and depth == 0 and src.startswith("]]", j):
+                end = j + 2
+                break
+            j += 1
+        if end is None:
+            break
+        spans.append((start, end))
+        i = end
+    return spans
+
+
+def mask_field_markers(text: str) -> str:
+    """Blank `[[FIELD: ...]]` bodies, preserving newlines and line numbers."""
+    src = str(text or "")
+    spans = field_marker_spans(src)
+    if not spans:
+        return src
+    out = []
+    pos = 0
+    for a, b in spans:
+        out.append(src[pos:a])
+        out.append(re.sub(r"[^\n]", " ", src[a:b]))
+        pos = b
+    out.append(src[pos:])
+    return "".join(out)
+
+
+def field_marker_lines(text: str, needle: str = "ZOTERO_BIBL") -> set:
+    """0-based line indices occupied by field markers containing `needle`."""
+    src = str(text or "")
+    out = set()
+    for a, b in field_marker_spans(src):
+        if needle in src[a:b]:
+            lo = src.count("\n", 0, a)
+            hi = src.count("\n", 0, b)
+            out.update(range(lo, hi + 1))
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Shared LaTeX source handling and reference-entry recognition (F12/F13).
 # Every review extractor imports these from their own directory so one corpus

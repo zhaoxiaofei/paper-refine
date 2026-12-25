@@ -3415,6 +3415,7 @@ def scan_lengths_in_sources(sources: list, profile=None) -> dict:
         # files are INCLUDED by another, so the master counts the expanded text
         # and a child is not counted a second time on its own (F36).
         tex_cache, tex_included = {}, set()
+        tex_reach = {}
         src_gaps = []
         for q in _iter_tree_files(src, gaps=src_gaps):
             if q.suffix.lower() not in LENGTH_TEX_EXTS:
@@ -3448,8 +3449,18 @@ def scan_lengths_in_sources(sources: list, profile=None) -> dict:
                     if child is None or child in reachable:
                         continue
                     reachable.add(child)
-                    tex_included.add(child)
                     pending.append((child, depth + 1))
+            tex_reach[master] = reachable
+        # A file included only through an include CYCLE is not a child of any
+        # acyclic master: both a.tex <-> b.tex are roots, never all skipped
+        # (F46).
+        for master, reachable in tex_reach.items():
+            for child in reachable:
+                if child == master:
+                    continue
+                if master in (tex_reach.get(child) or ()):
+                    continue
+                tex_included.add(child)
         for p in _iter_tree_files(src, gaps=src_gaps):
             # `_iter_tree_files` is the corpus walker: a file symlink is not
             # package content (copy_into refuses it), so a scan that followed
@@ -3670,33 +3681,55 @@ def mcp_server_spec(name: str) -> dict:
         eh = env_header.search(_toml_unquoted_mask(text))
         if eh:
             rest_env = text[eh.end():]
-            next_hdr = re.search(r"^\s*\[", rest_env, re.MULTILINE)
+            masked_env = _toml_unquoted_mask(rest_env)
+            next_hdr = re.search(r"^\s*\[", masked_env, re.MULTILINE)
             env_body = rest_env[:next_hdr.start()] if next_hdr else rest_env
             values = {}
-            for raw_line in env_body.splitlines():
-                line = raw_line.strip()
-                if not line or line.startswith("#"):
+            i, n = 0, len(env_body)
+            while i < n:
+                while i < n and env_body[i] in " \t\r\n":
+                    i += 1
+                if i >= n:
+                    break
+                if env_body[i] == "#":
+                    nl = env_body.find("\n", i)
+                    i = n if nl < 0 else nl + 1
                     continue
-                if "=" not in line:
-                    return {}
-                key_part, value_part = line.split("=", 1)
-                key_part, value_part = key_part.strip(), value_part.strip()
-                if key_part[:1] in "\"'":
-                    key_got = _toml_string_at(key_part, 0)
-                    if key_got is None or key_got[1] != len(key_part):
+                if env_body[i] in "\"'":
+                    key_got = _toml_string_at(env_body, i)
+                    if key_got is None:
                         return {}
-                    key = key_got[0]
-                elif re.fullmatch(r"[A-Za-z0-9_.\-]+", key_part):
-                    key = key_part
+                    key, i = key_got
                 else:
+                    m = re.match(r"[A-Za-z0-9_.\-]+", env_body[i:])
+                    if not m:
+                        return {}
+                    key, i = m.group(0), i + len(m.group(0))
+                while i < n and env_body[i] in " \t":
+                    i += 1
+                if i >= n or env_body[i] != "=":
                     return {}
-                if value_part[:1] in "\"'":
-                    val_got = _toml_string_at(value_part, 0)
+                i += 1
+                while i < n and env_body[i] in " \t":
+                    i += 1
+                if i < n and env_body[i] in "\"'":
+                    val_got = _toml_string_at(env_body, i)
                     if val_got is None:
                         return {}
-                    value = val_got[0]
+                    value, i = val_got
+                    while i < n and env_body[i] in " \t":
+                        i += 1
+                    if i < n and env_body[i] == "#":
+                        nl = env_body.find("\n", i)
+                        i = n if nl < 0 else nl
+                    if i < n and env_body[i] not in "\r\n":
+                        return {}
                 else:
-                    value = value_part.split("#", 1)[0].strip()
+                    j = env_body.find("\n", i)
+                    end = n if j < 0 else j
+                    raw_val = env_body[i:end]
+                    value = raw_val.split("#", 1)[0].strip()
+                    i = end
                 values[key] = value
             spec["env"] = values
     return spec

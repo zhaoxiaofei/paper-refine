@@ -105,6 +105,16 @@ def is_non_manuscript(name: str) -> bool:
 # The OOXML marker parser accepts an en/em dash as a range separator; an em
 # dash citation was invisible to this sweep and fabricated orphan rows.
 NUM_CIT_RE = re.compile(r"\[(\d{1,4}(?:\s*[,;–—-]\s*\d{1,4})*)\]")
+# Frontiers and several other journals use parenthetical numeric citations:
+# `(1)`, `(1,2)`, `(1–3)`, `(1;2)`. Only a purely numeric/range body matches, so
+# author-year call-outs and prose parentheses are untouched (F15). A numeric
+# body has at most ONE range separator, so a chained date shape such as
+# `(2026-10-13)` does not match at all (R03); a year-month body such as
+# `(2026-10)` is rejected as a date in the parenthetical scan below.
+PAREN_NUM_CIT_RE = re.compile(
+    r"\((\d{1,4}(?:\s*[,;]\s*\d{1,4})*"
+    r"(?:\s*[–—-]\s*\d{1,4}(?:\s*[,;]\s*\d{1,4})*)?)\)")
+PAREN_DATE_BODY_RE = re.compile(r"^\d{4}\s*[–—-]\s*\d{1,2}$")
 # A surname may be preceded by lowercase nobiliary particles. The old pattern
 # started every author alternative with `[A-Z]`, so `(van der Waals et al.,
 # 2019)` matched only `Waals et al., 2019`: the call-out was recorded under the
@@ -250,7 +260,7 @@ def classify_context(fname):
     return "main text"
 
 
-def find_reference_region(lines):
+def find_reference_region(lines, zotero_bibl_lines=None):
     """(start, end, note) line indices of the reference list, or None.
 
     The region ends at the next heading/caption, or — when the list is followed
@@ -259,8 +269,15 @@ def find_reference_region(lines):
     boundary is never a silent cut.
     """
     start = None
+    _zb = set(zotero_bibl_lines or ())
     for i, ln in enumerate(lines):
-        if REF_HEAD_RE.match(ln.strip()):
+        s_ln = ln.strip()
+        # A Zotero bibliography field marker starts the reference list even
+        # when the document has no "References" heading (F16); entry 1 sits on
+        # the marker's own line.
+        if i in _zb or _shared_words.ZOTERO_BIBL_LINE_RE.match(s_ln):
+            start = i
+        elif REF_HEAD_RE.match(s_ln):
             # The LAST heading is the real list: an early "References" line
             # (table of contents, or a superseded first list) must not latch
             # the sweep onto the wrong section.
@@ -588,6 +605,10 @@ def main():
         except OSError as e:
             print("WARNING: file-unreadable: %s: %s" % (fname, e), file=sys.stderr)
             continue
+        _zb_lines = _shared_words.field_marker_lines(text)
+        # Zotero field-instruction JSON (including CSL date-parts and the
+        # bibliography marker) is not prose (F13).
+        text = _shared_words.mask_field_markers(text)
         lines = text.split("\n")
         # Call-outs are read from the compilable text (LaTeX comments and
         # verbatim bodies removed) while reference-list entries keep the
@@ -646,7 +667,7 @@ def main():
                                          "key": m.group("key").strip(),
                                          "text": pline.strip()[:200]})
 
-        region = find_reference_region(lines)
+        region = find_reference_region(lines, zotero_bibl_lines=_zb_lines)
         if region is None and classify_context(fname) == "references":
             # Exporters often put the reference list in its own file and drop
             # the "References" heading. Without a region the whole list is
@@ -724,6 +745,19 @@ def main():
                                  "refs": parse_nums(inner),
                                  "excerpt": scan_raw.strip()[:120], "style": "numeric",
                                  "suspect": suspect})
+            # Parenthetical numeric call-outs (Frontiers style) outside the
+            # reference-list region; a year-shaped value is filtered later
+            # like every other numeric call-out (F15).
+            _ay_pre = [(cm.start(), cm.end()) for cm in AY_CIT_RE.finditer(scan_raw)]
+            for pm in PAREN_NUM_CIT_RE.finditer(scan_nums):
+                if any(a <= pm.start() < b for a, b in _ay_pre):
+                    continue
+                if PAREN_DATE_BODY_RE.match(pm.group(1).strip()):
+                    continue
+                callouts.append({"file": fname, "line": li, "raw": pm.group(0),
+                                 "refs": parse_nums(pm.group(1)),
+                                 "excerpt": scan_raw.strip()[:120],
+                                 "style": "numeric", "suspect": False})
             cluster_spans = []
             for cm in AY_CLUSTER_RE.finditer(scan_raw):
                 cluster_spans.append((cm.start(), cm.end()))

@@ -245,7 +245,19 @@ if [ "$node_major" -lt 20 ]; then
 fi
 
 # ---- normalize the paths that end up in configs ----------------------------
-codex_home=$(resolve_dir "$codex_home")
+if [ "$codex_enabled" = 1 ]; then
+    codex_home=$(resolve_dir "$codex_home")
+else
+    # The codex half is disabled: normalize lexically without creating or
+    # requiring CODEX_HOME (F53).
+    case "$codex_home" in
+        "~") codex_home="$HOME" ;;
+        "~/"*) codex_home="$HOME/${codex_home#\~/}" ;;
+    esac
+    if command -v realpath >/dev/null 2>&1; then
+        codex_home=$(realpath -m -- "$codex_home" 2>/dev/null || printf '%s' "$codex_home")
+    fi
+fi
 skills_dir="$codex_home/skills"
 backup_dir="$codex_home/backup"
 tools_dir=$(resolve_dir "$tools_dir")
@@ -532,6 +544,8 @@ if [ "$codex_enabled" = 1 ]; then
     shopt -s nullglob
     previous=("$skills_dir"/paper-skills-*)
     shopt -u nullglob
+    backed_from=()
+    backed_to=()
     for p in "${previous[@]}"; do
         case "$(basename -- "$p")" in
             .paper-skills-stage.*) continue ;;
@@ -550,11 +564,28 @@ if [ "$codex_enabled" = 1 ]; then
             done
         fi
         mv -- "$p" "$target"
+        backed_from+=("$p")
+        backed_to+=("$target")
         echo "backed up: $p -> $target"
     done
 
     dest="$skills_dir/paper-skills-${new_version}"
-    mv -- "$stage_skills" "$dest"
+    if ! mv -- "$stage_skills" "$dest"; then
+        # Restore every backed-up copy instead of leaving no live paper-skills
+        # (F54).
+        for ((bi=${#backed_from[@]}-1; bi>=0; bi--)); do
+            bp="${backed_from[$bi]}"
+            bt="${backed_to[$bi]}"
+            if [ -e "$bt" ]; then
+                if mv -- "$bt" "$bp"; then
+                    echo "restored the previous skill after the failed switch-in: $bp" >&2
+                else
+                    echo "error: could not restore ${bp}; the previous install is at ${bt}" >&2
+                fi
+            fi
+        done
+        exit 1
+    fi
     stage_skills=""
     echo "installed skill: $dest"
 fi
@@ -1585,7 +1616,13 @@ if [ -d "$legacy_tools_dir" ] && [ "$tools_dir" != "$legacy_tools_dir" ]; then
     legacy_items=()
     shopt -s nullglob
     for tool_name in mcp-docx-converter mcp-docx-compare; do
-        for p in "$legacy_tools_dir/$tool_name" "$legacy_tools_dir/$tool_name"-* "$legacy_tools_dir/$tool_name".stage.*; do
+        # Only this installer's own trees and snapshot/stage names; an
+        # operator directory such as mcp-docx-compare-notes shares the prefix
+        # and must be left untouched (F52).
+        for p in "$legacy_tools_dir/$tool_name" \
+                 "$legacy_tools_dir/$tool_name".stage.* \
+                 "$legacy_tools_dir/$tool_name"-[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f] \
+                 "$legacy_tools_dir/$tool_name"-[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]-nogit; do
             [ -e "$p" ] && legacy_items+=("$p")
         done
     done

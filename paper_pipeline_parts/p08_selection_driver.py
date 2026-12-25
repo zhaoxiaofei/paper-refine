@@ -124,15 +124,40 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
                 f"cannot poison the panel)")
             continue
         sheets.append(rec)
+    def _sheet_usable(rec) -> bool:
+        """A score sheet that can contribute at least one resolvable score."""
+        sj = rec.get("scores")
+        if not isinstance(sj, dict):
+            return False
+        comps = sj.get("comparisons")
+        if not isinstance(comps, list) or not comps:
+            return False
+        lm = rec.get("label_map")
+        lm = lm if isinstance(lm, dict) else {}
+        target = rec.get("target_id")
+        for comp in comps:
+            if not isinstance(comp, dict):
+                continue
+            label, score = comp.get("opponent_label"), comp.get("score")
+            opp = lm.get(_norm_opponent_label(label))
+            if opp is None or opp not in per or opp == target:
+                continue
+            if not is_int(score) or not (SCORE_MIN <= score <= SCORE_MAX):
+                continue
+            if judge_comparison_abstained(comp):
+                continue
+            return True
+        return False
+
     newest = {}
     for rec in sorted(sheets, key=lambda x: (str(x.get("finished") or x.get("created") or ""),
                                              str(x.get("id")))):
         slot = (rec.get("target_id"), rec.get("judge_index"))
         # A newer DONE record with no usable score sheet must not SUPERSEDE an
         # earlier valid one: only a sheet that can contribute scores is a
-        # candidate for its slot (F055).
-        _sj = rec.get("scores")
-        if not isinstance(_sj, dict) or not (_sj.get("comparisons") or []):
+        # candidate for its slot (F055/F42). A scalar comparisons value is
+        # unusable, never iterated.
+        if not _sheet_usable(rec):
             # Only claim an earlier sheet "stays in force" when one exists:
             # the first/only sheet of a slot was reported as covered (F047).
             if slot in newest:
@@ -160,11 +185,16 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
         sj = rec.get("scores")
         if not isinstance(sj, dict):
             continue
+        _comps = sj.get("comparisons")
+        if not isinstance(_comps, list):
+            continue
         accepted_recs.append(rec)
         lm = rec.get("label_map") or {}
+        if not isinstance(lm, dict):
+            lm = {}
         per[vid]["judges"] += 1
         diags["sheets_used"] += 1
-        for comp in sj.get("comparisons") or []:
+        for comp in _comps:
             if not isinstance(comp, dict):
                 continue
             label, score = comp.get("opponent_label"), comp.get("score")
@@ -550,8 +580,19 @@ def candidate_tiebreak_inputs(ctx: Ctx, r: int, vid: str) -> tuple:
         return (MISSING_TIEBREAK, MISSING_TIEBREAK, MISSING_TIEBREAK)
     rec = ctx.run(rid_for_fresh(r, vid)) or {}
     summ = rec.get("summary") if isinstance(rec.get("summary"), dict) else {}
-    crit = _valid_count(summ.get("critical_remaining"))
-    writing = _valid_count(summ.get("writing_remaining"))
+    # A revision_repair run's summary is its ledger counts (rows_total/
+    # confirmed/rejected), not a writer summary; the repaired candidate keeps
+    # the pre-repair arm's reported critical/writing counts (F02).
+    _writer_summ = summ
+    if str(rec.get("kind") or "") == "revision_repair" or is_repaired_vid(vid):
+        _pre_vid = repaired_from_vid(vid)
+        _pre_rec = (ctx.run(rid_for_fresh(r, _pre_vid)) or {}) if _pre_vid else {}
+        _pre_summ = (_pre_rec.get("summary")
+                     if isinstance(_pre_rec.get("summary"), dict) else {})
+        if _pre_summ:
+            _writer_summ = _pre_summ
+    crit = _valid_count(_writer_summ.get("critical_remaining"))
+    writing = _valid_count(_writer_summ.get("writing_remaining"))
     manual = MISSING_TIEBREAK
     if is_int(summ.get("manual_items")):
         manual = _valid_count(summ["manual_items"])
@@ -566,9 +607,10 @@ def candidate_tiebreak_inputs(ctx: Ctx, r: int, vid: str) -> tuple:
         _target = handoff_target(_mode)
         _rels = []
         if _mode == "readme":
-            _rels += [f"revised/{_target}", f"rewritten/{_target}",
+            _rels += [f"{REPAIR_POST_DIR}/{_target}",
+                      f"revised/{_target}", f"rewritten/{_target}",
                       f"integrated/{_target}", f"base/{_target}", _target]
-        _rels += list(MANUAL_STEPS_RELS)
+        _rels += [f"{REPAIR_POST_DIR}/MANUAL_STEPS.md"] + list(MANUAL_STEPS_RELS)
         for rel in _rels:
             cand = sb / rel
             if not cand.is_file() or cand.is_symlink():
@@ -725,6 +767,8 @@ def materialize_revision_pair_panels(ctx: Ctx, r: int, agg: dict, field: list) -
                 stats[post]["anti_regression_ok"] = True
             pair_sel = derive_ranking(stats, [post], pre,
                                       pair_agg.get("issue_census") or {}, r)
+            pair_sel = dict(pair_sel)
+            pair_sel["trace"] = pair_relative_base_trace(pair_sel.get("trace"), r)
             prefix = f"round{r}_revision_pair_a{j + 1}"
             write_round_raw_scores(ctx, r, pair_agg, name=f"{prefix}_raw_scores.csv")
             write_round_issue_census(ctx, r, pair_agg,
@@ -794,6 +838,18 @@ def select_champion(ctx: Ctx, r: int, agg: dict) -> dict:
         sel = derive_ranking(stats, candidates, base_rep, _census, r)
     for t in sel["ranking"]:
         crit, writing, manual = candidate_tiebreak_inputs(ctx, r, t["id"])
+        # Keep the selection trace on the SAME definition as the member table:
+        # the base/original has no producing run, so its writing count comes
+        # from the round's review (F12).
+        if _missing_count(writing):
+            if t.get("is_base") or t["id"] == A1_ID:
+                _w = round_writing_remaining(ctx, r)
+                if _w is not None and not _missing_count(_w):
+                    writing = _w
+            elif t["id"] == ORIGINAL_ID:
+                _w = original_writing_remaining(ctx, r, agg)
+                if _w is not None and not _missing_count(_w):
+                    writing = _w
         t["critical_remaining"] = crit
         t["writing_remaining"] = writing
         t["manual_steps"] = manual
@@ -3934,6 +3990,58 @@ def _repair_token_move_ok(src: str, dst: str, package_token: str = "") -> bool:
         # the package token differed, escaping the unplanned-change gate.
         return match.group(0).lstrip("-_").lower() == str(package_token).lower()
     return True
+
+
+def repair_verify_reason_lines(rows, blocked) -> list:
+    """Author-facing reason lines that preserve each verification row's kind."""
+    reasons = []
+    if rows:
+        _unresolved, _regressions = [], []
+        for x in rows:
+            if not isinstance(x, dict):
+                continue
+            _kind = str(x.get("kind") or "unresolved").strip().lower() or "unresolved"
+            _rid = str(x.get("id") or x.get("location") or "?")[:80]
+            _entry = f"{_rid} ({_kind})"
+            if "regress" in _kind:
+                _regressions.append(_entry)
+            else:
+                _unresolved.append(_entry)
+        if _unresolved:
+            reasons.append(f"the repaired package still has {len(_unresolved)} "
+                           f"unresolved defect(s) against the plan: "
+                           + "; ".join(_unresolved[:6]))
+        if _regressions:
+            reasons.append(f"the repair introduced {len(_regressions)} regression(s): "
+                           + "; ".join(_regressions[:6]))
+    if blocked:
+        reasons.append("verification requires manual work: " + str(blocked)[:400])
+    return reasons
+
+
+def _repair_style_protected_files(sb: Path, rows: list) -> list:
+    """Files whose confirmed plan row is an explicit style-only edit (F19)."""
+    out = set()
+    try:
+        plan_by_id = {str(r.get("id") or ""): r
+                      for r in rows if isinstance(r, dict)}
+        ledger = _repair_ledger_entries(sb / REVISED_DIR)
+        for rid, entry in (ledger or {}).items():
+            if not isinstance(entry, dict):
+                continue
+            if str(entry.get("verdict") or "").strip().lower() != "confirmed":
+                continue
+            prow = plan_by_id.get(str(rid)) or {}
+            if not _repair_style_only_row(prow):
+                continue
+            rel = str(prow.get("file") or "").strip().replace("\\", "/")
+            while rel.startswith("./"):
+                rel = rel[2:]
+            if rel:
+                out.add(rel)
+    except Exception:                                             # noqa: BLE001
+        return []
+    return sorted(out)
 
 
 def _revision_repair_ledger(sb: Path, rows: list, with_ids: bool = False,

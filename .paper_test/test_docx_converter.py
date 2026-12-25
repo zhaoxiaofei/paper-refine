@@ -467,6 +467,7 @@ def test_refusal_messages_evaluate():
         # would bind; the check is still about the template evaluating at all
         # (an adjacent-template TypeError throws before the server can refuse).
         js = ("const docxPath='/tmp/x.docx'; const abs='/tmp/x.docx'; "
+              "const realInput='/tmp/x.docx'; "
               "const spawnPath='/tmp/x.docx'; const finalPdf='/tmp/x.pdf'; "
               "const error={message:'outside DOCX_MCP_ALLOWED_ROOTS'}; try { console.log(String("
               + expr + ")); } catch (e) { console.log('THROWS '+e.message); process.exit(3); }")

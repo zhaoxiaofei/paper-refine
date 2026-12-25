@@ -3109,7 +3109,9 @@ def handoff_todo_readiness_findings(hyg, final_clean, atc, handoff_recorded) -> 
 
 
 def reconcile_derived_outputs_after_token(dirp: Path, pre_dir: Path,
-                                             warns: list) -> dict:
+                                             warns: list, *,
+                                             remove_stale: bool = True,
+                                             rename_retained: bool = True) -> dict:
     """Drop stale compiled outputs and align retained derived names with the token.
 
     A bounded repair that edits an editable source (`.tex`/`.bib`) but leaves a
@@ -3120,6 +3122,10 @@ def reconcile_derived_outputs_after_token(dirp: Path, pre_dir: Path,
     twin: an unchanged derived file whose editable source changed is STALE and
     is removed (with a warning naming the candidate file); any retained
     token-bearing derived output is renamed to its editable source's token.
+
+    The two phases are separable because stale removal must run BEFORE the
+    content token is computed, while retained derived outputs can only be
+    renamed to the new token AFTER the editable documents receive it (R01).
     """
     dirp, pre_dir = Path(dirp), Path(pre_dir)
     out = {"removed": [], "renamed": {}}
@@ -3173,33 +3179,36 @@ def reconcile_derived_outputs_after_token(dirp: Path, pre_dir: Path,
         if source is None:
             continue
         src_rel = source.relative_to(dirp).as_posix()
-        src_pre = _pre_twin(Path(src_rel).parent.as_posix(),
-                            source.suffix.lower(), sk)
-        try:
-            src_changed = (src_pre is None or not src_pre.is_file()
-                           or sha256_file(source) != sha256_file(src_pre))
-        except OSError:
-            src_changed = False
-        pre_derived = _pre_twin(parent, suffix, sk)
-        derived_unchanged = False
-        if pre_derived is not None and pre_derived != p:
+        if remove_stale:
+            src_pre = _pre_twin(Path(src_rel).parent.as_posix(),
+                                source.suffix.lower(), sk)
             try:
-                derived_unchanged = (sha256_file(p) == sha256_file(pre_derived))
+                src_changed = (src_pre is None or not src_pre.is_file()
+                               or sha256_file(source) != sha256_file(src_pre))
             except OSError:
-                derived_unchanged = False
-        if src_changed and derived_unchanged:
-            try:
-                p.unlink()
-            except OSError as exc:
-                warns.append(f"STALE DERIVED OUTPUT could not be removed: {rel} "
-                             f"({type(exc).__name__}: {exc}); it contradicts the edited "
-                             f"source {src_rel}")
+                src_changed = False
+            pre_derived = _pre_twin(parent, suffix, sk)
+            derived_unchanged = False
+            if pre_derived is not None and pre_derived != p:
+                try:
+                    derived_unchanged = (sha256_file(p) == sha256_file(pre_derived))
+                except OSError:
+                    derived_unchanged = False
+            if src_changed and derived_unchanged:
+                try:
+                    p.unlink()
+                except OSError as exc:
+                    warns.append(f"STALE DERIVED OUTPUT could not be removed: {rel} "
+                                 f"({type(exc).__name__}: {exc}); it contradicts the edited "
+                                 f"source {src_rel}")
+                    continue
+                out["removed"].append(rel)
+                warns.append(
+                    f"STALE DERIVED OUTPUT removed: {rel} (candidate) was byte-identical to "
+                    f"the pre-repair derived file while its editable source {src_rel} was "
+                    f"edited; recompile it manually if the package needs it")
                 continue
-            out["removed"].append(rel)
-            warns.append(
-                f"STALE DERIVED OUTPUT removed: {rel} (candidate) was byte-identical to "
-                f"the pre-repair derived file while its editable source {src_rel} was "
-                f"edited; recompile it manually if the package needs it")
+        if not rename_retained:
             continue
         src_tok = _token_of(source.name)
         p_tok = _token_of(p.name)

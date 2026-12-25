@@ -171,7 +171,8 @@ GOLDEN = {
     # 2026-12-14: a DOCX quote is the VISIBLE paragraph text (never OOXML) and a
     # formatting-only row must be rejected, not applied.
     "revision_repair": "a6027d231e00805a",
-    "repair_verify": "ed7b68d810e23161",
+    # Regenerated 2026-12-25 for the required row `kind` in the repair-verify AUDIT schema (F06).
+    "repair_verify": "26b2f8dd416d7208",
     "feedback": "f065f250a3405959",
     "concerns": "ccf71f7a91636d05",
     "response": "35fd76f94c556d23",

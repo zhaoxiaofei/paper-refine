@@ -149,7 +149,18 @@ fi
 
 # The policy applies to the RESOLVED target, not only to the no-prefix case:
 # an explicit PAPER_REFINE_TEST_PREFIX naming base/root (or a path whose last
-# component is base/root) used to reach `conda env remove -y -p` unchecked.
+# component is base/root, including through a symlink or `..`) used to reach
+# `conda env remove -y -p` unchecked (F51).
+_prefix_policy_target="${ENV_PREFIX:-${ENV_NAME}}"
+if [[ -n "${ENV_PREFIX}" ]]; then
+  _prefix_policy_target="$(realpath -m -- "${ENV_PREFIX}" 2>/dev/null || printf '%s' "${ENV_PREFIX}")"
+fi
+case "$(basename -- "${_prefix_policy_target}")" in
+  base|root)
+    echo "error: refusing to manage the conda environment '${_prefix_policy_target}'; set" >&2
+    echo "       PAPER_REFINE_TEST_ENV to a dedicated name." >&2
+    exit 2 ;;
+esac
 case "$(basename -- "${ENV_PREFIX:-${ENV_NAME}}")" in
   base|root)
     echo "error: refusing to manage the conda environment '${ENV_PREFIX:-${ENV_NAME}}'; set" >&2
@@ -284,8 +295,12 @@ fi
 # relative name used the caller's cwd and failed when the script was invoked by
 # absolute path from elsewhere (F39); the assertion also ignored the documented
 # PAPER_REFINE_TEST_PYTHON override (F40).
-PAPER_REFINE_TEST_WS="${WS}" PAPER_REFINE_TEST_EXPECT_PYTHON="${PYTHON_VERSION}" \
-env_python - <<'PYVERIFY'
+# `conda run` does not forward its stdin, so a heredoc passed to `python -`
+# read an empty script and exited 0 without verifying anything (F50). Write
+# the program to a temporary file and pass its path instead.
+_VERIFY_SCRIPT="$(mktemp "${TMPDIR:-/tmp}/paper-refine-verify.XXXXXX")"
+trap 'rm -f -- "${_VERIFY_SCRIPT:-}"' EXIT
+cat > "${_VERIFY_SCRIPT}" <<'PYVERIFY'
 import os
 import subprocess
 import sys
@@ -306,6 +321,8 @@ out = subprocess.run([sys.executable, str(os.path.join(ws, "paper_refine_pipelin
 assert out.returncode == 0, out.stderr
 print("pipeline:", out.stdout.strip())
 PYVERIFY
+PAPER_REFINE_TEST_WS="${WS}" PAPER_REFINE_TEST_EXPECT_PYTHON="${PYTHON_VERSION}" \
+env_python "${_VERIFY_SCRIPT}"
 
 if [[ -n "${ENV_PREFIX}" ]]; then
   RUN=("${CONDA}" run -p "${ENV_PREFIX}")

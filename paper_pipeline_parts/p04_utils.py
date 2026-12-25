@@ -4744,7 +4744,7 @@ def fix_docx_in_place(path: Path, policy: dict, template: Path = None,
 
 def normalize_formatting_in_dir(dirp: Path, policy: dict, label: str,
                                 warns=None, artifacts_dir=None, template=None,
-                                containers=()) -> dict:
+                                containers=(), skip_files=()) -> dict:
     """Repair every corpus DOCX in `dirp` and record a machine-readable artifact.
 
     Called by `setup` (the pristine copy), by every package-producing stage's
@@ -4791,7 +4791,21 @@ def normalize_formatting_in_dir(dirp: Path, policy: dict, label: str,
         return p
 
     _walk_gaps = []
+    _skip = set()
+    for _rel in (skip_files or ()):
+        _skip.add(str(_rel).replace("\\", "/").lstrip("./"))
     for f in _fmt_corpus_files(dirp, _walk_gaps):
+        try:
+            _frel = f.relative_to(dirp).as_posix()
+        except ValueError:
+            _frel = f.name
+        if _frel in _skip:
+            # A bounded repair's confirmed style-only row is authoritative over
+            # the deterministic template/front-matter normalizer: re-running it
+            # on that document reverts the verified edit (F19).
+            per_file.append({"file": f.name, "skipped":
+                             "confirmed repair style row owns this document"})
+            continue
         rep = fix_docx_in_place(f, policy, template=template_for(f), containers=containers)
         per_file.append(rep)
         if rep.get("applied"):
@@ -7258,7 +7272,8 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
         rec["format_fix"] = normalize_formatting_in_dir(
             pkg_dir, pre_judge_format_policy(ctx), rec["id"], warns=warns,
             artifacts_dir=ctx.sandbox_of(rec), template=venue_word_templates(ctx) or None,
-            containers=venue_containers(ctx))
+            containers=venue_containers(ctx),
+            skip_files=tuple(rec.get("_repair_style_protected_files") or ()))
         # Finding-tier rules the fixer's OWN before/after scans gained in this
         # package (see `_scan_rule_delta`): the caption merge changes the text
         # model, so the stage regression check reads them with that attribution.

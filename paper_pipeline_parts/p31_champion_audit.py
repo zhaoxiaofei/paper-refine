@@ -507,6 +507,8 @@ def _select_post_repair_champion(ctx: Ctx, r: int, agg: dict,
         stats[post_vid]["anti_regression_ok"] = True
     sel = derive_ranking(stats, [post_vid], pre_vid,
                          agg.get("issue_census") or {}, r)
+    sel = dict(sel)
+    sel["trace"] = pair_relative_base_trace(sel.get("trace"), r)
     final = post_vid if sel.get("champion") == post_vid else pre_vid
     # `derive_ranking` names the incumbent row A1; resolve it back to the
     # actual pre-repair champion id for the rest of the pipeline.

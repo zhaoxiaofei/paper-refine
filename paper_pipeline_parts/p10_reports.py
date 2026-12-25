@@ -1460,16 +1460,10 @@ def write_final_manual_csv(ctx: Ctx, readme_path: Path, findings: dict = None) -
         if steps.is_file():
             current = read_text_bounded(steps)
             if current:
-                line_open = (f"Open item(s): {len(out)}"
-                             + (m.group(2) if (m := re.search(
-                                 r"(?m)^Open item\(s\):\s*(\d+)(.*)$", current))
-                                and m.group(2) else ""))
-                # The rewritten table IS the delivered open-item inventory; keep
-                # the sibling header on that same definition (F07).
-                new_text, _nopen = re.subn(
-                    r"(?m)^Open item\(s\):.*$", line_open, current, count=1)
-                if _nopen:
-                    current = new_text
+                # `Open item(s)` is the ledger/open-items count written by
+                # `write_open_items_sibling` and recorded in the manifest; do
+                # not overwrite it with the classified-row count (F47). Only
+                # the classified TODO count/table follow the final README.
                 line = f"Classified TODO row(s): {len(out)}"
                 # Rebuild the Markdown table from the SAME final README rows
                 # the CSV was just written from (F37): updating only the header
@@ -1814,6 +1808,16 @@ def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
                 "applicable": False,
                 "error": "the package carries no `submi*` path, so there is no "
                          "submission archive to write"}
+    # The directory manifest is required in the published folder AND in its
+    # journal-facing archive (AGENTS.md / coverage-and-delivery.md), even
+    # though it is not submitted manuscript content (F17).
+    if DIRECTORY_README_NAME not in wanted:
+        _dir_readme = dirp / DIRECTORY_README_NAME
+        try:
+            if _dir_readme.is_file() and not _dir_readme.is_symlink():
+                wanted.append(DIRECTORY_README_NAME)
+        except OSError:
+            pass
     ztmp = None
     written = 0
     missing = []

@@ -1718,6 +1718,7 @@ def emphasis_consistency(styles: dict, doc_paras: list) -> tuple:
             rtext = text_of(run)
             runs_info.append((len(text), len(text) + len(rtext), r0, r1, run, rtext))
             text += rtext
+        label_spans = []
         # parenthetical labels: the group can SPAN runs ("(Co-corresponding
         # author; " + the e-mail in the next run), so it is found in the
         # paragraph text and each overlapping run keeps its OWN state -- that is
@@ -1729,6 +1730,7 @@ def emphasis_consistency(styles: dict, doc_paras: list) -> tuple:
                     or (len(words) > 6 and ";" not in inner) \
                     or journal_matches(inner):
                 continue
+            label_spans.append((start, end))
             overlap = [ri for ri in runs_info
                        if ri[0] < end and ri[1] > start and ri[5].strip()]
             rec = seen.setdefault(key, _rec(inner[:60], True))
@@ -1749,8 +1751,11 @@ def emphasis_consistency(styles: dict, doc_paras: list) -> tuple:
                          else (("ital",) if ital_chars else ("roman",)))
                 for side in sides:
                     rec["places_" + side].append((idx, start))
+        offset = 0
         for r0, r1, run in runs(para):
             rtext = text_of(run)
+            run_offset = offset
+            offset += len(rtext)
             if len(rtext.strip()) < 4:
                 continue
             ital = run_is_italic(styles, style, run)
@@ -1758,6 +1763,12 @@ def emphasis_consistency(styles: dict, doc_paras: list) -> tuple:
                     r"\b[A-Z][A-Za-z\-']+(?:\s+(?:of|the|and|&)?\s*[A-Z][A-Za-z\-']+){1,3}\b",
                     rtext):
                 if journal_matches(m.group(0)):
+                    continue
+                # The same parenthetical label occurrence was recorded again
+                # by this capitalized-phrase pass, double-counting one place
+                # and flipping the majority (F25).
+                _m0, _m1 = run_offset + m.start(), run_offset + m.end()
+                if any(a <= _m0 and _m1 <= b for a, b in label_spans):
                     continue
                 rec = seen.setdefault(m.group(0).lower(), _rec(m.group(0), False))
                 rec["ital" if ital else "roman"].append((idx, r0, r1, None))
@@ -2860,6 +2871,14 @@ def _table_value_index(tables: list, rich: bool = False, wanted=None) -> dict:
                 for tok in _context_tokens_frozen(lbl):
                     postings.setdefault(tok, []).append(lbl)
             row_index = {tok: tuple(lbls) for tok, lbls in postings.items()}
+        # The table's SHAPE is a reported statistic: G-041 requires the row
+        # count to be every data row, not only the cells a column holds. It
+        # is indexed ONCE per table for the operator, including an all-text or
+        # percentage-only table where no numeric column reaches the aggregate
+        # gate below; `reconcile_number_rows` never treats it as provenance.
+        if body:
+            for cand in _num_candidates(float(len(body))):
+                _add(cand, f"{ROW_COUNT_SOURCE_PREFIX}{name}", "rowcount", "", name)
         for c in range(min(len(header), max(len(r) for r in body))):
             vals = []
             col_has_unit = False
@@ -2887,13 +2906,6 @@ def _table_value_index(tables: list, rich: bool = False, wanted=None) -> dict:
                          row_index=row_index)
             if col_has_unit or len(vals) < 3:
                 continue
-            # The table's SHAPE is a reported statistic: G-041 requires the row
-            # count to be every data row, not only the cells a column holds. It
-            # is indexed for the operator, but `reconcile_number_rows` never
-            # treats it as provenance: an unrelated table's height cannot prove
-            # an arbitrary written small integer (the 2026-10-28 audit's F42).
-            for cand in _num_candidates(float(len(body))):
-                _add(cand, f"{ROW_COUNT_SOURCE_PREFIX}{name}", "rowcount", "", name)
             for kind, val in (("sum", sum(vals)), ("min", min(vals)), ("max", max(vals))):
                 for cand in _num_candidates(val):
                     _add(cand, f"{kind} of column {header[c]!r} in {name}",

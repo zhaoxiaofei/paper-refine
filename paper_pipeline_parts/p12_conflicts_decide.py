@@ -1565,10 +1565,68 @@ def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
         # sentence cannot change a table's caption boundary (F19).
         _checks = []
         if _is_latex:
-            caption = " ".join(_latex_command_bodies(text, "captionof")
-                               + _latex_command_bodies(text, "caption"))
-            if _rule_ok(caption):
-                _checks.append((bool(_strict_re.search(caption)), None))
+            # Scope each caption rule to the table/longtable/tabular
+            # environment that owns it, instead of every '&' line in the file
+            # (F48). Outer environments are kept; a captionof immediately
+            # before its tabular binds to that following environment.
+            _env_spans = []
+            for _em in re.finditer(
+                    r"\\begin\{(?P<env>table\*?|longtable\*?|tabular\*?|"
+                    r"tabularx|tabu|supertabular)\}", text):
+                _env = _em.group("env")
+                _endm = re.search(r"\\end\{" + re.escape(_env) + r"\}",
+                                  text[_em.end():])
+                if _endm is None:
+                    continue
+                _s, _e = _em.start(), _em.end() + _endm.end()
+                _line_start = text.rfind("\n", 0, _s) + 1
+                if text[_line_start:_s].lstrip().startswith("%"):
+                    continue
+                _env_spans.append((_s, _e))
+            # Keep outermost spans only.
+            _outer = []
+            for _s, _e in sorted(_env_spans, key=lambda se: (se[0], -se[1])):
+                if _outer and _s >= _outer[-1][0] and _e <= _outer[-1][1]:
+                    continue
+                _outer.append((_s, _e))
+            _env_spans = _outer
+
+            def _line_set(s0, e0):
+                return set(range(text.count("\n", 0, s0),
+                                 text.count("\n", 0, e0) + 1))
+
+            _covered = False
+            _seen_spans = set()
+            for _s, _e in _env_spans:
+                _cap = " ".join(_latex_command_bodies(text[_s:_e], "captionof")
+                                + _latex_command_bodies(text[_s:_e], "caption"))
+                if _rule_ok(_cap):
+                    _checks.append((bool(_strict_re.search(_cap)),
+                                    _line_set(_s, _e)))
+                    _seen_spans.add((_s, _e))
+                    _covered = True
+            # A captionof outside a table float usually precedes its tabular.
+            for _cm in re.finditer(r"\\(?:captionof|caption)\s*\{", text):
+                if any(_s <= _cm.start() < _e for _s, _e in _env_spans):
+                    continue
+                _cmd = "captionof" if text[_cm.start():].startswith("\\captionof") else "caption"
+                _cap = " ".join(_latex_command_bodies(text[_cm.start():], _cmd))
+                if not _rule_ok(_cap):
+                    continue
+                _next = next(((_s, _e) for _s, _e in _env_spans
+                              if _s > _cm.start()), None)
+                if _next is not None and _next not in _seen_spans:
+                    _checks.append((bool(_strict_re.search(_cap)),
+                                    _line_set(*_next)))
+                    _seen_spans.add(_next)
+                    _covered = True
+            if not _env_spans:
+                # No recognisable table environment: preserve the historical
+                # file-wide behaviour for a bare snippet.
+                _cap = " ".join(_latex_command_bodies(text, "captionof")
+                                + _latex_command_bodies(text, "caption"))
+                if _rule_ok(_cap):
+                    _checks.append((bool(_strict_re.search(_cap)), None))
         else:
             # Markdown/text tables carry the rule as prose, not \caption{}.
             _md_lines = text.splitlines()
@@ -1593,6 +1651,8 @@ def scan_mcb_rule_conflicts(root: Path, limit: int = 24) -> list:
           for line_no, line in enumerate(text.splitlines(), 1):
             if _is_latex:
                 if "&" not in line or line.lstrip().startswith("%"):
+                    continue
+                if _md_table_rows is not None and (line_no - 1) not in _md_table_rows:
                     continue
                 cells = [c.strip() for c in re.sub(r"\\\\.*$", "", line).split("&")]
             else:
@@ -6544,7 +6604,9 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) 
                if open_items_rows(oi, "discarded") else ""),
             f"Classified TODO row(s): {len(delivered_rows)}"
             + (f"; {n_items - len(delivered_rows)} open item(s) have no classified TODO row -- add "
-               f"them to the table/MANUAL_TODO.csv" if n_items > len(delivered_rows) else ""),
+               f"them to the table/MANUAL_TODO.csv" if n_items > len(delivered_rows) else
+               (f"; {len(delivered_rows) - n_items} classified TODO row(s) have no matching "
+                f"open ledger item" if len(delivered_rows) > n_items else "")),
             ]
     all_problems = list(body_problems) + csv_problems
     if all_problems:

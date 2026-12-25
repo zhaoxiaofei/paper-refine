@@ -477,12 +477,18 @@ def claude_argv(cfg: dict) -> list:
 def claude_env(cfg: dict) -> dict:
     """The platform's documented Claude Code environment (no key in a file)."""
     root = cfg["base_url"]
-    # Partition before trimming /v1: a non-secret query parameter made
-    # endswith("/v1") false and left /v1 in ANTHROPIC_BASE_URL (F115).
-    _path, _sep, _rest = root.partition("?")
+    # Split before trimming /v1 on the first of ?/#: a query parameter or
+    # fragment made endswith("/v1") false and left /v1 in ANTHROPIC_BASE_URL
+    # (F115/F59).
+    _cut = len(root)
+    for _sep in ("?", "#"):
+        _i = root.find(_sep)
+        if 0 <= _i < _cut:
+            _cut = _i
+    _path, _rest = root[:_cut], root[_cut:]
     if _path.endswith("/v1"):
         _path = _path[:-3]
-    root = _path + _sep + _rest
+    root = _path + _rest
     env = dict(
         os.environ,
         ANTHROPIC_BASE_URL=root,

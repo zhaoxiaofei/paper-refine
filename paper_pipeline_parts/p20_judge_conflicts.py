@@ -563,8 +563,29 @@ def round_judge_opinions(ctx: Ctx, r: int, field=None, coverage: dict = None) ->
     newest = {}
 
     def _usable(rec) -> bool:
+        """A sheet with at least one resolvable, in-range, non-abstained entry."""
         sj = rec.get("scores")
-        return isinstance(sj, dict) and bool(sj.get("comparisons"))
+        if not isinstance(sj, dict):
+            return False
+        comps = sj.get("comparisons")
+        if not isinstance(comps, list) or not comps:
+            return False
+        target = str(rec.get("target_id"))
+        lm = rec.get("label_map")
+        lm = lm if isinstance(lm, dict) else {}
+        for comp in comps:
+            if not isinstance(comp, dict):
+                continue
+            label, score = comp.get("opponent_label"), comp.get("score")
+            opp = lm.get(_norm_opponent_label(label))
+            if opp is None or str(opp) not in field_ids or str(opp) == target:
+                continue
+            if not is_int(score) or not (SCORE_MIN <= score <= SCORE_MAX):
+                continue
+            if judge_comparison_abstained(comp):
+                continue
+            return True
+        return False
 
     for rec in sorted(sheets, key=lambda x: (str(x.get("finished") or x.get("created") or ""),
                                              str(x.get("id")))):
@@ -590,13 +611,14 @@ def round_judge_opinions(ctx: Ctx, r: int, field=None, coverage: dict = None) ->
         if target not in field_ids:
             continue
         sj = rec.get("scores")
-        if not isinstance(sj, dict) or not (sj.get("comparisons") or []):
+        _comps = sj.get("comparisons") if isinstance(sj, dict) else None
+        if not isinstance(_comps, list) or not _comps:
             unreadable_sheets += 1
             continue
         lm = rec.get("label_map") or {}
         if not isinstance(lm, dict):
             lm = {}
-        for comp in sj.get("comparisons") or []:
+        for comp in _comps:
             listed += 1
             if not isinstance(comp, dict):
                 _drop("not_a_mapping")

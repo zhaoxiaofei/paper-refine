@@ -4690,6 +4690,8 @@ def _judge_view_omission(notes) -> bool:
     # reached this path and is now omitted like an unreadable SVG/RTF.
     return any("unreadable source" in note or "provide a metadata-free" in note
                or "no anonymizing transform" in note
+               or "omitted from the judge view" in note
+               or "omitted from the view" in note
                or "metadata left as is" in note or "metadata left as-is" in note
                or "is not sanitized" in note
                # The SVG sanitizer names this residual-metadata gap when it
@@ -5238,10 +5240,10 @@ def _state_counter(rec: dict, name: str) -> int:
     A hand-edited `Infinity` (or any non-numeric value) must read as 0, never
     abort a status report or a bump (F01).
     """
-    try:
-        return int(rec.get(name) or 0)
-    except (TypeError, ValueError, OverflowError):
+    v = rec.get(name)
+    if not is_int(v):
         return 0
+    return int(v)
 
 
 def bump_attempt(rec: dict) -> int:
@@ -5359,21 +5361,21 @@ def attempt_split_cell(rec: dict) -> str:
 
 def attempt_number(rec: dict) -> int:
     """The 1-based number of the attempt the record's live sandbox belongs to."""
-    try:
-        return max(1, int(rec.get("attempts_done") or 0))
-    except (TypeError, ValueError, OverflowError):
-        # `_json_revive` turns "Infinity"/"NaN" into non-finite floats;
-        # int(inf) raised OverflowError out of every attempt-number reader
-        # (F03/F15).
+    v = rec.get("attempts_done")
+    if not is_int(v):
+        # `_json_revive` turns "Infinity"/"NaN" into non-finite floats, and a
+        # hand-edited JSON true is a bool (an int subclass), never a count
+        # (F39).
         return 1
+    return max(1, int(v))
 
 
 def next_attempt_number(rec: dict) -> int:
     """The number the NEXT attempt of this run will carry (see `attempt_number`)."""
-    try:
-        return max(1, int(rec.get("attempts_done") or 0) + 1)
-    except (TypeError, ValueError, OverflowError):
+    v = rec.get("attempts_done")
+    if not is_int(v):
         return 1
+    return max(1, int(v) + 1)
 
 
 def sandbox_attempts(rec: dict) -> list:
@@ -5764,6 +5766,8 @@ def use_best_failed_trial(ctx: Ctx, rec: dict) -> bool:
         same = chosen.resolve() == active.resolve()
     except (OSError, RuntimeError):
         same = False
+    _old_abs_p = _new_abs_p = _old_rel_p = _new_rel_p = ""
+    _remap_promoted = None
     if not same:
         # Keep the last attempt as evidence, then put the chosen trial in the
         # active path. If the evidence move fails, do not lose either copy:

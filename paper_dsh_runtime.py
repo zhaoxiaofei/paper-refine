@@ -32,12 +32,12 @@ def _writable(path: Path, adapter: str) -> bool:
 def prepare_dsh_home(adapter: str) -> tuple:
     """Return the home, an error message, and any temporary home to clean up."""
     home = Path(os.environ.get("DSH_HOME") or (Path.home() / ".dsh")).expanduser()
-    if home.is_dir() and _writable(home, adapter):
-        return str(home), "", None
     src = home / "profiles" / "headless"
     if not src.is_dir():
         return "", (f"the dsh profile is missing: {src}; install "
                     f"@deepseek-ai/dsh and create the headless profile"), None
+    if home.is_dir() and _writable(home, adapter):
+        return str(home), "", None
     try:
         tmp = Path(tempfile.mkdtemp(prefix=f"paper-{adapter}-dsh-"))
     except OSError as e:

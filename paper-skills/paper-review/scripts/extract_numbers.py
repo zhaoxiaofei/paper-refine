@@ -43,7 +43,9 @@ try:
                                   latex_source_text as blank_tex_verbatim,
                                   NUM_ENTRY_RE, BULLET_ENTRY_RE, YEAR_RE,
                                   ENTRY_HINT_RE, AUTHOR_START_RE, _ENTRY_AUTHOR_RE,
-                                  NOBILIARY_ENTRY_RE, looks_like_reference_entry)
+                                  NOBILIARY_ENTRY_RE, looks_like_reference_entry,
+                                  mask_field_markers, field_marker_lines,
+                                  ZOTERO_BIBL_LINE_RE)
 finally:
     sys.path.pop(0)
 
@@ -352,7 +354,7 @@ SECTION_PATTERNS = [
 ]
 
 
-def find_reference_region(lines):
+def find_reference_region(lines, zotero_bibl_lines=None):
     """(start, end, note) line indices of the reference list, or None.
 
     The region ends at the next heading/caption, or — when the list is followed
@@ -361,8 +363,12 @@ def find_reference_region(lines):
     boundary is never a silent cut.
     """
     start = None
+    _zb = set(zotero_bibl_lines or ())
     for i, ln in enumerate(lines):
-        if REF_HEAD_RE.match(ln.strip()):
+        s_ln = ln.strip()
+        if i in _zb or ZOTERO_BIBL_LINE_RE.match(s_ln):
+            start = i
+        elif REF_HEAD_RE.match(s_ln):
             # The LAST heading is the real list. A document can carry an early
             # "References" line (a table of contents, or a first list that a
             # later list supersedes); latching the first one scanned the real
@@ -613,6 +619,8 @@ def main():
                 raise OSError("not a regular file")
             _text = open(os.path.join(corpus, fname), encoding="utf-8",
                          errors="replace").read()
+            _zb_lines = field_marker_lines(_text)
+            _text = mask_field_markers(_text)
             if fname.lower().endswith((".tex.txt", ".ltx.txt")):
                 # LaTeX comments/verbatim/\verb are not manuscript prose: a
                 # commented-out `% p = 0.001` must not become an M4 divergence
@@ -624,7 +632,7 @@ def main():
         except OSError as e:
             print("WARNING: file-unreadable: %s: %s" % (fname, e), file=sys.stderr)
             continue
-        region = find_reference_region(lines)
+        region = find_reference_region(lines, zotero_bibl_lines=_zb_lines)
         if region:
             reference_notes.append("%s lines %d-%d (%s)" % (
                 fname, region[0] + 1, region[1], region[2]))

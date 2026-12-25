@@ -2241,7 +2241,7 @@ def front_matter_page_break_row(xml: str, paras: list, doc: str) -> dict:
     is skipped -- the agents' own render covers that case). The first recorded
     break must come AFTER the keywords line.
     """
-    first_break = PAGE_BREAK_RE.search(xml)
+    first_break = PAGE_BREAK_RE.search(_mask_noncontent(xml))
     if first_break is None:
         return None
     kw_i, kw_text = keywords_paragraph(paras)
@@ -4186,7 +4186,7 @@ ROMAN_NUMERAL_RE = re.compile(r"^[IVXLC]+$")
 # only the keyword+token shape recorded both as MAIN figures, so a later
 # "Figure 1" produced a false FMT-O1.
 DISPLAY_SUPP_PREFIX_RE = re.compile(
-    r"(?i)(?:supplementary|supplemental|suppl\.?)"
+    r"(?i)(?:supplementary|supplemental|suppl\.?|supp\.?)"
     r"(?:\s+(?:information|materials?|data|methods?|figures?|tables?|notes?|appendix))?"
     # An OPTIONAL separator after the block: "Supplementary Information, Figure
     # 3" is the same supplementary family as "... Information Figure 3". The
@@ -6612,7 +6612,7 @@ def _replace_text_in_para(para: str, old: str, new: str):
         for dm in _FRAG_OR_BREAK_RE.finditer(para):
             if not (first[1] <= dm.start() < last[1]):
                 continue
-            if not dm.group(0).startswith("<w:t"):
+            if not re.match(r"<w:t(?=[\s>])", dm.group(0)):
                 return None
         # The run that OWNS the w:t is the enclosing `<w:r>`: `w:rPr` lives
         # there, never inside the `w:t` span, so the old `<w:rPr" in

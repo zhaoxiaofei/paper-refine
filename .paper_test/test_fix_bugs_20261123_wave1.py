@@ -731,7 +731,11 @@ def t_f71():
 def t_f73():
     for name in ("mcp-docx-converter/index.js",):
         src = (WS / name).read_text()
-        truthy("let finalPdf = abs.replace(/\\.docx$/i, '.pdf');" in src, name)
+        # Updated for F56: the PDF destination derives from the REAL target
+        # path (realOrResolved), matching docx2pdf.sh and containment-on.
+        truthy("const realInput = realOrResolved(abs);" in src
+               and "let finalPdf = realInput.replace(/\\.docx$/i, '.pdf');" in src,
+               name)
 
 
 def t_f74():
